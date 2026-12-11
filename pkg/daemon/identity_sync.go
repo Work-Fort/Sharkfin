@@ -66,7 +66,13 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		seen[name] = true
 		if ch, chErr := store.GetChannelByName(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
 			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
-				if addErr := store.AddChannelMember(ch.ID, localIdent.ID); addErr != nil {
+				var addErr error
+				if localIdent.Type == auth.TypeAgent {
+					addErr = store.SetChannelNotifyLevel(ch.ID, localIdent.ID, domain.NotifyMentions)
+				} else {
+					addErr = store.AddChannelMember(ch.ID, localIdent.ID)
+				}
+				if addErr != nil {
 					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "err", addErr)
 				}
 			}

@@ -421,3 +421,124 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 	require.Equal(t, "agent status ok", notif.Body)
 	require.Equal(t, "passive", notif.Urgency)
 }
+
+func TestIntegration_WatchesAndNotifyEndpointsWithPolicy(t *testing.T) {
+	tmp := t.TempDir()
+	polFile := filepath.Join(tmp, "policy.hujson")
+	require.NoError(t, os.WriteFile(polFile, []byte(`{
+		"groups": {"users": ["alice"], "ops": ["bob"]},
+		"channels": [
+			{"channel": "general", "read": ["group:users"], "write": ["group:users"]},
+			{"channel": "dev", "read": ["group:users"], "write": ["group:users"]},
+			{"channel": "ops-only", "read": ["group:ops"], "write": ["group:ops"]}
+		]
+	}`), 0600))
+
+	oidcIssuer := startOIDCTestIssuer(t)
+	store := openIntegrationStore(t)
+	_, err := store.CreateChannel("dev", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("ops-only", false, nil, "channel")
+	require.NoError(t, err)
+
+	httpAddr := freeTCPAddr(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
+		Addr:        httpAddr,
+		Store:       store,
+		PongTimeout: 20 * time.Second,
+		Bus:         domain.NewEventBus(),
+		Version:     "test",
+		OIDC: &auth.OIDCConfig{
+			Issuer:   oidcIssuer.issuer,
+			ClientID: "sharkfin-client",
+		},
+		PolicyFile: polFile,
+	})
+	require.NoError(t, err)
+	go func() { _ = srv.Start() }()
+	t.Cleanup(func() {
+		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer scancel()
+		_ = srv.Shutdown(sctx)
+	})
+
+	require.Eventually(t, func() bool {
+		r, err := http.Get("http://" + httpAddr + "/ui/health")
+		if err != nil {
+			return false
+		}
+		r.Body.Close()
+		return r.StatusCode == http.StatusOK
+	}, 3*time.Second, 25*time.Millisecond)
+
+	aliceJWT := oidcIssuer.sign(t, "sub-alice", "alice", "sharkfin-client", nil)
+	doReq := func(method, path, body string) *http.Response {
+		req, reqErr := http.NewRequest(method, "http://"+httpAddr+path, strings.NewReader(body))
+		require.NoError(t, reqErr)
+		req.Header.Set("Authorization", "Bearer "+aliceJWT)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, doErr := http.DefaultClient.Do(req)
+		require.NoError(t, doErr)
+		return resp
+	}
+
+	// Set dev -> mentions
+	resp := doReq(http.MethodPut, "/api/v1/channels/dev/notify", `{"level":"mentions"}`)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Invalid level -> 400
+	resp = doReq(http.MethodPut, "/api/v1/channels/dev/notify", `{"level":"loud"}`)
+	resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	// Missing channel -> 404
+	resp = doReq(http.MethodPut, "/api/v1/channels/does-not-exist/notify", `{"level":"all"}`)
+	resp.Body.Close()
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	// Policy-denied channel -> 403
+	resp = doReq(http.MethodPut, "/api/v1/channels/ops-only/notify", `{"level":"all"}`)
+	resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	// GET /api/v1/watches lists general:all (auto-joined) and dev:mentions
+	resp = doReq(http.MethodGet, "/api/v1/watches", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var watches []struct {
+		Channel     string `json:"channel"`
+		NotifyLevel string `json:"notify_level"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&watches))
+	resp.Body.Close()
+	require.Len(t, watches, 2)
+	require.Equal(t, "dev", watches[0].Channel)
+	require.Equal(t, "mentions", watches[0].NotifyLevel)
+	require.Equal(t, "general", watches[1].Channel)
+	require.Equal(t, "all", watches[1].NotifyLevel)
+
+	// Mute dev -> omitted from default /api/v1/watches, visible with ?all=true
+	resp = doReq(http.MethodPut, "/api/v1/channels/dev/notify", `{"level":"none"}`)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	resp = doReq(http.MethodGet, "/api/v1/watches", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	watches = nil
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&watches))
+	resp.Body.Close()
+	require.Len(t, watches, 1)
+	require.Equal(t, "general", watches[0].Channel)
+
+	resp = doReq(http.MethodGet, "/api/v1/watches?all=true", "")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	watches = nil
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&watches))
+	resp.Body.Close()
+	require.Len(t, watches, 2)
+}

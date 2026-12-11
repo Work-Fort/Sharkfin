@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 )
 
@@ -249,4 +250,153 @@ func TestWatchRefusesAmbiguousWorkspaceIdentities(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "multiple identities found")
 	require.NotContains(t, err.Error(), "sfk_")
+}
+
+func TestWatchSubcommandsAndDistinctCursorState(t *testing.T) {
+	var lastPutLevel string
+	var lastPutPath string
+	var listQueries []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "Bearer sfk_testtoken", r.Header.Get("Authorization"))
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/watches":
+			listQueries = append(listQueries, r.URL.RawQuery)
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Query().Get("all") == "true" {
+				_, _ = w.Write([]byte(`[{"channel":"agent-a","notify_level":"all"},{"channel":"general","notify_level":"mentions"},{"channel":"noisy","notify_level":"none"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"channel":"agent-a","notify_level":"all"},{"channel":"general","notify_level":"mentions"}]`))
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/notify"):
+			lastPutPath = r.URL.Path
+			buf := make([]byte, 256)
+			n, _ := r.Body.Read(buf)
+			lastPutLevel = string(buf[:n])
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"channel":"general","notify_level":"mentions"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("SHARKFIN_TOKEN", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+
+	credFile := filepath.Join(t.TempDir(), "agent-a")
+	require.NoError(t, os.WriteFile(credFile, []byte("sfk_testtoken\n"), 0600))
+	opts := &watchOptions{
+		addr:            srv.URL,
+		credentialsFile: credFile,
+	}
+
+	// watch list (line)
+	var listOut bytes.Buffer
+	opts.out = &listOut
+	require.NoError(t, runWatchList(context.Background(), opts, false, "line"))
+	require.Contains(t, listOut.String(), "#agent-a")
+	require.Contains(t, listOut.String(), "#general")
+	require.Contains(t, listOut.String(), "mentions")
+	require.NotContains(t, listOut.String(), "noisy")
+
+	// watch list --all --format json
+	var jsonOut bytes.Buffer
+	opts.out = &jsonOut
+	require.NoError(t, runWatchList(context.Background(), opts, true, "json"))
+	require.Contains(t, jsonOut.String(), `"noisy"`)
+	require.Equal(t, []string{"", "all=true"}, listQueries)
+
+	// watch set / add / remove via Cobra subcommands
+	t.Setenv("SHARKFIN_DAEMON", srv.URL)
+	viperSetDaemon := srv.URL
+	_ = viperSetDaemon
+
+	var setOut bytes.Buffer
+	opts.out = &setOut
+	require.NoError(t, runWatchSet(context.Background(), opts, "#general", "mentions"))
+	require.Equal(t, "/api/v1/channels/general/notify", lastPutPath)
+	require.JSONEq(t, `{"level":"mentions"}`, lastPutLevel)
+	require.Contains(t, setOut.String(), "Updated #general notification level to mentions")
+
+	var rmOut bytes.Buffer
+	opts.out = &rmOut
+	require.NoError(t, runWatchSet(context.Background(), opts, "general", "none"))
+	require.JSONEq(t, `{"level":"none"}`, lastPutLevel)
+	require.Contains(t, rmOut.String(), "Muted #general notifications (level=none)")
+
+	// watch add rejects --level none
+	addCmd := NewWatchCmd()
+	addCmd.SetArgs([]string{"add", "general", "--level", "none"})
+	require.Error(t, addCmd.Execute())
+
+	// Verify Cobra subcommands share PersistentFlags (--credentials-file) end-to-end
+	prevDaemon := viper.Get("daemon")
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", prevDaemon) })
+
+	listCmd := NewWatchCmd()
+	var cobraOut bytes.Buffer
+	listCmd.SetOut(&cobraOut)
+	listCmd.SetArgs([]string{"list", "--credentials-file", credFile})
+	require.NoError(t, listCmd.Execute())
+	require.Contains(t, cobraOut.String(), "#agent-a")
+
+	setCmd := NewWatchCmd()
+	cobraOut.Reset()
+	setCmd.SetOut(&cobraOut)
+	setCmd.SetArgs([]string{"set", "general", "mentions", "--credentials-file", credFile})
+	require.NoError(t, setCmd.Execute())
+	require.Contains(t, cobraOut.String(), "Updated #general notification level to mentions")
+
+	rmCmd := NewWatchCmd()
+	cobraOut.Reset()
+	rmCmd.SetOut(&cobraOut)
+	rmCmd.SetArgs([]string{"remove", "general", "--credentials-file", credFile})
+	require.NoError(t, rmCmd.Execute())
+	require.Contains(t, cobraOut.String(), "Muted #general notifications (level=none)")
+
+	// Distinct identities with empty --channel produce distinct defaultStateFilePath cursor files
+	optsA := &watchOptions{addr: srv.URL, identityScope: "cred:/ws/.sharkfin/identities/agent-a", urgency: "all"}
+	optsB := &watchOptions{addr: srv.URL, identityScope: "cred:/ws/.sharkfin/identities/agent-b", urgency: "all"}
+	require.NotEqual(t, defaultStateFilePath(optsA), defaultStateFilePath(optsB))
+}
+
+func TestWatchBareWithoutChannelFlag(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/notifications/subscribe" {
+			conn, err := upgrader.Upgrade(w, r, nil)
+			require.NoError(t, err)
+			defer conn.Close()
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":1,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Mention in #general","body":"@agent-a check","urgency":"active","sent_at":"2026-12-11T09:00:00Z"}`))
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":2,"channel":"dm-agent-a-alice","channel_type":"dm","from":"alice","from_type":"user","title":"DM from alice","body":"hello dm","urgency":"active","sent_at":"2026-12-11T09:00:01Z"}`))
+			time.Sleep(100 * time.Millisecond)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	t.Setenv("SHARKFIN_TOKEN", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+
+	credFile := filepath.Join(t.TempDir(), "agent-a")
+	require.NoError(t, os.WriteFile(credFile, []byte("sfk_testtoken\n"), 0600))
+
+	prevDaemon := viper.Get("daemon")
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", prevDaemon) })
+
+	cmd := NewWatchCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--once", "--burst", "30ms", "--no-state", "--credentials-file", credFile})
+	require.NoError(t, cmd.Execute())
+
+	got := out.String()
+	require.Contains(t, got, "#general alice (user): @agent-a check")
+	require.Contains(t, got, "dm:dm-agent-a-alice alice (user): hello dm")
 }

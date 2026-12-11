@@ -111,10 +111,11 @@ sharkfin policy check policy.hujson [policy-tests.hujson]
 
 ## Notification Watcher (`sharkfin watch`)
 
-`sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), channel glob filters (`--channel`), urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):
+`sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), server-side per-channel notification levels (`all`, `mentions`, `none`), automatic DMs, urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--credentials-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):
 
-- **Continuous stream:** prints one line per message (or NDJSON with `--format json`) and reconnects with automatic `?since=` replay.
-- **One-shot agent wakeup (`--once`):** blocks until the first matching notification arrives, drains any burst within `--burst` (default `3s`), saves the resume cursor atomically, and exits `0` so no messages are lost between agent turns.
+- **Manage watched channels:** `sharkfin watch list`, `sharkfin watch add <channel> [--level all|mentions]`, `sharkfin watch set <channel> <all|mentions|none>`, `sharkfin watch remove <channel>`.
+- **Continuous stream:** `sharkfin watch` prints one line per matching notification (or NDJSON with `--format json`) and reconnects with automatic `?since=` replay. No `--channel` flag is needed unless you want an extra client-side glob filter.
+- **One-shot agent wakeup (`--once`):** `sharkfin watch --once --burst 3s` blocks until the first matching notification arrives, drains any burst within `--burst`, saves the resume cursor atomically, and exits `0` so no messages are lost between agent turns.
 
 ## Configuration
 

@@ -93,3 +93,71 @@ func TestAdminKeyCreateAndRevoke(t *testing.T) {
 	_, _, err = sm.Validate(rawKey)
 	require.Error(t, err)
 }
+
+func TestAdminKeyCreateWithNotifyLevelsAndSetNotify(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	_, err = s.CreateChannel("agent-ops", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = s.CreateChannel("noisy", true, nil, "channel")
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	createCmd := NewAdminCmd()
+	var stdout, stderr bytes.Buffer
+	createCmd.SetOut(&stdout)
+	createCmd.SetErr(&stderr)
+	createCmd.SetArgs([]string{
+		"key", "create",
+		"--db", dbPath,
+		"--identity", "agent-ops",
+		"--type", "agent",
+		"--join", "agent-ops:all,general:mentions,noisy:none",
+	})
+	require.NoError(t, createCmd.Execute())
+
+	s, err = sqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer s.Close()
+
+	ident, err := s.GetIdentityByUsername("agent-ops")
+	require.NoError(t, err)
+	chOps, _ := s.GetChannelByName("agent-ops")
+	chGen, _ := s.GetChannelByName("general")
+	chNoisy, _ := s.GetChannelByName("noisy")
+
+	_, lvl, err := s.GetChannelNotifyLevel(chOps.ID, ident.ID)
+	require.NoError(t, err)
+	require.Equal(t, "all", lvl)
+	_, lvl, err = s.GetChannelNotifyLevel(chGen.ID, ident.ID)
+	require.NoError(t, err)
+	require.Equal(t, "mentions", lvl)
+	_, lvl, err = s.GetChannelNotifyLevel(chNoisy.ID, ident.ID)
+	require.NoError(t, err)
+	require.Equal(t, "none", lvl)
+
+	// Invalid --join level rejected cleanly
+	badCmd := NewAdminCmd()
+	badCmd.SetArgs([]string{
+		"key", "create",
+		"--db", dbPath,
+		"--identity", "agent-bad",
+		"--join", "general:loud",
+	})
+	require.Error(t, badCmd.Execute())
+
+	// admin set-notify updates an identity's watch level
+	setCmd := NewAdminCmd()
+	var setOut bytes.Buffer
+	setCmd.SetOut(&setOut)
+	setCmd.SetArgs([]string{"set-notify", "--db", dbPath, "agent-ops", "noisy", "mentions"})
+	require.NoError(t, setCmd.Execute())
+	require.Contains(t, setOut.String(), `Set notify level "mentions" for "agent-ops" on #noisy`)
+
+	_, lvl, err = s.GetChannelNotifyLevel(chNoisy.ID, ident.ID)
+	require.NoError(t, err)
+	require.Equal(t, "mentions", lvl)
+}

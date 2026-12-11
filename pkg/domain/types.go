@@ -19,6 +19,23 @@ type Identity struct {
 	CreatedAt   time.Time
 }
 
+// Channel notification watch levels stored per channel member.
+const (
+	NotifyAll      = "all"
+	NotifyMentions = "mentions"
+	NotifyNone     = "none"
+)
+
+// ValidNotifyLevel reports whether level is one of all, mentions, or none.
+func ValidNotifyLevel(level string) bool {
+	switch level {
+	case NotifyAll, NotifyMentions, NotifyNone:
+		return true
+	default:
+		return false
+	}
+}
+
 type Channel struct {
 	ID        int64
 	Name      string
@@ -29,7 +46,16 @@ type Channel struct {
 
 type ChannelWithMembership struct {
 	Channel
-	Member bool
+	Member      bool
+	NotifyLevel string
+}
+
+// ChannelWatch represents an identity's configured watch level for a channel.
+type ChannelWatch struct {
+	ChannelID   int64
+	Channel     string
+	ChannelType string
+	NotifyLevel string
 }
 
 type Message struct {

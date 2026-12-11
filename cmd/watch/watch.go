@@ -2,6 +2,7 @@
 package watch
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -21,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -28,6 +30,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/Work-Fort/sharkfin/pkg/config"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 type notificationMsg struct {
@@ -37,7 +40,7 @@ type notificationMsg struct {
 	From        string `json:"from"`
 	FromType    string `json:"from_type"`
 	Title       string `json:"title"`
-	Body        string `json:"body"`
+	Body        string `json:"body,omitempty"`
 	Urgency     string `json:"urgency"`
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
@@ -53,6 +56,7 @@ type watchOptions struct {
 	clientCert      string
 	clientKey       string
 	caCert          string
+	identityScope   string
 	once            bool
 	join            bool
 	burst           time.Duration
@@ -69,6 +73,11 @@ type watchOptions struct {
 	out             io.Writer
 }
 
+type watchEntry struct {
+	Channel     string `json:"channel"`
+	NotifyLevel string `json:"notify_level"`
+}
+
 var errUnauthorized = errors.New("watch: authentication rejected by server")
 
 // NewWatchCmd creates the watch subcommand for streaming or one-shot wakeup on notifications.
@@ -77,40 +86,39 @@ func NewWatchCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "watch",
-		Short: "Stream or wait for incoming notifications",
-		Long: `Subscribes to /notifications/subscribe and prints matching messages to stdout.
+		Short: "Stream, wait for, or manage watched channel notifications",
+		Long: `Subscribes to /notifications/subscribe and prints matching notifications to stdout.
 
-In default streaming mode, watch continuously prints each matching message and
-reconnects automatically with cursor resume. With --once, watch waits for the
-first matching message, drains any burst within --burst, saves the resume
+By default, watch delivers notifications according to each channel's persistent
+watch level (configured via 'watch add|set|remove|list') plus all DMs automatically
+— no --channel flag is required. Use --channel only when you want an extra
+client-side glob filter.
+
+In default streaming mode, watch continuously prints each matching notification
+and reconnects automatically with cursor resume. With --once, watch waits for the
+first matching notification, drains any burst within --burst, saves the resume
 cursor, and exits 0 — ideal for waking agents from background tasks.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.addr = viper.GetString("daemon")
-			opts.token = firstNonEmpty(opts.token, os.Getenv("SHARKFIN_TOKEN"))
-			opts.tokenFile = firstNonEmpty(opts.tokenFile, os.Getenv("SHARKFIN_TOKEN_FILE"))
-			opts.apiKey = firstNonEmpty(opts.apiKey, os.Getenv("SHARKFIN_API_KEY"))
-			opts.clientCert = firstNonEmpty(opts.clientCert, os.Getenv("SHARKFIN_CLIENT_CERT"))
-			opts.clientKey = firstNonEmpty(opts.clientKey, os.Getenv("SHARKFIN_CLIENT_KEY"))
-			opts.caCert = firstNonEmpty(opts.caCert, os.Getenv("SHARKFIN_CA_CERT"))
-			opts.stateFile = firstNonEmpty(opts.stateFile, os.Getenv("SHARKFIN_WATCH_STATE_FILE"))
-			opts.out = os.Stdout
+			applyEnvDefaults(&opts, cmd.OutOrStdout())
 			return runWatch(cmd.Context(), &opts)
 		},
 	}
 
+	pflags := cmd.PersistentFlags()
+	pflags.StringVar(&opts.token, "token", "", "Bearer token (OIDC JWT or sf_sess_/sfk_ token)")
+	pflags.StringVar(&opts.tokenFile, "token-file", "", "Path to file containing Bearer token")
+	pflags.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file (defaults to workspace .sharkfin/ or XDG)")
+	pflags.StringVar(&opts.apiKey, "api-key", "", "API key for Authorization: ApiKey-v1")
+	pflags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
+	pflags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
+	pflags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
+
 	flags := cmd.Flags()
-	flags.StringVar(&opts.token, "token", "", "Bearer token (OIDC JWT or sf_sess_ session token)")
-	flags.StringVar(&opts.tokenFile, "token-file", "", "Path to file containing Bearer token")
-	flags.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file (defaults to $XDG_CONFIG_HOME/sharkfin/credentials)")
-	flags.StringVar(&opts.apiKey, "api-key", "", "API key for Authorization: ApiKey-v1")
-	flags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
-	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
-	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
 	flags.BoolVar(&opts.once, "once", false, "Wait for first matching message + burst, update cursor, and exit")
 	flags.BoolVar(&opts.join, "join", false, "Ensure membership in each literal --channel via POST /api/v1/channels/{channel}/join before watching")
 	flags.DurationVar(&opts.burst, "burst", 3*time.Second, "Burst collection window after first message in --once mode")
-	flags.StringSliceVar(&opts.channels, "channel", nil, "Channel glob filter (repeatable or comma-separated)")
+	flags.StringSliceVar(&opts.channels, "channel", nil, "Optional client-side channel glob filter (repeatable or comma-separated)")
 	flags.StringVar(&opts.urgency, "urgency", "all", "Filter by urgency: all, active, or passive")
 	flags.StringVar(&opts.fromType, "from-type", "", "Filter by sender type (e.g. user, agent, bot)")
 	flags.StringVar(&opts.prefix, "prefix", "", "Prefix prepended to line output")
@@ -121,7 +129,139 @@ cursor, and exits 0 — ideal for waking agents from background tasks.`,
 	flags.DurationVar(&opts.pingInterval, "ping-interval", 60*time.Second, "WebSocket ping interval query hint")
 	flags.DurationVar(&opts.pongTimeout, "pong-timeout", 150*time.Second, "WebSocket pong timeout query hint")
 
+	cmd.AddCommand(
+		newWatchListCmd(&opts),
+		newWatchSetCmd(&opts),
+		newWatchAddCmd(&opts),
+		newWatchRemoveCmd(&opts),
+	)
+
 	return cmd
+}
+
+func newWatchListCmd(opts *watchOptions) *cobra.Command {
+	var (
+		showAll bool
+		format  string
+	)
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List watched channels and their notification levels",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			applyEnvDefaults(opts, cmd.OutOrStdout())
+			return runWatchList(cmd.Context(), opts, showAll, format)
+		},
+	}
+	cmd.Flags().BoolVar(&showAll, "all", false, "Include muted channels (level=none)")
+	cmd.Flags().StringVar(&format, "format", "line", "Output format: line or json")
+	return cmd
+}
+
+func newWatchSetCmd(opts *watchOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "set <channel> <all|mentions|none>",
+		Short: "Set notification level for a channel (all, mentions, or none)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			applyEnvDefaults(opts, cmd.OutOrStdout())
+			return runWatchSet(cmd.Context(), opts, args[0], args[1])
+		},
+	}
+}
+
+func newWatchAddCmd(opts *watchOptions) *cobra.Command {
+	var level string
+	cmd := &cobra.Command{
+		Use:   "add <channel>",
+		Short: "Watch a channel (joins if needed) at the specified level",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			applyEnvDefaults(opts, cmd.OutOrStdout())
+			lvl := strings.ToLower(strings.TrimSpace(level))
+			if lvl == domain.NotifyNone {
+				return errors.New("invalid --level \"none\" for watch add (use 'watch remove' or 'watch set <channel> none')")
+			}
+			if err := runWatchSet(cmd.Context(), opts, args[0], lvl); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&level, "level", domain.NotifyAll, "Notification level: all or mentions")
+	return cmd
+}
+
+func newWatchRemoveCmd(opts *watchOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <channel>",
+		Short: "Mute notifications for a channel (sets level to none)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			applyEnvDefaults(opts, cmd.OutOrStdout())
+			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone)
+		},
+	}
+}
+
+func applyEnvDefaults(opts *watchOptions, defaultOut io.Writer) {
+	opts.addr = firstNonEmpty(opts.addr, viper.GetString("daemon"))
+	opts.token = firstNonEmpty(opts.token, os.Getenv("SHARKFIN_TOKEN"))
+	opts.tokenFile = firstNonEmpty(opts.tokenFile, os.Getenv("SHARKFIN_TOKEN_FILE"))
+	opts.apiKey = firstNonEmpty(opts.apiKey, os.Getenv("SHARKFIN_API_KEY"))
+	opts.clientCert = firstNonEmpty(opts.clientCert, os.Getenv("SHARKFIN_CLIENT_CERT"))
+	opts.clientKey = firstNonEmpty(opts.clientKey, os.Getenv("SHARKFIN_CLIENT_KEY"))
+	opts.caCert = firstNonEmpty(opts.caCert, os.Getenv("SHARKFIN_CA_CERT"))
+	opts.stateFile = firstNonEmpty(opts.stateFile, os.Getenv("SHARKFIN_WATCH_STATE_FILE"))
+	if opts.out == nil {
+		if defaultOut != nil {
+			opts.out = defaultOut
+		} else {
+			opts.out = os.Stdout
+		}
+	}
+}
+
+func validateAuthOptions(opts *watchOptions) error {
+	if (opts.clientCert != "") != (opts.clientKey != "") {
+		return errors.New("--client-cert and --client-key must be set together")
+	}
+	if opts.token == "" && opts.tokenFile != "" {
+		raw, err := os.ReadFile(opts.tokenFile)
+		if err != nil {
+			return fmt.Errorf("read --token-file: %w", err)
+		}
+		opts.token = strings.TrimSpace(string(raw))
+		if opts.identityScope == "" {
+			opts.identityScope = "file:" + opts.tokenFile
+		}
+	}
+	if opts.token == "" && opts.apiKey == "" && opts.clientCert == "" {
+		tok, resolvedPath, err := config.ResolveCredentials(config.CredentialsOptions{
+			CredentialsFile: opts.credentialsFile,
+			Identity:        viper.GetString("identity"),
+		})
+		if err != nil {
+			return err
+		}
+		opts.token = tok
+		if opts.identityScope == "" && resolvedPath != "" {
+			opts.identityScope = "cred:" + resolvedPath
+		}
+	}
+	if opts.identityScope == "" {
+		switch {
+		case opts.clientCert != "":
+			opts.identityScope = "cert:" + opts.clientCert
+		case opts.token != "":
+			sum := sha256.Sum256([]byte(opts.token))
+			opts.identityScope = "tok:" + hex.EncodeToString(sum[:8])
+		case opts.apiKey != "":
+			sum := sha256.Sum256([]byte(opts.apiKey))
+			opts.identityScope = "key:" + hex.EncodeToString(sum[:8])
+		}
+	}
+	return nil
 }
 
 func validateOptions(opts *watchOptions) error {
@@ -140,27 +280,7 @@ func validateOptions(opts *watchOptions) error {
 			return fmt.Errorf("invalid --channel glob %q: %w", pat, err)
 		}
 	}
-	if (opts.clientCert != "") != (opts.clientKey != "") {
-		return errors.New("--client-cert and --client-key must be set together")
-	}
-	if opts.token == "" && opts.tokenFile != "" {
-		raw, err := os.ReadFile(opts.tokenFile)
-		if err != nil {
-			return fmt.Errorf("read --token-file: %w", err)
-		}
-		opts.token = strings.TrimSpace(string(raw))
-	}
-	if opts.token == "" && opts.apiKey == "" && opts.clientCert == "" {
-		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
-			CredentialsFile: opts.credentialsFile,
-			Identity:        viper.GetString("identity"),
-		})
-		if err != nil {
-			return err
-		}
-		opts.token = tok
-	}
-	return nil
+	return validateAuthOptions(opts)
 }
 
 func buildAuthHeader(opts *watchOptions) http.Header {
@@ -173,39 +293,199 @@ func buildAuthHeader(opts *watchOptions) http.Header {
 	return hdr
 }
 
+func buildTLSConfig(opts *watchOptions) (*tls.Config, bool, error) {
+	if opts.clientCert == "" && opts.caCert == "" {
+		return nil, false, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	useTLS := false
+	if opts.clientCert != "" {
+		cert, err := tls.LoadX509KeyPair(opts.clientCert, opts.clientKey)
+		if err != nil {
+			return nil, false, fmt.Errorf("load client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+		useTLS = true
+	}
+	if opts.caCert != "" {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		caPEM, err := os.ReadFile(opts.caCert)
+		if err != nil {
+			return nil, false, fmt.Errorf("read ca cert: %w", err)
+		}
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, false, fmt.Errorf("no valid CA certs in %s", opts.caCert)
+		}
+		tlsCfg.RootCAs = pool
+		useTLS = true
+	}
+	return tlsCfg, useTLS, nil
+}
+
 func buildDialer(opts *watchOptions) (*websocket.Dialer, bool, error) {
 	dialer := *websocket.DefaultDialer
-	useTLS := false
-
-	if opts.clientCert != "" || opts.caCert != "" {
-		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-		if opts.clientCert != "" {
-			cert, err := tls.LoadX509KeyPair(opts.clientCert, opts.clientKey)
-			if err != nil {
-				return nil, false, fmt.Errorf("load client cert/key: %w", err)
-			}
-			tlsCfg.Certificates = []tls.Certificate{cert}
-			useTLS = true
-		}
-		if opts.caCert != "" {
-			pool, err := x509.SystemCertPool()
-			if err != nil || pool == nil {
-				pool = x509.NewCertPool()
-			}
-			caPEM, err := os.ReadFile(opts.caCert)
-			if err != nil {
-				return nil, false, fmt.Errorf("read ca cert: %w", err)
-			}
-			if !pool.AppendCertsFromPEM(caPEM) {
-				return nil, false, fmt.Errorf("no valid CA certs in %s", opts.caCert)
-			}
-			tlsCfg.RootCAs = pool
-			useTLS = true
-		}
+	tlsCfg, useTLS, err := buildTLSConfig(opts)
+	if err != nil {
+		return nil, false, err
+	}
+	if tlsCfg != nil {
 		dialer.TLSClientConfig = tlsCfg
 	}
-
 	return &dialer, useTLS, nil
+}
+
+func newWatchHTTPClient(opts *watchOptions) (*http.Client, bool, http.Header, error) {
+	tlsCfg, useTLS, err := buildTLSConfig(opts)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if tlsCfg != nil {
+		transport.TLSClientConfig = tlsCfg
+	}
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
+	return client, useTLS, buildAuthHeader(opts), nil
+}
+
+func buildAPIURL(addr string, useTLS bool, apiPath, rawQuery string) (string, error) {
+	raw := strings.TrimSpace(addr)
+	if raw == "" {
+		return "", errors.New("daemon address is empty")
+	}
+	if !strings.Contains(raw, "://") {
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		raw = scheme + "://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse daemon address %q: %w", addr, err)
+	}
+	switch u.Scheme {
+	case "http", "https":
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	default:
+		return "", fmt.Errorf("unsupported daemon URL scheme %q", u.Scheme)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + apiPath
+	u.RawQuery = rawQuery
+	return u.String(), nil
+}
+
+func doWatchAPIRequest(ctx context.Context, opts *watchOptions, method, apiPath, rawQuery string, body any) ([]byte, error) {
+	client, useTLS, hdr, err := newWatchHTTPClient(opts)
+	if err != nil {
+		return nil, err
+	}
+	targetURL, err := buildAPIURL(opts.addr, useTLS, apiPath, rawQuery)
+	if err != nil {
+		return nil, err
+	}
+	var bodyReader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		bodyReader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	for k, vals := range hdr {
+		for _, v := range vals {
+			req.Header.Add(k, v)
+		}
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(respBody))
+		if msg == "" {
+			msg = resp.Status
+		}
+		return nil, fmt.Errorf("%s %s (%s): %s", method, apiPath, resp.Status, msg)
+	}
+	return respBody, nil
+}
+
+func runWatchList(ctx context.Context, opts *watchOptions, showAll bool, format string) error {
+	switch format {
+	case "line", "json":
+	default:
+		return fmt.Errorf("invalid --format %q (want line or json)", format)
+	}
+	if err := validateAuthOptions(opts); err != nil {
+		return err
+	}
+	rawQuery := ""
+	if showAll {
+		rawQuery = "all=true"
+	}
+	raw, err := doWatchAPIRequest(ctx, opts, http.MethodGet, "/api/v1/watches", rawQuery, nil)
+	if err != nil {
+		return err
+	}
+	if format == "json" {
+		fmt.Fprintln(opts.out, strings.TrimSpace(string(raw)))
+		return nil
+	}
+	var watches []watchEntry
+	if err := json.Unmarshal(raw, &watches); err != nil {
+		return fmt.Errorf("decode watches response: %w", err)
+	}
+	if len(watches) == 0 {
+		fmt.Fprintln(opts.out, "No channels watched (DMs are always delivered).")
+		return nil
+	}
+	tw := tabwriter.NewWriter(opts.out, 0, 2, 2, ' ', 0)
+	for _, w := range watches {
+		fmt.Fprintf(tw, "#%s\t%s\n", w.Channel, w.NotifyLevel)
+	}
+	return tw.Flush()
+}
+
+func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level string) error {
+	ch := strings.TrimPrefix(strings.TrimSpace(channelName), "#")
+	if ch == "" {
+		return errors.New("channel name is required")
+	}
+	lvl := strings.ToLower(strings.TrimSpace(level))
+	if !domain.ValidNotifyLevel(lvl) {
+		return fmt.Errorf("invalid notify level %q (want all, mentions, or none)", level)
+	}
+	if err := validateAuthOptions(opts); err != nil {
+		return err
+	}
+	apiPath := "/api/v1/channels/" + url.PathEscape(ch) + "/notify"
+	if _, err := doWatchAPIRequest(ctx, opts, http.MethodPut, apiPath, "", map[string]string{"level": lvl}); err != nil {
+		return err
+	}
+	if lvl == domain.NotifyNone {
+		fmt.Fprintf(opts.out, "Muted #%s notifications (level=none)\n", ch)
+	} else {
+		fmt.Fprintf(opts.out, "Updated #%s notification level to %s\n", ch, lvl)
+	}
+	return nil
 }
 
 func buildWatchURL(addr string, useTLS bool, sinceID int64, hasSince bool, pingInterval, pongTimeout time.Duration) (string, error) {
@@ -252,7 +532,7 @@ func buildWatchURL(addr string, useTLS bool, sinceID int64, hasSince bool, pingI
 func defaultStateFilePath(opts *watchOptions) string {
 	chans := append([]string(nil), opts.channels...)
 	sort.Strings(chans)
-	key := fmt.Sprintf("%s|%s|%s|%s", opts.addr, strings.Join(chans, ","), opts.urgency, opts.fromType)
+	key := fmt.Sprintf("%s|%s|%s|%s|%s", opts.addr, opts.identityScope, strings.Join(chans, ","), opts.urgency, opts.fromType)
 	sum := sha256.Sum256([]byte(key))
 	name := "watch-" + hex.EncodeToString(sum[:8]) + ".cursor"
 	return filepath.Join(config.GlobalPaths.StateDir, name)
@@ -360,7 +640,7 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 	hdr := buildAuthHeader(opts)
 
 	if opts.join {
-		if err := joinWatchChannels(ctx, opts, dialer, useTLS, hdr); err != nil {
+		if err := joinWatchChannels(ctx, opts); err != nil {
 			return err
 		}
 	}
@@ -420,71 +700,18 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 	}
 }
 
-func joinWatchChannels(ctx context.Context, opts *watchOptions, dialer *websocket.Dialer, useTLS bool, hdr http.Header) error {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if dialer.TLSClientConfig != nil {
-		transport.TLSClientConfig = dialer.TLSClientConfig
-	}
-	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
-
+func joinWatchChannels(ctx context.Context, opts *watchOptions) error {
 	for _, rawCh := range opts.channels {
 		ch := strings.TrimSpace(rawCh)
 		if ch == "" || strings.ContainsAny(ch, "*?[") {
 			continue
 		}
-		joinURL, err := buildJoinURL(opts.addr, useTLS, ch)
-		if err != nil {
-			return err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, joinURL, nil)
-		if err != nil {
-			return err
-		}
-		for k, vals := range hdr {
-			for _, v := range vals {
-				req.Header.Add(k, v)
-			}
-		}
-		resp, err := client.Do(req)
-		if err != nil {
+		apiPath := "/api/v1/channels/" + url.PathEscape(ch) + "/join"
+		if _, err := doWatchAPIRequest(ctx, opts, http.MethodPost, apiPath, "", nil); err != nil {
 			return fmt.Errorf("join channel %q: %w", ch, err)
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("join channel %q (%s): %s", ch, resp.Status, strings.TrimSpace(string(body)))
 		}
 	}
 	return nil
-}
-
-func buildJoinURL(addr string, useTLS bool, channel string) (string, error) {
-	raw := strings.TrimSpace(addr)
-	if raw == "" {
-		return "", errors.New("daemon address is empty")
-	}
-	if !strings.Contains(raw, "://") {
-		scheme := "http"
-		if useTLS {
-			scheme = "https"
-		}
-		raw = scheme + "://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", fmt.Errorf("parse daemon address %q: %w", addr, err)
-	}
-	switch u.Scheme {
-	case "http", "https":
-	case "ws":
-		u.Scheme = "http"
-	case "wss":
-		u.Scheme = "https"
-	default:
-		return "", fmt.Errorf("unsupported daemon URL scheme %q", u.Scheme)
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/channels/" + url.PathEscape(channel) + "/join"
-	return u.String(), nil
 }
 
 func consumeStream(

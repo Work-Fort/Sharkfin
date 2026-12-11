@@ -353,16 +353,21 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller
 	}
 	dbElapsed := time.Since(t0)
 	type channelInfo struct {
-		Name   string `json:"name"`
-		Public bool   `json:"public"`
-		Member bool   `json:"member"`
+		Name        string `json:"name"`
+		Public      bool   `json:"public"`
+		Member      bool   `json:"member"`
+		NotifyLevel string `json:"notify_level,omitempty"`
 	}
 	var list []channelInfo
 	for _, ch := range channels {
 		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
 			continue
 		}
-		list = append(list, channelInfo{Name: ch.Name, Public: ch.Public, Member: ch.Member})
+		nl := ""
+		if ch.Member {
+			nl = ch.NotifyLevel
+		}
+		list = append(list, channelInfo{Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"channels": list})
 	log.Debug("ws: channel_list", "identity_id", identityID, "count", len(list), "db", dbElapsed, "total", time.Since(t0))

@@ -195,9 +195,20 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id > $2 AND m.identity_id != $3
+		  AND (
+		    (c.type = 'dm' AND cm.notify_level != 'none')
+		    OR (
+		      c.type != 'dm' AND (
+		        cm.notify_level = 'all'
+		        OR (cm.notify_level = 'mentions' AND EXISTS (
+		          SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $4
+		        ))
+		      )
+		    )
+		  )
 		ORDER BY m.id ASC
-		LIMIT $4
-	`, identityID, sinceID, identityID, limit)
+		LIMIT $5
+	`, identityID, sinceID, identityID, identityID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("get messages since: %w", err)
 	}

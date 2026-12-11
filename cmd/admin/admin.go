@@ -38,6 +38,7 @@ func NewAdminCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		newSetRoleCmd(),
+		newSetNotifyCmd(),
 		newCreateRoleCmd(),
 		newDeleteRoleCmd(),
 		newGrantCmd(),
@@ -47,6 +48,42 @@ func NewAdminCmd() *cobra.Command {
 	)
 
 	return cmd
+}
+
+func newSetNotifyCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "set-notify <username> <channel> <all|mentions|none>",
+		Short: "Set a user's or agent's notification level for a channel",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			username := strings.TrimSpace(args[0])
+			chName := strings.TrimPrefix(strings.TrimSpace(args[1]), "#")
+			level := strings.ToLower(strings.TrimSpace(args[2]))
+			if !domain.ValidNotifyLevel(level) {
+				return fmt.Errorf("invalid notify level %q (want all, mentions, or none)", args[2])
+			}
+
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			ident, err := s.GetIdentityByUsername(username)
+			if err != nil {
+				return fmt.Errorf("get identity %q: %w", username, err)
+			}
+			ch, err := s.GetChannelByName(chName)
+			if err != nil {
+				return fmt.Errorf("get channel %q: %w", chName, err)
+			}
+			if err := s.SetChannelNotifyLevel(ch.ID, ident.ID, level); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Set notify level %q for %q on #%s\n", level, ident.Username, ch.Name)
+			return nil
+		},
+	}
 }
 
 func newSetRoleCmd() *cobra.Command {
@@ -239,6 +276,33 @@ func newKeyCreateCmd() *cobra.Command {
 				disp = name
 			}
 
+			type joinSpec struct {
+				channel string
+				level   string
+			}
+			var joins []joinSpec
+			if strings.TrimSpace(joinRaw) != "" {
+				for _, rawEntry := range strings.Split(joinRaw, ",") {
+					entry := strings.TrimSpace(rawEntry)
+					if entry == "" {
+						continue
+					}
+					chName := entry
+					level := domain.NotifyAll
+					if left, right, hasColon := strings.Cut(entry, ":"); hasColon {
+						chName = strings.TrimSpace(left)
+						level = strings.ToLower(strings.TrimSpace(right))
+						if !domain.ValidNotifyLevel(level) {
+							return fmt.Errorf("invalid notify level %q for channel %q (want all, mentions, or none)", right, chName)
+						}
+					}
+					if chName == "" {
+						return fmt.Errorf("invalid --join entry %q", rawEntry)
+					}
+					joins = append(joins, joinSpec{channel: chName, level: level})
+				}
+			}
+
 			s, err := openStore()
 			if err != nil {
 				return err
@@ -250,25 +314,13 @@ func newKeyCreateCmd() *cobra.Command {
 				return fmt.Errorf("upsert identity: %w", err)
 			}
 
-			if strings.TrimSpace(joinRaw) != "" {
-				for _, rawCh := range strings.Split(joinRaw, ",") {
-					chName := strings.TrimSpace(rawCh)
-					if chName == "" {
-						continue
-					}
-					ch, err := s.GetChannelByName(chName)
-					if err != nil {
-						return fmt.Errorf("join channel %q: %w", chName, err)
-					}
-					isMember, err := s.IsChannelMember(ch.ID, ident.ID)
-					if err != nil {
-						return fmt.Errorf("check membership %q: %w", chName, err)
-					}
-					if !isMember {
-						if err := s.AddChannelMember(ch.ID, ident.ID); err != nil {
-							return fmt.Errorf("add member %q: %w", chName, err)
-						}
-					}
+			for _, j := range joins {
+				ch, err := s.GetChannelByName(j.channel)
+				if err != nil {
+					return fmt.Errorf("join channel %q: %w", j.channel, err)
+				}
+				if err := s.SetChannelNotifyLevel(ch.ID, ident.ID, j.level); err != nil {
+					return fmt.Errorf("set notify level %q on %q: %w", j.level, j.channel, err)
 				}
 			}
 
@@ -302,7 +354,7 @@ func newKeyCreateCmd() *cobra.Command {
 	flags.StringVar(&identType, "type", "agent", "Identity type: agent, service, or user")
 	flags.StringVar(&displayName, "display-name", "", "Optional display name (defaults to --identity)")
 	flags.StringVar(&ttlStr, "ttl", "2160h", "Key lifetime duration (e.g. 2160h for 90 days)")
-	flags.StringVar(&joinRaw, "join", "", "Comma-separated list of existing channels to join")
+	flags.StringVar(&joinRaw, "join", "", "Comma-separated list of existing channels to join (optional :all|:mentions|:none level suffix)")
 	flags.StringVar(&outFile, "out", "", "Write key to file (mode 0600) instead of stdout")
 
 	return cmd

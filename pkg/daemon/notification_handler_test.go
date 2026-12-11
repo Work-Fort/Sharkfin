@@ -370,3 +370,188 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	require.Equal(t, "Alert in #alerts", live.Title)
 	require.Contains(t, live.Body, "[RESOLVED] DiskFull")
 }
+
+func TestClassifyNotification_Levels(t *testing.T) {
+	store, _, wh := notifTestSetup(t)
+
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "agent", "agent")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+
+	chAll, err := store.CreateChannel("chan-all", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	chMentions, err := store.CreateChannel("chan-mentions", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	require.NoError(t, store.SetChannelNotifyLevel(chMentions, alice.ID, domain.NotifyMentions))
+	chNone, err := store.CreateChannel("chan-none", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	require.NoError(t, store.SetChannelNotifyLevel(chNone, alice.ID, domain.NotifyNone))
+	chNonMember, err := store.CreateChannel("chan-nonmember", true, []string{bob.ID}, "channel")
+	require.NoError(t, err)
+	_ = chAll
+	_ = chNonMember
+
+	dmName, _, err := store.OpenDM(alice.ID, bob.ID, "bob")
+	require.NoError(t, err)
+	dmCh, err := store.GetChannelByName(dmName)
+	require.NoError(t, err)
+
+	alertMeta := `{"source":"alertmanager"}`
+
+	// Channel at "all": regular passive, alert active, mention active
+	n := wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-all", ChannelType: "channel", From: "bob", Body: "hi", MessageID: 1}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "passive", n.Urgency)
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-all", ChannelType: "channel", From: "bob", Body: "alert", Metadata: &alertMeta, MessageID: 2}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "Alert in #chan-all", n.Title)
+
+	// Channel at "mentions": regular nil, alert nil, mention active
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "noise", MessageID: 3}, "alice", alice.ID))
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "alert", Metadata: &alertMeta, MessageID: 4}, "alice", alice.ID))
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 5}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "Mention in #chan-mentions", n.Title)
+
+	// Channel at "none": regular nil, alert nil, mention ALSO nil
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-none", ChannelType: "channel", From: "bob", Body: "noise", MessageID: 6}, "alice", alice.ID))
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-none", ChannelType: "channel", From: "bob", Body: "alert", Metadata: &alertMeta, MessageID: 7}, "alice", alice.ID))
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-none", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 8}, "alice", alice.ID))
+
+	// Non-member channel: even @mention returns nil
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 9}, "alice", alice.ID))
+
+	// DM: active by default, muted only if notify_level == none
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "secret", MessageID: 10}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "DM from bob", n.Title)
+
+	require.NoError(t, store.SetChannelNotifyLevel(dmCh.ID, alice.ID, domain.NotifyNone))
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "muted dm", MessageID: 11}, "alice", alice.ID))
+}
+
+func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
+	store, hub, wh := notifTestSetup(t)
+	agent, err := store.UpsertIdentity("uuid-agent", "agent-a", "Agent A", "agent", "agent")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+
+	chOwn, err := store.CreateChannel("agent-a", true, []string{agent.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	chGeneral, err := store.GetChannelByName("general")
+	require.NoError(t, err)
+	require.NoError(t, store.SetChannelNotifyLevel(chGeneral.ID, bob.ID, domain.NotifyAll))
+	require.NoError(t, store.SetChannelNotifyLevel(chGeneral.ID, agent.ID, domain.NotifyMentions))
+	chMuted, err := store.CreateChannel("noisy", true, []string{agent.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	require.NoError(t, store.SetChannelNotifyLevel(chMuted, agent.ID, domain.NotifyNone))
+
+	// Offline messages before agent subscribes
+	_, err = store.SendMessage(chMuted, bob.ID, "muted @agent-a", nil, []string{agent.ID}, nil)
+	require.NoError(t, err)
+	_, err = store.SendMessage(chGeneral.ID, bob.ID, "general chatter", nil, nil, nil)
+	require.NoError(t, err)
+	mMent, err := store.SendMessage(chGeneral.ID, bob.ID, "ping @agent-a", nil, []string{agent.ID}, nil)
+	require.NoError(t, err)
+	mOwn, err := store.SendMessage(chOwn, bob.ID, "task for you", nil, nil, nil)
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{
+			ID:       "uuid-agent",
+			Username: "agent-a",
+			Type:     "agent",
+		})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"?since=0", nil)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	// Replay yields only mMent and mOwn
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, r1, err := conn.ReadMessage()
+	require.NoError(t, err)
+	var p1 notificationPayload
+	require.NoError(t, json.Unmarshal(r1, &p1))
+	require.Equal(t, mMent, p1.ID)
+
+	_, r2, err := conn.ReadMessage()
+	require.NoError(t, err)
+	var p2 notificationPayload
+	require.NoError(t, json.Unmarshal(r2, &p2))
+	require.Equal(t, mOwn, p2.ID)
+
+	// Live: unmentioned message in general is suppressed; DM wakes agent
+	mGenLive, err := store.SendMessage(chGeneral.ID, bob.ID, "more chatter", nil, nil, nil)
+	require.NoError(t, err)
+	hub.BroadcastMessage(chGeneral.ID, "general", "channel", domain.Message{
+		ID: mGenLive, ChannelID: chGeneral.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "more chatter", CreatedAt: time.Now(),
+	}, nil, nil, store)
+
+	dmName, _, err := store.OpenDM(bob.ID, agent.ID, "agent-a")
+	require.NoError(t, err)
+	dmCh, err := store.GetChannelByName(dmName)
+	require.NoError(t, err)
+	mDM, err := store.SendMessage(dmCh.ID, bob.ID, "direct hello", nil, nil, nil)
+	require.NoError(t, err)
+	hub.BroadcastMessage(dmCh.ID, dmName, "dm", domain.Message{
+		ID: mDM, ChannelID: dmCh.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "direct hello", CreatedAt: time.Now(),
+	}, nil, nil, store)
+
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, liveRaw, err := conn.ReadMessage()
+	require.NoError(t, err)
+	var live notificationPayload
+	require.NoError(t, json.Unmarshal(liveRaw, &live))
+	require.Equal(t, mDM, live.ID)
+	require.Equal(t, "dm", live.ChannelType)
+	require.Equal(t, "active", live.Urgency)
+}
+
+func TestProvisionCaller_AgentAutoJoinDefaultsToMentions(t *testing.T) {
+	store, _, _ := notifTestSetup(t)
+	_, err := store.CreateChannel("alerts", true, nil, "channel")
+	require.NoError(t, err)
+
+	agentCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
+		ID:       "uuid-agent-auto",
+		Username: "agent-auto",
+		Type:     "agent",
+	})
+	_, agentIdent, err := provisionCaller(agentCtx, store, nil, "general", "alerts")
+	require.NoError(t, err)
+
+	userCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
+		ID:       "uuid-user-auto",
+		Username: "user-auto",
+		Type:     "user",
+	})
+	_, userIdent, err := provisionCaller(userCtx, store, nil, "general", "alerts")
+	require.NoError(t, err)
+
+	genCh, _ := store.GetChannelByName("general")
+	alertsCh, _ := store.GetChannelByName("alerts")
+
+	isMem, lvl, err := store.GetChannelNotifyLevel(genCh.ID, agentIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
+
+	isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, agentIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
+
+	isMem, lvl, err = store.GetChannelNotifyLevel(genCh.ID, userIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyAll, lvl)
+}

@@ -82,7 +82,8 @@ func (s *Store) GetChannelByName(name string) (*domain.Channel, error) {
 func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
 		SELECT DISTINCT c.id, c.name, c.public, c.type, c.created_at,
-			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member
+			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
+			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel' AND (c.public = TRUE OR cm.identity_id IS NOT NULL)
@@ -96,7 +97,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
-		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		channels = append(channels, ch)
@@ -108,7 +109,8 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
 		SELECT c.id, c.name, c.public, c.type, c.created_at,
-			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member
+			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
+			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel'
@@ -122,7 +124,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
-		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		channels = append(channels, ch)
@@ -201,6 +203,63 @@ func (s *Store) IsChannelMember(channelID int64, identityID string) (bool, error
 		return false, fmt.Errorf("check membership: %w", err)
 	}
 	return count > 0, nil
+}
+
+// SetChannelNotifyLevel upserts membership and sets the notification level for identityID on channelID.
+func (s *Store) SetChannelNotifyLevel(channelID int64, identityID string, level string) error {
+	if !domain.ValidNotifyLevel(level) {
+		return fmt.Errorf("invalid notify level %q", level)
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO channel_members (channel_id, identity_id, notify_level)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (channel_id, identity_id) DO UPDATE SET notify_level = EXCLUDED.notify_level
+	`, channelID, identityID, level)
+	if err != nil {
+		return fmt.Errorf("set channel notify level: %w", err)
+	}
+	return nil
+}
+
+// GetChannelNotifyLevel reports membership and the configured notification level for identityID on channelID.
+func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool, string, error) {
+	var level string
+	err := s.db.QueryRow(
+		"SELECT notify_level FROM channel_members WHERE channel_id = $1 AND identity_id = $2",
+		channelID, identityID,
+	).Scan(&level)
+	if err == sql.ErrNoRows {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("get channel notify level: %w", err)
+	}
+	return true, level, nil
+}
+
+// ListChannelWatches returns all non-DM channels where identityID is a member along with notify_level.
+func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
+	rows, err := s.db.Query(`
+		SELECT c.id, c.name, c.type, cm.notify_level
+		FROM channels c
+		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
+		WHERE c.type = 'channel'
+		ORDER BY c.name
+	`, identityID)
+	if err != nil {
+		return nil, fmt.Errorf("list channel watches: %w", err)
+	}
+	defer rows.Close()
+
+	var watches []domain.ChannelWatch
+	for rows.Next() {
+		var w domain.ChannelWatch
+		if err := rows.Scan(&w.ChannelID, &w.Channel, &w.ChannelType, &w.NotifyLevel); err != nil {
+			return nil, fmt.Errorf("scan channel watch: %w", err)
+		}
+		watches = append(watches, w)
+	}
+	return watches, rows.Err()
 }
 
 // ListDMsForUser returns all DM channels the identity is a member of,

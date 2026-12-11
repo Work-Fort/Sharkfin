@@ -32,6 +32,7 @@ func TestSendFromCredentialsFileAndStdin(t *testing.T) {
 	defer srv.Close()
 
 	xdg := t.TempDir()
+	t.Chdir(xdg)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
 	t.Setenv("SHARKFIN_TOKEN_FILE", "")
@@ -75,6 +76,7 @@ func TestSendFromCredentialsFileAndStdin(t *testing.T) {
 
 func TestSendReturnsErrorWhenCredentialsMissingOrRejected(t *testing.T) {
 	xdg := t.TempDir()
+	t.Chdir(xdg)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
 	t.Setenv("SHARKFIN_TOKEN_FILE", "")

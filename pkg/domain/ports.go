@@ -32,6 +32,9 @@ type ChannelStore interface {
 	AddChannelMember(channelID int64, identityID string) error
 	ChannelMemberUsernames(channelID int64) ([]string, error)
 	IsChannelMember(channelID int64, identityID string) (bool, error)
+	SetChannelNotifyLevel(channelID int64, identityID string, level string) error
+	GetChannelNotifyLevel(channelID int64, identityID string) (isMember bool, level string, err error)
+	ListChannelWatches(identityID string) ([]ChannelWatch, error)
 	GetServiceMemberUsernames(channelID int64) ([]string, error)
 	ListDMsForUser(identityID string) ([]DMInfo, error)
 	ListAllDMs() ([]AllDMInfo, error)

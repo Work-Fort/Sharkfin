@@ -216,17 +216,22 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	type channelResp struct {
-		ID     int64  `json:"id"`
-		Name   string `json:"name"`
-		Public bool   `json:"public"`
-		Member bool   `json:"member"`
+		ID          int64  `json:"id"`
+		Name        string `json:"name"`
+		Public      bool   `json:"public"`
+		Member      bool   `json:"member"`
+		NotifyLevel string `json:"notify_level,omitempty"`
 	}
 	var out []channelResp
 	for _, ch := range channels {
 		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
 			continue
 		}
-		out = append(out, channelResp{ID: ch.ID, Name: ch.Name, Public: ch.Public, Member: ch.Member})
+		nl := ""
+		if ch.Member {
+			nl = ch.NotifyLevel
+		}
+		out = append(out, channelResp{ID: ch.ID, Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
 	}
 	if out == nil {
 		out = []channelResp{}
@@ -300,6 +305,102 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// --- GET /api/v1/watches ---
+
+func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) {
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	if identity == nil {
+		return
+	}
+	watches, err := h.store.ListChannelWatches(identity.ID)
+	if err != nil {
+		log.Error("rest: list watches", "err", err)
+		http.Error(w, "list watches failed", http.StatusInternalServerError)
+		return
+	}
+	q := r.URL.Query()
+	includeMuted := q.Get("all") == "true" || q.Get("all") == "1" || q.Get("include_muted") == "true"
+
+	type watchResp struct {
+		Channel     string `json:"channel"`
+		NotifyLevel string `json:"notify_level"`
+	}
+	out := make([]watchResp, 0, len(watches))
+	for _, cw := range watches {
+		if !checkPolicyChannel(h.policy, caller, cw.Channel, "read") {
+			continue
+		}
+		if !includeMuted && cw.NotifyLevel == domain.NotifyNone {
+			continue
+		}
+		out = append(out, watchResp{
+			Channel:     cw.Channel,
+			NotifyLevel: cw.NotifyLevel,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// --- PUT /api/v1/channels/{channel}/notify ---
+
+func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	if identity == nil {
+		return
+	}
+	var req struct {
+		Level string `json:"level"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "level must be one of: all, mentions, none", http.StatusBadRequest)
+		return
+	}
+	req.Level = strings.ToLower(strings.TrimSpace(req.Level))
+	if !domain.ValidNotifyLevel(req.Level) {
+		http.Error(w, "level must be one of: all, mentions, none", http.StatusBadRequest)
+		return
+	}
+
+	channelName := r.PathValue("channel")
+	ch, err := h.store.GetChannelByName(channelName)
+	if err != nil {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
+		return
+	}
+
+	if req.Level == domain.NotifyNone {
+		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			log.Error("rest: check channel membership", "err", err)
+			http.Error(w, "set notify level failed", http.StatusInternalServerError)
+			return
+		}
+		if isMember {
+			if err := h.store.SetChannelNotifyLevel(ch.ID, identity.ID, domain.NotifyNone); err != nil {
+				log.Error("rest: set notify level", "err", err)
+				http.Error(w, "set notify level failed", http.StatusInternalServerError)
+				return
+			}
+		}
+	} else {
+		if err := h.store.SetChannelNotifyLevel(ch.ID, identity.ID, req.Level); err != nil {
+			log.Error("rest: set notify level", "err", err)
+			http.Error(w, "set notify level failed", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"channel":      ch.Name,
+		"notify_level": req.Level,
+	})
 }
 
 // --- POST /api/v1/channels/{channel}/messages ---

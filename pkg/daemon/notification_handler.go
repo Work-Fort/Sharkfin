@@ -283,29 +283,18 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 		}
 	}
 
-	if mentioned {
-		return &notificationPayload{
-			ID:          msg.MessageID,
-			Channel:     msg.ChannelName,
-			ChannelType: msg.ChannelType,
-			From:        msg.From,
-			FromType:    fromType,
-			Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
-			Body:        body,
-			Urgency:     "active",
-			Route:       "/chat",
-			SentAt:      sentAt.UTC().Format(time.RFC3339),
-		}
+	ch, err := h.store.GetChannelByName(msg.ChannelName)
+	if err != nil {
+		return nil
+	}
+	isMember, level, err := h.store.GetChannelNotifyLevel(ch.ID, identityID)
+	if err != nil || !isMember {
+		return nil
 	}
 
-	// DM — always active urgency for the other participant.
+	// DM — always active urgency for the other participant unless explicitly muted.
 	if msg.ChannelType == "dm" {
-		ch, err := h.store.GetChannelByName(msg.ChannelName)
-		if err != nil {
-			return nil
-		}
-		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-		if err != nil || !isMember {
+		if level == domain.NotifyNone {
 			return nil
 		}
 		return &notificationPayload{
@@ -322,42 +311,66 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 		}
 	}
 
-	// Regular channel message — check membership.
-	ch, err := h.store.GetChannelByName(msg.ChannelName)
-	if err != nil {
+	switch level {
+	case domain.NotifyNone:
 		return nil
-	}
-	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-	if err != nil || !isMember {
-		return nil // skip channels the user hasn't joined
-	}
-
-	if isAlertmanagerMessage(msg.Metadata) {
+	case domain.NotifyMentions:
+		if !mentioned {
+			return nil
+		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
 			Channel:     msg.ChannelName,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
 			FromType:    fromType,
-			Title:       fmt.Sprintf("Alert in #%s", msg.ChannelName),
+			Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
 			Body:        body,
 			Urgency:     "active",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
 		}
-	}
-
-	return &notificationPayload{
-		ID:          msg.MessageID,
-		Channel:     msg.ChannelName,
-		ChannelType: msg.ChannelType,
-		From:        msg.From,
-		FromType:    fromType,
-		Title:       fmt.Sprintf("New message in #%s", msg.ChannelName),
-		Body:        body,
-		Urgency:     "passive",
-		Route:       "/chat",
-		SentAt:      sentAt.UTC().Format(time.RFC3339),
+	default: // domain.NotifyAll
+		if mentioned {
+			return &notificationPayload{
+				ID:          msg.MessageID,
+				Channel:     msg.ChannelName,
+				ChannelType: msg.ChannelType,
+				From:        msg.From,
+				FromType:    fromType,
+				Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
+				Body:        body,
+				Urgency:     "active",
+				Route:       "/chat",
+				SentAt:      sentAt.UTC().Format(time.RFC3339),
+			}
+		}
+		if isAlertmanagerMessage(msg.Metadata) {
+			return &notificationPayload{
+				ID:          msg.MessageID,
+				Channel:     msg.ChannelName,
+				ChannelType: msg.ChannelType,
+				From:        msg.From,
+				FromType:    fromType,
+				Title:       fmt.Sprintf("Alert in #%s", msg.ChannelName),
+				Body:        body,
+				Urgency:     "active",
+				Route:       "/chat",
+				SentAt:      sentAt.UTC().Format(time.RFC3339),
+			}
+		}
+		return &notificationPayload{
+			ID:          msg.MessageID,
+			Channel:     msg.ChannelName,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			Title:       fmt.Sprintf("New message in #%s", msg.ChannelName),
+			Body:        body,
+			Urgency:     "passive",
+			Route:       "/chat",
+			SentAt:      sentAt.UTC().Format(time.RFC3339),
+		}
 	}
 }
 

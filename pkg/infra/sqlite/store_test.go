@@ -1445,6 +1445,93 @@ func TestSessionLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrSessionNotFound)
 }
 
+func TestChannelNotifyLevelsAndWatches(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
+
+	chAll, err := s.CreateChannel("chan-all", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	chMentions, err := s.CreateChannel("chan-mentions", true, []string{bobID}, "channel")
+	require.NoError(t, err)
+	chNone, err := s.CreateChannel("chan-none", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	dmName, _, err := s.OpenDM(aliceID, bobID, "bob")
+	require.NoError(t, err)
+	dmCh, err := s.GetChannelByName(dmName)
+	require.NoError(t, err)
+
+	// Invalid level rejected
+	require.Error(t, s.SetChannelNotifyLevel(chAll, aliceID, "loud"))
+
+	// Default on existing member is "all"; non-member returns false
+	isMem, lvl, err := s.GetChannelNotifyLevel(chAll, aliceID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyAll, lvl)
+
+	isMem, lvl, err = s.GetChannelNotifyLevel(chMentions, aliceID)
+	require.NoError(t, err)
+	require.False(t, isMem)
+	require.Equal(t, "", lvl)
+
+	// SetChannelNotifyLevel joins if absent and updates if present
+	require.NoError(t, s.SetChannelNotifyLevel(chMentions, aliceID, domain.NotifyMentions))
+	isMem, lvl, err = s.GetChannelNotifyLevel(chMentions, aliceID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
+
+	require.NoError(t, s.SetChannelNotifyLevel(chNone, aliceID, domain.NotifyNone))
+
+	// ListChannelWatches excludes DMs and returns ordered non-DM memberships
+	watches, err := s.ListChannelWatches(aliceID)
+	require.NoError(t, err)
+	require.Len(t, watches, 3)
+	require.Equal(t, "chan-all", watches[0].Channel)
+	require.Equal(t, domain.NotifyAll, watches[0].NotifyLevel)
+	require.Equal(t, "chan-mentions", watches[1].Channel)
+	require.Equal(t, domain.NotifyMentions, watches[1].NotifyLevel)
+	require.Equal(t, "chan-none", watches[2].Channel)
+	require.Equal(t, domain.NotifyNone, watches[2].NotifyLevel)
+
+	// ListAllChannelsWithMembership populates NotifyLevel
+	allChs, err := s.ListAllChannelsWithMembership(aliceID)
+	require.NoError(t, err)
+	levelByCh := map[string]string{}
+	for _, c := range allChs {
+		levelByCh[c.Name] = c.NotifyLevel
+	}
+	require.Equal(t, domain.NotifyAll, levelByCh["chan-all"])
+	require.Equal(t, domain.NotifyMentions, levelByCh["chan-mentions"])
+	require.Equal(t, domain.NotifyNone, levelByCh["chan-none"])
+	require.Equal(t, "", levelByCh["general"])
+
+	// GetMessagesSince honors notify_level (all, mentions, none, dm)
+	_, err = s.SendMessage(chAll, bobID, "msg all", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(chMentions, bobID, "noise", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(chMentions, bobID, "ping @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(chNone, bobID, "muted @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(dmCh.ID, bobID, "hi alice", nil, nil, nil)
+	require.NoError(t, err)
+
+	got, err := s.GetMessagesSince(aliceID, 0, 50)
+	require.NoError(t, err)
+	var bodies []string
+	for _, m := range got {
+		bodies = append(bodies, m.ChannelName+":"+m.Body)
+	}
+	require.Equal(t, []string{
+		"chan-all:msg all",
+		"chan-mentions:ping @alice",
+		dmName + ":hi alice",
+	}, bodies)
+}
+
 // --- Compile-time check ---
 
 func TestStoreImplementsDomainStore(t *testing.T) {
