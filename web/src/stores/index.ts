@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createRoot } from 'solid-js';
+import { createSignal, createRoot, onCleanup } from 'solid-js';
 import { getClient } from '../client';
 import { createChannelStore } from './channels';
 import { createMessageStore } from './messages';
@@ -15,6 +15,7 @@ const [loading, setLoading] = createSignal(true);
 // Prevents banner flashing during rapid reconnect cycles.
 const [disconnected, setDisconnected] = createSignal(false);
 let _reconnectDebounce: ReturnType<typeof setTimeout> | null = null;
+let _lastRefreshAt = 0;
 
 // Permissions are created at module level (outside createRoot) so that
 // SolidJS components in the shell's render tree can track the signal.
@@ -25,6 +26,7 @@ let _permissions: ReturnType<typeof createPermissionStore> | null = null;
 let _stores: ReturnType<typeof createStores> | null = null;
 let _dispose: (() => void) | null = null;
 let _initPromise: Promise<void> | null = null;
+let _detachClientListeners: (() => void) | null = null;
 
 function createStores() {
   const client = getClient();
@@ -38,6 +40,40 @@ function createStores() {
   return { channels, messages, users, unread, permissions: _permissions! };
 }
 
+function refreshAll(): void {
+  if (!_stores) return;
+  _lastRefreshAt = Date.now();
+  const stores = _stores;
+  const client = getClient();
+  const activeCh = stores.channels.activeChannel();
+
+  client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
+  client.dmList().then((dms) => stores.channels.setDms?.(dms)).catch(() => {});
+  client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
+  client
+    .unreadCounts()
+    .then((counts) => {
+      const currentCh = stores.channels.activeChannel();
+      stores.unread.setUnreads?.(
+        currentCh
+          ? counts.map((u) =>
+              u.channel === currentCh ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
+            )
+          : counts,
+      );
+    })
+    .catch(() => {});
+  client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
+  stores.messages.refresh().catch(() => {});
+
+  if (activeCh) {
+    const chObj = stores.channels.channels().find((c) => c.name === activeCh);
+    if (!chObj || chObj.member) {
+      client.markRead(activeCh).catch(() => {});
+    }
+  }
+}
+
 export async function initApp(): Promise<void> {
   if (_stores) return;
   if (_initPromise) return _initPromise;
@@ -49,22 +85,31 @@ export async function initApp(): Promise<void> {
     // Don't fetch capabilities here — client isn't connected yet.
     _permissions = createPermissionStore();
 
-    client.on('disconnect', () => {
+    const onDisconnect = () => {
       setConnectionState('disconnected');
-      if (_reconnectDebounce) { clearTimeout(_reconnectDebounce); _reconnectDebounce = null; }
+      if (_reconnectDebounce) {
+        clearTimeout(_reconnectDebounce);
+        _reconnectDebounce = null;
+      }
       setDisconnected(true);
-    });
-    client.on('reconnect', () => {
+    };
+    const onReconnect = () => {
       setConnectionState('connected');
       // Delay clearing the banner so it doesn't flash during rapid reconnect cycles.
       if (_reconnectDebounce) clearTimeout(_reconnectDebounce);
-      _reconnectDebounce = setTimeout(() => { setDisconnected(false); _reconnectDebounce = null; }, 2000);
-      const stores = getStores();
-      client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
-      client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
-      client.unreadCounts().then((counts) => stores.unread.setUnreads?.(counts)).catch(() => {});
-      client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
-    });
+      _reconnectDebounce = setTimeout(() => {
+        setDisconnected(false);
+        _reconnectDebounce = null;
+      }, 2000);
+      refreshAll();
+    };
+
+    client.on('disconnect', onDisconnect);
+    client.on('reconnect', onReconnect);
+    _detachClientListeners = () => {
+      client.off?.('disconnect', onDisconnect);
+      client.off?.('reconnect', onReconnect);
+    };
 
     await client.connect();
     setConnectionState('connected');
@@ -80,9 +125,35 @@ export async function initApp(): Promise<void> {
     createRoot((dispose) => {
       _stores = createStores();
       _dispose = dispose;
+
+      const onResume = () => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (connectionState() !== 'connected') return;
+        if (Date.now() - _lastRefreshAt < 500) return;
+        refreshAll();
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onResume);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('focus', onResume);
+        window.addEventListener('online', onResume);
+      }
+      onCleanup(() => {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onResume);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', onResume);
+          window.removeEventListener('online', onResume);
+        }
+      });
     });
     setLoading(false);
   })().catch((err) => {
+    _detachClientListeners?.();
+    _detachClientListeners = null;
     _initPromise = null;
     throw err;
   });
@@ -98,10 +169,18 @@ export function getStores() {
 export { connectionState, disconnected, loading };
 
 export function resetStores(): void {
+  if (_reconnectDebounce) {
+    clearTimeout(_reconnectDebounce);
+    _reconnectDebounce = null;
+  }
+  _detachClientListeners?.();
+  _detachClientListeners = null;
+  _lastRefreshAt = 0;
   _dispose?.();
   _dispose = null;
   _stores = null;
   _initPromise = null;
   setConnectionState('connecting');
+  setDisconnected(false);
   setLoading(true);
 }

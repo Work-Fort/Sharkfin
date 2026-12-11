@@ -87,4 +87,106 @@ describe('createMessageStore', () => {
 
     expect(store.messages()).toHaveLength(0);
   });
+
+  it('deduplicates incoming broadcast messages by id', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([
+      { id: 10, from: 'alice', body: 'initial', sentAt: '2026-03-15T09:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    client._emit('message', {
+      id: 10, channel: 'general', channelType: 'public',
+      from: 'alice', body: 'initial', sentAt: '2026-03-15T09:00:00Z',
+    } as BroadcastMessage);
+    client._emit('message', {
+      id: 11, channel: 'general', channelType: 'public',
+      from: 'bob', body: 'new one', sentAt: '2026-03-15T09:01:00Z',
+    } as BroadcastMessage);
+    client._emit('message', {
+      id: 11, channel: 'general', channelType: 'public',
+      from: 'bob', body: 'new one', sentAt: '2026-03-15T09:01:00Z',
+    } as BroadcastMessage);
+
+    expect(store.messages().map((m) => m.id)).toEqual([10, 11]);
+  });
+
+  it('refresh re-fetches history and preserves newer live messages without duplicates', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([
+      { id: 1, from: 'alice', body: 'first', sentAt: '2026-03-15T09:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    // Deferred history fetch so we can simulate a live broadcast arriving mid-flight.
+    let resolveHistory!: (msgs: Message[]) => void;
+    client.history.mockImplementationOnce(
+      () => new Promise<Message[]>((resolve) => { resolveHistory = resolve; }),
+    );
+
+    const refreshPromise = store.refresh();
+    client._emit('message', {
+      id: 4, channel: 'general', channelType: 'public',
+      from: 'carol', body: 'live-4', sentAt: '2026-03-15T09:03:00Z',
+    } as BroadcastMessage);
+
+    resolveHistory([
+      { id: 1, from: 'alice', body: 'first', sentAt: '2026-03-15T09:00:00Z' },
+      { id: 2, from: 'bob', body: 'missed-2', sentAt: '2026-03-15T09:01:00Z' },
+      { id: 3, from: 'bob', body: 'missed-3', sentAt: '2026-03-15T09:02:00Z' },
+    ]);
+    await refreshPromise;
+
+    expect(store.messages().map((m) => m.id)).toEqual([1, 2, 3, 4]);
+    expect(store.messages()[1].body).toBe('missed-2');
+    expect(store.messages()[3].body).toBe('live-4');
+  });
+
+  it('refresh ignores stale response if active channel changes while in flight', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active, setActive] = createSignal('general');
+
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    let resolveStale!: (msgs: Message[]) => void;
+    client.history.mockImplementationOnce(
+      () => new Promise<Message[]>((resolve) => { resolveStale = resolve; }),
+    );
+    const staleRefresh = store.refresh();
+
+    client.history.mockResolvedValueOnce([
+      { id: 99, from: 'bob', body: 'in random', sentAt: '2026-03-15T09:05:00Z' },
+    ]);
+    setActive('random');
+    await flushPromises();
+
+    resolveStale([
+      { id: 10, from: 'alice', body: 'stale general', sentAt: '2026-03-15T09:04:00Z' },
+    ]);
+    await staleRefresh;
+
+    expect(store.messages()).toEqual([
+      { id: 99, from: 'bob', body: 'in random', sentAt: '2026-03-15T09:05:00Z' },
+    ]);
+  });
 });
