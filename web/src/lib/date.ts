@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-/** Formats an ISO timestamp string as local HH:MM. */
-export function formatTime(iso: string): string {
+/** Formats an ISO timestamp string in the user's locale short time format (12h without leading zero, or 24h when configured). */
+export function formatTime(iso: string, locale?: string | string[]): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString(locale, { timeStyle: 'short' });
 }
 
 /** Returns true if two ISO timestamps fall on the same local calendar day. */
