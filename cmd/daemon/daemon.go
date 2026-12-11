@@ -127,6 +127,14 @@ func NewDaemonCmd(version string) *cobra.Command {
 					}
 				}
 			}
+			var autoJoinChannels []string
+			if rawAuto := viper.GetString("auto-join-channels"); rawAuto != "" {
+				for _, part := range strings.Split(rawAuto, ",") {
+					if ch := strings.TrimSpace(part); ch != "" {
+						autoJoinChannels = append(autoJoinChannels, ch)
+					}
+				}
+			}
 
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
@@ -145,6 +153,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				AlertmanagerWebhookSecret: amSecret,
 				AlertmanagerChannel:       viper.GetString("alertmanager-channel"),
 				SeedChannels:              seedChannels,
+				AutoJoinChannels:          autoJoinChannels,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -218,6 +227,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"alertmanager-webhook-secret-file", "", "Path to file containing the Alertmanager webhook secret"},
 		{"alertmanager-channel", "alerts", "Target channel name for Alertmanager webhook notifications"},
 		{"seed-channels", "", "Comma-separated list of public channels to ensure exist on startup"},
+		{"auto-join-channels", "general", "Comma-separated list of public channels to auto-join authorized callers into"},
 	}
 	for _, f := range flags {
 		cmd.Flags().String(f.name, f.def, f.desc)

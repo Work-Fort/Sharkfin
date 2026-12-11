@@ -3,12 +3,16 @@ package admin
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
@@ -39,6 +43,7 @@ func NewAdminCmd() *cobra.Command {
 		newGrantCmd(),
 		newRevokeCmd(),
 		newListRolesCmd(),
+		newKeyCmd(),
 	)
 
 	return cmd
@@ -187,4 +192,167 @@ func newListRolesCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newKeyCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "key",
+		Short: "Issue and revoke revocable per-agent API keys",
+	}
+	cmd.AddCommand(
+		newKeyCreateCmd(),
+		newKeyRevokeCmd(),
+	)
+	return cmd
+}
+
+func newKeyCreateCmd() *cobra.Command {
+	var (
+		identityName string
+		identType    string
+		displayName  string
+		ttlStr       string
+		joinRaw      string
+		outFile      string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Mint a revocable key bound to an agent or service identity",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := strings.TrimSpace(identityName)
+			if name == "" {
+				return fmt.Errorf("--identity is required")
+			}
+			switch identType {
+			case "agent", "service", "user":
+			default:
+				return fmt.Errorf("invalid --type %q (want agent, service, or user)", identType)
+			}
+			ttl, err := time.ParseDuration(ttlStr)
+			if err != nil || ttl <= 0 {
+				return fmt.Errorf("invalid --ttl %q: must be a positive duration (e.g. 2160h)", ttlStr)
+			}
+			disp := strings.TrimSpace(displayName)
+			if disp == "" {
+				disp = name
+			}
+
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			ident, err := s.UpsertIdentity("key:"+name, name, disp, identType, identType)
+			if err != nil {
+				return fmt.Errorf("upsert identity: %w", err)
+			}
+
+			if strings.TrimSpace(joinRaw) != "" {
+				for _, rawCh := range strings.Split(joinRaw, ",") {
+					chName := strings.TrimSpace(rawCh)
+					if chName == "" {
+						continue
+					}
+					ch, err := s.GetChannelByName(chName)
+					if err != nil {
+						return fmt.Errorf("join channel %q: %w", chName, err)
+					}
+					isMember, err := s.IsChannelMember(ch.ID, ident.ID)
+					if err != nil {
+						return fmt.Errorf("check membership %q: %w", chName, err)
+					}
+					if !isMember {
+						if err := s.AddChannelMember(ch.ID, ident.ID); err != nil {
+							return fmt.Errorf("add member %q: %w", chName, err)
+						}
+					}
+				}
+			}
+
+			sm := auth.NewSessionManager(s, ttl)
+			rawKey, expiresAt, err := sm.Create(ident.ID, "api_key", nil)
+			if err != nil {
+				return fmt.Errorf("create key: %w", err)
+			}
+
+			if outFile != "" {
+				if err := os.MkdirAll(filepath.Dir(outFile), 0700); err != nil {
+					return fmt.Errorf("create credentials dir: %w", err)
+				}
+				if err := os.WriteFile(outFile, []byte(rawKey+"\n"), 0600); err != nil {
+					return fmt.Errorf("write %s: %w", outFile, err)
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "Issued key for %s (type=%s, expires_at=%s) -> %s (mode 0600)\n",
+					ident.Username, ident.Type, expiresAt.UTC().Format(time.RFC3339), outFile)
+				return nil
+			}
+
+			fmt.Fprintln(cmd.OutOrStdout(), rawKey)
+			fmt.Fprintf(cmd.ErrOrStderr(), "Issued key for %s (type=%s, expires_at=%s)\n",
+				ident.Username, ident.Type, expiresAt.UTC().Format(time.RFC3339))
+			return nil
+		},
+	}
+
+	flags := cmd.Flags()
+	flags.StringVar(&identityName, "identity", "", "Identity username bound to this key (required)")
+	flags.StringVar(&identType, "type", "agent", "Identity type: agent, service, or user")
+	flags.StringVar(&displayName, "display-name", "", "Optional display name (defaults to --identity)")
+	flags.StringVar(&ttlStr, "ttl", "2160h", "Key lifetime duration (e.g. 2160h for 90 days)")
+	flags.StringVar(&joinRaw, "join", "", "Comma-separated list of existing channels to join")
+	flags.StringVar(&outFile, "out", "", "Write key to file (mode 0600) instead of stdout")
+
+	return cmd
+}
+
+func newKeyRevokeCmd() *cobra.Command {
+	var filePath string
+
+	cmd := &cobra.Command{
+		Use:   "revoke [key|-]",
+		Short: "Revoke an issued agent/service API key",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var rawKey string
+			switch {
+			case filePath != "":
+				b, err := os.ReadFile(filePath)
+				if err != nil {
+					return fmt.Errorf("read %s: %w", filePath, err)
+				}
+				rawKey = strings.TrimSpace(string(b))
+			case len(args) == 1 && args[0] == "-":
+				b, err := io.ReadAll(cmd.InOrStdin())
+				if err != nil {
+					return fmt.Errorf("read stdin: %w", err)
+				}
+				rawKey = strings.TrimSpace(string(b))
+			case len(args) == 1:
+				rawKey = strings.TrimSpace(args[0])
+			default:
+				return fmt.Errorf("provide a key, '-', or --file <path>")
+			}
+			if rawKey == "" {
+				return fmt.Errorf("key is empty")
+			}
+
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			if err := auth.NewSessionManager(s, 0).Revoke(rawKey); err != nil {
+				return fmt.Errorf("revoke key: %w", err)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "Revoked key")
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filePath, "file", "", "Path to file containing the key to revoke")
+	return cmd
 }

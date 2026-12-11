@@ -58,11 +58,17 @@ type SharkfinMCP struct {
 	hub       *Hub
 	presence  *PresenceHandler
 	policy    *policy.Reloader
+	autoJoin  []string
 }
 
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (s *SharkfinMCP) SetPolicy(pol *policy.Reloader) {
 	s.policy = pol
+}
+
+// SetAutoJoinChannels configures the public channels newly provisioned callers auto-join.
+func (s *SharkfinMCP) SetAutoJoinChannels(channels []string) {
+	s.autoJoin = channels
 }
 
 // NewSharkfinMCP creates the MCP server and registers all tools.
@@ -121,7 +127,7 @@ func (s *SharkfinMCP) Server() *server.MCPServer {
 // authMiddleware authenticates and auto-provisions identities from request context.
 func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		caller, localIdent, err := provisionCaller(ctx, s.store, s.policy)
+		caller, localIdent, err := provisionCaller(ctx, s.store, s.policy, s.autoJoin...)
 		if err != nil {
 			if errors.Is(err, errForbidden) {
 				return mcp.NewToolResultError("forbidden by policy"), nil

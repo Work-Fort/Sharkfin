@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+package admin
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
+)
+
+func TestAdminKeyCreateAndRevoke(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+	credPath := filepath.Join(dir, "creds", "agent.key")
+
+	// Pre-initialize database (seeds #general) and close before invoking CLI.
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	// Issue key for agent-infra-claude joining #general and writing to --out.
+	createCmd := NewAdminCmd()
+	var stdout, stderr bytes.Buffer
+	createCmd.SetOut(&stdout)
+	createCmd.SetErr(&stderr)
+	createCmd.SetArgs([]string{
+		"key", "create",
+		"--db", dbPath,
+		"--identity", "agent-infra-claude",
+		"--type", "agent",
+		"--ttl", "24h",
+		"--join", "general",
+		"--out", credPath,
+	})
+	require.NoError(t, createCmd.Execute())
+	require.Empty(t, stdout.String(), "raw key must not be printed to stdout when --out is used")
+	require.Contains(t, stderr.String(), "agent-infra-claude")
+
+	info, err := os.Stat(credPath)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+
+	keyBytes, err := os.ReadFile(credPath)
+	require.NoError(t, err)
+	rawKey := strings.TrimSpace(string(keyBytes))
+	require.True(t, strings.HasPrefix(rawKey, auth.SessionTokenPrefix))
+
+	// Verify key validates via SessionManager with agent identity matching policy rules, and #general membership.
+	s, err = sqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer s.Close()
+
+	sm := auth.NewSessionManager(s, 0)
+	ident, _, err := sm.Validate(rawKey)
+	require.NoError(t, err)
+	require.Equal(t, "agent-infra-claude", ident.Username)
+	require.Equal(t, "agent", ident.Type)
+
+	pol, err := policy.Parse([]byte(`{
+		"groups": {"ops": ["agent-infra-claude"]},
+		"channels": [{"channel": "agent-infra-*", "read": ["group:ops"], "write": ["group:ops"]}]
+	}`))
+	require.NoError(t, err)
+	require.True(t, pol.CanChannel(ident.ID, ident.Username, ident.Groups, "agent-infra-claude", "write"))
+
+	genCh, err := s.GetChannelByName("general")
+	require.NoError(t, err)
+	localIdent, err := s.GetIdentityByUsername("agent-infra-claude")
+	require.NoError(t, err)
+	isMember, err := s.IsChannelMember(genCh.ID, localIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMember)
+
+	// Revoke via --file and verify key is rejected.
+	revokeCmd := NewAdminCmd()
+	var revOut bytes.Buffer
+	revokeCmd.SetOut(&revOut)
+	revokeCmd.SetArgs([]string{
+		"key", "revoke",
+		"--db", dbPath,
+		"--file", credPath,
+	})
+	require.NoError(t, revokeCmd.Execute())
+
+	_, _, err = sm.Validate(rawKey)
+	require.Error(t, err)
+}

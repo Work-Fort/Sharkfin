@@ -45,26 +45,28 @@ type notificationMsg struct {
 }
 
 type watchOptions struct {
-	addr         string
-	token        string
-	tokenFile    string
-	apiKey       string
-	clientCert   string
-	clientKey    string
-	caCert       string
-	once         bool
-	burst        time.Duration
-	channels     []string
-	urgency      string
-	fromType     string
-	prefix       string
-	format       string
-	since        int64
-	stateFile    string
-	noState      bool
-	pingInterval time.Duration
-	pongTimeout  time.Duration
-	out          io.Writer
+	addr            string
+	token           string
+	tokenFile       string
+	credentialsFile string
+	apiKey          string
+	clientCert      string
+	clientKey       string
+	caCert          string
+	once            bool
+	join            bool
+	burst           time.Duration
+	channels        []string
+	urgency         string
+	fromType        string
+	prefix          string
+	format          string
+	since           int64
+	stateFile       string
+	noState         bool
+	pingInterval    time.Duration
+	pongTimeout     time.Duration
+	out             io.Writer
 }
 
 var errUnauthorized = errors.New("watch: authentication rejected by server")
@@ -100,11 +102,13 @@ cursor, and exits 0 — ideal for waking agents from background tasks.`,
 	flags := cmd.Flags()
 	flags.StringVar(&opts.token, "token", "", "Bearer token (OIDC JWT or sf_sess_ session token)")
 	flags.StringVar(&opts.tokenFile, "token-file", "", "Path to file containing Bearer token")
+	flags.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file (defaults to $XDG_CONFIG_HOME/sharkfin/credentials)")
 	flags.StringVar(&opts.apiKey, "api-key", "", "API key for Authorization: ApiKey-v1")
 	flags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
 	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
 	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
 	flags.BoolVar(&opts.once, "once", false, "Wait for first matching message + burst, update cursor, and exit")
+	flags.BoolVar(&opts.join, "join", false, "Ensure membership in each literal --channel via POST /api/v1/channels/{channel}/join before watching")
 	flags.DurationVar(&opts.burst, "burst", 3*time.Second, "Burst collection window after first message in --once mode")
 	flags.StringSliceVar(&opts.channels, "channel", nil, "Channel glob filter (repeatable or comma-separated)")
 	flags.StringVar(&opts.urgency, "urgency", "all", "Filter by urgency: all, active, or passive")
@@ -145,6 +149,13 @@ func validateOptions(opts *watchOptions) error {
 			return fmt.Errorf("read --token-file: %w", err)
 		}
 		opts.token = strings.TrimSpace(string(raw))
+	}
+	if opts.token == "" && opts.apiKey == "" && opts.clientCert == "" {
+		tok, _, err := config.LoadCredentialsFile(opts.credentialsFile)
+		if err != nil {
+			return err
+		}
+		opts.token = tok
 	}
 	return nil
 }
@@ -345,6 +356,12 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 	}
 	hdr := buildAuthHeader(opts)
 
+	if opts.join {
+		if err := joinWatchChannels(ctx, opts, dialer, useTLS, hdr); err != nil {
+			return err
+		}
+	}
+
 	statePath := opts.stateFile
 	if !opts.noState && statePath == "" {
 		statePath = defaultStateFilePath(opts)
@@ -398,6 +415,73 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 			backoff = maxBackoff
 		}
 	}
+}
+
+func joinWatchChannels(ctx context.Context, opts *watchOptions, dialer *websocket.Dialer, useTLS bool, hdr http.Header) error {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if dialer.TLSClientConfig != nil {
+		transport.TLSClientConfig = dialer.TLSClientConfig
+	}
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
+
+	for _, rawCh := range opts.channels {
+		ch := strings.TrimSpace(rawCh)
+		if ch == "" || strings.ContainsAny(ch, "*?[") {
+			continue
+		}
+		joinURL, err := buildJoinURL(opts.addr, useTLS, ch)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, joinURL, nil)
+		if err != nil {
+			return err
+		}
+		for k, vals := range hdr {
+			for _, v := range vals {
+				req.Header.Add(k, v)
+			}
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("join channel %q: %w", ch, err)
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("join channel %q (%s): %s", ch, resp.Status, strings.TrimSpace(string(body)))
+		}
+	}
+	return nil
+}
+
+func buildJoinURL(addr string, useTLS bool, channel string) (string, error) {
+	raw := strings.TrimSpace(addr)
+	if raw == "" {
+		return "", errors.New("daemon address is empty")
+	}
+	if !strings.Contains(raw, "://") {
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		raw = scheme + "://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse daemon address %q: %w", addr, err)
+	}
+	switch u.Scheme {
+	case "http", "https":
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	default:
+		return "", fmt.Errorf("unsupported daemon URL scheme %q", u.Scheme)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/channels/" + url.PathEscape(channel) + "/join"
+	return u.String(), nil
 }
 
 func consumeStream(

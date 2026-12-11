@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/charmbracelet/log"
 
@@ -18,9 +19,9 @@ var (
 )
 
 // provisionCaller validates the caller identity from ctx, enforces policy-level
-// access if a policy reloader is active, upserts the local identity, and syncs
-// the resolved RBAC role.
-func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity, error) {
+// access if a policy reloader is active, upserts the local identity, syncs
+// the resolved RBAC role, and auto-joins any configured public channels.
+func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader, autoJoin ...string) (auth.Identity, *domain.Identity, error) {
 	caller, ok := auth.IdentityFromContext(ctx)
 	if !ok {
 		return auth.Identity{}, nil, errUnauthorized
@@ -52,10 +53,22 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		}
 	}
 
-	if ch, chErr := store.GetChannelByName("general"); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
-		if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
-			if addErr := store.AddChannelMember(ch.ID, localIdent.ID); addErr != nil {
-				log.Warn("identity: failed to auto-join general", "user", localIdent.Username, "err", addErr)
+	channels := autoJoin
+	if len(channels) == 0 {
+		channels = []string{"general"}
+	}
+	seen := make(map[string]bool, len(channels))
+	for _, rawName := range channels {
+		name := strings.TrimSpace(rawName)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if ch, chErr := store.GetChannelByName(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
+			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
+				if addErr := store.AddChannelMember(ch.ID, localIdent.ID); addErr != nil {
+					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "err", addErr)
+				}
 			}
 		}
 	}

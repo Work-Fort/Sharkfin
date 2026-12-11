@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func TestClassifyNotification_Mention(t *testing.T) {
@@ -272,4 +275,98 @@ func notifTestSetup(t *testing.T) (domain.Store, *Hub, *WSHandler) {
 	wh := NewWSHandler(store, hub, presence, 20*time.Second, "test")
 
 	return store, hub, wh
+}
+
+func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
+	store, hub, wh := notifTestSetup(t)
+
+	// Policy allows alice to read #general and #alerts, but denies #ops-restricted.
+	dir := t.TempDir()
+	polPath := filepath.Join(dir, "policy.hujson")
+	require.NoError(t, os.WriteFile(polPath, []byte(`{
+		"groups": {"users": ["alice"]},
+		"channels": [
+			{"channel": "general", "read": ["group:users"], "write": ["group:users"]},
+			{"channel": "alerts", "read": ["group:users"]},
+			{"channel": "ops-restricted", "read": ["nobody"]}
+		]
+	}`), 0600))
+	rel, err := policy.NewReloader(t.Context(), polPath, 0)
+	require.NoError(t, err)
+	defer rel.Close()
+
+	_, err = store.CreateChannel("alerts", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("ops-restricted", true, nil, "channel")
+	require.NoError(t, err)
+
+	wh.SetPolicy(rel)
+	wh.SetAutoJoinChannels([]string{"general", "alerts", "ops-restricted"})
+
+	// Post an Alertmanager message before subscriber connects to verify ?since= replay too.
+	amHandler := newAlertmanagerWebhookHandler(store, hub, "hook-secret", "alerts")
+	amReq := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/alertmanager", strings.NewReader(`{
+		"status": "firing",
+		"groupLabels": {"alertname": "DiskFull"},
+		"alerts": [{"status": "firing", "labels": {"alertname": "DiskFull", "host": "db-1"}}]
+	}`))
+	amReq.Header.Set("Authorization", "Bearer hook-secret")
+	amRec := httptest.NewRecorder()
+	amHandler.ServeHTTP(amRec, amReq)
+	require.Equal(t, http.StatusOK, amRec.Code)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{
+			ID:          "uuid-alice",
+			Username:    "alice",
+			DisplayName: "Alice",
+			Type:        "user",
+		})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+
+	// Replay from since=0 must auto-join #general & #alerts (not #ops-restricted) and deliver active alert.
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"?since=0", nil)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, replayRaw, err := conn.ReadMessage()
+	require.NoError(t, err)
+	var replayed notificationPayload
+	require.NoError(t, json.Unmarshal(replayRaw, &replayed))
+	require.Equal(t, "alerts", replayed.Channel)
+	require.Equal(t, "active", replayed.Urgency)
+	require.Equal(t, "Alert in #alerts", replayed.Title)
+
+	aliceIdent, err := store.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	alertsCh, _ := store.GetChannelByName("alerts")
+	opsCh, _ := store.GetChannelByName("ops-restricted")
+	inAlerts, _ := store.IsChannelMember(alertsCh.ID, aliceIdent.ID)
+	inOps, _ := store.IsChannelMember(opsCh.ID, aliceIdent.ID)
+	require.True(t, inAlerts)
+	require.False(t, inOps)
+
+	// Live Alertmanager delivery also emits urgency: "active".
+	amReq2 := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/alertmanager", strings.NewReader(`{
+		"status": "resolved",
+		"groupLabels": {"alertname": "DiskFull"},
+		"alerts": [{"status": "resolved", "labels": {"alertname": "DiskFull", "host": "db-1"}}]
+	}`))
+	amReq2.Header.Set("Authorization", "Bearer hook-secret")
+	amRec2 := httptest.NewRecorder()
+	amHandler.ServeHTTP(amRec2, amReq2)
+	require.Equal(t, http.StatusOK, amRec2.Code)
+
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, liveRaw, err := conn.ReadMessage()
+	require.NoError(t, err)
+	var live notificationPayload
+	require.NoError(t, json.Unmarshal(liveRaw, &live))
+	require.Equal(t, "alerts", live.Channel)
+	require.Equal(t, "active", live.Urgency)
+	require.Equal(t, "Alert in #alerts", live.Title)
+	require.Contains(t, live.Body, "[RESOLVED] DiskFull")
 }

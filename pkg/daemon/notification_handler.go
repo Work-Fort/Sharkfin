@@ -40,7 +40,7 @@ type notificationPayload struct {
 // notifications for the authenticated user, with optional ?since=<id> (or
 // Last-Event-ID) replay and Doze-friendly keepalive settings.
 func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.Request) {
-	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.autoJoin...)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -332,6 +332,21 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 		return nil // skip channels the user hasn't joined
 	}
 
+	if isAlertmanagerMessage(msg.Metadata) {
+		return &notificationPayload{
+			ID:          msg.MessageID,
+			Channel:     msg.ChannelName,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			Title:       fmt.Sprintf("Alert in #%s", msg.ChannelName),
+			Body:        body,
+			Urgency:     "active",
+			Route:       "/chat",
+			SentAt:      sentAt.UTC().Format(time.RFC3339),
+		}
+	}
+
 	return &notificationPayload{
 		ID:          msg.MessageID,
 		Channel:     msg.ChannelName,
@@ -344,6 +359,19 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 		Route:       "/chat",
 		SentAt:      sentAt.UTC().Format(time.RFC3339),
 	}
+}
+
+func isAlertmanagerMessage(metadata *string) bool {
+	if metadata == nil || *metadata == "" {
+		return false
+	}
+	var meta struct {
+		Source string `json:"source"`
+	}
+	if err := json.Unmarshal([]byte(*metadata), &meta); err != nil {
+		return false
+	}
+	return meta.Source == "alertmanager"
 }
 
 // truncate returns s truncated to at most maxLen runes.

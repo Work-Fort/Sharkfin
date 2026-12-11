@@ -2,9 +2,18 @@
 package watch
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildWatchURL(t *testing.T) {
@@ -159,4 +168,56 @@ func TestCursorLoadSave(t *testing.T) {
 	if err != nil || !ok || id != 99 {
 		t.Fatalf("reload cursor: got id=%d ok=%v err=%v", id, ok, err)
 	}
+}
+
+func TestWatchCredentialsFileAndJoin(t *testing.T) {
+	var joined []string
+	var wsAuth string
+	upgrader := websocket.Upgrader{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/channels/") && strings.HasSuffix(r.URL.Path, "/join") {
+			require.Equal(t, http.MethodPost, r.Method)
+			require.Equal(t, "Bearer sf_sess_watchcred", r.Header.Get("Authorization"))
+			joined = append(joined, r.URL.Path)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.URL.Path == "/notifications/subscribe" {
+			wsAuth = r.Header.Get("Authorization")
+			conn, err := upgrader.Upgrade(w, r, nil)
+			require.NoError(t, err)
+			defer conn.Close()
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":7,"channel":"agent-scope","channel_type":"channel","from":"alice","from_type":"user","title":"New message in #agent-scope","body":"ping","urgency":"passive","sent_at":"2026-12-11T09:00:00Z"}`))
+			time.Sleep(100 * time.Millisecond)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	credFile := filepath.Join(t.TempDir(), "credentials")
+	require.NoError(t, os.WriteFile(credFile, []byte("sf_sess_watchcred\n"), 0600))
+
+	var out bytes.Buffer
+	opts := &watchOptions{
+		addr:            srv.URL,
+		credentialsFile: credFile,
+		once:            true,
+		join:            true,
+		burst:           20 * time.Millisecond,
+		channels:        []string{"agent-scope", "agent-*"},
+		urgency:         "all",
+		format:          "line",
+		since:           -1,
+		noState:         true,
+		pingInterval:    30 * time.Second,
+		pongTimeout:     90 * time.Second,
+		out:             &out,
+	}
+
+	require.NoError(t, runWatch(context.Background(), opts))
+	require.Equal(t, "Bearer sf_sess_watchcred", wsAuth)
+	require.Equal(t, []string{"/api/v1/channels/agent-scope/join"}, joined)
+	require.Contains(t, out.String(), "#agent-scope alice (user): ping")
 }

@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: Apache-2.0
+package send
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+
+	"github.com/Work-Fort/sharkfin/pkg/config"
+)
+
+type sendOptions struct {
+	addr            string
+	credentialsFile string
+	clientCert      string
+	clientKey       string
+	caCert          string
+	threadID        int64
+	format          string
+	stdin           io.Reader
+	out             io.Writer
+}
+
+// NewSendCmd creates the send subcommand for posting messages to a channel via REST.
+func NewSendCmd() *cobra.Command {
+	var opts sendOptions
+
+	cmd := &cobra.Command{
+		Use:   "send <channel> [message...]",
+		Short: "Send a message to a Sharkfin channel",
+		Long: `Posts a message to a Sharkfin channel using POST /api/v1/channels/{channel}/messages.
+
+Credentials are read from --credentials-file, SHARKFIN_CREDENTIALS_FILE,
+SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/credentials (mode 0600), or
+via mTLS client certificates (--client-cert / --client-key). Keys are never
+passed as command-line arguments.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.addr = viper.GetString("daemon")
+			opts.clientCert = firstNonEmpty(opts.clientCert, os.Getenv("SHARKFIN_CLIENT_CERT"))
+			opts.clientKey = firstNonEmpty(opts.clientKey, os.Getenv("SHARKFIN_CLIENT_KEY"))
+			opts.caCert = firstNonEmpty(opts.caCert, os.Getenv("SHARKFIN_CA_CERT"))
+			if opts.stdin == nil {
+				opts.stdin = cmd.InOrStdin()
+			}
+			if opts.out == nil {
+				opts.out = cmd.OutOrStdout()
+			}
+			channel := strings.TrimSpace(args[0])
+			if channel == "" {
+				return errors.New("channel is required")
+			}
+
+			var body string
+			if len(args) == 1 || (len(args) == 2 && args[1] == "-") {
+				raw, err := io.ReadAll(opts.stdin)
+				if err != nil {
+					return fmt.Errorf("read stdin: %w", err)
+				}
+				body = strings.TrimRight(string(raw), "\r\n")
+			} else {
+				body = strings.Join(args[1:], " ")
+			}
+			if strings.TrimSpace(body) == "" {
+				return errors.New("message body is empty")
+			}
+
+			return runSend(cmd.Context(), &opts, channel, body)
+		},
+	}
+
+	flags := cmd.Flags()
+	flags.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file containing Bearer key/token (defaults to $XDG_CONFIG_HOME/sharkfin/credentials)")
+	flags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
+	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
+	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
+	flags.Int64Var(&opts.threadID, "thread", 0, "Optional parent message ID to reply in a thread")
+	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
+
+	return cmd
+}
+
+func runSend(ctx context.Context, opts *sendOptions, channel, body string) error {
+	switch opts.format {
+	case "line", "json":
+	default:
+		return fmt.Errorf("invalid --format %q (want line or json)", opts.format)
+	}
+	if (opts.clientCert != "") != (opts.clientKey != "") {
+		return errors.New("--client-cert and --client-key must be set together")
+	}
+
+	var token string
+	if opts.clientCert == "" {
+		tok, _, err := config.LoadCredentialsFile(opts.credentialsFile)
+		if err != nil {
+			return err
+		}
+		if tok == "" {
+			tok = strings.TrimSpace(os.Getenv("SHARKFIN_TOKEN"))
+		}
+		token = tok
+		if token == "" {
+			return fmt.Errorf("no credentials found; provide --credentials-file, SHARKFIN_CREDENTIALS_FILE, %s, or mTLS --client-cert/--client-key",
+				config.DefaultCredentialsPath())
+		}
+	}
+
+	httpClient, useTLS, err := buildHTTPClient(opts)
+	if err != nil {
+		return err
+	}
+
+	endpoint, err := buildSendURL(opts.addr, useTLS, channel)
+	if err != nil {
+		return err
+	}
+
+	payload := map[string]any{"body": body}
+	if opts.threadID > 0 {
+		payload["thread_id"] = opts.threadID
+	}
+	reqBytes, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBytes))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("post message: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("send failed (%s): %s", resp.Status, strings.TrimSpace(string(respBody)))
+	}
+
+	var parsed struct {
+		ID      int64  `json:"id"`
+		Channel string `json:"channel"`
+	}
+	_ = json.Unmarshal(respBody, &parsed)
+	if parsed.Channel == "" {
+		parsed.Channel = channel
+	}
+
+	if opts.format == "json" {
+		b, _ := json.Marshal(parsed)
+		fmt.Fprintln(opts.out, string(b))
+		return nil
+	}
+	fmt.Fprintf(opts.out, "sent id=%d channel=%s\n", parsed.ID, parsed.Channel)
+	return nil
+}
+
+func buildHTTPClient(opts *sendOptions) (*http.Client, bool, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	useTLS := false
+	if opts.clientCert != "" || opts.caCert != "" {
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		if opts.clientCert != "" {
+			cert, err := tls.LoadX509KeyPair(opts.clientCert, opts.clientKey)
+			if err != nil {
+				return nil, false, fmt.Errorf("load client cert/key: %w", err)
+			}
+			tlsCfg.Certificates = []tls.Certificate{cert}
+			useTLS = true
+		}
+		if opts.caCert != "" {
+			pool, err := x509.SystemCertPool()
+			if err != nil || pool == nil {
+				pool = x509.NewCertPool()
+			}
+			caPEM, err := os.ReadFile(opts.caCert)
+			if err != nil {
+				return nil, false, fmt.Errorf("read ca cert: %w", err)
+			}
+			if !pool.AppendCertsFromPEM(caPEM) {
+				return nil, false, fmt.Errorf("no valid CA certs in %s", opts.caCert)
+			}
+			tlsCfg.RootCAs = pool
+			useTLS = true
+		}
+		transport.TLSClientConfig = tlsCfg
+	}
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second}, useTLS, nil
+}
+
+func buildSendURL(addr string, useTLS bool, channel string) (string, error) {
+	raw := strings.TrimSpace(addr)
+	if raw == "" {
+		return "", errors.New("daemon address is empty")
+	}
+	if !strings.Contains(raw, "://") {
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		raw = scheme + "://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse daemon address %q: %w", addr, err)
+	}
+	switch u.Scheme {
+	case "http", "https":
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	default:
+		return "", fmt.Errorf("unsupported daemon URL scheme %q", u.Scheme)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/channels/" + url.PathEscape(channel) + "/messages"
+	return u.String(), nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

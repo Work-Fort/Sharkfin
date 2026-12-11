@@ -39,6 +39,7 @@ type WSHandler struct {
 	pongTimeout time.Duration
 	version     string
 	policy      *policy.Reloader
+	autoJoin    []string
 }
 
 // NewWSHandler creates a new WebSocket handler.
@@ -51,8 +52,13 @@ func (h *WSHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
 
+// SetAutoJoinChannels configures the public channels newly provisioned callers auto-join.
+func (h *WSHandler) SetAutoJoinChannels(channels []string) {
+	h.autoJoin = channels
+}
+
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.autoJoin...)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "Forbidden", http.StatusForbidden)

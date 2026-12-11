@@ -18,8 +18,8 @@ import (
 
 // restIdentity auto-provisions and returns the calling identity.
 // Returns nil and writes 401/403/500 on failure.
-func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity) {
-	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel)
+func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader, autoJoin ...string) (auth.Identity, *domain.Identity) {
+	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel, autoJoin...)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
@@ -49,6 +49,7 @@ type RESTHandler struct {
 	bus      domain.EventBus
 	policy   *policy.Reloader
 	sessions *auth.SessionManager
+	autoJoin []string
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
@@ -65,6 +66,11 @@ func (h *RESTHandler) SetSessions(sessions *auth.SessionManager) {
 	h.sessions = sessions
 }
 
+// SetAutoJoinChannels configures the public channels newly provisioned callers auto-join.
+func (h *RESTHandler) SetAutoJoinChannels(channels []string) {
+	h.autoJoin = channels
+}
+
 // --- POST /api/v1/auth/session ---
 
 func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +78,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 		http.Error(w, "session exchange unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -115,7 +121,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 // --- GET /api/v1/auth/session ---
 
 func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -196,7 +202,7 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // --- GET /api/v1/channels ---
 
 func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -229,7 +235,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -261,7 +267,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 // --- POST /api/v1/channels/{channel}/join ---
 
 func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -297,7 +303,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}
@@ -330,16 +336,27 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	sentAt := time.Now()
-	msgID, err := h.store.SendMessage(ch.ID, identity.ID, req.Body, req.ThreadID, nil, metadataStr)
+	mentionIDs, mentionUsernames := resolveMentions(h.store, req.Body)
+	msgID, err := h.store.SendMessage(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr)
 	if err != nil {
 		log.Error("rest: send message", "err", err)
 		http.Error(w, "send message failed", http.StatusInternalServerError)
 		return
 	}
 
-	// Publish to event bus so WebhookSubscriber and hub broadcast pick it up,
-	// exactly as the WS handler does.
-	if h.bus != nil {
+	if h.hub != nil {
+		msg := domain.Message{
+			ID:         msgID,
+			ChannelID:  ch.ID,
+			IdentityID: identity.ID,
+			Body:       req.Body,
+			CreatedAt:  sentAt,
+			From:       identity.Username,
+			FromType:   identity.Type,
+			Metadata:   metadataStr,
+		}
+		h.hub.BroadcastMessage(ch.ID, channelName, ch.Type, msg, mentionUsernames, req.ThreadID, h.store)
+	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
 			Payload: domain.MessageEvent{
@@ -350,6 +367,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				Body:        req.Body,
 				MessageID:   msgID,
 				SentAt:      sentAt,
+				Mentions:    mentionUsernames,
 				ThreadID:    req.ThreadID,
 				Metadata:    metadataStr,
 			},
@@ -367,7 +385,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/channels/{channel}/messages ---
 
 func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
 	if identity == nil {
 		return
 	}

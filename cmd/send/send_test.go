@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+package send
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSendFromCredentialsFileAndStdin(t *testing.T) {
+	var gotAuth string
+	var gotPath string
+	var gotBody map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
+		w.WriteHeader(http.StatusCreated)
+		parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/messages"), "/")
+		ch := parts[len(parts)-1]
+		_, _ = w.Write([]byte(`{"id":42,"channel":"` + ch + `"}`))
+	}))
+	defer srv.Close()
+
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN", "")
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", "") })
+
+	credFile := filepath.Join(xdg, "sharkfin", "credentials")
+	require.NoError(t, os.MkdirAll(filepath.Dir(credFile), 0700))
+	require.NoError(t, os.WriteFile(credFile, []byte("sf_sess_sendtest\n"), 0600))
+
+	// Positional message reads default XDG credentials file.
+	cmd := NewSendCmd()
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"agent-infra-claude", "hello", "from", "agent"})
+	require.NoError(t, cmd.Execute())
+
+	require.Equal(t, "Bearer sf_sess_sendtest", gotAuth)
+	require.Equal(t, "/api/v1/channels/agent-infra-claude/messages", gotPath)
+	require.Equal(t, "hello from agent", gotBody["body"])
+	require.Equal(t, "sent id=42 channel=agent-infra-claude\n", stdout.String())
+
+	// Explicit --credentials-file + stdin body + --thread + --format json.
+	customFile := filepath.Join(t.TempDir(), "custom.creds")
+	require.NoError(t, os.WriteFile(customFile, []byte("sf_sess_custom\n"), 0600))
+
+	cmd2 := NewSendCmd()
+	var stdout2 bytes.Buffer
+	cmd2.SetOut(&stdout2)
+	cmd2.SetIn(strings.NewReader("stdin payload line\n"))
+	cmd2.SetArgs([]string{"alerts", "--credentials-file", customFile, "--thread", "7", "--format", "json"})
+	require.NoError(t, cmd2.Execute())
+
+	require.Equal(t, "Bearer sf_sess_custom", gotAuth)
+	require.Equal(t, "/api/v1/channels/alerts/messages", gotPath)
+	require.Equal(t, "stdin payload line", gotBody["body"])
+	require.Equal(t, float64(7), gotBody["thread_id"])
+	require.JSONEq(t, `{"id":42,"channel":"alerts"}`, stdout2.String())
+}
+
+func TestSendReturnsErrorWhenCredentialsMissingOrRejected(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN", "")
+	viper.Set("daemon", "http://127.0.0.1:19999")
+	t.Cleanup(func() { viper.Set("daemon", "") })
+
+	cmd := NewSendCmd()
+	cmd.SetArgs([]string{"general", "hello"})
+	err := cmd.Execute()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no credentials found")
+
+	// Server 401 surfaces cleanly as error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	viper.Set("daemon", srv.URL)
+
+	credFile := filepath.Join(xdg, "sharkfin", "credentials")
+	require.NoError(t, os.MkdirAll(filepath.Dir(credFile), 0700))
+	require.NoError(t, os.WriteFile(credFile, []byte("sf_sess_bad\n"), 0600))
+
+	cmd2 := NewSendCmd()
+	cmd2.SetArgs([]string{"general", "hello"})
+	err = cmd2.Execute()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "401")
+}
