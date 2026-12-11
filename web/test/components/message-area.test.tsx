@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import { render } from 'solid-js/web';
 import { MessageArea } from '../../src/components/message-area';
@@ -46,7 +47,7 @@ describe('MessageArea', () => {
       { id: 2, from: 'bob', body: 'newer', sentAt: '2026-03-15T12:00:00Z' },
     ];
     const el = renderInto(() => <MessageArea messages={msgs} />);
-    const dividers = el.querySelectorAll('.sf-divider');
+    const dividers = el.querySelectorAll('void-divider');
     expect(dividers.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -56,7 +57,7 @@ describe('MessageArea', () => {
       { id: 2, from: 'bob', body: 'second', sentAt: '2026-03-15T10:00:00Z' },
     ];
     const el = renderInto(() => <MessageArea messages={msgs} />);
-    const dividers = el.querySelectorAll('.sf-divider');
+    const dividers = el.querySelectorAll('void-divider');
     expect(dividers.length).toBe(0);
   });
 

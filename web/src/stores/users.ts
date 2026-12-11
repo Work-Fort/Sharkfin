@@ -7,7 +7,8 @@ export function createUserStore(client: SharkfinClient) {
 
   client.users().then(setUsers).catch(() => {});
 
-  const handler = (update: PresenceUpdate) => {
+  const handler = (raw: unknown) => {
+    const update = raw as PresenceUpdate;
     setUsers((prev) =>
       prev.map((u) =>
         u.username === update.username

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import { render } from 'solid-js/web';
 import { Message } from '../../src/components/message';
@@ -18,11 +19,21 @@ describe('Message', () => {
     expect(el.querySelector('.sf-msg__time')?.textContent).toBeTruthy();
   });
 
-  it('renders avatar initials from username', () => {
+  it('renders void-avatar initials from username', () => {
     const el = renderInto(() => (
       <Message from="alice-chen" body="hi" sentAt="2026-03-15T09:14:00Z" />
     ));
-    expect(el.querySelector('.sf-msg__avatar')?.textContent?.trim()).toBe('AC');
+    const avatar = el.querySelector('.sf-msg__avatar') as any;
+    expect(avatar?.tagName.toLowerCase()).toBe('void-avatar');
+    expect(avatar?.initials ?? avatar?.getAttribute('initials')).toBe('AC');
+    expect(avatar?.alt ?? avatar?.getAttribute('alt')).toBe('alice-chen');
+  });
+
+  it('shows badge when fromType is agent or bot', () => {
+    const el = renderInto(() => (
+      <Message from="helper" fromType="agent" body="ready" sentAt="2026-03-15T09:14:00Z" />
+    ));
+    expect(el.querySelector('void-badge')?.textContent).toBe('agent');
   });
 
   it('hides avatar and header for continuation messages', () => {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { User } from '@workfort/sharkfin-client';
+import { UserPickerDialog } from './user-picker-dialog';
 
 interface DMDialogProps {
   users: User[];
@@ -11,13 +12,13 @@ interface DMDialogProps {
 
 export function DMDialog(props: DMDialogProps) {
   return (
-    <wf-user-picker
-      header="New Direct Message"
+    <UserPickerDialog
+      title="New Direct Message"
+      users={props.users}
       open={props.open}
       exclude={props.currentUsername}
-      users={props.users}
-      on:wf-select={(e: CustomEvent) => props.onSelect(e.detail.username)}
-      on:wf-close={props.onClose}
+      onSelect={props.onSelect}
+      onClose={props.onClose}
     />
   );
 }

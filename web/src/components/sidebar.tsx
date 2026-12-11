@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createMemo, For, Show } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
+import { initialsFor } from '../lib/date';
 
 interface SidebarProps {
   channels: Channel[];
@@ -48,77 +49,124 @@ export function ChannelSidebar(props: SidebarProps) {
   };
 
   return (
-    <wf-nav-sidebar
-      heading="Sharkfin"
-      search-placeholder="Search conversations…"
-      on:wf-search={(e: CustomEvent) => setSearchTerm(e.detail.term)}
-    >
-      <Show when={canCreateChannel()}>
-        <wf-button slot="actions" style="padding: var(--wf-space-xs) var(--wf-space-sm); font-size: var(--wf-text-sm);" title="New channel" on:click={() => props.onNewChannel?.()}>
-          +
-        </wf-button>
-      </Show>
-
-      <wf-nav-section heading="Channels">
-        <Show when={canChannelList()} fallback={
-          <div style="padding: var(--wf-space-sm) var(--wf-space-md); font-size: var(--wf-text-xs); color: var(--wf-color-text-muted);">
-            No channel access
-          </div>
-        }>
-          <wf-list>
-            <For each={filteredChannels()}>
-              {(ch) => {
-                const count = () => unreadFor(ch.name)?.unreadCount ?? 0;
-                return (
-                  <wf-list-item
-                    active={ch.name === props.activeChannel}
-                    on:wf-select={() => {
-                      if (ch.member) {
-                        props.onSelectChannel(ch.name);
-                      } else if (canJoinChannel()) {
-                        props.onJoinChannel?.(ch.name);
-                      }
-                    }}
-                  >
-                    <span class="sf-channel__hash">#</span>
-                    <span class="sf-channel__name" style={ch.member ? undefined : 'font-style: italic; color: var(--wf-color-text-muted);'}>{ch.name}</span>
-                    <Show when={count() > 0}>
-                      <wf-badge data-wf="trailing" count={count()} size="sm" />
-                    </Show>
-                  </wf-list-item>
-                );
-              }}
-            </For>
-          </wf-list>
-        </Show>
-      </wf-nav-section>
-
-      <Show when={canDmList()}>
-        <wf-nav-section heading="Direct Messages">
-          <Show when={props.onNewDM && canDmOpen()}>
-            <wf-button slot="section-actions" style="padding: 0 var(--wf-space-xs); font-size: var(--wf-text-xs);" title="New DM" on:click={() => props.onNewDM!()}>+</wf-button>
+    <nav class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
+      <void-stack gap="inside">
+        <div class="sf-sidebar__head">
+          <span class="sf-sidebar__title">Sharkfin</span>
+          <void-spacer />
+          <Show when={canCreateChannel()}>
+            <void-button
+              size="sm"
+              variant="ghost"
+              aria-label="New channel"
+              title="New channel"
+              on:void-click={() => props.onNewChannel?.()}
+            >
+              +
+            </void-button>
           </Show>
-          <wf-list>
-            <For each={filteredDms()}>
-              {(dm) => {
-                const other = () => dm.participants.find((p) => p !== props.currentUsername) ?? dm.participants[0];
-                const status = () => userStatus(other());
-                const presenceStatus = () => {
-                  const s = status();
-                  if (!s?.online) return 'offline';
-                  return s.state === 'idle' ? 'away' : 'online';
-                };
-                return (
-                  <wf-list-item on:wf-select={() => props.onSelectChannel(dm.channel)}>
-                    <wf-avatar class="sf-dm__avatar" username={other()} size="sm" status={presenceStatus()} />
-                    <span>{other()}</span>
-                  </wf-list-item>
-                );
-              }}
-            </For>
-          </wf-list>
-        </wf-nav-section>
-      </Show>
-    </wf-nav-sidebar>
+        </div>
+
+        <void-input
+          type="search"
+          size="sm"
+          placeholder="Search conversations…"
+          aria-label="Search conversations"
+          value={searchTerm()}
+          on:void-input={(e: CustomEvent<{ value: string }>) => setSearchTerm(e.detail.value)}
+        />
+
+        <void-section gap="inside">
+          <void-section-head>
+            <h3>Channels</h3>
+          </void-section-head>
+          <Show
+            when={canChannelList()}
+            fallback={<div class="sf-muted">No channel access</div>}
+          >
+            <void-list>
+              <For each={filteredChannels()}>
+                {(ch) => {
+                  const count = () => unreadFor(ch.name)?.unreadCount ?? 0;
+                  return (
+                    <void-list-item
+                      interactive
+                      selected={ch.name === props.activeChannel || undefined}
+                      on:void-click={() => {
+                        if (ch.member) {
+                          props.onSelectChannel(ch.name);
+                        } else if (canJoinChannel()) {
+                          props.onJoinChannel?.(ch.name);
+                        }
+                      }}
+                    >
+                      <span class="sf-channel__hash">#</span>
+                      <span class={ch.member ? 'sf-channel__name' : 'sf-channel__name sf-channel__name--unjoined'}>
+                        {ch.name}
+                      </span>
+                      <void-spacer />
+                      <Show when={count() > 0}>
+                        <void-badge size="sm" color="info" role="status">{count()}</void-badge>
+                      </Show>
+                    </void-list-item>
+                  );
+                }}
+              </For>
+            </void-list>
+          </Show>
+        </void-section>
+
+        <Show when={canDmList()}>
+          <void-section gap="inside">
+            <void-section-head>
+              <h3>Direct Messages</h3>
+              <Show when={props.onNewDM && canDmOpen()}>
+                <void-actions>
+                  <void-button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="New DM"
+                    title="New DM"
+                    on:void-click={() => props.onNewDM!()}
+                  >
+                    +
+                  </void-button>
+                </void-actions>
+              </Show>
+            </void-section-head>
+            <void-list>
+              <For each={filteredDms()}>
+                {(dm) => {
+                  const other = () => dm.participants.find((p) => p !== props.currentUsername) ?? dm.participants[0];
+                  const status = () => userStatus(other());
+                  const presenceStatus = (): 'online' | 'away' | 'offline' => {
+                    const s = status();
+                    if (!s?.online) return 'offline';
+                    return s.state === 'idle' ? 'away' : 'online';
+                  };
+                  return (
+                    <void-list-item
+                      interactive
+                      selected={dm.channel === props.activeChannel || undefined}
+                      on:void-click={() => props.onSelectChannel(dm.channel)}
+                    >
+                      <void-avatar
+                        class="sf-dm__avatar"
+                        initials={initialsFor(other())}
+                        alt={other()}
+                        size="sm"
+                      />
+                      <span class="sf-dm__name">{other()}</span>
+                      <void-spacer />
+                      <void-status-dot status={presenceStatus()} />
+                    </void-list-item>
+                  );
+                }}
+              </For>
+            </void-list>
+          </void-section>
+        </Show>
+      </void-stack>
+    </nav>
   );
 }

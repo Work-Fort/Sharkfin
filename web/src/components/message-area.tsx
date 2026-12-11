@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, createEffect, on } from 'solid-js';
 import type { Message as Msg } from '@workfort/sharkfin-client';
-import { formatDateLabel, isSameDay } from '@workfort/ui';
+import { formatDateLabel, isSameDay } from '../lib/date';
 import { Message } from './message';
 
 interface MessageAreaProps {
@@ -32,10 +32,11 @@ export function MessageArea(props: MessageAreaProps) {
           return (
             <>
               {showDivider() && (
-                <wf-divider label={formatDateLabel(msg.sentAt)} />
+                <void-divider label={formatDateLabel(msg.sentAt)} />
               )}
               <Message
                 from={msg.from}
+                fromType={msg.fromType}
                 body={msg.body}
                 sentAt={msg.sentAt}
                 continuation={isContinuation()}

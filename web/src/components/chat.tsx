@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createMemo, createSignal, onMount, onCleanup } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading } from '../stores';
-import { useIdleDetection } from '@workfort/ui-solid';
+import { useIdleDetection } from '../lib/hooks';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -16,15 +16,23 @@ interface SharkfinChatProps {
 
 export function SharkfinChat(props: SharkfinChatProps) {
   const [initFailed, setInitFailed] = createSignal(false);
+  let stopIdle: (() => void) | undefined;
+
+  function startIdleDetection() {
+    stopIdle?.();
+    const client = getClient();
+    stopIdle = useIdleDetection({
+      onActive: () => client.setState('active').catch(() => {}),
+      onIdle: () => client.setState('idle').catch(() => {}),
+    }).dispose;
+  }
+
+  onCleanup(() => stopIdle?.());
 
   onMount(async () => {
     try {
       await initApp();
-      const client = getClient();
-      useIdleDetection({
-        onActive: () => client.setState('active').catch(() => {}),
-        onIdle: () => client.setState('idle').catch(() => {}),
-      });
+      startIdleDetection();
     } catch {
       setInitFailed(true);
     }
@@ -36,11 +44,7 @@ export function SharkfinChat(props: SharkfinChatProps) {
       setInitFailed(false);
       initApp()
         .then(() => {
-          const client = getClient();
-          useIdleDetection({
-            onActive: () => client.setState('active').catch(() => {}),
-            onIdle: () => client.setState('idle').catch(() => {}),
-          });
+          startIdleDetection();
         })
         .catch(() => setInitFailed(true));
     }
@@ -49,18 +53,24 @@ export function SharkfinChat(props: SharkfinChatProps) {
   return (
     <div class="sf-main">
       <Show when={initFailed()}>
-        <wf-banner variant="info" headline="Sign in to use Chat" />
+        <void-banner color="info">
+          <void-banner-description>Sign in to use Chat</void-banner-description>
+        </void-banner>
       </Show>
       <Show when={!initFailed() && loading()}>
-        <div style="padding: var(--wf-space-lg);">
-          <wf-skeleton width="100%" height="2rem" />
-          <wf-skeleton width="100%" height="12rem" style="margin-top: var(--wf-space-md);" />
-          <wf-skeleton width="60%" height="1rem" style="margin-top: var(--wf-space-md);" />
+        <div class="sf-loading">
+          <void-stack gap="inside">
+            <void-skeleton shape="text" />
+            <void-skeleton shape="rectangular" />
+            <void-skeleton shape="text" />
+          </void-stack>
         </div>
       </Show>
       <Show when={!initFailed() && !loading() && connectionState() !== 'connecting'}>
         <Show when={disconnected()}>
-          <wf-banner variant="warning" headline="Connection lost. Reconnecting…" />
+          <void-banner color="warning">
+            <void-banner-description>Connection lost. Reconnecting…</void-banner-description>
+          </void-banner>
         </Show>
         <ChatContent />
       </Show>
@@ -91,44 +101,55 @@ function ChatContent() {
 
   return (
     <>
-      <Show when={channels.activeChannel()} fallback={
-        <div class="sf-messages" style="display: flex; align-items: center; justify-content: center; color: var(--wf-color-text-muted); font-size: var(--wf-text-sm); flex-direction: column; gap: var(--wf-space-md);">
-          <span style="font-size: var(--wf-text-lg);">No channels yet</span>
-          <span>Create one with the + button in the sidebar.</span>
-        </div>
-      }>
-      <ChannelHeader
-        name={channels.activeChannel()}
-        isPublic={activeChannelObj()?.public ?? true}
-        onInvite={() => setInviteOpen(true)}
-        can={permissions.can}
-      />
-      <Show when={canHistory()} fallback={
-        <div class="sf-messages" style="display: flex; align-items: center; justify-content: center; color: var(--wf-color-text-muted); font-size: var(--wf-text-sm);">
-          You don't have permission to view message history.
-        </div>
-      }>
-        <MessageArea messages={messages.messages()} />
-      </Show>
-      <TypingIndicator typingUsers={[]} />
-      <Show when={canSend() && activeChannelObj()?.member} fallback={
-        <div class="sf-typing" style="color: var(--wf-color-text-muted); font-size: var(--wf-text-xs);">
-          {activeChannelObj()?.member === false ? 'Join this channel to send messages.' : "You don't have permission to send messages."}
-        </div>
-      }>
-        <InputBar
+      <Show
+        when={channels.activeChannel()}
+        fallback={
+          <div class="sf-messages sf-messages--center">
+            <void-empty>
+              <h3>No channels yet</h3>
+              <p>Create one with the + button in the sidebar.</p>
+            </void-empty>
+          </div>
+        }
+      >
+        <ChannelHeader
+          name={channels.activeChannel()}
+          isPublic={activeChannelObj()?.public ?? true}
+          onInvite={() => setInviteOpen(true)}
+          can={permissions.can}
+        />
+        <Show
+          when={canHistory()}
+          fallback={
+            <div class="sf-messages sf-messages--center sf-muted">
+              You don't have permission to view message history.
+            </div>
+          }
+        >
+          <MessageArea messages={messages.messages()} />
+        </Show>
+        <TypingIndicator typingUsers={[]} />
+        <Show
+          when={canSend() && activeChannelObj()?.member}
+          fallback={
+            <div class="sf-typing sf-muted">
+              {activeChannelObj()?.member === false ? 'Join this channel to send messages.' : "You don't have permission to send messages."}
+            </div>
+          }
+        >
+          <InputBar
+            channel={channels.activeChannel()}
+            onSend={(body) => messages.sendMessage(body)}
+          />
+        </Show>
+        <InviteDialog
           channel={channels.activeChannel()}
-          onSend={(body) => messages.sendMessage(body)}
+          users={users.users()}
+          open={inviteOpen()}
+          onInvite={handleInvite}
+          onClose={() => setInviteOpen(false)}
         />
       </Show>
-      </Show>
-      <InviteDialog
-        channel={channels.activeChannel()}
-        users={users.users()}
-        open={inviteOpen()}
-        onInvite={handleInvite}
-        onClose={() => setInviteOpen(false)}
-      />
     </>
   );
 }

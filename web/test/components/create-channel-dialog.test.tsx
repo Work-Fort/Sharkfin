@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { CreateChannelDialog } from '../../src/components/create-channel-dialog';
@@ -13,15 +14,15 @@ describe('CreateChannelDialog', () => {
     const el = renderInto(() => (
       <CreateChannelDialog open={true} onCreate={() => {}} onClose={() => {}} />
     ));
-    expect(el.querySelector('wf-dialog')).toBeTruthy();
-    expect(el.querySelector('input[placeholder*="hannel"]')).toBeTruthy();
+    expect(el.querySelector('void-dialog')).toBeTruthy();
+    expect(el.querySelector('void-input[placeholder*="hannel"]')).toBeTruthy();
   });
 
   it('renders public/private toggle', () => {
     const el = renderInto(() => (
       <CreateChannelDialog open={true} onCreate={() => {}} onClose={() => {}} />
     ));
-    const checkbox = el.querySelector('input[type="checkbox"]');
+    const checkbox = el.querySelector('void-checkbox');
     expect(checkbox).toBeTruthy();
   });
 
@@ -30,13 +31,15 @@ describe('CreateChannelDialog', () => {
     const el = renderInto(() => (
       <CreateChannelDialog open={true} onCreate={onCreate} onClose={() => {}} />
     ));
-    const input = el.querySelector('input[type="text"]') as HTMLInputElement;
-    input.value = 'new-channel';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const input = el.querySelector('void-input') as HTMLElement;
+    input.dispatchEvent(new CustomEvent('void-input', {
+      bubbles: true,
+      detail: { value: 'new-channel' },
+    }));
 
-    const buttons = el.querySelectorAll('wf-button');
+    const buttons = el.querySelectorAll('void-button');
     const createBtn = Array.from(buttons).find(b => b.textContent?.includes('Create'));
-    createBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    createBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
 
     expect(onCreate).toHaveBeenCalledWith('new-channel', true);
   });

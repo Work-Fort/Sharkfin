@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { User } from '@workfort/sharkfin-client';
+import { UserPickerDialog } from './user-picker-dialog';
 
 interface InviteDialogProps {
   channel: string;
@@ -11,12 +12,12 @@ interface InviteDialogProps {
 
 export function InviteDialog(props: InviteDialogProps) {
   return (
-    <wf-user-picker
-      header={`Invite to #${props.channel}`}
-      open={props.open}
+    <UserPickerDialog
+      title={`Invite to #${props.channel}`}
       users={props.users}
-      on:wf-select={(e: CustomEvent) => props.onInvite(props.channel, e.detail.username)}
-      on:wf-close={props.onClose}
+      open={props.open}
+      onSelect={(username) => props.onInvite(props.channel, username)}
+      onClose={props.onClose}
     />
   );
 }

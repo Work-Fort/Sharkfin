@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { ChannelSidebar } from '../../src/components/sidebar';
@@ -47,9 +48,9 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const items = el.querySelectorAll('wf-list-item');
-    const activeItem = Array.from(items).find((item) => (item as any).active);
-    expect(activeItem?.querySelector('.sf-channel__name')?.textContent).toBe('general');
+    const items = el.querySelectorAll('void-list-item');
+    const selectedItem = Array.from(items).find((item: any) => item.selected || item.hasAttribute('selected'));
+    expect(selectedItem?.querySelector('.sf-channel__name')?.textContent).toBe('general');
   });
 
   it('shows unread badge on channel', () => {
@@ -60,8 +61,9 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const badges = el.querySelectorAll('wf-badge');
+    const badges = el.querySelectorAll('void-badge');
     expect(badges.length).toBeGreaterThan(0);
+    expect(badges[0].textContent).toBe('3');
   });
 
   it('calls onSelectChannel when clicked', () => {
@@ -73,8 +75,8 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const items = el.querySelectorAll('wf-list wf-list-item');
-    items[1].dispatchEvent(new CustomEvent('wf-select', { bubbles: true }));
+    const items = el.querySelectorAll('void-list void-list-item');
+    items[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('random');
   });
 
@@ -86,8 +88,8 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const dmList = el.querySelectorAll('wf-list')[1];
-    const dmItems = dmList?.querySelectorAll('wf-list-item');
+    const dmList = el.querySelectorAll('void-list')[1];
+    const dmItems = dmList?.querySelectorAll('void-list-item');
     expect(dmItems?.length).toBe(1);
   });
 
@@ -105,8 +107,8 @@ describe('ChannelSidebar', () => {
         currentUsername="testuser"
       />
     ));
-    const dot = el.querySelector('wf-status-dot') as any;
-    expect(dot?.status).toBe('away');
+    const dot = el.querySelector('void-status-dot') as any;
+    expect(dot?.status ?? dot?.getAttribute('status')).toBe('away');
   });
 
   it('calls onJoinChannel for non-member channels', () => {
@@ -123,13 +125,13 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const items = el.querySelectorAll('wf-list wf-list-item');
-    items[1].dispatchEvent(new CustomEvent('wf-select', { bubbles: true }));
+    const items = el.querySelectorAll('void-list void-list-item');
+    items[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onJoin).toHaveBeenCalledWith('unjoined');
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('styles non-member channels with italic and reduced opacity', () => {
+  it('marks non-member channels with unjoined class', () => {
     const mixedChannels: Channel[] = [
       { name: 'general', public: true, member: true },
       { name: 'unjoined', public: true, member: false },
@@ -142,9 +144,7 @@ describe('ChannelSidebar', () => {
       />
     ));
     const names = el.querySelectorAll('.sf-channel__name');
-    const unjoinedName = names[1] as HTMLElement;
-    expect(unjoinedName.style.fontStyle).toBe('italic');
-    expect(unjoinedName.style.opacity).toBe('0.7');
+    expect(names[1].classList.contains('sf-channel__name--unjoined')).toBe(true);
   });
 
   it('filters channels by search term', () => {
@@ -155,9 +155,11 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const searchInput = el.querySelector('input[type="text"]') as HTMLInputElement;
-    searchInput.value = 'ran';
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchInput = el.querySelector('void-input[type="search"]') as HTMLElement;
+    searchInput.dispatchEvent(new CustomEvent('void-input', {
+      bubbles: true,
+      detail: { value: 'ran' },
+    }));
 
     const names = el.querySelectorAll('.sf-channel__name');
     expect(names.length).toBe(1);
@@ -180,12 +182,14 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const searchInput = el.querySelector('input[type="text"]') as HTMLInputElement;
-    searchInput.value = 'bob';
-    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchInput = el.querySelector('void-input[type="search"]') as HTMLElement;
+    searchInput.dispatchEvent(new CustomEvent('void-input', {
+      bubbles: true,
+      detail: { value: 'bob' },
+    }));
 
-    const dmList = el.querySelectorAll('wf-list')[1];
-    const dmItems = dmList?.querySelectorAll('wf-list-item');
+    const dmList = el.querySelectorAll('void-list')[1];
+    const dmItems = dmList?.querySelectorAll('void-list-item');
     expect(dmItems?.length).toBe(1);
   });
 
@@ -212,8 +216,8 @@ describe('ChannelSidebar', () => {
         currentUsername="me" can={(p) => p !== 'join_channel'}
       />
     ));
-    const item = el.querySelector('wf-list-item');
-    item?.dispatchEvent(new CustomEvent('wf-select', { bubbles: true }));
+    const item = el.querySelector('void-list-item');
+    item?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onJoin).not.toHaveBeenCalled();
   });
 
@@ -228,7 +232,7 @@ describe('ChannelSidebar', () => {
         currentUsername="bob-kim"
       />
     ));
-    const dmItem = el.querySelector('wf-list wf-list-item .sf-dm__avatar + span');
+    const dmItem = el.querySelector('void-list void-list-item .sf-dm__name');
     expect(dmItem?.textContent).toBe('alice-chen');
   });
 });

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import { render } from 'solid-js/web';
 import { ChannelHeader } from '../../src/components/channel-header';
@@ -29,18 +30,18 @@ describe('ChannelHeader', () => {
     const el = renderInto(() => (
       <ChannelHeader name="private" isPublic={false} onInvite={() => {}} />
     ));
-    expect(el.querySelector('wf-button')).toBeTruthy();
+    expect(el.querySelector('void-button')).toBeTruthy();
   });
 
   it('hides invite button for public channels', () => {
     const el = renderInto(() => (
       <ChannelHeader name="public" isPublic={true} onInvite={() => {}} />
     ));
-    expect(el.querySelector('wf-button')).toBeFalsy();
+    expect(el.querySelector('void-button')).toBeFalsy();
   });
 
-  it('renders wf-divider', () => {
+  it('renders void-divider', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
-    expect(el.querySelector('wf-divider')).toBeTruthy();
+    expect(el.querySelector('void-divider')).toBeTruthy();
   });
 });

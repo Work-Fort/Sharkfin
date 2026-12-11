@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect } from 'solid-js';
+import { createSignal } from 'solid-js';
 
 interface CreateChannelDialogProps {
   open: boolean;
@@ -11,13 +11,6 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
   const [name, setName] = createSignal('');
   const [isPublic, setIsPublic] = createSignal(true);
 
-  let dialogRef!: HTMLElement & { show(): void; hide(): void };
-
-  createEffect(() => {
-    if (props.open) dialogRef?.show?.();
-    else dialogRef?.hide?.();
-  });
-
   function handleCreate() {
     const n = name().trim();
     if (!n) return;
@@ -27,27 +20,32 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
   }
 
   return (
-    <wf-dialog ref={dialogRef} header="Create Channel" on:wf-close={props.onClose}>
-      <div style="display: flex; flex-direction: column; gap: var(--wf-space-md); padding: var(--wf-space-sm);">
-        <wf-input
-          placeholder="Channel name"
-          value={name()}
-          on:input={(e: Event) => setName((e.target as HTMLInputElement).value)}
-          on:keydown={(e: KeyboardEvent) => { if (e.key === 'Enter') handleCreate(); }}
-        />
-        <label style="display: flex; align-items: center; gap: var(--wf-space-sm); font-size: var(--wf-text-sm); color: var(--wf-color-text-secondary);">
-          <input
-            type="checkbox"
-            checked={isPublic()}
-            on:change={(e: Event) => setIsPublic((e.target as HTMLInputElement).checked)}
-          />
-          Public channel
-        </label>
-        <div style="display: flex; justify-content: flex-end; gap: var(--wf-space-sm);">
-          <wf-button variant="text" on:click={props.onClose}>Cancel</wf-button>
-          <wf-button title="Create" on:click={handleCreate}>Create</wf-button>
-        </div>
-      </div>
-    </wf-dialog>
+    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+      <void-dialog-title>Create Channel</void-dialog-title>
+      <void-dialog-body>
+        <void-stack gap="inside">
+          <void-field label="Channel name">
+            <void-input
+              placeholder="Channel name"
+              value={name()}
+              on:void-input={(e: CustomEvent<{ value: string }>) => setName(e.detail.value)}
+              on:keydown={(e: KeyboardEvent) => {
+                if (e.key === 'Enter') handleCreate();
+              }}
+            />
+          </void-field>
+          <void-checkbox
+            checked={isPublic() || undefined}
+            on:void-change={(e: CustomEvent<{ checked: boolean }>) => setIsPublic(e.detail.checked)}
+          >
+            Public channel
+          </void-checkbox>
+        </void-stack>
+      </void-dialog-body>
+      <void-dialog-actions>
+        <void-button variant="ghost" on:void-click={props.onClose}>Cancel</void-button>
+        <void-button variant="filled" on:void-click={handleCreate}>Create</void-button>
+      </void-dialog-actions>
+    </void-dialog>
   );
 }

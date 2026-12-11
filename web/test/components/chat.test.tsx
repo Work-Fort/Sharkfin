@@ -1,15 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from 'solid-js/web';
-import { createSignal } from 'solid-js';
 
 // Use vi.hoisted so these are available inside the hoisted vi.mock factory.
 const mocks = vi.hoisted(() => {
-  // We can't import solid-js inside vi.hoisted, so we'll create simple getter fns.
-  let _activeChannel = '';
   let _canFn: (p: string) => boolean = () => true;
   return {
-    setActiveChannel: (v: string) => { _activeChannel = v; },
-    getActiveChannel: () => _activeChannel,
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
   };
@@ -24,6 +20,7 @@ vi.mock('../../src/stores', async () => {
   const [unreads] = createSignal([]);
   const [users] = createSignal([]);
   const [connectionState] = createSignal('connected');
+  const [disconnected] = createSignal(false);
   const [loading] = createSignal(false);
 
   return {
@@ -33,9 +30,10 @@ vi.mock('../../src/stores', async () => {
       messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined) },
       users: { users, setUsers: () => {} },
       unread: { unreads, totalUnread: () => 0, setUnreads: () => {} },
-      permissions: { can: mocks.can, permissions: () => new Set<string>() },
+      permissions: { can: mocks.can, permissions: () => [] },
     }),
     connectionState,
+    disconnected,
     loading,
     resetStores: () => {},
   };
@@ -56,7 +54,6 @@ describe('SharkfinChat', () => {
 
   it('renders main layout structure when connected', async () => {
     const el = renderInto(() => <SharkfinChat connected={true} />);
-    // Allow async store initialization (onMount + initApp)
     await new Promise(r => setTimeout(r, 100));
     expect(el.querySelector('.sf-main')).toBeTruthy();
     expect(el.querySelector('.sf-main__header')).toBeTruthy();
@@ -65,15 +62,14 @@ describe('SharkfinChat', () => {
   });
 
   it('shows sign-in banner when initApp fails', async () => {
-    // Override initApp to reject, simulating auth failure.
     const stores = await import('../../src/stores');
     const original = stores.initApp;
     (stores as any).initApp = async () => { throw new Error('auth'); };
     const el = renderInto(() => <SharkfinChat connected={false} />);
     await new Promise(r => setTimeout(r, 100));
-    const banner = el.querySelector('wf-banner');
+    const banner = el.querySelector('void-banner');
     expect(banner).toBeTruthy();
-    expect(banner?.getAttribute('headline')).toBe('Sign in to use Chat');
+    expect(banner?.querySelector('void-banner-description')?.textContent).toBe('Sign in to use Chat');
     (stores as any).initApp = original;
   });
 

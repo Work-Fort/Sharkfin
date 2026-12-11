@@ -17,7 +17,8 @@ export function createUnreadStore(client: SharkfinClient, activeChannel: Accesso
   }).catch(() => {});
 
   // Increment count for messages arriving in non-active channels.
-  const handler = (msg: BroadcastMessage) => {
+  const handler = (raw: unknown) => {
+    const msg = raw as BroadcastMessage;
     if (msg.channel !== activeChannel()) {
       setUnreads((prev) =>
         prev.map((u) =>

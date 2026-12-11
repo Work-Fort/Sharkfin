@@ -7,9 +7,13 @@ interface InputBarProps {
 export function InputBar(props: InputBarProps) {
   return (
     <div class="sf-input">
-      <wf-compose-input
+      <void-compose-input
+        aria-label={`Message #${props.channel}`}
         placeholder={`Message #${props.channel}`}
-        on:wf-send={(e: CustomEvent) => props.onSend(e.detail.body)}
+        on:void-submit={(e: CustomEvent<{ value: string }>) => {
+          const text = e.detail.value.trim();
+          if (text) props.onSend(text);
+        }}
       />
     </div>
   );

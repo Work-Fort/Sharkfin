@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "outDir": "dist",
     "declaration": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "@voidable/ui/types/solid"]
   },
   "include": ["src"]
 }

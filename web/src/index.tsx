@@ -7,7 +7,7 @@ import { DMDialog } from './components/dm-dialog';
 import { getStores, loading } from './stores';
 import { getClient } from './client';
 import { Show, createSignal } from 'solid-js';
-import { useAuth } from '@workfort/ui-solid';
+import { useAuth } from './lib/hooks';
 
 function SharkfinApp(props: { connected: boolean }) {
   return <SharkfinChat connected={props.connected} />;
@@ -37,13 +37,18 @@ export const manifest = {
 
 function SidebarContent() {
   return (
-    <Show when={!loading()} fallback={
-      <div style="padding: var(--wf-space-md);">
-        <wf-skeleton width="100%" height="1.5rem" />
-        <wf-skeleton width="100%" height="1.5rem" style="margin-top: var(--wf-space-sm);" />
-        <wf-skeleton width="80%" height="1.5rem" style="margin-top: var(--wf-space-sm);" />
-      </div>
-    }>
+    <Show
+      when={!loading()}
+      fallback={
+        <div class="sf-loading">
+          <void-stack gap="tight">
+            <void-skeleton shape="text" />
+            <void-skeleton shape="text" />
+            <void-skeleton shape="text" />
+          </void-stack>
+        </div>
+      }
+    >
       <SidebarLoaded />
     </Show>
   );

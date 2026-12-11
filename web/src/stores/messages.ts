@@ -13,12 +13,14 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   });
 
   // Append incoming messages for the active channel.
-  const handler = (msg: BroadcastMessage) => {
+  const handler = (raw: unknown) => {
+    const msg = raw as BroadcastMessage;
     if (msg.channel === activeChannel()) {
       setMessages((prev) => [...prev, {
         id: msg.id,
         channel: msg.channel,
         from: msg.from,
+        fromType: msg.fromType,
         body: msg.body,
         sentAt: msg.sentAt,
         threadId: msg.threadId,

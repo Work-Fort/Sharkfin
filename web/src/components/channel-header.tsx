@@ -14,19 +14,20 @@ export function ChannelHeader(props: ChannelHeaderProps) {
 
   return (
     <>
-      <div class="sf-main__header" style="border-bottom: none;">
+      <div class="sf-main__header">
         <span class="sf-main__channel-hash">#</span>
         <span class="sf-main__channel-name">{props.name}</span>
         <Show when={props.topic}>
           <span class="sf-main__topic">{props.topic}</span>
         </Show>
+        <void-spacer />
         <Show when={canInvite()}>
-          <wf-button style="padding: var(--wf-space-xs) var(--wf-space-sm); font-size: var(--wf-text-xs);" on:click={() => props.onInvite!()}>
+          <void-button size="sm" variant="outline" on:void-click={() => props.onInvite!()}>
             Invite
-          </wf-button>
+          </void-button>
         </Show>
       </div>
-      <wf-divider />
+      <void-divider />
     </>
   );
 }
