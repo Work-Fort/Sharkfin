@@ -57,6 +57,11 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	sinceID, hasSince := parseSinceID(r)
 	pingInterval, pongTimeout := parseNotifKeepalive(r)
 
+	// Subscribe BEFORE upgrading to WebSocket so events published immediately
+	// after the client receives HTTP 101 cannot race ahead of subscription.
+	sub := h.hub.bus.Subscribe(domain.EventMessageNew)
+	defer sub.Close()
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -69,10 +74,6 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 
 	username := localIdentity.Username
 	identityID := localIdentity.ID
-
-	// Subscribe to live events BEFORE querying replay so no messages are lost in between.
-	sub := h.hub.bus.Subscribe(domain.EventMessageNew)
-	defer sub.Close()
 
 	log.Info("notifications: connect", "user", username, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
 	defer func() {
