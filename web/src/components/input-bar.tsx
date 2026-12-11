@@ -21,6 +21,18 @@ type AutocompleteItem =
   | { kind: '@'; label: string; value: string; user: User }
   | { kind: '#'; label: string; value: string; channel: Channel };
 
+/**
+ * Returns true on primary touch devices (phones/tablets with virtual keyboards)
+ * while excluding desktop mice and docked setups with a fine pointer + hover.
+ */
+export function detectTouchPrimary(): boolean {
+  if (typeof window === 'undefined') return false;
+  const mm = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
+  if (mm?.('(hover: hover) and (pointer: fine)')?.matches) return false;
+  if (mm?.('(hover: none) and (pointer: coarse)')?.matches) return true;
+  return Boolean((window as { WorkFortAndroid?: unknown }).WorkFortAndroid);
+}
+
 export function InputBar(props: InputBarProps) {
   let containerEl!: HTMLDivElement;
   let composeEl: HTMLElement & { value?: string; requestUpdate?: () => void };
@@ -29,6 +41,7 @@ export function InputBar(props: InputBarProps) {
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
   const [selectedIndex, setSelectedIndex] = createSignal(0);
   const [dismissedKey, setDismissedKey] = createSignal('');
+  const [isTouchInput, setIsTouchInput] = createSignal(detectTouchPrimary());
 
   const getTextarea = (): HTMLTextAreaElement | null => {
     if (!composeEl) return null;
@@ -174,11 +187,41 @@ export function InputBar(props: InputBarProps) {
     containerEl.addEventListener('keydown', onKeyDown, { capture: true });
     containerEl.addEventListener('keyup', onCaretMove);
     containerEl.addEventListener('click', onCaretMove);
+
+    const mqlTouch =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: none) and (pointer: coarse)')
+        : null;
+    const mqlFine =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: hover) and (pointer: fine)')
+        : null;
+    const onPointerChange = () => setIsTouchInput(detectTouchPrimary());
+    mqlTouch?.addEventListener?.('change', onPointerChange);
+    mqlFine?.addEventListener?.('change', onPointerChange);
+
     onCleanup(() => {
       containerEl.removeEventListener('keydown', onKeyDown, { capture: true });
       containerEl.removeEventListener('keyup', onCaretMove);
       containerEl.removeEventListener('click', onCaretMove);
+      mqlTouch?.removeEventListener?.('change', onPointerChange);
+      mqlFine?.removeEventListener?.('change', onPointerChange);
     });
+  });
+
+  createEffect(() => {
+    const touch = isTouchInput();
+    const syncHint = () => {
+      const ta = getTextarea();
+      if (!ta) return;
+      if (touch) {
+        ta.setAttribute('enterkeyhint', 'enter');
+      } else {
+        ta.removeAttribute('enterkeyhint');
+      }
+    };
+    syncHint();
+    queueMicrotask(syncHint);
   });
 
   const presenceStatusFor = (u: User): 'online' | 'away' | 'offline' => {
@@ -241,6 +284,8 @@ export function InputBar(props: InputBarProps) {
         ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
         aria-label={`Message #${props.channel}`}
         placeholder={`Message #${props.channel}`}
+        attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
+        prop:keys={isTouchInput() ? { send: [] } : null}
         on:void-input={(e: CustomEvent<{ value: string }>) => {
           const val = e.detail.value ?? '';
           setDraft(val);

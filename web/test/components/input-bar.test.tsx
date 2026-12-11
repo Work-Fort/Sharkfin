@@ -112,4 +112,73 @@ describe('InputBar', () => {
     sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(el.querySelector('.sf-autocomplete')).toBeFalsy();
   });
+
+  it('disables Enter-to-send keybinding on primary touch devices while keeping Send button submission', () => {
+    const origMatchMedia = window.matchMedia;
+    const restore = () => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+      delete (window as any).WorkFortAndroid;
+    };
+
+    try {
+      // Desktop / fine pointer: keys override is unset
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (q: string) => ({
+          matches: q.includes('pointer: fine'),
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }),
+      });
+      const desktopEl = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+      const desktopCompose = desktopEl.querySelector('void-compose-input') as HTMLElement;
+      expect(desktopCompose.getAttribute('keys')).toBeNull();
+
+      // Mobile / coarse pointer: keys='{"send":[]}' disables Enter submit so Enter inserts a newline
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (q: string) => ({
+          matches: q.includes('pointer: coarse'),
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }),
+      });
+      const onSend = vi.fn();
+      const touchEl = renderInto(() => <InputBar channel="general" onSend={onSend} />);
+      const touchCompose = touchEl.querySelector('void-compose-input') as HTMLElement;
+      expect(touchCompose.getAttribute('keys')).toBe('{"send":[]}');
+
+      touchCompose.dispatchEvent(new CustomEvent('void-submit', {
+        bubbles: true,
+        detail: { value: 'line 1\nline 2' },
+      }));
+      expect(onSend).toHaveBeenCalledWith('line 1\nline 2');
+
+      // Also falls back to touch mode when Scope Android bridge is present without fine pointer
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (q: string) => ({
+          matches: false,
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }),
+      });
+      (window as any).WorkFortAndroid = { is24HourFormat: () => false };
+      const androidEl = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+      const androidCompose = androidEl.querySelector('void-compose-input') as HTMLElement;
+      expect(androidCompose.getAttribute('keys')).toBe('{"send":[]}');
+    } finally {
+      restore();
+    }
+  });
 });
