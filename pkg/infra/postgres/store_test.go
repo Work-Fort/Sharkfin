@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ func newTestStore(t *testing.T) *Store {
 		// Clean up all tables in reverse dependency order for test isolation.
 		for _, tbl := range []string{
 			"mention_group_members", "mention_groups",
+			"sessions",
 			"read_cursors", "message_mentions", "messages",
 			"channel_members", "channels",
 			"role_permissions", "permissions", "roles",
@@ -54,6 +56,7 @@ func newTestStore(t *testing.T) *Store {
 	// Clean up before test too (in case previous test left data).
 	for _, tbl := range []string{
 		"mention_group_members", "mention_groups",
+		"sessions",
 		"read_cursors", "message_mentions", "messages",
 		"channel_members", "channels",
 		"role_permissions", "permissions", "roles",
@@ -1102,7 +1105,8 @@ func TestGetUserPermissions(t *testing.T) {
 
 func TestHasPermission(t *testing.T) {
 	s := newTestStore(t)
-	upsertTestIdentity(t, s, "alice")
+	upsertTestIdentity(t, s, "admin-seed") // first user auto-promoted to admin
+	upsertTestIdentity(t, s, "alice")      // second user keeps "user" role
 
 	has, err := s.HasPermission("alice", "send_message")
 	if err != nil {
@@ -1249,6 +1253,73 @@ func TestExpandMentionGroups(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result, 1)
 	require.ElementsMatch(t, []string{aliceID, bobID}, result["backend"])
+}
+
+func TestGetMessagesSince(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	bobIdent, err := s.UpsertIdentity("auth-bob", "bob", "Bob", "agent", "agent")
+	require.NoError(t, err)
+	bobID := bobIdent.ID
+
+	ch1, err := s.CreateChannel("ch-one", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	ch2, err := s.CreateChannel("ch-two", false, []string{bobID}, "channel") // alice is NOT a member
+	require.NoError(t, err)
+
+	m1, err := s.SendMessage(ch1, bobID, "msg 1", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(ch1, aliceID, "from alice self", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(ch2, bobID, "secret ch2", nil, nil, nil)
+	require.NoError(t, err)
+	m4, err := s.SendMessage(ch1, bobID, "hey @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+
+	got, err := s.GetMessagesSince(aliceID, m1, 50)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, m4, got[0].ID)
+	require.Equal(t, "ch-one", got[0].ChannelName)
+	require.Equal(t, "channel", got[0].ChannelType)
+	require.Equal(t, "bob", got[0].From)
+	require.Equal(t, "agent", got[0].FromType)
+	require.Equal(t, []string{"alice"}, got[0].Mentions)
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	expires := time.Now().UTC().Add(24 * time.Hour)
+
+	require.NoError(t, s.CreateSession("hash-1", aliceID, "oidc", []string{"admin", "human"}, expires))
+	sess, err := s.GetSession("hash-1")
+	require.NoError(t, err)
+	require.Equal(t, aliceID, sess.IdentityID)
+	require.Equal(t, "oidc", sess.AuthMethod)
+	require.Equal(t, []string{"admin", "human"}, sess.Groups)
+	require.Nil(t, sess.RevokedAt)
+
+	_, err = s.GetSession("missing")
+	require.ErrorIs(t, err, domain.ErrSessionNotFound)
+
+	require.NoError(t, s.RevokeSession("hash-1"))
+	sess, err = s.GetSession("hash-1")
+	require.NoError(t, err)
+	require.NotNil(t, sess.RevokedAt)
+
+	// Revoke all for identity
+	require.NoError(t, s.CreateSession("hash-2", aliceID, "oidc", nil, expires))
+	require.NoError(t, s.RevokeSessionsForIdentity(aliceID))
+	sess2, err := s.GetSession("hash-2")
+	require.NoError(t, err)
+	require.NotNil(t, sess2.RevokedAt)
+
+	// Prune expired sessions
+	require.NoError(t, s.CreateSession("hash-expired", aliceID, "oidc", nil, time.Now().UTC().Add(-1*time.Hour)))
+	require.NoError(t, s.PruneExpiredSessions(time.Now().UTC()))
+	_, err = s.GetSession("hash-expired")
+	require.ErrorIs(t, err, domain.ErrSessionNotFound)
 }
 
 // --- Compile-time check ---
