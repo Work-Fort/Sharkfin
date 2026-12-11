@@ -1,6 +1,8 @@
 build/
 tests/e2e/testbin/
-clients/ts/node_modules/
-clients/ts/dist/
+node_modules/
+**/node_modules/
+client/ts/dist/
+web/dist/
 .worktrees/
 .git/

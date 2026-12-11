@@ -100,3 +100,65 @@ func TestUIEmbeddedFS(t *testing.T) {
 		t.Fatalf("unexpected body: %s", body)
 	}
 }
+
+func TestUIRootAndAssetsEmbeddedFS(t *testing.T) {
+	fsys := fstest.MapFS{
+		"dist/index.html":     &fstest.MapFile{Data: []byte("<html>sharkfin</html>")},
+		"dist/remoteEntry.js": &fstest.MapFile{Data: []byte("remote")},
+		"dist/assets/app.js":  &fstest.MapFile{Data: []byte("asset-js")},
+	}
+
+	mux := http.NewServeMux()
+	registerUIRoutes(mux, "", fsys)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "<html>sharkfin</html>" {
+		t.Fatalf("GET / expected 200 HTML, got %d %q", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest("GET", "/assets/app.js", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "asset-js" {
+		t.Fatalf("GET /assets/app.js expected 200 asset-js, got %d %q", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest("GET", "/ui/remoteEntry.js", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "remote" {
+		t.Fatalf("GET /ui/remoteEntry.js expected 200 remote, got %d %q", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest("GET", "/nonexistent", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /nonexistent expected 404, got %d", rec.Code)
+	}
+}
+
+func TestUIRootReturns404WithoutIndex(t *testing.T) {
+	fsys := fstest.MapFS{
+		"dist/test.js": &fstest.MapFile{Data: []byte("embedded")},
+	}
+
+	mux := http.NewServeMux()
+	registerUIRoutes(mux, "", fsys)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET / without index.html expected 404, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest("GET", "/ui/test.js", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /ui/test.js expected 200, got %d", rec.Code)
+	}
+}

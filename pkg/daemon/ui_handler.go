@@ -38,17 +38,30 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS) {
 	})
 
 	var fileServer http.Handler
+	var hasIndex bool
 	if uiDir != "" {
-		fileServer = http.FileServer(http.Dir(uiDir))
+		dirFS := http.Dir(uiDir)
+		fileServer = http.FileServer(dirFS)
+		if f, err := dirFS.Open("index.html"); err == nil {
+			hasIndex = true
+			_ = f.Close()
+		}
 	} else if embeddedFS != nil {
 		sub, err := fs.Sub(embeddedFS, "dist")
 		if err == nil {
 			fileServer = http.FileServer(http.FS(sub))
+			if _, statErr := fs.Stat(sub, "index.html"); statErr == nil {
+				hasIndex = true
+			}
 		}
 	}
 
 	if fileServer != nil {
 		mux.Handle("/ui/", http.StripPrefix("/ui/", cacheControl(fileServer)))
+		if hasIndex {
+			mux.Handle("GET /{$}", cacheControl(fileServer))
+			mux.Handle("GET /assets/", cacheControl(fileServer))
+		}
 	}
 }
 

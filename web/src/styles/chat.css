@@ -166,3 +166,65 @@
     padding: 0 var(--void-space-md) var(--void-space-sm);
   }
 }
+
+/* Standalone shell */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.sf-standalone {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--void-color-bg);
+  color: var(--void-color-text);
+}
+
+.sf-standalone__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sf-standalone__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sf-standalone__user {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+
+.sf-standalone__username {
+  font-size: var(--void-text-sm);
+  font-weight: 500;
+  color: var(--void-color-text);
+}
+
+.sf-standalone__center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: var(--void-space-lg);
+  background: var(--void-color-bg);
+  color: var(--void-color-text);
+}
+
+.sf-standalone__center-stack {
+  align-items: center;
+}
+
+.sf-standalone__auth-card {
+  width: 100%;
+  max-width: 24rem;
+}

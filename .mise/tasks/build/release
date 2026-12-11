@@ -12,7 +12,11 @@ VERSION="${VERSION:-dev-$GIT_SHORT_SHA}"
 
 mkdir -p "$BUILD_DIR"
 
-CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-s -w -X github.com/Work-Fort/sharkfin/cmd.Version=$VERSION" \
+GO_FLAGS=(-trimpath -ldflags "-s -w -X github.com/Work-Fort/sharkfin/cmd.Version=$VERSION")
+if [ -n "${TAGS:-}" ]; then
+    GO_FLAGS+=(-tags "$TAGS")
+fi
+
+CGO_ENABLED=0 go build "${GO_FLAGS[@]}" \
     -o "$BUILD_DIR/$BINARY_NAME"
 echo "Built $BUILD_DIR/$BINARY_NAME (static, stripped)"

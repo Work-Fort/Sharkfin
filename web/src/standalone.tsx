@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: Apache-2.0
+import '@voidable/theme';
+import '@voidable/ui';
+import './styles/chat.css';
+
+import { Match, Switch, createSignal, onMount } from 'solid-js';
+import { render } from 'solid-js/web';
+import { ChannelSidebar } from './components/sidebar';
+import { SharkfinChat } from './components/chat';
+import { CreateChannelDialog } from './components/create-channel-dialog';
+import { DMDialog } from './components/dm-dialog';
+import { getClient } from './client';
+import { connectionState, getStores, initApp, loading } from './stores';
+import { initialsFor } from './lib/date';
+
+interface SessionIdentity {
+  id: string;
+  username: string;
+  display_name?: string;
+  type: string;
+  role: string;
+  groups?: string[];
+}
+
+interface SessionResponse {
+  auth_method: string;
+  expires_at?: string;
+  identity: SessionIdentity;
+}
+
+type BootPhase =
+  | { state: 'checking' }
+  | { state: 'unauthenticated' }
+  | { state: 'error'; message: string }
+  | { state: 'ready'; identity: SessionIdentity };
+
+function StandaloneWorkspace(props: { identity: SessionIdentity }) {
+  const { channels, users, unread, permissions } = getStores();
+  const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
+  const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
+
+  const label = () => props.identity.display_name || props.identity.username;
+
+  async function handleDMSelect(username: string) {
+    setDmDialogOpen(false);
+    const result = await getClient().dmOpen(username);
+    channels.setActiveChannel(result.channel);
+    getClient().dmList().then((dms) => channels.setDms?.(dms)).catch(() => {});
+  }
+
+  async function handleCreateChannel(name: string, isPublic: boolean) {
+    setCreateChannelOpen(false);
+    await getClient().createChannel(name, isPublic);
+    getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
+    channels.setActiveChannel(name);
+  }
+
+  async function handleJoinChannel(channel: string) {
+    await getClient().joinChannel(channel);
+    getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
+    channels.setActiveChannel(channel);
+  }
+
+  return (
+    <div class="sf-standalone">
+      <void-nav-bar>
+        <void-brand>
+          <a href="/">Sharkfin</a>
+        </void-brand>
+        <void-spacer />
+        <div class="sf-standalone__user">
+          <void-avatar initials={initialsFor(label())} size="sm" />
+          <span class="sf-standalone__username">{label()}</span>
+        </div>
+        <void-button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            window.location.href = '/auth/logout';
+          }}
+        >
+          Sign out
+        </void-button>
+      </void-nav-bar>
+
+      <div class="sf-standalone__body">
+        <void-sidebar>
+          <ChannelSidebar
+            channels={channels.channels()}
+            dms={channels.dms()}
+            unreads={unread.unreads()}
+            users={users.users()}
+            activeChannel={channels.activeChannel()}
+            onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+            currentUsername={props.identity.username}
+            onNewDM={() => setDmDialogOpen(true)}
+            onNewChannel={() => setCreateChannelOpen(true)}
+            onJoinChannel={handleJoinChannel}
+            can={(p) => permissions.can(p)}
+          />
+          <DMDialog
+            users={users.users()}
+            currentUsername={props.identity.username}
+            open={dmDialogOpen()}
+            onSelect={handleDMSelect}
+            onClose={() => setDmDialogOpen(false)}
+          />
+          <CreateChannelDialog
+            open={createChannelOpen()}
+            onCreate={handleCreateChannel}
+            onClose={() => setCreateChannelOpen(false)}
+          />
+        </void-sidebar>
+
+        <main class="sf-standalone__main">
+          <SharkfinChat connected={connectionState() === 'connected'} />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function StandaloneApp() {
+  const [phase, setPhase] = createSignal<BootPhase>({ state: 'checking' });
+
+  const errorPhase = () => {
+    const p = phase();
+    return p.state === 'error' ? p : undefined;
+  };
+
+  const readyPhase = () => {
+    const p = phase();
+    return p.state === 'ready' ? p : undefined;
+  };
+
+  async function bootstrap() {
+    setPhase({ state: 'checking' });
+    try {
+      const res = await fetch('/api/v1/auth/session', { credentials: 'same-origin' });
+      if (res.status === 401) {
+        setPhase({ state: 'unauthenticated' });
+        return;
+      }
+      if (!res.ok) {
+        setPhase({ state: 'error', message: `Session check failed (${res.status}).` });
+        return;
+      }
+      const data = (await res.json()) as SessionResponse;
+      if (!data.identity?.username) {
+        setPhase({ state: 'unauthenticated' });
+        return;
+      }
+      await initApp();
+      setPhase({ state: 'ready', identity: data.identity });
+    } catch (err) {
+      setPhase({
+        state: 'error',
+        message: err instanceof Error ? err.message : 'Unable to connect to Sharkfin.',
+      });
+    }
+  }
+
+  onMount(() => {
+    void bootstrap();
+  });
+
+  return (
+    <Switch>
+      <Match when={phase().state === 'checking' || (phase().state === 'ready' && loading())}>
+        <div class="sf-standalone__center">
+          <void-stack gap="inside" class="sf-standalone__center-stack">
+            <void-spinner size="lg" />
+            <span class="sf-muted">Connecting to Sharkfin...</span>
+          </void-stack>
+        </div>
+      </Match>
+      <Match when={phase().state === 'unauthenticated'}>
+        <div class="sf-standalone__center">
+          <void-card variant="bordered" class="sf-standalone__auth-card">
+            <void-card-header>
+              <void-card-title>Sharkfin</void-card-title>
+              <void-card-description>
+                Sign in to access channels and direct messages.
+              </void-card-description>
+            </void-card-header>
+            <void-card-body>
+              <void-actions>
+                <void-button
+                  variant="filled"
+                  onClick={() => {
+                    window.location.href = '/auth/login?return_to=/';
+                  }}
+                >
+                  Sign in with SSO
+                </void-button>
+              </void-actions>
+            </void-card-body>
+          </void-card>
+        </div>
+      </Match>
+      <Match when={errorPhase()}>
+        {(err) => (
+          <div class="sf-standalone__center">
+            <void-card variant="bordered" class="sf-standalone__auth-card">
+              <void-card-header>
+                <void-card-title>Connection Error</void-card-title>
+                <void-card-description>{err().message}</void-card-description>
+              </void-card-header>
+              <void-card-body>
+                <void-actions>
+                  <void-button variant="filled" onClick={() => void bootstrap()}>
+                    Retry
+                  </void-button>
+                  <void-button
+                    variant="ghost"
+                    onClick={() => {
+                      window.location.href = '/auth/login?return_to=/';
+                    }}
+                  >
+                    Sign in again
+                  </void-button>
+                </void-actions>
+              </void-card-body>
+            </void-card>
+          </div>
+        )}
+      </Match>
+      <Match when={readyPhase()}>
+        {(ready) => <StandaloneWorkspace identity={ready().identity} />}
+      </Match>
+    </Switch>
+  );
+}
+
+const root = document.getElementById('root');
+if (root) {
+  render(() => <StandaloneApp />, root);
+}

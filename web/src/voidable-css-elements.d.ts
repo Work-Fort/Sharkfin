@@ -23,6 +23,7 @@ declare module 'solid-js' {
       'void-row-text': JSX.HTMLAttributes<HTMLElement>;
       'void-rows': JSX.HTMLAttributes<HTMLElement>;
       'void-toolbar': JSX.HTMLAttributes<HTMLElement>;
+      'void-brand': JSX.HTMLAttributes<HTMLElement>;
     }
   }
 }
