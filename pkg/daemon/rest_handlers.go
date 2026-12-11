@@ -18,8 +18,8 @@ import (
 
 // restIdentity auto-provisions and returns the calling identity.
 // Returns nil and writes 401/403/500 on failure.
-func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader, autoJoin ...string) (auth.Identity, *domain.Identity) {
-	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel, autoJoin...)
+func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity) {
+	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
@@ -49,7 +49,6 @@ type RESTHandler struct {
 	bus      domain.EventBus
 	policy   *policy.Reloader
 	sessions *auth.SessionManager
-	autoJoin []string
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
@@ -66,11 +65,6 @@ func (h *RESTHandler) SetSessions(sessions *auth.SessionManager) {
 	h.sessions = sessions
 }
 
-// SetAutoJoinChannels configures the public channels newly provisioned callers auto-join.
-func (h *RESTHandler) SetAutoJoinChannels(channels []string) {
-	h.autoJoin = channels
-}
-
 // --- POST /api/v1/auth/session ---
 
 func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +72,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 		http.Error(w, "session exchange unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -121,7 +115,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 // --- GET /api/v1/auth/session ---
 
 func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -205,7 +199,7 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // --- GET /api/v1/channels ---
 
 func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -243,7 +237,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -275,7 +269,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 // --- POST /api/v1/channels/{channel}/join ---
 
 func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -310,7 +304,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/watches ---
 
 func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -347,7 +341,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -407,7 +401,7 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -489,7 +483,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/channels/{channel}/messages ---
 
 func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy, h.autoJoin...)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -629,4 +623,73 @@ func (h *RESTHandler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- GET /api/v1/admin/settings ---
+
+func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) {
+	_, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	if err != nil || !ok {
+		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
+		return
+	}
+	settings, err := h.store.ListSettings()
+	if err != nil {
+		log.Error("rest: list settings", "err", err)
+		http.Error(w, "list settings failed", http.StatusInternalServerError)
+		return
+	}
+	if settings == nil {
+		settings = map[string]string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settings": settings})
+}
+
+// --- PUT /api/v1/admin/settings ---
+
+func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
+	_, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	if err != nil || !ok {
+		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Key = strings.TrimSpace(req.Key)
+	if req.Key == "" {
+		http.Error(w, "key is required", http.StatusBadRequest)
+		return
+	}
+	if req.Key == domain.SettingAutoJoinChannels {
+		normalized, err := validateAndNormalizeAutoJoinSetting(req.Value)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		req.Value = normalized
+	}
+	if err := h.store.SetSetting(req.Key, req.Value); err != nil {
+		log.Error("rest: set setting", "key", req.Key, "err", err)
+		http.Error(w, "set setting failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key":   req.Key,
+		"value": req.Value,
+	})
 }

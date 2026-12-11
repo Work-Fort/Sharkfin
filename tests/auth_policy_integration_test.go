@@ -542,3 +542,97 @@ func TestIntegration_WatchesAndNotifyEndpointsWithPolicy(t *testing.T) {
 	resp.Body.Close()
 	require.Len(t, watches, 2)
 }
+
+func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
+	tmp := t.TempDir()
+	polFile := filepath.Join(tmp, "policy.hujson")
+	require.NoError(t, os.WriteFile(polFile, []byte(`{
+		"groups": {"admin": ["alice"], "human": ["bob"]},
+		"channels": [{"channel": "general", "read": ["*"], "write": ["*"]}]
+	}`), 0600))
+
+	oidcIssuer := startOIDCTestIssuer(t)
+	store := openIntegrationStore(t)
+	httpAddr := freeTCPAddr(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
+		Addr:        httpAddr,
+		Store:       store,
+		PongTimeout: 20 * time.Second,
+		Bus:         domain.NewEventBus(),
+		Version:     "test",
+		OIDC: &auth.OIDCConfig{
+			Issuer:   oidcIssuer.issuer,
+			ClientID: "sharkfin-client",
+		},
+		PolicyFile: polFile,
+	})
+	require.NoError(t, err)
+	go func() { _ = srv.Start() }()
+	t.Cleanup(func() {
+		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer scancel()
+		_ = srv.Shutdown(sctx)
+	})
+
+	require.Eventually(t, func() bool {
+		r, err := http.Get("http://" + httpAddr + "/ui/health")
+		if err != nil {
+			return false
+		}
+		r.Body.Close()
+		return r.StatusCode == http.StatusOK
+	}, 3*time.Second, 25*time.Millisecond)
+
+	aliceJWT := oidcIssuer.sign(t, "sub-alice", "alice", "sharkfin-client", nil)
+	bobJWT := oidcIssuer.sign(t, "sub-bob", "bob", "sharkfin-client", nil)
+
+	doReq := func(jwtTok, method, path, body string) *http.Response {
+		req, reqErr := http.NewRequest(method, "http://"+httpAddr+path, strings.NewReader(body))
+		require.NoError(t, reqErr)
+		req.Header.Set("Authorization", "Bearer "+jwtTok)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, doErr := http.DefaultClient.Do(req)
+		require.NoError(t, doErr)
+		return resp
+	}
+
+	// Non-admin Bob gets 403 on GET and PUT
+	r := doReq(bobJWT, http.MethodGet, "/api/v1/admin/settings", "")
+	r.Body.Close()
+	require.Equal(t, http.StatusForbidden, r.StatusCode)
+
+	r = doReq(bobJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:all"}`)
+	r.Body.Close()
+	require.Equal(t, http.StatusForbidden, r.StatusCode)
+
+	// Invalid auto_join_channels -> 400
+	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:badlevel"}`)
+	r.Body.Close()
+	require.Equal(t, http.StatusBadRequest, r.StatusCode)
+
+	// Admin Alice updates and reads auto_join_channels cleanly
+	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general,alerts:mentions"}`)
+	require.Equal(t, http.StatusOK, r.StatusCode)
+	var putResp struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	require.NoError(t, json.NewDecoder(r.Body).Decode(&putResp))
+	r.Body.Close()
+	require.Equal(t, "auto_join_channels", putResp.Key)
+	require.Equal(t, "general:all,alerts:mentions", putResp.Value)
+
+	r = doReq(aliceJWT, http.MethodGet, "/api/v1/admin/settings", "")
+	require.Equal(t, http.StatusOK, r.StatusCode)
+	var getResp struct {
+		Settings map[string]string `json:"settings"`
+	}
+	require.NoError(t, json.NewDecoder(r.Body).Decode(&getResp))
+	r.Body.Close()
+	require.Equal(t, "general:all,alerts:mentions", getResp.Settings["auto_join_channels"])
+}

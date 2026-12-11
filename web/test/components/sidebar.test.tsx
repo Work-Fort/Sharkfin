@@ -239,4 +239,32 @@ describe('ChannelSidebar', () => {
     const dmItem = el.querySelector('void-list void-list-item .sf-dm__name');
     expect(dmItem?.textContent).toBe('alice-chen');
   });
+
+  it('shows server settings button only for admins with manage_roles', () => {
+    const onOpenSettings = vi.fn();
+    const userEl = renderInto(() => (
+      <ChannelSidebar
+        channels={[]} dms={[]} unreads={[]} users={[]}
+        activeChannel="" onSelectChannel={() => {}}
+        onOpenSettings={onOpenSettings}
+        currentUsername="bob"
+        can={(p) => p !== 'manage_roles'}
+      />
+    ));
+    expect(userEl.querySelector('void-button[aria-label="Server settings"]')).toBeFalsy();
+
+    const adminEl = renderInto(() => (
+      <ChannelSidebar
+        channels={[]} dms={[]} unreads={[]} users={[]}
+        activeChannel="" onSelectChannel={() => {}}
+        onOpenSettings={onOpenSettings}
+        currentUsername="alice"
+        can={(p) => p === 'manage_roles'}
+      />
+    ));
+    const settingsBtn = adminEl.querySelector('void-button[aria-label="Server settings"]') as HTMLElement;
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
 });

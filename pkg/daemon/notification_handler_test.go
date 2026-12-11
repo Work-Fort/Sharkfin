@@ -301,7 +301,7 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	require.NoError(t, err)
 
 	wh.SetPolicy(rel)
-	wh.SetAutoJoinChannels([]string{"general", "alerts", "ops-restricted"})
+	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, "general,alerts,ops-restricted"))
 
 	// Post an Alertmanager message before subscriber connects to verify ?since= replay too.
 	amHandler := newAlertmanagerWebhookHandler(store, hub, "hook-secret", "alerts")
@@ -522,15 +522,36 @@ func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.CreateChannel("noisy", true, nil, "channel")
 	require.NoError(t, err)
-	_, err = store.CreateChannel("fallback", true, nil, "channel")
+
+	// Unset setting defaults to general:all for both agents and users.
+	defAgentCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
+		ID:       "uuid-def-agent",
+		Username: "def-agent",
+		Type:     "agent",
+	})
+	_, defIdent, err := provisionCaller(defAgentCtx, store, nil)
 	require.NoError(t, err)
+	genCh, _ := store.GetChannelByName("general")
+	alertsCh, _ := store.GetChannelByName("alerts")
+	noisyCh, _ := store.GetChannelByName("noisy")
+
+	isMem, lvl, err := store.GetChannelNotifyLevel(genCh.ID, defIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyAll, lvl)
+	isMem, _, err = store.GetChannelNotifyLevel(alertsCh.ID, defIdent.ID)
+	require.NoError(t, err)
+	require.False(t, isMem)
+
+	// Server-side SettingAutoJoinChannels configures channels & per-channel levels.
+	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, "general:all,alerts:mentions,noisy:none"))
 
 	agentCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
 		ID:       "uuid-agent-auto",
 		Username: "agent-auto",
 		Type:     "agent",
 	})
-	_, agentIdent, err := provisionCaller(agentCtx, store, nil, "general", "alerts:mentions", "noisy:none", "fallback:bogus")
+	_, agentIdent, err := provisionCaller(agentCtx, store, nil)
 	require.NoError(t, err)
 
 	userCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
@@ -538,41 +559,36 @@ func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 		Username: "user-auto",
 		Type:     "user",
 	})
-	_, userIdent, err := provisionCaller(userCtx, store, nil, "general", "alerts:mentions", "noisy:none")
+	_, userIdent, err := provisionCaller(userCtx, store, nil)
 	require.NoError(t, err)
 
-	genCh, _ := store.GetChannelByName("general")
-	alertsCh, _ := store.GetChannelByName("alerts")
-	noisyCh, _ := store.GetChannelByName("noisy")
-	fallbackCh, _ := store.GetChannelByName("fallback")
+	for _, id := range []string{agentIdent.ID, userIdent.ID} {
+		isMem, lvl, err = store.GetChannelNotifyLevel(genCh.ID, id)
+		require.NoError(t, err)
+		require.True(t, isMem)
+		require.Equal(t, domain.NotifyAll, lvl)
 
-	isMem, lvl, err := store.GetChannelNotifyLevel(genCh.ID, agentIdent.ID)
-	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyAll, lvl)
+		isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, id)
+		require.NoError(t, err)
+		require.True(t, isMem)
+		require.Equal(t, domain.NotifyMentions, lvl)
 
-	isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, agentIdent.ID)
-	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyMentions, lvl)
+		isMem, lvl, err = store.GetChannelNotifyLevel(noisyCh.ID, id)
+		require.NoError(t, err)
+		require.True(t, isMem)
+		require.Equal(t, domain.NotifyNone, lvl)
+	}
 
-	isMem, lvl, err = store.GetChannelNotifyLevel(noisyCh.ID, agentIdent.ID)
+	// Explicit empty setting disables auto-joining for subsequent new identities.
+	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, ""))
+	noneCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
+		ID:       "uuid-none-user",
+		Username: "none-user",
+		Type:     "user",
+	})
+	_, noneIdent, err := provisionCaller(noneCtx, store, nil)
 	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyNone, lvl)
-
-	isMem, lvl, err = store.GetChannelNotifyLevel(fallbackCh.ID, agentIdent.ID)
+	isMem, _, err = store.GetChannelNotifyLevel(genCh.ID, noneIdent.ID)
 	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyAll, lvl)
-
-	isMem, lvl, err = store.GetChannelNotifyLevel(genCh.ID, userIdent.ID)
-	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyAll, lvl)
-
-	isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, userIdent.ID)
-	require.NoError(t, err)
-	require.True(t, isMem)
-	require.Equal(t, domain.NotifyMentions, lvl)
+	require.False(t, isMem)
 }

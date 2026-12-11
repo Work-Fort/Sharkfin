@@ -81,6 +81,12 @@ export function SharkfinChat(props: SharkfinChatProps) {
 function ChatContent() {
   const { channels, messages, users, permissions } = getStores();
   const [inviteOpen, setInviteOpen] = createSignal(false);
+  const [sendError, setSendError] = createSignal('');
+
+  createEffect(() => {
+    void channels.activeChannel();
+    setSendError('');
+  });
 
   createEffect(() => {
     const chs = channels.channels();
@@ -118,6 +124,15 @@ function ChatContent() {
   async function handleInvite(channel: string, username: string) {
     setInviteOpen(false);
     await getClient().inviteToChannel(channel, username);
+  }
+
+  async function handleSend(body: string) {
+    setSendError('');
+    try {
+      await messages.sendMessage(body);
+    } catch {
+      setSendError('Message could not be sent. Please check your connection and try again.');
+    }
   }
 
   return (
@@ -183,9 +198,17 @@ function ChatContent() {
             </Show>
           }
         >
+          <Show when={sendError()}>
+            <void-alert class="sf-send-error" color="error">
+              <void-alert-description>{sendError()}</void-alert-description>
+              <void-alert-close>
+                <button type="button" aria-label="Dismiss" on:click={() => setSendError('')}>×</button>
+              </void-alert-close>
+            </void-alert>
+          </Show>
           <InputBar
             channel={channels.activeChannel()}
-            onSend={(body) => messages.sendMessage(body)}
+            onSend={(body) => void handleSend(body)}
             users={users.users()}
             channels={channels.channels()}
           />

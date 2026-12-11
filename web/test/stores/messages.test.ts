@@ -189,4 +189,48 @@ describe('createMessageStore', () => {
       { id: 99, from: 'bob', body: 'in random', sentAt: '2026-03-15T09:05:00Z' },
     ]);
   });
+
+  it('sendMessage refreshes history after 150ms if broadcast does not arrive, and skips refresh if broadcast arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = createMockClient();
+      client.history.mockResolvedValue([]);
+
+      let store!: ReturnType<typeof createMessageStore>;
+      let dispose!: () => void;
+      const [active] = createSignal('general');
+      createRoot((d) => {
+        dispose = d;
+        store = createMessageStore(client, active);
+      });
+      await vi.advanceTimersByTimeAsync(10);
+
+      // Case 1: broadcast missing -> fallback refresh brings message in
+      client.history.mockClear();
+      client.sendMessage.mockResolvedValueOnce(50);
+      client.history.mockResolvedValueOnce([
+        { id: 50, from: 'me', body: 'missed broadcast', sentAt: '2026-03-15T09:06:00Z' },
+      ]);
+      await store.sendMessage('missed broadcast');
+      await vi.advanceTimersByTimeAsync(160);
+      expect(client.history).toHaveBeenCalledWith('general', { limit: 50 });
+      expect(store.messages().map((m) => m.id)).toEqual([50]);
+
+      // Case 2: broadcast arrives immediately -> fallback timer skips redundant history call
+      client.history.mockClear();
+      client.sendMessage.mockResolvedValueOnce(51);
+      await store.sendMessage('normal broadcast');
+      client._emit('message', {
+        id: 51, channel: 'general', channelType: 'public',
+        from: 'me', body: 'normal broadcast', sentAt: '2026-03-15T09:07:00Z',
+      } as BroadcastMessage);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(client.history).not.toHaveBeenCalled();
+      expect(store.messages().map((m) => m.id)).toEqual([50, 51]);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -4,6 +4,7 @@ import { SharkfinChat } from './components/chat';
 import { ChannelSidebar } from './components/sidebar';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
+import { SettingsDialog } from './components/settings-dialog';
 import { getStores, loading } from './stores';
 import { getClient } from './client';
 import { Show, createSignal } from 'solid-js';
@@ -72,6 +73,7 @@ function SidebarLoaded() {
   const { user } = useAuth();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   async function handleDMSelect(username: string) {
     setDmDialogOpen(false);
@@ -111,6 +113,7 @@ function SidebarLoaded() {
         onNewDM={() => setDmDialogOpen(true)}
         onNewChannel={() => setCreateChannelOpen(true)}
         onJoinChannel={handleJoinChannel}
+        onOpenSettings={() => setSettingsOpen(true)}
         can={permissions.can}
       />
       <CreateChannelDialog
@@ -125,6 +128,13 @@ function SidebarLoaded() {
         onSelect={handleDMSelect}
         onClose={() => setDmDialogOpen(false)}
       />
+      <Show when={permissions.can('manage_roles')}>
+        <SettingsDialog
+          open={settingsOpen()}
+          channels={channels.channels()}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </Show>
     </>
   );
 }

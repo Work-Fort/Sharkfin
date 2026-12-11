@@ -40,7 +40,7 @@ type notificationPayload struct {
 // notifications for the authenticated user, with optional ?since=<id> (or
 // Last-Event-ID) replay and Doze-friendly keepalive settings.
 func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.Request) {
-	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.autoJoin...)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "Forbidden", http.StatusForbidden)

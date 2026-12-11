@@ -26,6 +26,11 @@ const (
 	NotifyNone     = "none"
 )
 
+// Server setting keys persisted in SettingsStore.
+const (
+	SettingAutoJoinChannels = "auto_join_channels"
+)
+
 // ValidNotifyLevel reports whether level is one of all, mentions, or none.
 func ValidNotifyLevel(level string) bool {
 	switch level {

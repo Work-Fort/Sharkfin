@@ -911,3 +911,95 @@ func TestWSDMListScopedToUser(t *testing.T) {
 		t.Errorf("participant = %q, want alice", result.DMs[0].Participant)
 	}
 }
+
+func TestWSMultiDeviceBroadcast(t *testing.T) {
+	env := newWSTestEnv(t)
+	alice1 := connectUser(t, env, "alice")
+	alice2 := connectUser(t, env, "alice")
+	bobConn := connectUser(t, env, "bob")
+
+	readBroadcastBody := func(conn *websocket.Conn) string {
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		for {
+			var e wsEnvelope
+			if err := conn.ReadJSON(&e); err != nil {
+				t.Fatalf("read broadcast: %v", err)
+			}
+			if e.Type != "message.new" {
+				continue
+			}
+			d, _ := json.Marshal(e.D)
+			var p struct {
+				Body string `json:"body"`
+			}
+			_ = json.Unmarshal(d, &p)
+			return p.Body
+		}
+	}
+
+	// Send from alice device 1 -> both device 1 and device 2 receive message.new
+	resp := wsReq(t, alice1, "send_message", map[string]interface{}{
+		"channel": "general", "body": "from phone",
+	}, "m1")
+	if resp.OK == nil || !*resp.OK {
+		t.Fatalf("send_message expected ok, got %+v", resp)
+	}
+	if got := readBroadcastBody(alice1); got != "from phone" {
+		t.Fatalf("alice1 got %q, want from phone", got)
+	}
+	if got := readBroadcastBody(alice2); got != "from phone" {
+		t.Fatalf("alice2 got %q, want from phone", got)
+	}
+
+	// Close device 1 -> device 2 remains connected and receives bob's message
+	alice1.Close()
+	time.Sleep(30 * time.Millisecond)
+
+	resp2 := wsReq(t, bobConn, "send_message", map[string]interface{}{
+		"channel": "general", "body": "from bob",
+	}, "m2")
+	if resp2.OK == nil || !*resp2.OK {
+		t.Fatalf("bob send_message expected ok, got %+v", resp2)
+	}
+	if got := readBroadcastBody(alice2); got != "from bob" {
+		t.Fatalf("alice2 got %q after alice1 closed, want from bob", got)
+	}
+}
+
+func TestWSSetSettingAutoJoinValidation(t *testing.T) {
+	env := newWSTestEnv(t)
+	aliceConn := connectUser(t, env, "alice")
+	grantAdmin(t, env, "alice")
+	bobConn := connectUser(t, env, "bob")
+
+	// Non-admin rejected
+	resp := wsReq(t, bobConn, "set_setting", map[string]interface{}{
+		"key": domain.SettingAutoJoinChannels, "value": "general:all",
+	}, "s0")
+	if resp.OK == nil || *resp.OK {
+		t.Fatalf("expected non-admin rejection, got %+v", resp)
+	}
+
+	// Invalid level rejected
+	resp = wsReq(t, aliceConn, "set_setting", map[string]interface{}{
+		"key": domain.SettingAutoJoinChannels, "value": "general:loud",
+	}, "s1")
+	if resp.OK == nil || *resp.OK {
+		t.Fatalf("expected invalid level error, got %+v", resp)
+	}
+
+	// Valid setting normalized and persisted
+	resp = wsReq(t, aliceConn, "set_setting", map[string]interface{}{
+		"key": domain.SettingAutoJoinChannels, "value": "general, #alerts : mentions , general:none",
+	}, "s2")
+	if resp.OK == nil || !*resp.OK {
+		t.Fatalf("expected ok, got %+v", resp)
+	}
+	got, err := env.store.GetSetting(domain.SettingAutoJoinChannels)
+	if err != nil {
+		t.Fatalf("get setting: %v", err)
+	}
+	if got != "general:all,alerts:mentions" {
+		t.Fatalf("stored auto_join_channels = %q, want %q", got, "general:all,alerts:mentions")
+	}
+}

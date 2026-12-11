@@ -1,10 +1,69 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createSignal } from 'solid-js';
 
-/** Formats an ISO timestamp string in the user's locale short time format (12h without leading zero, or 24h when configured). */
-export function formatTime(iso: string, locale?: string | string[]): string {
+export type HourCycleOverride = 'h23' | 'h12';
+
+interface WorkFortWindow extends Window {
+  WorkFortAndroid?: {
+    is24HourFormat?: () => boolean;
+  };
+  __WORKFORT_HOUR_CYCLE__?: string;
+}
+
+function normalizeHourCycle(val: unknown): HourCycleOverride | undefined {
+  return val === 'h23' || val === 'h12' ? val : undefined;
+}
+
+/** Reads Scope's Android 24h clock hints if present; returns undefined on standard browsers/desktop. */
+export function readHostHourCycle(): HourCycleOverride | undefined {
+  if (typeof window !== 'undefined') {
+    const w = window as WorkFortWindow;
+    const is24 = w.WorkFortAndroid?.is24HourFormat?.();
+    if (typeof is24 === 'boolean') {
+      return is24 ? 'h23' : 'h12';
+    }
+    const globalHC = normalizeHourCycle(w.__WORKFORT_HOUR_CYCLE__);
+    if (globalHC) return globalHC;
+  }
+  if (typeof document !== 'undefined') {
+    const attrHC = normalizeHourCycle(document.documentElement?.dataset?.hourCycle);
+    if (attrHC) return attrHC;
+  }
+  return undefined;
+}
+
+const [hostHourCycle, setHostHourCycle] = createSignal<HourCycleOverride | undefined>(readHostHourCycle());
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('workfort:hour-cycle', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ hourCycle?: string; is24Hour?: boolean }>).detail;
+    const next =
+      normalizeHourCycle(detail?.hourCycle) ??
+      (typeof detail?.is24Hour === 'boolean' ? (detail.is24Hour ? 'h23' : 'h12') : undefined) ??
+      readHostHourCycle();
+    setHostHourCycle(next);
+  });
+}
+
+/** Synchronizes the reactive hour-cycle signal from host globals (primarily for tests). */
+export function syncHostHourCycle(): void {
+  setHostHourCycle(readHostHourCycle());
+}
+
+/** Formats an ISO timestamp string in locale short time format without dotted AM/PM markers, honoring host 12h/24h overrides. */
+export function formatTime(
+  iso: string,
+  locale?: string | string[],
+  hourCycleOverride?: HourCycleOverride,
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString(locale, { timeStyle: 'short' });
+  const hc = hourCycleOverride ?? hostHourCycle();
+  const opts: Intl.DateTimeFormatOptions = hc
+    ? { timeStyle: 'short', hourCycle: hc }
+    : { timeStyle: 'short' };
+  const raw = date.toLocaleTimeString(locale, opts);
+  return raw.replace(/\b([ap])\.?m\.?(?=\s|$)/gi, (_, p: string) => `${p.toUpperCase()}M`);
 }
 
 /** Returns true if two ISO timestamps fall on the same local calendar day. */

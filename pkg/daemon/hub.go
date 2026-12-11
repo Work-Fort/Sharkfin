@@ -16,8 +16,8 @@ import (
 // Hub manages connected WebSocket clients and broadcasts events.
 type Hub struct {
 	mu      sync.RWMutex
-	clients map[string]*WSClient // username → client
-	states  map[string]string    // username → "active" or "idle"
+	clients map[string]map[*WSClient]struct{} // username → set of active clients
+	states  map[string]string                 // username → "active" or "idle"
 	bus     domain.EventBus
 	policy  *policy.Reloader
 }
@@ -34,7 +34,7 @@ type WSClient struct {
 // NewHub creates a new hub.
 func NewHub(bus domain.EventBus) *Hub {
 	return &Hub{
-		clients: make(map[string]*WSClient),
+		clients: make(map[string]map[*WSClient]struct{}),
 		states:  make(map[string]string),
 		bus:     bus,
 	}
@@ -47,28 +47,47 @@ func (h *Hub) SetPolicy(pol *policy.Reloader) {
 	h.mu.Unlock()
 }
 
-// ClientCount returns the number of connected clients.
+// ClientCount returns the number of connected WebSocket clients across all users.
 func (h *Hub) ClientCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return len(h.clients)
+	total := 0
+	for _, conns := range h.clients {
+		total += len(conns)
+	}
+	return total
 }
 
-// Register adds a client to the hub.
+// Register adds a client connection to the hub.
 func (h *Hub) Register(client *WSClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.clients[client.username] = client
+	conns := h.clients[client.username]
+	if conns == nil {
+		conns = make(map[*WSClient]struct{})
+		h.clients[client.username] = conns
+	}
+	conns[client] = struct{}{}
 }
 
-// Unregister removes a client from the hub.
-func (h *Hub) Unregister(client *WSClient) {
+// Unregister removes a client connection from the hub and reports whether that
+// was the last remaining connection for the client's username.
+func (h *Hub) Unregister(client *WSClient) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c, ok := h.clients[client.username]; ok && c == client {
-		delete(h.clients, client.username)
+	conns := h.clients[client.username]
+	if conns == nil {
+		return true
+	}
+	if _, ok := conns[client]; ok {
+		delete(conns, client)
 		close(client.send)
 	}
+	if len(conns) == 0 {
+		delete(h.clients, client.username)
+		return true
+	}
+	return false
 }
 
 // SetState sets the active/idle state for a user.
@@ -122,7 +141,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	}
 	data, _ := json.Marshal(event)
 
-	// Phase 1: snapshot client IDs under lock (fast, no DB calls).
+	// Phase 1: snapshot unique connected identities under lock (fast, no DB calls).
 	type target struct {
 		username     string
 		identityID   string
@@ -131,12 +150,15 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	h.mu.RLock()
 	polRel := h.policy
 	targets := make([]target, 0, len(h.clients))
-	for _, client := range h.clients {
-		targets = append(targets, target{
-			username:     client.username,
-			identityID:   client.identityID,
-			authIdentity: client.authIdentity,
-		})
+	for _, conns := range h.clients {
+		for client := range conns {
+			targets = append(targets, target{
+				username:     client.username,
+				identityID:   client.identityID,
+				authIdentity: client.authIdentity,
+			})
+			break
+		}
 	}
 	h.mu.RUnlock()
 
@@ -174,18 +196,20 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	}
 
 	// Phase 3: send under RLock so we never race with Unregister closing
-	// the send channel.
+	// the send channel. Deliver to all active connections for each eligible user.
 	sent := 0
 	h.mu.RLock()
-	for _, client := range h.clients {
-		if !eligible[client.username] {
+	for username, conns := range h.clients {
+		if !eligible[username] {
 			continue
 		}
-		select {
-		case client.send <- data:
-			sent++
-		default:
-			// client send buffer full, skip
+		for client := range conns {
+			select {
+			case client.send <- data:
+				sent++
+			default:
+				// client send buffer full, skip
+			}
 		}
 	}
 	h.mu.RUnlock()
@@ -202,14 +226,16 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for _, client := range h.clients {
-		identity, err := store.GetIdentityByUsername(client.username)
+	for username, conns := range h.clients {
+		identity, err := store.GetIdentityByUsername(username)
 		if err != nil || identity.Role != role {
 			continue
 		}
-		select {
-		case client.send <- data:
-		default:
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
 		}
 	}
 }
@@ -231,13 +257,15 @@ func (h *Hub) BroadcastPresence(username string, online bool, state string) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	for _, client := range h.clients {
-		if client.username == username {
+	for uname, conns := range h.clients {
+		if uname == username {
 			continue // don't notify self
 		}
-		select {
-		case client.send <- data:
-		default:
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
 		}
 	}
 }

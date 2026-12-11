@@ -38,7 +38,6 @@ type ServerConfig struct {
 	AlertmanagerWebhookSecret string
 	AlertmanagerChannel       string
 	SeedChannels              []string
-	AutoJoinChannels          []string
 }
 
 type Server struct {
@@ -132,18 +131,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		closers = append(closers, NewPresenceNotifier(cfg.Bus, presenceHandler, cfg.Store))
 	}
 
-	autoJoin := cfg.AutoJoinChannels
-	if autoJoin == nil {
-		autoJoin = []string{"general"}
-	}
-
 	wsHandler := NewWSHandler(cfg.Store, hub, presenceHandler, cfg.PongTimeout, cfg.Version)
 	wsHandler.SetPolicy(polReloader)
-	wsHandler.SetAutoJoinChannels(autoJoin)
 
 	sharkfinMCP := NewSharkfinMCP(cfg.Store, hub, presenceHandler, cfg.Version)
 	sharkfinMCP.SetPolicy(polReloader)
-	sharkfinMCP.SetAutoJoinChannels(autoJoin)
 	mcpTransport := mcpserver.NewStreamableHTTPServer(sharkfinMCP.Server(),
 		mcpserver.WithStateful(true),
 	)
@@ -151,7 +143,6 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
 	rest.SetPolicy(polReloader)
 	rest.SetSessions(sessions)
-	rest.SetAutoJoinChannels(autoJoin)
 
 	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
 		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +170,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/webhooks", mw(http.HandlerFunc(rest.handleRegisterWebhook)))
 		mux.Handle("GET /api/v1/webhooks", mw(http.HandlerFunc(rest.handleListWebhooks)))
 		mux.Handle("DELETE /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleDeleteWebhook)))
+		mux.Handle("GET /api/v1/admin/settings", mw(http.HandlerFunc(rest.handleAdminGetSettings)))
+		mux.Handle("PUT /api/v1/admin/settings", mw(http.HandlerFunc(rest.handleAdminSetSetting)))
 	}
 
 	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{

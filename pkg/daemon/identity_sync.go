@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/log"
@@ -18,10 +19,12 @@ var (
 	errForbidden    = errors.New("forbidden by policy")
 )
 
+const defaultAutoJoinSetting = "general:all"
+
 // provisionCaller validates the caller identity from ctx, enforces policy-level
 // access if a policy reloader is active, upserts the local identity, syncs
-// the resolved RBAC role, and auto-joins any configured public channels.
-func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader, autoJoin ...string) (auth.Identity, *domain.Identity, error) {
+// the resolved RBAC role, and auto-joins any server-configured public channels.
+func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity, error) {
 	caller, ok := auth.IdentityFromContext(ctx)
 	if !ok {
 		return auth.Identity{}, nil, errUnauthorized
@@ -53,12 +56,12 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		}
 	}
 
-	channels := autoJoin
-	if len(channels) == 0 {
-		channels = []string{"general"}
+	rawSetting, err := store.GetSetting(domain.SettingAutoJoinChannels)
+	if err != nil {
+		rawSetting = defaultAutoJoinSetting
 	}
-	seen := make(map[string]bool, len(channels))
-	for _, rawSpec := range channels {
+	seen := make(map[string]bool)
+	for _, rawSpec := range strings.Split(rawSetting, ",") {
 		name, level := parseAutoJoinSpec(rawSpec)
 		if name == "" || seen[name] {
 			continue
@@ -76,6 +79,43 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	return caller, localIdent, nil
 }
 
+// validateAndNormalizeAutoJoinSetting parses and validates a comma-separated
+// auto_join_channels value ("ch1:all,ch2:mentions"), returning canonical form.
+// Empty string clears auto-join cleanly.
+func validateAndNormalizeAutoJoinSetting(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	seen := make(map[string]bool)
+	var normalized []string
+	for _, part := range strings.Split(trimmed, ",") {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
+			continue
+		}
+		left, right, hasColon := strings.Cut(entry, ":")
+		name := strings.TrimPrefix(strings.TrimSpace(left), "#")
+		if name == "" || strings.ContainsAny(name, " \t\r\n") {
+			return "", fmt.Errorf("invalid auto_join_channels channel name %q", left)
+		}
+		level := domain.NotifyAll
+		if hasColon {
+			cand := strings.ToLower(strings.TrimSpace(right))
+			if !domain.ValidNotifyLevel(cand) {
+				return "", fmt.Errorf("invalid auto_join_channels level %q for %q (want all, mentions, or none)", right, name)
+			}
+			level = cand
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		normalized = append(normalized, name+":"+level)
+	}
+	return strings.Join(normalized, ","), nil
+}
+
 // parseAutoJoinSpec parses "channel" or "channel:level" into (channelName, level).
 // Bare entries default to domain.NotifyAll; invalid levels log a warning and fall back to domain.NotifyAll.
 func parseAutoJoinSpec(raw string) (string, string) {
@@ -84,7 +124,7 @@ func parseAutoJoinSpec(raw string) (string, string) {
 		return "", ""
 	}
 	left, right, hasColon := strings.Cut(trimmed, ":")
-	name := strings.TrimSpace(left)
+	name := strings.TrimPrefix(strings.TrimSpace(left), "#")
 	if name == "" {
 		return "", ""
 	}

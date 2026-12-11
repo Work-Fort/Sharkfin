@@ -346,3 +346,29 @@ body,
   flex-shrink: 0;
   margin-top: auto;
 }
+
+.sf-send-error {
+  margin: 0 var(--void-space-lg) var(--void-space-xs);
+  flex-shrink: 0;
+}
+
+.sf-settings__desc {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+
+.sf-settings__row,
+.sf-settings__add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-sm);
+}
+
+.sf-settings__channel {
+  flex: 1;
+  min-width: 7rem;
+  font-size: var(--void-text-sm);
+  font-weight: 500;
+  color: var(--void-color-text);
+}

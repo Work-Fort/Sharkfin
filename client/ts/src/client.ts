@@ -183,7 +183,7 @@ export class SharkfinClient extends Emitter {
   }
 
   private async request(type: string, d?: unknown): Promise<unknown> {
-    if (!this.ws) throw new Error("client: not connected");
+    if (!this.ws || this.ws.readyState !== 1) throw new Error("client: not connected");
 
     const ref = this.nextRef();
     const envelope: Envelope = { type, ref };

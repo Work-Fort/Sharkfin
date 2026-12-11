@@ -22,8 +22,18 @@ function mergeMessages(existing: Message[], fetched: Message[], channel: string)
   return [...fetched, ...trailing].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
 }
 
+const SEND_BROADCAST_FALLBACK_MS = 150;
+
 export function createMessageStore(client: SharkfinClient, activeChannel: Accessor<string>) {
   const [messages, setMessages] = createSignal<Message[]>([]);
+  const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  onCleanup(() => {
+    for (const timer of pendingFallbackTimers) {
+      clearTimeout(timer);
+    }
+    pendingFallbackTimers.clear();
+  });
 
   // Refetch history whenever active channel changes.
   createEffect(() => {
@@ -73,7 +83,17 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
 
   async function sendMessage(body: string): Promise<void> {
     const ch = activeChannel();
-    if (ch) await client.sendMessage(ch, body);
+    if (!ch) return;
+    const msgId = await client.sendMessage(ch, body);
+    if (typeof msgId === 'number' && !messages().some((m) => m.id === msgId)) {
+      const timer = setTimeout(() => {
+        pendingFallbackTimers.delete(timer);
+        if (activeChannel() === ch && !messages().some((m) => m.id === msgId)) {
+          refresh().catch(() => {});
+        }
+      }, SEND_BROADCAST_FALLBACK_MS);
+      pendingFallbackTimers.add(timer);
+    }
   }
 
   return { messages, sendMessage, refresh };

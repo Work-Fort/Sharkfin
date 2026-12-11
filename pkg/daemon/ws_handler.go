@@ -39,7 +39,6 @@ type WSHandler struct {
 	pongTimeout time.Duration
 	version     string
 	policy      *policy.Reloader
-	autoJoin    []string
 }
 
 // NewWSHandler creates a new WebSocket handler.
@@ -52,13 +51,8 @@ func (h *WSHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
 
-// SetAutoJoinChannels configures the public channels newly provisioned callers auto-join.
-func (h *WSHandler) SetAutoJoinChannels(channels []string) {
-	h.autoJoin = channels
-}
-
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.autoJoin...)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
@@ -96,9 +90,10 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
 	defer func() {
-		h.hub.Unregister(client)
-		h.hub.ClearState(username)
-		h.hub.BroadcastPresence(username, false, "")
+		if lastConn := h.hub.Unregister(client); lastConn {
+			h.hub.ClearState(username)
+			h.hub.BroadcastPresence(username, false, "")
+		}
 		log.Info("ws: disconnect", "user", username, "clients", h.hub.ClientCount())
 	}()
 
@@ -812,6 +807,14 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
+	}
+	if d.Key == domain.SettingAutoJoinChannels {
+		normalized, err := validateAndNormalizeAutoJoinSetting(d.Value)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		d.Value = normalized
 	}
 	if err := h.store.SetSetting(d.Key, d.Value); err != nil {
 		sendError(sendCh, ref, err.Error())

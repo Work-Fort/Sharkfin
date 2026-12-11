@@ -3,12 +3,13 @@ import '@voidable/theme';
 import '@voidable/ui';
 import './styles/chat.css';
 
-import { Match, Switch, createSignal, onMount } from 'solid-js';
+import { Match, Show, Switch, createSignal, onMount } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ChannelSidebar } from './components/sidebar';
 import { SharkfinChat } from './components/chat';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
+import { SettingsDialog } from './components/settings-dialog';
 import { getClient } from './client';
 import { connectionState, getStores, initApp, loading } from './stores';
 import { initialsFor } from './lib/date';
@@ -38,6 +39,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const { channels, users, unread, permissions } = getStores();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   const label = () => props.identity.display_name || props.identity.username;
 
@@ -101,6 +103,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onNewDM={() => setDmDialogOpen(true)}
             onNewChannel={() => setCreateChannelOpen(true)}
             onJoinChannel={handleJoinChannel}
+            onOpenSettings={() => setSettingsOpen(true)}
             can={(p) => permissions.can(p)}
           />
           <DMDialog
@@ -115,6 +118,13 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onCreate={handleCreateChannel}
             onClose={() => setCreateChannelOpen(false)}
           />
+          <Show when={permissions.can('manage_roles')}>
+            <SettingsDialog
+              open={settingsOpen()}
+              channels={channels.channels()}
+              onClose={() => setSettingsOpen(false)}
+            />
+          </Show>
         </void-sidebar>
 
         <main class="sf-standalone__main">
