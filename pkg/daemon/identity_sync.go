@@ -52,6 +52,14 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		}
 	}
 
+	if ch, chErr := store.GetChannelByName("general"); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
+		if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
+			if addErr := store.AddChannelMember(ch.ID, localIdent.ID); addErr != nil {
+				log.Warn("identity: failed to auto-join general", "user", localIdent.Username, "err", addErr)
+			}
+		}
+	}
+
 	return caller, localIdent, nil
 }
 

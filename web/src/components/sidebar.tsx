@@ -93,7 +93,7 @@ export function ChannelSidebar(props: SidebarProps) {
                       interactive
                       selected={ch.name === props.activeChannel || undefined}
                       on:void-click={() => {
-                        if (ch.member) {
+                        if (ch.member || ch.public) {
                           props.onSelectChannel(ch.name);
                         } else if (canJoinChannel()) {
                           props.onJoinChannel?.(ch.name);

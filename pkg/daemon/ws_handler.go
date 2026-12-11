@@ -560,7 +560,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !isMember {
+	if !isMember && !ch.Public {
 		sendError(sendCh, ref, "you are not a participant of this channel")
 		return
 	}

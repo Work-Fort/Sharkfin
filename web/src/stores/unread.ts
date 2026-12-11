@@ -2,7 +2,11 @@
 import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage } from '@workfort/sharkfin-client';
 
-export function createUnreadStore(client: SharkfinClient, activeChannel: Accessor<string>) {
+export function createUnreadStore(
+  client: SharkfinClient,
+  activeChannel: Accessor<string>,
+  isMember?: (channel: string) => boolean,
+) {
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
 
   client.unreadCounts().then((counts) => {
@@ -36,7 +40,9 @@ export function createUnreadStore(client: SharkfinClient, activeChannel: Accesso
   createEffect(() => {
     const ch = activeChannel();
     if (!ch) return;
-    client.markRead(ch);
+    if (!isMember || isMember(ch)) {
+      client.markRead(ch).catch(() => {});
+    }
     setUnreads((prev) =>
       prev.map((u) =>
         u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,

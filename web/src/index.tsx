@@ -88,9 +88,14 @@ function SidebarLoaded() {
   }
 
   async function handleJoinChannel(channel: string) {
-    await getClient().joinChannel(channel);
-    getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
-    channels.setActiveChannel(channel);
+    try {
+      await getClient().joinChannel(channel);
+      const chs = await getClient().channels();
+      channels.setChannels?.(chs);
+      channels.setActiveChannel(channel);
+    } catch {
+      // Non-fatal — user can still preview public channels and join from the banner.
+    }
   }
 
   return (

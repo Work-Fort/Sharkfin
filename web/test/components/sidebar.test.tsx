@@ -111,12 +111,13 @@ describe('ChannelSidebar', () => {
     expect(dot?.status ?? dot?.getAttribute('status')).toBe('away');
   });
 
-  it('calls onJoinChannel for non-member channels', () => {
+  it('calls onSelectChannel for public non-member channels and onJoinChannel for private non-member channels', () => {
     const onSelect = vi.fn();
     const onJoin = vi.fn();
     const mixedChannels: Channel[] = [
       { name: 'general', public: true, member: true },
-      { name: 'unjoined', public: true, member: false },
+      { name: 'public-preview', public: true, member: false },
+      { name: 'private-room', public: false, member: false },
     ];
     const el = renderInto(() => (
       <ChannelSidebar
@@ -127,8 +128,11 @@ describe('ChannelSidebar', () => {
     ));
     const items = el.querySelectorAll('void-list void-list-item');
     items[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(onJoin).toHaveBeenCalledWith('unjoined');
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledWith('public-preview');
+    expect(onJoin).not.toHaveBeenCalled();
+
+    items[2].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onJoin).toHaveBeenCalledWith('private-room');
   });
 
   it('marks non-member channels with unjoined class', () => {

@@ -24,56 +24,70 @@ let _permissions: ReturnType<typeof createPermissionStore> | null = null;
 
 let _stores: ReturnType<typeof createStores> | null = null;
 let _dispose: (() => void) | null = null;
+let _initPromise: Promise<void> | null = null;
 
 function createStores() {
   const client = getClient();
   const channels = createChannelStore(client);
   const messages = createMessageStore(client, channels.activeChannel);
   const users = createUserStore(client);
-  const unread = createUnreadStore(client, channels.activeChannel);
+  const unread = createUnreadStore(client, channels.activeChannel, (ch) => {
+    const found = channels.channels().find((c) => c.name === ch);
+    return found ? found.member : true;
+  });
   return { channels, messages, users, unread, permissions: _permissions! };
 }
 
 export async function initApp(): Promise<void> {
-  const client = getClient();
+  if (_stores) return;
+  if (_initPromise) return _initPromise;
 
-  // Create permissions outside createRoot for cross-tree reactivity.
-  // Don't fetch capabilities here — client isn't connected yet.
-  _permissions = createPermissionStore();
+  _initPromise = (async () => {
+    const client = getClient();
 
-  client.on('disconnect', () => {
-    setConnectionState('disconnected');
-    if (_reconnectDebounce) { clearTimeout(_reconnectDebounce); _reconnectDebounce = null; }
-    setDisconnected(true);
-  });
-  client.on('reconnect', () => {
+    // Create permissions outside createRoot for cross-tree reactivity.
+    // Don't fetch capabilities here — client isn't connected yet.
+    _permissions = createPermissionStore();
+
+    client.on('disconnect', () => {
+      setConnectionState('disconnected');
+      if (_reconnectDebounce) { clearTimeout(_reconnectDebounce); _reconnectDebounce = null; }
+      setDisconnected(true);
+    });
+    client.on('reconnect', () => {
+      setConnectionState('connected');
+      // Delay clearing the banner so it doesn't flash during rapid reconnect cycles.
+      if (_reconnectDebounce) clearTimeout(_reconnectDebounce);
+      _reconnectDebounce = setTimeout(() => { setDisconnected(false); _reconnectDebounce = null; }, 2000);
+      const stores = getStores();
+      client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
+      client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
+      client.unreadCounts().then((counts) => stores.unread.setUnreads?.(counts)).catch(() => {});
+      client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
+    });
+
+    await client.connect();
     setConnectionState('connected');
-    // Delay clearing the banner so it doesn't flash during rapid reconnect cycles.
-    if (_reconnectDebounce) clearTimeout(_reconnectDebounce);
-    _reconnectDebounce = setTimeout(() => { setDisconnected(false); _reconnectDebounce = null; }, 2000);
-    const stores = getStores();
-    client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
-    client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
-    client.unreadCounts().then((counts) => stores.unread.setUnreads?.(counts)).catch(() => {});
-    client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
+
+    // Fetch permissions after connect, BEFORE creating stores/rendering.
+    try {
+      const perms = await client.capabilities();
+      _permissions!.update(perms);
+    } catch {
+      // Non-fatal — UI will show no-permission state.
+    }
+
+    createRoot((dispose) => {
+      _stores = createStores();
+      _dispose = dispose;
+    });
+    setLoading(false);
+  })().catch((err) => {
+    _initPromise = null;
+    throw err;
   });
 
-  await client.connect();
-  setConnectionState('connected');
-
-  // Fetch permissions after connect, BEFORE creating stores/rendering.
-  try {
-    const perms = await client.capabilities();
-    _permissions!.update(perms);
-  } catch {
-    // Non-fatal — UI will show no-permission state.
-  }
-
-  createRoot((dispose) => {
-    _stores = createStores();
-    _dispose = dispose;
-  });
-  setLoading(false);
+  return _initPromise;
 }
 
 export function getStores() {
@@ -87,6 +101,7 @@ export function resetStores(): void {
   _dispose?.();
   _dispose = null;
   _stores = null;
+  _initPromise = null;
   setConnectionState('connecting');
   setLoading(true);
 }

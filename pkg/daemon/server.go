@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -22,18 +23,21 @@ import (
 
 // ServerConfig configures all listeners, auth providers, and policies for the daemon.
 type ServerConfig struct {
-	Addr        string
-	Store       domain.Store
-	PongTimeout time.Duration
-	WebhookURL  string
-	Bus         domain.EventBus
-	Version     string
-	PassportURL string
-	UIDir       string
-	OIDC        *auth.OIDCConfig
-	SessionTTL  time.Duration
-	PolicyFile  string
-	MTLS        *auth.MTLSConfig
+	Addr                      string
+	Store                     domain.Store
+	PongTimeout               time.Duration
+	WebhookURL                string
+	Bus                       domain.EventBus
+	Version                   string
+	PassportURL               string
+	UIDir                     string
+	OIDC                      *auth.OIDCConfig
+	SessionTTL                time.Duration
+	PolicyFile                string
+	MTLS                      *auth.MTLSConfig
+	AlertmanagerWebhookSecret string
+	AlertmanagerChannel       string
+	SeedChannels              []string
 }
 
 type Server struct {
@@ -172,6 +176,15 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		Sessions:     sessions,
 	})
 
+	var amChannel string
+	if cfg.AlertmanagerWebhookSecret != "" {
+		amChannel = strings.TrimSpace(cfg.AlertmanagerChannel)
+		if amChannel == "" {
+			amChannel = "alerts"
+		}
+	}
+	seedInitialChannels(cfg.Store, polReloader, cfg.SeedChannels, amChannel)
+
 	primaryMux := http.NewServeMux()
 	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist)
 	if oidcProvider != nil {
@@ -180,6 +193,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		primaryMux.HandleFunc("GET /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("POST /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("GET /auth/logout/callback", oidcProvider.HandleLogoutCallback)
+	}
+	if cfg.AlertmanagerWebhookSecret != "" {
+		primaryMux.Handle("POST /api/v1/webhooks/alertmanager",
+			newAlertmanagerWebhookHandler(cfg.Store, hub, cfg.AlertmanagerWebhookSecret, amChannel))
 	}
 	registerAPIRoutes(primaryMux, primaryMW)
 

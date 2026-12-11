@@ -537,7 +537,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return nil, fmt.Errorf("check membership: %w", err)
 	}
-	if !isMember {
+	if !isMember && !ch.Public {
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 

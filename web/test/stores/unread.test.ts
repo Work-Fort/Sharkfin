@@ -95,4 +95,29 @@ describe('createUnreadStore', () => {
     expect(general?.mentionCount).toBe(0);
     expect(client.markRead).toHaveBeenCalledWith('general');
   });
+
+  it('skips markRead for non-member channels and catches rejections', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([]);
+    client.markRead.mockRejectedValue(new Error('you are not a participant of this channel'));
+
+    const [active, setActive] = createSignal('');
+    createRoot(() => {
+      createUnreadStore(client, active, (ch) => ch === 'joined');
+      setActive('preview-only');
+    });
+
+    await flushPromises();
+    expect(client.markRead).not.toHaveBeenCalled();
+
+    // Even when a member call rejects asynchronously, it is caught cleanly.
+    createRoot(() => {
+      const [a2, setA2] = createSignal('');
+      createUnreadStore(client, a2, () => true);
+      setA2('joined');
+    });
+
+    await flushPromises();
+    expect(client.markRead).toHaveBeenCalledWith('joined');
+  });
 });

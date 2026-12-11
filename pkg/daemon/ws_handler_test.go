@@ -437,6 +437,47 @@ func TestWSHistoryNonParticipant(t *testing.T) {
 	}
 }
 
+func TestWSPublicHistoryAndAutoJoinGeneral(t *testing.T) {
+	env := newWSTestEnv(t)
+	aliceConn := connectUser(t, env, "alice")
+	grantAdmin(t, env, "alice")
+	bobConn := connectUser(t, env, "bob")
+
+	// Newly connected users must be auto-joined to seeded #general and able to read & post.
+	sendGeneral := wsReq(t, bobConn, "send_message", map[string]interface{}{
+		"channel": "general", "body": "hello general",
+	}, "g1")
+	if sendGeneral.OK == nil || !*sendGeneral.OK {
+		t.Fatalf("bob auto-joined send_message in general failed: %+v", sendGeneral)
+	}
+	histGeneral := wsReq(t, aliceConn, "history", map[string]interface{}{
+		"channel": "general",
+	}, "g2")
+	if histGeneral.OK == nil || !*histGeneral.OK {
+		t.Fatalf("alice history in general failed: %+v", histGeneral)
+	}
+
+	// Non-members must be able to read public channel history without joining.
+	createPub := wsReq(t, aliceConn, "channel_create", map[string]interface{}{
+		"name": "announcements", "public": true,
+	}, "p1")
+	if createPub.OK == nil || !*createPub.OK {
+		t.Fatalf("create public channel: %+v", createPub)
+	}
+	sendPub := wsReq(t, aliceConn, "send_message", map[string]interface{}{
+		"channel": "announcements", "body": "welcome",
+	}, "p2")
+	if sendPub.OK == nil || !*sendPub.OK {
+		t.Fatalf("send public message: %+v", sendPub)
+	}
+	histPub := wsReq(t, bobConn, "history", map[string]interface{}{
+		"channel": "announcements",
+	}, "p3")
+	if histPub.OK == nil || !*histPub.OK {
+		t.Fatalf("bob non-member history on public channel failed: %+v", histPub)
+	}
+}
+
 func TestWSSetAndGetSettings(t *testing.T) {
 	env := newWSTestEnv(t)
 	conn := connectUser(t, env, "alice")

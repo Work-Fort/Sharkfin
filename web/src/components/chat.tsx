@@ -93,6 +93,25 @@ function ChatContent() {
   const activeChannelObj = () => channels.channels().find(c => c.name === channels.activeChannel());
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
+  const canJoin = createMemo(() => permissions.can('join_channel'));
+  const [joining, setJoining] = createSignal(false);
+
+  async function handleJoin() {
+    const ch = channels.activeChannel();
+    if (!ch || joining()) return;
+    setJoining(true);
+    try {
+      const client = getClient();
+      await client.joinChannel(ch);
+      const chs = await client.channels();
+      channels.setChannels?.(chs);
+      client.markRead(ch).catch(() => {});
+    } catch {
+      // Non-fatal — banner remains available to retry.
+    } finally {
+      setJoining(false);
+    }
+  }
 
   async function handleInvite(channel: string, username: string) {
     setInviteOpen(false);
@@ -132,9 +151,29 @@ function ChatContent() {
         <Show
           when={canSend() && activeChannelObj()?.member}
           fallback={
-            <div class="sf-typing sf-muted">
-              {activeChannelObj()?.member === false ? 'Join this channel to send messages.' : "You don't have permission to send messages."}
-            </div>
+            <Show
+              when={activeChannelObj()?.member === false}
+              fallback={
+                <div class="sf-typing sf-muted">
+                  You don't have permission to send messages.
+                </div>
+              }
+            >
+              <div class="sf-join-bar">
+                <span class="sf-muted">You're previewing #{channels.activeChannel()}.</span>
+                <void-spacer />
+                <Show when={canJoin()}>
+                  <void-button
+                    variant="filled"
+                    size="sm"
+                    disabled={joining() || undefined}
+                    on:void-click={() => void handleJoin()}
+                  >
+                    {joining() ? 'Joining…' : 'Join channel'}
+                  </void-button>
+                </Show>
+              </div>
+            </Show>
           }
         >
           <InputBar

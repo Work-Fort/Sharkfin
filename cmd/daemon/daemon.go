@@ -109,20 +109,42 @@ func NewDaemonCmd(version string) *cobra.Command {
 				}
 			}
 
+			amSecret := viper.GetString("alertmanager-webhook-secret")
+			if amSecret == "" {
+				if secretFile := viper.GetString("alertmanager-webhook-secret-file"); secretFile != "" {
+					raw, err := os.ReadFile(secretFile)
+					if err != nil {
+						return fmt.Errorf("read alertmanager-webhook-secret-file: %w", err)
+					}
+					amSecret = strings.TrimSpace(string(raw))
+				}
+			}
+			var seedChannels []string
+			if rawSeed := viper.GetString("seed-channels"); rawSeed != "" {
+				for _, part := range strings.Split(rawSeed, ",") {
+					if ch := strings.TrimSpace(part); ch != "" {
+						seedChannels = append(seedChannels, ch)
+					}
+				}
+			}
+
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
-				Addr:        addr,
-				Store:       store,
-				PongTimeout: pongTimeout,
-				WebhookURL:  viper.GetString("webhook-url"),
-				Bus:         bus,
-				Version:     version,
-				PassportURL: passportURL,
-				UIDir:       viper.GetString("ui-dir"),
-				OIDC:        oidcCfg,
-				SessionTTL:  sessionTTL,
-				PolicyFile:  viper.GetString("policy-file"),
-				MTLS:        mtlsCfg,
+				Addr:                      addr,
+				Store:                     store,
+				PongTimeout:               pongTimeout,
+				WebhookURL:                viper.GetString("webhook-url"),
+				Bus:                       bus,
+				Version:                   version,
+				PassportURL:               passportURL,
+				UIDir:                     viper.GetString("ui-dir"),
+				OIDC:                      oidcCfg,
+				SessionTTL:                sessionTTL,
+				PolicyFile:                viper.GetString("policy-file"),
+				MTLS:                      mtlsCfg,
+				AlertmanagerWebhookSecret: amSecret,
+				AlertmanagerChannel:       viper.GetString("alertmanager-channel"),
+				SeedChannels:              seedChannels,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -192,6 +214,10 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},
 		{"mtls-client-ca", "", "Client CA PEM path used to verify agent certificates"},
 		{"mtls-san-suffix", "", "Expected DNS SAN suffix on agent certificates (e.g. .agents.example.com)"},
+		{"alertmanager-webhook-secret", "", "Shared bearer secret for POST /api/v1/webhooks/alertmanager"},
+		{"alertmanager-webhook-secret-file", "", "Path to file containing the Alertmanager webhook secret"},
+		{"alertmanager-channel", "alerts", "Target channel name for Alertmanager webhook notifications"},
+		{"seed-channels", "", "Comma-separated list of public channels to ensure exist on startup"},
 	}
 	for _, f := range flags {
 		cmd.Flags().String(f.name, f.def, f.desc)
