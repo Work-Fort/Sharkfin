@@ -1,11 +1,17 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrSessionNotFound is returned when a session token hash does not exist.
+var ErrSessionNotFound = errors.New("session not found")
 
 type Identity struct {
 	ID          string // Internal stable UUID (never changes after creation)
-	AuthID      string // Passport-provided UUID (may change if user is recreated)
+	AuthID      string // External subject UUID (may change if user is recreated)
 	Username    string
 	DisplayName string
 	Type        string // "user", "agent", "service"
@@ -31,11 +37,31 @@ type Message struct {
 	ChannelID  int64
 	IdentityID string // was UserID int64
 	From       string
+	FromType   string
 	Body       string
 	ThreadID   *int64
 	Mentions   []string
 	Metadata   *string // JSON string, nullable
 	CreatedAt  time.Time
+}
+
+// NotificationMessage is a message with channel metadata for notification replay.
+type NotificationMessage struct {
+	Message
+	ChannelName string
+	ChannelType string
+}
+
+// Session represents a revocable long-lived authentication session.
+type Session struct {
+	TokenHash  string
+	IdentityID string
+	AuthMethod string
+	Groups     []string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt time.Time
+	RevokedAt  *time.Time
 }
 
 type IdentityWebhook struct {
@@ -90,6 +116,7 @@ type MessageEvent struct {
 	ChannelName string
 	ChannelType string // "channel" or "dm"
 	From        string
+	FromType    string // "user", "agent", or "service"
 	Body        string
 	MessageID   int64
 	SentAt      time.Time

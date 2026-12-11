@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package sqlite
 
 import (
@@ -143,6 +143,7 @@ var validWipeTables = map[string]bool{
 	"channels":              true,
 	"settings":              true,
 	"identity_webhooks":     true,
+	"sessions":              true,
 	"identities":            true,
 }
 
@@ -158,6 +159,7 @@ func (s *Store) WipeAll() error {
 		"channels",
 		"settings",
 		"identity_webhooks",
+		"sessions",
 		"identities",
 	}
 	for _, t := range tables {

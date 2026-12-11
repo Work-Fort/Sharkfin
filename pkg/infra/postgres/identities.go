@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package postgres
 
 import (
@@ -144,6 +144,7 @@ func (s *Store) WipeAll() error {
 		"channels",
 		"settings",
 		"identity_webhooks",
+		"sessions",
 		"identities",
 	}
 	for _, t := range tables {

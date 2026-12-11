@@ -1,48 +1,65 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/charmbracelet/log"
 	"github.com/gorilla/websocket"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+const (
+	defaultNotifPingInterval = 60 * time.Second
+	defaultNotifPongTimeout  = 150 * time.Second
+	maxNotifBodyRunes        = 200
 )
 
 // notificationPayload is the JSON envelope sent to notification subscribers.
 type notificationPayload struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Urgency string `json:"urgency"` // "passive" or "active"
-	Route   string `json:"route,omitempty"`
+	ID          int64  `json:"id"`
+	Channel     string `json:"channel"`
+	ChannelType string `json:"channel_type"`
+	From        string `json:"from"`
+	FromType    string `json:"from_type"`
+	Title       string `json:"title"`
+	Body        string `json:"body,omitempty"`
+	Urgency     string `json:"urgency"` // "passive" or "active"
+	Route       string `json:"route,omitempty"`
+	SentAt      string `json:"sent_at"`
 }
 
 // handleNotificationSubscribe upgrades to WebSocket and streams pre-classified
-// notifications for the authenticated user. Mentions and DMs are "active"
-// urgency; regular channel messages are "passive". Messages in channels the
-// user hasn't joined are skipped.
+// notifications for the authenticated user, with optional ?since=<id> (or
+// Last-Event-ID) replay and Doze-friendly keepalive settings.
 func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.Request) {
-	identity, ok := auth.IdentityFromContext(r.Context())
-	if !ok {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	// Auto-provision identity (same as /ws).
-	role := identity.Type
-	if role == "" {
-		role = "user"
-	}
-	localIdentity, err := h.store.UpsertIdentity(identity.ID, identity.Username, identity.DisplayName, identity.Type, role)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
 	if err != nil {
+		if errors.Is(err, errForbidden) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, errUnauthorized) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
 		http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 		return
 	}
+
+	sinceID, hasSince := parseSinceID(r)
+	pingInterval, pongTimeout := parseNotifKeepalive(r)
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -52,36 +69,92 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 
 	username := localIdentity.Username
 	identityID := localIdentity.ID
-	pingInterval := h.pongTimeout / 2
 
-	// Subscribe to message events from the event bus.
+	// Subscribe to live events BEFORE querying replay so no messages are lost in between.
 	sub := h.hub.bus.Subscribe(domain.EventMessageNew)
 	defer sub.Close()
 
-	log.Info("notifications: connect", "user", username)
+	log.Info("notifications: connect", "user", username, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
 	defer func() {
 		log.Info("notifications: disconnect", "user", username)
 	}()
 
-	// Set up keepalive.
-	conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+	conn.SetReadDeadline(time.Now().Add(pongTimeout))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+		conn.SetReadDeadline(time.Now().Add(pongTimeout))
 		return nil
 	})
 
-	// Drain reads in a goroutine so we can detect client disconnect.
+	jsonPongCh := make(chan struct{}, 4)
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
 		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
+			msgType, raw, err := conn.ReadMessage()
+			if err != nil {
 				return
+			}
+			if msgType == websocket.TextMessage {
+				var ctrl struct {
+					Type string `json:"type"`
+				}
+				if json.Unmarshal(raw, &ctrl) == nil && ctrl.Type == "ping" {
+					conn.SetReadDeadline(time.Now().Add(pongTimeout))
+					select {
+					case jsonPongCh <- struct{}{}:
+					default:
+					}
+				}
 			}
 		}
 	}()
 
-	// Ping ticker to keep the connection alive.
+	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
+	lastSentID := sinceID
+	if hasSince {
+		missed, err := h.store.GetMessagesSince(identityID, sinceID, 200)
+		if err != nil {
+			log.Warn("notifications: replay failed", "user", username, "since", sinceID, "err", err)
+		} else {
+			for _, nm := range missed {
+				if !checkPolicyChannel(h.policy, caller, nm.ChannelName, "read") {
+					continue
+				}
+				fromType := nm.FromType
+				if fromType == "" {
+					fromType = "user"
+				}
+				evt := domain.MessageEvent{
+					ChannelName: nm.ChannelName,
+					ChannelType: nm.ChannelType,
+					From:        nm.From,
+					FromType:    fromType,
+					Body:        nm.Body,
+					MessageID:   nm.ID,
+					SentAt:      nm.CreatedAt,
+					Mentions:    nm.Mentions,
+					ThreadID:    nm.ThreadID,
+					Metadata:    nm.Metadata,
+				}
+				n := h.classifyNotification(evt, username, identityID)
+				if n == nil {
+					continue
+				}
+				data, err := json.Marshal(n)
+				if err != nil {
+					continue
+				}
+				conn.SetWriteDeadline(time.Now().Add(pingInterval))
+				if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+					return
+				}
+				if nm.ID > lastSentID {
+					lastSentID = nm.ID
+				}
+			}
+		}
+	}
+
 	ticker := time.NewTicker(pingInterval)
 	defer ticker.Stop()
 
@@ -97,6 +170,12 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			if msg.From == username {
 				continue // don't notify sender
 			}
+			if hasSince && msg.MessageID > 0 && msg.MessageID <= lastSentID {
+				continue // already delivered in replay
+			}
+			if !checkPolicyChannel(h.policy, caller, msg.ChannelName, "read") {
+				continue
+			}
 
 			notification := h.classifyNotification(msg, username, identityID)
 			if notification == nil {
@@ -109,6 +188,15 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			}
 			conn.SetWriteDeadline(time.Now().Add(pingInterval))
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				return
+			}
+			if msg.MessageID > lastSentID {
+				lastSentID = msg.MessageID
+			}
+
+		case <-jsonPongCh:
+			conn.SetWriteDeadline(time.Now().Add(pingInterval))
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"pong"}`)); err != nil {
 				return
 			}
 
@@ -124,13 +212,63 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	}
 }
 
+func parseSinceID(r *http.Request) (int64, bool) {
+	raw := r.URL.Query().Get("since")
+	if raw == "" {
+		raw = r.Header.Get("Last-Event-ID")
+	}
+	if raw == "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id < 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func parseNotifKeepalive(r *http.Request) (pingInterval, pongTimeout time.Duration) {
+	pingInterval = defaultNotifPingInterval
+	pongTimeout = defaultNotifPongTimeout
+
+	if raw := r.URL.Query().Get("ping_interval"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil {
+			if d < 5*time.Second {
+				d = 5 * time.Second
+			} else if d > 300*time.Second {
+				d = 300 * time.Second
+			}
+			pingInterval = d
+		}
+	}
+	if raw := r.URL.Query().Get("pong_timeout"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil {
+			if d > 600*time.Second {
+				d = 600 * time.Second
+			}
+			pongTimeout = d
+		}
+	}
+	if pongTimeout < pingInterval+10*time.Second {
+		pongTimeout = pingInterval + 10*time.Second
+	}
+	return pingInterval, pongTimeout
+}
+
 // classifyNotification determines the notification type for a message event
 // relative to the subscribing user. Returns nil if the user should not be
 // notified (e.g. not a member of the channel).
 func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, identityID string) *notificationPayload {
-	body := truncate(msg.Body, 100)
+	body := truncate(msg.Body, maxNotifBodyRunes)
+	fromType := msg.FromType
+	if fromType == "" {
+		fromType = auth.TypeUser
+	}
+	sentAt := msg.SentAt
+	if sentAt.IsZero() {
+		sentAt = time.Now().UTC()
+	}
 
-	// Check if this user is mentioned.
 	mentioned := false
 	for _, m := range msg.Mentions {
 		if m == username {
@@ -141,16 +279,21 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 
 	if mentioned {
 		return &notificationPayload{
-			Title:   fmt.Sprintf("Mention in #%s", msg.ChannelName),
-			Body:    body,
-			Urgency: "active",
-			Route:   "/chat",
+			ID:          msg.MessageID,
+			Channel:     msg.ChannelName,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
+			Body:        body,
+			Urgency:     "active",
+			Route:       "/chat",
+			SentAt:      sentAt.UTC().Format(time.RFC3339),
 		}
 	}
 
 	// DM — always active urgency for the other participant.
 	if msg.ChannelType == "dm" {
-		// Verify the user is a member of this DM channel.
 		ch, err := h.store.GetChannelByName(msg.ChannelName)
 		if err != nil {
 			return nil
@@ -160,10 +303,16 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 			return nil
 		}
 		return &notificationPayload{
-			Title:   fmt.Sprintf("DM from %s", msg.From),
-			Body:    body,
-			Urgency: "active",
-			Route:   "/chat",
+			ID:          msg.MessageID,
+			Channel:     msg.ChannelName,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			Title:       fmt.Sprintf("DM from %s", msg.From),
+			Body:        body,
+			Urgency:     "active",
+			Route:       "/chat",
+			SentAt:      sentAt.UTC().Format(time.RFC3339),
 		}
 	}
 
@@ -178,9 +327,16 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 	}
 
 	return &notificationPayload{
-		Title:   fmt.Sprintf("New message in #%s", msg.ChannelName),
-		Urgency: "passive",
-		Route:   "/chat",
+		ID:          msg.MessageID,
+		Channel:     msg.ChannelName,
+		ChannelType: msg.ChannelType,
+		From:        msg.From,
+		FromType:    fromType,
+		Title:       fmt.Sprintf("New message in #%s", msg.ChannelName),
+		Body:        body,
+		Urgency:     "passive",
+		Route:       "/chat",
+		SentAt:      sentAt.UTC().Format(time.RFC3339),
 	}
 }
 

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+// CreateSession stores a new hashed session token for an identity.
+func (s *Store) CreateSession(tokenHash, identityID, authMethod string, groups []string, expiresAt time.Time) error {
+	if groups == nil {
+		groups = []string{}
+	}
+	groupsJSON, err := json.Marshal(groups)
+	if err != nil {
+		return fmt.Errorf("marshal session groups: %w", err)
+	}
+	if authMethod == "" {
+		authMethod = "oidc"
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO sessions (token_hash, identity_id, auth_method, groups_json, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		tokenHash, identityID, authMethod, string(groupsJSON), expiresAt.UTC(),
+	)
+	if err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+	return nil
+}
+
+// GetSession retrieves a session by its token hash.
+func (s *Store) GetSession(tokenHash string) (*domain.Session, error) {
+	var sess domain.Session
+	var groupsJSON string
+	var revoked sql.NullTime
+	err := s.db.QueryRow(
+		`SELECT token_hash, identity_id, auth_method, groups_json, created_at, expires_at, last_used_at, revoked_at
+		 FROM sessions WHERE token_hash = ?`,
+		tokenHash,
+	).Scan(&sess.TokenHash, &sess.IdentityID, &sess.AuthMethod, &groupsJSON, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastUsedAt, &revoked)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrSessionNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get session: %w", err)
+	}
+	if revoked.Valid {
+		t := revoked.Time
+		sess.RevokedAt = &t
+	}
+	if groupsJSON != "" {
+		if err := json.Unmarshal([]byte(groupsJSON), &sess.Groups); err != nil {
+			return nil, fmt.Errorf("unmarshal session groups: %w", err)
+		}
+	}
+	return &sess, nil
+}
+
+// RevokeSession marks a single session revoked.
+func (s *Store) RevokeSession(tokenHash string) error {
+	_, err := s.db.Exec(
+		`UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ? AND revoked_at IS NULL`,
+		tokenHash,
+	)
+	if err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	return nil
+}
+
+// RevokeSessionsForIdentity marks all active sessions for an identity revoked.
+func (s *Store) RevokeSessionsForIdentity(identityID string) error {
+	_, err := s.db.Exec(
+		`UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE identity_id = ? AND revoked_at IS NULL`,
+		identityID,
+	)
+	if err != nil {
+		return fmt.Errorf("revoke identity sessions: %w", err)
+	}
+	return nil
+}
+
+// PruneExpiredSessions deletes expired or revoked sessions older than now.
+func (s *Store) PruneExpiredSessions(now time.Time) error {
+	_, err := s.db.Exec(
+		`DELETE FROM sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)`,
+		now.UTC(), now.UTC().Add(-24*time.Hour),
+	)
+	if err != nil {
+		return fmt.Errorf("prune expired sessions: %w", err)
+	}
+	return nil
+}

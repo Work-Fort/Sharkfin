@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -12,15 +13,19 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 var slugRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type contextKey int
 
-const usernameKey contextKey = iota
+const (
+	usernameKey contextKey = iota
+	callerKey
+)
 
 // toolPermissions maps tool names to the permission required to invoke them.
 // Tools not in this map (e.g. capabilities, set_state) pass through
@@ -52,6 +57,12 @@ type SharkfinMCP struct {
 	store     domain.Store
 	hub       *Hub
 	presence  *PresenceHandler
+	policy    *policy.Reloader
+}
+
+// SetPolicy configures an optional hot-reloaded policy for channel ACLs.
+func (s *SharkfinMCP) SetPolicy(pol *policy.Reloader) {
+	s.policy = pol
 }
 
 // NewSharkfinMCP creates the MCP server and registers all tools.
@@ -107,24 +118,22 @@ func (s *SharkfinMCP) Server() *server.MCPServer {
 	return s.mcpServer
 }
 
-// authMiddleware uses Passport context to authenticate and auto-provision identities.
+// authMiddleware authenticates and auto-provisions identities from request context.
 func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		identity, ok := auth.IdentityFromContext(ctx)
-		if !ok {
-			return mcp.NewToolResultError("unauthorized: no valid token"), nil
+		caller, localIdent, err := provisionCaller(ctx, s.store, s.policy)
+		if err != nil {
+			if errors.Is(err, errForbidden) {
+				return mcp.NewToolResultError("forbidden by policy"), nil
+			}
+			if errors.Is(err, errUnauthorized) {
+				return mcp.NewToolResultError("unauthorized: no valid token"), nil
+			}
+			log.Warn("identity provisioning failed", "err", err)
+			return mcp.NewToolResultError("identity provisioning failed"), nil
 		}
 
-		// Auto-provision
-		role := identity.Type
-		if role == "" {
-			role = "user"
-		}
-		if _, err := s.store.UpsertIdentity(identity.ID, identity.Username, identity.DisplayName, identity.Type, role); err != nil {
-			log.Warn("identity provisioning failed", "err", err, "username", identity.Username)
-		}
-
-		username := identity.Username
+		username := localIdent.Username
 
 		if perm, ok := toolPermissions[req.Params.Name]; ok {
 			hasPerm, err := s.store.HasPermission(username, perm)
@@ -135,6 +144,7 @@ func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHan
 
 		t0 := time.Now()
 		ctx = context.WithValue(ctx, usernameKey, username)
+		ctx = context.WithValue(ctx, callerKey, caller)
 		result, err := next(ctx, req)
 		if elapsed := time.Since(t0); elapsed > 50*time.Millisecond {
 			log.Warn("mcp: slow tool", "tool", req.Params.Name, "user", username, "elapsed", elapsed)
@@ -145,6 +155,13 @@ func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHan
 
 func usernameFromCtx(ctx context.Context) string {
 	return ctx.Value(usernameKey).(string)
+}
+
+func callerFromCtx(ctx context.Context) auth.Identity {
+	if id, ok := ctx.Value(callerKey).(auth.Identity); ok {
+		return id
+	}
+	return auth.Identity{}
 }
 
 // --- Tool handlers ---
@@ -194,8 +211,12 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 		Name   string `json:"name"`
 		Public bool   `json:"public"`
 	}
+	caller := callerFromCtx(ctx)
 	var list []channelInfo
 	for _, ch := range channels {
+		if !checkPolicyChannel(s.policy, caller, ch.Name, "read") {
+			continue
+		}
 		list = append(list, channelInfo{Name: ch.Name, Public: ch.Public})
 	}
 
@@ -207,6 +228,10 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 	name := req.GetString("name", "")
 	public := req.GetBool("public", false)
 	members := req.GetStringSlice("members", nil)
+
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), name, "manage") {
+		return mcp.NewToolResultError("permission denied by policy: manage " + name), nil
+	}
 
 	creator, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
@@ -245,6 +270,9 @@ func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "manage") {
+		return mcp.NewToolResultError("permission denied by policy: manage " + ch.Name), nil
+	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, caller.ID)
 	if err != nil {
@@ -277,6 +305,9 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 	ch, err := s.store.GetChannelByName(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
+	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
 	if !ch.Public {
@@ -312,6 +343,9 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "write") {
+		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
+	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, sender.ID)
 	if err != nil {
@@ -337,6 +371,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		Body:       message,
 		CreatedAt:  time.Now(),
 		From:       usernameFromCtx(ctx),
+		FromType:   sender.Type,
 		Metadata:   metadata,
 	}
 	s.hub.BroadcastMessage(ch.ID, channel, ch.Type, msg, mentionUsernames, threadID, s.store)
@@ -354,11 +389,15 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
+	caller := callerFromCtx(ctx)
 	var channelID *int64
 	if channelName != "" {
 		ch, err := s.store.GetChannelByName(channelName)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channelName)), nil
+		}
+		if !checkPolicyChannel(s.policy, caller, ch.Name, "read") {
+			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
 		channelID = &ch.ID
 	}
@@ -372,6 +411,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	type msgInfo struct {
 		Channel  string   `json:"channel"`
 		From     string   `json:"from"`
+		FromType string   `json:"from_type"`
 		Body     string   `json:"body"`
 		SentAt   string   `json:"sent_at"`
 		ThreadID *int64   `json:"thread_id,omitempty"`
@@ -387,9 +427,17 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 			}
 			channelNames[m.ChannelID] = chName
 		}
+		if chName != "" && !checkPolicyChannel(s.policy, caller, chName, "read") {
+			continue
+		}
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
 		list = append(list, msgInfo{
 			Channel:  chName,
 			From:     m.From,
+			FromType: ft,
 			Body:     m.Body,
 			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
 			ThreadID: m.ThreadID,
@@ -446,6 +494,9 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
+	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
 	if err != nil {
@@ -478,6 +529,9 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
+	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
 	if err != nil {
@@ -500,6 +554,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		Channel  string   `json:"channel"`
 		ID       int64    `json:"id"`
 		From     string   `json:"from"`
+		FromType string   `json:"from_type"`
 		Body     string   `json:"body"`
 		SentAt   string   `json:"sent_at"`
 		ThreadID *int64   `json:"thread_id,omitempty"`
@@ -508,10 +563,15 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	}
 	var list []msgInfo
 	for _, m := range messages {
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
 		list = append(list, msgInfo{
 			Channel:  channel,
 			ID:       m.ID,
 			From:     m.From,
+			FromType: ft,
 			Body:     m.Body,
 			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
 			ThreadID: m.ThreadID,

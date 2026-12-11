@@ -1,37 +1,39 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // restIdentity auto-provisions and returns the calling identity.
-// Returns nil and writes 401/500 on failure.
-func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store) *domain.Identity {
-	passportIdent, ok := auth.IdentityFromContext(r.Context())
-	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil
-	}
-	role := passportIdent.Type
-	if role == "" {
-		role = "user"
-	}
-	localIdentity, err := store.UpsertIdentity(passportIdent.ID, passportIdent.Username, passportIdent.DisplayName, passportIdent.Type, role)
+// Returns nil and writes 401/403/500 on failure.
+func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity) {
+	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel)
 	if err != nil {
+		if errors.Is(err, errForbidden) {
+			http.Error(w, "forbidden by policy", http.StatusForbidden)
+			return auth.Identity{}, nil
+		}
+		if errors.Is(err, errUnauthorized) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return auth.Identity{}, nil
+		}
 		log.Error("rest: identity provisioning", "err", err)
 		http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
-		return nil
+		return auth.Identity{}, nil
 	}
-	return localIdentity
+	return caller, localIdentity
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -42,20 +44,144 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // RESTHandler holds all REST endpoint handlers.
 type RESTHandler struct {
-	store domain.Store
-	hub   *Hub
-	bus   domain.EventBus
+	store    domain.Store
+	hub      *Hub
+	bus      domain.EventBus
+	policy   *policy.Reloader
+	sessions *auth.SessionManager
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
 	return &RESTHandler{store: store, hub: hub, bus: bus}
 }
 
+// SetPolicy configures an optional hot-reloaded policy for channel ACLs.
+func (h *RESTHandler) SetPolicy(pol *policy.Reloader) {
+	h.policy = pol
+}
+
+// SetSessions configures the session manager for session exchange endpoints.
+func (h *RESTHandler) SetSessions(sessions *auth.SessionManager) {
+	h.sessions = sessions
+}
+
+// --- POST /api/v1/auth/session ---
+
+func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	if h.sessions == nil {
+		http.Error(w, "session exchange unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	caller, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	if caller.AuthMethod == "session" {
+		http.Error(w, "session exchange requires primary credentials (OIDC JWT or mTLS)", http.StatusBadRequest)
+		return
+	}
+
+	var effectiveGroups []string
+	if pol := h.policy.Current(); pol != nil {
+		effectiveGroups = pol.EffectiveGroups(caller.ID, caller.Username, caller.Groups)
+	} else {
+		effectiveGroups = caller.Groups
+	}
+
+	rawToken, expiresAt, err := h.sessions.Create(identity.ID, caller.AuthMethod, effectiveGroups)
+	if err != nil {
+		log.Error("rest: create session", "err", err)
+		http.Error(w, "create session failed", http.StatusInternalServerError)
+		return
+	}
+
+	if effectiveGroups == nil {
+		effectiveGroups = []string{}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"token":      rawToken,
+		"expires_at": expiresAt.UTC().Format(time.RFC3339),
+		"identity": map[string]any{
+			"id":           identity.ID,
+			"username":     identity.Username,
+			"display_name": identity.DisplayName,
+			"type":         identity.Type,
+			"role":         identity.Role,
+			"groups":       effectiveGroups,
+		},
+	})
+}
+
+// --- GET /api/v1/auth/session ---
+
+func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
+	caller, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+
+	var effectiveGroups []string
+	if pol := h.policy.Current(); pol != nil {
+		effectiveGroups = pol.EffectiveGroups(caller.ID, caller.Username, caller.Groups)
+	} else {
+		effectiveGroups = caller.Groups
+	}
+	if effectiveGroups == nil {
+		effectiveGroups = []string{}
+	}
+
+	resp := map[string]any{
+		"auth_method": caller.AuthMethod,
+		"identity": map[string]any{
+			"id":           identity.ID,
+			"username":     identity.Username,
+			"display_name": identity.DisplayName,
+			"type":         identity.Type,
+			"role":         identity.Role,
+			"groups":       effectiveGroups,
+		},
+	}
+	if tok, ok := auth.SessionTokenFromContext(r.Context()); ok && h.sessions != nil {
+		if _, sess, err := h.sessions.Validate(tok); err == nil {
+			resp["expires_at"] = sess.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// --- DELETE /api/v1/auth/session ---
+
+func (h *RESTHandler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.SessionTokenFromContext(r.Context())
+	if tok == "" {
+		if hdr := r.Header.Get("Authorization"); strings.HasPrefix(hdr, auth.SchemeBearer+" "+auth.SessionTokenPrefix) {
+			tok = strings.TrimPrefix(hdr, auth.SchemeBearer+" ")
+		}
+	}
+	if tok != "" && h.sessions != nil {
+		if err := h.sessions.Revoke(tok); err != nil {
+			log.Error("rest: revoke session", "err", err)
+			http.Error(w, "revoke session failed", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		MaxAge:   -1,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- POST /api/v1/auth/register ---
 
 func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	identity := restIdentity(w, r, h.store)
+	_, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -70,7 +196,7 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // --- GET /api/v1/channels ---
 
 func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request) {
-	identity := restIdentity(w, r, h.store)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -88,6 +214,9 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	}
 	var out []channelResp
 	for _, ch := range channels {
+		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+			continue
+		}
 		out = append(out, channelResp{ID: ch.ID, Name: ch.Name, Public: ch.Public, Member: ch.Member})
 	}
 	if out == nil {
@@ -100,7 +229,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	identity := restIdentity(w, r, h.store)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -110,6 +239,10 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, req.Name, "manage") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
 	channelID, err := h.store.CreateChannel(req.Name, req.Public, []string{identity.ID}, "channel")
@@ -128,7 +261,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 // --- POST /api/v1/channels/{channel}/join ---
 
 func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) {
-	identity := restIdentity(w, r, h.store)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -136,6 +269,10 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 	ch, err := h.store.GetChannelByName(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
 	if err := h.store.AddChannelMember(ch.ID, identity.ID); err != nil {
@@ -150,7 +287,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	identity := restIdentity(w, r, h.store)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -158,6 +295,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	ch, err := h.store.GetChannelByName(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "write") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
 
@@ -195,6 +336,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				ChannelName: channelName,
 				ChannelType: ch.Type,
 				From:        identity.Username,
+				FromType:    identity.Type,
 				Body:        req.Body,
 				MessageID:   msgID,
 				SentAt:      sentAt,
@@ -215,7 +357,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/channels/{channel}/messages ---
 
 func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
-	identity := restIdentity(w, r, h.store)
+	caller, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -223,6 +365,10 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 	ch, err := h.store.GetChannelByName(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
 
@@ -255,6 +401,7 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 	type msgResp struct {
 		ID       int64   `json:"id"`
 		From     string  `json:"from"`
+		FromType string  `json:"from_type"`
 		Body     string  `json:"body"`
 		Metadata *string `json:"metadata,omitempty"`
 		ThreadID *int64  `json:"thread_id,omitempty"`
@@ -262,9 +409,14 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 	}
 	out := make([]msgResp, 0, len(msgs))
 	for _, m := range msgs {
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
 		out = append(out, msgResp{
 			ID:       m.ID,
 			From:     m.From,
+			FromType: ft,
 			Body:     m.Body,
 			Metadata: m.Metadata,
 			ThreadID: m.ThreadID,
@@ -278,7 +430,7 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	identity := restIdentity(w, r, h.store)
+	_, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -305,7 +457,7 @@ func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Reque
 // --- GET /api/v1/webhooks ---
 
 func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
-	identity := restIdentity(w, r, h.store)
+	_, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}
@@ -330,7 +482,7 @@ func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request)
 // --- DELETE /api/v1/webhooks/{id} ---
 
 func (h *RESTHandler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
-	identity := restIdentity(w, r, h.store)
+	_, identity := restIdentity(w, r, h.store, h.policy)
 	if identity == nil {
 		return
 	}

@@ -3,10 +3,13 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,10 +41,13 @@ type Client struct {
 }
 
 type clientOpts struct {
-	dialer    *websocket.Dialer
-	reconnect BackoffFunc
-	logger    *slog.Logger
-	apiKey    string
+	dialer         *websocket.Dialer
+	reconnect      BackoffFunc
+	logger         *slog.Logger
+	apiKey         string
+	clientCertFile string
+	clientKeyFile  string
+	caCertFile     string
 }
 
 // BackoffFunc returns the delay before reconnection attempt N (0-indexed).
@@ -71,6 +77,45 @@ func WithAPIKey(k string) Option {
 	return func(o *clientOpts) { o.apiKey = k }
 }
 
+// WithClientCert configures mutual TLS client certificate authentication and
+// an optional custom CA bundle for verifying the server certificate.
+func WithClientCert(certFile, keyFile, caFile string) Option {
+	return func(o *clientOpts) {
+		o.clientCertFile = certFile
+		o.clientKeyFile = keyFile
+		o.caCertFile = caFile
+	}
+}
+
+func buildTLSConfig(certFile, keyFile, caFile string) (*tls.Config, error) {
+	if certFile == "" && keyFile == "" && caFile == "" {
+		return nil, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if certFile != "" || keyFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("client: load client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+	if caFile != "" {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		caPEM, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("client: read ca file: %w", err)
+		}
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, fmt.Errorf("client: no valid CA certs in %s", caFile)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	return tlsCfg, nil
+}
+
 type envelope struct {
 	Type string          `json:"type"`
 	D    json.RawMessage `json:"d,omitempty"`
@@ -89,12 +134,26 @@ func Dial(ctx context.Context, url string, opts ...Option) (*Client, error) {
 		opt(&o)
 	}
 
+	dialer := o.dialer
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	if tlsCfg, err := buildTLSConfig(o.clientCertFile, o.clientKeyFile, o.caCertFile); err != nil {
+		return nil, err
+	} else if tlsCfg != nil {
+		cloned := *dialer
+		cloned.TLSClientConfig = tlsCfg
+		dialer = &cloned
+		o.dialer = dialer
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = tlsCfg
+		httpClient.Transport = tr
+	}
+
 	header := http.Header{}
 	if o.apiKey != "" {
 		header.Set("Authorization", "ApiKey-v1 "+o.apiKey)
 	}
 
-	conn, _, err := o.dialer.DialContext(ctx, url, header)
+	conn, _, err := dialer.DialContext(ctx, url, header)
 	if err != nil {
 		return nil, fmt.Errorf("client: dial: %w", err)
 	}
@@ -106,7 +165,7 @@ func Dial(ctx context.Context, url string, opts ...Option) (*Client, error) {
 		conn:       conn,
 		url:        url,
 		baseURL:    baseURL,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		httpClient: httpClient,
 		events:     make(chan Event, eventBufSize),
 		done:       make(chan struct{}),
 		pending:    make(map[string]chan envelope),

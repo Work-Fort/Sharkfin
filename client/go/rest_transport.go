@@ -19,6 +19,7 @@ type restTransport struct {
 	baseURL    string
 	httpClient *http.Client
 	apiKey     string
+	initErr    error
 }
 
 // do performs an authenticated JSON request. If reqBody is non-nil it
@@ -28,6 +29,9 @@ type restTransport struct {
 // (ErrNotFound, ErrConflict, ErrBadRequest, ErrUnauthorized) when the
 // status maps to one.
 func (t *restTransport) do(ctx context.Context, method, path string, reqBody, out any) (int, error) {
+	if t.initErr != nil {
+		return 0, t.initErr
+	}
 	var bodyReader io.Reader
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)

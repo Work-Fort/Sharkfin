@@ -21,6 +21,7 @@ type Message struct {
 	ID       int64    `json:"id,omitempty"`
 	Channel  string   `json:"channel,omitempty"`
 	From     string   `json:"from"`
+	FromType string   `json:"from_type,omitempty"`
 	Body     string   `json:"body"`
 	SentAt   string   `json:"sent_at"`
 	ThreadID *int64   `json:"thread_id,omitempty"`
@@ -33,6 +34,7 @@ type BroadcastMessage struct {
 	Channel     string   `json:"channel"`
 	ChannelType string   `json:"channel_type"`
 	From        string   `json:"from"`
+	FromType    string   `json:"from_type,omitempty"`
 	Body        string   `json:"body"`
 	SentAt      string   `json:"sent_at"`
 	ThreadID    *int64   `json:"thread_id,omitempty"`

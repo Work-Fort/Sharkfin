@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package cmd
 
 import (
@@ -16,6 +16,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/backup"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
+	"github.com/Work-Fort/sharkfin/cmd/policy"
 	"github.com/Work-Fort/sharkfin/cmd/presence"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
@@ -100,6 +101,7 @@ func init() {
 	}
 	rootCmd.AddCommand(daemon.NewDaemonCmd(version))
 	rootCmd.AddCommand(mcpbridge.NewMCPBridgeCmd())
+	rootCmd.AddCommand(policy.NewPolicyCmd())
 	rootCmd.AddCommand(presence.NewPresenceCmd())
 
 	rootCmd.Version = Version

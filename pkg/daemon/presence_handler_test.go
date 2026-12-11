@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	auth "github.com/Work-Fort/sharkfin/pkg/auth"
 )
 
 // wsURL converts an httptest.Server URL to a WebSocket URL with path.

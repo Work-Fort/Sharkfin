@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
@@ -8,12 +8,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	pkgdaemon "github.com/Work-Fort/sharkfin/pkg/daemon"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -45,18 +48,101 @@ func NewDaemonCmd(version string) *cobra.Command {
 				return fmt.Errorf("invalid presence-timeout %q: %w", timeoutStr, err)
 			}
 
-			passportURL := viper.GetString("passport-url")
-			if passportURL == "" {
-				return fmt.Errorf("--passport-url is required")
+			sessionTTLStr := viper.GetString("session-ttl")
+			sessionTTL, err := time.ParseDuration(sessionTTLStr)
+			if err != nil {
+				return fmt.Errorf("invalid session-ttl %q: %w", sessionTTLStr, err)
 			}
 
-			webhookURL := viper.GetString("webhook-url")
-			uiDir := viper.GetString("ui-dir")
+			passportURL := viper.GetString("passport-url")
+			oidcIssuer := viper.GetString("oidc-issuer")
+			mtlsAddr := viper.GetString("mtls-addr")
+			mtlsClientCA := viper.GetString("mtls-client-ca")
+
+			if oidcIssuer == "" && passportURL == "" && (mtlsAddr == "" || mtlsClientCA == "") {
+				return fmt.Errorf("at least one auth provider must be configured (--oidc-issuer, --passport-url, or --mtls-addr + --mtls-client-ca)")
+			}
+
+			var oidcCfg *auth.OIDCConfig
+			if oidcIssuer != "" {
+				secret := viper.GetString("oidc-client-secret")
+				if secret == "" {
+					if secretFile := viper.GetString("oidc-client-secret-file"); secretFile != "" {
+						raw, err := os.ReadFile(secretFile)
+						if err != nil {
+							return fmt.Errorf("read oidc-client-secret-file: %w", err)
+						}
+						secret = strings.TrimSpace(string(raw))
+					}
+				}
+				cacheFile := viper.GetString("jwks-cache-file")
+				if cacheFile == "" {
+					cacheFile = filepath.Join(config.GlobalPaths.StateDir, "oidc-cache.json")
+				}
+				var audiences []string
+				if rawAud := viper.GetString("oidc-audiences"); rawAud != "" {
+					for _, part := range strings.Split(rawAud, ",") {
+						if p := strings.TrimSpace(part); p != "" {
+							audiences = append(audiences, p)
+						}
+					}
+				}
+				oidcCfg = &auth.OIDCConfig{
+					Issuer:       oidcIssuer,
+					ClientID:     viper.GetString("oidc-client-id"),
+					ClientSecret: secret,
+					Audiences:    audiences,
+					RedirectURL:  viper.GetString("oidc-redirect-url"),
+					CACertPath:   viper.GetString("oidc-ca-cert"),
+					CacheFile:    cacheFile,
+				}
+			}
+
+			var mtlsCfg *auth.MTLSConfig
+			if mtlsAddr != "" {
+				mtlsCfg = &auth.MTLSConfig{
+					Addr:         mtlsAddr,
+					CertFile:     viper.GetString("mtls-cert"),
+					KeyFile:      viper.GetString("mtls-key"),
+					ClientCAFile: mtlsClientCA,
+					SANSuffix:    viper.GetString("mtls-san-suffix"),
+				}
+			}
+
 			bus := domain.NewEventBus()
-			srv, err := pkgdaemon.NewServer(cmd.Context(), addr, store, pongTimeout, webhookURL, bus, version, passportURL, uiDir)
+			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
+				Addr:        addr,
+				Store:       store,
+				PongTimeout: pongTimeout,
+				WebhookURL:  viper.GetString("webhook-url"),
+				Bus:         bus,
+				Version:     version,
+				PassportURL: passportURL,
+				UIDir:       viper.GetString("ui-dir"),
+				OIDC:        oidcCfg,
+				SessionTTL:  sessionTTL,
+				PolicyFile:  viper.GetString("policy-file"),
+				MTLS:        mtlsCfg,
+			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
 			}
+
+			// Handle SIGHUP for immediate policy reload without restarting.
+			hupCh := make(chan os.Signal, 1)
+			signal.Notify(hupCh, syscall.SIGHUP)
+			defer signal.Stop(hupCh)
+			go func() {
+				for range hupCh {
+					if rel := srv.PolicyReloader(); rel != nil {
+						if err := rel.Reload(); err != nil {
+							log.Warn("SIGHUP policy reload failed", "err", err)
+						} else {
+							log.Info("SIGHUP policy reloaded")
+						}
+					}
+				}
+			}()
 
 			// Handle shutdown signals
 			sigCh := make(chan os.Signal, 1)
@@ -82,17 +168,35 @@ func NewDaemonCmd(version string) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().String("db", "", "Database DSN (postgres://... or path to SQLite file)")
-	_ = viper.BindPFlag("db", cmd.Flags().Lookup("db"))
-
-	cmd.Flags().String("webhook-url", "", "URL to POST webhook notifications to on mentions and DMs")
-	_ = viper.BindPFlag("webhook-url", cmd.Flags().Lookup("webhook-url"))
-
-	cmd.Flags().String("passport-url", "", "Passport identity provider URL (required)")
-	_ = viper.BindPFlag("passport-url", cmd.Flags().Lookup("passport-url"))
-
-	cmd.Flags().String("ui-dir", "", "Directory containing built web UI assets (optional)")
-	_ = viper.BindPFlag("ui-dir", cmd.Flags().Lookup("ui-dir"))
+	flags := []struct {
+		name string
+		def  string
+		desc string
+	}{
+		{"db", "", "Database DSN (postgres://... or path to SQLite file)"},
+		{"webhook-url", "", "URL to POST webhook notifications to on mentions and DMs"},
+		{"passport-url", "", "Legacy Passport identity provider URL (optional if OIDC or mTLS is set)"},
+		{"ui-dir", "", "Directory containing built web UI assets (optional)"},
+		{"oidc-issuer", "", "OIDC issuer URL for discovery and JWT validation"},
+		{"oidc-client-id", "", "OIDC client ID for web sign-in"},
+		{"oidc-client-secret", "", "OIDC client secret (prefer --oidc-client-secret-file)"},
+		{"oidc-client-secret-file", "", "Path to file containing OIDC client secret"},
+		{"oidc-audiences", "", "Comma-separated list of additional allowed OIDC token audiences"},
+		{"oidc-redirect-url", "", "Explicit OIDC callback URL (defaults to request host + /auth/callback)"},
+		{"oidc-ca-cert", "", "Path to PEM CA bundle for OIDC provider HTTPS calls"},
+		{"jwks-cache-file", "", "Path to disk-cached OIDC discovery and JWKS JSON"},
+		{"session-ttl", "720h", "Persistent session token lifetime (e.g. 720h for 30 days)"},
+		{"policy-file", "", "Path to HuJSON policy file for groups and channel ACLs"},
+		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
+		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
+		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},
+		{"mtls-client-ca", "", "Client CA PEM path used to verify agent certificates"},
+		{"mtls-san-suffix", "", "Expected DNS SAN suffix on agent certificates (e.g. .agents.example.com)"},
+	}
+	for _, f := range flags {
+		cmd.Flags().String(f.name, f.def, f.desc)
+		_ = viper.BindPFlag(f.name, cmd.Flags().Lookup(f.name))
+	}
 
 	return cmd
 }

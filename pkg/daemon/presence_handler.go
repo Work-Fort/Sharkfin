@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
@@ -8,7 +8,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	auth "github.com/Work-Fort/sharkfin/pkg/auth"
 )
 
 type PresenceHandler struct {
@@ -58,6 +58,10 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package sqlite
 
 import (
@@ -1370,9 +1370,79 @@ func TestSendMessageWithMetadata(t *testing.T) {
 	if messages[0].ID != msgID {
 		t.Errorf("wrong message id")
 	}
+	if messages[0].FromType != "user" {
+		t.Errorf("from_type = %q, want user", messages[0].FromType)
+	}
 	if messages[0].Metadata == nil || *messages[0].Metadata != meta {
 		t.Errorf("metadata mismatch: got %v", messages[0].Metadata)
 	}
+}
+
+func TestGetMessagesSince(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	bobIdent, err := s.UpsertIdentity("uuid-bob", "bob", "Bob", "agent", "agent")
+	require.NoError(t, err)
+	bobID := bobIdent.ID
+
+	ch1, err := s.CreateChannel("ch-one", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	ch2, err := s.CreateChannel("ch-two", false, []string{bobID}, "channel") // alice is NOT a member
+	require.NoError(t, err)
+
+	m1, err := s.SendMessage(ch1, bobID, "msg 1", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(ch1, aliceID, "from alice self", nil, nil, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(ch2, bobID, "secret ch2", nil, nil, nil)
+	require.NoError(t, err)
+	m4, err := s.SendMessage(ch1, bobID, "hey @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+
+	got, err := s.GetMessagesSince(aliceID, m1, 50)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, m4, got[0].ID)
+	require.Equal(t, "ch-one", got[0].ChannelName)
+	require.Equal(t, "channel", got[0].ChannelType)
+	require.Equal(t, "bob", got[0].From)
+	require.Equal(t, "agent", got[0].FromType)
+	require.Equal(t, []string{"alice"}, got[0].Mentions)
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	expires := time.Now().UTC().Add(24 * time.Hour)
+
+	require.NoError(t, s.CreateSession("hash-1", aliceID, "oidc", []string{"admin", "human"}, expires))
+	sess, err := s.GetSession("hash-1")
+	require.NoError(t, err)
+	require.Equal(t, aliceID, sess.IdentityID)
+	require.Equal(t, "oidc", sess.AuthMethod)
+	require.Equal(t, []string{"admin", "human"}, sess.Groups)
+	require.Nil(t, sess.RevokedAt)
+
+	_, err = s.GetSession("missing")
+	require.ErrorIs(t, err, domain.ErrSessionNotFound)
+
+	require.NoError(t, s.RevokeSession("hash-1"))
+	sess, err = s.GetSession("hash-1")
+	require.NoError(t, err)
+	require.NotNil(t, sess.RevokedAt)
+
+	// Revoke all for identity
+	require.NoError(t, s.CreateSession("hash-2", aliceID, "oidc", nil, expires))
+	require.NoError(t, s.RevokeSessionsForIdentity(aliceID))
+	sess2, err := s.GetSession("hash-2")
+	require.NoError(t, err)
+	require.NotNil(t, sess2.RevokedAt)
+
+	// Prune expired sessions
+	require.NoError(t, s.CreateSession("hash-expired", aliceID, "oidc", nil, time.Now().UTC().Add(-1*time.Hour)))
+	require.NoError(t, s.PruneExpiredSessions(time.Now().UTC()))
+	_, err = s.GetSession("hash-expired")
+	require.ErrorIs(t, err, domain.ErrSessionNotFound)
 }
 
 // --- Compile-time check ---

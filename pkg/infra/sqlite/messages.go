@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package sqlite
 
 import (
@@ -119,7 +119,7 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	case before != nil:
 		query = fmt.Sprintf(`
 			SELECT * FROM (
-				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, m.thread_id, m.metadata
+				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 				FROM messages m
 				JOIN identities i ON m.identity_id = i.id
 				WHERE m.channel_id = ? AND m.id < ?%s
@@ -130,7 +130,7 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 		args = append(args, limit)
 	case after != nil:
 		query = fmt.Sprintf(`
-			SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, m.thread_id, m.metadata
+			SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 			FROM messages m
 			JOIN identities i ON m.identity_id = i.id
 			WHERE m.channel_id = ? AND m.id > ?%s
@@ -141,7 +141,7 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	default:
 		query = fmt.Sprintf(`
 			SELECT * FROM (
-				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, m.thread_id, m.metadata
+				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 				FROM messages m
 				JOIN identities i ON m.identity_id = i.id
 				WHERE m.channel_id = ?%s
@@ -161,7 +161,7 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	var messages []domain.Message
 	for rows.Next() {
 		var m domain.Message
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.ThreadID, &m.Metadata); err != nil {
+		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		messages = append(messages, m)
@@ -174,6 +174,55 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 		return nil, err
 	}
 	return messages, nil
+}
+
+// GetMessagesSince returns messages with id > sinceID across channels where
+// identityID is a member, excluding messages sent by identityID, ordered ASC.
+func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([]domain.NotificationMessage, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+
+	rows, err := s.db.Query(`
+		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.name, c.type
+		FROM messages m
+		JOIN channels c ON m.channel_id = c.id
+		JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = ?
+		JOIN identities i ON m.identity_id = i.id
+		WHERE m.id > ? AND m.identity_id != ?
+		ORDER BY m.id ASC
+		LIMIT ?
+	`, identityID, sinceID, identityID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("get messages since: %w", err)
+	}
+	defer rows.Close()
+
+	var out []domain.NotificationMessage
+	var msgs []domain.Message
+	for rows.Next() {
+		var nm domain.NotificationMessage
+		if err := rows.Scan(
+			&nm.ID, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
+			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
+			&nm.ChannelName, &nm.ChannelType,
+		); err != nil {
+			return nil, fmt.Errorf("scan notification message: %w", err)
+		}
+		out = append(out, nm)
+		msgs = append(msgs, nm.Message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if err := s.loadMentions(msgs); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Mentions = msgs[i].Mentions
+	}
+	return out, nil
 }
 
 // GetUnreadMessages returns unread messages for an identity, optionally filtered
@@ -224,7 +273,7 @@ func fetchUnreadForChannel(tx *sql.Tx, identityID string, channelID int64, menti
 	}
 
 	query := fmt.Sprintf(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, m.thread_id, m.metadata
+		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 		FROM messages m
 		JOIN identities i ON m.identity_id = i.id%s
 		WHERE m.channel_id = ?
@@ -247,7 +296,7 @@ func fetchUnreadForChannel(tx *sql.Tx, identityID string, channelID int64, menti
 	var maxID int64
 	for rows.Next() {
 		var m domain.Message
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.ThreadID, &m.Metadata); err != nil {
+		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		if m.ID > maxID {

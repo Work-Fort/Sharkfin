@@ -1,10 +1,12 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package mcpbridge
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,9 +32,53 @@ func NewMCPBridgeCmd() *cobra.Command {
 			addr := viper.GetString("daemon")
 
 			apiKey := viper.GetString("api-key")
-			if apiKey == "" {
-				return fmt.Errorf("--api-key is required")
+			certFile := viper.GetString("client-cert")
+			keyFile := viper.GetString("client-key")
+			caFile := viper.GetString("ca-cert")
+
+			if apiKey == "" && (certFile == "" || keyFile == "") {
+				return fmt.Errorf("either --api-key or --client-cert + --client-key is required")
 			}
+
+			httpClient := &http.Client{}
+			dialer := websocket.DefaultDialer
+			useTLS := false
+
+			if certFile != "" || keyFile != "" || caFile != "" {
+				tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+				if certFile != "" || keyFile != "" {
+					cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+					if err != nil {
+						return fmt.Errorf("load client cert/key: %w", err)
+					}
+					tlsCfg.Certificates = []tls.Certificate{cert}
+					useTLS = true
+				}
+				if caFile != "" {
+					pool, err := x509.SystemCertPool()
+					if err != nil || pool == nil {
+						pool = x509.NewCertPool()
+					}
+					caPEM, err := os.ReadFile(caFile)
+					if err != nil {
+						return fmt.Errorf("read ca cert: %w", err)
+					}
+					if !pool.AppendCertsFromPEM(caPEM) {
+						return fmt.Errorf("no valid CA certs in %s", caFile)
+					}
+					tlsCfg.RootCAs = pool
+					useTLS = true
+				}
+				tr := http.DefaultTransport.(*http.Transport).Clone()
+				tr.TLSClientConfig = tlsCfg
+				httpClient.Transport = tr
+
+				d := *websocket.DefaultDialer
+				d.TLSClientConfig = tlsCfg
+				dialer = &d
+			}
+
+			mcpURL, wsURL := bridgeURLs(addr, useTLS)
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -45,9 +91,10 @@ func NewMCPBridgeCmd() *cobra.Command {
 			}()
 
 			b := &bridge{
-				client: &http.Client{},
-				mcpURL: fmt.Sprintf("http://%s/mcp", addr),
-				wsURL:  fmt.Sprintf("ws://%s/presence", addr),
+				client: httpClient,
+				dialer: dialer,
+				mcpURL: mcpURL,
+				wsURL:  wsURL,
 				apiKey: apiKey,
 			}
 
@@ -61,12 +108,37 @@ func NewMCPBridgeCmd() *cobra.Command {
 
 	cmd.Flags().String("api-key", "", "API key for bridge authentication")
 	_ = viper.BindPFlag("api-key", cmd.Flags().Lookup("api-key"))
+	cmd.Flags().String("client-cert", "", "Client TLS certificate PEM path for mTLS authentication")
+	_ = viper.BindPFlag("client-cert", cmd.Flags().Lookup("client-cert"))
+	cmd.Flags().String("client-key", "", "Client TLS private key PEM path for mTLS authentication")
+	_ = viper.BindPFlag("client-key", cmd.Flags().Lookup("client-key"))
+	cmd.Flags().String("ca-cert", "", "CA certificate PEM path to verify daemon TLS certificate")
+	_ = viper.BindPFlag("ca-cert", cmd.Flags().Lookup("ca-cert"))
 
 	return cmd
 }
 
+func bridgeURLs(addr string, useTLS bool) (mcpURL, wsURL string) {
+	httpScheme, wsScheme := "http://", "ws://"
+	if useTLS {
+		httpScheme, wsScheme = "https://", "wss://"
+	}
+	host := addr
+	switch {
+	case strings.HasPrefix(addr, "https://"):
+		httpScheme, wsScheme = "https://", "wss://"
+		host = strings.TrimPrefix(addr, "https://")
+	case strings.HasPrefix(addr, "http://"):
+		httpScheme, wsScheme = "http://", "ws://"
+		host = strings.TrimPrefix(addr, "http://")
+	}
+	host = strings.TrimRight(host, "/")
+	return httpScheme + host + "/mcp", wsScheme + host + "/presence"
+}
+
 type bridge struct {
 	client        *http.Client
+	dialer        *websocket.Dialer
 	mcpURL        string
 	wsURL         string
 	sessionID     string
@@ -74,10 +146,20 @@ type bridge struct {
 	notifications chan json.RawMessage
 }
 
+func (b *bridge) applyAuthHeader(h http.Header) {
+	if b.apiKey != "" {
+		h.Set("Authorization", "ApiKey-v1 "+b.apiKey)
+	}
+}
+
 func (b *bridge) startPresence(ctx context.Context) error {
 	header := http.Header{}
-	header.Set("Authorization", "ApiKey-v1 "+b.apiKey)
-	conn, _, err := websocket.DefaultDialer.Dial(b.wsURL, header)
+	b.applyAuthHeader(header)
+	dialer := b.dialer
+	if dialer == nil {
+		dialer = websocket.DefaultDialer
+	}
+	conn, _, err := dialer.Dial(b.wsURL, header)
 	if err != nil {
 		return fmt.Errorf("dial presence: %w", err)
 	}
@@ -163,7 +245,7 @@ func (b *bridge) processStdin() error {
 			return fmt.Errorf("create request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "ApiKey-v1 "+b.apiKey)
+		b.applyAuthHeader(req.Header)
 		if b.sessionID != "" {
 			req.Header.Set("Mcp-Session-Id", b.sessionID)
 		}
@@ -279,7 +361,7 @@ func (b *bridge) callUnreadMessages() (string, error) {
 		return "", fmt.Errorf("create request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "ApiKey-v1 "+b.apiKey)
+	b.applyAuthHeader(httpReq.Header)
 	if b.sessionID != "" {
 		httpReq.Header.Set("Mcp-Session-Id", b.sessionID)
 	}

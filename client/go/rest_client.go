@@ -30,11 +30,19 @@ func NewRESTClient(baseURL string, opts ...Option) *RESTClient {
 	for _, opt := range opts {
 		opt(&o)
 	}
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	tlsCfg, tlsErr := buildTLSConfig(o.clientCertFile, o.clientKeyFile, o.caCertFile)
+	if tlsErr == nil && tlsCfg != nil {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = tlsCfg
+		httpClient.Transport = tr
+	}
 	return &RESTClient{
 		transport: restTransport{
 			baseURL:    deriveBaseURL(baseURL),
-			httpClient: &http.Client{Timeout: 30 * time.Second},
+			httpClient: httpClient,
 			apiKey:     o.apiKey,
+			initErr:    tlsErr,
 		},
 	}
 }

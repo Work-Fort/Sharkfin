@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,8 +12,9 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/gorilla/websocket"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 var upgrader = websocket.Upgrader{
@@ -36,6 +38,7 @@ type WSHandler struct {
 	presence    *PresenceHandler
 	pongTimeout time.Duration
 	version     string
+	policy      *policy.Reloader
 }
 
 // NewWSHandler creates a new WebSocket handler.
@@ -43,25 +46,31 @@ func NewWSHandler(store domain.Store, hub *Hub, presence *PresenceHandler, pongT
 	return &WSHandler{store: store, hub: hub, presence: presence, pongTimeout: pongTimeout, version: version}
 }
 
-func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	identity, ok := auth.IdentityFromContext(r.Context())
-	if !ok {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
+// SetPolicy configures an optional hot-reloaded policy for channel ACLs.
+func (h *WSHandler) SetPolicy(pol *policy.Reloader) {
+	h.policy = pol
+}
 
-	// Auto-provision identity.
-	role := identity.Type
-	if role == "" {
-		role = "user"
-	}
-	localIdentity, err := h.store.UpsertIdentity(identity.ID, identity.Username, identity.DisplayName, identity.Type, role)
+func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
 	if err != nil {
+		if errors.Is(err, errForbidden) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, errUnauthorized) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
 		http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 		return
 	}
 
 	notificationsOnly := r.URL.Query().Get("notifications_only") == "true"
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -71,9 +80,10 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	username := localIdentity.Username
 	identityID := localIdentity.ID
+	senderType := localIdentity.Type
 	pingInterval := h.pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, send: make(chan []byte, 256), hub: h.hub}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, send: make(chan []byte, 256), hub: h.hub}
 	h.hub.Register(client)
 	h.hub.SetState(username, "idle")
 	h.hub.BroadcastPresence(username, true, "idle")
@@ -171,43 +181,43 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "channel_list") {
-				h.handleWSChannelList(sendCh, req.Ref, identityID)
+				h.handleWSChannelList(sendCh, req.Ref, caller, identityID)
 			}
 		case "channel_create":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "create_channel") {
-				h.handleWSChannelCreate(sendCh, req.Ref, req.D, username, identityID)
+				h.handleWSChannelCreate(sendCh, req.Ref, req.D, caller, username, identityID)
 			}
 		case "channel_invite":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "invite_channel") {
-				h.handleWSChannelInvite(sendCh, req.Ref, req.D, identityID)
+				h.handleWSChannelInvite(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "channel_join":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "join_channel") {
-				h.handleWSChannelJoin(sendCh, req.Ref, req.D, identityID)
+				h.handleWSChannelJoin(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "send_message":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "send_message") {
-				h.handleWSSendMessage(sendCh, req.Ref, req.D, username, identityID)
+				h.handleWSSendMessage(sendCh, req.Ref, req.D, caller, username, senderType, identityID)
 			}
 		case "history":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
-				h.handleWSHistory(sendCh, req.Ref, req.D, identityID)
+				h.handleWSHistory(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "unread_messages":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "unread_messages") {
-				h.handleWSUnreadMessages(sendCh, req.Ref, req.D, identityID)
+				h.handleWSUnreadMessages(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "unread_counts":
 			if h.checkPermission(sendCh, req.Ref, username, "unread_counts") {
@@ -229,7 +239,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "mark_read") {
-				h.handleWSMarkRead(sendCh, req.Ref, req.D, identityID)
+				h.handleWSMarkRead(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "set_setting":
 			if notificationsOnly {
@@ -328,7 +338,7 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 	sendReply(sendCh, ref, true, map[string]interface{}{"users": list})
 }
 
-func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, identityID string) {
+func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller auth.Identity, identityID string) {
 	t0 := time.Now()
 	channels, err := h.store.ListAllChannelsWithMembership(identityID)
 	if err != nil {
@@ -343,13 +353,16 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, identi
 	}
 	var list []channelInfo
 	for _, ch := range channels {
+		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+			continue
+		}
 		list = append(list, channelInfo{Name: ch.Name, Public: ch.Public, Member: ch.Member})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"channels": list})
 	log.Debug("ws: channel_list", "identity_id", identityID, "count", len(list), "db", dbElapsed, "total", time.Since(t0))
 }
 
-func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string, identityID string) {
+func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
 	var d struct {
 		Name    string   `json:"name"`
 		Public  bool     `json:"public"`
@@ -357,6 +370,10 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, d.Name, "manage") {
+		sendError(sendCh, ref, "permission denied by policy: manage "+d.Name)
 		return
 	}
 
@@ -380,7 +397,7 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 	sendReply(sendCh, ref, true, map[string]string{"name": d.Name})
 }
 
-func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD json.RawMessage, callerID string) {
+func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, callerID string) {
 	var d struct {
 		Channel  string `json:"channel"`
 		Username string `json:"username"`
@@ -393,6 +410,10 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 	ch, err := h.store.GetChannelByName(d.Channel)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "manage") {
+		sendError(sendCh, ref, "permission denied by policy: manage "+ch.Name)
 		return
 	}
 
@@ -419,7 +440,7 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 	sendReply(sendCh, ref, true, nil)
 }
 
-func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD json.RawMessage, identityID string) {
+func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Channel string `json:"channel"`
 	}
@@ -431,6 +452,10 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 	ch, err := h.store.GetChannelByName(d.Channel)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
 
@@ -451,7 +476,7 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 	sendReply(sendCh, ref, true, nil)
 }
 
-func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string, identityID string) {
+func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {
 	var d struct {
 		Channel  string  `json:"channel"`
 		Body     string  `json:"body"`
@@ -466,6 +491,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	ch, err := h.store.GetChannelByName(d.Channel)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "write") {
+		sendError(sendCh, ref, "permission denied by policy: write "+ch.Name)
 		return
 	}
 
@@ -497,12 +526,13 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		Body:       d.Body,
 		CreatedAt:  time.Now(),
 		From:       username,
+		FromType:   senderType,
 		Metadata:   d.Metadata,
 	}
 	h.hub.BroadcastMessage(ch.ID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store)
 }
 
-func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, identityID string) {
+func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Channel  string `json:"channel"`
 		Before   *int64 `json:"before"`
@@ -518,6 +548,10 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	ch, err := h.store.GetChannelByName(d.Channel)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
 
@@ -544,6 +578,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	type msgInfo struct {
 		ID       int64    `json:"id"`
 		From     string   `json:"from"`
+		FromType string   `json:"from_type"`
 		Body     string   `json:"body"`
 		SentAt   string   `json:"sent_at"`
 		ThreadID *int64   `json:"thread_id,omitempty"`
@@ -552,9 +587,14 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	}
 	var list []msgInfo
 	for _, m := range messages {
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
 		list = append(list, msgInfo{
 			ID:       m.ID,
 			From:     m.From,
+			FromType: ft,
 			Body:     m.Body,
 			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
 			ThreadID: m.ThreadID,
@@ -565,7 +605,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	sendReply(sendCh, ref, true, map[string]interface{}{"channel": d.Channel, "messages": list})
 }
 
-func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, rawD json.RawMessage, identityID string) {
+func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Channel      string `json:"channel"`
 		MentionsOnly bool   `json:"mentions_only"`
@@ -582,6 +622,10 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			sendError(sendCh, ref, err.Error())
 			return
 		}
+		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+			sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
+			return
+		}
 		channelID = &ch.ID
 	}
 
@@ -595,6 +639,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	type msgInfo struct {
 		Channel  string   `json:"channel"`
 		From     string   `json:"from"`
+		FromType string   `json:"from_type"`
 		Body     string   `json:"body"`
 		SentAt   string   `json:"sent_at"`
 		ThreadID *int64   `json:"thread_id,omitempty"`
@@ -610,9 +655,17 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			}
 			channelNames[m.ChannelID] = chName
 		}
+		if chName != "" && !checkPolicyChannel(h.policy, caller, chName, "read") {
+			continue
+		}
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
 		list = append(list, msgInfo{
 			Channel:  chName,
 			From:     m.From,
+			FromType: ft,
 			Body:     m.Body,
 			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
 			ThreadID: m.ThreadID,
@@ -699,7 +752,7 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 	})
 }
 
-func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, identityID string) {
+func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Channel   string `json:"channel"`
 		MessageID *int64 `json:"message_id"`
@@ -716,6 +769,10 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 	ch, err := h.store.GetChannelByName(d.Channel)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
 

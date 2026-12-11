@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
@@ -8,7 +8,9 @@ import (
 
 	"github.com/charmbracelet/log"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // Hub manages connected WebSocket clients and broadcasts events.
@@ -17,14 +19,16 @@ type Hub struct {
 	clients map[string]*WSClient // username → client
 	states  map[string]string    // username → "active" or "idle"
 	bus     domain.EventBus
+	policy  *policy.Reloader
 }
 
 // WSClient represents a connected WebSocket client.
 type WSClient struct {
-	username   string
-	identityID string
-	send       chan []byte
-	hub        *Hub
+	username     string
+	identityID   string
+	authIdentity auth.Identity
+	send         chan []byte
+	hub          *Hub
 }
 
 // NewHub creates a new hub.
@@ -34,6 +38,13 @@ func NewHub(bus domain.EventBus) *Hub {
 		states:  make(map[string]string),
 		bus:     bus,
 	}
+}
+
+// SetPolicy configures an optional hot-reloaded policy for broadcast filtering.
+func (h *Hub) SetPolicy(pol *policy.Reloader) {
+	h.mu.Lock()
+	h.policy = pol
+	h.mu.Unlock()
 }
 
 // ClientCount returns the number of connected clients.
@@ -83,11 +94,16 @@ func (h *Hub) ClearState(username string) {
 
 // BroadcastMessage sends a message.new event to all connected members of a channel.
 func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store) {
+	fromType := msg.FromType
+	if fromType == "" {
+		fromType = "user"
+	}
 	d := map[string]interface{}{
 		"id":           msg.ID,
 		"channel":      channelName,
 		"channel_type": channelType,
 		"from":         msg.From,
+		"from_type":    fromType,
 		"body":         msg.Body,
 		"sent_at":      msg.CreatedAt.UTC().Format(time.RFC3339),
 	}
@@ -108,13 +124,19 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 
 	// Phase 1: snapshot client IDs under lock (fast, no DB calls).
 	type target struct {
-		username   string
-		identityID string
+		username     string
+		identityID   string
+		authIdentity auth.Identity
 	}
 	h.mu.RLock()
+	polRel := h.policy
 	targets := make([]target, 0, len(h.clients))
 	for _, client := range h.clients {
-		targets = append(targets, target{username: client.username, identityID: client.identityID})
+		targets = append(targets, target{
+			username:     client.username,
+			identityID:   client.identityID,
+			authIdentity: client.authIdentity,
+		})
 	}
 	h.mu.RUnlock()
 
@@ -123,6 +145,9 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	t0 := time.Now()
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
+		if !checkPolicyChannel(polRel, t.authIdentity, channelName, "read") {
+			continue
+		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
 		if err == nil && isMember {
 			eligible[t.username] = true
@@ -137,6 +162,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 				ChannelName: channelName,
 				ChannelType: channelType,
 				From:        msg.From,
+				FromType:    fromType,
 				Body:        msg.Body,
 				MessageID:   msg.ID,
 				SentAt:      msg.CreatedAt,

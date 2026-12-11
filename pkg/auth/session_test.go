@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+package auth
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+)
+
+func openAuthTestStore(t *testing.T) domain.Store {
+	t.Helper()
+	s, err := sqlite.Open(":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestSessionManagerLifecycle(t *testing.T) {
+	store := openAuthTestStore(t)
+	ident, err := store.UpsertIdentity("sub-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+
+	mgr := NewSessionManager(store, 24*time.Hour)
+	raw, exp, err := mgr.Create(ident.ID, "oidc", []string{"admin", "human"})
+	require.NoError(t, err)
+	require.True(t, len(raw) > len(SessionTokenPrefix))
+	require.WithinDuration(t, time.Now().UTC().Add(24*time.Hour), exp, 5*time.Second)
+
+	gotID, sess, err := mgr.Validate(raw)
+	require.NoError(t, err)
+	require.Equal(t, "sub-alice", gotID.ID)
+	require.Equal(t, "alice", gotID.Username)
+	require.Equal(t, []string{"admin", "human"}, gotID.Groups)
+	require.Equal(t, "session", gotID.AuthMethod)
+	require.Equal(t, ident.ID, sess.IdentityID)
+
+	// Revocation blocks validation immediately
+	require.NoError(t, mgr.Revoke(raw))
+	_, _, err = mgr.Validate(raw)
+	require.ErrorIs(t, err, ErrInvalidSession)
+
+	// Expired session is rejected
+	expiredMgr := NewSessionManager(store, 1*time.Millisecond)
+	rawExp, _, err := expiredMgr.Create(ident.ID, "oidc", nil)
+	require.NoError(t, err)
+	time.Sleep(10 * time.Millisecond)
+	_, _, err = expiredMgr.Validate(rawExp)
+	require.ErrorIs(t, err, ErrInvalidSession)
+}

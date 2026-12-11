@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+package policy
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/tailscale/hujson"
+)
+
+// Policy defines coarse group memberships and per-channel ACL rules loaded from HuJSON.
+type Policy struct {
+	Groups   map[string][]string `json:"groups"`
+	Channels []ChannelRule       `json:"channels"`
+}
+
+// ChannelRule grants read, write, or manage access for channels matching a glob pattern.
+type ChannelRule struct {
+	Channel string   `json:"channel"`
+	Read    []string `json:"read,omitempty"`
+	Write   []string `json:"write,omitempty"`
+	Manage  []string `json:"manage,omitempty"`
+}
+
+// Parse parses and validates a HuJSON or JSON policy document.
+func Parse(data []byte) (*Policy, error) {
+	std, err := hujson.Standardize(data)
+	if err != nil {
+		return nil, fmt.Errorf("standardize hujson: %w", err)
+	}
+
+	var p Policy
+	dec := json.NewDecoder(bytes.NewReader(std))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return nil, fmt.Errorf("decode policy: %w", err)
+	}
+
+	if p.Groups == nil {
+		p.Groups = make(map[string][]string)
+	}
+
+	for i, rule := range p.Channels {
+		if strings.TrimSpace(rule.Channel) == "" {
+			return nil, fmt.Errorf("channel rule %d: channel pattern is required", i)
+		}
+		if _, err := path.Match(rule.Channel, "probe"); err != nil {
+			return nil, fmt.Errorf("channel rule %d (%q): invalid glob pattern: %w", i, rule.Channel, err)
+		}
+	}
+
+	return &p, nil
+}
+
+// LoadFile reads, parses, and validates a policy file from disk.
+func LoadFile(filePath string) (*Policy, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("read policy file %s: %w", filePath, err)
+	}
+	return Parse(data)
+}
+
+// EffectiveGroups returns the deduplicated, sorted union of tokenGroups and any
+// policy groups that list subject or username as a member.
+func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string) []string {
+	set := make(map[string]struct{}, len(tokenGroups))
+	for _, g := range tokenGroups {
+		if g != "" {
+			set[g] = struct{}{}
+		}
+	}
+	if p != nil {
+		for groupName, members := range p.Groups {
+			for _, m := range members {
+				if (subject != "" && m == subject) || (username != "" && m == username) {
+					set[groupName] = struct{}{}
+					break
+				}
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for g := range set {
+		out = append(out, g)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CanChannel reports whether the caller is allowed to perform action ("read",
+// "write", or "manage") on channelName. Default is deny if no rule matches.
+func (p *Policy) CanChannel(subject, username string, tokenGroups []string, channelName, action string) bool {
+	if p == nil {
+		return false
+	}
+
+	groups := p.EffectiveGroups(subject, username, tokenGroups)
+	groupSet := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		groupSet[g] = struct{}{}
+	}
+
+	for _, rule := range p.Channels {
+		matched, err := path.Match(rule.Channel, channelName)
+		if err != nil || !matched {
+			continue
+		}
+		var principals []string
+		switch action {
+		case "read":
+			principals = rule.Read
+		case "write":
+			principals = rule.Write
+		case "manage":
+			principals = rule.Manage
+		default:
+			return false
+		}
+		if matchesPrincipal(principals, subject, username, groupSet) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesPrincipal(principals []string, subject, username string, groupSet map[string]struct{}) bool {
+	for _, entry := range principals {
+		if entry == "*" {
+			return true
+		}
+		if strings.HasPrefix(entry, "group:") {
+			if _, ok := groupSet[strings.TrimPrefix(entry, "group:")]; ok {
+				return true
+			}
+			continue
+		}
+		if (subject != "" && entry == subject) || (username != "" && entry == username) {
+			return true
+		}
+	}
+	return false
+}
+
+// ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
+// built-in RBAC role name ("admin", "agent", "bot", or "user").
+func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, identityType string) string {
+	groups := p.EffectiveGroups(subject, username, tokenGroups)
+	groupSet := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		groupSet[g] = struct{}{}
+	}
+
+	if _, ok := groupSet["admin"]; ok {
+		return "admin"
+	}
+	if _, ok := groupSet["agent-operations"]; ok {
+		return "agent"
+	}
+	if _, ok := groupSet["agent-build"]; ok {
+		return "agent"
+	}
+	if _, ok := groupSet["human"]; ok {
+		return "user"
+	}
+
+	switch identityType {
+	case "admin", "agent", "user":
+		return identityType
+	case "service":
+		return "bot"
+	default:
+		return "user"
+	}
+}
+
+// HasAnyAccess reports whether the caller has at least one group membership or
+// is directly named (or wildcarded) in any channel rule.
+func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bool {
+	if p == nil {
+		return false
+	}
+	groups := p.EffectiveGroups(subject, username, tokenGroups)
+	if len(groups) > 0 {
+		return true
+	}
+	emptyGroups := map[string]struct{}{}
+	for _, rule := range p.Channels {
+		if matchesPrincipal(rule.Read, subject, username, emptyGroups) ||
+			matchesPrincipal(rule.Write, subject, username, emptyGroups) ||
+			matchesPrincipal(rule.Manage, subject, username, emptyGroups) {
+			return true
+		}
+	}
+	return false
+}

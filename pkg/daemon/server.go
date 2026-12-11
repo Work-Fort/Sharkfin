@@ -1,8 +1,10 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package daemon
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,81 +14,223 @@ import (
 	"github.com/charmbracelet/log"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
-	auth "github.com/Work-Fort/Passport/go/service-auth"
-	authapikey "github.com/Work-Fort/Passport/go/service-auth/apikey"
-	authjwt "github.com/Work-Fort/Passport/go/service-auth/jwt"
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 	"github.com/Work-Fort/sharkfin/web"
 )
 
-type Server struct {
-	addr       string
-	store      domain.Store
-	httpServer *http.Server
-	closers    []interface{ Close() }
+// ServerConfig configures all listeners, auth providers, and policies for the daemon.
+type ServerConfig struct {
+	Addr        string
+	Store       domain.Store
+	PongTimeout time.Duration
+	WebhookURL  string
+	Bus         domain.EventBus
+	Version     string
+	PassportURL string
+	UIDir       string
+	OIDC        *auth.OIDCConfig
+	SessionTTL  time.Duration
+	PolicyFile  string
+	MTLS        *auth.MTLSConfig
 }
 
+type Server struct {
+	addr           string
+	mtlsAddr       string
+	store          domain.Store
+	httpServer     *http.Server
+	mtlsServer     *http.Server
+	mtlsTLSConfig  *tls.Config
+	policyReloader *policy.Reloader
+	closers        []interface{ Close() }
+	boundMTLSAddr  string
+}
+
+// NewServer creates a daemon server in legacy Passport mode (kept for existing callers/tests).
 func NewServer(ctx context.Context, addr string, store domain.Store, pongTimeout time.Duration, webhookURL string, bus domain.EventBus, version string, passportURL string, uiDir string) (*Server, error) {
-	if webhookURL != "" {
-		store.SetSetting("webhook_url", webhookURL)
-	}
+	return NewServerWithConfig(ctx, ServerConfig{
+		Addr:        addr,
+		Store:       store,
+		PongTimeout: pongTimeout,
+		WebhookURL:  webhookURL,
+		Bus:         bus,
+		Version:     version,
+		PassportURL: passportURL,
+		UIDir:       uiDir,
+	})
+}
 
-	// Initialize Passport auth middleware.
-	opts := auth.DefaultOptions(passportURL)
-	jwtV, err := authjwt.New(ctx, opts.JWKSURL, opts.JWKSRefreshInterval)
-	if err != nil {
-		return nil, fmt.Errorf("init JWT validator: %w", err)
+// NewServerWithConfig initializes the HTTP server (and optional mTLS listener),
+// OIDC/Passport validators, persistent sessions, and hot-reloaded policy engine.
+func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error) {
+	if cfg.WebhookURL != "" {
+		cfg.Store.SetSetting("webhook_url", cfg.WebhookURL)
 	}
-	akV := authapikey.New(opts.VerifyAPIKeyURL, opts.APIKeyCacheTTL)
-	mw := auth.NewSchemeDispatch(jwtV, akV)
-
-	hub := NewHub(bus)
-	presenceHandler := NewPresenceHandler(pongTimeout)
 
 	var closers []interface{ Close() }
-	closers = append(closers, jwtV)
-	if bus != nil {
-		closers = append(closers, NewWebhookSubscriber(bus, store))
-		closers = append(closers, NewPresenceNotifier(bus, presenceHandler, store))
+	cleanupOnErr := func() {
+		for _, c := range closers {
+			c.Close()
+		}
 	}
 
-	wsHandler := NewWSHandler(store, hub, presenceHandler, pongTimeout, version)
+	var jwtValidator auth.Validator
+	var apiKeyValidator auth.Validator
+	var oidcProvider *auth.OIDCProvider
 
-	sharkfinMCP := NewSharkfinMCP(store, hub, presenceHandler, version)
+	if cfg.OIDC != nil && cfg.OIDC.Issuer != "" {
+		p, err := auth.NewOIDCProvider(ctx, *cfg.OIDC)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init OIDC provider: %w", err)
+		}
+		oidcProvider = p
+		jwtValidator = p
+		closers = append(closers, p)
+	} else if cfg.PassportURL != "" {
+		jwtV, akV, c, err := auth.NewPassportValidators(ctx, cfg.PassportURL)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init Passport validators: %w", err)
+		}
+		jwtValidator = jwtV
+		apiKeyValidator = akV
+		if c != nil {
+			closers = append(closers, c)
+		}
+	} else if cfg.MTLS == nil || cfg.MTLS.Addr == "" {
+		cleanupOnErr()
+		return nil, errors.New("at least one authentication provider (OIDC, Passport, or mTLS) must be configured")
+	}
+
+	var polReloader *policy.Reloader
+	if cfg.PolicyFile != "" {
+		rel, err := policy.NewReloader(ctx, cfg.PolicyFile, 0)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init policy reloader: %w", err)
+		}
+		polReloader = rel
+		closers = append(closers, rel)
+	}
+
+	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
+
+	hub := NewHub(cfg.Bus)
+	hub.SetPolicy(polReloader)
+	presenceHandler := NewPresenceHandler(cfg.PongTimeout)
+
+	if cfg.Bus != nil {
+		closers = append(closers, NewWebhookSubscriber(cfg.Bus, cfg.Store))
+		closers = append(closers, NewPresenceNotifier(cfg.Bus, presenceHandler, cfg.Store))
+	}
+
+	wsHandler := NewWSHandler(cfg.Store, hub, presenceHandler, cfg.PongTimeout, cfg.Version)
+	wsHandler.SetPolicy(polReloader)
+
+	sharkfinMCP := NewSharkfinMCP(cfg.Store, hub, presenceHandler, cfg.Version)
+	sharkfinMCP.SetPolicy(polReloader)
 	mcpTransport := mcpserver.NewStreamableHTTPServer(sharkfinMCP.Server(),
 		mcpserver.WithStateful(true),
 	)
 
-	mux := http.NewServeMux()
-	registerUIRoutes(mux, uiDir, web.Dist)
-	mux.Handle("/mcp", mw(mcpTransport))
-	mux.Handle("GET /presence", mw(presenceHandler))
-	mux.Handle("GET /ws", mw(wsHandler))
-	mux.Handle("GET /notifications/subscribe", mw(http.HandlerFunc(wsHandler.handleNotificationSubscribe)))
+	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
+	rest.SetPolicy(polReloader)
+	rest.SetSessions(sessions)
 
-	rest := NewRESTHandler(store, hub, bus)
-	mux.Handle("POST /api/v1/auth/register", mw(http.HandlerFunc(rest.handleRegisterIdentity)))
-	mux.Handle("GET /api/v1/channels", mw(http.HandlerFunc(rest.handleListChannels)))
-	mux.Handle("POST /api/v1/channels", mw(http.HandlerFunc(rest.handleCreateChannel)))
-	mux.Handle("POST /api/v1/channels/{channel}/join", mw(http.HandlerFunc(rest.handleJoinChannel)))
-	mux.Handle("POST /api/v1/channels/{channel}/messages", mw(http.HandlerFunc(rest.handleSendMessage)))
-	mux.Handle("GET /api/v1/channels/{channel}/messages", mw(http.HandlerFunc(rest.handleListMessages)))
-	mux.Handle("POST /api/v1/webhooks", mw(http.HandlerFunc(rest.handleRegisterWebhook)))
-	mux.Handle("GET /api/v1/webhooks", mw(http.HandlerFunc(rest.handleListWebhooks)))
-	mux.Handle("DELETE /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleDeleteWebhook)))
+	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
+		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Time{})
+			_ = rc.SetWriteDeadline(time.Time{})
+			mcpTransport.ServeHTTP(w, r)
+		})
+		mux.Handle("/mcp", mw(mcpStreaming))
+		mux.Handle("GET /presence", mw(presenceHandler))
+		mux.Handle("GET /ws", mw(wsHandler))
+		mux.Handle("GET /notifications/subscribe", mw(http.HandlerFunc(wsHandler.handleNotificationSubscribe)))
 
-	return &Server{
-		addr:    addr,
-		store:   store,
-		closers: closers,
+		mux.Handle("POST /api/v1/auth/session", mw(http.HandlerFunc(rest.handleCreateSession)))
+		mux.Handle("GET /api/v1/auth/session", mw(http.HandlerFunc(rest.handleGetSession)))
+		mux.Handle("DELETE /api/v1/auth/session", mw(http.HandlerFunc(rest.handleDeleteSession)))
+		mux.Handle("POST /api/v1/auth/register", mw(http.HandlerFunc(rest.handleRegisterIdentity)))
+		mux.Handle("GET /api/v1/channels", mw(http.HandlerFunc(rest.handleListChannels)))
+		mux.Handle("POST /api/v1/channels", mw(http.HandlerFunc(rest.handleCreateChannel)))
+		mux.Handle("POST /api/v1/channels/{channel}/join", mw(http.HandlerFunc(rest.handleJoinChannel)))
+		mux.Handle("POST /api/v1/channels/{channel}/messages", mw(http.HandlerFunc(rest.handleSendMessage)))
+		mux.Handle("GET /api/v1/channels/{channel}/messages", mw(http.HandlerFunc(rest.handleListMessages)))
+		mux.Handle("POST /api/v1/webhooks", mw(http.HandlerFunc(rest.handleRegisterWebhook)))
+		mux.Handle("GET /api/v1/webhooks", mw(http.HandlerFunc(rest.handleListWebhooks)))
+		mux.Handle("DELETE /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleDeleteWebhook)))
+	}
+
+	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{
+		JWTValidator: jwtValidator,
+		APIKeyVal:    apiKeyValidator,
+		Sessions:     sessions,
+	})
+
+	primaryMux := http.NewServeMux()
+	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist)
+	if oidcProvider != nil {
+		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
+		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader))
+		primaryMux.HandleFunc("GET /auth/logout", oidcProvider.HandleLogout(sessions))
+		primaryMux.HandleFunc("POST /auth/logout", oidcProvider.HandleLogout(sessions))
+		primaryMux.HandleFunc("GET /auth/logout/callback", oidcProvider.HandleLogoutCallback)
+	}
+	registerAPIRoutes(primaryMux, primaryMW)
+
+	srv := &Server{
+		addr:           cfg.Addr,
+		store:          cfg.Store,
+		policyReloader: polReloader,
+		closers:        closers,
 		httpServer: &http.Server{
-			Addr:    addr,
-			Handler: mux,
+			Addr:              cfg.Addr,
+			Handler:           primaryMux,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      15 * time.Second,
+			IdleTimeout:       60 * time.Second,
 		},
-	}, nil
+	}
+
+	if cfg.MTLS != nil && cfg.MTLS.Addr != "" {
+		mtlsRel, err := auth.NewMTLSReloader(*cfg.MTLS)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init mTLS listener: %w", err)
+		}
+		mtlsMW := auth.NewMiddleware(auth.MiddlewareOptions{
+			MTLSOnly:      true,
+			MTLSSANSuffix: cfg.MTLS.SANSuffix,
+		})
+		mtlsMux := http.NewServeMux()
+		registerUIRoutes(mtlsMux, "", nil) // health check only on agent mTLS listener
+		registerAPIRoutes(mtlsMux, mtlsMW)
+
+		srv.mtlsAddr = cfg.MTLS.Addr
+		srv.mtlsTLSConfig = mtlsRel.TLSConfig()
+		srv.mtlsServer = &http.Server{
+			Addr:              cfg.MTLS.Addr,
+			Handler:           mtlsMux,
+			TLSConfig:         srv.mtlsTLSConfig,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      15 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+	}
+
+	return srv, nil
 }
 
-func (s *Server) Store() domain.Store { return s.store }
+func (s *Server) Store() domain.Store              { return s.store }
+func (s *Server) PolicyReloader() *policy.Reloader { return s.policyReloader }
+func (s *Server) MTLSAddr() string                 { return s.boundMTLSAddr }
 
 func (s *Server) Start() error {
 	ln, err := net.Listen("tcp4", s.addr)
@@ -94,13 +238,33 @@ func (s *Server) Start() error {
 		return fmt.Errorf("listen: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "sharkfind listening on %s\n", ln.Addr())
-	return s.httpServer.Serve(ln)
+
+	if s.mtlsServer == nil {
+		return s.httpServer.Serve(ln)
+	}
+
+	mtlsRawLn, err := net.Listen("tcp4", s.mtlsAddr)
+	if err != nil {
+		ln.Close()
+		return fmt.Errorf("listen mtls: %w", err)
+	}
+	s.boundMTLSAddr = mtlsRawLn.Addr().String()
+	mtlsLn := tls.NewListener(mtlsRawLn, s.mtlsTLSConfig)
+	fmt.Fprintf(os.Stderr, "sharkfind mTLS listening on %s\n", s.boundMTLSAddr)
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- s.httpServer.Serve(ln) }()
+	go func() { errCh <- s.mtlsServer.Serve(mtlsLn) }()
+	return <-errCh
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
 	log.Info("shutting down sharkfind")
 	for _, c := range s.closers {
 		c.Close()
+	}
+	if s.mtlsServer != nil {
+		_ = s.mtlsServer.Shutdown(ctx)
 	}
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		return err

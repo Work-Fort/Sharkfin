@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+package auth
+
+import "context"
+
+// Identity types.
+const (
+	TypeUser    = "user"
+	TypeAgent   = "agent"
+	TypeService = "service"
+)
+
+// Auth schemes and session constants.
+const (
+	SchemeBearer       = "Bearer"
+	SchemeApiKeyV1     = "ApiKey-v1"
+	SessionTokenPrefix = "sf_sess_"
+	SessionCookieName  = "sharkfin_session"
+)
+
+// Identity represents an authenticated caller — human user, agent, or service.
+type Identity struct {
+	ID          string
+	Username    string
+	Name        string
+	DisplayName string
+	Type        string   // TypeUser, TypeAgent, or TypeService
+	Groups      []string // Groups from token claims (e.g. OIDC groups)
+	AuthMethod  string   // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
+}
+
+// Validator validates a raw credential token and returns the authenticated Identity.
+type Validator interface {
+	Validate(ctx context.Context, token string) (Identity, error)
+}
+
+type contextKey int
+
+const (
+	identityContextKey contextKey = iota
+	sessionTokenContextKey
+)
+
+// ContextWithIdentity stores an authenticated Identity in ctx.
+func ContextWithIdentity(ctx context.Context, id Identity) context.Context {
+	return context.WithValue(ctx, identityContextKey, id)
+}
+
+// IdentityFromContext retrieves the authenticated Identity from ctx.
+func IdentityFromContext(ctx context.Context) (Identity, bool) {
+	id, ok := ctx.Value(identityContextKey).(Identity)
+	return id, ok
+}
+
+// ContextWithSessionToken stores the raw session token in ctx for revocation/inspection.
+func ContextWithSessionToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, sessionTokenContextKey, token)
+}
+
+// SessionTokenFromContext retrieves the raw session token from ctx if present.
+func SessionTokenFromContext(ctx context.Context) (string, bool) {
+	tok, ok := ctx.Value(sessionTokenContextKey).(string)
+	return tok, ok && tok != ""
+}

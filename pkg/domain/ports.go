@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package domain
 
 import "time"
@@ -41,9 +41,18 @@ type ChannelStore interface {
 type MessageStore interface {
 	SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
+	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)
 	GetUnreadCounts(identityID string) ([]UnreadCount, error)
 	MarkRead(identityID string, channelID int64, messageID *int64) error
+}
+
+type SessionStore interface {
+	CreateSession(tokenHash, identityID, authMethod string, groups []string, expiresAt time.Time) error
+	GetSession(tokenHash string) (*Session, error)
+	RevokeSession(tokenHash string) error
+	RevokeSessionsForIdentity(identityID string) error
+	PruneExpiredSessions(now time.Time) error
 }
 
 type RoleStore interface {
@@ -93,6 +102,7 @@ type Store interface {
 	MentionGroupStore
 	SettingsStore
 	WebhookStore
+	SessionStore
 	Close() error
 }
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 package config
 
 import (
@@ -78,6 +78,21 @@ func InitViper() {
 	viper.SetDefault("log-level", "debug")
 	viper.SetDefault("presence-timeout", "20s")
 	viper.SetDefault("webhook-url", "")
+	viper.SetDefault("oidc-issuer", "")
+	viper.SetDefault("oidc-client-id", "")
+	viper.SetDefault("oidc-client-secret", "")
+	viper.SetDefault("oidc-client-secret-file", "")
+	viper.SetDefault("oidc-audiences", "")
+	viper.SetDefault("oidc-redirect-url", "")
+	viper.SetDefault("oidc-ca-cert", "")
+	viper.SetDefault("jwks-cache-file", "")
+	viper.SetDefault("session-ttl", "720h")
+	viper.SetDefault("policy-file", "")
+	viper.SetDefault("mtls-addr", "")
+	viper.SetDefault("mtls-cert", "")
+	viper.SetDefault("mtls-key", "")
+	viper.SetDefault("mtls-client-ca", "")
+	viper.SetDefault("mtls-san-suffix", "")
 	viper.SetDefault("agent.username", "")
 	viper.SetDefault("agent.exec", "")
 	viper.SetDefault("backup.s3-bucket", "")
