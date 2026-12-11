@@ -15,6 +15,19 @@
   font-weight: 600;
   color: var(--void-color-text);
 }
+.sf-sidebar__section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+.sf-sidebar__section-head > h3 {
+  margin: 0;
+  font-size: var(--void-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--void-color-text-muted);
+}
 
 /* Channel & DM items */
 .sf-channel__hash {
@@ -25,7 +38,14 @@
   text-align: center;
   flex-shrink: 0;
 }
-.sf-channel__name,
+.sf-channel__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--void-text-sm);
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .sf-dm__name,
 .sf-picker__name {
   flex: 1;
@@ -94,7 +114,10 @@
   padding: var(--void-space-xs) 0;
 }
 .sf-msg + .sf-msg:not(.sf-msg--cont) {
-  margin-top: var(--void-space-xs);
+  margin-top: var(--void-space-sm);
+}
+.sf-msg--cont {
+  padding: 2px 0;
 }
 .sf-msg__avatar {
   margin-top: var(--void-space-1);
@@ -109,6 +132,7 @@
 .sf-msg__header {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: var(--void-space-sm);
   margin-bottom: 2px;
 }
@@ -126,7 +150,35 @@
   font-size: var(--void-text-sm);
   line-height: var(--void-leading-normal);
   color: var(--void-color-text);
-  word-wrap: break-word;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-msg__alert {
+  border-left: 3px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm, 4px);
+  background: var(--void-color-surface-raised, var(--void-color-surface, transparent));
+  padding: var(--void-space-xs) var(--void-space-sm);
+}
+.sf-msg__alert--firing {
+  border-left-color: var(--void-color-error, #ef4444);
+}
+.sf-msg__alert--resolved {
+  border-left-color: var(--void-color-success, #22c55e);
+}
+.sf-msg__alert-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
+}
+.sf-msg__alert-title {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  color: var(--void-color-text);
+}
+.sf-msg__alert-details {
+  margin-top: var(--void-space-xs);
+  color: var(--void-color-text-secondary, var(--void-color-text));
 }
 
 /* Typing indicator & helpers */

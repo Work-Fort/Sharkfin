@@ -70,4 +70,20 @@ describe('MessageArea', () => {
     const continuations = el.querySelectorAll('.sf-msg--cont');
     expect(continuations.length).toBe(0);
   });
+
+  it('does not group messages more than 5 minutes apart or from alertmanager', () => {
+    const farMsgs: Msg[] = [
+      { id: 1, from: 'alice', body: 'morning', sentAt: '2026-03-15T09:00:00Z' },
+      { id: 2, from: 'alice', body: 'later', sentAt: '2026-03-15T09:10:00Z' },
+    ];
+    const farEl = renderInto(() => <MessageArea messages={farMsgs} />);
+    expect(farEl.querySelectorAll('.sf-msg--cont').length).toBe(0);
+
+    const alertMsgs: Msg[] = [
+      { id: 3, from: 'alertmanager', fromType: 'service', body: '[FIRING] A', sentAt: '2026-03-15T09:00:00Z' },
+      { id: 4, from: 'alertmanager', fromType: 'service', body: '[RESOLVED] A', sentAt: '2026-03-15T09:00:10Z' },
+    ];
+    const alertEl = renderInto(() => <MessageArea messages={alertMsgs} />);
+    expect(alertEl.querySelectorAll('.sf-msg--cont').length).toBe(0);
+  });
 });

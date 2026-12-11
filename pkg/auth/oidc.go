@@ -450,7 +450,7 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 
 	username := firstNonEmpty(claims.PreferredUsername, claims.Username, claims.Email, tok.Subject)
 	displayName := firstNonEmpty(claims.DisplayName, claims.Name, username)
-	userType := firstNonEmpty(claims.Type, TypeUser)
+	userType := normalizeOIDCIdentityType(claims.Type)
 
 	return Identity{
 		ID:          tok.Subject,
@@ -461,6 +461,21 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 		Groups:      claims.Groups,
 		AuthMethod:  "oidc",
 	}, tok.Nonce, nil
+}
+
+func normalizeOIDCIdentityType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case TypeUser:
+		return TypeUser
+	case TypeAgent:
+		return TypeAgent
+	case TypeService:
+		return TypeService
+	case "bot":
+		return "bot"
+	default:
+		return TypeUser
+	}
 }
 
 func firstNonEmpty(vals ...string) string {

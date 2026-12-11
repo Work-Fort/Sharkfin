@@ -8,6 +8,17 @@ interface MessageAreaProps {
   messages: Msg[];
 }
 
+const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
+const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
+
+function isStructuredMessage(msg: Msg): boolean {
+  return (
+    msg.fromType === 'service' ||
+    msg.from === 'alertmanager' ||
+    ALERT_LINE_RE.test(msg.body)
+  );
+}
+
 export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
 
@@ -26,7 +37,14 @@ export function MessageArea(props: MessageAreaProps) {
       <For each={props.messages}>
         {(msg, i) => {
           const prev = () => (i() > 0 ? props.messages[i() - 1] : undefined);
-          const isContinuation = () => prev()?.from === msg.from && prev()?.sentAt != null && isSameDay(prev()!.sentAt, msg.sentAt);
+          const isContinuation = () => {
+            const p = prev();
+            if (!p || p.from !== msg.from || p.sentAt == null) return false;
+            if (!isSameDay(p.sentAt, msg.sentAt)) return false;
+            if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
+            const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
+            return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
+          };
           const showDivider = () => i() > 0 && prev()?.sentAt != null && !isSameDay(prev()!.sentAt, msg.sentAt);
 
           return (

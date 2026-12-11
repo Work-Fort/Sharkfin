@@ -270,3 +270,12 @@ func TestOIDCWebPKCEFlow(t *testing.T) {
 	_, _, err = sessions.Validate(sessCookie.Value)
 	require.ErrorIs(t, err, ErrInvalidSession)
 }
+
+func TestNormalizeOIDCIdentityType(t *testing.T) {
+	require.Equal(t, TypeUser, normalizeOIDCIdentityType("id-token"))
+	require.Equal(t, TypeUser, normalizeOIDCIdentityType(""))
+	require.Equal(t, TypeUser, normalizeOIDCIdentityType("user"))
+	require.Equal(t, TypeAgent, normalizeOIDCIdentityType("agent"))
+	require.Equal(t, TypeService, normalizeOIDCIdentityType("service"))
+	require.Equal(t, "bot", normalizeOIDCIdentityType("bot"))
+}

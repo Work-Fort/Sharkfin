@@ -29,11 +29,50 @@ describe('Message', () => {
     expect(avatar?.alt ?? avatar?.getAttribute('alt')).toBe('alice-chen');
   });
 
-  it('shows badge when fromType is agent or bot', () => {
-    const el = renderInto(() => (
+  it('shows badge for agent/service/bot but hides for user and OIDC id-token', () => {
+    const agentEl = renderInto(() => (
       <Message from="helper" fromType="agent" body="ready" sentAt="2026-03-15T09:14:00Z" />
     ));
-    expect(el.querySelector('void-badge')?.textContent).toBe('agent');
+    expect(agentEl.querySelector('void-badge')?.textContent).toBe('agent');
+
+    const oidcEl = renderInto(() => (
+      <Message from="kazw" fromType="id-token" body="hi" sentAt="2026-03-15T09:14:00Z" />
+    ));
+    expect(oidcEl.querySelector('void-badge')).toBeFalsy();
+
+    const userEl = renderInto(() => (
+      <Message from="alice" fromType="user" body="hi" sentAt="2026-03-15T09:14:00Z" />
+    ));
+    expect(userEl.querySelector('void-badge')).toBeFalsy();
+  });
+
+  it('renders FIRING and RESOLVED badges for alertmanager messages', () => {
+    const firingEl = renderInto(() => (
+      <Message
+        from="alertmanager"
+        fromType="service"
+        body={'[FIRING:2] DiskFull (critical)\n- /var full (host=db-1)'}
+        sentAt="2026-03-15T09:14:00Z"
+      />
+    ));
+    const firingBadges = firingEl.querySelectorAll('.sf-msg__alert void-badge');
+    expect(firingBadges.length).toBe(1);
+    expect(firingBadges[0].textContent).toBe('FIRING:2');
+    expect((firingBadges[0] as any).color ?? firingBadges[0].getAttribute('color')).toBe('error');
+    expect(firingEl.querySelector('.sf-msg__alert-title')?.textContent).toBe('DiskFull (critical)');
+    expect(firingEl.querySelector('.sf-msg__alert-details')?.textContent).toBe('- /var full (host=db-1)');
+
+    const resolvedEl = renderInto(() => (
+      <Message
+        from="alertmanager"
+        fromType="service"
+        body="[RESOLVED] DiskFull"
+        sentAt="2026-03-15T09:15:00Z"
+      />
+    ));
+    const resolvedBadge = resolvedEl.querySelector('.sf-msg__alert void-badge') as any;
+    expect(resolvedBadge?.textContent).toBe('RESOLVED');
+    expect(resolvedBadge?.color ?? resolvedBadge?.getAttribute('color')).toBe('success');
   });
 
   it('hides avatar and header for continuation messages', () => {

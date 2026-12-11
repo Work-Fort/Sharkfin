@@ -77,9 +77,9 @@ export function ChannelSidebar(props: SidebarProps) {
         />
 
         <void-section gap="inside">
-          <void-section-head>
+          <div class="sf-sidebar__section-head">
             <h3>Channels</h3>
-          </void-section-head>
+          </div>
           <Show
             when={canChannelList()}
             fallback={<div class="sf-muted">No channel access</div>}
@@ -91,6 +91,7 @@ export function ChannelSidebar(props: SidebarProps) {
                   return (
                     <void-list-item
                       interactive
+                      title={`#${ch.name}`}
                       selected={ch.name === props.activeChannel || undefined}
                       on:void-click={() => {
                         if (ch.member || ch.public) {
@@ -118,22 +119,21 @@ export function ChannelSidebar(props: SidebarProps) {
 
         <Show when={canDmList()}>
           <void-section gap="inside">
-            <void-section-head>
+            <div class="sf-sidebar__section-head">
               <h3>Direct Messages</h3>
+              <void-spacer />
               <Show when={props.onNewDM && canDmOpen()}>
-                <void-actions>
-                  <void-button
-                    size="sm"
-                    variant="ghost"
-                    aria-label="New DM"
-                    title="New DM"
-                    on:void-click={() => props.onNewDM!()}
-                  >
-                    +
-                  </void-button>
-                </void-actions>
+                <void-button
+                  size="sm"
+                  variant="ghost"
+                  aria-label="New DM"
+                  title="New DM"
+                  on:void-click={() => props.onNewDM!()}
+                >
+                  +
+                </void-button>
               </Show>
-            </void-section-head>
+            </div>
             <void-list>
               <For each={filteredDms()}>
                 {(dm) => {
