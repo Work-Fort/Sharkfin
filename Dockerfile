@@ -11,8 +11,8 @@ RUN mise trust && mise install
 COPY go.mod go.sum ./
 RUN eval "$(mise activate bash)" && go mod download
 COPY . .
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=dev
 RUN eval "$(mise activate bash)" && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} VERSION=${VERSION} mise run build:release
 
