@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createMemo } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import { formatTime, initialsFor } from '../lib/date';
+import { parseMessageSegments } from '../lib/mentions';
 
 const BADGED_TYPES = new Set(['agent', 'service', 'bot']);
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
@@ -31,10 +32,16 @@ interface MessageProps {
   body: string;
   sentAt: string;
   continuation?: boolean;
+  knownUsers?: ReadonlySet<string>;
+  knownChannels?: ReadonlySet<string>;
+  onSelectChannel?: (channel: string) => void;
 }
 
 export function Message(props: MessageProps) {
   const alert = createMemo(() => parseAlertBody(props.body));
+  const segments = createMemo(() =>
+    parseMessageSegments(props.body, props.knownUsers, props.knownChannels),
+  );
 
   return (
     <div class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}`}>
@@ -56,7 +63,32 @@ export function Message(props: MessageProps) {
         </Show>
         <Show
           when={alert()}
-          fallback={<div class="sf-msg__text">{props.body}</div>}
+          fallback={
+            <div class="sf-msg__text">
+              <For each={segments()}>
+                {(seg) => {
+                  if (seg.type === 'mention') {
+                    return <span class="sf-mention">@{seg.value}</span>;
+                  }
+                  if (seg.type === 'channel') {
+                    if (seg.navigable && props.onSelectChannel) {
+                      return (
+                        <button
+                          type="button"
+                          class="sf-channel-ref sf-channel-ref--link"
+                          on:click={() => props.onSelectChannel!(seg.value)}
+                        >
+                          #{seg.value}
+                        </button>
+                      );
+                    }
+                    return <span class="sf-channel-ref">#{seg.value}</span>;
+                  }
+                  return <>{seg.value}</>;
+                }}
+              </For>
+            </div>
+          }
         >
           {(parsed) => (
             <div class={`sf-msg__alert sf-msg__alert--${parsed().status.toLowerCase()}`}>

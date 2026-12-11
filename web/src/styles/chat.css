@@ -199,9 +199,60 @@
 
 /* Input bar */
 .sf-input {
+  position: relative;
   padding: 0 var(--void-space-lg) var(--void-space-md);
   flex-shrink: 0;
   margin-top: auto;
+}
+.sf-autocomplete {
+  position: absolute;
+  bottom: calc(100% + var(--void-space-xs));
+  left: var(--void-space-lg);
+  right: var(--void-space-lg);
+  max-height: 15rem;
+  overflow-y: auto;
+  background: var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg)));
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md, 8px);
+  box-shadow: var(--void-shadow-md, 0 4px 16px rgba(0, 0, 0, 0.25));
+  padding: var(--void-space-xs);
+  z-index: 20;
+}
+.sf-autocomplete__head {
+  padding: var(--void-space-xs) var(--void-space-sm);
+  font-size: var(--void-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--void-color-text-muted);
+}
+.sf-autocomplete__name {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Inline mentions and channel references */
+.sf-mention,
+.sf-channel-ref {
+  display: inline;
+  padding: 0 3px;
+  border-radius: var(--void-radius-sm, 4px);
+  font-weight: 500;
+  background: var(--void-color-primary-subtle, rgba(59, 130, 246, 0.14));
+  color: var(--void-color-primary, var(--void-color-link, inherit));
+}
+.sf-channel-ref--link {
+  border: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+.sf-channel-ref--link:hover {
+  text-decoration: underline;
 }
 
 /* Responsive — mobile viewport */
@@ -216,6 +267,11 @@
 
   .sf-input {
     padding: 0 var(--void-space-md) var(--void-space-sm);
+  }
+
+  .sf-autocomplete {
+    left: var(--void-space-md);
+    right: var(--void-space-md);
   }
 }
 

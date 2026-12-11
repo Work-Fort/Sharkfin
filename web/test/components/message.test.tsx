@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { Message } from '../../src/components/message';
 
@@ -82,5 +82,27 @@ describe('Message', () => {
     expect(el.querySelector('.sf-msg--cont')).toBeTruthy();
     expect(el.querySelector('.sf-msg__avatar--hidden')).toBeTruthy();
     expect(el.querySelector('.sf-msg__header')).toBeFalsy();
+  });
+
+  it('highlights @mentions and navigable #channel references', () => {
+    const onSelectChannel = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        from="bob"
+        body="Hey @alice please check #general"
+        sentAt="2026-03-15T09:14:00Z"
+        knownUsers={new Set(['alice'])}
+        knownChannels={new Set(['general'])}
+        onSelectChannel={onSelectChannel}
+      />
+    ));
+    const mention = el.querySelector('.sf-mention');
+    expect(mention?.textContent).toBe('@alice');
+
+    const chBtn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
+    expect(chBtn).toBeTruthy();
+    expect(chBtn.textContent).toBe('#general');
+    chBtn.click();
+    expect(onSelectChannel).toHaveBeenCalledWith('general');
   });
 });

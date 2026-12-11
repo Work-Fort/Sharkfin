@@ -58,28 +58,46 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		channels = []string{"general"}
 	}
 	seen := make(map[string]bool, len(channels))
-	for _, rawName := range channels {
-		name := strings.TrimSpace(rawName)
+	for _, rawSpec := range channels {
+		name, level := parseAutoJoinSpec(rawSpec)
 		if name == "" || seen[name] {
 			continue
 		}
 		seen[name] = true
 		if ch, chErr := store.GetChannelByName(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
 			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
-				var addErr error
-				if localIdent.Type == auth.TypeAgent {
-					addErr = store.SetChannelNotifyLevel(ch.ID, localIdent.ID, domain.NotifyMentions)
-				} else {
-					addErr = store.AddChannelMember(ch.ID, localIdent.ID)
-				}
-				if addErr != nil {
-					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "err", addErr)
+				if addErr := store.SetChannelNotifyLevel(ch.ID, localIdent.ID, level); addErr != nil {
+					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "level", level, "err", addErr)
 				}
 			}
 		}
 	}
 
 	return caller, localIdent, nil
+}
+
+// parseAutoJoinSpec parses "channel" or "channel:level" into (channelName, level).
+// Bare entries default to domain.NotifyAll; invalid levels log a warning and fall back to domain.NotifyAll.
+func parseAutoJoinSpec(raw string) (string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", ""
+	}
+	left, right, hasColon := strings.Cut(trimmed, ":")
+	name := strings.TrimSpace(left)
+	if name == "" {
+		return "", ""
+	}
+	level := domain.NotifyAll
+	if hasColon {
+		cand := strings.ToLower(strings.TrimSpace(right))
+		if domain.ValidNotifyLevel(cand) {
+			level = cand
+		} else {
+			log.Warn("auto-join: invalid notify level, defaulting to all", "channel", name, "level", right)
+		}
+	}
+	return name, level
 }
 
 // checkPolicyChannel verifies whether caller is allowed to perform action

@@ -516,9 +516,13 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.Equal(t, "active", live.Urgency)
 }
 
-func TestProvisionCaller_AgentAutoJoinDefaultsToMentions(t *testing.T) {
+func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 	store, _, _ := notifTestSetup(t)
 	_, err := store.CreateChannel("alerts", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("noisy", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("fallback", true, nil, "channel")
 	require.NoError(t, err)
 
 	agentCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
@@ -526,7 +530,7 @@ func TestProvisionCaller_AgentAutoJoinDefaultsToMentions(t *testing.T) {
 		Username: "agent-auto",
 		Type:     "agent",
 	})
-	_, agentIdent, err := provisionCaller(agentCtx, store, nil, "general", "alerts")
+	_, agentIdent, err := provisionCaller(agentCtx, store, nil, "general", "alerts:mentions", "noisy:none", "fallback:bogus")
 	require.NoError(t, err)
 
 	userCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
@@ -534,24 +538,41 @@ func TestProvisionCaller_AgentAutoJoinDefaultsToMentions(t *testing.T) {
 		Username: "user-auto",
 		Type:     "user",
 	})
-	_, userIdent, err := provisionCaller(userCtx, store, nil, "general", "alerts")
+	_, userIdent, err := provisionCaller(userCtx, store, nil, "general", "alerts:mentions", "noisy:none")
 	require.NoError(t, err)
 
 	genCh, _ := store.GetChannelByName("general")
 	alertsCh, _ := store.GetChannelByName("alerts")
+	noisyCh, _ := store.GetChannelByName("noisy")
+	fallbackCh, _ := store.GetChannelByName("fallback")
 
 	isMem, lvl, err := store.GetChannelNotifyLevel(genCh.ID, agentIdent.ID)
 	require.NoError(t, err)
 	require.True(t, isMem)
-	require.Equal(t, domain.NotifyMentions, lvl)
+	require.Equal(t, domain.NotifyAll, lvl)
 
 	isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, agentIdent.ID)
 	require.NoError(t, err)
 	require.True(t, isMem)
 	require.Equal(t, domain.NotifyMentions, lvl)
 
+	isMem, lvl, err = store.GetChannelNotifyLevel(noisyCh.ID, agentIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyNone, lvl)
+
+	isMem, lvl, err = store.GetChannelNotifyLevel(fallbackCh.ID, agentIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyAll, lvl)
+
 	isMem, lvl, err = store.GetChannelNotifyLevel(genCh.ID, userIdent.ID)
 	require.NoError(t, err)
 	require.True(t, isMem)
 	require.Equal(t, domain.NotifyAll, lvl)
+
+	isMem, lvl, err = store.GetChannelNotifyLevel(alertsCh.ID, userIdent.ID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
 }

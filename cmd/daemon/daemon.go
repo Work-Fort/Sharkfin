@@ -227,7 +227,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"alertmanager-webhook-secret-file", "", "Path to file containing the Alertmanager webhook secret"},
 		{"alertmanager-channel", "alerts", "Target channel name for Alertmanager webhook notifications"},
 		{"seed-channels", "", "Comma-separated list of public channels to ensure exist on startup"},
-		{"auto-join-channels", "general", "Comma-separated list of public channels to auto-join authorized callers into"},
+		{"auto-join-channels", "general", "Comma-separated list of public channels to auto-join authorized callers into (optional :all|:mentions|:none level suffix, e.g. general:all,alerts:mentions)"},
 	}
 	for _, f := range flags {
 		cmd.Flags().String(f.name, f.def, f.desc)

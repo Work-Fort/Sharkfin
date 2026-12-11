@@ -6,6 +6,9 @@ import { Message } from './message';
 
 interface MessageAreaProps {
   messages: Msg[];
+  knownUsers?: ReadonlySet<string>;
+  knownChannels?: ReadonlySet<string>;
+  onSelectChannel?: (channel: string) => void;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
@@ -58,6 +61,9 @@ export function MessageArea(props: MessageAreaProps) {
                 body={msg.body}
                 sentAt={msg.sentAt}
                 continuation={isContinuation()}
+                knownUsers={props.knownUsers}
+                knownChannels={props.knownChannels}
+                onSelectChannel={props.onSelectChannel}
               />
             </>
           );

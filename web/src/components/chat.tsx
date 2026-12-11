@@ -91,6 +91,8 @@ function ChatContent() {
   });
 
   const activeChannelObj = () => channels.channels().find(c => c.name === channels.activeChannel());
+  const knownUsers = createMemo(() => new Set(users.users().map((u) => u.username)));
+  const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
   const canJoin = createMemo(() => permissions.can('join_channel'));
@@ -145,7 +147,12 @@ function ChatContent() {
             </div>
           }
         >
-          <MessageArea messages={messages.messages()} />
+          <MessageArea
+            messages={messages.messages()}
+            knownUsers={knownUsers()}
+            knownChannels={knownChannels()}
+            onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+          />
         </Show>
         <TypingIndicator typingUsers={[]} />
         <Show
@@ -179,6 +186,8 @@ function ChatContent() {
           <InputBar
             channel={channels.activeChannel()}
             onSend={(body) => messages.sendMessage(body)}
+            users={users.users()}
+            channels={channels.channels()}
           />
         </Show>
         <InviteDialog
