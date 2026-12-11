@@ -95,6 +95,20 @@ Act as a sharkfin operator. Launch a qa agent and a developer agent, have them c
 
 The operator handles registration, channels, invitations, and polling — you just watch the results.
 
+## Authentication & Authorization
+
+Sharkfin supports pluggable identity authentication and hot-reloaded channel policy ACLs:
+
+- **OpenID Connect (`--oidc-issuer`)**: Validates OIDC JWTs (with multi-audience support via `--oidc-client-id` + `--oidc-audiences` and optional custom CA bundle via `--oidc-ca-cert`) using a disk-cached JWKS (`--jwks-cache-file`) so the daemon remains operational across IdP outages. Browser Authorization Code + PKCE flows are exposed at `/auth/login`, `/auth/callback`, `/auth/logout`, and `/auth/logout/callback`.
+- **Revocable Sessions (`/api/v1/auth/session`)**: Clients (mobile/desktop apps, SPAs) can exchange valid OIDC/mTLS credentials via `POST /api/v1/auth/session` for a long-lived revocable `sf_sess_` bearer token (default TTL `720h`, configurable via `--session-ttl`), inspect it with `GET`, and revoke it with `DELETE`.
+- **Dedicated Agent mTLS Listener (`--mtls-addr`)**: Terminates mutual TLS with `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`, and `--mtls-san-suffix`, dynamically reloading certificates via `GetConfigForClient` and attributing messages from agent certificates (`from_type: "agent"`).
+- **Notification Stream (`GET /notifications/subscribe`)**: WebSocket stream supporting `?since=<id>` / `Last-Event-ID` missed-message replay, `ping_interval`/`pong_timeout` query tuning (defaults `60s`/`150s`), and JSON `{"type":"ping"}` → `{"type":"pong"}` keepalives.
+- **HuJSON Policy Engine (`--policy-file`)**: Default-deny per-channel `read` / `write` / `manage` rules using glob patterns and group mappings. Hot-reloads on parent-directory changes (`fsnotify`) and `SIGHUP`. Validate policy & assertion suites offline with:
+
+```bash
+sharkfin policy check policy.hujson [policy-tests.hujson]
+```
+
 ## Configuration
 
 Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/) paths and can be configured via config file, environment variables, or CLI flags.
@@ -102,9 +116,21 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Setting | Flag | Env var | Default |
 |---------|------|---------|---------|
 | Daemon address | `--daemon` | `SHARKFIN_DAEMON` | `127.0.0.1:16000` |
-| Allow channel creation | `--allow-channel-creation` | `SHARKFIN_ALLOW_CHANNEL_CREATION` | `true` |
+| Database DSN/path | `--db` | `SHARKFIN_DB` | `$XDG_STATE_HOME/sharkfin/sharkfin.db` |
 | Presence timeout | — | `SHARKFIN_PRESENCE_TIMEOUT` | `20s` |
-| Log level | `--log-level` | — | `debug` |
+| Log level | `--log-level` | `SHARKFIN_LOG_LEVEL` | `debug` |
+| OIDC issuer URL | `--oidc-issuer` | `SHARKFIN_OIDC_ISSUER` | — |
+| OIDC client ID | `--oidc-client-id` | `SHARKFIN_OIDC_CLIENT_ID` | — |
+| OIDC audiences | `--oidc-audiences` | `SHARKFIN_OIDC_AUDIENCES` | — |
+| OIDC client secret | `--oidc-client-secret` / `--oidc-client-secret-file` | `SHARKFIN_OIDC_CLIENT_SECRET` / `_FILE` | — |
+| OIDC redirect URL | `--oidc-redirect-url` | `SHARKFIN_OIDC_REDIRECT_URL` | — |
+| OIDC CA bundle | `--oidc-ca-cert` | `SHARKFIN_OIDC_CA_CERT` | — |
+| JWKS disk cache | `--jwks-cache-file` | `SHARKFIN_JWKS_CACHE_FILE` | `$XDG_STATE_HOME/sharkfin/oidc-cache.json` |
+| Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
+| Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
+| mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
+| mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
+| mTLS client CA / SAN | `--mtls-client-ca` / `--mtls-san-suffix` | `SHARKFIN_MTLS_CLIENT_CA` / `_SAN_SUFFIX` | — |
 
 Config file: `$XDG_CONFIG_HOME/sharkfin/config.yaml`
 
