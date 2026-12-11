@@ -160,8 +160,11 @@ func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 func (h *RESTHandler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	tok, _ := auth.SessionTokenFromContext(r.Context())
 	if tok == "" {
-		if hdr := r.Header.Get("Authorization"); strings.HasPrefix(hdr, auth.SchemeBearer+" "+auth.SessionTokenPrefix) {
-			tok = strings.TrimPrefix(hdr, auth.SchemeBearer+" ")
+		if hdr := r.Header.Get("Authorization"); strings.HasPrefix(hdr, auth.SchemeBearer+" ") {
+			cand := strings.TrimPrefix(hdr, auth.SchemeBearer+" ")
+			if auth.IsSessionOrKeyToken(cand) {
+				tok = cand
+			}
 		}
 	}
 	if tok != "" && h.sessions != nil {

@@ -50,7 +50,8 @@ func TestAdminKeyCreateAndRevoke(t *testing.T) {
 	keyBytes, err := os.ReadFile(credPath)
 	require.NoError(t, err)
 	rawKey := strings.TrimSpace(string(keyBytes))
-	require.True(t, strings.HasPrefix(rawKey, auth.SessionTokenPrefix))
+	require.True(t, strings.HasPrefix(rawKey, auth.KeyTokenPrefix))
+	require.NotContains(t, stderr.String(), rawKey)
 
 	// Verify key validates via SessionManager with agent identity matching policy rules, and #general membership.
 	s, err = sqlite.Open(dbPath)

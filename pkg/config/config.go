@@ -75,6 +75,7 @@ func InitDirs() error {
 // InitViper sets up viper defaults and config file search paths.
 func InitViper() {
 	viper.SetDefault("daemon", DefaultDaemonAddr)
+	viper.SetDefault("identity", "")
 	viper.SetDefault("log-level", "debug")
 	viper.SetDefault("presence-timeout", "20s")
 	viper.SetDefault("webhook-url", "")
@@ -103,28 +104,92 @@ func InitViper() {
 
 	viper.SetConfigName(ConfigFileName)
 	viper.SetConfigType(ConfigType)
-	viper.AddConfigPath(GlobalPaths.ConfigDir)
+	viper.AddConfigPath(GetPaths().ConfigDir)
 
 	viper.SetEnvPrefix(EnvPrefix)
 	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
 	viper.AutomaticEnv()
 }
 
-// LoadConfig reads the config file if present.
+// FindWorkspaceConfigDir walks upward from startDir (defaulting to the current
+// working directory) looking for a ".sharkfin" directory. It returns the path
+// to the first matching ".sharkfin" directory or "" if none exists.
+func FindWorkspaceConfigDir(startDir string) string {
+	dir := strings.TrimSpace(startDir)
+	if dir == "" {
+		var err error
+		dir, err = os.Getwd()
+		if err != nil {
+			return ""
+		}
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	dir = abs
+	for {
+		cand := filepath.Join(dir, ".sharkfin")
+		if info, statErr := os.Stat(cand); statErr == nil && info.IsDir() {
+			return cand
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// ConfigSearchDirs returns the ordered config/credentials directories to inspect:
+// first the nearest ancestor ".sharkfin" directory (if found), followed by the
+// user's XDG config directory ($XDG_CONFIG_HOME/sharkfin).
+func ConfigSearchDirs(startDir string) []string {
+	var dirs []string
+	if ws := FindWorkspaceConfigDir(startDir); ws != "" {
+		dirs = append(dirs, ws)
+	}
+	xdg := GetPaths().ConfigDir
+	if xdg != "" && (len(dirs) == 0 || dirs[0] != xdg) {
+		dirs = append(dirs, xdg)
+	}
+	return dirs
+}
+
+// LoadConfig reads the global config file if present and merges any workspace
+// .sharkfin/config.yaml found by walking upward from the working directory.
 func LoadConfig() error {
 	if err := viper.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
-			return nil
+		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+			return fmt.Errorf("failed to read config: %w", err)
 		}
-		return fmt.Errorf("failed to read config: %w", err)
+	}
+	if wsDir := FindWorkspaceConfigDir(""); wsDir != "" {
+		wsCfg := filepath.Join(wsDir, "config.yaml")
+		if info, err := os.Stat(wsCfg); err == nil && !info.IsDir() {
+			used := viper.ConfigFileUsed()
+			if used == "" || filepath.Clean(used) != filepath.Clean(wsCfg) {
+				wsViper := viper.New()
+				wsViper.SetConfigFile(wsCfg)
+				if err := wsViper.ReadInConfig(); err != nil {
+					return fmt.Errorf("failed to read workspace config %s: %w", wsCfg, err)
+				}
+				if err := viper.MergeConfigMap(wsViper.AllSettings()); err != nil {
+					return fmt.Errorf("failed to merge workspace config %s: %w", wsCfg, err)
+				}
+			}
+		}
 	}
 	return nil
 }
 
 // BindFlags binds cobra flags to viper.
 func BindFlags(flags *pflag.FlagSet) error {
-	flagsToBind := []string{"daemon", "log-level"}
+	flagsToBind := []string{"daemon", "identity", "log-level"}
 	for _, name := range flagsToBind {
+		if flags.Lookup(name) == nil {
+			continue
+		}
 		if err := viper.BindPFlag(name, flags.Lookup(name)); err != nil {
 			return fmt.Errorf("bind flag %s: %w", name, err)
 		}

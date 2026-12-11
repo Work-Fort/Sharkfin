@@ -221,3 +221,32 @@ func TestWatchCredentialsFileAndJoin(t *testing.T) {
 	require.Equal(t, []string{"/api/v1/channels/agent-scope/join"}, joined)
 	require.Contains(t, out.String(), "#agent-scope alice (user): ping")
 }
+
+func TestWatchRefusesAmbiguousWorkspaceIdentities(t *testing.T) {
+	ws := t.TempDir()
+	worktree := filepath.Join(ws, "master")
+	require.NoError(t, os.MkdirAll(worktree, 0755))
+	idDir := filepath.Join(ws, ".sharkfin", "identities")
+	require.NoError(t, os.MkdirAll(idDir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(idDir, "claude"), []byte("sfk_claude\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(idDir, "antigravity"), []byte("sfk_antigravity\n"), 0600))
+
+	t.Chdir(worktree)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN", "")
+	t.Setenv("SHARKFIN_IDENTITY", "")
+
+	err := runWatch(context.Background(), &watchOptions{
+		addr:         "http://127.0.0.1:19999",
+		urgency:      "all",
+		format:       "line",
+		noState:      true,
+		pingInterval: 30 * time.Second,
+		pongTimeout:  90 * time.Second,
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "multiple identities found")
+	require.NotContains(t, err.Error(), "sfk_")
+}

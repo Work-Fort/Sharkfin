@@ -273,7 +273,7 @@ func newKeyCreateCmd() *cobra.Command {
 			}
 
 			sm := auth.NewSessionManager(s, ttl)
-			rawKey, expiresAt, err := sm.Create(ident.ID, "api_key", nil)
+			rawKey, expiresAt, err := sm.CreateKey(ident.ID, "api_key", nil)
 			if err != nil {
 				return fmt.Errorf("create key: %w", err)
 			}

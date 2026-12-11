@@ -151,7 +151,10 @@ func validateOptions(opts *watchOptions) error {
 		opts.token = strings.TrimSpace(string(raw))
 	}
 	if opts.token == "" && opts.apiKey == "" && opts.clientCert == "" {
-		tok, _, err := config.LoadCredentialsFile(opts.credentialsFile)
+		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
+			CredentialsFile: opts.credentialsFile,
+			Identity:        viper.GetString("identity"),
+		})
 		if err != nil {
 			return err
 		}

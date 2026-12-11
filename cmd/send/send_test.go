@@ -105,3 +105,42 @@ func TestSendReturnsErrorWhenCredentialsMissingOrRejected(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "401")
 }
+
+func TestSendDiscoversWorkspaceIdentity(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":99,"channel":"general"}`))
+	}))
+	defer srv.Close()
+
+	ws := t.TempDir()
+	worktreeSub := filepath.Join(ws, "master", "sub")
+	require.NoError(t, os.MkdirAll(worktreeSub, 0755))
+	idDir := filepath.Join(ws, ".sharkfin", "identities")
+	require.NoError(t, os.MkdirAll(idDir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(idDir, "agent-a"), []byte("sfk_agent_a\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(idDir, "agent-b"), []byte("sfk_agent_b\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(ws, ".sharkfin", "config.yaml"), []byte("identity: agent-b\n"), 0600))
+
+	t.Chdir(worktreeSub)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN", "")
+	t.Setenv("SHARKFIN_IDENTITY", "")
+	viper.Set("daemon", srv.URL)
+	viper.Set("identity", "")
+	t.Cleanup(func() {
+		viper.Set("daemon", "")
+		viper.Set("identity", "")
+	})
+
+	cmd := NewSendCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"general", "workspace message"})
+	require.NoError(t, cmd.Execute())
+	require.Equal(t, "Bearer sfk_agent_b", gotAuth)
+}

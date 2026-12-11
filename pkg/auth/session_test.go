@@ -2,6 +2,7 @@
 package auth
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -49,5 +50,16 @@ func TestSessionManagerLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	time.Sleep(10 * time.Millisecond)
 	_, _, err = expiredMgr.Validate(rawExp)
+	require.ErrorIs(t, err, ErrInvalidSession)
+
+	// Admin-issued key carries "sfk_" prefix, validates, and revokes cleanly.
+	rawKey, _, err := mgr.CreateKey(ident.ID, "api_key", []string{"ops"})
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(rawKey, KeyTokenPrefix))
+	keyID, _, err := mgr.Validate(rawKey)
+	require.NoError(t, err)
+	require.Equal(t, "alice", keyID.Username)
+	require.NoError(t, mgr.Revoke(rawKey))
+	_, _, err = mgr.Validate(rawKey)
 	require.ErrorIs(t, err, ErrInvalidSession)
 }

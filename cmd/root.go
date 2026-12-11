@@ -87,6 +87,7 @@ func init() {
 	config.InitViper()
 
 	rootCmd.PersistentFlags().String("daemon", config.DefaultDaemonAddr, "Daemon address")
+	rootCmd.PersistentFlags().String("identity", "", "Identity name to resolve from .sharkfin/identities/<identity>")
 	rootCmd.PersistentFlags().StringP("log-level", "l", "debug", "Log level: disabled, debug, info, warn, error")
 
 	if err := config.BindFlags(rootCmd.PersistentFlags()); err != nil {

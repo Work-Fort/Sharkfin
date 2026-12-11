@@ -105,7 +105,10 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 
 	var token string
 	if opts.clientCert == "" {
-		tok, _, err := config.LoadCredentialsFile(opts.credentialsFile)
+		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
+			CredentialsFile: opts.credentialsFile,
+			Identity:        viper.GetString("identity"),
+		})
 		if err != nil {
 			return err
 		}
@@ -114,7 +117,7 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		}
 		token = tok
 		if token == "" {
-			return fmt.Errorf("no credentials found; provide --credentials-file, SHARKFIN_CREDENTIALS_FILE, %s, or mTLS --client-cert/--client-key",
+			return fmt.Errorf("no credentials found; provide --credentials-file, .sharkfin/identities/<identity>, %s, or mTLS --client-cert/--client-key",
 				config.DefaultCredentialsPath())
 		}
 	}

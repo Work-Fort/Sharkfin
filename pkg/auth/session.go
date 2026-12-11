@@ -46,6 +46,16 @@ func HashToken(raw string) string {
 
 // Create mints a new session token and stores its hash in the database.
 func (m *SessionManager) Create(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
+	return m.createWithPrefix(identityID, authMethod, groups, SessionTokenPrefix)
+}
+
+// CreateKey mints a new revocable agent/service key with the KeyTokenPrefix ("sfk_")
+// and stores its hash in the database.
+func (m *SessionManager) CreateKey(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
+	return m.createWithPrefix(identityID, authMethod, groups, KeyTokenPrefix)
+}
+
+func (m *SessionManager) createWithPrefix(identityID, authMethod string, groups []string, prefix string) (rawToken string, expiresAt time.Time, err error) {
 	if m == nil || m.store == nil {
 		return "", time.Time{}, errors.New("session store unavailable")
 	}
@@ -53,7 +63,7 @@ func (m *SessionManager) Create(identityID, authMethod string, groups []string) 
 	if _, err := rand.Read(buf); err != nil {
 		return "", time.Time{}, fmt.Errorf("generate session token: %w", err)
 	}
-	rawToken = SessionTokenPrefix + hex.EncodeToString(buf)
+	rawToken = prefix + hex.EncodeToString(buf)
 	expiresAt = time.Now().UTC().Add(m.ttl)
 	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, groups, expiresAt); err != nil {
 		return "", time.Time{}, err
@@ -61,13 +71,15 @@ func (m *SessionManager) Create(identityID, authMethod string, groups []string) 
 	return rawToken, expiresAt, nil
 }
 
-// Validate checks a raw session token against the store, ensuring it is
+// Validate checks a raw session token or key against the store, ensuring it is
 // neither revoked nor expired, and returns the resolved Identity.
 func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, error) {
 	if m == nil || m.store == nil {
 		return Identity{}, nil, ErrInvalidSession
 	}
-	if !strings.HasPrefix(rawToken, SessionTokenPrefix) || len(rawToken) <= len(SessionTokenPrefix) {
+	validPrefix := (strings.HasPrefix(rawToken, SessionTokenPrefix) && len(rawToken) > len(SessionTokenPrefix)) ||
+		(strings.HasPrefix(rawToken, KeyTokenPrefix) && len(rawToken) > len(KeyTokenPrefix))
+	if !validPrefix {
 		return Identity{}, nil, ErrInvalidSession
 	}
 	sess, err := m.store.GetSession(HashToken(rawToken))

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package auth
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // Identity types.
 const (
@@ -15,8 +18,14 @@ const (
 	SchemeBearer       = "Bearer"
 	SchemeApiKeyV1     = "ApiKey-v1"
 	SessionTokenPrefix = "sf_sess_"
+	KeyTokenPrefix     = "sfk_"
 	SessionCookieName  = "sharkfin_session"
 )
+
+// IsSessionOrKeyToken reports whether tok carries a Sharkfin session or agent key prefix.
+func IsSessionOrKeyToken(tok string) bool {
+	return strings.HasPrefix(tok, SessionTokenPrefix) || strings.HasPrefix(tok, KeyTokenPrefix)
+}
 
 // Identity represents an authenticated caller — human user, agent, or service.
 type Identity struct {

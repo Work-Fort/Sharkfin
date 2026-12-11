@@ -39,7 +39,7 @@ func NewMiddleware(opts MiddlewareOptions) func(http.Handler) http.Handler {
 				}
 				switch scheme {
 				case SchemeBearer:
-					if strings.HasPrefix(token, SessionTokenPrefix) {
+					if IsSessionOrKeyToken(token) {
 						if opts.Sessions == nil {
 							writeAuthError(w, http.StatusUnauthorized, "session auth disabled")
 							return
@@ -113,10 +113,10 @@ func extractSessionTokenFromRequest(r *http.Request) string {
 	if tok, ok := SessionTokenFromContext(r.Context()); ok {
 		return tok
 	}
-	if scheme, token, ok := parseAuthScheme(r.Header.Get("Authorization")); ok && scheme == SchemeBearer && strings.HasPrefix(token, SessionTokenPrefix) {
+	if scheme, token, ok := parseAuthScheme(r.Header.Get("Authorization")); ok && scheme == SchemeBearer && IsSessionOrKeyToken(token) {
 		return token
 	}
-	if c, err := r.Cookie(SessionCookieName); err == nil && strings.HasPrefix(c.Value, SessionTokenPrefix) {
+	if c, err := r.Cookie(SessionCookieName); err == nil && IsSessionOrKeyToken(c.Value) {
 		return c.Value
 	}
 	return ""

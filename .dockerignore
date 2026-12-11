@@ -5,4 +5,5 @@ node_modules/
 client/ts/dist/
 web/dist/
 .worktrees/
+.sharkfin/
 .git/
