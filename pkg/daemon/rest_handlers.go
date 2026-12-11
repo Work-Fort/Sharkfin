@@ -275,6 +275,16 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
+	isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+	if err != nil {
+		log.Error("rest: check channel membership", "err", err)
+		http.Error(w, "join channel failed", http.StatusInternalServerError)
+		return
+	}
+	if isMember {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if err := h.store.AddChannelMember(ch.ID, identity.ID); err != nil {
 		log.Error("rest: join channel", "err", err)
 		http.Error(w, "join channel failed", http.StatusInternalServerError)
