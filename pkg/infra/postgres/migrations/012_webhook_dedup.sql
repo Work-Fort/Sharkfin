@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: Apache-2.0
 -- Add UNIQUE(identity_id, url) constraint to prevent duplicate webhook registrations.
 
 -- +goose Up

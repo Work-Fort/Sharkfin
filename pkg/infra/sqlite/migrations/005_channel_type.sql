@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: Apache-2.0
 
 -- +goose Up
 ALTER TABLE channels ADD COLUMN type TEXT NOT NULL DEFAULT 'channel';

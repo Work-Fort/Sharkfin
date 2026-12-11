@@ -120,4 +120,4 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
 
 ## License
 
-[GPL-2.0-only](LICENSE.md)
+[Apache-2.0](LICENSE.md)

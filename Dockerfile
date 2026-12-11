@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 
 FROM alpine:3.21 AS build
 RUN apk add --no-cache bash git \

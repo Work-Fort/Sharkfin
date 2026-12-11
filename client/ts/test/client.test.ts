@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, afterEach } from "vitest";
 import { WebSocketServer, type WebSocket as WSType } from "ws";
 import { SharkfinClient } from "../src/client.js";
