@@ -94,6 +94,7 @@ describe("SharkfinClient", () => {
               channel: "general",
               channel_type: "channel",
               from: "alice",
+              from_type: "agent",
               body: "hello",
               sent_at: "2026-03-11T00:00:00Z",
             },
@@ -110,6 +111,7 @@ describe("SharkfinClient", () => {
     });
 
     expect(msg.from).toBe("alice");
+    expect(msg.fromType).toBe("agent");
     expect(msg.channel).toBe("general");
     expect(msg.channelType).toBe("channel"); // snake_case -> camelCase
   });

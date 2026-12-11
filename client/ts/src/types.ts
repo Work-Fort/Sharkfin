@@ -20,6 +20,7 @@ export interface Message {
   id?: number;
   channel?: string;
   from: string;
+  fromType?: string;
   body: string;
   sentAt: string;
   threadId?: number;
@@ -32,6 +33,7 @@ export interface BroadcastMessage {
   channel: string;
   channelType: string;
   from: string;
+  fromType?: string;
   body: string;
   sentAt: string;
   threadId?: number;
