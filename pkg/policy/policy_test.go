@@ -66,8 +66,46 @@ func TestParseHuJSONAndACLs(t *testing.T) {
 	require.False(t, pol.CanChannel("sub-bob", "bob", []string{"human"}, "private-ops", "read"))
 }
 
+func TestParseIgnoresUnknownTopLevelKeys(t *testing.T) {
+	raw := []byte(`// Shared permissions file across services
+	{
+		"groups": {
+			"admin": ["alice"],
+		},
+		"channels": [
+			{
+				"channel": "general",
+				"read": ["group:admin"],
+				"write": ["group:admin"],
+			},
+		],
+		"hive": {
+			"repos": {"*": ["group:admin"]},
+		},
+		"nexus": {
+			"endpoints": ["*"],
+		},
+	}`)
+
+	pol, err := Parse(raw)
+	require.NoError(t, err)
+	require.True(t, pol.CanChannel("", "alice", nil, "general", "write"))
+	require.False(t, pol.CanChannel("", "bob", nil, "general", "read"))
+}
+
 func TestParseValidationErrors(t *testing.T) {
-	_, err := Parse([]byte(`{"unknown_field": 1}`))
+	// Unknown field inside a channel rule must still be rejected.
+	_, err := Parse([]byte(`{"channels": [{"channel": "*", "unknown_field": ["alice"]}]}`))
+	require.Error(t, err)
+
+	// Invalid type inside groups must be rejected.
+	_, err = Parse([]byte(`{"groups": {"admin": "not-an-array"}}`))
+	require.Error(t, err)
+
+	// Non-object top-level JSON must be rejected.
+	_, err = Parse([]byte(`[]`))
+	require.Error(t, err)
+	_, err = Parse([]byte(`null`))
 	require.Error(t, err)
 
 	_, err = Parse([]byte(`{"channels": [{"channel": ""}]}`))

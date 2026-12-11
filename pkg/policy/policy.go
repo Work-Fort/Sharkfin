@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"sort"
@@ -28,21 +29,45 @@ type ChannelRule struct {
 }
 
 // Parse parses and validates a HuJSON or JSON policy document.
+// Unknown top-level keys (such as configuration sections for other services)
+// are ignored, while groups and channels are decoded strictly.
 func Parse(data []byte) (*Policy, error) {
 	std, err := hujson.Standardize(data)
 	if err != nil {
 		return nil, fmt.Errorf("standardize hujson: %w", err)
 	}
 
-	var p Policy
+	var top map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(std))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := dec.Decode(&top); err != nil {
 		return nil, fmt.Errorf("decode policy: %w", err)
 	}
+	if top == nil {
+		return nil, fmt.Errorf("decode policy: expected JSON object")
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("decode policy: trailing JSON content")
+	}
 
+	var p Policy
+	if rawGroups, ok := top["groups"]; ok && !bytes.Equal(bytes.TrimSpace(rawGroups), []byte("null")) {
+		gDec := json.NewDecoder(bytes.NewReader(rawGroups))
+		gDec.DisallowUnknownFields()
+		if err := gDec.Decode(&p.Groups); err != nil {
+			return nil, fmt.Errorf("decode policy groups: %w", err)
+		}
+	}
 	if p.Groups == nil {
 		p.Groups = make(map[string][]string)
+	}
+
+	if rawChannels, ok := top["channels"]; ok && !bytes.Equal(bytes.TrimSpace(rawChannels), []byte("null")) {
+		cDec := json.NewDecoder(bytes.NewReader(rawChannels))
+		cDec.DisallowUnknownFields()
+		if err := cDec.Decode(&p.Channels); err != nil {
+			return nil, fmt.Errorf("decode policy channels: %w", err)
+		}
 	}
 
 	for i, rule := range p.Channels {
