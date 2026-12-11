@@ -56,6 +56,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 
 	sinceID, hasSince := parseSinceID(r)
 	pingInterval, pongTimeout := parseNotifKeepalive(r)
+	fullBody := r.URL.Query().Get("full_body") == "true" || r.URL.Query().Get("full_body") == "1"
 
 	// Subscribe BEFORE upgrading to WebSocket so events published immediately
 	// after the client receives HTTP 101 cannot race ahead of subscription.
@@ -137,7 +138,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					ThreadID:    nm.ThreadID,
 					Metadata:    nm.Metadata,
 				}
-				n := h.classifyNotification(evt, username, identityID)
+				n := h.classifyNotification(evt, username, identityID, fullBody)
 				if n == nil {
 					continue
 				}
@@ -178,7 +179,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				continue
 			}
 
-			notification := h.classifyNotification(msg, username, identityID)
+			notification := h.classifyNotification(msg, username, identityID, fullBody)
 			if notification == nil {
 				continue
 			}
@@ -259,8 +260,12 @@ func parseNotifKeepalive(r *http.Request) (pingInterval, pongTimeout time.Durati
 // classifyNotification determines the notification type for a message event
 // relative to the subscribing user. Returns nil if the user should not be
 // notified (e.g. not a member of the channel).
-func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, identityID string) *notificationPayload {
-	body := truncate(msg.Body, maxNotifBodyRunes)
+func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, identityID string, fullBody ...bool) *notificationPayload {
+	wantFull := len(fullBody) > 0 && fullBody[0]
+	body := msg.Body
+	if !wantFull {
+		body = truncate(msg.Body, maxNotifBodyRunes)
+	}
 	fromType := msg.FromType
 	if fromType == "" {
 		fromType = auth.TypeUser

@@ -451,3 +451,297 @@ func TestE2E_MTLSListenerAndSIGHUPPolicyReload(t *testing.T) {
 		t.Fatalf("unexpected messages: %+v", msgs)
 	}
 }
+
+func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
+	dir := t.TempDir()
+
+	// Start minimal OIDC issuer.
+	rawKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privJWK, err := jwk.FromRaw(rawKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = privJWK.Set(jwk.KeyIDKey, "watch-kid")
+	_ = privJWK.Set(jwk.AlgorithmKey, jwa.RS256)
+	privSet := jwk.NewSet()
+	_ = privSet.AddKey(privJWK)
+	pubSet, _ := jwk.PublicSetOf(privSet)
+	jwksBytes, _ := json.Marshal(pubSet)
+
+	var issuer string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer":                 issuer,
+			"authorization_endpoint": issuer + "/authorize",
+			"token_endpoint":         issuer + "/token",
+			"jwks_uri":               issuer + "/jwks",
+		})
+	})
+	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jwksBytes)
+	})
+	oidcSrv := httptest.NewServer(mux)
+	issuer = oidcSrv.URL
+	defer oidcSrv.Close()
+
+	signOIDC := func(sub, username string) string {
+		now := time.Now()
+		tok, err := jwt.NewBuilder().
+			Subject(sub).
+			Issuer(issuer).
+			Audience([]string{"sharkfin-client"}).
+			IssuedAt(now).
+			Expiration(now.Add(time.Hour)).
+			Claim("preferred_username", username).
+			Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256, privJWK))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	// Prepare agent mTLS PKI.
+	genCA := func(cn string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
+		k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(1),
+			Subject:               pkix.Name{CommonName: cn},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(time.Hour),
+			KeyUsage:              x509.KeyUsageCertSign,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+		}
+		der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+		c, _ := x509.ParseCertificate(der)
+		return c, k, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	genLeaf := func(ca *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, dns []string, ips []net.IP, eku x509.ExtKeyUsage) ([]byte, []byte) {
+		k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		tmpl := &x509.Certificate{
+			SerialNumber: big.NewInt(time.Now().UnixNano()),
+			Subject:      pkix.Name{CommonName: cn},
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+			ExtKeyUsage:  []x509.ExtKeyUsage{eku},
+			DNSNames:     dns,
+			IPAddresses:  ips,
+		}
+		der, _ := x509.CreateCertificate(rand.Reader, tmpl, ca, &k.PublicKey, caKey)
+		kd, _ := x509.MarshalECPrivateKey(k)
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+			pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd})
+	}
+
+	srvCA, srvCAKey, srvCAPEM := genCA("srv-ca")
+	agentCA, agentCAKey, agentCAPEM := genCA("agent-ca")
+	srvCert, srvKey := genLeaf(srvCA, srvCAKey, "127.0.0.1", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.ExtKeyUsageServerAuth)
+	agCert, agKey := genLeaf(agentCA, agentCAKey, "agent-example", []string{"agent-example.agents.example.com"}, nil, x509.ExtKeyUsageClientAuth)
+
+	srvCertFile := filepath.Join(dir, "srv.crt")
+	srvKeyFile := filepath.Join(dir, "srv.key")
+	agentCAFile := filepath.Join(dir, "agent-ca.crt")
+	polFile := filepath.Join(dir, "policy.hujson")
+	_ = os.WriteFile(srvCertFile, srvCert, 0600)
+	_ = os.WriteFile(srvKeyFile, srvKey, 0600)
+	_ = os.WriteFile(agentCAFile, agentCAPEM, 0600)
+	_ = os.WriteFile(polFile, []byte(`{
+		"groups": {"admin": ["alice"], "agent-operations": ["agent-example"]},
+		"channels": [
+			{"channel": "*", "read": ["group:admin"], "write": ["group:admin"], "manage": ["group:admin"]},
+			{"channel": "general", "read": ["group:agent-operations"], "write": ["group:agent-operations"]}
+		]
+	}`), 0600)
+
+	httpAddr, _ := harness.FreePort()
+	mtlsAddr, _ := harness.FreePort()
+	cmd := exec.Command(sharkfinBin,
+		"daemon",
+		"--daemon", httpAddr,
+		"--db", filepath.Join(dir, "sharkfin.db"),
+		"--log-level", "disabled",
+		"--oidc-issuer", issuer,
+		"--oidc-client-id", "sharkfin-client",
+		"--jwks-cache-file", filepath.Join(dir, "oidc-cache.json"),
+		"--policy-file", polFile,
+		"--mtls-addr", mtlsAddr,
+		"--mtls-cert", srvCertFile,
+		"--mtls-key", srvKeyFile,
+		"--mtls-client-ca", agentCAFile,
+		"--mtls-san-suffix", ".agents.example.com",
+	)
+	cmd.Env = append(os.Environ(),
+		"XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"),
+		"XDG_STATE_HOME="+filepath.Join(dir, "state"),
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Wait()
+		}
+	})
+
+	baseURL := "http://" + httpAddr
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		r, err := http.Get(baseURL + "/ui/health")
+		if err == nil {
+			r.Body.Close()
+			if r.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+
+	// Exchange Alice's OIDC JWT for a persistent session token and join #general.
+	aliceJWT := signOIDC("sub-alice", "alice")
+	sessReq, _ := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/session", nil)
+	sessReq.Header.Set("Authorization", "Bearer "+aliceJWT)
+	sessResp, err := http.DefaultClient.Do(sessReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sess struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(sessResp.Body).Decode(&sess)
+	sessResp.Body.Close()
+	if sessResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create session status = %d", sessResp.StatusCode)
+	}
+
+	joinReq, _ := http.NewRequest(http.MethodPost, baseURL+"/api/v1/channels/general/join", nil)
+	joinReq.Header.Set("Authorization", "Bearer "+sess.Token)
+	joinResp, err := http.DefaultClient.Do(joinReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joinResp.Body.Close()
+	if joinResp.StatusCode >= 300 {
+		t.Fatalf("join general status = %d", joinResp.StatusCode)
+	}
+
+	pair, _ := tls.X509KeyPair(agCert, agKey)
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(srvCAPEM)
+	agentClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs:      pool,
+				Certificates: []tls.Certificate{pair},
+			},
+		},
+	}
+
+	// Run sharkfin watch --once in background and capture stdout.
+	cursorFile := filepath.Join(dir, "watch.cursor")
+	var outBuf bytes.Buffer
+	watchCmd := exec.Command(sharkfinBin,
+		"watch",
+		"--daemon", httpAddr,
+		"--log-level", "disabled",
+		"--token", sess.Token,
+		"--once",
+		"--burst", "400ms",
+		"--since", "0",
+		"--state-file", cursorFile,
+		"--prefix", "inbox",
+		"--channel", "general",
+	)
+	watchCmd.Env = cmd.Env
+	watchCmd.Stdout = &outBuf
+	var errBuf bytes.Buffer
+	watchCmd.Stderr = &errBuf
+	if err := watchCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Give watch a moment to connect, then agent posts a >250-char multiline message + burst message.
+	time.Sleep(150 * time.Millisecond)
+	longMsg := strings.Repeat("word ", 55) + "\nsecond line"
+	for _, m := range []string{longMsg, "burst followup"} {
+		body, _ := json.Marshal(map[string]string{"body": m})
+		r, err := agentClient.Post("https://"+mtlsAddr+"/api/v1/channels/general/messages", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("agent send status = %d", r.StatusCode)
+		}
+	}
+
+	if err := watchCmd.Wait(); err != nil {
+		t.Fatalf("watch --once failed: %v\nstderr: %s", err, errBuf.String())
+	}
+
+	lines := strings.Split(strings.TrimSpace(outBuf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 lines from watch burst, got %d:\n%s", len(lines), outBuf.String())
+	}
+	if !strings.HasPrefix(lines[0], "inbox #general agent-example (agent): ") || !strings.Contains(lines[0], "second line") {
+		t.Fatalf("unexpected first line (want untruncated multiline collapse): %q", lines[0])
+	}
+	if lines[1] != "inbox #general agent-example (agent): burst followup" {
+		t.Fatalf("unexpected second line: %q", lines[1])
+	}
+
+	// Post a 3rd message while watch is not running, then resume from cursor file in JSON mode.
+	body3, _ := json.Marshal(map[string]string{"body": "missed while offline"})
+	r3, err := agentClient.Post("https://"+mtlsAddr+"/api/v1/channels/general/messages", "application/json", bytes.NewReader(body3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r3.Body.Close()
+	if r3.StatusCode != http.StatusCreated {
+		t.Fatalf("agent 3rd send status = %d", r3.StatusCode)
+	}
+
+	watch2 := exec.Command(sharkfinBin,
+		"watch",
+		"--daemon", httpAddr,
+		"--log-level", "disabled",
+		"--token", sess.Token,
+		"--once",
+		"--burst", "150ms",
+		"--state-file", cursorFile,
+		"--format", "json",
+	)
+	watch2.Env = cmd.Env
+	out2, err := watch2.CombinedOutput()
+	if err != nil {
+		t.Fatalf("watch resume failed: %v\n%s", err, string(out2))
+	}
+	lines2 := strings.Split(strings.TrimSpace(string(out2)), "\n")
+	if len(lines2) != 1 {
+		t.Fatalf("expected exactly 1 replayed message from cursor, got %d:\n%s", len(lines2), string(out2))
+	}
+	var payload struct {
+		From     string `json:"from"`
+		FromType string `json:"from_type"`
+		Body     string `json:"body"`
+		Channel  string `json:"channel"`
+	}
+	if err := json.Unmarshal([]byte(lines2[0]), &payload); err != nil {
+		t.Fatalf("decode watch JSON: %v (%s)", err, lines2[0])
+	}
+	if payload.From != "agent-example" || payload.FromType != "agent" || payload.Channel != "general" || payload.Body != "missed while offline" {
+		t.Fatalf("unexpected replayed payload: %+v", payload)
+	}
+}

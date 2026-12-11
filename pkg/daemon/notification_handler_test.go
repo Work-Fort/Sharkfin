@@ -203,6 +203,56 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	require.Equal(t, "agent", live.FromType)
 }
 
+func TestNotificationSubscribeFullBody(t *testing.T) {
+	store, _, wh := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	agent, err := store.UpsertIdentity("uuid-agent", "agent-example", "Agent", "agent", "agent")
+	require.NoError(t, err)
+
+	chID, err := store.CreateChannel("alerts", true, []string{alice.ID, agent.ID}, "channel")
+	require.NoError(t, err)
+
+	longBody := strings.Repeat("a", 260)
+	m1, err := store.SendMessage(chID, agent.ID, longBody, nil, nil, nil)
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{
+			ID:          "uuid-alice",
+			Username:    "alice",
+			DisplayName: "Alice",
+			Type:        "user",
+		})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+
+	// Default caps body at 200 runes
+	defaultConn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"?since=0", nil)
+	require.NoError(t, err)
+	defer defaultConn.Close()
+	defaultConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, defRaw, err := defaultConn.ReadMessage()
+	require.NoError(t, err)
+	var defNotif notificationPayload
+	require.NoError(t, json.Unmarshal(defRaw, &defNotif))
+	require.Equal(t, m1, defNotif.ID)
+	require.Len(t, []rune(defNotif.Body), 200)
+
+	// ?full_body=true returns full untruncated body
+	fullConn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"?since=0&full_body=true", nil)
+	require.NoError(t, err)
+	defer fullConn.Close()
+	fullConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, fullRaw, err := fullConn.ReadMessage()
+	require.NoError(t, err)
+	var fullNotif notificationPayload
+	require.NoError(t, json.Unmarshal(fullRaw, &fullNotif))
+	require.Equal(t, m1, fullNotif.ID)
+	require.Equal(t, longBody, fullNotif.Body)
+}
+
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)

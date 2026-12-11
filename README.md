@@ -109,6 +109,13 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+## Notification Watcher (`sharkfin watch`)
+
+`sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), channel glob filters (`--channel`), urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):
+
+- **Continuous stream:** prints one line per message (or NDJSON with `--format json`) and reconnects with automatic `?since=` replay.
+- **One-shot agent wakeup (`--once`):** blocks until the first matching notification arrives, drains any burst within `--burst` (default `3s`), saves the resume cursor atomically, and exits `0` so no messages are lost between agent turns.
+
 ## Configuration
 
 Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/) paths and can be configured via config file, environment variables, or CLI flags.
