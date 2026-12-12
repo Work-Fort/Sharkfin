@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { Message } from '../../src/components/message';
+import { formatFullTimestamp, formatTime } from '../../src/lib/date';
 import { resetTtsForTests } from '../../src/lib/tts';
 
 function renderInto(component: () => any) {
@@ -11,13 +12,22 @@ function renderInto(component: () => any) {
 }
 
 describe('Message', () => {
-  it('renders author, time, and body', () => {
+  it('renders author, time with full-timestamp tooltip, and body', () => {
+    const sentAt = '2026-03-15T09:14:27Z';
     const el = renderInto(() => (
-      <Message from="alice" body="hello world" sentAt="2026-03-15T09:14:00Z" />
+      <Message from="alice" body="hello world" sentAt={sentAt} />
     ));
     expect(el.querySelector('.sf-msg__author')?.textContent).toBe('alice');
     expect(el.querySelector('.sf-msg__text')?.textContent).toBe('hello world');
-    expect(el.querySelector('.sf-msg__time')?.textContent).toBeTruthy();
+    expect(el.querySelector('.sf-msg__gutter void-avatar')).toBeTruthy();
+
+    const headerTime = el.querySelector('.sf-msg__header time.sf-msg__time');
+    expect(headerTime?.textContent).toBe(formatTime(sentAt));
+    expect(headerTime?.getAttribute('datetime')).toBe(sentAt);
+
+    const tooltip = el.querySelector('.sf-msg__header void-tooltip.sf-msg__time-tooltip');
+    expect(tooltip?.querySelector('void-tooltip-trigger time.sf-msg__time')).toBe(headerTime);
+    expect(tooltip?.querySelector('void-tooltip-content')?.textContent).toBe(formatFullTimestamp(sentAt));
   });
 
   it('renders void-avatar initials from username', () => {
@@ -81,13 +91,22 @@ describe('Message', () => {
     expect(resolvedBadge?.color ?? resolvedBadge?.getAttribute('color')).toBe('success');
   });
 
-  it('hides avatar and header for continuation messages', () => {
+  it('renders faint gutter timestamp with tooltip instead of avatar and header for continuation messages', () => {
+    const sentAt = '2026-03-15T09:14:42Z';
     const el = renderInto(() => (
-      <Message from="alice" body="continued" sentAt="2026-03-15T09:14:00Z" continuation />
+      <Message from="alice" body="continued" sentAt={sentAt} continuation />
     ));
     expect(el.querySelector('.sf-msg--cont')).toBeTruthy();
-    expect(el.querySelector('.sf-msg__avatar--hidden')).toBeTruthy();
+    expect(el.querySelector('void-avatar')).toBeFalsy();
     expect(el.querySelector('.sf-msg__header')).toBeFalsy();
+
+    const gutterTime = el.querySelector('.sf-msg__gutter time.sf-msg__time.sf-msg__time--gutter');
+    expect(gutterTime?.textContent).toBe(formatTime(sentAt));
+    expect(gutterTime?.getAttribute('datetime')).toBe(sentAt);
+
+    const tooltip = el.querySelector('.sf-msg__gutter void-tooltip.sf-msg__time-tooltip');
+    expect(tooltip?.querySelector('void-tooltip-trigger time.sf-msg__time--gutter')).toBe(gutterTime);
+    expect(tooltip?.querySelector('void-tooltip-content')?.textContent).toBe(formatFullTimestamp(sentAt));
   });
 
   it('highlights @mentions and navigable #channel references', () => {
@@ -367,7 +386,7 @@ describe('Message', () => {
     expect(Boolean(pills[1].pressed) || pills[1].hasAttribute('pressed')).toBe(false);
     expect(Boolean(pills[1].disabled) || pills[1].hasAttribute('disabled')).toBe(false);
 
-    const tooltips = Array.from(el.querySelectorAll('void-tooltip void-tooltip-content'));
+    const tooltips = Array.from(el.querySelectorAll('.sf-msg__reactions void-tooltip void-tooltip-content'));
     expect(tooltips.map((t) => t.textContent)).toEqual([
       'kazw',
       'alice and bob',

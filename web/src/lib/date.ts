@@ -50,6 +50,10 @@ export function syncHostHourCycle(): void {
   setHostHourCycle(readHostHourCycle());
 }
 
+function normalizeMeridiem(raw: string): string {
+  return raw.replace(/\b([ap])\.?m\.?(?=\s|$)/gi, (_, p: string) => `${p.toUpperCase()}M`);
+}
+
 /** Formats an ISO timestamp string in locale short time format without dotted AM/PM markers, honoring host 12h/24h overrides. */
 export function formatTime(
   iso: string,
@@ -62,8 +66,22 @@ export function formatTime(
   const opts: Intl.DateTimeFormatOptions = hc
     ? { timeStyle: 'short', hourCycle: hc }
     : { timeStyle: 'short' };
-  const raw = date.toLocaleTimeString(locale, opts);
-  return raw.replace(/\b([ap])\.?m\.?(?=\s|$)/gi, (_, p: string) => `${p.toUpperCase()}M`);
+  return normalizeMeridiem(date.toLocaleTimeString(locale, opts));
+}
+
+/** Formats an ISO timestamp string with full date and time including seconds for tooltip hover display. */
+export function formatFullTimestamp(
+  iso: string,
+  locale?: string | string[],
+  hourCycleOverride?: HourCycleOverride,
+): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const hc = hourCycleOverride ?? hostHourCycle();
+  const opts: Intl.DateTimeFormatOptions = hc
+    ? { dateStyle: 'medium', timeStyle: 'medium', hourCycle: hc }
+    : { dateStyle: 'medium', timeStyle: 'medium' };
+  return normalizeMeridiem(date.toLocaleString(locale, opts));
 }
 
 /** Returns true if two ISO timestamps fall on the same local calendar day. */

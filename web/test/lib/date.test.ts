@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, afterEach } from 'vitest';
-import { formatTime, syncHostHourCycle } from '../../src/lib/date';
+import { formatFullTimestamp, formatTime, syncHostHourCycle } from '../../src/lib/date';
 
 // Build local ISO-like timestamps for fixed local wall-clock hours so tests stay timezone-independent.
-function localISO(hour: number, minute: number): string {
-  const d = new Date(2026, 11, 11, hour, minute, 0, 0);
+function localISO(hour: number, minute: number, second = 0): string {
+  const d = new Date(2026, 11, 11, hour, minute, second, 0);
   return d.toISOString();
 }
 
@@ -53,5 +53,48 @@ describe('formatTime', () => {
 
   it('returns empty string for invalid timestamps', () => {
     expect(formatTime('not-a-date')).toBe('');
+  });
+});
+
+describe('formatFullTimestamp', () => {
+  afterEach(() => {
+    delete (window as any).WorkFortAndroid;
+    delete (window as any).__WORKFORT_HOUR_CYCLE__;
+    delete document.documentElement.dataset.hourCycle;
+    syncHostHourCycle();
+  });
+
+  it('includes date, seconds, and normalized AM/PM without dots in 12h locales', () => {
+    const afternoon = formatFullTimestamp(localISO(14, 51, 7), 'en-US');
+    expect(afternoon).toContain('2026');
+    expect(afternoon).toContain('2:51:07 PM');
+
+    const afternoonCA = formatFullTimestamp(localISO(14, 51, 7), 'en-CA');
+    expect(afternoonCA).toContain('2026');
+    expect(afternoonCA).toContain('2:51:07 PM');
+  });
+
+  it('uses zero-padded 24-hour format with seconds when locale or hourCycle is 24h', () => {
+    for (const loc of ['en-GB', 'en-CA-u-hc-h23', 'en-US-u-hc-h23']) {
+      const morning = formatFullTimestamp(localISO(9, 5, 7), loc);
+      const afternoon = formatFullTimestamp(localISO(14, 51, 7), loc);
+      expect(morning).toContain('09:05:07');
+      expect(afternoon).toContain('14:51:07');
+      expect(morning).not.toMatch(/\b[AP]M\b/);
+    }
+  });
+
+  it('honors WorkFortAndroid and workfort:hour-cycle events', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    syncHostHourCycle();
+    expect(formatFullTimestamp(localISO(14, 51, 7), 'en-CA')).toContain('14:51:07');
+
+    delete (window as any).WorkFortAndroid;
+    window.dispatchEvent(new CustomEvent('workfort:hour-cycle', { detail: { hourCycle: 'h12', is24Hour: false } }));
+    expect(formatFullTimestamp(localISO(14, 51, 7), 'en-CA')).toContain('2:51:07 PM');
+  });
+
+  it('returns empty string for invalid timestamps', () => {
+    expect(formatFullTimestamp('not-a-date')).toBe('');
   });
 });

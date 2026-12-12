@@ -2,7 +2,7 @@
 import { For, Show, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
 import type { ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
-import { formatTime, initialsFor } from '../lib/date';
+import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
 import { buildMessagePermalink, type DeepLinkTarget } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
 import {
@@ -144,6 +144,28 @@ export function Message(props: MessageProps) {
   const alert = createMemo(() => parseAlertBody(props.body));
   const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
 
+  const renderTimestamp = (extraClass?: string) => {
+    const shortTime = () => formatTime(props.sentAt);
+    const fullTime = () => formatFullTimestamp(props.sentAt);
+    const timeEl = () => (
+      <time
+        class={extraClass ? `sf-msg__time ${extraClass}` : 'sf-msg__time'}
+        dateTime={props.sentAt}
+        tabIndex={0}
+      >
+        {shortTime()}
+      </time>
+    );
+    return (
+      <Show when={fullTime()} fallback={timeEl()}>
+        <void-tooltip side="top" align="center" class="sf-msg__time-tooltip">
+          <void-tooltip-trigger>{timeEl()}</void-tooltip-trigger>
+          <void-tooltip-content>{fullTime()}</void-tooltip-content>
+        </void-tooltip>
+      </Show>
+    );
+  };
+
   const renderReactionPicker = (
     isOpen: Accessor<boolean>,
     setOpen: (open: boolean) => void,
@@ -282,12 +304,21 @@ export function Message(props: MessageProps) {
           </void-button>
         </Show>
       </div>
-      <void-avatar
-        class={`sf-msg__avatar${props.continuation ? ' sf-msg__avatar--hidden' : ''}`}
-        initials={initialsFor(props.from)}
-        alt={props.from}
-        size="md"
-      />
+      <div class="sf-msg__gutter">
+        <Show
+          when={props.continuation}
+          fallback={
+            <void-avatar
+              class="sf-msg__avatar"
+              initials={initialsFor(props.from)}
+              alt={props.from}
+              size="md"
+            />
+          }
+        >
+          {renderTimestamp('sf-msg__time--gutter')}
+        </Show>
+      </div>
       <div class="sf-msg__body">
         <Show when={!props.continuation}>
           <div class="sf-msg__header">
@@ -295,7 +326,7 @@ export function Message(props: MessageProps) {
             <Show when={props.fromType && BADGED_TYPES.has(props.fromType)}>
               <void-badge size="sm" variant="outline" color="info">{props.fromType}</void-badge>
             </Show>
-            <span class="sf-msg__time">{formatTime(props.sentAt)}</span>
+            {renderTimestamp()}
             {renderTtsControl()}
             <Show when={localTtsError()}>
               {(msg) => (
