@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -699,10 +700,12 @@ func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 lines from watch burst, got %d:\n%s", len(lines), outBuf.String())
 	}
-	if !strings.HasPrefix(lines[0], "inbox #general agent-example (agent): ") || !strings.Contains(lines[0], "second line") {
+	firstRe := regexp.MustCompile(`^inbox \[id=[0-9]+\] #general agent-example \(agent\): `)
+	secondRe := regexp.MustCompile(`^inbox \[id=[0-9]+\] #general agent-example \(agent\): burst followup$`)
+	if !firstRe.MatchString(lines[0]) || !strings.Contains(lines[0], "second line") {
 		t.Fatalf("unexpected first line (want untruncated multiline collapse): %q", lines[0])
 	}
-	if lines[1] != "inbox #general agent-example (agent): burst followup" {
+	if !secondRe.MatchString(lines[1]) {
 		t.Fatalf("unexpected second line: %q", lines[1])
 	}
 

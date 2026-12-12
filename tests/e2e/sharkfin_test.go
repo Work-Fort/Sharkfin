@@ -373,6 +373,7 @@ func TestToolsList(t *testing.T) {
 		"mention_group_create", "mention_group_delete", "mention_group_get",
 		"mention_group_list", "mention_group_add_member", "mention_group_remove_member",
 		"register_webhook", "unregister_webhook", "list_webhooks",
+		"reaction_add", "reaction_remove", "reaction_list",
 	}
 	if len(listResult.Tools) != len(expected) {
 		names := make([]string, len(listResult.Tools))
