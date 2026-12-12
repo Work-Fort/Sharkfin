@@ -1473,6 +1473,52 @@ func TestChannelUUIDsAndRename(t *testing.T) {
 	require.False(t, hasBob)
 }
 
+func TestReadCursorsUpdatedAtAndLatestMessage(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	bobID := upsertTestIdentity(t, s, "bob")
+
+	chID, err := s.CreateChannel("read-test", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+
+	latest, err := s.GetLatestMessageID(chID)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), latest)
+
+	rc, err := s.GetReadCursor(bobID, chID)
+	require.NoError(t, err)
+	require.Nil(t, rc)
+
+	m1, err := s.SendMessage(chID, aliceID, "one", nil, nil, nil)
+	require.NoError(t, err)
+	m2, err := s.SendMessage(chID, aliceID, "two", nil, nil, nil)
+	require.NoError(t, err)
+
+	latest, err = s.GetLatestMessageID(chID)
+	require.NoError(t, err)
+	require.Equal(t, m2, latest)
+
+	require.NoError(t, s.MarkRead(bobID, chID, &m1))
+	rc1, err := s.GetReadCursor(bobID, chID)
+	require.NoError(t, err)
+	require.NotNil(t, rc1)
+	require.Equal(t, m1, rc1.LastReadMessageID)
+	require.Equal(t, "bob", rc1.Username)
+	require.False(t, rc1.UpdatedAt.IsZero())
+
+	require.NoError(t, s.MarkRead(bobID, chID, &m1))
+	rcSame, err := s.GetReadCursor(bobID, chID)
+	require.NoError(t, err)
+	require.Equal(t, rc1.LastReadMessageID, rcSame.LastReadMessageID)
+	require.True(t, rc1.UpdatedAt.Equal(rcSame.UpdatedAt))
+
+	require.NoError(t, s.MarkRead(bobID, chID, &m2))
+	all, err := s.GetChannelReadCursors(chID)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, m2, all[0].LastReadMessageID)
+}
+
 // --- Compile-time check ---
 
 func TestStoreImplementsDomainStore(t *testing.T) {

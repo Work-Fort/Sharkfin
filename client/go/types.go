@@ -51,6 +51,33 @@ type ChannelRenamedEvent struct {
 	NewName string `json:"new_name"`
 }
 
+// ReadCursor represents a member's read cursor in a channel.
+type ReadCursor struct {
+	Username          string `json:"username"`
+	DisplayName       string `json:"display_name,omitempty"`
+	Type              string `json:"type"`
+	LastReadMessageID int64  `json:"last_read_message_id"`
+	UpdatedAt         string `json:"updated_at,omitempty"`
+}
+
+// ChannelReadCursors is returned by read_cursors and GET /api/v1/channels/{channel}/read-cursors.
+type ChannelReadCursors struct {
+	Channel         string       `json:"channel"`
+	ChannelUUID     string       `json:"channel_uuid,omitempty"`
+	LatestMessageID int64        `json:"latest_message_id"`
+	Cursors         []ReadCursor `json:"cursors"`
+}
+
+// ReadCursorEvent is the payload of a read_cursor.updated server push.
+type ReadCursorEvent struct {
+	Channel           string `json:"channel"`
+	ChannelUUID       string `json:"channel_uuid,omitempty"`
+	Username          string `json:"username"`
+	Type              string `json:"type,omitempty"`
+	LastReadMessageID int64  `json:"last_read_message_id"`
+	UpdatedAt         string `json:"updated_at,omitempty"`
+}
+
 // PresenceUpdate is the payload of a presence server push.
 type PresenceUpdate struct {
 	Username string `json:"username"`

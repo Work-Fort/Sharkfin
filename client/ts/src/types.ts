@@ -50,6 +50,33 @@ export interface ChannelRenamed {
   newName: string;
 }
 
+/** Single member's read cursor in a channel. */
+export interface ReadCursor {
+  username: string;
+  displayName?: string;
+  type: string;
+  lastReadMessageId: number;
+  updatedAt?: string;
+}
+
+/** Response from read_cursors request. */
+export interface ChannelReadCursors {
+  channel: string;
+  channelUuid?: string;
+  latestMessageId: number;
+  cursors: ReadCursor[];
+}
+
+/** Payload of a read_cursor.updated broadcast. */
+export interface ReadCursorUpdated {
+  channel: string;
+  channelUuid?: string;
+  username: string;
+  type?: string;
+  lastReadMessageId: number;
+  updatedAt?: string;
+}
+
 /** Payload of a presence broadcast. */
 export interface PresenceUpdate {
   username: string;

@@ -2,6 +2,10 @@
 import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 
+function isDocumentVisible(): boolean {
+  return typeof document === 'undefined' || !document.hidden;
+}
+
 export function createUnreadStore(
   client: SharkfinClient,
   activeChannel: Accessor<string>,
@@ -12,7 +16,7 @@ export function createUnreadStore(
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
     setUnreads(
-      ch
+      ch && isDocumentVisible()
         ? counts.map((u) =>
             u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
           )
@@ -20,18 +24,35 @@ export function createUnreadStore(
     );
   }).catch(() => {});
 
-  // Increment count for messages arriving in non-active channels.
+  // Advance cursor when visible on active channel; otherwise increment unread count.
   const handler = (raw: unknown) => {
     const msg = raw as BroadcastMessage;
-    if (msg.channel !== activeChannel()) {
-      setUnreads((prev) =>
-        prev.map((u) =>
-          u.channel === msg.channel
-            ? { ...u, unreadCount: u.unreadCount + 1 }
-            : u,
-        ),
-      );
+    const ch = activeChannel();
+    if (msg.channel === ch && isDocumentVisible()) {
+      if (!isMember || isMember(ch)) {
+        client.markRead(ch, msg.id).catch(() => {});
+      }
+      return;
     }
+    setUnreads((prev) => {
+      const exists = prev.some((u) => u.channel === msg.channel);
+      if (!exists) {
+        return [
+          ...prev,
+          {
+            channel: msg.channel,
+            type: msg.channelType || 'channel',
+            unreadCount: 1,
+            mentionCount: 0,
+          },
+        ];
+      }
+      return prev.map((u) =>
+        u.channel === msg.channel
+          ? { ...u, unreadCount: u.unreadCount + 1 }
+          : u,
+      );
+    });
   };
   client.on('message', handler);
   onCleanup(() => client.off('message', handler));
@@ -45,10 +66,10 @@ export function createUnreadStore(
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
-  // Mark read and reset counts when switching channels.
+  // Mark read and reset counts when switching channels while visible.
   createEffect(() => {
     const ch = activeChannel();
-    if (!ch) return;
+    if (!ch || !isDocumentVisible()) return;
     if (!isMember || isMember(ch)) {
       client.markRead(ch).catch(() => {});
     }

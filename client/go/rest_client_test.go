@@ -496,3 +496,44 @@ func TestRESTClientRenameChannel(t *testing.T) {
 		t.Errorf("got (%q, %q), want (agent-ops, ops)", gotChannel, gotName)
 	}
 }
+
+func TestRESTClientReadCursorsAndMarkRead(t *testing.T) {
+	var gotReadID int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/channels/{channel}/read", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MessageID int64 `json:"message_id"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		gotReadID = body.MessageID
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/channels/{channel}/read-cursors", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"channel":           r.PathValue("channel"),
+			"latest_message_id": 7,
+			"cursors": []map[string]any{
+				{"username": "kazw", "type": "user", "last_read_message_id": 7},
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	id := int64(7)
+	if err := c.MarkRead(context.Background(), "sharkfin", &id); err != nil {
+		t.Fatalf("MarkRead: %v", err)
+	}
+	if gotReadID != 7 {
+		t.Errorf("got message_id=%d, want 7", gotReadID)
+	}
+	res, err := c.ReadCursors(context.Background(), "sharkfin")
+	if err != nil {
+		t.Fatalf("ReadCursors: %v", err)
+	}
+	if res.LatestMessageID != 7 || len(res.Cursors) != 1 || res.Cursors[0].Username != "kazw" {
+		t.Fatalf("unexpected ReadCursors: %+v", res)
+	}
+}

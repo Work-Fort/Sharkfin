@@ -186,6 +186,21 @@ func (c *Client) MarkRead(ctx context.Context, channel string, messageID int64) 
 	return err
 }
 
+// ReadCursors returns member read cursors for a channel or DM.
+func (c *Client) ReadCursors(ctx context.Context, channel string) (*ChannelReadCursors, error) {
+	raw, err := c.request(ctx, "read_cursors", map[string]any{
+		"channel": channel,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp ChannelReadCursors
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // --- DMs ---
 
 // DMOpen opens or retrieves a DM channel with the given user.

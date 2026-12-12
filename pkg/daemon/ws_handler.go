@@ -246,7 +246,13 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "mark_read") {
-				h.handleWSMarkRead(sendCh, req.Ref, req.D, caller, identityID)
+				h.handleWSMarkRead(sendCh, req.Ref, req.D, caller, username, senderType, identityID)
+			}
+		case "read_cursors":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
+				h.handleWSReadCursors(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "set_setting":
 			if notificationsOnly {
@@ -790,7 +796,7 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 	})
 }
 
-func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, senderType, identityID string) {
 	var d struct {
 		Channel   string `json:"channel"`
 		MessageID *int64 `json:"message_id"`
@@ -824,11 +830,49 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 		return
 	}
 
-	if err := h.store.MarkRead(identityID, ch.ID, d.MessageID); err != nil {
+	if err := markReadAndBroadcast(h.store, h.hub, ch, identityID, username, senderType, d.MessageID); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 	sendReply(sendCh, ref, true, nil)
+}
+
+func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	var d struct {
+		Channel string `json:"channel"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	if d.Channel == "" {
+		sendError(sendCh, ref, "channel is required")
+		return
+	}
+	ch, err := h.store.GetChannelByRef(d.Channel)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
+		return
+	}
+	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if !isMember && !ch.Public {
+		sendError(sendCh, ref, "you are not a participant of this channel")
+		return
+	}
+	resp, err := buildChannelReadCursors(h.store, ch)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, resp)
 }
 
 func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage) {

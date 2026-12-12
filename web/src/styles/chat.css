@@ -192,6 +192,12 @@
 .sf-loading {
   padding: var(--void-space-md);
 }
+.sf-read-receipts {
+  align-self: flex-end;
+  padding: 0 var(--void-space-xs) var(--void-space-xs);
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
 .sf-muted {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);

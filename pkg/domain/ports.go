@@ -52,6 +52,9 @@ type MessageStore interface {
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)
 	GetUnreadCounts(identityID string) ([]UnreadCount, error)
 	MarkRead(identityID string, channelID int64, messageID *int64) error
+	GetReadCursor(identityID string, channelID int64) (*ReadCursor, error)
+	GetChannelReadCursors(channelID int64) ([]ReadCursor, error)
+	GetLatestMessageID(channelID int64) (int64, error)
 }
 
 type SessionStore interface {

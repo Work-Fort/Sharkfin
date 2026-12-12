@@ -337,6 +337,82 @@ func (h *Hub) BroadcastPresence(username string, online bool, state string) {
 	}
 }
 
+// BroadcastReadCursor sends a read_cursor.updated event to eligible members of a channel.
+func (h *Hub) BroadcastReadCursor(
+	channelID int64,
+	channelUUID string,
+	channelName string,
+	username string,
+	userType string,
+	lastReadMessageID int64,
+	updatedAt time.Time,
+	store domain.Store,
+) {
+	d := map[string]interface{}{
+		"channel":              channelName,
+		"username":             username,
+		"last_read_message_id": lastReadMessageID,
+	}
+	if channelUUID != "" {
+		d["channel_uuid"] = channelUUID
+	}
+	if userType != "" {
+		d["type"] = userType
+	}
+	if !updatedAt.IsZero() {
+		d["updated_at"] = updatedAt.UTC().Format(time.RFC3339)
+	}
+	event := wsEnvelope{
+		Type: domain.EventReadCursorUpdated,
+		D:    d,
+	}
+	data, _ := json.Marshal(event)
+
+	type target struct {
+		username     string
+		identityID   string
+		authIdentity auth.Identity
+	}
+	h.mu.RLock()
+	polRel := h.policy
+	targets := make([]target, 0, len(h.clients))
+	for _, conns := range h.clients {
+		for client := range conns {
+			targets = append(targets, target{
+				username:     client.username,
+				identityID:   client.identityID,
+				authIdentity: client.authIdentity,
+			})
+			break
+		}
+	}
+	h.mu.RUnlock()
+
+	eligible := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, channelName, "read") {
+			continue
+		}
+		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
+			eligible[t.username] = true
+		}
+	}
+
+	h.mu.RLock()
+	for uname, conns := range h.clients {
+		if !eligible[uname] {
+			continue
+		}
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+	h.mu.RUnlock()
+}
+
 // wsEnvelope is the JSON envelope for WebSocket messages.
 type wsEnvelope struct {
 	Type string      `json:"type"`

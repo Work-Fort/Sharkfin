@@ -80,6 +80,13 @@ func newMarkReadTool() mcp.Tool {
 	)
 }
 
+func newReadCursorsTool() mcp.Tool {
+	return mcp.NewTool("read_cursors",
+		mcp.WithDescription("List per-member read cursors (highest read message ID and timestamp) for a channel or DM."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+	)
+}
+
 func newHistoryTool() mcp.Tool {
 	return mcp.NewTool("history",
 		mcp.WithDescription("Get message history for a channel. Returns the most recent messages in chronological order."),

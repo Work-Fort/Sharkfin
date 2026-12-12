@@ -173,4 +173,17 @@ describe('SharkfinChat', () => {
     expect(mocks.renameChannel).toHaveBeenCalledWith('uuid-sf', 'sharkfin');
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
   });
+
+  it('navigates to channel by name or UUID on workfort:open-channel event', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise(r => setTimeout(r, 100));
+
+    window.dispatchEvent(new CustomEvent('workfort:open-channel', { detail: { channel: 'uuid-sf' } }));
+    await new Promise(r => setTimeout(r, 30));
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+  });
 });

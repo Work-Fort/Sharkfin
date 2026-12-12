@@ -80,10 +80,44 @@ export function SharkfinChat(props: SharkfinChatProps) {
 }
 
 function ChatContent() {
-  const { channels, messages, users, permissions } = getStores();
+  const stores = getStores();
+  const { channels, messages, users, permissions } = stores;
+  const readCursors = () =>
+    (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
   const [sendError, setSendError] = createSignal('');
+  const initialQueryChannel =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('channel')?.replace(/^#/, '').trim() ?? ''
+      : '';
+  const [pendingChannelRef, setPendingChannelRef] = createSignal(initialQueryChannel);
+
+  const resolveChannelRef = (ref: string): string | null => {
+    const norm = ref.replace(/^#/, '').trim();
+    if (!norm) return null;
+    const ch = channels.channels().find((c) => c.uuid === norm || c.name === norm);
+    if (ch) return ch.name;
+    const dm = channels.dms().find((d) => d.channel === norm);
+    return dm ? dm.channel : null;
+  };
+
+  onMount(() => {
+    if (typeof window === 'undefined') return;
+    const onOpenChannel = (e: Event) => {
+      const ref = (e as CustomEvent<{ channel?: string }>).detail?.channel;
+      if (!ref) return;
+      const resolved = resolveChannelRef(ref);
+      if (resolved) {
+        setPendingChannelRef('');
+        channels.setActiveChannel(resolved);
+      } else {
+        setPendingChannelRef(ref.replace(/^#/, '').trim());
+      }
+    };
+    window.addEventListener('workfort:open-channel', onOpenChannel);
+    onCleanup(() => window.removeEventListener('workfort:open-channel', onOpenChannel));
+  });
 
   createEffect(() => {
     void channels.activeChannel();
@@ -92,6 +126,15 @@ function ChatContent() {
 
   createEffect(() => {
     const chs = channels.channels();
+    const pending = pendingChannelRef();
+    if (pending) {
+      const resolved = resolveChannelRef(pending);
+      if (resolved) {
+        setPendingChannelRef('');
+        channels.setActiveChannel(resolved);
+        return;
+      }
+    }
     if (chs.length > 0 && !channels.activeChannel()) {
       const joined = chs.find(c => c.member);
       channels.setActiveChannel((joined ?? chs[0]).name);
@@ -189,6 +232,7 @@ function ChatContent() {
             knownUsers={knownUsers()}
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+            readCursors={readCursors()}
           />
         </Show>
         <TypingIndicator typingUsers={[]} />

@@ -184,6 +184,17 @@ type UnreadCount struct {
 	Type         string
 }
 
+// ReadCursor tracks an identity's highest read message ID in a channel.
+type ReadCursor struct {
+	ChannelID         int64
+	IdentityID        string
+	Username          string
+	DisplayName       string
+	Type              string
+	LastReadMessageID int64
+	UpdatedAt         time.Time
+}
+
 type DMInfo struct {
 	ChannelID     int64
 	ChannelName   string
@@ -212,9 +223,10 @@ type MentionGroup struct {
 
 // Event type constants.
 const (
-	EventMessageNew     = "message.new"
-	EventPresenceUpdate = "presence.update"
-	EventChannelRenamed = "channel.renamed"
+	EventMessageNew       = "message.new"
+	EventPresenceUpdate   = "presence.update"
+	EventChannelRenamed   = "channel.renamed"
+	EventReadCursorUpdated = "read_cursor.updated"
 )
 
 // MessageEvent is the payload for EventMessageNew.

@@ -145,4 +145,54 @@ describe('createUnreadStore', () => {
       { channel: 'ops', type: 'channel', unreadCount: 4, mentionCount: 1 },
     ]);
   });
+
+  it('marks live active-channel messages read when visible, and skips markRead while hidden', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([]);
+
+    let hidden = false;
+    const origDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+
+    try {
+      let store!: ReturnType<typeof createUnreadStore>;
+      const [active] = createSignal('sharkfin');
+      createRoot(() => {
+        store = createUnreadStore(client, active);
+      });
+      await flushPromises();
+      client.markRead.mockClear();
+
+      // Visible active channel -> live message advances read cursor.
+      client._emit('message', {
+        id: 25,
+        channel: 'sharkfin',
+        channelType: 'channel',
+        from: 'agent-ops',
+        body: 'new ping',
+        sentAt: '2026-12-12T00:00:00Z',
+      } as BroadcastMessage);
+      expect(client.markRead).toHaveBeenCalledWith('sharkfin', 25);
+
+      // Hidden/backgrounded -> must NOT markRead; increments unread count instead.
+      client.markRead.mockClear();
+      hidden = true;
+      client._emit('message', {
+        id: 26,
+        channel: 'sharkfin',
+        channelType: 'channel',
+        from: 'agent-ops',
+        body: 'while hidden',
+        sentAt: '2026-12-12T00:01:00Z',
+      } as BroadcastMessage);
+      expect(client.markRead).not.toHaveBeenCalled();
+      expect(store.unreads().find((u) => u.channel === 'sharkfin')?.unreadCount).toBe(1);
+    } finally {
+      if (origDesc) {
+        Object.defineProperty(document, 'hidden', origDesc);
+      } else {
+        delete (document as { hidden?: boolean }).hidden;
+      }
+    }
+  });
 });

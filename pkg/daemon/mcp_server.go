@@ -41,6 +41,7 @@ var toolPermissions = map[string]string{
 	"unread_messages":   "unread_messages",
 	"unread_counts":     "unread_counts",
 	"mark_read":         "mark_read",
+	"read_cursors":      "history",
 	"history":           "history",
 	"dm_list":           "dm_list",
 	"dm_open":           "dm_open",
@@ -89,6 +90,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newUnreadMessagesTool(), Handler: s.handleUnreadMessages},
 		server.ServerTool{Tool: newUnreadCountsTool(), Handler: s.handleUnreadCounts},
 		server.ServerTool{Tool: newMarkReadTool(), Handler: s.handleMarkRead},
+		server.ServerTool{Tool: newReadCursorsTool(), Handler: s.handleReadCursors},
 		server.ServerTool{Tool: newHistoryTool(), Handler: s.handleHistory},
 		server.ServerTool{Tool: newDMListTool(), Handler: s.handleDMList},
 		server.ServerTool{Tool: newDMOpenTool(), Handler: s.handleDMOpen},
@@ -525,11 +527,43 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
-	if err := s.store.MarkRead(identity.ID, ch.ID, messageID); err != nil {
+	if err := markReadAndBroadcast(s.store, s.hub, ch, identity.ID, identity.Username, identity.Type, messageID); err != nil {
 		return nil, fmt.Errorf("mark read: %w", err)
 	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("marked %s as read", channel)), nil
+}
+
+func (s *SharkfinMCP) handleReadCursors(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	channel := req.GetString("channel", "")
+
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+
+	ch, err := s.store.GetChannelByRef(channel)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
+	}
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
+		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
+	}
+
+	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
+	if err != nil {
+		return nil, fmt.Errorf("check membership: %w", err)
+	}
+	if !isMember && !ch.Public {
+		return mcp.NewToolResultError("you are not a participant of this channel"), nil
+	}
+
+	resp, err := buildChannelReadCursors(s.store, ch)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(resp)
+	return mcp.NewToolResultText(string(data)), nil
 }
 
 func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

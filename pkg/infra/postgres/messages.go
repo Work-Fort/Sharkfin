@@ -385,13 +385,15 @@ func fetchUnreadAllChannels(tx *sql.Tx, identityID string, mentionsOnly bool, th
 	return allMessages, nil
 }
 
-// advanceCursor upserts the read cursor, using GREATEST to ensure forward-only movement.
+// advanceCursor upserts the read cursor, moving forward-only.
 func advanceCursor(tx *sql.Tx, channelID int64, identityID string, messageID int64) error {
 	_, err := tx.Exec(`
-		INSERT INTO read_cursors (channel_id, identity_id, last_read_message_id)
-		VALUES ($1, $2, $3)
-		ON CONFLICT(channel_id, identity_id)
-		DO UPDATE SET last_read_message_id = GREATEST(read_cursors.last_read_message_id, EXCLUDED.last_read_message_id)
+		INSERT INTO read_cursors (channel_id, identity_id, last_read_message_id, updated_at)
+		VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+		ON CONFLICT(channel_id, identity_id) DO UPDATE SET
+			last_read_message_id = EXCLUDED.last_read_message_id,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE EXCLUDED.last_read_message_id > read_cursors.last_read_message_id
 	`, channelID, identityID, messageID)
 	if err != nil {
 		return fmt.Errorf("advance cursor: %w", err)
@@ -534,18 +536,84 @@ func (s *Store) MarkRead(identityID string, channelID int64, messageID *int64) e
 		}
 	}
 
-	if targetID == 0 {
+	if targetID <= 0 {
 		return nil // no messages in channel
 	}
 
 	_, err := s.db.Exec(`
-		INSERT INTO read_cursors (channel_id, identity_id, last_read_message_id)
-		VALUES ($1, $2, $3)
-		ON CONFLICT(channel_id, identity_id)
-		DO UPDATE SET last_read_message_id = GREATEST(read_cursors.last_read_message_id, EXCLUDED.last_read_message_id)
+		INSERT INTO read_cursors (channel_id, identity_id, last_read_message_id, updated_at)
+		VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+		ON CONFLICT(channel_id, identity_id) DO UPDATE SET
+			last_read_message_id = EXCLUDED.last_read_message_id,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE EXCLUDED.last_read_message_id > read_cursors.last_read_message_id
 	`, channelID, identityID, targetID)
 	if err != nil {
 		return fmt.Errorf("mark read: %w", err)
 	}
 	return nil
+}
+
+// GetReadCursor returns an identity's read cursor for a channel, or (nil, nil) if unset.
+func (s *Store) GetReadCursor(identityID string, channelID int64) (*domain.ReadCursor, error) {
+	var rc domain.ReadCursor
+	var updated sql.NullTime
+	err := s.db.QueryRow(`
+		SELECT rc.channel_id, rc.identity_id, i.username, i.display_name, i.type, rc.last_read_message_id, rc.updated_at
+		FROM read_cursors rc
+		JOIN identities i ON i.id = rc.identity_id
+		WHERE rc.identity_id = $1 AND rc.channel_id = $2
+	`, identityID, channelID).Scan(
+		&rc.ChannelID, &rc.IdentityID, &rc.Username, &rc.DisplayName, &rc.Type, &rc.LastReadMessageID, &updated,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get read cursor: %w", err)
+	}
+	if updated.Valid {
+		rc.UpdatedAt = updated.Time
+	}
+	return &rc, nil
+}
+
+// GetChannelReadCursors returns all recorded read cursors for members of a channel.
+func (s *Store) GetChannelReadCursors(channelID int64) ([]domain.ReadCursor, error) {
+	rows, err := s.db.Query(`
+		SELECT rc.channel_id, rc.identity_id, i.username, i.display_name, i.type, rc.last_read_message_id, rc.updated_at
+		FROM read_cursors rc
+		JOIN identities i ON i.id = rc.identity_id
+		WHERE rc.channel_id = $1
+		ORDER BY i.username ASC
+	`, channelID)
+	if err != nil {
+		return nil, fmt.Errorf("list channel read cursors: %w", err)
+	}
+	defer rows.Close()
+
+	var cursors []domain.ReadCursor
+	for rows.Next() {
+		var rc domain.ReadCursor
+		var updated sql.NullTime
+		if err := rows.Scan(
+			&rc.ChannelID, &rc.IdentityID, &rc.Username, &rc.DisplayName, &rc.Type, &rc.LastReadMessageID, &updated,
+		); err != nil {
+			return nil, fmt.Errorf("scan read cursor: %w", err)
+		}
+		if updated.Valid {
+			rc.UpdatedAt = updated.Time
+		}
+		cursors = append(cursors, rc)
+	}
+	return cursors, rows.Err()
+}
+
+// GetLatestMessageID returns the highest message ID in channelID, or 0 if empty.
+func (s *Store) GetLatestMessageID(channelID int64) (int64, error) {
+	var maxID int64
+	if err := s.db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM messages WHERE channel_id = $1", channelID).Scan(&maxID); err != nil {
+		return 0, fmt.Errorf("get latest message id: %w", err)
+	}
+	return maxID, nil
 }

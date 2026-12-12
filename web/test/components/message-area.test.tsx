@@ -86,4 +86,27 @@ describe('MessageArea', () => {
     const alertEl = renderInto(() => <MessageArea messages={alertMsgs} />);
     expect(alertEl.querySelectorAll('.sf-msg--cont').length).toBe(0);
   });
+
+  it('renders Seen by receipts under highest non-author read message', () => {
+    const msgs: Msg[] = [
+      { id: 1, from: 'kazw', body: 'first', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 2, from: 'agent-sharkfin', body: 'second', sentAt: '2026-12-12T00:01:00Z' },
+      { id: 3, from: 'agent-sharkfin', body: 'third', sentAt: '2026-12-12T00:02:00Z' },
+    ];
+    const el = renderInto(() => (
+      <MessageArea
+        messages={msgs}
+        readCursors={[
+          { username: 'kazw', type: 'user', lastReadMessageId: 2 },
+          { username: 'agent-sharkfin', type: 'agent', lastReadMessageId: 3 },
+        ]}
+      />
+    ));
+
+    const receipts = el.querySelectorAll('.sf-read-receipts');
+    // kazw saw up to id=2 (message index 1), agent-sharkfin's own messages 2 & 3 leave id=1 for non-author receipt.
+    expect(Array.from(receipts).map((r) => r.textContent)).toContain('Seen by kazw');
+    const seenKazw = Array.from(receipts).filter((r) => r.textContent?.includes('kazw'));
+    expect(seenKazw).toHaveLength(1);
+  });
 });

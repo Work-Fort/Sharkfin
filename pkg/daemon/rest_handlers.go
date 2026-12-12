@@ -2,8 +2,10 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -585,6 +587,100 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// --- GET /api/v1/channels/{channel}/read-cursors ---
+
+func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Request) {
+	caller, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
+	if err != nil {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
+		return
+	}
+	isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+	if err != nil {
+		log.Error("rest: check membership", "err", err)
+		http.Error(w, "get read cursors failed", http.StatusInternalServerError)
+		return
+	}
+	if !isMember && !ch.Public {
+		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+		return
+	}
+	resp, err := buildChannelReadCursors(h.store, ch)
+	if err != nil {
+		log.Error("rest: get read cursors", "err", err)
+		http.Error(w, "get read cursors failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// --- POST /api/v1/channels/{channel}/read ---
+
+func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
+	caller, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	ok, err := h.store.HasPermission(identity.Username, "mark_read")
+	if err != nil || !ok {
+		http.Error(w, "permission denied: mark_read", http.StatusForbidden)
+		return
+	}
+	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
+	if err != nil {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		http.Error(w, "forbidden by policy", http.StatusForbidden)
+		return
+	}
+	isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+	if err != nil {
+		log.Error("rest: check membership", "err", err)
+		http.Error(w, "mark read failed", http.StatusInternalServerError)
+		return
+	}
+	if !isMember {
+		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+		return
+	}
+
+	var req struct {
+		MessageID *int64 `json:"message_id"`
+	}
+	if r.Body != nil {
+		var bodyBytes []byte
+		bodyBytes, err = io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		if len(bytes.TrimSpace(bodyBytes)) > 0 {
+			if err := json.Unmarshal(bodyBytes, &req); err != nil {
+				http.Error(w, "invalid request body", http.StatusBadRequest)
+				return
+			}
+		}
+	}
+
+	if err := markReadAndBroadcast(h.store, h.hub, ch, identity.ID, identity.Username, identity.Type, req.MessageID); err != nil {
+		log.Error("rest: mark read", "err", err)
+		http.Error(w, "mark read failed", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // --- POST /api/v1/webhooks ---

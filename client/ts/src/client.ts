@@ -5,6 +5,9 @@ import type {
   User,
   Channel,
   ChannelRenamed,
+  ReadCursor,
+  ChannelReadCursors,
+  ReadCursorUpdated,
   Message,
   BroadcastMessage,
   PresenceUpdate,
@@ -135,6 +138,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
+            break;
+          case "read_cursor.updated":
+            this.emit("read_cursor.updated", toCamel<ReadCursorUpdated>(env.d));
             break;
           case "presence":
             this.emit("presence", toCamel<PresenceUpdate>(env.d));
@@ -268,6 +274,21 @@ export class SharkfinClient extends Emitter {
     const d: Record<string, unknown> = { channel };
     if (messageId != null && messageId > 0) d.message_id = messageId;
     await this.request("mark_read", d);
+  }
+
+  async readCursors(channel: string): Promise<ChannelReadCursors> {
+    const data = (await this.request("read_cursors", { channel })) as {
+      channel: string;
+      channel_uuid?: string;
+      latest_message_id?: number;
+      cursors?: unknown[];
+    };
+    return {
+      channel: data.channel,
+      channelUuid: data.channel_uuid,
+      latestMessageId: data.latest_message_id ?? 0,
+      cursors: toCamelArray<ReadCursor>(data.cursors ?? []),
+    };
   }
 
   // --- DMs ---

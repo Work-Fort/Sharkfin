@@ -917,3 +917,36 @@ func TestRenameChannelWS(t *testing.T) {
 		t.Fatalf("RenameChannel: %v", err)
 	}
 }
+
+func TestReadCursorsWS(t *testing.T) {
+	srv, wsURL := mockServer(t, func(conn *websocket.Conn) {
+		readReqAndReply(t, conn, map[string]any{
+			"channel":           "sharkfin",
+			"channel_uuid":      "550e8400-e29b-41d4-a716-446655440000",
+			"latest_message_id": 12,
+			"cursors": []map[string]any{
+				{
+					"username":             "kazw",
+					"type":                 "user",
+					"last_read_message_id": 12,
+					"updated_at":           "2026-12-12T00:00:00Z",
+				},
+			},
+		})
+	})
+	defer srv.Close()
+
+	c, err := Dial(context.Background(), wsURL)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+
+	res, err := c.ReadCursors(context.Background(), "sharkfin")
+	if err != nil {
+		t.Fatalf("ReadCursors: %v", err)
+	}
+	if res.LatestMessageID != 12 || len(res.Cursors) != 1 || res.Cursors[0].Username != "kazw" {
+		t.Fatalf("unexpected ReadCursors: %+v", res)
+	}
+}

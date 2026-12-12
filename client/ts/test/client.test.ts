@@ -293,4 +293,75 @@ describe("SharkfinClient", () => {
       { id: 4, uuid: "550e8400-e29b-41d4-a716-446655440000", oldName: "agent-ops", newName: "ops" },
     ]);
   });
+
+  it("readCursors converts nested cursor fields and emits read_cursor.updated", async () => {
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("read_cursors");
+        expect(req.d).toEqual({ channel: "sharkfin" });
+        ws.send(JSON.stringify({
+          type: "reply",
+          ref: req.ref,
+          ok: true,
+          d: {
+            channel: "sharkfin",
+            channel_uuid: "uuid-sf",
+            latest_message_id: 12,
+            cursors: [
+              {
+                username: "kazw",
+                type: "user",
+                last_read_message_id: 10,
+                updated_at: "2026-12-12T00:00:00Z",
+              },
+            ],
+          },
+        }));
+        ws.send(JSON.stringify({
+          type: "read_cursor.updated",
+          d: {
+            channel: "sharkfin",
+            channel_uuid: "uuid-sf",
+            username: "kazw",
+            type: "user",
+            last_read_message_id: 12,
+            updated_at: "2026-12-12T00:05:00Z",
+          },
+        }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const pushed: unknown[] = [];
+    client.on("read_cursor.updated", (ev) => pushed.push(ev));
+
+    const res = await client.readCursors("sharkfin");
+    expect(res).toEqual({
+      channel: "sharkfin",
+      channelUuid: "uuid-sf",
+      latestMessageId: 12,
+      cursors: [
+        {
+          username: "kazw",
+          type: "user",
+          lastReadMessageId: 10,
+          updatedAt: "2026-12-12T00:00:00Z",
+        },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pushed).toEqual([
+      {
+        channel: "sharkfin",
+        channelUuid: "uuid-sf",
+        username: "kazw",
+        type: "user",
+        lastReadMessageId: 12,
+        updatedAt: "2026-12-12T00:05:00Z",
+      },
+    ]);
+  });
 });

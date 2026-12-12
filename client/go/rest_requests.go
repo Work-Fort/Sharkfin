@@ -53,6 +53,28 @@ func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string)
 	return err
 }
 
+// ReadCursors retrieves member read cursors for a channel or DM.
+func (c *RESTClient) ReadCursors(ctx context.Context, channel string) (*ChannelReadCursors, error) {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/read-cursors"
+	var out ChannelReadCursors
+	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MarkRead advances the caller's read cursor in a channel or DM.
+// If messageID is nil, advances to the latest message.
+func (c *RESTClient) MarkRead(ctx context.Context, channel string, messageID *int64) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/read"
+	var body any
+	if messageID != nil {
+		body = map[string]any{"message_id": *messageID}
+	}
+	_, err := c.transport.do(ctx, http.MethodPost, path, body, nil)
+	return err
+}
+
 // --- Messages ---
 
 // SendMessage sends a message to a channel. Returns the message ID

@@ -6,6 +6,7 @@ import { createMessageStore } from './messages';
 import { createUserStore } from './users';
 import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
+import { createReadCursorStore } from './read-cursors';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
 const [loading, setLoading] = createSignal(true);
@@ -37,7 +38,8 @@ function createStores() {
     const found = channels.channels().find((c) => c.name === ch);
     return found ? found.member : true;
   });
-  return { channels, messages, users, unread, permissions: _permissions! };
+  const readCursors = createReadCursorStore(client, channels.activeChannel);
+  return { channels, messages, users, unread, readCursors, permissions: _permissions! };
 }
 
 function refreshAll(): void {
@@ -65,8 +67,10 @@ function refreshAll(): void {
     .catch(() => {});
   client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
   stores.messages.refresh().catch(() => {});
+  stores.readCursors.refresh().catch(() => {});
 
-  if (activeCh) {
+  const visible = typeof document === 'undefined' || !document.hidden;
+  if (activeCh && visible) {
     const chObj = stores.channels.channels().find((c) => c.name === activeCh);
     if (!chObj || chObj.member) {
       client.markRead(activeCh).catch(() => {});
