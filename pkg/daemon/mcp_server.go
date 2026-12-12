@@ -52,6 +52,9 @@ var toolPermissions = map[string]string{
 	"grant_permission":  "manage_roles",
 	"revoke_permission": "manage_roles",
 	"list_roles":        "manage_roles",
+	"reaction_add":      "send_message",
+	"reaction_remove":   "send_message",
+	"reaction_list":     "history",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -119,6 +122,9 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newRegisterWebhookTool(), Handler: s.handleRegisterWebhook},
 		server.ServerTool{Tool: newUnregisterWebhookTool(), Handler: s.handleUnregisterWebhook},
 		server.ServerTool{Tool: newListWebhooksTool(), Handler: s.handleListWebhooks},
+		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
+		server.ServerTool{Tool: newReactionRemoveTool(), Handler: s.handleReactionRemove},
+		server.ServerTool{Tool: newReactionListTool(), Handler: s.handleReactionList},
 	)
 
 	return s
@@ -445,14 +451,15 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel  string   `json:"channel"`
-		From     string   `json:"from"`
-		FromType string   `json:"from_type"`
-		Body     string   `json:"body"`
-		SentAt   string   `json:"sent_at"`
-		ThreadID *int64   `json:"thread_id,omitempty"`
-		Mentions []string `json:"mentions,omitempty"`
-		Metadata *string  `json:"metadata,omitempty"`
+		Channel   string                 `json:"channel"`
+		From      string                 `json:"from"`
+		FromType  string                 `json:"from_type"`
+		Body      string                 `json:"body"`
+		SentAt    string                 `json:"sent_at"`
+		ThreadID  *int64                 `json:"thread_id,omitempty"`
+		Mentions  []string               `json:"mentions,omitempty"`
+		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
+		Metadata  *string                `json:"metadata,omitempty"`
 	}
 	var list []msgInfo
 	for _, m := range messages {
@@ -471,14 +478,15 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:  cr.name,
-			From:     m.From,
-			FromType: ft,
-			Body:     m.Body,
-			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID: m.ThreadID,
-			Mentions: m.Mentions,
-			Metadata: m.Metadata,
+			Channel:   cr.name,
+			From:      m.From,
+			FromType:  ft,
+			Body:      m.Body,
+			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:  m.ThreadID,
+			Mentions:  m.Mentions,
+			Reactions: m.Reactions,
+			Metadata:  m.Metadata,
 		})
 	}
 
@@ -621,15 +629,16 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	type msgInfo struct {
-		Channel  string   `json:"channel"`
-		ID       int64    `json:"id"`
-		From     string   `json:"from"`
-		FromType string   `json:"from_type"`
-		Body     string   `json:"body"`
-		SentAt   string   `json:"sent_at"`
-		ThreadID *int64   `json:"thread_id,omitempty"`
-		Mentions []string `json:"mentions,omitempty"`
-		Metadata *string  `json:"metadata,omitempty"`
+		Channel   string                 `json:"channel"`
+		ID        int64                  `json:"id"`
+		From      string                 `json:"from"`
+		FromType  string                 `json:"from_type"`
+		Body      string                 `json:"body"`
+		SentAt    string                 `json:"sent_at"`
+		ThreadID  *int64                 `json:"thread_id,omitempty"`
+		Mentions  []string               `json:"mentions,omitempty"`
+		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
+		Metadata  *string                `json:"metadata,omitempty"`
 	}
 	var list []msgInfo
 	for _, m := range messages {
@@ -638,15 +647,16 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:  channel,
-			ID:       m.ID,
-			From:     m.From,
-			FromType: ft,
-			Body:     m.Body,
-			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID: m.ThreadID,
-			Mentions: m.Mentions,
-			Metadata: m.Metadata,
+			Channel:   channel,
+			ID:        m.ID,
+			From:      m.From,
+			FromType:  ft,
+			Body:      m.Body,
+			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:  m.ThreadID,
+			Mentions:  m.Mentions,
+			Reactions: m.Reactions,
+			Metadata:  m.Metadata,
 		})
 	}
 
@@ -1024,5 +1034,61 @@ func (s *SharkfinMCP) handleListWebhooks(ctx context.Context, _ mcp.CallToolRequ
 		list = append(list, hookInfo{ID: h.ID, URL: h.URL})
 	}
 	data, _ := json.Marshal(list)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+// --- Reaction handlers ---
+
+func (s *SharkfinMCP) handleReactionMutate(ctx context.Context, req mcp.CallToolRequest, mode string) (*mcp.CallToolResult, error) {
+	msgIDPtr := optionalInt64(req, "message_id")
+	if msgIDPtr == nil || *msgIDPtr <= 0 {
+		return mcp.NewToolResultError("message_id is required"), nil
+	}
+	emoji := req.GetString("emoji", "")
+
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	var bus domain.EventBus
+	if s.hub != nil {
+		bus = s.hub.bus
+	}
+	res, status, err := executeReactionMutation(s.store, s.hub, bus, s.policy, callerFromCtx(ctx), identity, *msgIDPtr, emoji, mode)
+	if err != nil {
+		if status >= 500 {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleReactionAdd(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return s.handleReactionMutate(ctx, req, "add")
+}
+
+func (s *SharkfinMCP) handleReactionRemove(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return s.handleReactionMutate(ctx, req, "remove")
+}
+
+func (s *SharkfinMCP) handleReactionList(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	msgIDPtr := optionalInt64(req, "message_id")
+	if msgIDPtr == nil || *msgIDPtr <= 0 {
+		return mcp.NewToolResultError("message_id is required"), nil
+	}
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	res, status, err := executeReactionList(s.store, s.policy, callerFromCtx(ctx), identity, *msgIDPtr)
+	if err != nil {
+		if status >= 500 {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
 }

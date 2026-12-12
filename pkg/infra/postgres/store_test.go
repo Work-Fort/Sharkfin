@@ -35,7 +35,7 @@ func newTestStore(t *testing.T) *Store {
 			"policy_revisions",
 			"mention_group_members", "mention_groups",
 			"sessions",
-			"read_cursors", "message_mentions", "messages",
+			"read_cursors", "message_reactions", "message_mentions", "messages",
 			"channel_members", "channels",
 			"role_permissions", "permissions", "roles",
 			"settings", "identities",
@@ -61,7 +61,7 @@ func newTestStore(t *testing.T) *Store {
 		"policy_revisions",
 		"mention_group_members", "mention_groups",
 		"sessions",
-		"read_cursors", "message_mentions", "messages",
+		"read_cursors", "message_reactions", "message_mentions", "messages",
 		"channel_members", "channels",
 		"role_permissions", "permissions", "roles",
 		"settings", "identities",
@@ -1633,6 +1633,79 @@ func TestPolicyRevisions(t *testing.T) {
 	require.Len(t, revs, 2)
 	require.Equal(t, r2.Version, revs[0].Version)
 	require.Equal(t, r1.Version, revs[1].Version)
+}
+
+func TestMessageReactions(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	bobID := upsertTestIdentity(t, s, "bob")
+
+	chID, err := s.CreateChannel("react-test", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+
+	msgID, err := s.SendMessage(chID, aliceID, "hello reactions", nil, nil, nil)
+	require.NoError(t, err)
+
+	_, err = s.GetMessageByID(999999)
+	require.ErrorIs(t, err, domain.ErrMessageNotFound)
+
+	added, err := s.AddReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.True(t, added)
+	added, err = s.AddReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.False(t, added)
+
+	added, err = s.AddReaction(msgID, bobID, "👍")
+	require.NoError(t, err)
+	require.True(t, added)
+	time.Sleep(2 * time.Millisecond)
+	added, err = s.AddReaction(msgID, bobID, "🎉")
+	require.NoError(t, err)
+	require.True(t, added)
+
+	groups, err := s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	byEmoji := make(map[string]domain.ReactionGroup, len(groups))
+	for _, g := range groups {
+		byEmoji[g.Emoji] = g
+	}
+	require.Equal(t, 2, byEmoji["👍"].Count)
+	require.Equal(t, []string{"alice", "bob"}, byEmoji["👍"].Users)
+	require.Equal(t, 1, byEmoji["🎉"].Count)
+	require.Equal(t, []string{"bob"}, byEmoji["🎉"].Users)
+
+	gotMsg, err := s.GetMessageByID(msgID)
+	require.NoError(t, err)
+	require.Len(t, gotMsg.Reactions, 2)
+
+	msgs, err := s.GetMessages(chID, nil, nil, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Equal(t, groups, msgs[0].Reactions)
+
+	removed, err := s.RemoveReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.True(t, removed)
+	removed, err = s.RemoveReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.False(t, removed)
+
+	groups, err = s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	byEmoji = make(map[string]domain.ReactionGroup, len(groups))
+	for _, g := range groups {
+		byEmoji[g.Emoji] = g
+	}
+	require.Equal(t, 1, byEmoji["👍"].Count)
+	require.Equal(t, []string{"bob"}, byEmoji["👍"].Users)
+
+	require.NoError(t, s.WipeAll())
+	groups, err = s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Empty(t, groups)
 }
 
 // --- Compile-time check ---

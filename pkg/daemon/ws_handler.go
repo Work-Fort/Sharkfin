@@ -332,6 +332,30 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.handleWSMentionGroupRemoveMember(sendCh, req.Ref, req.D, username)
 			}
+		case "reaction_add":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "send_message") {
+				h.handleWSReactionMutate(sendCh, req.Ref, req.D, caller, username, "add")
+			}
+		case "reaction_remove":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "send_message") {
+				h.handleWSReactionMutate(sendCh, req.Ref, req.D, caller, username, "remove")
+			}
+		case "reaction_toggle":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "send_message") {
+				h.handleWSReactionMutate(sendCh, req.Ref, req.D, caller, username, "toggle")
+			}
+		case "reaction_list":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
+				h.handleWSReactionList(sendCh, req.Ref, req.D, caller, username)
+			}
 		default:
 			sendError(sendCh, req.Ref, fmt.Sprintf("unknown type: %s", req.Type))
 		}
@@ -742,14 +766,15 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	}
 
 	type msgInfo struct {
-		ID       int64    `json:"id"`
-		From     string   `json:"from"`
-		FromType string   `json:"from_type"`
-		Body     string   `json:"body"`
-		SentAt   string   `json:"sent_at"`
-		ThreadID *int64   `json:"thread_id,omitempty"`
-		Mentions []string `json:"mentions,omitempty"`
-		Metadata *string  `json:"metadata,omitempty"`
+		ID        int64                  `json:"id"`
+		From      string                 `json:"from"`
+		FromType  string                 `json:"from_type"`
+		Body      string                 `json:"body"`
+		SentAt    string                 `json:"sent_at"`
+		ThreadID  *int64                 `json:"thread_id,omitempty"`
+		Mentions  []string               `json:"mentions,omitempty"`
+		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
+		Metadata  *string                `json:"metadata,omitempty"`
 	}
 	var list []msgInfo
 	for _, m := range messages {
@@ -758,14 +783,15 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			ID:       m.ID,
-			From:     m.From,
-			FromType: ft,
-			Body:     m.Body,
-			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID: m.ThreadID,
-			Mentions: m.Mentions,
-			Metadata: m.Metadata,
+			ID:        m.ID,
+			From:      m.From,
+			FromType:  ft,
+			Body:      m.Body,
+			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:  m.ThreadID,
+			Mentions:  m.Mentions,
+			Reactions: m.Reactions,
+			Metadata:  m.Metadata,
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"channel": d.Channel, "messages": list})
@@ -808,14 +834,15 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel  string   `json:"channel"`
-		From     string   `json:"from"`
-		FromType string   `json:"from_type"`
-		Body     string   `json:"body"`
-		SentAt   string   `json:"sent_at"`
-		ThreadID *int64   `json:"thread_id,omitempty"`
-		Mentions []string `json:"mentions,omitempty"`
-		Metadata *string  `json:"metadata,omitempty"`
+		Channel   string                 `json:"channel"`
+		From      string                 `json:"from"`
+		FromType  string                 `json:"from_type"`
+		Body      string                 `json:"body"`
+		SentAt    string                 `json:"sent_at"`
+		ThreadID  *int64                 `json:"thread_id,omitempty"`
+		Mentions  []string               `json:"mentions,omitempty"`
+		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
+		Metadata  *string                `json:"metadata,omitempty"`
 	}
 	var list []msgInfo
 	for _, m := range messages {
@@ -834,14 +861,15 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:  cr.name,
-			From:     m.From,
-			FromType: ft,
-			Body:     m.Body,
-			SentAt:   m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID: m.ThreadID,
-			Mentions: m.Mentions,
-			Metadata: m.Metadata,
+			Channel:   cr.name,
+			From:      m.From,
+			FromType:  ft,
+			Body:      m.Body,
+			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:  m.ThreadID,
+			Mentions:  m.Mentions,
+			Reactions: m.Reactions,
+			Metadata:  m.Metadata,
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list})
@@ -1222,4 +1250,51 @@ func writeWSJSON(conn *websocket.Conn, v interface{}) error {
 		return err
 	}
 	return conn.WriteMessage(websocket.TextMessage, data)
+}
+
+func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, mode string) {
+	var d struct {
+		MessageID int64  `json:"message_id"`
+		Emoji     string `json:"emoji"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	identity, err := h.store.GetIdentityByUsername(username)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	var bus domain.EventBus
+	if h.hub != nil {
+		bus = h.hub.bus
+	}
+	res, _, err := executeReactionMutation(h.store, h.hub, bus, h.policy, caller, identity, d.MessageID, d.Emoji, mode)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d struct {
+		MessageID int64 `json:"message_id"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	identity, err := h.store.GetIdentityByUsername(username)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	res, _, err := executeReactionList(h.store, h.policy, caller, identity, d.MessageID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
 }

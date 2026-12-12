@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -28,9 +29,52 @@ var (
 	ErrMaxChannelDepth = errors.New("sub-channels cannot be nested more than 2 levels deep")
 	// ErrInvalidParentChannel is returned when creating a sub-channel under a DM or non-channel.
 	ErrInvalidParentChannel = errors.New("parent must be a top-level non-DM channel")
+	// ErrMessageNotFound is returned when a requested message does not exist.
+	ErrMessageNotFound = errors.New("message not found")
+	// ErrInvalidReactionEmoji is returned when a reaction emoji is empty or invalid.
+	ErrInvalidReactionEmoji = errors.New("invalid reaction emoji")
 )
 
 var channelNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+var reactionShortcodes = map[string]string{
+	"+1":               "👍",
+	"thumbsup":         "👍",
+	"thumbs_up":        "👍",
+	"-1":               "👎",
+	"thumbsdown":       "👎",
+	"thumbs_down":      "👎",
+	"heart":            "❤️",
+	"check":            "✅",
+	"white_check_mark": "✅",
+	"eyes":             "👀",
+	"rocket":           "🚀",
+	"fire":             "🔥",
+	"tada":             "🎉",
+	"party":            "🎉",
+}
+
+// NormalizeReactionEmoji validates and normalizes an emoji or ASCII shortcode
+// into a canonical emoji string.
+func NormalizeReactionEmoji(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", ErrInvalidReactionEmoji
+	}
+	alias := strings.ToLower(strings.Trim(s, ":"))
+	if mapped, ok := reactionShortcodes[alias]; ok {
+		s = mapped
+	}
+	if !utf8.ValidString(s) || len(s) > 64 || utf8.RuneCountInString(s) > 16 {
+		return "", ErrInvalidReactionEmoji
+	}
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
+			return "", ErrInvalidReactionEmoji
+		}
+	}
+	return s, nil
+}
 
 // ValidateChannelName checks that name is 1-64 characters of [a-zA-Z0-9_-].
 func ValidateChannelName(name string) error {
@@ -190,6 +234,13 @@ type ChannelWatch struct {
 	NotifyLevel string
 }
 
+// ReactionGroup aggregates reactions of one emoji on a message.
+type ReactionGroup struct {
+	Emoji string   `json:"emoji"`
+	Count int      `json:"count"`
+	Users []string `json:"users"`
+}
+
 type Message struct {
 	ID         int64
 	ChannelID  int64
@@ -199,6 +250,7 @@ type Message struct {
 	Body       string
 	ThreadID   *int64
 	Mentions   []string
+	Reactions  []ReactionGroup
 	Metadata   *string // JSON string, nullable
 	CreatedAt  time.Time
 }
@@ -304,7 +356,23 @@ const (
 	EventChannelRenamed    = "channel.renamed"
 	EventChannelArchived   = "channel.archived"
 	EventReadCursorUpdated = "read_cursor.updated"
+	EventReactionAdded     = "reaction.added"
+	EventReactionRemoved   = "reaction.removed"
 )
+
+// ReactionEvent is the EventBus payload emitted when a reaction is added or removed.
+type ReactionEvent struct {
+	ChannelID   int64
+	ChannelUUID string
+	ChannelName string
+	ChannelType string
+	MessageID   int64
+	Emoji       string
+	Username    string
+	IdentityID  string
+	Added       bool
+	Reactions   []ReactionGroup
+}
 
 // MessageEvent is the payload for EventMessageNew.
 type MessageEvent struct {

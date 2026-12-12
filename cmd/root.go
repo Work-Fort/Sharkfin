@@ -18,6 +18,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
 	"github.com/Work-Fort/sharkfin/cmd/policy"
 	"github.com/Work-Fort/sharkfin/cmd/presence"
+	"github.com/Work-Fort/sharkfin/cmd/react"
 	"github.com/Work-Fort/sharkfin/cmd/readstatus"
 	"github.com/Work-Fort/sharkfin/cmd/send"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
@@ -107,6 +108,7 @@ func init() {
 	rootCmd.AddCommand(mcpbridge.NewMCPBridgeCmd())
 	rootCmd.AddCommand(policy.NewPolicyCmd())
 	rootCmd.AddCommand(presence.NewPresenceCmd())
+	rootCmd.AddCommand(react.NewReactCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())

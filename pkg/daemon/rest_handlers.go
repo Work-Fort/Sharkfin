@@ -634,13 +634,14 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 	}
 
 	type msgResp struct {
-		ID       int64   `json:"id"`
-		From     string  `json:"from"`
-		FromType string  `json:"from_type"`
-		Body     string  `json:"body"`
-		Metadata *string `json:"metadata,omitempty"`
-		ThreadID *int64  `json:"thread_id,omitempty"`
-		SentAt   string  `json:"sent_at"`
+		ID        int64                  `json:"id"`
+		From      string                 `json:"from"`
+		FromType  string                 `json:"from_type"`
+		Body      string                 `json:"body"`
+		Metadata  *string                `json:"metadata,omitempty"`
+		ThreadID  *int64                 `json:"thread_id,omitempty"`
+		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
+		SentAt    string                 `json:"sent_at"`
 	}
 	out := make([]msgResp, 0, len(msgs))
 	for _, m := range msgs {
@@ -649,13 +650,14 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 			ft = "user"
 		}
 		out = append(out, msgResp{
-			ID:       m.ID,
-			From:     m.From,
-			FromType: ft,
-			Body:     m.Body,
-			Metadata: m.Metadata,
-			ThreadID: m.ThreadID,
-			SentAt:   m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			ID:        m.ID,
+			From:      m.From,
+			FromType:  ft,
+			Body:      m.Body,
+			Metadata:  m.Metadata,
+			ThreadID:  m.ThreadID,
+			Reactions: m.Reactions,
+			SentAt:    m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -1122,4 +1124,106 @@ func (h *RESTHandler) handleAdminDeactivateIdentity(w http.ResponseWriter, r *ht
 
 func (h *RESTHandler) handleAdminReactivateIdentity(w http.ResponseWriter, r *http.Request) {
 	h.handleAdminSetIdentityDeactivated(w, r, false)
+}
+
+func parseReactionMessageID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	msgID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || msgID <= 0 {
+		http.Error(w, "invalid message id", http.StatusBadRequest)
+		return 0, false
+	}
+	return msgID, true
+}
+
+func (h *RESTHandler) handleListReactions(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	res, status, err := executeReactionList(h.store, h.policy, caller, identity, msgID)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: list reactions", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Emoji  string `json:"emoji"`
+		Toggle bool   `json:"toggle"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	mode := "add"
+	if req.Toggle {
+		mode = "toggle"
+	}
+	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, req.Emoji, mode)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: react", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *RESTHandler) handleAddReaction(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, r.PathValue("emoji"), "add")
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: add reaction", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *RESTHandler) handleRemoveReaction(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, r.PathValue("emoji"), "remove")
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: remove reaction", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

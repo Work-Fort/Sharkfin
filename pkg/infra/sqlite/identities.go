@@ -185,6 +185,7 @@ func (s *Store) IsEmpty() (bool, error) {
 var validWipeTables = map[string]bool{
 	"mention_group_members": true,
 	"mention_groups":        true,
+	"message_reactions":     true,
 	"message_mentions":      true,
 	"read_cursors":          true,
 	"messages":              true,
@@ -201,6 +202,7 @@ func (s *Store) WipeAll() error {
 	tables := []string{
 		"mention_group_members",
 		"mention_groups",
+		"message_reactions",
 		"message_mentions",
 		"read_cursors",
 		"messages",

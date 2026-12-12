@@ -63,6 +63,74 @@ func (s *Store) SendMessage(channelID int64, identityID string, body string, thr
 	return msgID, nil
 }
 
+// GetMessageByID returns a single message by ID along with mentions and reactions.
+func (s *Store) GetMessageByID(messageID int64) (*domain.Message, error) {
+	var m domain.Message
+	err := s.db.QueryRow(`
+		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+		FROM messages m
+		JOIN identities i ON m.identity_id = i.id
+		WHERE m.id = ?
+	`, messageID).Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata)
+	if err == sql.ErrNoRows {
+		return nil, domain.ErrMessageNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get message: %w", err)
+	}
+	msgs := []domain.Message{m}
+	if err := s.loadMentions(msgs); err != nil {
+		return nil, err
+	}
+	if err := s.loadReactions(msgs); err != nil {
+		return nil, err
+	}
+	return &msgs[0], nil
+}
+
+// AddReaction adds an emoji reaction by identityID to messageID.
+// Returns true if a new reaction was inserted, or false if it already existed.
+func (s *Store) AddReaction(messageID int64, identityID string, emoji string) (bool, error) {
+	res, err := s.db.Exec(
+		"INSERT OR IGNORE INTO message_reactions (message_id, identity_id, emoji) VALUES (?, ?, ?)",
+		messageID, identityID, emoji,
+	)
+	if err != nil {
+		return false, fmt.Errorf("add reaction: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("add reaction rows affected: %w", err)
+	}
+	return rows > 0, nil
+}
+
+// RemoveReaction removes an emoji reaction by identityID from messageID.
+// Returns true if a reaction was deleted, or false if none existed.
+func (s *Store) RemoveReaction(messageID int64, identityID string, emoji string) (bool, error) {
+	res, err := s.db.Exec(
+		"DELETE FROM message_reactions WHERE message_id = ? AND identity_id = ? AND emoji = ?",
+		messageID, identityID, emoji,
+	)
+	if err != nil {
+		return false, fmt.Errorf("remove reaction: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("remove reaction rows affected: %w", err)
+	}
+	return rows > 0, nil
+}
+
+// ListReactions returns grouped reactions for a single message.
+func (s *Store) ListReactions(messageID int64) ([]domain.ReactionGroup, error) {
+	msgs := []domain.Message{{ID: messageID}}
+	if err := s.loadReactions(msgs); err != nil {
+		return nil, err
+	}
+	return msgs[0].Reactions, nil
+}
+
 // ImportMessage inserts a message with an explicit created_at timestamp.
 // Used by the backup import to preserve original message timestamps.
 func (s *Store) ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time) (int64, error) {
@@ -173,6 +241,9 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	if err := s.loadMentions(messages); err != nil {
 		return nil, err
 	}
+	if err := s.loadReactions(messages); err != nil {
+		return nil, err
+	}
 	return messages, nil
 }
 
@@ -270,6 +341,9 @@ func (s *Store) GetUnreadMessages(identityID string, channelID *int64, mentionsO
 	}
 
 	if err := s.loadMentions(messages); err != nil {
+		return nil, err
+	}
+	if err := s.loadReactions(messages); err != nil {
 		return nil, err
 	}
 	return messages, nil
@@ -420,6 +494,66 @@ func (s *Store) loadMentions(messages []domain.Message) error {
 		}
 		if idx, ok := idxMap[msgID]; ok {
 			messages[idx].Mentions = append(messages[idx].Mentions, username)
+		}
+	}
+	return rows.Err()
+}
+
+// loadReactions populates the Reactions field for a slice of messages.
+func (s *Store) loadReactions(messages []domain.Message) error {
+	if len(messages) == 0 {
+		return nil
+	}
+
+	idxMap := make(map[int64]int, len(messages))
+	ids := make([]interface{}, len(messages))
+	placeholders := make([]string, len(messages))
+	for i, m := range messages {
+		idxMap[m.ID] = i
+		ids[i] = m.ID
+		placeholders[i] = "?"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT mr.message_id, mr.emoji, i.username
+		FROM message_reactions mr
+		JOIN identities i ON mr.identity_id = i.id
+		WHERE mr.message_id IN (%s)
+		ORDER BY mr.created_at ASC, mr.rowid ASC, mr.emoji ASC, i.username ASC
+	`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.Query(query, ids...)
+	if err != nil {
+		return fmt.Errorf("load reactions: %w", err)
+	}
+	defer rows.Close()
+
+	groupIdx := make([]map[string]int, len(messages))
+	for rows.Next() {
+		var msgID int64
+		var emoji, username string
+		if err := rows.Scan(&msgID, &emoji, &username); err != nil {
+			return fmt.Errorf("scan reaction: %w", err)
+		}
+		mIdx, ok := idxMap[msgID]
+		if !ok {
+			continue
+		}
+		if groupIdx[mIdx] == nil {
+			groupIdx[mIdx] = make(map[string]int)
+		}
+		gIdx, exists := groupIdx[mIdx][emoji]
+		if !exists {
+			gIdx = len(messages[mIdx].Reactions)
+			groupIdx[mIdx][emoji] = gIdx
+			messages[mIdx].Reactions = append(messages[mIdx].Reactions, domain.ReactionGroup{
+				Emoji: emoji,
+				Count: 1,
+				Users: []string{username},
+			})
+		} else {
+			messages[mIdx].Reactions[gIdx].Users = append(messages[mIdx].Reactions[gIdx].Users, username)
+			messages[mIdx].Reactions[gIdx].Count = len(messages[mIdx].Reactions[gIdx].Users)
 		}
 	}
 	return rows.Err()

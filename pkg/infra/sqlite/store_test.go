@@ -1776,6 +1776,78 @@ func TestPolicyRevisions(t *testing.T) {
 	require.Equal(t, int64(1), revs[1].Version)
 }
 
+func TestMessageReactions(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
+
+	chID, err := s.CreateChannel("react-test", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+
+	msgID, err := s.SendMessage(chID, aliceID, "hello reactions", nil, nil, nil)
+	require.NoError(t, err)
+
+	// Not found check
+	_, err = s.GetMessageByID(999999)
+	require.ErrorIs(t, err, domain.ErrMessageNotFound)
+
+	// Add + idempotent duplicate
+	added, err := s.AddReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.True(t, added)
+	added, err = s.AddReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.False(t, added)
+
+	// Second user & second emoji
+	added, err = s.AddReaction(msgID, bobID, "👍")
+	require.NoError(t, err)
+	require.True(t, added)
+	added, err = s.AddReaction(msgID, bobID, "🎉")
+	require.NoError(t, err)
+	require.True(t, added)
+
+	groups, err := s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.Equal(t, "👍", groups[0].Emoji)
+	require.Equal(t, 2, groups[0].Count)
+	require.Equal(t, []string{"alice", "bob"}, groups[0].Users)
+	require.Equal(t, "🎉", groups[1].Emoji)
+	require.Equal(t, 1, groups[1].Count)
+	require.Equal(t, []string{"bob"}, groups[1].Users)
+
+	// GetMessageByID and GetMessages include reactions
+	gotMsg, err := s.GetMessageByID(msgID)
+	require.NoError(t, err)
+	require.Len(t, gotMsg.Reactions, 2)
+
+	msgs, err := s.GetMessages(chID, nil, nil, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Equal(t, groups, msgs[0].Reactions)
+
+	// Remove + idempotent remove
+	removed, err := s.RemoveReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.True(t, removed)
+	removed, err = s.RemoveReaction(msgID, aliceID, "👍")
+	require.NoError(t, err)
+	require.False(t, removed)
+
+	groups, err = s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.Equal(t, 1, groups[0].Count)
+	require.Equal(t, []string{"bob"}, groups[0].Users)
+
+	// WipeAll cleans up reactions without FK failures
+	require.NoError(t, s.WipeAll())
+	groups, err = s.ListReactions(msgID)
+	require.NoError(t, err)
+	require.Empty(t, groups)
+}
+
 // --- Compile-time check ---
 
 func TestStoreImplementsDomainStore(t *testing.T) {

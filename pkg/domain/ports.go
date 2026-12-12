@@ -51,6 +51,10 @@ type ChannelStore interface {
 
 type MessageStore interface {
 	SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, error)
+	GetMessageByID(messageID int64) (*Message, error)
+	AddReaction(messageID int64, identityID string, emoji string) (bool, error)
+	RemoveReaction(messageID int64, identityID string, emoji string) (bool, error)
+	ListReactions(messageID int64) ([]ReactionGroup, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)

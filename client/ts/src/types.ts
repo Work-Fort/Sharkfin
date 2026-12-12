@@ -38,6 +38,35 @@ export interface CreateChannelResult {
   parentName?: string;
 }
 
+/** Grouped emoji reactions on a message. */
+export interface ReactionGroup {
+  emoji: string;
+  count: number;
+  users: string[];
+}
+
+/** Result of reaction_add / reaction_remove / reaction_toggle RPC. */
+export interface ReactionResult {
+  messageId: number;
+  channel: string;
+  channelUuid?: string;
+  emoji: string;
+  added: boolean;
+  changed: boolean;
+  reactions: ReactionGroup[];
+}
+
+/** Payload of a reaction.added or reaction.removed broadcast. */
+export interface ReactionEvent {
+  channel: string;
+  channelUuid?: string;
+  channelType: string;
+  messageId: number;
+  emoji: string;
+  username: string;
+  reactions: ReactionGroup[];
+}
+
 /** Message from history or unread_messages response. Wire format uses snake_case. */
 export interface Message {
   id?: number;
@@ -48,6 +77,7 @@ export interface Message {
   sentAt: string;
   threadId?: number;
   mentions?: string[];
+  reactions?: ReactionGroup[];
 }
 
 /** Payload of a message.new broadcast. */

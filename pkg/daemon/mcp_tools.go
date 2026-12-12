@@ -240,3 +240,26 @@ func newListWebhooksTool() mcp.Tool {
 		mcp.WithDescription("List your registered webhooks"),
 	)
 }
+
+func newReactionAddTool() mcp.Tool {
+	return mcp.NewTool("reaction_add",
+		mcp.WithDescription("Add an emoji reaction to a message"),
+		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID to react to")),
+		mcp.WithString("emoji", mcp.Required(), mcp.Description("Emoji or shortcode (e.g. 👍, +1, :rocket:)")),
+	)
+}
+
+func newReactionRemoveTool() mcp.Tool {
+	return mcp.NewTool("reaction_remove",
+		mcp.WithDescription("Remove your emoji reaction from a message"),
+		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID")),
+		mcp.WithString("emoji", mcp.Required(), mcp.Description("Emoji or shortcode to remove")),
+	)
+}
+
+func newReactionListTool() mcp.Tool {
+	return mcp.NewTool("reaction_list",
+		mcp.WithDescription("List reactions grouped by emoji for a message"),
+		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID")),
+	)
+}

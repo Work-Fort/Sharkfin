@@ -477,4 +477,156 @@ describe("SharkfinClient", () => {
     expect(list[0].parentName).toBe("sharkfin");
     expect(list[0].displayName).toBe("debug");
   });
+
+  it("supports reaction RPCs, history reactions, and reaction.added / reaction.removed pushes", async () => {
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        switch (req.type) {
+          case "reaction_add":
+            expect(req.d).toEqual({ message_id: 77, emoji: "👍" });
+            ws.send(JSON.stringify({
+              type: "reaction.added",
+              d: {
+                channel: "sharkfin",
+                channel_uuid: "uuid-sf",
+                channel_type: "channel",
+                message_id: 77,
+                emoji: "👍",
+                username: "alice",
+                reactions: [{ emoji: "👍", count: 1, users: ["alice"] }],
+              },
+            }));
+            ws.send(JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                message_id: 77,
+                channel: "sharkfin",
+                channel_uuid: "uuid-sf",
+                emoji: "👍",
+                added: true,
+                changed: true,
+                reactions: [{ emoji: "👍", count: 1, users: ["alice"] }],
+              },
+            }));
+            break;
+          case "reaction_toggle":
+            expect(req.d).toEqual({ message_id: 77, emoji: "👍" });
+            ws.send(JSON.stringify({
+              type: "reaction.removed",
+              d: {
+                channel: "sharkfin",
+                channel_uuid: "uuid-sf",
+                channel_type: "channel",
+                message_id: 77,
+                emoji: "👍",
+                username: "alice",
+                reactions: [],
+              },
+            }));
+            ws.send(JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                message_id: 77,
+                channel: "sharkfin",
+                emoji: "👍",
+                added: false,
+                changed: true,
+                reactions: [],
+              },
+            }));
+            break;
+          case "reaction_list":
+            expect(req.d).toEqual({ message_id: 77 });
+            ws.send(JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                message_id: 77,
+                channel: "sharkfin",
+                reactions: [{ emoji: "🚀", count: 2, users: ["alice", "bob"] }],
+              },
+            }));
+            break;
+          case "reaction_remove":
+            expect(req.d).toEqual({ message_id: 77, emoji: "🚀" });
+            ws.send(JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                message_id: 77,
+                channel: "sharkfin",
+                emoji: "🚀",
+                added: false,
+                changed: true,
+                reactions: [{ emoji: "🚀", count: 1, users: ["bob"] }],
+              },
+            }));
+            break;
+          case "history":
+            ws.send(JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                messages: [
+                  {
+                    id: 77,
+                    from: "bob",
+                    body: "hello",
+                    sent_at: "2026-12-12T00:00:00Z",
+                    reactions: [{ emoji: "🚀", count: 1, users: ["bob"] }],
+                  },
+                ],
+              },
+            }));
+            break;
+        }
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const addedEvents: unknown[] = [];
+    const removedEvents: unknown[] = [];
+    client.on("reaction.added", (ev) => addedEvents.push(ev));
+    client.on("reaction.removed", (ev) => removedEvents.push(ev));
+
+    const addRes = await client.addReaction(77, "👍");
+    expect(addRes.messageId).toBe(77);
+    expect(addRes.added).toBe(true);
+    expect(addRes.reactions).toEqual([{ emoji: "👍", count: 1, users: ["alice"] }]);
+    expect(addedEvents).toEqual([
+      {
+        channel: "sharkfin",
+        channelUuid: "uuid-sf",
+        channelType: "channel",
+        messageId: 77,
+        emoji: "👍",
+        username: "alice",
+        reactions: [{ emoji: "👍", count: 1, users: ["alice"] }],
+      },
+    ]);
+
+    const toggleRes = await client.toggleReaction(77, "👍");
+    expect(toggleRes.added).toBe(false);
+    expect(removedEvents).toHaveLength(1);
+
+    const listed = await client.listReactions(77);
+    expect(listed).toEqual([{ emoji: "🚀", count: 2, users: ["alice", "bob"] }]);
+
+    const rmRes = await client.removeReaction(77, "🚀");
+    expect(rmRes.added).toBe(false);
+    expect(rmRes.reactions).toEqual([{ emoji: "🚀", count: 1, users: ["bob"] }]);
+
+    const msgs = await client.history("sharkfin");
+    expect(msgs[0].reactions).toEqual([{ emoji: "🚀", count: 1, users: ["bob"] }]);
+  });
 });

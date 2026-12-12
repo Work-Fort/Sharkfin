@@ -143,6 +143,14 @@ func TestFormatNotification(t *testing.T) {
 	if gotJSON != `{"id":5,"channel":"general"}` {
 		t.Fatalf("got %q", gotJSON)
 	}
+
+	withID := chMsg
+	withID.ID = 42
+	gotID := formatNotification(withID, nil, &watchOptions{format: "line"})
+	wantID := "[id=42] #general alice (agent): line1 line2 indent line3"
+	if gotID != wantID {
+		t.Fatalf("got %q, want %q", gotID, wantID)
+	}
 }
 
 func TestCursorLoadSave(t *testing.T) {

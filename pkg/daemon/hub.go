@@ -457,6 +457,90 @@ func (h *Hub) BroadcastReadCursor(
 	h.mu.RUnlock()
 }
 
+// BroadcastReaction sends a reaction.added or reaction.removed event to eligible
+// WebSocket clients and publishes the domain event to the EventBus.
+func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
+	evType := domain.EventReactionAdded
+	if !ev.Added {
+		evType = domain.EventReactionRemoved
+	}
+	d := map[string]interface{}{
+		"channel":      ev.ChannelName,
+		"channel_type": ev.ChannelType,
+		"message_id":   ev.MessageID,
+		"emoji":        ev.Emoji,
+		"username":     ev.Username,
+		"reactions":    ev.Reactions,
+	}
+	if ev.ChannelUUID != "" {
+		d["channel_uuid"] = ev.ChannelUUID
+	}
+	data, _ := json.Marshal(wsEnvelope{
+		Type: evType,
+		D:    d,
+	})
+
+	type target struct {
+		username     string
+		identityID   string
+		authIdentity auth.Identity
+	}
+	h.mu.RLock()
+	polRel := h.policy
+	targets := make([]target, 0, len(h.clients))
+	for _, conns := range h.clients {
+		for client := range conns {
+			targets = append(targets, target{
+				username:     client.username,
+				identityID:   client.identityID,
+				authIdentity: client.authIdentity,
+			})
+			break
+		}
+	}
+	h.mu.RUnlock()
+
+	isPublic := false
+	if ch, chErr := store.GetChannelByID(ev.ChannelID); chErr == nil && ch.Type == "channel" {
+		isPublic = ch.Public
+	}
+
+	eligible := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, isPublic, "read") {
+			continue
+		}
+		if isPublic {
+			eligible[t.username] = true
+			continue
+		}
+		if isMember, err := store.IsChannelMember(ev.ChannelID, t.identityID); err == nil && isMember {
+			eligible[t.username] = true
+		}
+	}
+
+	h.mu.RLock()
+	for uname, conns := range h.clients {
+		if !eligible[uname] {
+			continue
+		}
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+	h.mu.RUnlock()
+
+	if h.bus != nil {
+		h.bus.Publish(domain.Event{
+			Type:    evType,
+			Payload: ev,
+		})
+	}
+}
+
 // wsEnvelope is the JSON envelope for WebSocket messages.
 type wsEnvelope struct {
 	Type string      `json:"type"`

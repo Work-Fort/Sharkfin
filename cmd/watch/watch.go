@@ -628,7 +628,11 @@ func formatNotification(n notificationMsg, raw []byte, opts *watchOptions) strin
 	if opts.prefix != "" {
 		prefix = opts.prefix + " "
 	}
-	return fmt.Sprintf("%s%s %s (%s): %s", prefix, target, n.From, fromType, body)
+	idPrefix := ""
+	if n.ID > 0 {
+		idPrefix = fmt.Sprintf("[id=%d] ", n.ID)
+	}
+	return fmt.Sprintf("%s%s%s %s (%s): %s", prefix, idPrefix, target, n.From, fromType, body)
 }
 
 func runWatch(ctx context.Context, opts *watchOptions) error {

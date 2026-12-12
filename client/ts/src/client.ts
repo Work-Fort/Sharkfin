@@ -11,6 +11,9 @@ import type {
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,
+  ReactionGroup,
+  ReactionResult,
+  ReactionEvent,
   Message,
   BroadcastMessage,
   PresenceUpdate,
@@ -150,6 +153,10 @@ export class SharkfinClient extends Emitter {
             break;
           case "presence":
             this.emit("presence", toCamel<PresenceUpdate>(env.d));
+            break;
+          case "reaction.added":
+          case "reaction.removed":
+            this.emit(env.type, toCamel<ReactionEvent>(env.d));
             break;
           default:
             this.emit(env.type, env.d);
@@ -412,5 +419,29 @@ export class SharkfinClient extends Emitter {
 
   async removeMentionGroupMember(slug: string, username: string): Promise<void> {
     await this.request("mention_group_remove_member", { slug, username });
+  }
+
+  // --- Reactions ---
+
+  async addReaction(messageId: number, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_add", { message_id: messageId, emoji })) as unknown;
+    return toCamel<ReactionResult>(data);
+  }
+
+  async removeReaction(messageId: number, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_remove", { message_id: messageId, emoji })) as unknown;
+    return toCamel<ReactionResult>(data);
+  }
+
+  async toggleReaction(messageId: number, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_toggle", { message_id: messageId, emoji })) as unknown;
+    return toCamel<ReactionResult>(data);
+  }
+
+  async listReactions(messageId: number): Promise<ReactionGroup[]> {
+    const data = (await this.request("reaction_list", { message_id: messageId })) as {
+      reactions?: ReactionGroup[];
+    };
+    return data.reactions ?? [];
   }
 }
