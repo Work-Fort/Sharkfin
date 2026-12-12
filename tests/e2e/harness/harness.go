@@ -805,12 +805,26 @@ func AltDB(t *testing.T) string {
 
 // --- Helpers ---
 
+var (
+	freePortMu sync.Mutex
+	usedPorts  = make(map[string]struct{})
+)
+
 func FreePort() (string, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
+	freePortMu.Lock()
+	defer freePortMu.Unlock()
+
+	for range 64 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return "", err
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		if _, exists := usedPorts[addr]; !exists {
+			usedPorts[addr] = struct{}{}
+			return addr, nil
+		}
 	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return addr, nil
+	return "", fmt.Errorf("failed to allocate unique free port")
 }

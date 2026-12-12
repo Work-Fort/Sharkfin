@@ -39,6 +39,8 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           build-args: VERSION=${{ inputs.tag || github.ref_name }}
           tags: |
             ghcr.io/work-fort/sharkfin:${{ inputs.tag || github.ref_name }}

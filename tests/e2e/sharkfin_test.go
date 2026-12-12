@@ -50,6 +50,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func maybeParallel(t *testing.T) {
+	t.Helper()
+	if os.Getenv("SHARKFIN_DB") == "" {
+		t.Parallel()
+	}
+}
+
 // newMCPClient creates an MCP client with JWT auth and auto-provisions the identity.
 func newMCPClient(t *testing.T, d *harness.Daemon, id, username, displayName, userType string) *harness.Client {
 	t.Helper()
@@ -75,6 +82,7 @@ func newMCPClient(t *testing.T, d *harness.Daemon, id, username, displayName, us
 // to validators, so there is no fallthrough path from JWT-parse-failure to
 // API-key validation.
 func TestInboundMiddleware_BearerForAPIKeyReturns401(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +112,7 @@ func TestInboundMiddleware_BearerForAPIKeyReturns401(t *testing.T) {
 // --- Presence tests ---
 
 func TestPresenceWSDisconnectMarksOffline(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +157,7 @@ func TestPresenceWSDisconnectMarksOffline(t *testing.T) {
 }
 
 func TestPresenceRejectsPlainHTTP(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +179,7 @@ func TestPresenceRejectsPlainHTTP(t *testing.T) {
 }
 
 func TestPresenceHardKillMarksOffline(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +247,7 @@ func TestPresenceHardKillMarksOffline(t *testing.T) {
 // --- Identity tests (Passport auto-provisioning) ---
 
 func TestAutoProvisionOnFirstToolCall(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -268,6 +280,7 @@ func TestAutoProvisionOnFirstToolCall(t *testing.T) {
 // --- MCP Protocol tests ---
 
 func TestInitializeResponse(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -316,6 +329,7 @@ func TestInitializeResponse(t *testing.T) {
 }
 
 func TestToolsList(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -380,6 +394,7 @@ func TestToolsList(t *testing.T) {
 }
 
 func TestToolCallWithInvalidJWT(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -401,6 +416,7 @@ func TestToolCallWithInvalidJWT(t *testing.T) {
 }
 
 func TestUnknownMethod(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -427,6 +443,7 @@ func TestUnknownMethod(t *testing.T) {
 }
 
 func TestUnknownTool(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -453,6 +470,7 @@ func TestUnknownTool(t *testing.T) {
 }
 
 func TestInvalidJSON(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -481,6 +499,7 @@ func TestInvalidJSON(t *testing.T) {
 }
 
 func TestMethodNotAllowed(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -508,6 +527,7 @@ func TestMethodNotAllowed(t *testing.T) {
 // --- Channel tests ---
 
 func TestChannelCreateAndList(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -572,6 +592,7 @@ func TestChannelCreateAndList(t *testing.T) {
 }
 
 func TestPrivateChannelVisibility(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -640,6 +661,7 @@ func TestPrivateChannelVisibility(t *testing.T) {
 }
 
 func TestPublicChannelVisibleToAll(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -690,6 +712,7 @@ func TestPublicChannelVisibleToAll(t *testing.T) {
 }
 
 func TestChannelCreatePermissionDenied(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -723,6 +746,7 @@ func TestChannelCreatePermissionDenied(t *testing.T) {
 }
 
 func TestChannelInvite(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -789,6 +813,7 @@ func TestChannelInvite(t *testing.T) {
 }
 
 func TestChannelInviteByNonMember(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -835,6 +860,7 @@ func TestChannelInviteByNonMember(t *testing.T) {
 // --- Messaging tests ---
 
 func TestSendAndReceiveMessage(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -909,6 +935,7 @@ func TestSendAndReceiveMessage(t *testing.T) {
 }
 
 func TestUnreadMessagesAreConsumed(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1007,6 +1034,7 @@ func TestUnreadMessagesAreConsumed(t *testing.T) {
 }
 
 func TestUnreadFilterByChannel(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1091,6 +1119,7 @@ func TestUnreadFilterByChannel(t *testing.T) {
 }
 
 func TestSendToNonexistentChannel(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1116,6 +1145,7 @@ func TestSendToNonexistentChannel(t *testing.T) {
 }
 
 func TestNonParticipantCannotSend(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1162,6 +1192,7 @@ func TestNonParticipantCannotSend(t *testing.T) {
 }
 
 func TestMultipleMessagesOrdering(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1229,6 +1260,7 @@ func TestMultipleMessagesOrdering(t *testing.T) {
 }
 
 func TestMCPHistory(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1325,6 +1357,7 @@ func TestMCPHistory(t *testing.T) {
 // --- Integration tests ---
 
 func TestBridgeEndToEnd(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1439,6 +1472,7 @@ func TestBridgeEndToEnd(t *testing.T) {
 }
 
 func TestPresenceExitsOnDaemonRestart(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1494,6 +1528,7 @@ func TestPresenceExitsOnDaemonRestart(t *testing.T) {
 // --- WebSocket chat tests ---
 
 func TestWSConnectAndUserList(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1542,6 +1577,7 @@ func TestWSConnectAndUserList(t *testing.T) {
 }
 
 func TestWSChannelCreateAndInvite(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1609,6 +1645,7 @@ func TestWSChannelCreateAndInvite(t *testing.T) {
 }
 
 func TestWSSendAndBroadcast(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1690,6 +1727,7 @@ func TestWSSendAndBroadcast(t *testing.T) {
 }
 
 func TestWSHistory(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1752,6 +1790,7 @@ func TestWSHistory(t *testing.T) {
 }
 
 func TestWSUnreadMessages(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1834,6 +1873,7 @@ func TestWSUnreadMessages(t *testing.T) {
 }
 
 func TestWSMentions(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1926,6 +1966,7 @@ func TestWSMentions(t *testing.T) {
 }
 
 func TestWSMentionInvalidUser(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -1966,6 +2007,7 @@ func TestWSMentionInvalidUser(t *testing.T) {
 }
 
 func TestWSThreadReply(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2067,6 +2109,7 @@ func TestWSThreadReply(t *testing.T) {
 }
 
 func TestWSNestedReplyRejected(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2124,6 +2167,7 @@ func TestWSNestedReplyRejected(t *testing.T) {
 }
 
 func TestWSAndMCPInterop(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2197,6 +2241,7 @@ func TestWSAndMCPInterop(t *testing.T) {
 // --- Unread counts and mark_read tests ---
 
 func TestUnreadCounts(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2291,6 +2336,7 @@ func TestUnreadCounts(t *testing.T) {
 }
 
 func TestMarkReadForwardOnly(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2383,6 +2429,7 @@ func TestMarkReadForwardOnly(t *testing.T) {
 }
 
 func TestWSUnreadCountsAndMarkRead(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2486,6 +2533,7 @@ func TestWSUnreadCountsAndMarkRead(t *testing.T) {
 // --- Webhook notification tests ---
 
 func TestWebhookOnMention(t *testing.T) {
+	maybeParallel(t)
 	var mu sync.Mutex
 	var received []map[string]interface{}
 
@@ -2561,6 +2609,7 @@ func TestWebhookOnMention(t *testing.T) {
 }
 
 func TestWebhookOnDM(t *testing.T) {
+	maybeParallel(t)
 	var mu sync.Mutex
 	var received []map[string]interface{}
 
@@ -2630,6 +2679,7 @@ func TestWebhookOnDM(t *testing.T) {
 // --- RBAC, Presence, and Agent tests ---
 
 func TestRBACDefaultPermissions(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2686,6 +2736,7 @@ func TestRBACDefaultPermissions(t *testing.T) {
 }
 
 func TestRBACAdminCanManageRoles(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2732,6 +2783,7 @@ func TestRBACAdminCanManageRoles(t *testing.T) {
 }
 
 func TestCapabilitiesQueryMCP(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2787,6 +2839,7 @@ func TestCapabilitiesQueryMCP(t *testing.T) {
 }
 
 func TestCapabilitiesQueryWS(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2847,6 +2900,7 @@ func TestCapabilitiesQueryWS(t *testing.T) {
 }
 
 func TestPresenceBroadcastOnWS(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -2925,6 +2979,7 @@ func TestPresenceBroadcastOnWS(t *testing.T) {
 }
 
 func TestActiveIdleState(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3016,6 +3071,7 @@ func TestActiveIdleState(t *testing.T) {
 }
 
 func TestNotificationsOnlyMode(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3136,6 +3192,7 @@ func TestNotificationsOnlyMode(t *testing.T) {
 }
 
 func TestIdentityTypeFromJWT(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3180,6 +3237,7 @@ func TestIdentityTypeFromJWT(t *testing.T) {
 }
 
 func TestUserTypeOnWSConnect(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3232,6 +3290,7 @@ func TestUserTypeOnWSConnect(t *testing.T) {
 }
 
 func TestWebhookNotFiredWithoutMention(t *testing.T) {
+	maybeParallel(t)
 	var mu sync.Mutex
 	var received []map[string]interface{}
 
@@ -3293,6 +3352,7 @@ func TestWebhookNotFiredWithoutMention(t *testing.T) {
 // --- Backup tests ---
 
 func TestBackupExportImport(t *testing.T) {
+	maybeParallel(t)
 	passphrase := "test-passphrase"
 
 	// Resolve the DB DSN that daemon A (and the export CLI) will use.
@@ -3456,6 +3516,7 @@ func setupPresenceUser(t *testing.T, d *harness.Daemon, id, username, displayNam
 }
 
 func TestPresenceNotificationOnMention(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3529,6 +3590,7 @@ func TestPresenceNotificationOnMention(t *testing.T) {
 }
 
 func TestPresenceNotificationOnDM(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3591,6 +3653,7 @@ func TestPresenceNotificationOnDM(t *testing.T) {
 }
 
 func TestPresenceNoNotificationWithoutMention(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3636,6 +3699,7 @@ func TestPresenceNoNotificationWithoutMention(t *testing.T) {
 }
 
 func TestBridgeNotification(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3708,6 +3772,7 @@ func TestBridgeNotification(t *testing.T) {
 }
 
 func TestWSMentionGroupCRUD(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)
@@ -3786,6 +3851,7 @@ func TestWSMentionGroupCRUD(t *testing.T) {
 }
 
 func TestWSMentionGroupExpansion(t *testing.T) {
+	maybeParallel(t)
 	addr, err := harness.FreePort()
 	if err != nil {
 		t.Fatal(err)

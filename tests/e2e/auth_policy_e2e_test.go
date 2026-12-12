@@ -32,6 +32,7 @@ import (
 )
 
 func TestE2E_PolicyCheckCLI(t *testing.T) {
+	maybeParallel(t)
 	dir := t.TempDir()
 	polPath := filepath.Join(dir, "permissions.hujson")
 	testsPath := filepath.Join(dir, "permissions-tests.hujson")
@@ -80,6 +81,7 @@ func TestE2E_PolicyCheckCLI(t *testing.T) {
 }
 
 func TestE2E_OIDCSessionOfflineAndNotificationReplay(t *testing.T) {
+	maybeParallel(t)
 	dir := t.TempDir()
 
 	// Start minimal OIDC discovery + JWKS server.
@@ -295,6 +297,7 @@ func TestE2E_OIDCSessionOfflineAndNotificationReplay(t *testing.T) {
 }
 
 func TestE2E_MTLSListenerAndSIGHUPPolicyReload(t *testing.T) {
+	maybeParallel(t)
 	dir := t.TempDir()
 
 	genCA := func(cn string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
@@ -453,6 +456,7 @@ func TestE2E_MTLSListenerAndSIGHUPPolicyReload(t *testing.T) {
 }
 
 func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
+	maybeParallel(t)
 	dir := t.TempDir()
 
 	// Start minimal OIDC issuer.

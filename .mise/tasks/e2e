@@ -6,4 +6,26 @@
 set -euo pipefail
 
 export SHARKFIN_BINARY="${MISE_PROJECT_ROOT}/build/sharkfin"
-go test -v -race -p 1 -timeout 240s ./...
+FLAGS=(-v -race -timeout 240s)
+if [[ -n "${SHARKFIN_DB:-}" ]]; then
+  FLAGS+=(-p 1)
+fi
+
+if [[ -n "${E2E_SHARD:-}" && -n "${E2E_SHARDS:-}" ]]; then
+  mapfile -t TESTS < <(go test -list '^Test' . | grep -E '^Test' || true)
+  SELECTED=()
+  for i in "${!TESTS[@]}"; do
+    if (( (i % E2E_SHARDS) + 1 == E2E_SHARD )); then
+      SELECTED+=("${TESTS[$i]}")
+    fi
+  done
+  if (( ${#SELECTED[@]} > 0 )); then
+    PATTERN="^($(IFS='|'; echo "${SELECTED[*]}"))\$"
+    go test "${FLAGS[@]}" -run "$PATTERN" .
+  fi
+  if (( E2E_SHARD == 1 )); then
+    go test "${FLAGS[@]}" ./harness
+  fi
+else
+  go test "${FLAGS[@]}" ./...
+fi

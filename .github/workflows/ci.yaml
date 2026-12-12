@@ -4,18 +4,92 @@ name: CI
 on:
   push:
     branches: [master]
+    paths:
+      - 'client/go/**'
+      - 'client/ts/**'
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  ci:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
-      - run: mise run ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-lint-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-lint-
+      - run: mise run lint
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-unit-${{ hashFiles('go.sum', 'client/go/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-unit-
+      - run: mise run test
+      - run: cd client/go && go test -race ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workfort/sharkfin-client test
+      - run: pnpm --filter @workfort/sharkfin-client build
+      - run: pnpm --filter @workfort/sharkfin-ui test
+      - run: pnpm --filter @workfort/sharkfin-ui typecheck
+      - run: pnpm --filter @workfort/sharkfin-ui build
+
+  e2e-sqlite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-e2e-${{ hashFiles('go.sum', 'tests/e2e/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-e2e-
+      - run: mise run e2e
 
   e2e-postgres:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -33,7 +107,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
-      - run: mise run build:dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-e2e-${{ hashFiles('go.sum', 'tests/e2e/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-e2e-
       - run: mise run e2e
         env:
           SHARKFIN_DB: postgres://sharkfin:sharkfin@localhost:5432/sharkfin_test?sslmode=disable
+          E2E_SHARD: ${{ matrix.shard }}
+          E2E_SHARDS: '3'
