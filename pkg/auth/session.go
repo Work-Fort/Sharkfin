@@ -102,7 +102,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		return Identity{}, nil, ErrInvalidSession
 	}
 	ident, err := m.store.GetIdentityByID(sess.IdentityID)
-	if err != nil {
+	if err != nil || ident.IsDeactivated() {
 		return Identity{}, nil, ErrInvalidSession
 	}
 	groups := make([]string, 0, len(sess.Groups)+1)

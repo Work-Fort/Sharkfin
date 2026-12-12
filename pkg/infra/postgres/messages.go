@@ -507,7 +507,7 @@ func (s *Store) GetUnreadCounts(identityID string) ([]domain.UnreadCount, error)
 			(SELECT last_read_message_id FROM read_cursors
 			 WHERE channel_id = c.id AND identity_id = $1), 0)
 		LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.identity_id = $1
-		WHERE cm.identity_id IS NOT NULL OR (c.type = 'channel' AND c.public = TRUE)
+		WHERE c.archived_at IS NULL AND (cm.identity_id IS NOT NULL OR (c.type = 'channel' AND c.public = TRUE))
 		GROUP BY c.id, c.name, c.type, cm.identity_id
 		HAVING (CASE WHEN cm.identity_id IS NOT NULL THEN COUNT(m.id) ELSE COUNT(mm.message_id) END) > 0
 	`, identityID)

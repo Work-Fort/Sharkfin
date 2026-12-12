@@ -114,4 +114,49 @@ describe('createChannelStore', () => {
     ]);
     expect(store.activeChannel()).toBe('general');
   });
+
+  it('opens archived preview and handles channel.archived events cleanly', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'ops-old', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+      store.setActiveChannel('ops-old');
+    });
+    await flushPromises();
+
+    // Archiving removes channel from sidebar list and switches active channel away.
+    client._emit('channel.archived', {
+      id: 1,
+      uuid: 'uuid-1',
+      name: 'ops-old',
+      archived: true,
+    });
+    expect(store.channels().map((c) => c.name)).toEqual(['general']);
+    expect(store.activeChannel()).toBe('general');
+
+    // Opening archived preview preserves activeChannel despite not being in active list.
+    store.openArchivedChannel({ uuid: 'uuid-1', name: 'ops-old', public: true, member: false, archived: true });
+    expect(store.activeChannel()).toBe('ops-old');
+    expect(store.archivedPreview()?.archived).toBe(true);
+
+    // Unarchiving clears preview and refreshes active channel list.
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'ops-old', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+    client._emit('channel.archived', {
+      id: 1,
+      uuid: 'uuid-1',
+      name: 'ops-old',
+      archived: false,
+    });
+    await flushPromises();
+    expect(store.archivedPreview()).toBeNull();
+    expect(store.channels().map((c) => c.name)).toEqual(['ops-old', 'general']);
+  });
 });

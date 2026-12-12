@@ -18,6 +18,12 @@ var (
 	ErrChannelExists = errors.New("channel name already exists")
 	// ErrCannotRenameDM is returned when attempting to rename a direct message channel.
 	ErrCannotRenameDM = errors.New("cannot rename a direct message")
+	// ErrCannotArchiveDM is returned when attempting to archive a direct message channel.
+	ErrCannotArchiveDM = errors.New("cannot archive a direct message")
+	// ErrCannotArchiveGeneral is returned when attempting to archive #general.
+	ErrCannotArchiveGeneral = errors.New("cannot archive #general")
+	// ErrChannelArchived is returned when mutating or posting into an archived channel.
+	ErrChannelArchived = errors.New("channel is archived")
 )
 
 var channelNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -81,13 +87,19 @@ func RewriteAutoJoinChannel(raw, oldName, newName string) (string, bool) {
 }
 
 type Identity struct {
-	ID          string // Internal stable UUID (never changes after creation)
-	AuthID      string // External subject UUID (may change if user is recreated)
-	Username    string
-	DisplayName string
-	Type        string // "user", "agent", "service"
-	Role        string
-	CreatedAt   time.Time
+	ID            string // Internal stable UUID (never changes after creation)
+	AuthID        string // External subject UUID (may change if user is recreated)
+	Username      string
+	DisplayName   string
+	Type          string // "user", "agent", "service"
+	Role          string
+	CreatedAt     time.Time
+	DeactivatedAt *time.Time
+}
+
+// IsDeactivated reports whether the identity has been deactivated by an admin.
+func (i *Identity) IsDeactivated() bool {
+	return i != nil && i.DeactivatedAt != nil
 }
 
 // Built-in RBAC role names.
@@ -125,12 +137,19 @@ func ValidNotifyLevel(level string) bool {
 }
 
 type Channel struct {
-	ID        int64
-	UUID      string
-	Name      string
-	Public    bool
-	Type      string // "channel" or "dm"
-	CreatedAt time.Time
+	ID         int64
+	UUID       string
+	Name       string
+	Public     bool
+	Type       string // "channel" or "dm"
+	CreatedAt  time.Time
+	ArchivedAt *time.Time
+	ArchivedBy string
+}
+
+// IsArchived reports whether the channel has been archived.
+func (c *Channel) IsArchived() bool {
+	return c != nil && c.ArchivedAt != nil
 }
 
 type ChannelWithMembership struct {
@@ -261,6 +280,7 @@ const (
 	EventMessageNew        = "message.new"
 	EventPresenceUpdate    = "presence.update"
 	EventChannelRenamed    = "channel.renamed"
+	EventChannelArchived   = "channel.archived"
 	EventReadCursorUpdated = "read_cursor.updated"
 )
 

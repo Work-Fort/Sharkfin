@@ -65,6 +65,9 @@ func executeChannelRename(
 	if ch.Type != "channel" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: domain.ErrCannotRenameDM.Error()}
 	}
+	if ch.IsArchived() {
+		return nil, &channelRenameError{status: http.StatusConflict, message: domain.ErrChannelArchived.Error()}
+	}
 	if ch.Name == newName {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "new channel name must be different"}
 	}

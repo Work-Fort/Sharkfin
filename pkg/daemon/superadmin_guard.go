@@ -85,6 +85,27 @@ func validateTargetIdentityMutation(actorRole string, target *domain.Identity) (
 	return 0, nil
 }
 
+func validateIdentityDeactivation(store domain.Store, boot *auth.BootstrapSuperAdmins, actorRole string, target *domain.Identity, deactivate bool) (int, error) {
+	if status, err := validateTargetIdentityMutation(actorRole, target); err != nil {
+		return status, err
+	}
+	if deactivate && target.Role == domain.RoleSuperAdmin {
+		if boot.Matches(target.AuthID, target.Username) {
+			return http.StatusForbidden, errors.New("forbidden: cannot deactivate bootstrap super_admin")
+		}
+		if !target.IsDeactivated() {
+			count, err := store.CountIdentitiesByRole(domain.RoleSuperAdmin)
+			if err != nil {
+				return http.StatusInternalServerError, fmt.Errorf("count super_admin identities: %w", err)
+			}
+			if count <= 1 {
+				return http.StatusBadRequest, errors.New("cannot deactivate the last super_admin")
+			}
+		}
+	}
+	return 0, nil
+}
+
 func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 	if store == nil || hub == nil {
 		return

@@ -134,4 +134,63 @@ describe('ChannelHeader', () => {
     ));
     expect(dmEl.querySelector('void-select.sf-main__notify')).toBeFalsy();
   });
+
+  it('shows Archive next to Rename except on general/DMs and renders Archived/Unarchive state', () => {
+    const onArchive = vi.fn();
+    const onUnarchive = vi.fn();
+
+    const opsEl = renderInto(() => (
+      <ChannelHeader
+        name="ops-old"
+        isPublic={true}
+        isDM={false}
+        onRename={() => {}}
+        onArchive={onArchive}
+        can={(p) => p === 'rename_channel' || p === 'archive_channel'}
+      />
+    ));
+    const archiveBtn = Array.from(opsEl.querySelectorAll('void-button')).find(
+      (b) => b.textContent?.trim() === 'Archive',
+    );
+    expect(archiveBtn).toBeTruthy();
+    archiveBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onArchive).toHaveBeenCalledOnce();
+
+    // Never offer Archive on #general.
+    const generalEl = renderInto(() => (
+      <ChannelHeader
+        name="general"
+        isPublic={true}
+        isDM={false}
+        onArchive={onArchive}
+        can={() => true}
+      />
+    ));
+    expect(
+      Array.from(generalEl.querySelectorAll('void-button')).find((b) => b.textContent?.trim() === 'Archive'),
+    ).toBeFalsy();
+
+    // Archived view shows Archived badge + Unarchive, hides Rename/Invite/Notify.
+    const archivedEl = renderInto(() => (
+      <ChannelHeader
+        name="ops-old"
+        isPublic={false}
+        isDM={false}
+        archived={true}
+        onNotifyChange={() => {}}
+        onRename={() => {}}
+        onInvite={() => {}}
+        onUnarchive={onUnarchive}
+        can={() => true}
+      />
+    ));
+    expect(archivedEl.querySelector('void-badge')?.textContent).toBe('Archived');
+    expect(archivedEl.querySelector('void-select.sf-main__notify')).toBeFalsy();
+    const unarchiveBtn = Array.from(archivedEl.querySelectorAll('void-button')).find(
+      (b) => b.textContent?.trim() === 'Unarchive',
+    );
+    expect(unarchiveBtn).toBeTruthy();
+    unarchiveBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onUnarchive).toHaveBeenCalledOnce();
+  });
 });

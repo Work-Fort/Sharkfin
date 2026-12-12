@@ -6,6 +6,7 @@ import type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelArchived,
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,
@@ -140,6 +141,9 @@ export class SharkfinClient extends Emitter {
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
             break;
+          case "channel.archived":
+            this.emit("channel.archived", toCamel<ChannelArchived>(env.d));
+            break;
           case "read_cursor.updated":
             this.emit("read_cursor.updated", toCamel<ReadCursorUpdated>(env.d));
             break;
@@ -217,9 +221,10 @@ export class SharkfinClient extends Emitter {
 
   // --- Channels ---
 
-  async channels(): Promise<Channel[]> {
-    const data = (await this.request("channel_list")) as { channels: unknown[] };
-    return toCamelArray<Channel>(data.channels);
+  async channels(opts?: { includeArchived?: boolean }): Promise<Channel[]> {
+    const payload = opts?.includeArchived ? { include_archived: true } : undefined;
+    const data = (await this.request("channel_list", payload)) as { channels: unknown[] };
+    return toCamelArray<Channel>(data.channels ?? []);
   }
 
   async createChannel(name: string, isPublic: boolean): Promise<void> {
@@ -236,6 +241,16 @@ export class SharkfinClient extends Emitter {
 
   async renameChannel(channel: string, name: string): Promise<void> {
     await this.request("channel_rename", { channel, name });
+  }
+
+  async archiveChannel(channel: string): Promise<ChannelArchived> {
+    const data = (await this.request("channel_archive", { channel })) as unknown;
+    return toCamel<ChannelArchived>(data);
+  }
+
+  async unarchiveChannel(channel: string): Promise<ChannelArchived> {
+    const data = (await this.request("channel_unarchive", { channel })) as unknown;
+    return toCamel<ChannelArchived>(data);
   }
 
   async setChannelNotify(

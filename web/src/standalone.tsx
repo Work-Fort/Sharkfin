@@ -464,6 +464,16 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <SettingsDialog
             open={settingsOpen()}
             channels={channels.channels()}
+            onViewArchivedChannel={(ch) => {
+              channels.openArchivedChannel?.(ch);
+              setSettingsOpen(false);
+            }}
+            onUsersChanged={() => {
+              getClient().users().then((u) => users.setUsers?.(u)).catch(() => {});
+            }}
+            onChannelsChanged={() => {
+              getClient().channels().then((c) => channels.setChannels?.(c)).catch(() => {});
+            }}
             onClose={() => setSettingsOpen(false)}
           />
         </Show>

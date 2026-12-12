@@ -11,18 +11,36 @@ interface ChannelHeaderProps {
   topic?: string;
   isPublic?: boolean;
   isDM?: boolean;
+  archived?: boolean;
   presenceStatus?: 'online' | 'away' | 'offline';
   notifyLevel?: NotifyLevel;
   notifySaving?: boolean;
   onNotifyChange?: (level: NotifyLevel) => void;
   onInvite?: () => void;
   onRename?: () => void;
+  onArchive?: () => void;
+  onUnarchive?: () => void;
   can?: (permission: string) => boolean;
 }
 
 export function ChannelHeader(props: ChannelHeaderProps) {
-  const canInvite = createMemo(() => !props.isPublic && !!props.onInvite && (!props.can || props.can('invite_channel')));
-  const canRename = createMemo(() => !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')));
+  const canInvite = createMemo(
+    () => !props.archived && !props.isPublic && !!props.onInvite && (!props.can || props.can('invite_channel')),
+  );
+  const canRename = createMemo(
+    () => !props.archived && !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')),
+  );
+  const canArchive = createMemo(
+    () =>
+      !props.archived &&
+      !props.isDM &&
+      props.name.toLowerCase() !== 'general' &&
+      !!props.onArchive &&
+      Boolean(props.can?.('archive_channel')),
+  );
+  const canUnarchive = createMemo(
+    () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
+  );
   const titleLabel = () => props.displayName || props.name;
   const effectiveNotify = (): NotifyLevel => props.notifyLevel || 'none';
 
@@ -35,6 +53,9 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <>
               <span class="sf-main__channel-hash">#</span>
               <span class="sf-main__channel-name">{titleLabel()}</span>
+              <Show when={props.archived}>
+                <void-badge size="sm" variant="outline">Archived</void-badge>
+              </Show>
             </>
           }
         >
@@ -53,7 +74,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           <span class="sf-main__topic">{props.topic}</span>
         </Show>
         <void-spacer />
-        <Show when={!props.isDM && props.onNotifyChange}>
+        <Show when={!props.isDM && !props.archived && props.onNotifyChange}>
           <void-select
             size="sm"
             class="sf-main__notify"
@@ -76,6 +97,16 @@ export function ChannelHeader(props: ChannelHeaderProps) {
         <Show when={canRename()}>
           <void-button size="sm" variant="ghost" on:void-click={() => props.onRename!()}>
             Rename
+          </void-button>
+        </Show>
+        <Show when={canArchive()}>
+          <void-button size="sm" variant="ghost" on:void-click={() => props.onArchive!()}>
+            Archive
+          </void-button>
+        </Show>
+        <Show when={canUnarchive()}>
+          <void-button size="sm" variant="outline" on:void-click={() => props.onUnarchive!()}>
+            Unarchive
           </void-button>
         </Show>
         <Show when={canInvite()}>

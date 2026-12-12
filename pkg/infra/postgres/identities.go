@@ -74,11 +74,24 @@ func (s *Store) UpsertIdentity(authID, username, displayName, identityType, role
 	return s.GetIdentityByID(newID)
 }
 
-func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
+func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {
 	var i domain.Identity
-	err := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at FROM identities WHERE id = $1", id,
-	).Scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt)
+	var deactivatedAt sql.NullTime
+	if err := scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt, &deactivatedAt); err != nil {
+		return domain.Identity{}, err
+	}
+	if deactivatedAt.Valid {
+		t := deactivatedAt.Time
+		i.DeactivatedAt = &t
+	}
+	return i, nil
+}
+
+func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
+	row := s.db.QueryRow(
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities WHERE id = $1", id,
+	)
+	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("identity not found: %s", id)
 	}
@@ -89,10 +102,10 @@ func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
 }
 
 func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error) {
-	var i domain.Identity
-	err := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at FROM identities WHERE username = $1", username,
-	).Scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt)
+	row := s.db.QueryRow(
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities WHERE username = $1", username,
+	)
+	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("identity not found: %s", username)
 	}
@@ -104,7 +117,7 @@ func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error)
 
 func (s *Store) ListIdentities() ([]domain.Identity, error) {
 	rows, err := s.db.Query(
-		"SELECT id, auth_id, username, display_name, type, role, created_at FROM identities ORDER BY username",
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities ORDER BY username",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
@@ -113,13 +126,49 @@ func (s *Store) ListIdentities() ([]domain.Identity, error) {
 
 	var identities []domain.Identity
 	for rows.Next() {
-		var i domain.Identity
-		if err := rows.Scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt); err != nil {
+		i, err := scanIdentity(rows.Scan)
+		if err != nil {
 			return nil, fmt.Errorf("scan identity: %w", err)
 		}
 		identities = append(identities, i)
 	}
 	return identities, rows.Err()
+}
+
+// SetIdentityDeactivated marks an identity deactivated (revoking active sessions)
+// or clears deactivated_at when reactivated.
+func (s *Store) SetIdentityDeactivated(username string, deactivated bool) (*domain.Identity, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var identityID string
+	if err := tx.QueryRow("SELECT id FROM identities WHERE username = $1", username).Scan(&identityID); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("identity not found: %s", username)
+		}
+		return nil, fmt.Errorf("lookup identity: %w", err)
+	}
+
+	if deactivated {
+		if _, err := tx.Exec("UPDATE identities SET deactivated_at = CURRENT_TIMESTAMP WHERE id = $1", identityID); err != nil {
+			return nil, fmt.Errorf("deactivate identity: %w", err)
+		}
+		if _, err := tx.Exec("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE identity_id = $1 AND revoked_at IS NULL", identityID); err != nil {
+			return nil, fmt.Errorf("revoke deactivated sessions: %w", err)
+		}
+	} else {
+		if _, err := tx.Exec("UPDATE identities SET deactivated_at = NULL WHERE id = $1", identityID); err != nil {
+			return nil, fmt.Errorf("reactivate identity: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit identity deactivation: %w", err)
+	}
+	return s.GetIdentityByID(identityID)
 }
 
 // IsEmpty reports whether the identities table has no rows.

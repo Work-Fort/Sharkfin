@@ -21,6 +21,7 @@ type IdentityStore interface {
 	GetIdentityByID(id string) (*Identity, error)
 	GetIdentityByUsername(username string) (*Identity, error)
 	ListIdentities() ([]Identity, error)
+	SetIdentityDeactivated(username string, deactivated bool) (*Identity, error)
 }
 
 type ChannelStore interface {
@@ -30,6 +31,7 @@ type ChannelStore interface {
 	GetChannelByName(name string) (*Channel, error)
 	GetChannelByRef(ref string) (*Channel, error)
 	RenameChannel(id int64, newName string) error
+	SetChannelArchived(id int64, archived bool, archivedBy string) (*Channel, error)
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)
 	ListAllChannelsWithMembership(identityID string) ([]ChannelWithMembership, error)

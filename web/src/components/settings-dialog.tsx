@@ -25,6 +25,16 @@ interface AdminRoleInfo {
   permissions: string[];
 }
 
+interface AdminIdentityInfo {
+  id: string;
+  username: string;
+  display_name?: string;
+  type: string;
+  role: string;
+  deactivated: boolean;
+  deactivated_at?: string;
+}
+
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
 /** Parses server auto_join_channels string into structured entries. Defaults to general:all when unset. */
@@ -59,6 +69,9 @@ export function serializeAutoJoinSetting(entries: AutoJoinEntry[]): string {
 interface SettingsDialogProps {
   open: boolean;
   channels: Channel[];
+  onViewArchivedChannel?: (channel: Channel) => void;
+  onUsersChanged?: () => void;
+  onChannelsChanged?: () => void;
   onClose: () => void;
 }
 
@@ -94,6 +107,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [rolesLoading, setRolesLoading] = createSignal(false);
   const [rolesError, setRolesError] = createSignal('');
   const [roles, setRoles] = createSignal<AdminRoleInfo[]>([]);
+
+  // Archived channels tab state.
+  const [archivedLoading, setArchivedLoading] = createSignal(false);
+  const [archivedBusyRef, setArchivedBusyRef] = createSignal('');
+  const [archivedError, setArchivedError] = createSignal('');
+  const [archivedChannels, setArchivedChannels] = createSignal<Channel[]>([]);
+
+  // Users / deactivated identities tab state.
+  const [usersLoading, setUsersLoading] = createSignal(false);
+  const [usersBusyName, setUsersBusyName] = createSignal('');
+  const [usersError, setUsersError] = createSignal('');
+  const [identities, setIdentities] = createSignal<AdminIdentityInfo[]>([]);
 
   const availableChannels = createMemo(() => {
     const selected = new Set(entries().map((e) => e.channel));
@@ -155,6 +180,120 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
+  async function loadArchivedState() {
+    if (typeof fetch !== 'function') return;
+    setArchivedLoading(true);
+    setArchivedError('');
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/channels?include_archived=true`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as Array<{
+        uuid?: string;
+        name: string;
+        public: boolean;
+        member: boolean;
+        notify_level?: 'all' | 'mentions' | 'none';
+        archived?: boolean;
+        archived_at?: string;
+        archived_by?: string;
+      }>;
+      const list = Array.isArray(data)
+        ? data
+            .filter((c) => Boolean(c.archived))
+            .map<Channel>((c) => ({
+              uuid: c.uuid,
+              name: c.name,
+              public: c.public,
+              member: c.member,
+              notifyLevel: c.notify_level,
+              archived: true,
+              archivedAt: c.archived_at,
+              archivedBy: c.archived_by,
+            }))
+        : [];
+      setArchivedChannels(list);
+    } catch (err) {
+      setArchivedError(err instanceof Error ? err.message : 'Failed to load archived channels.');
+    } finally {
+      setArchivedLoading(false);
+    }
+  }
+
+  async function loadUsersState() {
+    if (typeof fetch !== 'function') return;
+    setUsersLoading(true);
+    setUsersError('');
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/admin/identities`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { identities?: AdminIdentityInfo[] };
+      setIdentities(Array.isArray(data.identities) ? data.identities : []);
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : 'Failed to load users.');
+    } finally {
+      setUsersLoading(false);
+    }
+  }
+
+  async function handleUnarchiveFromSettings(ch: Channel) {
+    const ref = ch.uuid || ch.name;
+    if (!ref || archivedBusyRef() || typeof fetch !== 'function') return;
+    setArchivedBusyRef(ref);
+    setArchivedError('');
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/channels/${encodeURIComponent(ref)}/unarchive`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `Unarchive failed (HTTP ${res.status})`);
+      }
+      await loadArchivedState();
+      props.onChannelsChanged?.();
+    } catch (err) {
+      setArchivedError(err instanceof Error ? err.message : 'Failed to unarchive channel.');
+    } finally {
+      setArchivedBusyRef('');
+    }
+  }
+
+  async function handleToggleIdentityDeactivated(ident: AdminIdentityInfo) {
+    if (!ident.username || usersBusyName() || typeof fetch !== 'function') return;
+    const action = ident.deactivated ? 'reactivate' : 'deactivate';
+    setUsersBusyName(ident.username);
+    setUsersError('');
+    try {
+      const res = await fetch(
+        `${getApiBaseUrl()}/api/v1/admin/identities/${encodeURIComponent(ident.username)}/${action}`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+        },
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `Action failed (HTTP ${res.status})`);
+      }
+      await loadUsersState();
+      props.onUsersChanged?.();
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : 'Failed to update identity status.');
+    } finally {
+      setUsersBusyName('');
+    }
+  }
+
   createEffect(() => {
     if (!props.open) return;
     setError('');
@@ -183,6 +322,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
     void loadPolicyState();
     void loadRolesState();
+    void loadArchivedState();
+    void loadUsersState();
   });
 
   function updateLevel(channel: string, level: NotifyLevel) {
@@ -325,6 +466,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
         >
           <void-tabs-list>
             <void-tabs-trigger value="general">Settings</void-tabs-trigger>
+            <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
+            <void-tabs-trigger value="users">Users</void-tabs-trigger>
             <void-tabs-trigger value="policy">Policy</void-tabs-trigger>
             <void-tabs-trigger value="roles">Roles</void-tabs-trigger>
           </void-tabs-list>
@@ -553,6 +696,115 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </void-button>
                 </Show>
               </void-actions>
+            </void-stack>
+          </void-tabs-content>
+
+          <void-tabs-content value="archived">
+            <void-stack gap="inside">
+              <div class="sf-settings__desc">
+                Archived channels are hidden from the sidebar and read-only. You can inspect message history or unarchive them here.
+              </div>
+
+              <Show when={archivedError()}>
+                <void-alert color="error">
+                  <void-alert-description>{archivedError()}</void-alert-description>
+                </void-alert>
+              </Show>
+
+              <Show when={archivedLoading()}>
+                <void-skeleton shape="text" />
+              </Show>
+
+              <Show when={!archivedLoading() && archivedChannels().length === 0 && !archivedError()}>
+                <div class="sf-muted">No archived channels.</div>
+              </Show>
+
+              <void-stack gap="tight">
+                <For each={archivedChannels()}>
+                  {(ch) => {
+                    const ref = () => ch.uuid || ch.name;
+                    return (
+                      <div class="sf-archived__row">
+                        <span class="sf-settings__channel">#{ch.name}</span>
+                        <Show when={!ch.public}>
+                          <void-badge size="sm" variant="outline">Private</void-badge>
+                        </Show>
+                        <Show when={ch.archivedBy}>
+                          <span class="sf-muted">by {ch.archivedBy}</span>
+                        </Show>
+                        <Show when={props.onViewArchivedChannel}>
+                          <void-button
+                            size="sm"
+                            variant="ghost"
+                            on:void-click={() => props.onViewArchivedChannel!(ch)}
+                          >
+                            View
+                          </void-button>
+                        </Show>
+                        <void-button
+                          size="sm"
+                          variant="outline"
+                          disabled={archivedBusyRef() === ref() || undefined}
+                          on:void-click={() => void handleUnarchiveFromSettings(ch)}
+                        >
+                          {archivedBusyRef() === ref() ? 'Unarchiving…' : 'Unarchive'}
+                        </void-button>
+                      </div>
+                    );
+                  }}
+                </For>
+              </void-stack>
+            </void-stack>
+          </void-tabs-content>
+
+          <void-tabs-content value="users">
+            <void-stack gap="inside">
+              <div class="sf-settings__desc">
+                Deactivated accounts cannot authenticate or receive @mentions and are hidden from autocomplete while retaining historical message attribution.
+              </div>
+
+              <Show when={usersError()}>
+                <void-alert color="error">
+                  <void-alert-description>{usersError()}</void-alert-description>
+                </void-alert>
+              </Show>
+
+              <Show when={usersLoading()}>
+                <void-skeleton shape="text" />
+              </Show>
+
+              <Show when={!usersLoading() && identities().length === 0 && !usersError()}>
+                <div class="sf-muted">No identities returned.</div>
+              </Show>
+
+              <void-stack gap="tight">
+                <For each={identities()}>
+                  {(ident) => (
+                    <div class="sf-users__row">
+                      <span class="sf-settings__channel">
+                        {ident.username}
+                      </span>
+                      <void-badge size="sm" variant="outline">{ident.type}</void-badge>
+                      <void-badge size="sm" variant="outline">{ident.role}</void-badge>
+                      <Show when={ident.deactivated}>
+                        <void-badge size="sm" color="warning">Deactivated</void-badge>
+                      </Show>
+                      <void-button
+                        size="sm"
+                        variant="outline"
+                        disabled={usersBusyName() === ident.username || undefined}
+                        on:void-click={() => void handleToggleIdentityDeactivated(ident)}
+                      >
+                        {usersBusyName() === ident.username
+                          ? 'Updating…'
+                          : ident.deactivated
+                            ? 'Reactivate'
+                            : 'Deactivate'}
+                      </void-button>
+                    </div>
+                  )}
+                </For>
+              </void-stack>
             </void-stack>
           </void-tabs-content>
 

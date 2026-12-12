@@ -43,6 +43,10 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		return auth.Identity{}, nil, errForbidden
 	}
 
+	if existing, lookupErr := store.GetIdentityByUsername(caller.Username); lookupErr == nil && existing.IsDeactivated() {
+		return auth.Identity{}, nil, errForbidden
+	}
+
 	role := caller.Type
 	if role == "" {
 		role = domain.RoleUser
@@ -56,6 +60,9 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	localIdent, err := store.UpsertIdentity(caller.ID, caller.Username, caller.DisplayName, caller.Type, role)
 	if err != nil {
 		return auth.Identity{}, nil, err
+	}
+	if localIdent.IsDeactivated() {
+		return auth.Identity{}, nil, errForbidden
 	}
 
 	if isBootstrapSuper && localIdent.Role != domain.RoleSuperAdmin {
@@ -87,7 +94,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 			continue
 		}
 		seen[name] = true
-		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && !ch.IsArchived() && checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
 				if addErr := store.SetChannelNotifyLevel(ch.ID, localIdent.ID, level); addErr != nil {
 					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "level", level, "err", addErr)

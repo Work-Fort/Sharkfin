@@ -2,12 +2,23 @@
 import { createSignal } from 'solid-js';
 
 const [speakingMessageKey, setSpeakingMessageKey] = createSignal<string | null>(null);
+const [ttsError, setTtsError] = createSignal<{ key: string; message: string } | null>(null);
 
-export { speakingMessageKey };
+export { speakingMessageKey, ttsError };
 
 let playToken = 0;
 let activeUtterances: SpeechSynthesisUtterance[] = [];
 let unloadBound = false;
+let errorClearTimer: ReturnType<typeof setTimeout> | undefined;
+let startupTimer: ReturnType<typeof setTimeout> | undefined;
+
+function reportTtsError(key: string, message: string) {
+  clearTimeout(errorClearTimer);
+  setTtsError({ key, message });
+  errorClearTimer = setTimeout(() => {
+    setTtsError((cur) => (cur?.key === key ? null : cur));
+  }, 5000);
+}
 
 /** Reports whether browser Web Speech synthesis is available in this runtime. */
 export function isTtsSupported(): boolean {
@@ -102,6 +113,7 @@ function bindUnloadCleanup() {
 /** Cancels any active speech synthesis and resets playback state. */
 export function stopSpeaking(): void {
   playToken += 1;
+  clearTimeout(startupTimer);
   activeUtterances = [];
   setSpeakingMessageKey(null);
   if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
@@ -119,6 +131,9 @@ export function speakMessage(key: string, body: string): void {
   bindUnloadCleanup();
   const synth = window.speechSynthesis;
   const token = ++playToken;
+  clearTimeout(startupTimer);
+  clearTimeout(errorClearTimer);
+  setTtsError(null);
   activeUtterances = [];
   synth.cancel();
   setSpeakingMessageKey(key);
@@ -129,6 +144,7 @@ export function speakMessage(key: string, body: string): void {
   const speakNext = () => {
     if (token !== playToken) return;
     if (index >= chunks.length) {
+      clearTimeout(startupTimer);
       activeUtterances = [];
       setSpeakingMessageKey((cur) => (cur === key ? null : cur));
       return;
@@ -142,21 +158,46 @@ export function speakMessage(key: string, body: string): void {
     // Keep strong reference on mobile Chromium until utterance finishes.
     activeUtterances.push(utt);
 
+    let settled = false;
+    if (index === 0) {
+      startupTimer = setTimeout(() => {
+        if (settled || token !== playToken) return;
+        const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+        if (voices.length === 0) {
+          stopSpeaking();
+          reportTtsError(key, 'No browser speech voices available');
+        }
+      }, 1500);
+    }
+
+    utt.onstart = () => {
+      settled = true;
+      clearTimeout(startupTimer);
+    };
     utt.onend = () => {
+      settled = true;
+      clearTimeout(startupTimer);
       if (token !== playToken) return;
       index += 1;
       speakNext();
     };
     utt.onerror = (ev: SpeechSynthesisErrorEvent) => {
+      settled = true;
+      clearTimeout(startupTimer);
       if (token !== playToken) return;
       if (ev?.error === 'canceled' || ev?.error === 'interrupted') {
         return;
       }
       activeUtterances = [];
       setSpeakingMessageKey((cur) => (cur === key ? null : cur));
+      const detail = ev?.error ? `Speech unavailable (${ev.error})` : 'Speech playback failed';
+      reportTtsError(key, detail);
     };
 
     synth.speak(utt);
+    if (typeof synth.resume === 'function') {
+      synth.resume();
+    }
   };
 
   speakNext();
@@ -174,6 +215,9 @@ export function toggleSpeakMessage(key: string, body: string): void {
 /** Clears TTS state between unit tests. */
 export function resetTtsForTests(): void {
   playToken += 1;
+  clearTimeout(startupTimer);
+  clearTimeout(errorClearTimer);
   activeUtterances = [];
   setSpeakingMessageKey(null);
+  setTtsError(null);
 }

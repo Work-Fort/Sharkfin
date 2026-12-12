@@ -17,6 +17,9 @@ export interface Channel {
   public: boolean;
   member: boolean;
   notifyLevel?: NotifyLevel;
+  archived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
 }
 
 /** Message from history or unread_messages response. Wire format uses snake_case. */
@@ -51,6 +54,16 @@ export interface ChannelRenamed {
   uuid: string;
   oldName: string;
   newName: string;
+}
+
+/** Payload of a channel.archived broadcast or RPC reply. */
+export interface ChannelArchived {
+  id: number;
+  uuid: string;
+  name: string;
+  archived: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
 }
 
 /** Single member's read cursor in a channel. */

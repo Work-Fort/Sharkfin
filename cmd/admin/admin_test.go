@@ -248,3 +248,53 @@ func TestAdminPolicyCommands(t *testing.T) {
 	require.Contains(t, revsOut.String(), "v1")
 	require.Contains(t, revsOut.String(), "cutover")
 }
+
+func TestAdminUserDeactivationAndChannelArchiveCommands(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	_, err = s.UpsertIdentity("sub-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	_, err = s.CreateChannel("ops-old", true, nil, "channel")
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	// Deactivate, list, reactivate user.
+	deactCmd := NewAdminCmd()
+	var deactOut bytes.Buffer
+	deactCmd.SetOut(&deactOut)
+	deactCmd.SetArgs([]string{"user", "deactivate", "alice", "--db", dbPath})
+	require.NoError(t, deactCmd.Execute())
+	require.Contains(t, deactOut.String(), "Deactivated identity \"alice\"")
+
+	listCmd := NewAdminCmd()
+	var listOut bytes.Buffer
+	listCmd.SetOut(&listOut)
+	listCmd.SetArgs([]string{"user", "list", "--db", dbPath})
+	require.NoError(t, listCmd.Execute())
+	require.Contains(t, listOut.String(), "deactivated")
+
+	reactCmd := NewAdminCmd()
+	var reactOut bytes.Buffer
+	reactCmd.SetOut(&reactOut)
+	reactCmd.SetArgs([]string{"user", "reactivate", "alice", "--db", dbPath})
+	require.NoError(t, reactCmd.Execute())
+	require.Contains(t, reactOut.String(), "Reactivated identity \"alice\"")
+
+	// Archive and unarchive channel.
+	archCmd := NewAdminCmd()
+	var archOut bytes.Buffer
+	archCmd.SetOut(&archOut)
+	archCmd.SetArgs([]string{"channel", "archive", "ops-old", "--db", dbPath})
+	require.NoError(t, archCmd.Execute())
+	require.Contains(t, archOut.String(), "Archived #ops-old")
+
+	unarchCmd := NewAdminCmd()
+	var unarchOut bytes.Buffer
+	unarchCmd.SetOut(&unarchOut)
+	unarchCmd.SetArgs([]string{"channel", "unarchive", "ops-old", "--db", dbPath})
+	require.NoError(t, unarchCmd.Execute())
+	require.Contains(t, unarchOut.String(), "Unarchived #ops-old")
+}

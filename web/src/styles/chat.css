@@ -266,15 +266,8 @@
   white-space: pre-wrap;
   color: var(--void-color-text-secondary, var(--void-color-text));
 }
-.sf-msg__footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
-  margin-top: 2px;
-}
 .sf-msg__tts-btn {
-  opacity: 0.72;
+  opacity: 0.65;
   transition: opacity 0.12s ease;
 }
 .sf-msg__tts-btn:hover,
@@ -287,6 +280,10 @@
   height: 0.75rem;
   flex-shrink: 0;
   display: inline-block;
+}
+.sf-msg__tts-err {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-error, #ef4444);
 }
 
 /* Typing indicator & helpers */
@@ -608,7 +605,9 @@ body,
 }
 
 .sf-settings__row,
-.sf-settings__add {
+.sf-settings__add,
+.sf-archived__row,
+.sf-users__row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;

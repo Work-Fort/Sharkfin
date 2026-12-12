@@ -190,10 +190,10 @@ func (s *Store) SetUserType(username, userType string) error {
 	return nil
 }
 
-// CountIdentitiesByRole returns the number of identities holding the given role.
+// CountIdentitiesByRole returns the number of active identities holding the given role.
 func (s *Store) CountIdentitiesByRole(role string) (int, error) {
 	var count int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM identities WHERE role = ?", role).Scan(&count); err != nil {
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM identities WHERE role = ? AND deactivated_at IS NULL", role).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count identities by role: %w", err)
 	}
 	return count, nil

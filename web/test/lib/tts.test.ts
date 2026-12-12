@@ -9,12 +9,14 @@ import {
   splitSpeechChunks,
   stopSpeaking,
   toggleSpeakMessage,
+  ttsError,
 } from '../../src/lib/tts';
 
 class FakeUtterance {
   text: string;
   lang = '';
   voice: SpeechSynthesisVoice | null = null;
+  onstart: (() => void) | null = null;
   onend: ((ev: any) => void) | null = null;
   onerror: ((ev: any) => void) | null = null;
 
@@ -81,6 +83,7 @@ describe('Web Speech TTS playback controller', () => {
         spoken.push(utt);
       }),
       cancel: cancelSpy,
+      resume: vi.fn(),
       getVoices: vi.fn(() => [
         { default: true, lang: 'en-US', name: 'Default English' } as SpeechSynthesisVoice,
       ]),
@@ -137,6 +140,24 @@ describe('Web Speech TTS playback controller', () => {
 
     stopSpeaking();
     expect(cancelSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it('surfaces diagnostic ttsError if speech never starts with empty OS voices', () => {
+    vi.useFakeTimers();
+    try {
+      (window.speechSynthesis.getVoices as ReturnType<typeof vi.fn>).mockReturnValue([]);
+      speakMessage('sharkfin:14', 'Testing missing Linux voice');
+      expect(speakingMessageKey()).toBe('sharkfin:14');
+
+      vi.advanceTimersByTime(1600);
+      expect(speakingMessageKey()).toBeNull();
+      expect(ttsError()).toEqual({
+        key: 'sharkfin:14',
+        message: 'No browser speech voices available',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns unsupported cleanly when speechSynthesis is unavailable', () => {

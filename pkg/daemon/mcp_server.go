@@ -191,6 +191,9 @@ func (s *SharkfinMCP) handleUserList(_ context.Context, _ mcp.CallToolRequest) (
 	}
 	var list []userInfo
 	for _, id := range identities {
+		if id.IsDeactivated() {
+			continue
+		}
 		online := s.presence.IsOnline(id.Username)
 		info := userInfo{
 			Username: id.Username,
@@ -226,6 +229,9 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	caller := callerFromCtx(ctx)
 	var list []channelInfo
 	for _, ch := range channels {
+		if ch.IsArchived() {
+			continue
+		}
 		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
@@ -369,6 +375,9 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	}
 	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
+	}
+	if ch.IsArchived() {
+		return mcp.NewToolResultError(domain.ErrChannelArchived.Error()), nil
 	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, sender.ID)

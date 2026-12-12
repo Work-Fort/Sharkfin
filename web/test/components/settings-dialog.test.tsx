@@ -250,4 +250,88 @@ describe('SettingsDialog', () => {
     );
     expect(policyTab.textContent).toContain('Imported policy revision v1 into DB');
   });
+
+  it('lists archived channels (View/Unarchive) and deactivated users (Deactivate/Reactivate)', async () => {
+    const onViewArchivedChannel = vi.fn();
+    const onUsersChanged = vi.fn();
+    const onChannelsChanged = vi.fn();
+    let deactivated = false;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.includes('/api/v1/channels?include_archived=true')) {
+        return new Response(
+          JSON.stringify([
+            { uuid: 'u1', name: 'general', public: true, member: true, archived: false },
+            { uuid: 'u2', name: 'ops-retired', public: true, member: false, archived: true, archived_by: 'owner' },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/channels/u2/unarchive') && method === 'POST') {
+        return new Response(JSON.stringify({ uuid: 'u2', name: 'ops-retired', archived: false }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/identities') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            identities: [
+              { id: 'id-1', username: 'agent-infra-claude', type: 'agent', role: 'agent', deactivated },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/admin/identities/agent-infra-claude/deactivate') && method === 'POST') {
+        deactivated = true;
+        return new Response(JSON.stringify({ username: 'agent-infra-claude', deactivated: true }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/identities/agent-infra-claude/reactivate') && method === 'POST') {
+        deactivated = false;
+        return new Response(JSON.stringify({ username: 'agent-infra-claude', deactivated: false }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const el = renderInto(() => (
+      <SettingsDialog
+        open={true}
+        channels={[]}
+        onViewArchivedChannel={onViewArchivedChannel}
+        onUsersChanged={onUsersChanged}
+        onChannelsChanged={onChannelsChanged}
+        onClose={() => {}}
+      />
+    ));
+    await flushPromises();
+
+    // Archived tab lists only archived channel with View + Unarchive.
+    const archRows = el.querySelectorAll('.sf-archived__row');
+    expect(archRows).toHaveLength(1);
+    expect(archRows[0].textContent).toContain('#ops-retired');
+    const archBtns = Array.from(archRows[0].querySelectorAll('void-button')) as HTMLElement[];
+    archBtns.find((b) => b.textContent?.trim() === 'View')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onViewArchivedChannel).toHaveBeenCalledWith(expect.objectContaining({ name: 'ops-retired', archived: true }));
+
+    archBtns.find((b) => b.textContent?.trim() === 'Unarchive')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/channels/u2/unarchive', expect.objectContaining({ method: 'POST' }));
+    expect(onChannelsChanged).toHaveBeenCalledOnce();
+
+    // Users tab toggles Deactivate -> Deactivated badge -> Reactivate.
+    const userRow = el.querySelector('.sf-users__row') as HTMLElement;
+    expect(userRow.textContent).toContain('agent-infra-claude');
+    const toggleBtn = userRow.querySelector('void-button') as HTMLElement;
+    expect(toggleBtn.textContent?.trim()).toBe('Deactivate');
+    toggleBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/admin/identities/agent-infra-claude/deactivate',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(onUsersChanged).toHaveBeenCalledOnce();
+    expect(el.querySelector('.sf-users__row')?.textContent).toContain('Deactivated');
+    expect(el.querySelector('.sf-users__row void-button')?.textContent?.trim()).toBe('Reactivate');
+  });
 });

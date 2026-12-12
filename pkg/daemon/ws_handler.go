@@ -194,7 +194,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "channel_list") {
-				h.handleWSChannelList(sendCh, req.Ref, caller, identityID)
+				h.handleWSChannelList(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "channel_create":
 			if notificationsOnly {
@@ -207,6 +207,18 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "rename_channel") {
 				h.handleWSChannelRename(sendCh, req.Ref, req.D, caller, username)
+			}
+		case "channel_archive":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "archive_channel") {
+				h.handleWSChannelArchive(sendCh, req.Ref, req.D, caller, username, true)
+			}
+		case "channel_unarchive":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "archive_channel") {
+				h.handleWSChannelArchive(sendCh, req.Ref, req.D, caller, username, false)
 			}
 		case "channel_invite":
 			if notificationsOnly {
@@ -355,6 +367,9 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 	}
 	var list []userInfo
 	for _, i := range identities {
+		if i.IsDeactivated() {
+			continue
+		}
 		online := h.presence.IsOnline(i.Username)
 		info := userInfo{
 			Username: i.Username,
@@ -369,7 +384,13 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 	sendReply(sendCh, ref, true, map[string]interface{}{"users": list})
 }
 
-func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller auth.Identity, identityID string) {
+func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	var d struct {
+		IncludeArchived bool `json:"include_archived"`
+	}
+	if len(rawD) > 0 {
+		_ = json.Unmarshal(rawD, &d)
+	}
 	t0 := time.Now()
 	channels, err := h.store.ListAllChannelsWithMembership(identityID)
 	if err != nil {
@@ -383,9 +404,15 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller
 		Public      bool   `json:"public"`
 		Member      bool   `json:"member"`
 		NotifyLevel string `json:"notify_level,omitempty"`
+		Archived    bool   `json:"archived,omitempty"`
+		ArchivedAt  string `json:"archived_at,omitempty"`
+		ArchivedBy  string `json:"archived_by,omitempty"`
 	}
 	var list []channelInfo
 	for _, ch := range channels {
+		if ch.IsArchived() && !d.IncludeArchived {
+			continue
+		}
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
@@ -393,7 +420,19 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller
 		if ch.Member {
 			nl = ch.NotifyLevel
 		}
-		list = append(list, channelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
+		item := channelInfo{
+			UUID:        ch.UUID,
+			Name:        ch.Name,
+			Public:      ch.Public,
+			Member:      ch.Member,
+			NotifyLevel: nl,
+			Archived:    ch.IsArchived(),
+			ArchivedBy:  ch.ArchivedBy,
+		}
+		if ch.ArchivedAt != nil {
+			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
+		}
+		list = append(list, item)
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"channels": list})
 	log.Debug("ws: channel_list", "identity_id", identityID, "count", len(list), "db", dbElapsed, "total", time.Since(t0))
@@ -448,6 +487,22 @@ func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD
 		return
 	}
 	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, username, d.Channel, d.Name)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelArchive(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, archived bool) {
+	var d struct {
+		Channel string `json:"channel"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelArchive(h.store, h.hub, h.policy, caller, username, d.Channel, archived)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -602,6 +657,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	}
 	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		sendError(sendCh, ref, "permission denied by policy: write "+ch.Name)
+		return
+	}
+	if ch.IsArchived() {
+		sendError(sendCh, ref, domain.ErrChannelArchived.Error())
 		return
 	}
 

@@ -6,6 +6,7 @@ export type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelArchived,
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,

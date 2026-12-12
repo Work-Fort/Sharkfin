@@ -637,9 +637,17 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 		} else if activePol != nil {
 			role = activePol.ResolvedRole(ident.ID, ident.Username, ident.Groups, ident.Type)
 		}
+		if existing, lookupErr := store.GetIdentityByUsername(ident.Username); lookupErr == nil && existing.IsDeactivated() {
+			http.Error(w, "account deactivated", http.StatusForbidden)
+			return
+		}
 		localIdent, err := store.UpsertIdentity(ident.ID, ident.Username, ident.DisplayName, ident.Type, role)
 		if err != nil {
 			http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
+			return
+		}
+		if localIdent.IsDeactivated() {
+			http.Error(w, "account deactivated", http.StatusForbidden)
 			return
 		}
 		if isBootstrapSuper && localIdent.Role != domain.RoleSuperAdmin {

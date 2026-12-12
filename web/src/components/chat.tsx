@@ -105,6 +105,8 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [archiveOpen, setArchiveOpen] = createSignal(false);
+  const [archiving, setArchiving] = createSignal(false);
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
   const [focusComposerSeq, setFocusComposerSeq] = createSignal(0);
   const [sendScrollSeq, setSendScrollSeq] = createSignal(0);
@@ -285,7 +287,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     }
   });
 
-  const activeChannelObj = () => channels.channels().find(c => c.name === channels.activeChannel());
+  const archivedPreviewObj = () => (channels as { archivedPreview?: () => import('@workfort/sharkfin-client').Channel | null }).archivedPreview?.() ?? null;
+  const activeChannelObj = () =>
+    channels.channels().find(c => c.name === channels.activeChannel()) ??
+    (archivedPreviewObj()?.name === channels.activeChannel() ? archivedPreviewObj() ?? undefined : undefined);
+  const isArchivedChannel = createMemo(() => Boolean(activeChannelObj()?.archived));
   const activeDMObj = () => channels.dms().find((d) => d.channel === channels.activeChannel());
   const isActiveDM = createMemo(() => Boolean(activeDMObj()));
   const activeDMPeer = createMemo(() => {
@@ -373,6 +379,43 @@ function ChatContent(props: { route?: string; username?: string }) {
     setRenameOpen(false);
   }
 
+  async function handleArchiveConfirm() {
+    const cur = channels.activeChannel();
+    const uuid = activeChannelObj()?.uuid;
+    const ref = uuid || cur;
+    if (!ref || archiving()) return;
+    setArchiving(true);
+    try {
+      await getClient().archiveChannel(ref);
+      channels.setChannels?.((prev) =>
+        prev.filter((ch) => !((uuid && ch.uuid === uuid) || ch.name === cur)),
+      );
+      setArchiveOpen(false);
+    } catch {
+      // Non-fatal; keep dialog open so admin can cancel or retry.
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  async function handleUnarchive() {
+    const cur = channels.activeChannel();
+    const uuid = activeChannelObj()?.uuid;
+    const ref = uuid || cur;
+    if (!ref || archiving()) return;
+    setArchiving(true);
+    try {
+      await getClient().unarchiveChannel(ref);
+      const chs = await getClient().channels();
+      channels.setChannels?.(chs);
+      channels.setActiveChannel(cur);
+    } catch {
+      // Non-fatal.
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   async function handleSend(body: string) {
     setSendError('');
     setHighlightMessageId(null);
@@ -404,11 +447,14 @@ function ChatContent(props: { route?: string; username?: string }) {
           presenceStatus={isActiveDM() ? activeDMPresence() : undefined}
           isPublic={activeChannelObj()?.public ?? true}
           isDM={isActiveDM()}
+          archived={isArchivedChannel()}
           notifyLevel={activeChannelObj()?.notifyLevel}
           notifySaving={notifySaving()}
           onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
+          onArchive={() => setArchiveOpen(true)}
+          onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
         />
         <Show
@@ -445,27 +491,47 @@ function ChatContent(props: { route?: string; username?: string }) {
         </Show>
         <TypingIndicator typingUsers={[]} />
         <Show
-          when={canSend() && (isActiveDM() || activeChannelObj()?.member)}
+          when={!isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)}
           fallback={
             <Show
-              when={activeChannelObj()?.member === false}
+              when={isArchivedChannel()}
               fallback={
-                <div class="sf-typing sf-muted">
-                  You don't have permission to send messages.
-                </div>
+                <Show
+                  when={activeChannelObj()?.member === false}
+                  fallback={
+                    <div class="sf-typing sf-muted">
+                      You don't have permission to send messages.
+                    </div>
+                  }
+                >
+                  <div class="sf-join-bar">
+                    <span class="sf-muted">You're previewing #{channels.activeChannel()}.</span>
+                    <void-spacer />
+                    <Show when={canJoin()}>
+                      <void-button
+                        variant="filled"
+                        size="sm"
+                        disabled={joining() || undefined}
+                        on:void-click={() => void handleJoin()}
+                      >
+                        {joining() ? 'Joining…' : 'Join channel'}
+                      </void-button>
+                    </Show>
+                  </div>
+                </Show>
               }
             >
               <div class="sf-join-bar">
-                <span class="sf-muted">You're previewing #{channels.activeChannel()}.</span>
+                <span class="sf-muted">#{channels.activeChannel()} is archived and read-only.</span>
                 <void-spacer />
-                <Show when={canJoin()}>
+                <Show when={permissions.can('archive_channel')}>
                   <void-button
-                    variant="filled"
+                    variant="outline"
                     size="sm"
-                    disabled={joining() || undefined}
-                    on:void-click={() => void handleJoin()}
+                    disabled={archiving() || undefined}
+                    on:void-click={() => void handleUnarchive()}
                   >
-                    {joining() ? 'Joining…' : 'Join channel'}
+                    {archiving() ? 'Unarchiving…' : 'Unarchive channel'}
                   </void-button>
                 </Show>
               </div>
@@ -504,6 +570,26 @@ function ChatContent(props: { route?: string; username?: string }) {
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
         />
+        <void-dialog size="sm" open={archiveOpen() || undefined} on:void-close={() => setArchiveOpen(false)}>
+          <void-dialog-title>Archive #{channels.activeChannel()}</void-dialog-title>
+          <void-dialog-body>
+            <div class="sf-settings__desc">
+              Archiving hides #{channels.activeChannel()} from the active channel list and prevents new messages while keeping full history readable in Settings &rarr; Archived.
+            </div>
+          </void-dialog-body>
+          <void-dialog-actions>
+            <void-button variant="ghost" on:void-click={() => setArchiveOpen(false)}>
+              Cancel
+            </void-button>
+            <void-button
+              variant="filled"
+              disabled={archiving() || undefined}
+              on:void-click={() => void handleArchiveConfirm()}
+            >
+              {archiving() ? 'Archiving…' : 'Archive'}
+            </void-button>
+          </void-dialog-actions>
+        </void-dialog>
         <QuickSwitcher
           open={switcherOpen()}
           channels={channels.channels()}

@@ -243,19 +243,26 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 }
 
-// BroadcastChannelRenamed notifies eligible connected clients that a channel was renamed.
-func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPublic bool, oldName, newName string, store domain.Store) {
-	event := wsEnvelope{
-		Type: domain.EventChannelRenamed,
-		D: map[string]interface{}{
-			"id":       channelID,
-			"uuid":     channelUUID,
-			"old_name": oldName,
-			"new_name": newName,
-		},
+// BroadcastChannelArchived notifies eligible connected clients when a channel is archived or unarchived.
+func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, isPublic bool, name string, archived bool, archivedAt *time.Time, archivedBy string, store domain.Store) {
+	payload := map[string]interface{}{
+		"id":          channelID,
+		"uuid":        channelUUID,
+		"name":        name,
+		"archived":    archived,
+		"archived_by": archivedBy,
 	}
-	data, _ := json.Marshal(event)
+	if archivedAt != nil {
+		payload["archived_at"] = archivedAt.UTC().Format(time.RFC3339)
+	}
+	data, _ := json.Marshal(wsEnvelope{
+		Type: domain.EventChannelArchived,
+		D:    payload,
+	})
+	h.broadcastChannelEvent(channelID, channelUUID, isPublic, name, name, data, store)
+}
 
+func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, isPublic bool, oldName, newName string, data []byte, store domain.Store) {
 	type target struct {
 		username     string
 		identityID   string
@@ -304,6 +311,21 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 		}
 	}
 	h.mu.RUnlock()
+}
+
+// BroadcastChannelRenamed notifies eligible connected clients that a channel was renamed.
+func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPublic bool, oldName, newName string, store domain.Store) {
+	event := wsEnvelope{
+		Type: domain.EventChannelRenamed,
+		D: map[string]interface{}{
+			"id":       channelID,
+			"uuid":     channelUUID,
+			"old_name": oldName,
+			"new_name": newName,
+		},
+	}
+	data, _ := json.Marshal(event)
+	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
 // BroadcastToRole sends a pre-encoded event to all connected clients whose identity has the given role.

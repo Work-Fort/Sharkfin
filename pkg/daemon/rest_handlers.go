@@ -215,6 +215,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	if identity == nil {
 		return
 	}
+	includeArchived := r.URL.Query().Get("include_archived") == "true"
 	channels, err := h.store.ListAllChannelsWithMembership(identity.ID)
 	if err != nil {
 		log.Error("rest: list channels", "err", err)
@@ -228,9 +229,15 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		Public      bool   `json:"public"`
 		Member      bool   `json:"member"`
 		NotifyLevel string `json:"notify_level,omitempty"`
+		Archived    bool   `json:"archived,omitempty"`
+		ArchivedAt  string `json:"archived_at,omitempty"`
+		ArchivedBy  string `json:"archived_by,omitempty"`
 	}
 	var out []channelResp
 	for _, ch := range channels {
+		if ch.IsArchived() && !includeArchived {
+			continue
+		}
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
@@ -238,7 +245,20 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		if ch.Member {
 			nl = ch.NotifyLevel
 		}
-		out = append(out, channelResp{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
+		item := channelResp{
+			ID:          ch.ID,
+			UUID:        ch.UUID,
+			Name:        ch.Name,
+			Public:      ch.Public,
+			Member:      ch.Member,
+			NotifyLevel: nl,
+			Archived:    ch.IsArchived(),
+			ArchivedBy:  ch.ArchivedBy,
+		}
+		if ch.ArchivedAt != nil {
+			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
 	}
 	if out == nil {
 		out = []channelResp{}
@@ -308,6 +328,35 @@ func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *RESTHandler) handleSetChannelArchived(w http.ResponseWriter, r *http.Request, archived bool) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	res, err := executeChannelArchive(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), archived)
+	if err != nil {
+		if re, ok := err.(*channelRenameError); ok {
+			http.Error(w, re.message, re.status)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// --- POST /api/v1/channels/{channel}/archive ---
+
+func (h *RESTHandler) handleArchiveChannel(w http.ResponseWriter, r *http.Request) {
+	h.handleSetChannelArchived(w, r, true)
+}
+
+// --- POST /api/v1/channels/{channel}/unarchive ---
+
+func (h *RESTHandler) handleUnarchiveChannel(w http.ResponseWriter, r *http.Request) {
+	h.handleSetChannelArchived(w, r, false)
 }
 
 // --- POST /api/v1/channels/{channel}/join ---
@@ -459,6 +508,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
+		return
+	}
+	if ch.IsArchived() {
+		http.Error(w, domain.ErrChannelArchived.Error(), http.StatusConflict)
 		return
 	}
 
@@ -977,4 +1030,89 @@ func (h *RESTHandler) handleAdminRevokeUserSessions(w http.ResponseWriter, r *ht
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- GET /api/v1/admin/identities ---
+
+func (h *RESTHandler) handleAdminListIdentities(w http.ResponseWriter, r *http.Request) {
+	if h.requireManageRoles(w, r) == nil {
+		return
+	}
+	identities, err := h.store.ListIdentities()
+	if err != nil {
+		log.Error("rest: list identities", "err", err)
+		http.Error(w, "list identities failed", http.StatusInternalServerError)
+		return
+	}
+	type identityResp struct {
+		ID            string `json:"id"`
+		Username      string `json:"username"`
+		DisplayName   string `json:"display_name,omitempty"`
+		Type          string `json:"type"`
+		Role          string `json:"role"`
+		Deactivated   bool   `json:"deactivated"`
+		DeactivatedAt string `json:"deactivated_at,omitempty"`
+	}
+	out := make([]identityResp, 0, len(identities))
+	for _, ident := range identities {
+		item := identityResp{
+			ID:          ident.ID,
+			Username:    ident.Username,
+			DisplayName: ident.DisplayName,
+			Type:        ident.Type,
+			Role:        ident.Role,
+			Deactivated: ident.IsDeactivated(),
+		}
+		if ident.DeactivatedAt != nil {
+			item.DeactivatedAt = ident.DeactivatedAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"identities": out})
+}
+
+func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r *http.Request, deactivate bool) {
+	actor := h.requireManageRoles(w, r)
+	if actor == nil {
+		return
+	}
+	targetUsername := strings.TrimSpace(r.PathValue("username"))
+	target, err := h.store.GetIdentityByUsername(targetUsername)
+	if err != nil {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	if status, err := validateIdentityDeactivation(h.store, h.bootstrap, actor.Role, target, deactivate); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	updated, err := h.store.SetIdentityDeactivated(targetUsername, deactivate)
+	if err != nil {
+		log.Error("rest: set identity deactivated", "user", targetUsername, "deactivated", deactivate, "err", err)
+		http.Error(w, "update identity state failed", http.StatusInternalServerError)
+		return
+	}
+	if deactivate && h.hub != nil {
+		h.hub.BroadcastPresence(targetUsername, false, "")
+	}
+	resp := map[string]any{
+		"username":    updated.Username,
+		"deactivated": updated.IsDeactivated(),
+	}
+	if updated.DeactivatedAt != nil {
+		resp["deactivated_at"] = updated.DeactivatedAt.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// --- POST /api/v1/admin/identities/{username}/deactivate ---
+
+func (h *RESTHandler) handleAdminDeactivateIdentity(w http.ResponseWriter, r *http.Request) {
+	h.handleAdminSetIdentityDeactivated(w, r, true)
+}
+
+// --- POST /api/v1/admin/identities/{username}/reactivate ---
+
+func (h *RESTHandler) handleAdminReactivateIdentity(w http.ResponseWriter, r *http.Request) {
+	h.handleAdminSetIdentityDeactivated(w, r, false)
 }

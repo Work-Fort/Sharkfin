@@ -10,6 +10,7 @@ import {
   speakingMessageKey,
   stopSpeaking,
   toggleSpeakMessage,
+  ttsError,
 } from '../lib/tts';
 import { MarkdownContent } from './markdown-content';
 
@@ -63,6 +64,36 @@ export function Message(props: MessageProps) {
   );
   const canSpeak = createMemo(() => isTtsSupported() && formatMessageForSpeech(props.body).length > 0);
   const isSpeaking = createMemo(() => speakingMessageKey() === ttsKey());
+  const localTtsError = createMemo(() => {
+    const err = ttsError();
+    return err && err.key === ttsKey() ? err.message : '';
+  });
+
+  const renderTtsControl = () => (
+    <Show when={canSpeak()}>
+      <void-button
+        class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}`}
+        size="sm"
+        variant={isSpeaking() ? 'outline' : 'ghost'}
+        aria-label={isSpeaking() ? 'Stop reading message' : 'Read message aloud'}
+        aria-pressed={isSpeaking() ? 'true' : 'false'}
+        title={isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
+        on:void-click={() => toggleSpeakMessage(ttsKey(), props.body)}
+      >
+        <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <Show
+            when={isSpeaking()}
+            fallback={<path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.25 4.75a.75.75 0 0 1 0 1.28l-7.25 4.75A.75.75 0 0 1 4.5 12.75v-9.5Z" />}
+          >
+            <rect x="4" y="4" width="8" height="8" rx="1.25" />
+          </Show>
+        </svg>
+        <Show when={isSpeaking()}>
+          <span>Stop</span>
+        </Show>
+      </void-button>
+    </Show>
+  );
 
   onCleanup(() => {
     clearTimeout(copiedTimer);
@@ -129,6 +160,7 @@ export function Message(props: MessageProps) {
       data-message-id={props.messageId}
     >
       <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
+        <Show when={props.continuation}>{renderTtsControl()}</Show>
         <void-button
           size="sm"
           variant="ghost"
@@ -162,6 +194,14 @@ export function Message(props: MessageProps) {
               <void-badge size="sm" variant="outline" color="info">{props.fromType}</void-badge>
             </Show>
             <span class="sf-msg__time">{formatTime(props.sentAt)}</span>
+            {renderTtsControl()}
+            <Show when={localTtsError()}>
+              {(msg) => (
+                <span class="sf-msg__tts-err" role="status">
+                  {msg()}
+                </span>
+              )}
+            </Show>
           </div>
         </Show>
         <Show
@@ -190,28 +230,12 @@ export function Message(props: MessageProps) {
             </div>
           )}
         </Show>
-        <Show when={canSpeak()}>
-          <div class="sf-msg__footer">
-            <void-button
-              class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}`}
-              size="sm"
-              variant={isSpeaking() ? 'outline' : 'ghost'}
-              aria-label={isSpeaking() ? 'Stop reading message' : 'Read message aloud'}
-              aria-pressed={isSpeaking() ? 'true' : 'false'}
-              title={isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
-              on:void-click={() => toggleSpeakMessage(ttsKey(), props.body)}
-            >
-              <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <Show
-                  when={isSpeaking()}
-                  fallback={<path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.25 4.75a.75.75 0 0 1 0 1.28l-7.25 4.75A.75.75 0 0 1 4.5 12.75v-9.5Z" />}
-                >
-                  <rect x="4" y="4" width="8" height="8" rx="1.25" />
-                </Show>
-              </svg>
-              <span>{isSpeaking() ? 'Stop' : 'Listen'}</span>
-            </void-button>
-          </div>
+        <Show when={props.continuation && localTtsError()}>
+          {(msg) => (
+            <div class="sf-msg__tts-err" role="status">
+              {msg()}
+            </div>
+          )}
         </Show>
       </div>
     </div>

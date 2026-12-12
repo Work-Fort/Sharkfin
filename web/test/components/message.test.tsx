@@ -219,16 +219,18 @@ describe('Message', () => {
     }
   });
 
-  it('omits TTS footer button when speechSynthesis is unavailable and toggles Listen/Stop when available', () => {
+  it('omits TTS button when speechSynthesis is unavailable and toggles Listen/Stop beside time when available', () => {
     const unsupportedEl = renderInto(() => (
       <Message channel="sharkfin" messageId={99} from="alice" body="Hello listener" sentAt="2026-03-15T09:14:00Z" />
     ));
     expect(unsupportedEl.querySelector('.sf-msg__footer')).toBeFalsy();
+    expect(unsupportedEl.querySelector('.sf-msg__tts-btn')).toBeFalsy();
 
     class MockUtterance {
       text: string;
       lang = '';
       voice: any = null;
+      onstart: (() => void) | null = null;
       onend: (() => void) | null = null;
       onerror: ((ev: any) => void) | null = null;
       constructor(text: string) {
@@ -238,29 +240,39 @@ describe('Message', () => {
 
     const speak = vi.fn();
     const cancel = vi.fn();
+    const resume = vi.fn();
     vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true,
-      value: { speak, cancel, getVoices: () => [] },
+      value: { speak, cancel, resume, getVoices: () => [] },
     });
 
     try {
       const el = renderInto(() => (
         <Message channel="sharkfin" messageId={100} from="alice" body="Hello **world**" sentAt="2026-03-15T09:14:00Z" />
       ));
-      const ttsBtn = el.querySelector('.sf-msg__footer .sf-msg__tts-btn') as HTMLElement;
+      const ttsBtn = el.querySelector('.sf-msg__header .sf-msg__tts-btn') as HTMLElement;
       expect(ttsBtn).toBeTruthy();
-      expect(ttsBtn.textContent).toContain('Listen');
+      expect(el.querySelector('.sf-msg__footer')).toBeFalsy();
+      expect(ttsBtn.getAttribute('aria-label')).toBe('Read message aloud');
 
       ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(speak).toHaveBeenCalledTimes(1);
-      expect((speak.mock.calls[0][0] as MockUtterance).text).toBe('Hello world');
+      expect(resume).toHaveBeenCalledTimes(1);
+      const utt = speak.mock.calls[0][0] as MockUtterance;
+      expect(utt.text).toBe('Hello world');
       expect(ttsBtn.textContent).toContain('Stop');
       expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
 
+      // Surface speech errors beside the timestamp rather than failing silently.
+      utt.onerror?.({ error: 'synthesis-failed' });
+      expect(el.querySelector('.sf-msg__tts-err')?.textContent).toContain('synthesis-failed');
+      expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
+
       ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(cancel).toHaveBeenCalledTimes(2);
-      expect(ttsBtn.textContent).toContain('Listen');
+      expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
+      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(cancel).toHaveBeenCalled();
       expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
     } finally {
       resetTtsForTests();

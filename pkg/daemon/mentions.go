@@ -67,7 +67,7 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 			if channelID > 0 {
 				if members, err := store.ChannelMemberIdentities(channelID); err == nil {
 					for _, m := range members {
-						if m.ID == senderID {
+						if m.ID == senderID || m.IsDeactivated() {
 							continue
 						}
 						addIdentity(m.ID, m.Username)
@@ -85,6 +85,9 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 		identity, err := store.GetIdentityByUsername(u)
 		if err != nil {
 			unresolved = append(unresolved, u)
+			continue
+		}
+		if identity.IsDeactivated() {
 			continue
 		}
 		addIdentity(identity.ID, identity.Username)
