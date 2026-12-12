@@ -3,6 +3,7 @@ import { createSignal, createMemo, For, Show } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
+import { SoundToggleButton } from './sound-toggle';
 
 interface SidebarProps {
   channels: Channel[];
@@ -16,6 +17,8 @@ interface SidebarProps {
   onNewChannel?: () => void;
   onJoinChannel?: (channel: string) => void;
   onOpenSettings?: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   can?: (permission: string) => boolean;
   hideTitle?: boolean;
 }
@@ -53,6 +56,12 @@ export function ChannelSidebar(props: SidebarProps) {
 
   const renderActionButtons = () => (
     <>
+      <Show when={props.onToggleSound}>
+        <SoundToggleButton
+          enabled={props.soundEnabled ?? true}
+          onToggle={() => props.onToggleSound!()}
+        />
+      </Show>
       <Show when={canManageSettings()}>
         <void-button
           size="sm"

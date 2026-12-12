@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { NotifyLevel } from '@workfort/sharkfin-client';
+import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
+import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '../lib/sound';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -214,10 +215,29 @@ function ChatContent(props: { route?: string; username?: string }) {
     window.addEventListener('workfort:open-channel', onOpenChannel);
     window.addEventListener('workfort:deep-link', onDeepLink);
     window.addEventListener('keydown', onKeyDown);
+
+    const stopSoundUnlock = initSoundUnlock();
+    const client = getClient();
+    const onSoundMessage = (raw: unknown) => {
+      const msg = raw as BroadcastMessage;
+      const chObj = channels.channels().find((c) => c.name === msg.channel);
+      const kind = shouldPlayMessageSound(msg, {
+        currentUsername: activeUsername(),
+        member: chObj?.member ?? (msg.channelType === 'dm'),
+        notifyLevel: chObj?.notifyLevel,
+      });
+      if (kind) {
+        playNotificationSound(kind);
+      }
+    };
+    client.on?.('message', onSoundMessage);
+
     onCleanup(() => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown);
+      stopSoundUnlock();
+      client.off?.('message', onSoundMessage);
     });
   });
 

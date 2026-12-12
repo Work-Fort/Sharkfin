@@ -473,7 +473,8 @@
     display: none;
   }
 
-  .sf-standalone__username {
+  .sf-standalone__username,
+  .sf-standalone__sound-label {
     display: none;
   }
 

@@ -9,6 +9,7 @@ import { getStores, loading, setCurrentUsername } from './stores';
 import { getClient } from './client';
 import { Show, createEffect, createSignal } from 'solid-js';
 import { useAuth } from './lib/hooks';
+import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 
 function SharkfinApp(props: { connected: boolean; route?: string }) {
   const { user } = useAuth();
@@ -118,6 +119,8 @@ function SidebarLoaded() {
         onNewChannel={() => setCreateChannelOpen(true)}
         onJoinChannel={handleJoinChannel}
         onOpenSettings={() => setSettingsOpen(true)}
+        soundEnabled={soundEnabled()}
+        onToggleSound={isAndroidShell() ? undefined : () => toggleSound()}
         can={permissions.can}
       />
       <CreateChannelDialog

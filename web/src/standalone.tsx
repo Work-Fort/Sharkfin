@@ -10,12 +10,14 @@ import { SharkfinChat } from './components/chat';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
+import { SoundToggleButton } from './components/sound-toggle';
 import { getClient } from './client';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
 import type { BroadcastMessage } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { dmPeerName } from './lib/dm';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
+import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 
 export { buildLoginUrl };
 
@@ -243,6 +245,13 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <a href="/">Sharkfin</a>
         </void-brand>
         <void-spacer />
+        <Show when={!isAndroidShell()}>
+          <SoundToggleButton
+            enabled={soundEnabled()}
+            showLabel={true}
+            onToggle={() => toggleSound()}
+          />
+        </Show>
         <Show when={notifPermission() === 'default'}>
           <void-button
             variant="ghost"

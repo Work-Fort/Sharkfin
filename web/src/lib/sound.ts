@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: Apache-2.0
+import { createSignal } from 'solid-js';
+import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
+
+export type NotificationSoundKind = 'message' | 'mention';
+
+const SOUND_STORAGE_KEY = 'sharkfin:sound';
+const COOLDOWN_MS = 1200;
+const MASTER_GAIN = 0.16;
+
+interface SoundChannelContext {
+  currentUsername: string;
+  member?: boolean;
+  notifyLevel?: NotifyLevel;
+}
+
+/** Returns true when running inside the WorkFort Android shell (which owns mobile sound). */
+export function isAndroidShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean((window as { WorkFortAndroid?: unknown }).WorkFortAndroid);
+}
+
+function readInitialSoundEnabled(): boolean {
+  if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return true;
+  try {
+    const raw = localStorage.getItem(SOUND_STORAGE_KEY);
+    if (raw === 'off' || raw === 'false' || raw === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+const [soundEnabled, setRawSoundEnabled] = createSignal<boolean>(readInitialSoundEnabled());
+
+export { soundEnabled };
+
+/** Updates notification sound preference and persists it to localStorage. */
+export function setSoundEnabled(enabled: boolean): void {
+  setRawSoundEnabled(enabled);
+  if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+    try {
+      localStorage.setItem(SOUND_STORAGE_KEY, enabled ? 'on' : 'off');
+    } catch {
+      // Ignore storage access failures.
+    }
+  }
+}
+
+/** Toggles notification sounds; plays a preview chime when enabling. */
+export function toggleSound(): boolean {
+  const next = !soundEnabled();
+  setSoundEnabled(next);
+  if (next) {
+    playNotificationSound('mention', { force: true });
+  }
+  return next;
+}
+
+let sharedCtx: AudioContext | null = null;
+let sharedPulseWave: PeriodicWave | null = null;
+let lastPlayedAt = 0;
+let lastPlayedKind: NotificationSoundKind | null = null;
+
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    AudioContext?: typeof AudioContext;
+    webkitAudioContext?: typeof AudioContext;
+  };
+  return w.AudioContext ?? w.webkitAudioContext ?? null;
+}
+
+function ensureAudioContext(): AudioContext | null {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return null;
+  if (!sharedCtx || sharedCtx.state === 'closed') {
+    sharedCtx = new Ctor();
+    sharedPulseWave = null;
+  }
+  if (sharedCtx.state === 'suspended' && typeof sharedCtx.resume === 'function') {
+    void sharedCtx.resume().catch(() => {});
+  }
+  return sharedCtx;
+}
+
+/** Lazily unlocks Web Audio on the first user gesture and tears down listeners automatically. */
+export function initSoundUnlock(): () => void {
+  if (typeof window === 'undefined' || isAndroidShell()) {
+    return () => {};
+  }
+  const unlock = () => {
+    ensureAudioContext();
+    cleanup();
+  };
+  const cleanup = () => {
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+  return cleanup;
+}
+
+function getPulseWave(ctx: AudioContext): PeriodicWave | null {
+  if (sharedPulseWave) return sharedPulseWave;
+  if (typeof ctx.createPeriodicWave !== 'function') return null;
+  const harmonics = 16;
+  const real = new Float32Array(harmonics + 1);
+  const imag = new Float32Array(harmonics + 1);
+  const duty = 0.25; // Classic NES 2A03 25% pulse duty cycle.
+  for (let n = 1; n <= harmonics; n++) {
+    const rolloff = Math.pow(0.92, n - 1);
+    real[n] = ((2 / (n * Math.PI)) * Math.sin(2 * Math.PI * n * duty)) * rolloff;
+    imag[n] = ((2 / (n * Math.PI)) * (1 - Math.cos(2 * Math.PI * n * duty))) * rolloff;
+  }
+  sharedPulseWave = ctx.createPeriodicWave(real, imag);
+  return sharedPulseWave;
+}
+
+function scheduleTone(
+  ctx: AudioContext,
+  dest: AudioNode,
+  opts: {
+    wave: 'pulse' | 'triangle';
+    startFreq: number;
+    endFreq?: number;
+    bendDuration?: number;
+    startTime: number;
+    duration: number;
+    peakGain: number;
+  },
+): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  const pulseWave = opts.wave === 'pulse' ? getPulseWave(ctx) : null;
+  if (pulseWave && typeof osc.setPeriodicWave === 'function') {
+    osc.setPeriodicWave(pulseWave);
+  } else {
+    osc.type = opts.wave === 'pulse' ? 'square' : 'triangle';
+  }
+
+  osc.frequency.setValueAtTime(opts.startFreq, opts.startTime);
+  if (opts.endFreq != null && opts.endFreq !== opts.startFreq) {
+    const bendEnd = opts.startTime + Math.min(opts.bendDuration ?? opts.duration * 0.45, opts.duration);
+    osc.frequency.exponentialRampToValueAtTime(opts.endFreq, bendEnd);
+  }
+
+  const attackEnd = opts.startTime + 0.008;
+  const sustainPeak = Math.max(0.001, opts.peakGain);
+  gain.gain.setValueAtTime(0.0001, opts.startTime);
+  gain.gain.linearRampToValueAtTime(sustainPeak, attackEnd);
+  gain.gain.exponentialRampToValueAtTime(0.0001, opts.startTime + opts.duration);
+
+  osc.connect(gain);
+  gain.connect(dest);
+  osc.start(opts.startTime);
+  osc.stop(opts.startTime + opts.duration + 0.01);
+}
+
+/** Synthesizes and plays a D-Dorian 8-bit chiptune notification chime. */
+export function playNotificationSound(
+  kind: NotificationSoundKind,
+  opts?: { force?: boolean },
+): boolean {
+  if (isAndroidShell()) return false;
+  if (!opts?.force && !soundEnabled()) return false;
+
+  const nowMs = Date.now();
+  if (!opts?.force) {
+    const elapsed = nowMs - lastPlayedAt;
+    if (elapsed < COOLDOWN_MS && !(kind === 'mention' && lastPlayedKind === 'message')) {
+      return false;
+    }
+  }
+
+  const ctx = ensureAudioContext();
+  if (!ctx) return false;
+
+  lastPlayedAt = nowMs;
+  lastPlayedKind = kind;
+
+  const t0 = ctx.currentTime + 0.01;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(MASTER_GAIN, t0);
+
+  let dest: AudioNode = master;
+  if (typeof ctx.createBiquadFilter === 'function') {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3400, t0);
+    filter.Q.setValueAtTime(1.4, t0);
+    filter.connect(master);
+    dest = filter;
+  }
+  master.connect(ctx.destination);
+
+  if (kind === 'message') {
+    // Funky D-Dorian pickup blip: C5 -> D5 slide into A5 bounce + A4 triangle sub.
+    scheduleTone(ctx, dest, {
+      wave: 'pulse',
+      startFreq: 523.25,
+      endFreq: 587.33,
+      bendDuration: 0.032,
+      startTime: t0,
+      duration: 0.06,
+      peakGain: 0.6,
+    });
+    scheduleTone(ctx, dest, {
+      wave: 'pulse',
+      startFreq: 880.0,
+      startTime: t0 + 0.068,
+      duration: 0.115,
+      peakGain: 0.72,
+    });
+    scheduleTone(ctx, dest, {
+      wave: 'triangle',
+      startFreq: 440.0,
+      startTime: t0 + 0.068,
+      duration: 0.125,
+      peakGain: 0.55,
+    });
+    return true;
+  }
+
+  // 'mention': upbeat Dm7 8-bit funk power-up (D5 + D4 bass -> F5 -> A5 -> B5->C6 shimmer + C5 tri).
+  scheduleTone(ctx, dest, {
+    wave: 'pulse',
+    startFreq: 587.33,
+    startTime: t0,
+    duration: 0.055,
+    peakGain: 0.65,
+  });
+  scheduleTone(ctx, dest, {
+    wave: 'triangle',
+    startFreq: 293.66,
+    startTime: t0,
+    duration: 0.11,
+    peakGain: 0.7,
+  });
+  scheduleTone(ctx, dest, {
+    wave: 'pulse',
+    startFreq: 698.46,
+    startTime: t0 + 0.058,
+    duration: 0.055,
+    peakGain: 0.72,
+  });
+  scheduleTone(ctx, dest, {
+    wave: 'pulse',
+    startFreq: 880.0,
+    startTime: t0 + 0.116,
+    duration: 0.055,
+    peakGain: 0.78,
+  });
+  scheduleTone(ctx, dest, {
+    wave: 'pulse',
+    startFreq: 987.77,
+    endFreq: 1046.5,
+    bendDuration: 0.04,
+    startTime: t0 + 0.174,
+    duration: 0.145,
+    peakGain: 0.85,
+  });
+  scheduleTone(ctx, dest, {
+    wave: 'triangle',
+    startFreq: 523.25,
+    startTime: t0 + 0.174,
+    duration: 0.15,
+    peakGain: 0.6,
+  });
+  return true;
+}
+
+/** Classifies whether an incoming broadcast should play a chime, respecting channel notify levels. */
+export function shouldPlayMessageSound(
+  msg: Pick<BroadcastMessage, 'from' | 'channelType' | 'mentions' | 'body'>,
+  ctx: SoundChannelContext,
+): NotificationSoundKind | null {
+  const me = ctx.currentUsername;
+  if (!me || msg.from === me) return null;
+
+  if (ctx.notifyLevel === 'none') return null;
+
+  const isDM = msg.channelType === 'dm';
+  const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const isMention =
+    (Array.isArray(msg.mentions) && msg.mentions.includes(me)) ||
+    (Boolean(msg.body) && new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(msg.body));
+
+  if (isDM || isMention) {
+    return 'mention';
+  }
+
+  if (ctx.member && ctx.notifyLevel !== 'mentions') {
+    return 'message';
+  }
+
+  return null;
+}
+
+/** Resets internal sound state for isolated unit tests. */
+export function resetSoundStateForTests(): void {
+  sharedCtx = null;
+  sharedPulseWave = null;
+  lastPlayedAt = 0;
+  lastPlayedKind = null;
+  setRawSoundEnabled(true);
+}

@@ -44,6 +44,8 @@ vi.mock('../../src/client', () => ({
     markRead: mocks.markRead,
     inviteToChannel: vi.fn().mockResolvedValue(undefined),
     setState: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(),
+    off: vi.fn(),
   }),
 }));
 
