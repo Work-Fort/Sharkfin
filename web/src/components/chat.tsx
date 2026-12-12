@@ -320,6 +320,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
   const canJoin = createMemo(() => permissions.can('join_channel'));
+  const canReact = createMemo(() => !isArchivedChannel() && canSend() && (isActiveDM() || Boolean(activeChannelObj()?.member)));
   const [joining, setJoining] = createSignal(false);
   const [notifySaving, setNotifySaving] = createSignal(false);
 
@@ -484,6 +485,10 @@ function ChatContent(props: { route?: string; username?: string }) {
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             onNavigateDeepLink={navigateToDeepLink}
+            canReact={canReact()}
+            onToggleReaction={(messageId, emoji) =>
+              void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
+            }
             readCursors={readCursors()}
             currentUsername={activeUsername()}
             highlightMessageId={highlightMessageId()}

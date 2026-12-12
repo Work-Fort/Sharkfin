@@ -12,8 +12,8 @@
     "test:e2e": "playwright test --config ../playwright.config.ts"
   },
   "dependencies": {
-    "@voidable/theme": "0.14.0",
-    "@voidable/ui": "0.14.0",
+    "@voidable/theme": "0.15.0",
+    "@voidable/ui": "0.15.0",
     "@workfort/auth": "^0.1.0",
     "@workfort/sharkfin-client": "workspace:*",
     "onnxruntime-web": "^1.31.1",

@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
-import type { SharkfinClient, Message, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
+import type {
+  SharkfinClient,
+  Message,
+  BroadcastMessage,
+  ChannelRenamed,
+  ReactionEvent,
+  ReactionGroup,
+} from '@workfort/sharkfin-client';
 
 function mergeMessages(existing: Message[], fetched: Message[], channel: string): Message[] {
   const seenIds = new Set<number>();
@@ -31,6 +38,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [detachedFromTail, setDetachedFromTail] = createSignal(false);
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
+  const inFlightReactions = new Set<string>();
   let fetchSeq = 0;
 
   onCleanup(() => {
@@ -92,6 +100,28 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   };
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
+
+  function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === messageId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = { ...prev[idx], reactions };
+      return next;
+    });
+  }
+
+  const onReaction = (raw: unknown) => {
+    const ev = raw as ReactionEvent;
+    if (ev.channel !== activeChannel()) return;
+    applyReactions(ev.messageId, ev.reactions ?? []);
+  };
+  client.on?.('reaction.added', onReaction);
+  client.on?.('reaction.removed', onReaction);
+  onCleanup(() => {
+    client.off?.('reaction.added', onReaction);
+    client.off?.('reaction.removed', onReaction);
+  });
 
   async function refresh(): Promise<void> {
     const ch = activeChannel();
@@ -199,5 +229,35 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  return { messages, hasMore, loadingOlder, detachedFromTail, sendMessage, refresh, loadOlder, loadAroundMessage };
+  async function toggleReaction(messageId: number, emoji: string): Promise<void> {
+    const ch = activeChannel();
+    const trimmed = emoji.trim();
+    if (!ch || !Number.isFinite(messageId) || messageId <= 0 || !trimmed) return;
+    const key = `${messageId}:${trimmed}`;
+    if (inFlightReactions.has(key)) return;
+    inFlightReactions.add(key);
+    try {
+      const res = await client.toggleReaction(messageId, trimmed);
+      if (activeChannel() !== ch) return;
+      if (res?.reactions) {
+        applyReactions(res.messageId ?? messageId, res.reactions);
+      }
+    } catch {
+      // Non-fatal; keep authoritative server state without stuck toggles.
+    } finally {
+      inFlightReactions.delete(key);
+    }
+  }
+
+  return {
+    messages,
+    hasMore,
+    loadingOlder,
+    detachedFromTail,
+    sendMessage,
+    refresh,
+    loadOlder,
+    loadAroundMessage,
+    toggleReaction,
+  };
 }

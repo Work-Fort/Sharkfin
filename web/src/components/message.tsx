@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
+import type { ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import { formatTime, initialsFor } from '../lib/date';
 import { buildMessagePermalink, type DeepLinkTarget } from '../lib/deeplink';
@@ -19,6 +20,17 @@ let nextTtsFallbackId = 0;
 
 const BADGED_TYPES = new Set(['agent', 'service', 'bot']);
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
+const QUICK_REACTIONS = ['👍', '👀', '🎉', '❤️', '🚀', '✅'];
+
+function formatReactorTooltip(users: string[]): string {
+  if (users.length === 0) return '';
+  if (users.length === 1) return users[0];
+  if (users.length === 2) return `${users[0]} and ${users[1]}`;
+  if (users.length <= 5) {
+    return `${users.slice(0, -1).join(', ')}, and ${users[users.length - 1]}`;
+  }
+  return `${users.slice(0, 4).join(', ')} +${users.length - 4} more`;
+}
 
 interface ParsedAlert {
   status: 'FIRING' | 'RESOLVED';
@@ -50,6 +62,9 @@ interface MessageProps {
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
+  reactions?: ReactionGroup[];
+  canReact?: boolean;
+  onToggleReaction?: (messageId: number, emoji: string) => void;
   currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
@@ -59,6 +74,8 @@ interface MessageProps {
 
 export function Message(props: MessageProps) {
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
+  const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
+  const [barPickerOpen, setBarPickerOpen] = createSignal(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const fallbackKey = `msg-${++nextTtsFallbackId}`;
   const ttsKey = createMemo(() =>
@@ -125,6 +142,50 @@ export function Message(props: MessageProps) {
   }
 
   const alert = createMemo(() => parseAlertBody(props.body));
+  const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
+
+  const renderReactionPicker = (
+    isOpen: Accessor<boolean>,
+    setOpen: (open: boolean) => void,
+    align: 'start' | 'end',
+    triggerClass: string | undefined,
+    triggerContent: JSX.Element,
+  ) => (
+    <void-popover
+      class="sf-msg__react-popover"
+      side="top"
+      align={align}
+      close-on-select
+      on:void-open={() => setOpen(true)}
+      on:void-close={() => setOpen(false)}
+    >
+      <void-popover-trigger>
+        <void-button
+          class={triggerClass}
+          size="sm"
+          variant="ghost"
+          aria-label="Add reaction"
+          title="Add reaction"
+        >
+          {triggerContent}
+        </void-button>
+      </void-popover-trigger>
+      <void-popover-content>
+        <Show when={isOpen()}>
+          <void-emoji-picker
+            size="sm"
+            quick={QUICK_REACTIONS}
+            on:void-select={(e) => {
+              const emoji = e.detail?.value;
+              if (emoji && props.messageId != null) {
+                props.onToggleReaction?.(props.messageId, emoji);
+              }
+            }}
+          />
+        </Show>
+      </void-popover-content>
+    </void-popover>
+  );
   const isSelfMentioned = createMemo(() => {
     const me = props.currentUsername;
     if (!me || props.from === me) return false;
@@ -181,11 +242,27 @@ export function Message(props: MessageProps) {
     <div
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
-      }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}`}
+      }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
+        actionPickerOpen() ? ' sf-msg--picker-open' : ''
+      }`}
       data-message-id={props.messageId}
     >
       <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
         <Show when={props.continuation}>{renderTtsControl()}</Show>
+        <Show when={canInteractReactions()}>
+          {renderReactionPicker(
+            actionPickerOpen,
+            setActionPickerOpen,
+            'end',
+            undefined,
+            <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" />
+              <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+              <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+              <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
+            </svg>,
+          )}
+        </Show>
         <void-button
           size="sm"
           variant="ghost"
@@ -265,6 +342,45 @@ export function Message(props: MessageProps) {
               {msg()}
             </div>
           )}
+        </Show>
+        <Show when={(props.reactions?.length ?? 0) > 0}>
+          <void-reaction-bar class="sf-msg__reactions">
+            <For each={props.reactions ?? []}>
+              {(group) => {
+                const isPressed = () => Boolean(props.currentUsername && group.users.includes(props.currentUsername));
+                const tooltipText = () => formatReactorTooltip(group.users);
+                const pill = () => (
+                  <void-reaction
+                    size="sm"
+                    value={group.emoji}
+                    count={group.count}
+                    pressed={isPressed() || undefined}
+                    disabled={!canInteractReactions() || undefined}
+                    label={tooltipText() ? `${group.emoji} reacted by ${tooltipText()}` : group.emoji}
+                    on:void-change={(e) => {
+                      e.preventDefault();
+                      if (canInteractReactions() && props.messageId != null) {
+                        props.onToggleReaction?.(props.messageId, group.emoji);
+                      }
+                    }}
+                  >
+                    {group.emoji}
+                  </void-reaction>
+                );
+                return (
+                  <Show when={tooltipText()} fallback={pill()}>
+                    <void-tooltip side="top" align="center">
+                      <void-tooltip-trigger>{pill()}</void-tooltip-trigger>
+                      <void-tooltip-content>{tooltipText()}</void-tooltip-content>
+                    </void-tooltip>
+                  </Show>
+                );
+              }}
+            </For>
+            <Show when={canInteractReactions()}>
+              {renderReactionPicker(barPickerOpen, setBarPickerOpen, 'start', 'sf-msg__react-add', '+')}
+            </Show>
+          </void-reaction-bar>
         </Show>
       </div>
     </div>

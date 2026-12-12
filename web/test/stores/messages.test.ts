@@ -365,4 +365,99 @@ describe('createMessageStore', () => {
     expect(store.detachedFromTail()).toBe(false);
     expect(store.messages().map((m) => m.id)).toEqual([200, 201]);
   });
+
+  it('applies live reaction.added / reaction.removed broadcasts for active channel and ignores others', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([
+      { id: 10, channel: 'general', from: 'alice', body: 'hi', sentAt: '2026-12-12T00:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    client._emit('reaction.added', {
+      channel: 'random',
+      channelType: 'public',
+      messageId: 10,
+      emoji: '👍',
+      username: 'bob',
+      reactions: [{ emoji: '👍', count: 1, users: ['bob'] }],
+    });
+    expect(store.messages()[0].reactions).toBeUndefined();
+
+    client._emit('reaction.added', {
+      channel: 'general',
+      channelType: 'public',
+      messageId: 10,
+      emoji: '👍',
+      username: 'bob',
+      reactions: [{ emoji: '👍', count: 1, users: ['bob'] }],
+    });
+    expect(store.messages()[0].reactions).toEqual([{ emoji: '👍', count: 1, users: ['bob'] }]);
+
+    client._emit('reaction.removed', {
+      channel: 'general',
+      channelType: 'public',
+      messageId: 10,
+      emoji: '👍',
+      username: 'bob',
+      reactions: [],
+    });
+    expect(store.messages()[0].reactions).toEqual([]);
+  });
+
+  it('toggleReaction invokes RPC, deduplicates in-flight calls on same emoji, and handles errors safely', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([
+      { id: 42, channel: 'general', from: 'alice', body: 'ship it', sentAt: '2026-12-12T00:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    let resolveToggle!: (res: any) => void;
+    client.toggleReaction.mockImplementationOnce(
+      () => new Promise((r) => { resolveToggle = r; }),
+    );
+
+    const p1 = store.toggleReaction(42, '🎉');
+    const p2 = store.toggleReaction(42, '🎉');
+    expect(client.toggleReaction).toHaveBeenCalledTimes(1);
+    expect(client.toggleReaction).toHaveBeenCalledWith(42, '🎉');
+
+    resolveToggle({
+      messageId: 42,
+      channel: 'general',
+      emoji: '🎉',
+      added: true,
+      changed: true,
+      reactions: [{ emoji: '🎉', count: 1, users: ['kazw'] }],
+    });
+    await Promise.all([p1, p2]);
+    expect(store.messages()[0].reactions).toEqual([{ emoji: '🎉', count: 1, users: ['kazw'] }]);
+
+    // Errors should be swallowed without leaving the key locked in-flight.
+    client.toggleReaction.mockRejectedValueOnce(new Error('network error'));
+    await expect(store.toggleReaction(42, '🎉')).resolves.toBeUndefined();
+
+    client.toggleReaction.mockResolvedValueOnce({
+      messageId: 42,
+      channel: 'general',
+      emoji: '🎉',
+      added: false,
+      changed: true,
+      reactions: [],
+    });
+    await store.toggleReaction(42, '🎉');
+    expect(client.toggleReaction).toHaveBeenCalledTimes(3);
+    expect(store.messages()[0].reactions).toEqual([]);
+  });
 });

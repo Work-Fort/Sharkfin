@@ -24,6 +24,7 @@ declare module 'solid-js' {
       'void-rows': JSX.HTMLAttributes<HTMLElement>;
       'void-toolbar': JSX.HTMLAttributes<HTMLElement>;
       'void-brand': JSX.HTMLAttributes<HTMLElement>;
+      'void-reaction-bar': JSX.HTMLAttributes<HTMLElement>;
     }
   }
 }

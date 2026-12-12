@@ -220,7 +220,8 @@ void-list-item.sf-channel-item--child {
   transition: opacity 0.12s ease;
 }
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within .sf-msg__actions {
+.sf-msg:focus-within .sf-msg__actions,
+.sf-msg--picker-open .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -320,6 +321,15 @@ void-list-item.sf-channel-item--child {
 .sf-msg__tts-err {
   font-size: var(--void-text-xs);
   color: var(--void-color-error, #ef4444);
+}
+.sf-msg__reactions {
+  margin-top: var(--void-space-xs);
+}
+.sf-msg__react-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+  display: inline-block;
 }
 
 /* Typing indicator & helpers */

@@ -12,6 +12,8 @@ interface MessageAreaProps {
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  canReact?: boolean;
+  onToggleReaction?: (messageId: number, emoji: string) => void;
   readCursors?: ReadCursor[];
   currentUsername?: string;
   highlightMessageId?: number | null;
@@ -339,6 +341,9 @@ export function MessageArea(props: MessageAreaProps) {
                     sentAt={msg.sentAt}
                     continuation={isContinuation()}
                     mentions={msg.mentions}
+                    reactions={msg.reactions}
+                    canReact={props.canReact}
+                    onToggleReaction={props.onToggleReaction}
                     currentUsername={props.currentUsername}
                     knownUsers={props.knownUsers}
                     knownChannels={props.knownChannels}

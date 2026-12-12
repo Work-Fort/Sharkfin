@@ -331,4 +331,113 @@ describe('Message', () => {
     refBtn.click();
     expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', messageId: 1442 });
   });
+
+  it('renders reaction pills with reactor tooltips and handles cancelable void-change toggle', () => {
+    const onToggleReaction = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={55}
+        from="alice"
+        body="nice release"
+        sentAt="2026-12-12T10:00:00Z"
+        currentUsername="kazw"
+        canReact
+        onToggleReaction={onToggleReaction}
+        reactions={[
+          { emoji: '👍', count: 1, users: ['kazw'] },
+          { emoji: '👀', count: 2, users: ['alice', 'bob'] },
+          { emoji: '🎉', count: 4, users: ['alice', 'bob', 'carol', 'dave'] },
+          { emoji: '🚀', count: 6, users: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'] },
+        ]}
+      />
+    ));
+
+    expect(el.querySelector('void-reaction-bar.sf-msg__reactions')).toBeTruthy();
+    const pills = Array.from(el.querySelectorAll('void-reaction')) as any[];
+    expect(pills).toHaveLength(4);
+    expect(pills[0].value ?? pills[0].getAttribute('value')).toBe('👍');
+    expect(String(pills[0].count ?? pills[0].getAttribute('count'))).toBe('1');
+    expect(Boolean(pills[0].pressed) || pills[0].hasAttribute('pressed')).toBe(true);
+    expect(Boolean(pills[1].pressed) || pills[1].hasAttribute('pressed')).toBe(false);
+    expect(Boolean(pills[1].disabled) || pills[1].hasAttribute('disabled')).toBe(false);
+
+    const tooltips = Array.from(el.querySelectorAll('void-tooltip void-tooltip-content'));
+    expect(tooltips.map((t) => t.textContent)).toEqual([
+      'kazw',
+      'alice and bob',
+      'alice, bob, carol, and dave',
+      'u1, u2, u3, u4 +2 more',
+    ]);
+
+    const changeEv = new CustomEvent('void-change', {
+      bubbles: true,
+      cancelable: true,
+      detail: { value: '👀', pressed: true, count: 3 },
+    });
+    pills[1].dispatchEvent(changeEv);
+    expect(changeEv.defaultPrevented).toBe(true);
+    expect(onToggleReaction).toHaveBeenCalledWith(55, '👀');
+  });
+
+  it('lazily mounts void-emoji-picker when popover opens and dispatches toggle on void-select', () => {
+    const onToggleReaction = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={77}
+        from="alice"
+        body="react here"
+        sentAt="2026-12-12T10:00:00Z"
+        currentUsername="kazw"
+        canReact
+        onToggleReaction={onToggleReaction}
+      />
+    ));
+
+    expect(el.querySelector('void-emoji-picker')).toBeFalsy();
+    const popover = el.querySelector('.sf-msg__actions void-popover') as HTMLElement;
+    expect(popover).toBeTruthy();
+    expect(popover.hasAttribute('close-on-select')).toBe(true);
+
+    popover.dispatchEvent(new CustomEvent('void-open', { bubbles: true, detail: { reason: 'trigger' } }));
+    expect(el.querySelector('.sf-msg--picker-open')).toBeTruthy();
+    const picker = popover.querySelector('void-emoji-picker') as HTMLElement;
+    expect(picker).toBeTruthy();
+
+    picker.dispatchEvent(new CustomEvent('void-select', {
+      bubbles: true,
+      detail: { value: '🔥', item: document.createElement('button'), label: 'fire' },
+    }));
+    expect(onToggleReaction).toHaveBeenCalledWith(77, '🔥');
+
+    popover.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'outside' } }));
+    expect(el.querySelector('.sf-msg--picker-open')).toBeFalsy();
+    expect(el.querySelector('void-emoji-picker')).toBeFalsy();
+  });
+
+  it('hides reaction pickers and disables reaction pills in read-only mode', () => {
+    const onToggleReaction = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={88}
+        from="alice"
+        body="archived"
+        sentAt="2026-12-12T10:00:00Z"
+        currentUsername="kazw"
+        canReact={false}
+        onToggleReaction={onToggleReaction}
+        reactions={[{ emoji: '👍', count: 1, users: ['alice'] }]}
+      />
+    ));
+
+    expect(el.querySelector('void-popover.sf-msg__react-popover')).toBeFalsy();
+    const pill = el.querySelector('void-reaction') as any;
+    expect(pill).toBeTruthy();
+    expect(Boolean(pill.disabled) || pill.hasAttribute('disabled')).toBe(true);
+
+    pill.dispatchEvent(new CustomEvent('void-change', { bubbles: true, cancelable: true }));
+    expect(onToggleReaction).not.toHaveBeenCalled();
+  });
 });

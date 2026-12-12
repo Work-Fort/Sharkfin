@@ -337,4 +337,31 @@ describe('MessageArea', () => {
     expect(scrollTopVal).toBe(1250);
     expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
   });
+
+  it('forwards reactions, canReact, and onToggleReaction to Message rows', () => {
+    const onToggleReaction = vi.fn();
+    const msgs: Msg[] = [
+      {
+        id: 12,
+        from: 'alice',
+        body: 'hello',
+        sentAt: '2026-12-12T00:00:00Z',
+        reactions: [{ emoji: '🚀', count: 1, users: ['kazw'] }],
+      },
+    ];
+    const el = renderInto(() => (
+      <MessageArea
+        channel="sharkfin"
+        messages={msgs}
+        currentUsername="kazw"
+        canReact
+        onToggleReaction={onToggleReaction}
+      />
+    ));
+    const pill = el.querySelector('void-reaction') as any;
+    expect(pill).toBeTruthy();
+    expect(pill.value ?? pill.getAttribute('value')).toBe('🚀');
+    pill.dispatchEvent(new CustomEvent('void-change', { bubbles: true, cancelable: true }));
+    expect(onToggleReaction).toHaveBeenCalledWith(12, '🚀');
+  });
 });
