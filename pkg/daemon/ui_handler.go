@@ -59,8 +59,15 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS) {
 	if fileServer != nil {
 		mux.Handle("/ui/", http.StripPrefix("/ui/", cacheControl(fileServer)))
 		if hasIndex {
-			mux.Handle("GET /{$}", cacheControl(fileServer))
-			mux.Handle("GET /assets/", cacheControl(fileServer))
+			served := cacheControl(fileServer)
+			mux.Handle("GET /{$}", served)
+			mux.Handle("GET /assets/", served)
+			mux.HandleFunc("GET /channels/{channel}", func(w http.ResponseWriter, r *http.Request) {
+				r2 := r.Clone(r.Context())
+				r2.URL.Path = "/"
+				r2.URL.RawPath = "/"
+				served.ServeHTTP(w, r2)
+			})
 		}
 	}
 }

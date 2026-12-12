@@ -86,4 +86,32 @@ describe('createChannelStore', () => {
     ]);
     expect(store.activeChannel()).toBe('ops');
   });
+
+  it('resolves offline-renamed active channel by UUID on setChannels and falls back when removed', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'agent-sharkfin', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+      store.setActiveChannel('agent-sharkfin');
+    });
+    await flushPromises();
+
+    // Channel renamed without a live channel.renamed event (e.g. admin CLI across pod restart).
+    store.setChannels([
+      { uuid: 'uuid-1', name: 'sharkfin', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+    expect(store.activeChannel()).toBe('sharkfin');
+
+    // Active channel removed altogether -> falls back to joined channel instead of staying on ghost name.
+    store.setChannels([
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+    expect(store.activeChannel()).toBe('general');
+  });
 });

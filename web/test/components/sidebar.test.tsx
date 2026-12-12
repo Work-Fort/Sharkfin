@@ -267,4 +267,20 @@ describe('ChannelSidebar', () => {
     settingsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
+
+  it('omits duplicate Sharkfin title and renders compact search header when hideTitle is true', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={unreads} users={users}
+        activeChannel="general" onSelectChannel={() => {}}
+        currentUsername="me"
+        hideTitle={true}
+      />
+    ));
+    expect(el.querySelector('.sf-sidebar__title')).toBeFalsy();
+    const head = el.querySelector('.sf-sidebar__head--compact');
+    expect(head).toBeTruthy();
+    expect(head?.querySelector('void-input.sf-sidebar__search')).toBeTruthy();
+    expect(head?.querySelector('void-button[aria-label="New channel"]')).toBeTruthy();
+  });
 });

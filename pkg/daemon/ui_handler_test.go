@@ -138,6 +138,16 @@ func TestUIRootAndAssetsEmbeddedFS(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET /nonexistent expected 404, got %d", rec.Code)
 	}
+
+	req = httptest.NewRequest("GET", "/channels/sharkfin", nil)
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "<html>sharkfin</html>" {
+		t.Fatalf("GET /channels/sharkfin expected 200 HTML, got %d %q", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("GET /channels/sharkfin Cache-Control = %q, want no-cache", cc)
+	}
 }
 
 func TestUIRootReturns404WithoutIndex(t *testing.T) {

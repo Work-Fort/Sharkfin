@@ -20,7 +20,9 @@ let _client: SharkfinClient | null = null;
 /** Get or create the singleton SharkfinClient. */
 export function getClient(): SharkfinClient {
   if (!_client) {
-    _client = new SharkfinClient(getWebSocketUrl(), { reconnect: true });
+    _client = new SharkfinClient(getWebSocketUrl(), {
+      reconnect: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
+    });
   }
   return _client;
 }

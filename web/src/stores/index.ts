@@ -104,7 +104,7 @@ export async function initApp(): Promise<void> {
       _reconnectDebounce = setTimeout(() => {
         setDisconnected(false);
         _reconnectDebounce = null;
-      }, 2000);
+      }, 500);
       refreshAll();
     };
 

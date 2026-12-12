@@ -3,7 +3,7 @@ import '@voidable/theme';
 import '@voidable/ui';
 import './styles/chat.css';
 
-import { Match, Show, Switch, createSignal, onMount } from 'solid-js';
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ChannelSidebar } from './components/sidebar';
 import { SharkfinChat } from './components/chat';
@@ -13,6 +13,25 @@ import { SettingsDialog } from './components/settings-dialog';
 import { getClient } from './client';
 import { connectionState, getStores, initApp, loading } from './stores';
 import { initialsFor } from './lib/date';
+import { parseDeepLink } from './lib/deeplink';
+
+const LAST_CHANNEL_KEY = 'sharkfin:last-channel';
+
+function getInitialStandaloneRoute(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  if (parseDeepLink(window.location.href)) {
+    return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  }
+  try {
+    const saved = sessionStorage.getItem(LAST_CHANNEL_KEY);
+    if (saved) {
+      return `/?channel=${encodeURIComponent(saved)}`;
+    }
+  } catch {
+    // Ignore storage access failures.
+  }
+  return undefined;
+}
 
 interface SessionIdentity {
   id: string;
@@ -40,8 +59,87 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [standaloneRoute, setStandaloneRoute] = createSignal<string | undefined>(getInitialStandaloneRoute());
+  let fromPopstate = false;
 
   const label = () => props.identity.display_name || props.identity.username;
+
+  onMount(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const target = parseDeepLink(window.location.href);
+      if (!target) return;
+      if (target.channel) {
+        const ch = channels.channels().find((c) => c.uuid === target.channel || c.name === target.channel);
+        const dm = channels.dms().find((d) => d.channel === target.channel);
+        const resolved = ch?.name ?? dm?.channel;
+        if (resolved && channels.activeChannel() !== resolved) {
+          fromPopstate = true;
+          channels.setActiveChannel(resolved);
+        }
+      }
+      if (target.messageId != null) {
+        window.dispatchEvent(
+          new CustomEvent('workfort:deep-link', {
+            detail: { rawRoute: window.location.href, channel: target.channel, messageId: target.messageId },
+          }),
+        );
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    onCleanup(() => window.removeEventListener('popstate', onPopState));
+  });
+
+  createEffect(() => {
+    const active = channels.activeChannel();
+    if (!active || typeof window === 'undefined') {
+      if (typeof document !== 'undefined') {
+        document.title = 'Sharkfin';
+      }
+      return;
+    }
+
+    const chList = channels.channels();
+    const dmList = channels.dms();
+    const chObj = chList.find((c) => c.name === active);
+    const isDM = dmList.some((d) => d.channel === active);
+    if (typeof document !== 'undefined') {
+      document.title = isDM ? 'Direct Message — Sharkfin' : `#${active} — Sharkfin`;
+    }
+
+    try {
+      sessionStorage.setItem(LAST_CHANNEL_KEY, chObj?.uuid || active);
+    } catch {
+      // Ignore storage failures.
+    }
+
+    const currentTarget = parseDeepLink(window.location.href);
+    const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';
+    const keepMsgId =
+      currentTarget?.channel === active && currentTarget.messageId != null
+        ? `&message_id=${currentTarget.messageId}`
+        : '';
+    const nextUrl = `${basePath}?channel=${encodeURIComponent(active)}${keepMsgId}`;
+    const currentRelative = `${window.location.pathname}${window.location.search}`;
+    if (currentRelative === nextUrl) {
+      fromPopstate = false;
+      return;
+    }
+
+    const prevRef = currentTarget?.channel;
+    const prevStillExists =
+      prevRef != null &&
+      (chList.some((c) => c.name === prevRef || c.uuid === prevRef) ||
+        dmList.some((d) => d.channel === prevRef));
+    const shouldReplace =
+      fromPopstate || !prevRef || !prevStillExists || window.location.pathname.startsWith('/channels/');
+    fromPopstate = false;
+    if (shouldReplace) {
+      window.history.replaceState(null, '', nextUrl);
+    } else {
+      window.history.pushState(null, '', nextUrl);
+    }
+  });
 
   async function handleDMSelect(username: string) {
     setDmDialogOpen(false);
@@ -85,6 +183,9 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           onClick={() => {
             window.location.href = '/auth/logout';
           }}
+          on:void-click={() => {
+            window.location.href = '/auth/logout';
+          }}
         >
           Sign out
         </void-button>
@@ -105,6 +206,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onJoinChannel={handleJoinChannel}
             onOpenSettings={() => setSettingsOpen(true)}
             can={(p) => permissions.can(p)}
+            hideTitle={true}
           />
           <DMDialog
             users={users.users()}
@@ -128,7 +230,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         </void-sidebar>
 
         <main class="sf-standalone__main">
-          <SharkfinChat connected={connectionState() === 'connected'} />
+          <SharkfinChat connected={connectionState() === 'connected'} route={standaloneRoute()} />
         </main>
       </div>
     </div>
