@@ -54,7 +54,7 @@ describe('InputBar', () => {
     expect(onSend).toHaveBeenCalledWith('hello world');
   });
 
-  it('shows filtered @mention user list and completes on Enter or click without sending', () => {
+  it('shows filtered @mention user list in void-compose-input-suggestions and completes via void-select / replaceRange', () => {
     const onSend = vi.fn();
     const users: User[] = [
       { username: 'bob', online: true, type: 'user' },
@@ -62,29 +62,42 @@ describe('InputBar', () => {
       { username: 'agent-ops', online: false, type: 'agent' },
     ];
     const el = renderInto(() => <InputBar channel="general" onSend={onSend} users={users} />);
-    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    const compose = el.querySelector('void-compose-input') as HTMLElement & {
+      value?: string;
+      open?: boolean;
+      replaceRange?: (s: number, e: number, t: string, mode?: string) => void;
+    };
+    const suggestions = compose.querySelector('void-compose-input-suggestions')!;
+    expect(suggestions).toBeTruthy();
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
 
     compose.value = 'hey @';
-    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @' } }));
-    expect(el.querySelector('.sf-autocomplete')).toBeTruthy();
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @', composing: false } }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(true);
     // 3 users + @all option
-    expect(el.querySelectorAll('.sf-autocomplete void-list-item')).toHaveLength(4);
+    expect(suggestions.querySelectorAll('void-option')).toHaveLength(4);
 
-    // Typing @al matches alice and @all, keeping alice first so Enter never accidentally picks @all.
+    // Typing @al matches alice and @all, keeping alice first.
     compose.value = 'hey @al';
-    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @al' } }));
-    const items = el.querySelectorAll('.sf-autocomplete void-list-item');
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @al', composing: false } }));
+    const items = suggestions.querySelectorAll('void-option') as NodeListOf<any>;
     expect(items).toHaveLength(2);
-    expect(items[0].textContent).toContain('alice');
-    expect(items[1].textContent).toContain('all');
+    expect(items[0].value ?? items[0].getAttribute('value')).toBe('alice');
+    expect(items[1].value ?? items[1].getAttribute('value')).toBe('all');
 
-    // Pressing Enter completes @alice instead of @all or submitting message.
-    const sfInput = el.querySelector('.sf-input')!;
-    sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    // When replaceRange is available (upgraded VoidComposeInput 0.19+), uses undo-preserving replaceRange.
+    const replaceRange = vi.fn((start: number, end: number, replacement: string) => {
+      const val = compose.value ?? '';
+      compose.value = `${val.slice(0, start)}${replacement}${val.slice(end)}`;
+    });
+    compose.replaceRange = replaceRange;
+
+    compose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'alice', item: items[0] } }));
 
     expect(onSend).not.toHaveBeenCalled();
+    expect(replaceRange).toHaveBeenCalledWith(4, 7, '@alice ', 'end');
     expect(compose.value).toBe('hey @alice ');
-    expect(el.querySelector('.sf-autocomplete')).toBeFalsy();
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
   });
 
   it('ranks @all first on exact @all query and omits @all in DMs', () => {
@@ -94,30 +107,30 @@ describe('InputBar', () => {
       { username: 'bob', online: true, type: 'user' },
     ];
     const chEl = renderInto(() => <InputBar channel="general" onSend={onSend} users={users} />);
-    const chCompose = chEl.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    const chCompose = chEl.querySelector('void-compose-input') as HTMLElement & { value?: string; open?: boolean };
     chCompose.value = 'ping @all';
     chCompose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'ping @all' } }));
-    const chItems = chEl.querySelectorAll('.sf-autocomplete void-list-item');
+    const chItems = chCompose.querySelectorAll('void-compose-input-suggestions void-option') as NodeListOf<any>;
     expect(chItems).toHaveLength(2);
-    expect(chItems[0].textContent).toContain('all');
-    expect(chItems[1].textContent).toContain('allen');
+    expect(chItems[0].value ?? chItems[0].getAttribute('value')).toBe('all');
+    expect(chItems[1].value ?? chItems[1].getAttribute('value')).toBe('allen');
 
-    chEl.querySelector('.sf-input')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-    );
+    // Fallback when replaceRange is unavailable updates value directly.
+    chCompose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'all', item: chItems[0] } }));
     expect(onSend).not.toHaveBeenCalled();
     expect(chCompose.value).toBe('ping @all ');
+    expect(Boolean(chCompose.open) || chCompose.hasAttribute('open')).toBe(false);
 
     const dmEl = renderInto(() => <InputBar channel="dm_alice_bob" isDM onSend={onSend} users={users} />);
     const dmCompose = dmEl.querySelector('void-compose-input') as HTMLElement & { value?: string };
     dmCompose.value = 'ping @';
     dmCompose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'ping @' } }));
-    const dmItems = Array.from(dmEl.querySelectorAll('.sf-autocomplete void-list-item'));
+    const dmItems = Array.from(dmCompose.querySelectorAll('void-compose-input-suggestions void-option'));
     expect(dmItems).toHaveLength(2);
     expect(dmItems.some((item) => item.textContent?.includes('Notify everyone in channel'))).toBe(false);
   });
 
-  it('shows filtered #channel list, navigates with ArrowDown, completes on Tab, and dismisses with Escape', () => {
+  it('filters #channel list, updates on void-selection-change, ignores IME composing, and dismisses on void-close', () => {
     const onSend = vi.fn();
     const channels: Channel[] = [
       { name: 'general', public: true, member: true },
@@ -125,34 +138,48 @@ describe('InputBar', () => {
       { name: 'alerts', public: true, member: false },
     ];
     const el = renderInto(() => <InputBar channel="general" onSend={onSend} channels={channels} />);
-    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
-    const sfInput = el.querySelector('.sf-input')!;
+    const compose = el.querySelector('void-compose-input') as HTMLElement & {
+      value?: string;
+      open?: boolean;
+      selectionStart?: number;
+    };
+    const suggestions = compose.querySelector('void-compose-input-suggestions')!;
 
-    compose.value = 'see #';
-    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #' } }));
-    expect(el.querySelectorAll('.sf-autocomplete void-list-item')).toHaveLength(3);
-
-    // Filter down to engineering & general via 'en'
+    // During IME composition, composing: true should not open autocomplete prematurely.
     compose.value = 'see #en';
-    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #en' } }));
-    const filtered = el.querySelectorAll('.sf-autocomplete void-list-item');
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #en', composing: true } }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
+
+    // Moving selection/caret emits void-selection-change and opens matching suggestions.
+    compose.selectionStart = 7;
+    compose.dispatchEvent(new CustomEvent('void-selection-change', {
+      bubbles: true,
+      detail: { selectionStart: 7, selectionEnd: 7 },
+    }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(true);
+    const filtered = suggestions.querySelectorAll('void-option') as NodeListOf<any>;
     expect(filtered).toHaveLength(2);
-    expect(filtered[0].textContent).toContain('engineering');
-    expect(filtered[1].textContent).toContain('general');
+    expect(filtered[0].value ?? filtered[0].getAttribute('value')).toBe('engineering');
+    expect(filtered[1].value ?? filtered[1].getAttribute('value')).toBe('general');
 
-    // ArrowDown highlights second item ('general'), Tab inserts it
-    sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-    sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-    expect(compose.value).toBe('see #general ');
-    expect(el.querySelector('.sf-autocomplete')).toBeFalsy();
+    // Escape closes via void-close(reason: 'escape') and keeps same trigger position dismissed.
+    compose.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'escape' } }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
 
-    // Opening again and pressing Escape dismisses popup
-    compose.value = 'see #general and #';
-    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #general and #' } }));
-    expect(el.querySelector('.sf-autocomplete')).toBeTruthy();
+    compose.value = 'see #eng';
+    compose.selectionStart = 8;
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #eng', composing: false } }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
 
-    sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    expect(el.querySelector('.sf-autocomplete')).toBeFalsy();
+    // Completing on a fresh trigger position opens and completes properly.
+    compose.value = 'see #general and #gen';
+    compose.selectionStart = 21;
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #general and #gen', composing: false } }));
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(true);
+
+    compose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'general' } }));
+    expect(compose.value).toBe('see #general and #general ');
+    expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
   });
 
   it('disables Enter-to-send keybinding on primary touch devices while keeping Send button submission', () => {

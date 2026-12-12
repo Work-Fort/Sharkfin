@@ -452,34 +452,17 @@ void-list-item.sf-channel-item--child {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
 }
-.sf-autocomplete {
-  position: absolute;
-  bottom: calc(100% + var(--void-space-xs));
-  left: var(--void-space-lg);
-  right: var(--void-space-lg);
-  max-height: 15rem;
-  overflow-y: auto;
-  background: var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg)));
-  border: 1px solid var(--void-color-border);
-  border-radius: var(--void-radius-md, 8px);
-  box-shadow: var(--void-shadow-md, 0 4px 16px rgba(0, 0, 0, 0.25));
-  padding: var(--void-space-xs);
-  z-index: 20;
-}
-.sf-autocomplete__head {
-  padding: var(--void-space-xs) var(--void-space-sm);
-  font-size: var(--void-text-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--void-color-text-muted);
-}
 .sf-autocomplete__name {
   font-size: var(--void-text-sm);
-  color: var(--void-color-text);
+  color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sf-autocomplete__desc {
+  font-size: var(--void-text-xs);
+  color: inherit;
+  opacity: 0.75;
 }
 
 /* Inline mentions and channel references */
@@ -553,11 +536,6 @@ void-list-item.sf-channel-item--child {
 
   .sf-input {
     padding: 0 var(--void-space-md) var(--void-space-sm);
-  }
-
-  .sf-autocomplete {
-    left: var(--void-space-md);
-    right: var(--void-space-md);
   }
 }
 
