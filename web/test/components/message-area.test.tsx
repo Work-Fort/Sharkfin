@@ -279,4 +279,62 @@ describe('MessageArea', () => {
     expect(onJumpToLatest).toHaveBeenCalledOnce();
     expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
   });
+
+  it('stays pinned when layout growth triggers a scroll event and force-pins on self-send', async () => {
+    const [msgs, setMsgs] = createSignal<Msg[]>([
+      { id: 1, from: 'alice', body: 'msg 1', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 2, from: 'alice', body: 'msg 2', sentAt: '2026-12-12T00:01:00Z' },
+    ]);
+    const [sendTrigger, setSendTrigger] = createSignal(0);
+
+    const el = renderInto(() => (
+      <MessageArea
+        channel="sharkfin"
+        messages={msgs()}
+        currentUsername="kazw"
+        scrollToBottomTrigger={sendTrigger()}
+      />
+    ));
+    const list = el.querySelector('.sf-messages') as HTMLDivElement;
+    let clientHeightVal = 400;
+    let scrollHeightVal = 1000;
+    let scrollTopVal = 1000;
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => clientHeightVal });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => scrollHeightVal });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+
+    // Establish initial pinned scroll metrics at bottom (600 + 400 = 1000).
+    scrollTopVal = 600;
+    list.dispatchEvent(new Event('scroll'));
+
+    // Composer grows or new message grows scrollHeight (now 1120) BEFORE rAF/ResizeObserver,
+    // firing an interim scroll event where scrollTop is still 600 -> must stay pinned and jump to 1120!
+    scrollHeightVal = 1120;
+    clientHeightVal = 360;
+    list.dispatchEvent(new Event('scroll'));
+    expect(scrollTopVal).toBe(1120);
+    expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
+
+    // User genuinely scrolls way up away from bottom -> unpinned.
+    scrollTopVal = 100;
+    list.dispatchEvent(new Event('scroll'));
+    expect(el.querySelector('.sf-jump-latest')).toBeTruthy();
+
+    // Self-sent message / scrollToBottomTrigger ALWAYS force-scrolls back to bottom.
+    scrollHeightVal = 1250;
+    setSendTrigger((n) => n + 1);
+    setMsgs([
+      ...msgs(),
+      { id: 3, from: 'kazw', body: 'my message', sentAt: '2026-12-12T00:02:00Z' },
+    ]);
+    await Promise.resolve();
+    expect(scrollTopVal).toBe(1250);
+    expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
+  });
 });

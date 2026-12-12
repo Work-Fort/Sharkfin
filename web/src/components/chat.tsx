@@ -105,6 +105,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [renameOpen, setRenameOpen] = createSignal(false);
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
   const [focusComposerSeq, setFocusComposerSeq] = createSignal(0);
+  const [sendScrollSeq, setSendScrollSeq] = createSignal(0);
   const [sendError, setSendError] = createSignal('');
   const initialTarget = parseDeepLink({
     serviceRoute: props.route,
@@ -351,8 +352,11 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   async function handleSend(body: string) {
     setSendError('');
+    setHighlightMessageId(null);
+    setSendScrollSeq((n) => n + 1);
     try {
       await messages.sendMessage(body);
+      setSendScrollSeq((n) => n + 1);
     } catch {
       setSendError('Message could not be sent. Please check your connection and try again.');
     }
@@ -401,6 +405,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             readCursors={readCursors()}
             currentUsername={activeUsername()}
             highlightMessageId={highlightMessageId()}
+            scrollToBottomTrigger={sendScrollSeq()}
             hasMore={hasMoreHistory()}
             loadingOlder={loadingOlderHistory()}
             onLoadOlder={loadOlderHistory()}

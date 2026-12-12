@@ -18,10 +18,11 @@ interface MessageAreaProps {
   onLoadOlder?: () => Promise<boolean> | void;
   unreadCountOnEntry?: number;
   onJumpToLatest?: () => void;
+  scrollToBottomTrigger?: number;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
-const BOTTOM_THRESHOLD_PX = 24;
+const BOTTOM_THRESHOLD_PX = 40;
 const JUMP_LATEST_THRESHOLD_PX = 120;
 const TOP_LOAD_THRESHOLD_PX = 80;
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
@@ -41,13 +42,23 @@ function formatSeenBy(readers: string[]): string {
 
 export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
+  let contentEl!: HTMLDivElement;
   let pinnedToBottom = true;
   let lastTailKey: string | number | undefined;
   let latchedDividerForChannel = false;
+  let lastScrollTop = 0;
+  let lastScrollHeight = 0;
+  let lastClientHeight = 0;
 
   const [showJumpLatest, setShowJumpLatest] = createSignal(false);
   const [newBelowCount, setNewBelowCount] = createSignal(0);
   const [newDividerId, setNewDividerId] = createSignal<number | null>(null);
+
+  function recordScrollMetrics(el: HTMLElement) {
+    lastScrollTop = el.scrollTop;
+    lastScrollHeight = el.scrollHeight;
+    lastClientHeight = el.clientHeight;
+  }
 
   function isNearBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD_PX;
@@ -57,21 +68,10 @@ export function MessageArea(props: MessageAreaProps) {
     return Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight);
   }
 
-  function jumpToLatest() {
-    if (!messagesEl) return;
-    pinnedToBottom = true;
-    setShowJumpLatest(false);
-    setNewBelowCount(0);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-    queueMicrotask(() => {
-      if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
-    });
-    props.onJumpToLatest?.();
-  }
-
   function pinScrollBottom() {
     if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
     messagesEl.scrollTop = messagesEl.scrollHeight;
+    recordScrollMetrics(messagesEl);
   }
 
   function scheduleScrollBottom() {
@@ -79,8 +79,20 @@ export function MessageArea(props: MessageAreaProps) {
     pinScrollBottom();
     queueMicrotask(pinScrollBottom);
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(pinScrollBottom);
+      requestAnimationFrame(() => {
+        pinScrollBottom();
+        requestAnimationFrame(pinScrollBottom);
+      });
     }
+  }
+
+  function jumpToLatest() {
+    if (!messagesEl) return;
+    pinnedToBottom = true;
+    setShowJumpLatest(false);
+    setNewBelowCount(0);
+    scheduleScrollBottom();
+    props.onJumpToLatest?.();
   }
 
   let loadingOlderInFlight = false;
@@ -103,9 +115,16 @@ export function MessageArea(props: MessageAreaProps) {
         }
       };
       restoreScroll();
-      queueMicrotask(restoreScroll);
+      if (messagesEl) recordScrollMetrics(messagesEl);
+      queueMicrotask(() => {
+        restoreScroll();
+        if (messagesEl) recordScrollMetrics(messagesEl);
+      });
       if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(restoreScroll);
+        requestAnimationFrame(() => {
+          restoreScroll();
+          if (messagesEl) recordScrollMetrics(messagesEl);
+        });
       }
     }
   }
@@ -116,6 +135,7 @@ export function MessageArea(props: MessageAreaProps) {
       pinScrollBottom();
     });
     ro.observe(messagesEl);
+    if (contentEl) ro.observe(contentEl);
     onCleanup(() => ro.disconnect());
   });
 
@@ -151,12 +171,28 @@ export function MessageArea(props: MessageAreaProps) {
     () => {
       pinnedToBottom = true;
       lastTailKey = undefined;
+      lastScrollTop = 0;
+      lastScrollHeight = 0;
+      lastClientHeight = 0;
       latchedDividerForChannel = false;
       setShowJumpLatest(false);
       setNewBelowCount(0);
       setNewDividerId(null);
       scheduleScrollBottom();
     },
+  ));
+
+  // Force-pin to bottom when the current user sends a message.
+  createEffect(on(
+    () => props.scrollToBottomTrigger,
+    (seq) => {
+      if (seq == null || seq <= 0) return;
+      pinnedToBottom = true;
+      setShowJumpLatest(false);
+      setNewBelowCount(0);
+      scheduleScrollBottom();
+    },
+    { defer: true },
   ));
 
   // Latch the unread "New" divider target message once per channel visit.
@@ -175,12 +211,21 @@ export function MessageArea(props: MessageAreaProps) {
   });
 
   // Auto-scroll when messages or read receipts update at the tail, while pinned to bottom,
-  // or count new incoming messages when scrolled up.
+  // force-pin on self-sent tail messages, or count new incoming messages when scrolled up.
   createEffect(on(
-    () => [props.channel, props.messages[props.messages.length - 1]?.id, props.messages[props.messages.length - 1]?.sentAt, props.readCursors] as const,
-    ([, tailId, tailSent]) => {
+    () => {
+      const tail = props.messages[props.messages.length - 1];
+      return [props.channel, tail?.id, tail?.sentAt, tail?.from, props.readCursors] as const;
+    },
+    ([, tailId, tailSent, tailFrom]) => {
       const tailKey = tailId ?? tailSent;
-      if (lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey && !pinnedToBottom) {
+      const isNewTail = lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey;
+      const isOwnTail = Boolean(isNewTail && props.currentUsername && tailFrom === props.currentUsername);
+      if (isOwnTail) {
+        pinnedToBottom = true;
+        setShowJumpLatest(false);
+        setNewBelowCount(0);
+      } else if (isNewTail && !pinnedToBottom) {
         setNewBelowCount((c) => c + 1);
         setShowJumpLatest(true);
       }
@@ -212,85 +257,99 @@ export function MessageArea(props: MessageAreaProps) {
         onScroll={() => {
           if (!messagesEl) return;
           const nearBottom = isNearBottom(messagesEl);
-          pinnedToBottom = nearBottom;
           if (nearBottom) {
+            pinnedToBottom = true;
             setShowJumpLatest(false);
             setNewBelowCount(0);
+            recordScrollMetrics(messagesEl);
           } else {
-            setShowJumpLatest(distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0);
+            const layoutGrew =
+              pinnedToBottom &&
+              lastScrollHeight > 0 &&
+              (messagesEl.scrollHeight > lastScrollHeight || messagesEl.clientHeight < lastClientHeight) &&
+              messagesEl.scrollTop >= lastScrollTop - 1;
+            if (layoutGrew && props.highlightMessageId == null) {
+              pinScrollBottom();
+            } else {
+              pinnedToBottom = false;
+              setShowJumpLatest(distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0);
+              recordScrollMetrics(messagesEl);
+            }
           }
           if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {
             void handleLoadOlder();
           }
         }}
       >
-        <Show when={props.onLoadOlder && (props.loadingOlder || props.hasMore || (props.hasMore === false && props.messages.length > 0))}>
-          <div class="sf-messages__top">
-            <Show
-              when={props.loadingOlder}
-              fallback={
-                <Show
-                  when={props.hasMore}
-                  fallback={<span class="sf-muted">Beginning of conversation</span>}
-                >
-                  <void-button size="sm" variant="ghost" on:void-click={() => void handleLoadOlder()}>
-                    Load older messages
-                  </void-button>
-                </Show>
-              }
-            >
-              <void-spinner size="sm" />
-              <span class="sf-muted">Loading older messages…</span>
-            </Show>
-          </div>
-        </Show>
-        <For each={props.messages}>
-          {(msg, i) => {
-            const prev = () => (i() > 0 ? props.messages[i() - 1] : undefined);
-            const isContinuation = () => {
-              const p = prev();
-              if (!p || p.from !== msg.from || p.sentAt == null) return false;
-              if (!isSameDay(p.sentAt, msg.sentAt)) return false;
-              if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
-              const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
-              return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
-            };
-            const showDivider = () => i() > 0 && prev()?.sentAt != null && !isSameDay(prev()!.sentAt, msg.sentAt);
-            const showNewDivider = () => msg.id != null && newDividerId() === msg.id;
-            const seenBy = () => (msg.id != null ? readersByMessageId().get(msg.id) : undefined);
+        <div class="sf-messages__content" ref={contentEl}>
+          <Show when={props.onLoadOlder && (props.loadingOlder || props.hasMore || (props.hasMore === false && props.messages.length > 0))}>
+            <div class="sf-messages__top">
+              <Show
+                when={props.loadingOlder}
+                fallback={
+                  <Show
+                    when={props.hasMore}
+                    fallback={<span class="sf-muted">Beginning of conversation</span>}
+                  >
+                    <void-button size="sm" variant="ghost" on:void-click={() => void handleLoadOlder()}>
+                      Load older messages
+                    </void-button>
+                  </Show>
+                }
+              >
+                <void-spinner size="sm" />
+                <span class="sf-muted">Loading older messages…</span>
+              </Show>
+            </div>
+          </Show>
+          <For each={props.messages}>
+            {(msg, i) => {
+              const prev = () => (i() > 0 ? props.messages[i() - 1] : undefined);
+              const isContinuation = () => {
+                const p = prev();
+                if (!p || p.from !== msg.from || p.sentAt == null) return false;
+                if (!isSameDay(p.sentAt, msg.sentAt)) return false;
+                if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
+                const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
+                return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
+              };
+              const showDivider = () => i() > 0 && prev()?.sentAt != null && !isSameDay(prev()!.sentAt, msg.sentAt);
+              const showNewDivider = () => msg.id != null && newDividerId() === msg.id;
+              const seenBy = () => (msg.id != null ? readersByMessageId().get(msg.id) : undefined);
 
-            return (
-              <>
-                {showDivider() && (
-                  <void-divider label={formatDateLabel(msg.sentAt)} />
-                )}
-                <Show when={showNewDivider()}>
-                  <void-divider class="sf-unread-divider" label="New" />
-                </Show>
-                <Message
-                  channel={props.channel}
-                  messageId={msg.id}
-                  highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
-                  from={msg.from}
-                  fromType={msg.fromType}
-                  body={msg.body}
-                  sentAt={msg.sentAt}
-                  continuation={isContinuation()}
-                  mentions={msg.mentions}
-                  currentUsername={props.currentUsername}
-                  knownUsers={props.knownUsers}
-                  knownChannels={props.knownChannels}
-                  onSelectChannel={props.onSelectChannel}
-                />
-                <Show when={seenBy() && seenBy()!.length > 0}>
-                  <div class="sf-read-receipts" title={`Seen by ${seenBy()!.join(', ')}`}>
-                    {formatSeenBy(seenBy()!)}
-                  </div>
-                </Show>
-              </>
-            );
-          }}
-        </For>
+              return (
+                <>
+                  {showDivider() && (
+                    <void-divider label={formatDateLabel(msg.sentAt)} />
+                  )}
+                  <Show when={showNewDivider()}>
+                    <void-divider class="sf-unread-divider" label="New" />
+                  </Show>
+                  <Message
+                    channel={props.channel}
+                    messageId={msg.id}
+                    highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
+                    from={msg.from}
+                    fromType={msg.fromType}
+                    body={msg.body}
+                    sentAt={msg.sentAt}
+                    continuation={isContinuation()}
+                    mentions={msg.mentions}
+                    currentUsername={props.currentUsername}
+                    knownUsers={props.knownUsers}
+                    knownChannels={props.knownChannels}
+                    onSelectChannel={props.onSelectChannel}
+                  />
+                  <Show when={seenBy() && seenBy()!.length > 0}>
+                    <div class="sf-read-receipts" title={`Seen by ${seenBy()!.join(', ')}`}>
+                      {formatSeenBy(seenBy()!)}
+                    </div>
+                  </Show>
+                </>
+              );
+            }}
+          </For>
+        </div>
       </div>
       <Show when={showJumpLatest()}>
         <div class="sf-jump-latest">

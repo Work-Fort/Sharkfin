@@ -120,11 +120,14 @@
   overflow-y: auto;
   overflow-anchor: none;
   padding: var(--void-space-md) var(--void-space-lg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--void-color-border) transparent;
+}
+.sf-messages__content {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--void-color-border) transparent;
+  min-height: 0;
 }
 .sf-jump-latest {
   position: absolute;
