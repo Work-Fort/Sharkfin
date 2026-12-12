@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createMemo, type JSX } from 'solid-js';
+import '../styles/markdown.css';
 import { formatTime, initialsFor } from '../lib/date';
 import { parseMessageSegments } from '../lib/mentions';
+import { MarkdownContent } from './markdown-content';
 
 const BADGED_TYPES = new Set(['agent', 'service', 'bot']);
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
@@ -41,8 +43,29 @@ interface MessageProps {
 
 export function Message(props: MessageProps) {
   const alert = createMemo(() => parseAlertBody(props.body));
-  const segments = createMemo(() =>
-    parseMessageSegments(props.body, props.knownUsers, props.knownChannels),
+  const renderRichText = (text: string): JSX.Element => (
+    <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
+      {(seg) => {
+        if (seg.type === 'mention') {
+          return <span class="sf-mention">@{seg.value}</span>;
+        }
+        if (seg.type === 'channel') {
+          if (seg.navigable && props.onSelectChannel) {
+            return (
+              <button
+                type="button"
+                class="sf-channel-ref sf-channel-ref--link"
+                on:click={() => props.onSelectChannel!(seg.value)}
+              >
+                #{seg.value}
+              </button>
+            );
+          }
+          return <span class="sf-channel-ref">#{seg.value}</span>;
+        }
+        return <>{seg.value}</>;
+      }}
+    </For>
   );
 
   return (
@@ -70,28 +93,7 @@ export function Message(props: MessageProps) {
           when={alert()}
           fallback={
             <div class="sf-msg__text">
-              <For each={segments()}>
-                {(seg) => {
-                  if (seg.type === 'mention') {
-                    return <span class="sf-mention">@{seg.value}</span>;
-                  }
-                  if (seg.type === 'channel') {
-                    if (seg.navigable && props.onSelectChannel) {
-                      return (
-                        <button
-                          type="button"
-                          class="sf-channel-ref sf-channel-ref--link"
-                          on:click={() => props.onSelectChannel!(seg.value)}
-                        >
-                          #{seg.value}
-                        </button>
-                      );
-                    }
-                    return <span class="sf-channel-ref">#{seg.value}</span>;
-                  }
-                  return <>{seg.value}</>;
-                }}
-              </For>
+              <MarkdownContent content={props.body} renderText={renderRichText} />
             </div>
           }
         >

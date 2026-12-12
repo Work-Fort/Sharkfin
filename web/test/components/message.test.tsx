@@ -105,4 +105,30 @@ describe('Message', () => {
     chBtn.click();
     expect(onSelectChannel).toHaveBeenCalledWith('general');
   });
+
+  it('renders GFM markdown while preserving mentions/channels outside code and leaving code literal', () => {
+    const onSelectChannel = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        from="alice"
+        body={'- Ping **@bob** in #sharkfin\n\nCheck `@bob #sharkfin`\n```sh\necho @bob #sharkfin\n```'}
+        sentAt="2026-03-15T09:14:00Z"
+        knownUsers={new Set(['bob'])}
+        knownChannels={new Set(['sharkfin'])}
+        onSelectChannel={onSelectChannel}
+      />
+    ));
+
+    expect(el.querySelector('ul.void-md__list')).toBeTruthy();
+    const strongMention = el.querySelector('strong .sf-mention');
+    expect(strongMention?.textContent).toBe('@bob');
+    expect(el.querySelectorAll('.sf-mention').length).toBe(1);
+    expect(el.querySelectorAll('.sf-channel-ref').length).toBe(1);
+    expect(el.querySelector('code.void-md__code')?.textContent).toBe('@bob #sharkfin');
+    expect(el.querySelector('void-card.void-code-block pre code')?.textContent).toBe('echo @bob #sharkfin');
+
+    const chBtn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
+    chBtn.click();
+    expect(onSelectChannel).toHaveBeenCalledWith('sharkfin');
+  });
 });
