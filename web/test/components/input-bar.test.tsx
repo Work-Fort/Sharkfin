@@ -436,4 +436,48 @@ describe('InputBar', () => {
     await Promise.resolve();
     expect(compose.value).toBe('');
   });
+
+  it('inserts message reference at remembered cursor without clearing draft and converts pasted local permalinks', async () => {
+    resetDrafts();
+    const [insertReq, setInsertReq] = createSignal<{ text: string; seq: number } | null>(null);
+    const el = renderInto(() => (
+      <InputBar channel="general" insertRequest={insertReq()} onSend={() => {}} />
+    ));
+    const compose = el.querySelector('void-compose-input') as HTMLElement & {
+      value?: string;
+      replaceRange?: (s: number, e: number, t: string, m?: string) => void;
+    };
+    const replaceRange = vi.fn((start: number, end: number, text: string) => {
+      const val = compose.value ?? '';
+      compose.value = `${val.slice(0, start)}${text}${val.slice(end)}`;
+    });
+    compose.replaceRange = replaceRange;
+
+    compose.value = 're check this';
+    compose.dispatchEvent(new CustomEvent('void-input', { detail: { value: 're check this' }, bubbles: true }));
+    compose.dispatchEvent(new CustomEvent('void-selection-change', { detail: { selectionStart: 3, selectionEnd: 3 }, bubbles: true }));
+
+    setInsertReq({ text: '#general#2467', seq: 1 });
+    await Promise.resolve();
+    expect(compose.value).toBe('re #general#2467 check this');
+    expect(replaceRange).toHaveBeenCalledWith(3, 3, '#general#2467 ', 'end');
+
+    // Pasting a same-origin Sharkfin permalink converts it to #channel#id.
+    const sameOriginUrl = `${window.location.origin}/?channel=sharkfin&message_id=2469`;
+    const localPaste = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
+      clipboardData?: { getData: (t: string) => string };
+    };
+    localPaste.clipboardData = { getData: (t) => (t === 'text/plain' ? sameOriginUrl : '') };
+    compose.dispatchEvent(localPaste);
+    expect(localPaste.defaultPrevented).toBe(true);
+    expect(compose.value).toBe('re #general#2467 #sharkfin#2469 check this');
+
+    // External URLs paste normally without being prevented.
+    const extPaste = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
+      clipboardData?: { getData: (t: string) => string };
+    };
+    extPaste.clipboardData = { getData: (t) => (t === 'text/plain' ? 'https://example.com/doc' : '') };
+    compose.dispatchEvent(extPaste);
+    expect(extPaste.defaultPrevented).toBe(false);
+  });
 });

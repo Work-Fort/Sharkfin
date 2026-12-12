@@ -204,8 +204,9 @@ describe('Message', () => {
     expect(el.querySelector('void-prose code')?.textContent).toBe('@all');
   });
 
-  it('copies raw text and message permalink from hover actions', async () => {
+  it('copies raw text and exposes Reply dropdown for inserting reference or copying permalink', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
+    const onInsertReference = vi.fn();
     const origClipboard = navigator.clipboard;
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -219,22 +220,36 @@ describe('Message', () => {
           from="alice"
           body="copy me please"
           sentAt="2026-03-15T09:14:00Z"
+          onInsertReference={onInsertReference}
         />
       ));
       const copyBtn = el.querySelector('void-button[aria-label="Copy message text"]') as HTMLElement;
-      const linkBtn = el.querySelector('void-button[aria-label="Copy message link"]') as HTMLElement;
+      const replyBtn = el.querySelector('void-button[aria-label="Reply options"]') as HTMLElement;
+      const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
       expect(copyBtn).toBeTruthy();
-      expect(linkBtn).toBeTruthy();
+      expect(replyBtn).toBeTruthy();
+      expect(replyPopover).toBeTruthy();
 
       copyBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(writeText).toHaveBeenCalledWith('copy me please');
       expect(copyBtn.textContent?.trim()).toBe('Copied');
 
-      linkBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      // Lazy menu mounts when popover opens; Put in message inserts #channel#id.
+      expect(replyPopover.querySelector('void-menu')).toBeFalsy();
+      replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+      const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+      expect(menu).toBeTruthy();
+      const items = Array.from(menu.querySelectorAll('void-menu-item')).map((n) => n.textContent?.trim());
+      expect(items).toEqual(['Put in message', 'Copy link to clipboard']);
+
+      menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'insert' } }));
+      expect(onInsertReference).toHaveBeenCalledWith('#sharkfin#42');
+
+      menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'copy' } }));
       expect(writeText).toHaveBeenLastCalledWith(
         expect.stringContaining('channel=sharkfin&message_id=42'),
       );
-      expect(linkBtn.textContent?.trim()).toBe('Copied');
+      expect(replyBtn.textContent?.trim()).toBe('Copied');
     } finally {
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,

@@ -3,7 +3,7 @@ import { For, Show, createMemo, createSignal, onCleanup, type Accessor, type JSX
 import type { ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
-import { buildMessagePermalink, type DeepLinkTarget } from '../lib/deeplink';
+import { buildMessagePermalink, formatMessageReference, type DeepLinkTarget } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
 import {
   formatMessageForSpeech,
@@ -70,11 +70,13 @@ interface MessageProps {
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  onInsertReference?: (ref: string) => void;
 }
 
 export function Message(props: MessageProps) {
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
+  const [replyMenuOpen, setReplyMenuOpen] = createSignal(false);
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const fallbackKey = `msg-${++nextTtsFallbackId}`;
@@ -265,7 +267,7 @@ export function Message(props: MessageProps) {
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
-        actionPickerOpen() ? ' sf-msg--picker-open' : ''
+        actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
     >
@@ -407,14 +409,49 @@ export function Message(props: MessageProps) {
             {copiedAction() === 'text' ? 'Copied' : 'Copy'}
           </void-button>
           <Show when={props.channel && props.messageId != null}>
-            <void-button
-              size="sm"
-              variant="ghost"
-              aria-label="Copy message link"
-              on:void-click={() => copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!))}
+            <void-popover
+              class="sf-msg__reply-popover"
+              side="bottom"
+              align="end"
+              close-on-select
+              on:void-open={() => setReplyMenuOpen(true)}
+              on:void-close={() => setReplyMenuOpen(false)}
             >
-              {copiedAction() === 'link' ? 'Copied' : 'Link'}
-            </void-button>
+              <void-popover-trigger>
+                <void-button
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Reply options"
+                >
+                  {copiedAction() === 'link' ? 'Copied' : 'Reply ▾'}
+                </void-button>
+              </void-popover-trigger>
+              <void-popover-content>
+                <Show when={replyMenuOpen()}>
+                  <void-menu
+                    class="sf-msg__reply-menu"
+                    open
+                    size="sm"
+                    aria-label="Reply options"
+                    on:void-select={(e: CustomEvent<{ value: string }>) => {
+                      const action = e.detail?.value;
+                      if (action === 'insert' && props.onInsertReference) {
+                        props.onInsertReference(formatMessageReference(props.channel!, props.messageId!));
+                      } else if (action === 'copy') {
+                        copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!));
+                      }
+                    }}
+                  >
+                    <void-menu-content>
+                      <Show when={props.onInsertReference}>
+                        <void-menu-item value="insert">Put in message</void-menu-item>
+                      </Show>
+                      <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
+                    </void-menu-content>
+                  </void-menu>
+                </Show>
+              </void-popover-content>
+            </void-popover>
           </Show>
         </div>
       </div>

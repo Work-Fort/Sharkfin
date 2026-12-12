@@ -5,6 +5,8 @@ import {
   buildMessagePermalink,
   buildCanonicalHistoryUrl,
   parseInAppPermalink,
+  formatMessageReference,
+  formatPastedPermalink,
   buildLoginUrl,
 } from '../../src/lib/deeplink';
 
@@ -121,6 +123,30 @@ describe('buildMessagePermalink', () => {
         pathname: '/forts/main/chat/general',
       }),
     ).toBe('https://chat.example.com/forts/main/chat?channel=sharkfin&message_id=42');
+  });
+});
+
+describe('formatMessageReference and formatPastedPermalink', () => {
+  it('formats #channel#id reference and converts local permalinks to short links', () => {
+    expect(formatMessageReference('sharkfin', 42)).toBe('#sharkfin#42');
+
+    const loc = { origin: 'https://chat.example.com', pathname: '/forts/comms/chat' };
+    expect(
+      formatPastedPermalink('https://chat.example.com/?channel=sharkfin&message_id=2469', loc),
+    ).toBe('#sharkfin#2469');
+    expect(
+      formatPastedPermalink('  https://chat.example.com/forts/comms/chat?channel=general&message_id=12  ', loc),
+    ).toBe('#general#12');
+    expect(
+      formatPastedPermalink('https://chat.example.com/channels/sharkfin', loc),
+    ).toBe('#sharkfin');
+    expect(
+      formatPastedPermalink('https://external.example.com/?channel=sharkfin&message_id=42', loc),
+    ).toBeNull();
+    expect(
+      formatPastedPermalink('see https://chat.example.com/?channel=sharkfin&message_id=42', loc),
+    ).toBeNull();
+    expect(formatPastedPermalink('not a link', loc)).toBeNull();
   });
 });
 

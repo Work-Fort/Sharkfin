@@ -12,6 +12,7 @@ interface MessageAreaProps {
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  onInsertReference?: (ref: string) => void;
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
   readCursors?: ReadCursor[];
@@ -349,6 +350,7 @@ export function MessageArea(props: MessageAreaProps) {
                     knownChannels={props.knownChannels}
                     onSelectChannel={props.onSelectChannel}
                     onNavigateDeepLink={props.onNavigateDeepLink}
+                    onInsertReference={props.onInsertReference}
                   />
                   <Show when={seenBy() && seenBy()!.length > 0}>
                     <div class="sf-read-receipts" title={`Seen by ${seenBy()!.join(', ')}`}>

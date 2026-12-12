@@ -2,6 +2,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import type { Channel, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { formatPastedPermalink } from '../lib/deeplink';
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts';
 import {
   formatElapsed,
@@ -21,6 +22,7 @@ interface InputBarProps {
   displayTarget?: string;
   isDM?: boolean;
   focusTrigger?: number;
+  insertRequest?: { text: string; seq: number } | null;
   onSend: (body: string) => void;
   users?: User[];
   channels?: Channel[];
@@ -66,6 +68,8 @@ export function InputBar(props: InputBarProps) {
   const [draft, setDraft] = createSignal('');
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
   const [dismissedKey, setDismissedKey] = createSignal('');
+  let lastSelection: { start: number; end: number } | null = null;
+  let lastHandledInsertSeq = 0;
   const [isTouchInput, setIsTouchInput] = createSignal(detectTouchPrimary());
   const [isNarrowViewport, setIsNarrowViewport] = createSignal(detectCompactViewport());
   const maxRows = () => (isTouchInput() || isNarrowViewport() ? 3 : 5);
@@ -185,12 +189,13 @@ export function InputBar(props: InputBarProps) {
 
   createEffect(() => {
     const ch = props.channel;
+    lastSelection = null;
     setTrigger(null);
     setDismissedKey('');
     const saved = ch ? loadDraft(ch) : '';
     applyComposeValue(saved);
     queueMicrotask(() => {
-      if (props.channel === ch) {
+      if (props.channel === ch && draft() === saved) {
         applyComposeValue(saved);
         focusComposer();
       }
@@ -202,6 +207,53 @@ export function InputBar(props: InputBarProps) {
     if (seq != null && seq > 0) {
       focusComposer();
     }
+  });
+
+  const insertTextAtCursor = (snippet: string, explicitRange?: { start: number; end: number }) => {
+    const currentText = composeEl?.value ?? draft();
+    const fallbackPos = currentText.length;
+    const rawStart = explicitRange?.start ?? lastSelection?.start ?? fallbackPos;
+    const rawEnd = explicitRange?.end ?? lastSelection?.end ?? rawStart;
+    const start = Math.max(0, Math.min(rawStart, currentText.length));
+    const end = Math.max(start, Math.min(rawEnd, currentText.length));
+
+    const needsLeadingSpace = start > 0 && !/[\s(\[{"']/.test(currentText[start - 1]);
+    const needsTrailingSpace = end >= currentText.length || !/^\s/.test(currentText[end]);
+    const insertion = `${needsLeadingSpace ? ' ' : ''}${snippet}${needsTrailingSpace ? ' ' : ''}`;
+    const nextText = `${currentText.slice(0, start)}${insertion}${currentText.slice(end)}`;
+    const nextCaret = start + insertion.length;
+
+    setTrigger(null);
+    setDismissedKey('');
+    setDraft(nextText);
+    saveDraft(props.channel, nextText);
+    lastSelection = { start: nextCaret, end: nextCaret };
+
+    if (typeof composeEl?.replaceRange === 'function') {
+      composeEl.replaceRange(start, end, insertion, 'end');
+    } else {
+      applyComposeValue(nextText);
+    }
+
+    const restoreFocusAndCaret = () => {
+      focusComposer();
+      const ta = getTextarea();
+      if (ta) {
+        ta.value = nextText;
+        ta.setSelectionRange(nextCaret, nextCaret);
+      }
+    };
+    restoreFocusAndCaret();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(restoreFocusAndCaret);
+    }
+  };
+
+  createEffect(() => {
+    const req = props.insertRequest;
+    if (!req || req.seq <= 0 || req.seq === lastHandledInsertSeq || !req.text) return;
+    lastHandledInsertSeq = req.seq;
+    insertTextAtCursor(req.text);
   });
 
   const syncTrigger = (value: string, explicitCaret?: number) => {
@@ -365,13 +417,51 @@ export function InputBar(props: InputBarProps) {
             const val = e.detail.value ?? '';
             setDraft(val);
             saveDraft(props.channel, val);
+            const ta = getTextarea();
+            const caret =
+              typeof composeEl?.selectionStart === 'number'
+                ? composeEl.selectionStart
+                : typeof ta?.selectionStart === 'number'
+                  ? ta.selectionStart
+                  : val.length;
+            const selEnd =
+              typeof composeEl?.selectionEnd === 'number'
+                ? composeEl.selectionEnd
+                : typeof ta?.selectionEnd === 'number'
+                  ? ta.selectionEnd
+                  : caret;
+            lastSelection = { start: caret, end: selEnd };
             if (e.detail.composing) return;
-            const caret = typeof composeEl?.selectionStart === 'number' ? composeEl.selectionStart : undefined;
             syncTrigger(val, caret);
           }}
           on:void-selection-change={(e: CustomEvent<{ selectionStart: number; selectionEnd: number }>) => {
             const val = composeEl?.value ?? draft();
+            lastSelection = {
+              start: e.detail.selectionStart,
+              end: e.detail.selectionEnd ?? e.detail.selectionStart,
+            };
             syncTrigger(val, e.detail.selectionStart);
+          }}
+          on:paste={(e: ClipboardEvent) => {
+            const pasted = e.clipboardData?.getData('text/plain') ?? '';
+            const shortRef = formatPastedPermalink(pasted);
+            if (!shortRef) return;
+            e.preventDefault();
+            const ta = getTextarea();
+            const currentText = composeEl?.value ?? draft();
+            const start =
+              typeof composeEl?.selectionStart === 'number'
+                ? composeEl.selectionStart
+                : typeof ta?.selectionStart === 'number'
+                  ? ta.selectionStart
+                  : lastSelection?.start ?? currentText.length;
+            const end =
+              typeof composeEl?.selectionEnd === 'number'
+                ? composeEl.selectionEnd
+                : typeof ta?.selectionEnd === 'number'
+                  ? ta.selectionEnd
+                  : lastSelection?.end ?? start;
+            insertTextAtCursor(shortRef, { start, end });
           }}
           on:void-select={(e: CustomEvent<{ value: string }>) => {
             selectSuggestion(e.detail.value);
@@ -387,6 +477,7 @@ export function InputBar(props: InputBarProps) {
           }}
           on:void-submit={(e: CustomEvent<{ value: string }>) => {
             const text = e.detail.value.trim();
+            lastSelection = null;
             setDraft('');
             clearDraft(props.channel);
             setTrigger(null);

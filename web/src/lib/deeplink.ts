@@ -190,6 +190,29 @@ export function parseInAppPermalink(
   }
 }
 
+/** Formats a canonical in-chat message reference (`#channel#id`). */
+export function formatMessageReference(channel: string, messageId: number): string {
+  return `#${channel}#${messageId}`;
+}
+
+/**
+ * Converts a standalone same-origin or relative Sharkfin/Scope message permalink
+ * into its compact `#channel#id` (or `#channel`) form for pasting into chat.
+ */
+export function formatPastedPermalink(
+  pasted: string,
+  loc?: Pick<Location, 'origin' | 'pathname'>,
+): string | null {
+  const trimmed = pasted.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const target = parseInAppPermalink(trimmed, loc);
+  if (!target?.channel) return null;
+  if (target.messageId != null) {
+    return formatMessageReference(target.channel, target.messageId);
+  }
+  return `#${target.channel}`;
+}
+
 /** Builds a shareable permalink for a message using the current host/path context. */
 export function buildMessagePermalink(
   channel: string,

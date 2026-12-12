@@ -204,11 +204,14 @@ void-list-item.sf-channel-item--child {
   background-color: color-mix(in srgb, var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg))) 50%, transparent);
 }
 .sf-msg__actions-col {
-  min-width: 10.5rem;
+  min-width: 11.5rem;
   flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
   align-items: flex-start;
+}
+.sf-msg__reply-popover > void-popover-content {
+  padding: 0;
 }
 .sf-msg__actions {
   display: flex;

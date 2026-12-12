@@ -119,6 +119,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [pendingMessageId, setPendingMessageId] = createSignal<number | null>(initialTarget?.messageId ?? null);
   const [highlightMessageId, setHighlightMessageId] = createSignal<number | null>(null);
   const [highlightSeq, setHighlightSeq] = createSignal(0);
+  const [insertRequest, setInsertRequest] = createSignal<{ text: string; seq: number } | null>(null);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   onCleanup(() => clearTimeout(highlightTimer));
@@ -172,6 +173,10 @@ function ChatContent(props: { route?: string; username?: string }) {
         window.history.replaceState(window.history.state, '', nextUrl);
       }
     }
+  }
+
+  function handleInsertReference(ref: string) {
+    setInsertRequest((cur) => ({ text: ref, seq: (cur?.seq ?? 0) + 1 }));
   }
 
   createEffect(on(
@@ -485,6 +490,11 @@ function ChatContent(props: { route?: string; username?: string }) {
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             onNavigateDeepLink={navigateToDeepLink}
+            onInsertReference={
+              !isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)
+                ? handleInsertReference
+                : undefined
+            }
             canReact={canReact()}
             onToggleReaction={(messageId, emoji) =>
               void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
@@ -575,6 +585,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
             isDM={isActiveDM()}
             focusTrigger={focusComposerSeq()}
+            insertRequest={insertRequest()}
             onSend={(body) => void handleSend(body)}
             users={users.users()}
             channels={channels.channels()}
