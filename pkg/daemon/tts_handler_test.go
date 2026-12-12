@@ -39,6 +39,7 @@ func TestTTSRoutes_ServesAllowlistedModelFilesAndManifest(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsModelFile), []byte("fake-onnx-bytes"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsVoiceFile), []byte("fake-voice-bytes"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsTokenizerFile), []byte(`{"model":{"vocab":{" ":16}}}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsLexiconFile), []byte(`{"hello":"həlˈO"}`), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsWasmFile), []byte("fake-wasm-bytes"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ttsWasmJsFile), []byte("export default {};"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("do-not-serve"), 0o600))
@@ -55,6 +56,7 @@ func TestTTSRoutes_ServesAllowlistedModelFilesAndManifest(t *testing.T) {
 	require.Equal(t, ttsModelFile, manifest.Model)
 	require.Equal(t, ttsVoiceFile, manifest.Voice)
 	require.Equal(t, ttsTokenizerFile, manifest.Tokenizer)
+	require.Equal(t, ttsLexiconFile, manifest.Lexicon)
 	require.Equal(t, ttsWasmFile, manifest.Wasm)
 	require.Equal(t, ttsWasmJsFile, manifest.WasmJS)
 	require.Equal(t, ttsSampleRate, manifest.SampleRate)
@@ -90,6 +92,13 @@ func TestTTSRoutes_ServesAllowlistedModelFilesAndManifest(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "export default {};", rec.Body.String())
 	require.Equal(t, "text/javascript; charset=utf-8", rec.Header().Get("Content-Type"))
+	require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tts/us_gold.json?v="+manifest.Version, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, `{"hello":"həlˈO"}`, rec.Body.String())
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 	require.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
 
 	for _, bad := range []string{"/tts/secret.txt", "/tts/unknown.bin", "/ui/tts/..%2Fsecret.txt"} {

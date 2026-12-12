@@ -350,6 +350,13 @@
   flex: 1;
   min-width: 0;
 }
+.sf-input__row .void-compose-input-send {
+  background: var(--void-color-success);
+  color: var(--void-color-text-on-accent);
+}
+.sf-input__row .void-compose-input-send:hover:not(:disabled) {
+  opacity: 0.9;
+}
 .sf-input__row--with-voice .void-compose-input-send {
   margin-left: calc(2rem + var(--void-space-1, 0.25rem));
 }

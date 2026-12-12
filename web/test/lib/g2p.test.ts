@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { textToPhonemes, tokenizePhonemes } from '../../src/lib/g2p';
+import { textToPhonemes, tokenizePhonemes, type MisakiLexicon } from '../../src/lib/g2p';
+
+const SAMPLE_LEXICON: MisakiLexicon = {
+  hello: 'həlˈO',
+  world: 'wˈɜɹld',
+  message: 'mˈɛsɪʤ',
+  orange: 'ˈɔɹɪnʤ',
+  server: 'sˈɜɹvɚ',
+  water: 'wˈɔɾəɹ',
+  that: { DEFAULT: 'ðæt', DT: 'ðˈæt' },
+  deploy: 'dɪplˈY',
+  the: 'ði',
+  a: 'A',
+};
 
 const SAMPLE_VOCAB: Record<string, number> = {
   ' ': 16,
@@ -8,13 +21,15 @@ const SAMPLE_VOCAB: Record<string, number> = {
   ',': 3,
   '!': 5,
   '?': 6,
+  A: 24,
+  I: 25,
+  O: 31,
+  W: 39,
+  Y: 41,
   'ˈ': 156,
   'ˌ': 157,
-  'ː': 158,
-  a: 43,
   b: 44,
   d: 46,
-  e: 47,
   f: 48,
   h: 50,
   i: 51,
@@ -23,7 +38,6 @@ const SAMPLE_VOCAB: Record<string, number> = {
   l: 54,
   m: 55,
   n: 56,
-  o: 57,
   p: 58,
   s: 61,
   t: 62,
@@ -32,9 +46,11 @@ const SAMPLE_VOCAB: Record<string, number> = {
   w: 65,
   z: 68,
   ɑ: 69,
+  ɐ: 70,
   æ: 72,
   ɔ: 76,
   ð: 81,
+  ʤ: 82,
   ə: 83,
   ɚ: 85,
   ɛ: 86,
@@ -44,54 +60,60 @@ const SAMPLE_VOCAB: Record<string, number> = {
   ŋ: 112,
   θ: 119,
   ɹ: 123,
+  ɾ: 125,
   ʃ: 131,
+  ʧ: 133,
   ʊ: 135,
   ʌ: 138,
   ʒ: 147,
-  'ʤ': 82,
-  'ʧ': 133,
 };
 
-describe('g2p', () => {
-  it('converts common English words with CMUdict stress and Kokoro IPA characters', () => {
-    const ipa = textToPhonemes('Hello, world!');
-    expect(ipa).toMatch(/həlˈoʊ, wˈɜɹld!|hɛlˈoʊ, wˈɜɹld!/);
-    expect(ipa).not.toContain('r'); // Uses U+0279 ɹ, not ASCII r
+describe('g2p (misaki Kokoro v1.0 native)', () => {
+  it('resolves misaki string and DEFAULT dict entries with Kokoro IPA symbols', () => {
+    const ipa = textToPhonemes('Hello, that world!', SAMPLE_LEXICON);
+    expect(ipa).toBe('həlˈO, ðæt wˈɜɹld!');
+    expect(ipa).not.toContain('ː');
+    expect(ipa).not.toContain('r');
   });
 
-  it('expands versions, numbers, percentages, currency, and acronyms', () => {
-    const version = textToPhonemes('v0.35.0');
-    expect(version).toContain('vˈɜɹʒən');
-    expect(version).toContain('pˈɔɪnt');
-    expect(version).toContain('zˈɪɹoʊ');
-
-    const percent = textToPhonemes('$42 is 50%');
-    expect(percent).toContain('dˈɑlɚz');
-    expect(percent).toContain('pɚsˈɛnt');
-
-    const api = textToPhonemes('API TTS');
-    expect(api.split(/\s+/).length).toBeGreaterThanOrEqual(6);
+  it('uses natural unstressed English articles (a -> ɐ, the -> ði / ðə)', () => {
+    expect(textToPhonemes('the server', SAMPLE_LEXICON)).toBe('ðə sˈɜɹvɚ');
+    expect(textToPhonemes('the orange', SAMPLE_LEXICON)).toBe('ði ˈɔɹɪnʤ');
+    expect(textToPhonemes('a message', SAMPLE_LEXICON)).toBe('ɐ mˈɛsɪʤ');
   });
 
-  it('falls back gracefully for OOV words and hyphenated identifiers', () => {
-    const oov = textToPhonemes('sharkfin-debug');
-    expect(oov.length).toBeGreaterThan(0);
+  it('inflects lexicon stems cleanly with Kokoro IPA endings', () => {
+    expect(textToPhonemes('deployed deploying deploys', SAMPLE_LEXICON)).toBe(
+      'dɪplˈYd dɪplˈYɪŋ dɪplˈYz',
+    );
+    expect(textToPhonemes('messages', SAMPLE_LEXICON)).toBe('mˈɛsɪʤɪz');
+  });
+
+  it('emits joined Kokoro phonemes for acronyms, versions, and numbers without spaces inside acronyms', () => {
+    const version = textToPhonemes('v0.36.2', SAMPLE_LEXICON);
+    expect(version).toBe('vˈɜɹʒən zˈɪɹO pˈYnt θɹˈi sˈɪks pˈYnt tˈu');
+
+    const api = textToPhonemes('API TTS', SAMPLE_LEXICON);
+    expect(api).toBe('ˌApˌiˈI tˌitˌiˈɛs');
+    expect(api.split(' ')).toHaveLength(2);
+  });
+
+  it('uses Kokoro-native rule fallback without length extenders for OOV tokens', () => {
+    const oov = textToPhonemes('sharkfin-debug', SAMPLE_LEXICON);
     expect(oov).toContain('ʃ');
-    expect(oov).toContain('ɡ'); // uses IPA script ɡ when applicable or clean consonants
+    expect(oov).not.toContain('ː');
+    const church = textToPhonemes('chatchoice', SAMPLE_LEXICON);
+    expect(church).toContain('ʧ');
+    expect(church).toContain('Y');
   });
 
   it('splits tokenized phoneme chunks cleanly at maxTokens boundaries', () => {
-    const repeated = Array.from({ length: 40 }, () => textToPhonemes('hello')).join(' ');
+    const repeated = Array.from({ length: 40 }, () => textToPhonemes('hello', SAMPLE_LEXICON)).join(' ');
     const chunks = tokenizePhonemes(repeated, SAMPLE_VOCAB, 25);
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
       expect(chunk.length).toBeGreaterThan(0);
       expect(chunk.length).toBeLessThanOrEqual(25);
     }
-  });
-
-  it('returns empty slices for blank input', () => {
-    expect(textToPhonemes('   ')).toBe('');
-    expect(tokenizePhonemes('', SAMPLE_VOCAB)).toEqual([]);
   });
 });

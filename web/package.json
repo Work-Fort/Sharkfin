@@ -16,7 +16,6 @@
     "@voidable/ui": "0.13.1",
     "@workfort/auth": "^0.1.0",
     "@workfort/sharkfin-client": "workspace:*",
-    "cmu-pronouncing-dictionary": "^3.0.0",
     "onnxruntime-web": "^1.31.1",
     "solid-js": "^1.9.0"
   },

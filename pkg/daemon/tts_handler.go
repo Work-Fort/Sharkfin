@@ -21,6 +21,7 @@ const (
 	ttsModelFile     = "model_quantized.onnx"
 	ttsVoiceFile     = "af_heart.bin"
 	ttsTokenizerFile = "tokenizer.json"
+	ttsLexiconFile   = "us_gold.json"
 	ttsWasmFile      = "ort-wasm-simd-threaded.wasm"
 	ttsWasmJsFile    = "ort-wasm-simd-threaded.mjs"
 	ttsSampleRate    = 24000
@@ -30,6 +31,7 @@ var ttsAllowedFiles = map[string]string{
 	ttsModelFile:     "application/octet-stream",
 	ttsVoiceFile:     "application/octet-stream",
 	ttsTokenizerFile: "application/json",
+	ttsLexiconFile:   "application/json",
 	ttsWasmFile:      "application/wasm",
 	ttsWasmJsFile:    "text/javascript; charset=utf-8",
 }
@@ -39,6 +41,7 @@ type ttsManifestResponse struct {
 	Model      string `json:"model,omitempty"`
 	Voice      string `json:"voice,omitempty"`
 	Tokenizer  string `json:"tokenizer,omitempty"`
+	Lexicon    string `json:"lexicon,omitempty"`
 	Wasm       string `json:"wasm,omitempty"`
 	WasmJS     string `json:"wasm_js,omitempty"`
 	SampleRate int    `json:"sample_rate,omitempty"`
@@ -71,7 +74,12 @@ func buildTTSManifest(dir string) (ttsManifestResponse, bool) {
 		_, _ = fmt.Fprintf(h, "%s:%d:%d\n", name, info.Size(), info.ModTime().UnixNano())
 	}
 
-	// Include optional self-hosted ORT WASM runtime and JS loader in manifest & version when present.
+	// Include optional self-hosted misaki lexicon and ORT WASM runtime in manifest & version when present.
+	var lexiconName string
+	if info, err := os.Stat(filepath.Join(dir, ttsLexiconFile)); err == nil && !info.IsDir() {
+		lexiconName = ttsLexiconFile
+		_, _ = fmt.Fprintf(h, "%s:%d:%d\n", ttsLexiconFile, info.Size(), info.ModTime().UnixNano())
+	}
 	var wasmName string
 	if info, err := os.Stat(filepath.Join(dir, ttsWasmFile)); err == nil && !info.IsDir() {
 		wasmName = ttsWasmFile
@@ -94,6 +102,7 @@ func buildTTSManifest(dir string) (ttsManifestResponse, bool) {
 		Model:      ttsModelFile,
 		Voice:      ttsVoiceFile,
 		Tokenizer:  ttsTokenizerFile,
+		Lexicon:    lexiconName,
 		Wasm:       wasmName,
 		WasmJS:     wasmJsName,
 		SampleRate: ttsSampleRate,

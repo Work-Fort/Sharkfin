@@ -1,82 +1,106 @@
 // SPDX-License-Identifier: Apache-2.0
-import { dictionary } from 'cmu-pronouncing-dictionary';
 
-const ACRONYMS: Record<string, string> = {
-  api: 'a p i',
-  arm: 'arm',
-  cd: 'c d',
-  ci: 'c i',
-  cli: 'c l i',
-  cpu: 'c p u',
-  db: 'd b',
-  dns: 'd n s',
-  gb: 'gigabytes',
-  gpu: 'g p u',
-  http: 'h t t p',
-  https: 'h t t p s',
-  ip: 'i p',
-  json: 'jason',
-  kb: 'kilobytes',
-  mb: 'megabytes',
-  mtls: 'm t l s',
-  oidc: 'o i d c',
-  onnx: 'onyx',
-  pr: 'p r',
-  ram: 'ram',
-  sql: 'sequel',
-  sse: 's s e',
-  ssh: 's s h',
-  tls: 't l s',
-  tts: 't t s',
-  ui: 'u i',
-  url: 'u r l',
-  ux: 'u x',
-  vps: 'v p s',
-  wasm: 'wasm',
-  ws: 'w s',
+export type LexiconEntry = string | { DEFAULT?: string | null; [pos: string]: string | null | undefined };
+export type MisakiLexicon = Record<string, LexiconEntry>;
+
+// Exact-case tech acronyms mapped directly to joined Kokoro v1.0 phonemes (no spaces).
+const EXACT_ACRONYMS: Record<string, string> = {
+  API: 'ˌApˌiˈI',
+  ARM: 'ˈɑɹm',
+  AWS: 'ˌAdˌʌbᵊljˌuˈɛs',
+  CD: 'sˌidˈi',
+  CDN: 'sˌidˌiˈɛn',
+  CI: 'sˌiˈI',
+  CLI: 'sˌiɛlˈI',
+  CPU: 'sˌipˌijˈu',
+  CSS: 'sˌiɛsˈɛs',
+  DB: 'dˌibˈi',
+  DM: 'dˌiˈɛm',
+  DNS: 'dˌiɛnˈɛs',
+  ELF: 'ˈɛlf',
+  GB: 'ɡˈɪɡəbIts',
+  GPU: 'ʤˌipˌijˈu',
+  HTTP: 'ˌAʧtˌitˌipˈi',
+  HTTPS: 'ˌAʧtˌitˌipˌiˈɛs',
+  IP: 'ˌIpˈi',
+  JSON: 'ʤˈAsən',
+  KB: 'kˈɪləbIts',
+  MB: 'mˈɛɡəbIts',
+  MCP: 'ˌɛmsˌipˈi',
+  OIDC: 'ˌOˌIdˌisˈi',
+  ONNX: 'ˈɑnɪks',
+  OS: 'ˌOˈɛs',
+  PR: 'pˌiˈɑɹ',
+  RAM: 'ɹˈæm',
+  RBAC: 'ˈɑɹbæk',
+  REST: 'ɹˈɛst',
+  RPC: 'ˌɑɹpˌisˈi',
+  SDK: 'ˌɛsdˌikˈA',
+  SQL: 'sˈikwəl',
+  SSE: 'ˌɛsɛsˈi',
+  SSH: 'ˌɛsɛsˈAʧ',
+  TLS: 'tˌiɛlˈɛs',
+  TS: 'tˌiˈɛs',
+  TTS: 'tˌitˌiˈɛs',
+  UI: 'jˌuˈI',
+  URL: 'jˌuɑɹˈɛl',
+  UUID: 'jˌujˌuˌIdˈi',
+  UX: 'jˌuˈɛks',
+  VPS: 'vˌipˌiˈɛs',
+  WASM: 'wˈæzəm',
+  WS: 'dˌʌbᵊljˌuˈɛs',
+  mTLS: 'ˌɛmtˌiɛlˈɛs',
 };
 
-const VOWEL_IPA: Record<string, string> = {
-  AA: 'ɑ',
-  AE: 'æ',
-  AO: 'ɔ',
-  AW: 'aʊ',
-  AY: 'aɪ',
-  EH: 'ɛ',
-  EY: 'eɪ',
-  IH: 'ɪ',
-  IY: 'iː',
-  OW: 'oʊ',
-  OY: 'ɔɪ',
-  UH: 'ʊ',
-  UW: 'uː',
+// Lowercase tech tokens always pronounced as acronyms even when normalized to lowercase.
+const LOWER_ACRONYMS: Record<string, string> = {
+  http: 'ˌAʧtˌitˌipˈi',
+  https: 'ˌAʧtˌitˌipˌiˈɛs',
+  json: 'ʤˈAsən',
+  mtls: 'ˌɛmtˌiɛlˈɛs',
+  oidc: 'ˌOˌIdˌisˈi',
+  onnx: 'ˈɑnɪks',
+  wasm: 'wˈæzəm',
 };
 
-const CONSONANT_IPA: Record<string, string> = {
-  B: 'b',
-  CH: 'tʃ',
-  D: 'd',
-  DH: 'ð',
-  F: 'f',
-  G: 'ɡ',
-  HH: 'h',
-  JH: 'dʒ',
-  K: 'k',
-  L: 'l',
-  M: 'm',
-  N: 'n',
-  NG: 'ŋ',
-  P: 'p',
-  R: 'ɹ',
-  S: 's',
-  SH: 'ʃ',
-  T: 't',
-  TH: 'θ',
-  V: 'v',
-  W: 'w',
-  Y: 'j',
-  Z: 'z',
-  ZH: 'ʒ',
+const BUILTIN_COMMON_WORDS: Record<string, string> = {
+  zero: 'zˈɪɹO',
+  one: 'wˈʌn',
+  two: 'tˈu',
+  three: 'θɹˈi',
+  four: 'fˈɔɹ',
+  five: 'fˈIv',
+  six: 'sˈɪks',
+  seven: 'sˈɛvən',
+  eight: 'ˈAt',
+  nine: 'nˈIn',
+  ten: 'tˈɛn',
+  eleven: 'ɪlˈɛvən',
+  twelve: 'twˈɛlv',
+  thirteen: 'θˈɜɹtˈin',
+  fourteen: 'fˈɔɹtˈin',
+  fifteen: 'fˈɪftˈin',
+  sixteen: 'sˈɪkstˈin',
+  seventeen: 'sˈɛvəntˈin',
+  eighteen: 'ˈAtˈin',
+  nineteen: 'nˈIntˈin',
+  twenty: 'twˈɛnti',
+  thirty: 'θˈɜɹɾi',
+  forty: 'fˈɔɹɾi',
+  fifty: 'fˈɪfti',
+  sixty: 'sˈɪksti',
+  seventy: 'sˈɛvənti',
+  eighty: 'ˈAɾi',
+  ninety: 'nˈInɾi',
+  hundred: 'hˈʌndɹəd',
+  thousand: 'θˈWzənd',
+  version: 'vˈɜɹʒən',
+  point: 'pˈYnt',
+  percent: 'pɚsˈɛnt',
+  dollar: 'dˈɑlɚ',
+  dollars: 'dˈɑlɚz',
+  cent: 'sˈɛnt',
+  cents: 'sˈɛnts',
 };
 
 const ONES = [
@@ -118,12 +142,10 @@ function digitsToWords(raw: string): string {
 
 function expandNumbersAndSymbols(text: string): string {
   return text
-    // Semver / dotted versions like v0.34.0 or 1.2.3
     .replace(/\bv?(\d+(?:\.\d+)+)\b/gi, (full, nums: string) => {
       const prefix = full[0] === 'v' || full[0] === 'V' ? 'version ' : '';
       return prefix + nums.split('.').map(digitsToWords).join(' point ');
     })
-    // Currency like $42 or $4.50
     .replace(/\$(\d+)(?:\.(\d{1,2}))?\b/g, (_m, dollars: string, cents?: string) => {
       const dNum = Number(dollars);
       const dWords = `${numberToWords(dNum)} ${dNum === 1 ? 'dollar' : 'dollars'}`;
@@ -131,13 +153,10 @@ function expandNumbersAndSymbols(text: string): string {
       const cNum = Number(cents.padEnd(2, '0'));
       return `${dWords} and ${numberToWords(cNum)} ${cNum === 1 ? 'cent' : 'cents'}`;
     })
-    // Percentages like 50% or 12.5%
     .replace(/(\d+(?:\.\d+)?)%/g, (_m, num: string) => `${num} percent`)
-    // Decimals like 3.14
     .replace(/\b(\d+)\.(\d+)\b/g, (_m, whole: string, frac: string) => {
       return `${numberToWords(Number(whole))} point ${digitsToWords(frac)}`;
     })
-    // Standalone integers
     .replace(/\b(\d+)\b/g, (_m, raw: string) => {
       if (raw.length > 6 || (raw.length > 1 && raw.startsWith('0'))) {
         return digitsToWords(raw);
@@ -146,42 +165,28 @@ function expandNumbersAndSymbols(text: string): string {
     });
 }
 
-function arpabetToIpa(arpa: string): string {
-  const parts = arpa.trim().split(/\s+/);
-  let out = '';
-  for (const rawPhone of parts) {
-    if (!rawPhone) continue;
-    const match = rawPhone.match(/^([A-Z]+)([012])?$/);
-    if (!match) continue;
-    const base = match[1];
-    const stress = match[2];
-    const prefix = stress === '1' ? 'ˈ' : stress === '2' ? 'ˌ' : '';
-    if (base === 'AH') {
-      out += prefix + (stress === '0' || !stress ? 'ə' : 'ʌ');
-      continue;
-    }
-    if (base === 'ER') {
-      out += prefix + (stress === '0' || !stress ? 'ɚ' : 'ɜɹ');
-      continue;
-    }
-    if (VOWEL_IPA[base]) {
-      out += prefix + VOWEL_IPA[base];
-      continue;
-    }
-    if (CONSONANT_IPA[base]) {
-      out += CONSONANT_IPA[base];
-    }
-  }
-  return out;
+function unwrapLexicon(entry: LexiconEntry | undefined): string | null {
+  if (typeof entry === 'string') return entry;
+  if (entry && typeof entry.DEFAULT === 'string') return entry.DEFAULT;
+  return null;
 }
 
-const VOICED_FINALS = /[bdɡvðzmŋlɹjwɑæɔʌəɛɚɜiɪoʊu]$/;
+function lookupDirectLexicon(word: string, lexicon?: MisakiLexicon): string | null {
+  if (lexicon) {
+    const exact = unwrapLexicon(lexicon[word]);
+    if (exact) return exact;
+    const lowerHit = unwrapLexicon(lexicon[word.toLowerCase()]);
+    if (lowerHit) return lowerHit;
+  }
+  return BUILTIN_COMMON_WORDS[word.toLowerCase()] ?? null;
+}
 
-function suffixInflection(lowerWord: string): string | null {
+const VOICED_FINALS = /[bdɡvðzmŋlɹɾjwAIOQWYaeiouæɑɔəɚɛɜɪʊʌɐᵻ]$/;
+
+function suffixInflection(lowerWord: string, lexicon?: MisakiLexicon): string | null {
   if (lowerWord.endsWith("'s") && lowerWord.length > 2) {
-    const stem = dictionary[lowerWord.slice(0, -2)];
-    if (stem) {
-      const ipa = arpabetToIpa(stem);
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -2), lexicon);
+    if (ipa) {
       if (/[szʃʒʧʤ]$/.test(ipa)) return `${ipa}ɪz`;
       return ipa + (VOICED_FINALS.test(ipa) ? 'z' : 's');
     }
@@ -189,35 +194,46 @@ function suffixInflection(lowerWord: string): string | null {
 
   if (lowerWord.endsWith('ing') && lowerWord.length > 4) {
     const stem = lowerWord.slice(0, -3);
-    const hit = dictionary[stem] ?? dictionary[`${stem}e`];
-    if (hit) return `${arpabetToIpa(hit)}ɪŋ`;
+    const ipa = lookupDirectLexicon(stem, lexicon) ?? lookupDirectLexicon(`${stem}e`, lexicon);
+    if (ipa) return `${ipa}ɪŋ`;
   }
 
   if (lowerWord.endsWith('ed') && lowerWord.length > 3) {
     const stem = lowerWord.slice(0, -2);
-    const hit = dictionary[stem] ?? dictionary[lowerWord.slice(0, -1)];
-    if (hit) {
-      const ipa = arpabetToIpa(hit);
-      if (/[td]$/.test(ipa)) return `${ipa}ɪd`;
+    const ipa = lookupDirectLexicon(stem, lexicon) ?? lookupDirectLexicon(lowerWord.slice(0, -1), lexicon);
+    if (ipa) {
+      if (/[tdɾ]$/.test(ipa)) return `${ipa}ɪd`;
       return ipa + (VOICED_FINALS.test(ipa) ? 'd' : 't');
     }
   }
 
   if (lowerWord.endsWith('ly') && lowerWord.length > 3) {
-    const hit = dictionary[lowerWord.slice(0, -2)];
-    if (hit) return `${arpabetToIpa(hit)}liː`;
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -2), lexicon);
+    if (ipa) return `${ipa}li`;
+  }
+
+  if (lowerWord.endsWith('er') && lowerWord.length > 3) {
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -2), lexicon) ?? lookupDirectLexicon(lowerWord.slice(0, -1), lexicon);
+    if (ipa) return `${ipa}ɚ`;
+  }
+
+  if (lowerWord.endsWith('est') && lowerWord.length > 4) {
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -3), lexicon) ?? lookupDirectLexicon(lowerWord.slice(0, -2), lexicon);
+    if (ipa) return `${ipa}ɪst`;
   }
 
   if (lowerWord.endsWith('es') && lowerWord.length > 3) {
-    const hit = dictionary[lowerWord.slice(0, -2)];
-    if (hit) return `${arpabetToIpa(hit)}ɪz`;
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -2), lexicon);
+    if (ipa) {
+      if (/[szʃʒʧʤ]$/.test(ipa)) return `${ipa}ɪz`;
+      return ipa + (VOICED_FINALS.test(ipa) ? 'z' : 's');
+    }
   }
 
   if (lowerWord.endsWith('s') && lowerWord.length > 2) {
-    const hit = dictionary[lowerWord.slice(0, -1)];
-    if (hit) {
-      const ipa = arpabetToIpa(hit);
-      if (/[szʃʒ]$/.test(ipa)) return `${ipa}ɪz`;
+    const ipa = lookupDirectLexicon(lowerWord.slice(0, -1), lexicon);
+    if (ipa) {
+      if (/[szʃʒʧʤ]$/.test(ipa)) return `${ipa}ɪz`;
       return ipa + (VOICED_FINALS.test(ipa) ? 'z' : 's');
     }
   }
@@ -225,6 +241,7 @@ function suffixInflection(lowerWord: string): string | null {
   return null;
 }
 
+// Emits Kokoro v1.0 misaki-native IPA symbols (no 'ː').
 const SINGLE_LETTER_FALLBACK: Record<string, string> = {
   a: 'æ',
   b: 'b',
@@ -235,7 +252,7 @@ const SINGLE_LETTER_FALLBACK: Record<string, string> = {
   g: 'ɡ',
   h: 'h',
   i: 'ɪ',
-  j: 'dʒ',
+  j: 'ʤ',
   k: 'k',
   l: 'l',
   m: 'm',
@@ -250,9 +267,23 @@ const SINGLE_LETTER_FALLBACK: Record<string, string> = {
   v: 'v',
   w: 'w',
   x: 'ks',
-  y: 'iː',
+  y: 'i',
   z: 'z',
 };
+
+const DOUBLE_CONSONANTS = new Set(['b', 'd', 'f', 'g', 'k', 'l', 'm', 'n', 'p', 'r', 's', 't', 'z']);
+const KOKORO_VOWELS = /^[AIOQWYaeiouæɑɔəɚɛɜɪʊʌɐᵻ]/;
+
+function addPrimaryStressOnFirstVowel(ipa: string): string {
+  if (!ipa || ipa.includes('ˈ') || ipa.includes('ˌ')) return ipa;
+  const chars = Array.from(ipa);
+  for (let i = 0; i < chars.length; i++) {
+    if (KOKORO_VOWELS.test(chars[i])) {
+      return `${chars.slice(0, i).join('')}ˈ${chars.slice(i).join('')}`;
+    }
+  }
+  return ipa;
+}
 
 function ruleBasedG2p(word: string): string {
   const clean = word.toLowerCase().replace(/[^a-z]/g, '');
@@ -262,14 +293,13 @@ function ruleBasedG2p(word: string): string {
   let i = 0;
   while (i < clean.length) {
     const rem = clean.slice(i);
-    // Ordered trigraphs & digraphs before single letters.
     if (rem.startsWith('tch')) {
-      out += 'tʃ';
+      out += 'ʧ';
       i += 3;
       continue;
     }
     if (rem.startsWith('igh')) {
-      out += 'aɪ';
+      out += 'I';
       i += 3;
       continue;
     }
@@ -279,7 +309,7 @@ function ruleBasedG2p(word: string): string {
       continue;
     }
     if (rem.startsWith('ch')) {
-      out += 'tʃ';
+      out += 'ʧ';
       i += 2;
       continue;
     }
@@ -319,27 +349,32 @@ function ruleBasedG2p(word: string): string {
       continue;
     }
     if (rem.startsWith('ee') || rem.startsWith('ea')) {
-      out += 'iː';
+      out += 'i';
       i += 2;
       continue;
     }
     if (rem.startsWith('oo')) {
-      out += 'uː';
+      out += 'u';
       i += 2;
       continue;
     }
     if (rem.startsWith('ai') || rem.startsWith('ay')) {
-      out += 'eɪ';
+      out += 'A';
       i += 2;
       continue;
     }
     if (rem.startsWith('oi') || rem.startsWith('oy')) {
-      out += 'ɔɪ';
+      out += 'Y';
       i += 2;
       continue;
     }
     if (rem.startsWith('ou') || rem.startsWith('ow')) {
-      out += 'aʊ';
+      out += 'W';
+      i += 2;
+      continue;
+    }
+    if (rem.startsWith('oa')) {
+      out += 'O';
       i += 2;
       continue;
     }
@@ -367,27 +402,24 @@ function ruleBasedG2p(word: string): string {
     const ch = clean[i];
     const next = clean[i + 1] ?? '';
 
-    // Collapse double identical consonants (e.g., "tt" -> "t").
-    if (ch === next && CONSONANT_IPA[ch.toUpperCase()]) {
+    if (ch === next && DOUBLE_CONSONANTS.has(ch)) {
       out += SINGLE_LETTER_FALLBACK[ch] ?? '';
       i += 2;
       continue;
     }
 
-    // Silent trailing 'e' on multi-syllable/CVCe words.
     if (ch === 'e' && i === clean.length - 1 && clean.length > 2 && !/[aeiou]/.test(clean[i - 1])) {
       i += 1;
       continue;
     }
 
-    // Soft c / g before front vowels.
     if (ch === 'c' && (next === 'e' || next === 'i' || next === 'y')) {
       out += 's';
       i += 1;
       continue;
     }
     if (ch === 'g' && (next === 'e' || next === 'i' || next === 'y')) {
-      out += 'dʒ';
+      out += 'ʤ';
       i += 1;
       continue;
     }
@@ -401,34 +433,32 @@ function ruleBasedG2p(word: string): string {
     out += SINGLE_LETTER_FALLBACK[ch] ?? '';
     i += 1;
   }
-  return out;
+
+  return clean.length > 1 ? addPrimaryStressOnFirstVowel(out) : out;
 }
 
-function lookupWordIpa(rawWord: string): string {
+function lookupWordIpa(rawWord: string, lexicon?: MisakiLexicon): string {
+  if (rawWord === 'a') return 'ɐ';
+  if (EXACT_ACRONYMS[rawWord]) return EXACT_ACRONYMS[rawWord];
+
   const lower = rawWord.toLowerCase();
-  const acronym = ACRONYMS[lower];
-  if (acronym) {
-    return acronym
-      .split(/\s+/)
-      .map((part) => lookupWordIpa(part))
-      .join(' ');
-  }
+  if (LOWER_ACRONYMS[lower]) return LOWER_ACRONYMS[lower];
 
-  const direct = dictionary[lower];
-  if (direct) {
-    return arpabetToIpa(direct);
-  }
+  const direct = lookupDirectLexicon(rawWord, lexicon);
+  if (direct) return direct;
 
-  const inflected = suffixInflection(lower);
-  if (inflected) {
-    return inflected;
-  }
+  const inflected = suffixInflection(lower, lexicon);
+  if (inflected) return inflected;
 
   return ruleBasedG2p(lower);
 }
 
-function lookupParts(token: string): string {
-  // Split hyphenated or camelCase identifiers so compound names pronounce naturally.
+function lookupTokenParts(token: string, lexicon?: MisakiLexicon): string {
+  if (token === 'a') return 'ɐ';
+  // Try whole token first if exact-case lexicon matches (e.g., contractions/hyphenated entries).
+  const whole = EXACT_ACRONYMS[token] ?? lookupDirectLexicon(token, lexicon);
+  if (whole) return whole;
+
   const subParts = token
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .split(/[-_]+/)
@@ -436,13 +466,13 @@ function lookupParts(token: string): string {
     .filter(Boolean);
 
   if (subParts.length <= 1) {
-    return lookupWordIpa(token);
+    return lookupWordIpa(token, lexicon);
   }
-  return subParts.map((part) => lookupWordIpa(part)).filter(Boolean).join(' ');
+  return subParts.map((part) => lookupWordIpa(part, lexicon)).filter(Boolean).join(' ');
 }
 
-/** Converts English text to Kokoro IPA phonemes using CMUdict (ISC) and rule fallbacks. */
-export function textToPhonemes(text: string): string {
+/** Converts English text to Kokoro v1.0 (misaki) IPA phonemes. */
+export function textToPhonemes(text: string, lexicon?: MisakiLexicon): string {
   const normalized = expandNumbersAndSymbols(text)
     .replace(/\.\.\./g, '…')
     .replace(/--/g, '—');
@@ -450,19 +480,47 @@ export function textToPhonemes(text: string): string {
   const tokens = normalized.match(/[a-zA-Z]+(?:['’][a-zA-Z]+)?(?:[-_][a-zA-Z]+)*|[.,!?;:—…]/g);
   if (!tokens || tokens.length === 0) return '';
 
-  const out: string[] = [];
+  interface Item {
+    kind: 'punct' | 'word';
+    raw: string;
+    ipa: string;
+  }
+
+  const items: Item[] = [];
   for (const tok of tokens) {
     if (/^[.,!?;:—…]$/.test(tok)) {
-      if (out.length > 0) {
-        out[out.length - 1] += tok;
-      } else {
-        out.push(tok);
-      }
+      items.push({ kind: 'punct', raw: tok, ipa: tok });
       continue;
     }
     const cleanTok = tok.replace(/’/g, "'");
-    const ipa = lookupParts(cleanTok);
-    if (ipa) out.push(ipa);
+    const ipa = lookupTokenParts(cleanTok, lexicon);
+    if (ipa) {
+      items.push({ kind: 'word', raw: cleanTok, ipa });
+    }
+  }
+
+  // Contextual "the": ði before vowel-initial phonemes, ðə before consonant-initial words.
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].kind === 'word' && items[i].raw.toLowerCase() === 'the') {
+      const nextWord = items.slice(i + 1).find((it) => it.kind === 'word');
+      const nextStartsVowel = nextWord
+        ? KOKORO_VOWELS.test(nextWord.ipa.replace(/^[ˈˌ]+/, ''))
+        : false;
+      items[i].ipa = nextStartsVowel ? 'ði' : 'ðə';
+    }
+  }
+
+  const out: string[] = [];
+  for (const it of items) {
+    if (it.kind === 'punct') {
+      if (out.length > 0) {
+        out[out.length - 1] += it.ipa;
+      } else {
+        out.push(it.ipa);
+      }
+    } else {
+      out.push(it.ipa);
+    }
   }
 
   return out.join(' ').trim();

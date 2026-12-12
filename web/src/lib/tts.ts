@@ -7,6 +7,7 @@ export interface TTSManifest {
   model?: string;
   voice?: string;
   tokenizer?: string;
+  lexicon?: string;
   wasm?: string;
   wasm_js?: string;
   sample_rate?: number;
@@ -122,6 +123,14 @@ export function splitSpeechChunks(text: string, maxLen = 220): string[] {
       const idx = slice.lastIndexOf(sep);
       if (idx > maxLen * 0.35 && idx + 1 > splitAt) {
         splitAt = idx + 1;
+      }
+    }
+    if (splitAt === -1) {
+      for (const sep of [', ', ' — ']) {
+        const idx = slice.lastIndexOf(sep);
+        if (idx > maxLen * 0.35 && idx + sep.length > splitAt) {
+          splitAt = idx + 1;
+        }
       }
     }
     if (splitAt === -1) {
@@ -420,10 +429,12 @@ function speakWebSpeechChunks(key: string, chunks: string[], token: number): voi
 
 async function speakNeuralChunks(
   key: string,
-  chunks: string[],
+  text: string,
   ctx: AudioContext,
   token: number,
 ): Promise<void> {
+  const webSpeechChunks = splitSpeechChunks(text, 220);
+  const neuralChunks = splitSpeechChunks(text, 380);
   try {
     const manifest = await loadManifest();
     if (token !== playToken) return;
@@ -431,7 +442,7 @@ async function speakNeuralChunks(
     if (!manifest?.available) {
       setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
       if (isWebSpeechSupported()) {
-        speakWebSpeechChunks(key, chunks, token);
+        speakWebSpeechChunks(key, webSpeechChunks, token);
       } else {
         setSpeakingMessageKey((cur) => (cur === key ? null : cur));
         reportTtsError(key, 'Self-hosted voice model unavailable');
@@ -447,15 +458,15 @@ async function speakNeuralChunks(
     }
 
     let nextAudioPromise: Promise<{ samples: Float32Array; sampleRate: number }> | null =
-      synthesizeChunk(chunks[0]);
+      synthesizeChunk(neuralChunks[0]);
 
-    for (let i = 0; i < chunks.length; i++) {
+    for (let i = 0; i < neuralChunks.length; i++) {
       if (token !== playToken || !nextAudioPromise) return;
       const audio = await nextAudioPromise;
       if (token !== playToken) return;
 
       setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
-      nextAudioPromise = i + 1 < chunks.length ? synthesizeChunk(chunks[i + 1]) : null;
+      nextAudioPromise = i + 1 < neuralChunks.length ? synthesizeChunk(neuralChunks[i + 1]) : null;
 
       await playAudioBuffer(ctx, audio.samples, audio.sampleRate, token);
       if (token !== playToken) return;
@@ -467,7 +478,7 @@ async function speakNeuralChunks(
     if (token !== playToken) return;
     setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
     if (isWebSpeechSupported()) {
-      speakWebSpeechChunks(key, chunks, token);
+      speakWebSpeechChunks(key, webSpeechChunks, token);
       return;
     }
     setSpeakingMessageKey((cur) => (cur === key ? null : cur));
@@ -493,8 +504,7 @@ export function stopSpeaking(): void {
 export function speakMessage(key: string, body: string): void {
   if (!isTtsSupported()) return;
   const text = formatMessageForSpeech(body);
-  const chunks = splitSpeechChunks(text);
-  if (chunks.length === 0) return;
+  if (!text) return;
 
   bindUnloadCleanup();
   const token = ++playToken;
@@ -508,7 +518,7 @@ export function speakMessage(key: string, body: string): void {
   const canNeural = isNeuralSupported() && cachedManifest?.available !== false;
   if (!canNeural) {
     setTtsLoadingMessageKey(null);
-    speakWebSpeechChunks(key, chunks, token);
+    speakWebSpeechChunks(key, splitSpeechChunks(text, 220), token);
     return;
   }
 
@@ -519,13 +529,13 @@ export function speakMessage(key: string, body: string): void {
   const ctx = unlockAudioContext();
   if (!ctx) {
     setTtsLoadingMessageKey(null);
-    speakWebSpeechChunks(key, chunks, token);
+    speakWebSpeechChunks(key, splitSpeechChunks(text, 220), token);
     return;
   }
 
   setSpeakingMessageKey(key);
   setTtsLoadingMessageKey(key);
-  void speakNeuralChunks(key, chunks, ctx, token);
+  void speakNeuralChunks(key, text, ctx, token);
 }
 
 /** Starts reading the message aloud, or stops/cancels if already loading or speaking. */

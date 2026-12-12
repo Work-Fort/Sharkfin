@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as ort from 'onnxruntime-web/wasm';
-import { textToPhonemes, tokenizePhonemes } from './g2p';
+import { textToPhonemes, tokenizePhonemes, type MisakiLexicon } from './g2p';
 
 interface TTSManifest {
   available: boolean;
   model: string;
   voice: string;
   tokenizer: string;
+  lexicon?: string;
   wasm?: string;
   wasm_js?: string;
   sample_rate: number;
@@ -34,6 +35,7 @@ const workerScope = self as unknown as {
 let session: ort.InferenceSession | null = null;
 let voiceFloats: Float32Array | null = null;
 let vocab: Record<string, number> | null = null;
+let lexicon: MisakiLexicon = {};
 let sampleRate = 24000;
 
 async function fetchCachedBytes(url: string): Promise<ArrayBuffer> {
@@ -65,7 +67,39 @@ async function fetchCachedBytes(url: string): Promise<ArrayBuffer> {
   return await res.arrayBuffer();
 }
 
+function trimSilence(
+  samples: Float32Array,
+  rate: number,
+  keepLeadMs = 20,
+  keepTailMs = 60,
+  threshold = 0.004,
+): Float32Array {
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < samples.length; i++) {
+    if (Math.abs(samples[i]) > threshold) {
+      first = i;
+      break;
+    }
+  }
+  if (first === -1) return new Float32Array(0);
+
+  for (let i = samples.length - 1; i >= first; i--) {
+    if (Math.abs(samples[i]) > threshold) {
+      last = i;
+      break;
+    }
+  }
+
+  const lead = Math.floor((keepLeadMs / 1000) * rate);
+  const tail = Math.floor((keepTailMs / 1000) * rate);
+  const start = Math.max(0, first - lead);
+  const end = Math.min(samples.length, last + 1 + tail);
+  return samples.slice(start, end);
+}
+
 function appendFloat32Arrays(arrays: Float32Array[]): Float32Array {
+  if (arrays.length === 0) return new Float32Array(0);
   if (arrays.length === 1) return arrays[0];
   let total = 0;
   for (const a of arrays) total += a.length;
@@ -95,6 +129,7 @@ async function handleInit(baseUrl: string, manifest: TTSManifest): Promise<void>
   const modelUrl = `${cleanBase}/${manifest.model}${versionSuffix}`;
   const voiceUrl = `${cleanBase}/${manifest.voice}${versionSuffix}`;
   const tokenizerUrl = `${cleanBase}/${manifest.tokenizer}${versionSuffix}`;
+  const lexiconUrl = manifest.lexicon ? `${cleanBase}/${manifest.lexicon}${versionSuffix}` : '';
 
   if (manifest.wasm && manifest.wasm_js) {
     ort.env.wasm.wasmPaths = {
@@ -105,17 +140,22 @@ async function handleInit(baseUrl: string, manifest: TTSManifest): Promise<void>
     ort.env.wasm.wasmPaths = `${cleanBase}/`;
   }
 
-  const [modelBuf, voiceBuf, tokenizerBuf] = await Promise.all([
+  const [modelBuf, voiceBuf, tokenizerBuf, lexiconBuf] = await Promise.all([
     fetchCachedBytes(modelUrl),
     fetchCachedBytes(voiceUrl),
     fetchCachedBytes(tokenizerUrl),
+    lexiconUrl ? fetchCachedBytes(lexiconUrl) : Promise.resolve(null),
   ]);
 
-  const tokenizerJson = JSON.parse(new TextDecoder().decode(tokenizerBuf)) as TokenizerJSON;
+  const decoder = new TextDecoder();
+  const tokenizerJson = JSON.parse(decoder.decode(tokenizerBuf)) as TokenizerJSON;
   const parsedVocab = tokenizerJson.model?.vocab;
   if (!parsedVocab) {
     throw new Error('Invalid Kokoro tokenizer.json (missing model.vocab)');
   }
+  const parsedLexicon = lexiconBuf
+    ? (JSON.parse(decoder.decode(lexiconBuf)) as MisakiLexicon)
+    : {};
 
   const loadedSession = await ort.InferenceSession.create(new Uint8Array(modelBuf), {
     executionProviders: ['wasm'],
@@ -124,6 +164,7 @@ async function handleInit(baseUrl: string, manifest: TTSManifest): Promise<void>
   session = loadedSession;
   voiceFloats = new Float32Array(voiceBuf);
   vocab = parsedVocab;
+  lexicon = parsedLexicon;
   sampleRate = manifest.sample_rate || 24000;
   workerScope.postMessage({ type: 'ready' });
 }
@@ -133,7 +174,7 @@ async function handleSynthesize(id: number, text: string): Promise<void> {
     throw new Error('TTS model is not initialized');
   }
 
-  const phonemes = textToPhonemes(text);
+  const phonemes = textToPhonemes(text, lexicon);
   const slices = tokenizePhonemes(phonemes, vocab, 510);
   if (slices.length === 0) {
     const empty = new Float32Array(0);
@@ -144,11 +185,12 @@ async function handleSynthesize(id: number, text: string): Promise<void> {
   const maxRow = Math.max(0, Math.floor(voiceFloats.length / VOICE_DIM) - 1);
   const audioParts: Float32Array[] = [];
 
-  for (const tokens of slices) {
+  for (let i = 0; i < slices.length; i++) {
+    const tokens = slices[i];
     const padded = new BigInt64Array(tokens.length + 2);
     padded[0] = 0n;
-    for (let i = 0; i < tokens.length; i++) {
-      padded[i + 1] = BigInt(tokens[i]);
+    for (let j = 0; j < tokens.length; j++) {
+      padded[j + 1] = BigInt(tokens[j]);
     }
     padded[tokens.length + 1] = 0n;
 
@@ -168,7 +210,12 @@ async function handleSynthesize(id: number, text: string): Promise<void> {
     const outTensor = outputs[outName];
     const raw = outTensor?.data as Float32Array | undefined;
     if (raw && raw.length > 0) {
-      audioParts.push(new Float32Array(raw));
+      const leadMs = i === 0 ? 20 : 10;
+      const tailMs = i === slices.length - 1 ? 60 : 25;
+      const trimmed = trimSilence(raw, sampleRate, leadMs, tailMs);
+      if (trimmed.length > 0) {
+        audioParts.push(trimmed);
+      }
     }
   }
 
