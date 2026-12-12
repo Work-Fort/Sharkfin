@@ -66,6 +66,10 @@
   opacity: 0.7;
   color: var(--void-color-text-muted);
 }
+.sf-channel__name--mentioned {
+  font-weight: 700;
+  color: var(--void-color-text);
+}
 .sf-dm__avatar {
   flex-shrink: 0;
 }
@@ -126,6 +130,11 @@
 .sf-msg--highlighted {
   background-color: color-mix(in srgb, var(--void-color-accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--void-color-accent);
+}
+.sf-msg--mentioned {
+  background-color: color-mix(in srgb, var(--void-color-warning, var(--void-color-highlight)) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--void-color-warning, var(--void-color-highlight));
+  padding-left: var(--void-space-xs);
 }
 .sf-msg + .sf-msg:not(.sf-msg--cont) {
   margin-top: var(--void-space-sm);
@@ -363,6 +372,11 @@
   background: var(--void-color-highlight-subtle, var(--void-color-bg-accent));
   color: var(--void-color-highlight, var(--void-color-accent));
   border: 1px solid color-mix(in srgb, var(--void-color-highlight, var(--void-color-accent)) 45%, transparent);
+}
+.sf-mention--self {
+  background: var(--void-color-warning, var(--void-color-highlight, var(--void-color-accent)));
+  color: var(--void-color-text-on-accent, #fff);
+  border-color: var(--void-color-warning, var(--void-color-highlight, var(--void-color-accent)));
 }
 .sf-channel-ref {
   background: var(--void-color-info-subtle, var(--void-color-bg-accent));

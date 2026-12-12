@@ -538,14 +538,16 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 
-	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-	if err != nil {
-		sendError(sendCh, ref, err.Error())
-		return
-	}
-	if !isMember {
-		sendError(sendCh, ref, "you are not a participant of this channel")
-		return
+	if !ch.Public {
+		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		if !isMember {
+			sendError(sendCh, ref, "you are not a participant of this channel")
+			return
+		}
 	}
 
 	mentionIDs, mentionUsernames := resolveMentions(h.store, d.Body)
@@ -569,7 +571,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		FromType:   senderType,
 		Metadata:   d.Metadata,
 	}
-	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store)
+	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
 }
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
@@ -820,14 +822,16 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 		return
 	}
 
-	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-	if err != nil {
-		sendError(sendCh, ref, err.Error())
-		return
-	}
-	if !isMember {
-		sendError(sendCh, ref, "you are not a participant of this channel")
-		return
+	if !ch.Public {
+		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		if !isMember {
+			sendError(sendCh, ref, "you are not a participant of this channel")
+			return
+		}
 	}
 
 	if err := markReadAndBroadcast(h.store, h.hub, ch, identityID, username, senderType, d.MessageID); err != nil {

@@ -391,7 +391,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		FromType:   sender.Type,
 		Metadata:   metadata,
 	}
-	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store)
+	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
 
 	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d)", msgID)), nil
 }
@@ -519,12 +519,14 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
-	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
-	if err != nil {
-		return nil, fmt.Errorf("check membership: %w", err)
-	}
-	if !isMember {
-		return mcp.NewToolResultError("you are not a participant of this channel"), nil
+	if !ch.Public {
+		isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			return nil, fmt.Errorf("check membership: %w", err)
+		}
+		if !isMember {
+			return mcp.NewToolResultError("you are not a participant of this channel"), nil
+		}
 	}
 
 	if err := markReadAndBroadcast(s.store, s.hub, ch, identity.ID, identity.Username, identity.Type, messageID); err != nil {

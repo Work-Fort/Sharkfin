@@ -126,18 +126,23 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				if fromType == "" {
 					fromType = "user"
 				}
+				var mentionIDs []string
+				if nm.Mentioned {
+					mentionIDs = []string{identityID}
+				}
 				evt := domain.MessageEvent{
-					ChannelUUID: nm.ChannelUUID,
-					ChannelName: nm.ChannelName,
-					ChannelType: nm.ChannelType,
-					From:        nm.From,
-					FromType:    fromType,
-					Body:        nm.Body,
-					MessageID:   nm.ID,
-					SentAt:      nm.CreatedAt,
-					Mentions:    nm.Mentions,
-					ThreadID:    nm.ThreadID,
-					Metadata:    nm.Metadata,
+					ChannelUUID:        nm.ChannelUUID,
+					ChannelName:        nm.ChannelName,
+					ChannelType:        nm.ChannelType,
+					From:               nm.From,
+					FromType:           fromType,
+					Body:               nm.Body,
+					MessageID:          nm.ID,
+					SentAt:             nm.CreatedAt,
+					Mentions:           nm.Mentions,
+					MentionIdentityIDs: mentionIDs,
+					ThreadID:           nm.ThreadID,
+					Metadata:           nm.Metadata,
 				}
 				n := h.classifyNotification(evt, username, identityID, fullBody)
 				if n == nil {
@@ -276,20 +281,31 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 		sentAt = time.Now().UTC()
 	}
 
-	mentioned := false
-	for _, m := range msg.Mentions {
-		if m == username {
-			mentioned = true
-			break
-		}
-	}
+	mentioned := isTargetMentioned(username, identityID, msg.Mentions, msg.MentionIdentityIDs)
 
 	ch, err := h.store.GetChannelByName(msg.ChannelName)
 	if err != nil {
 		return nil
 	}
 	isMember, level, err := h.store.GetChannelNotifyLevel(ch.ID, identityID)
-	if err != nil || !isMember {
+	if err != nil {
+		return nil
+	}
+	if !isMember {
+		if ch.Public && ch.Type != "dm" && mentioned {
+			return &notificationPayload{
+				ID:          msg.MessageID,
+				Channel:     msg.ChannelName,
+				ChannelType: msg.ChannelType,
+				From:        msg.From,
+				FromType:    fromType,
+				Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
+				Body:        body,
+				Urgency:     "active",
+				Route:       "/chat",
+				SentAt:      sentAt.UTC().Format(time.RFC3339),
+			}
+		}
 		return nil
 	}
 

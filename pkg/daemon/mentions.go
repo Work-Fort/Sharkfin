@@ -55,3 +55,17 @@ func resolveMentions(store domain.Store, body string) ([]string, []string) {
 
 	return identityIDs, usernames
 }
+
+func isTargetMentioned(username, identityID string, mentions, mentionIdentityIDs []string) bool {
+	for _, m := range mentions {
+		if m == username {
+			return true
+		}
+	}
+	for _, id := range mentionIdentityIDs {
+		if id == identityID {
+			return true
+		}
+	}
+	return false
+}

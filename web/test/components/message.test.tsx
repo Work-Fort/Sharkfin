@@ -131,4 +131,33 @@ describe('Message', () => {
     chBtn.click();
     expect(onSelectChannel).toHaveBeenCalledWith('sharkfin');
   });
+
+  it('highlights messages mentioning currentUsername and marks @self pills', () => {
+    const selfEl = renderInto(() => (
+      <Message
+        from="alice"
+        body="Hey @kazw check with @bob"
+        sentAt="2026-03-15T09:14:00Z"
+        mentions={['kazw', 'bob']}
+        currentUsername="kazw"
+        knownUsers={new Set(['kazw', 'bob'])}
+      />
+    ));
+    expect(selfEl.querySelector('.sf-msg--mentioned')).toBeTruthy();
+    expect(selfEl.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
+    expect(selfEl.querySelectorAll('.sf-mention--self').length).toBe(1);
+
+    const otherEl = renderInto(() => (
+      <Message
+        from="alice"
+        body="Hey @bob"
+        sentAt="2026-03-15T09:14:00Z"
+        mentions={['bob']}
+        currentUsername="kazw"
+        knownUsers={new Set(['kazw', 'bob'])}
+      />
+    ));
+    expect(otherEl.querySelector('.sf-msg--mentioned')).toBeFalsy();
+    expect(otherEl.querySelector('.sf-mention--self')).toBeFalsy();
+  });
 });

@@ -1519,6 +1519,42 @@ func TestReadCursorsUpdatedAtAndLatestMessage(t *testing.T) {
 	require.Equal(t, m2, all[0].LastReadMessageID)
 }
 
+func TestPublicNonMemberMentionUnreadAndSince(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	bobID := upsertTestIdentity(t, s, "bob")
+
+	pubID, err := s.CreateChannel("unjoined-pub", true, []string{bobID}, "channel")
+	require.NoError(t, err)
+	privID, err := s.CreateChannel("unjoined-priv", false, []string{bobID}, "channel")
+	require.NoError(t, err)
+
+	_, err = s.SendMessage(pubID, bobID, "chatter", nil, nil, nil)
+	require.NoError(t, err)
+	mentionID, err := s.SendMessage(pubID, bobID, "hey @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+	_, err = s.SendMessage(privID, bobID, "secret @alice", nil, []string{aliceID}, nil)
+	require.NoError(t, err)
+
+	counts, err := s.GetUnreadCounts(aliceID)
+	require.NoError(t, err)
+	require.Len(t, counts, 1)
+	require.Equal(t, "unjoined-pub", counts[0].Channel)
+	require.Equal(t, 1, counts[0].UnreadCount)
+	require.Equal(t, 1, counts[0].MentionCount)
+
+	since, err := s.GetMessagesSince(aliceID, 0, 50)
+	require.NoError(t, err)
+	require.Len(t, since, 1)
+	require.Equal(t, mentionID, since[0].ID)
+	require.True(t, since[0].Mentioned)
+
+	require.NoError(t, s.MarkRead(aliceID, pubID, &mentionID))
+	counts, err = s.GetUnreadCounts(aliceID)
+	require.NoError(t, err)
+	require.Empty(t, counts)
+}
+
 // --- Compile-time check ---
 
 func TestStoreImplementsDomainStore(t *testing.T) {

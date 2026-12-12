@@ -155,6 +155,7 @@ type NotificationMessage struct {
 	ChannelUUID string
 	ChannelName string
 	ChannelType string
+	Mentioned   bool
 }
 
 // Session represents a revocable long-lived authentication session.
@@ -231,15 +232,16 @@ const (
 
 // MessageEvent is the payload for EventMessageNew.
 type MessageEvent struct {
-	ChannelUUID string
-	ChannelName string
-	ChannelType string // "channel" or "dm"
-	From        string
-	FromType    string // "user", "agent", or "service"
-	Body        string
-	MessageID   int64
-	SentAt      time.Time
-	Mentions    []string
-	ThreadID    *int64
-	Metadata    *string // JSON string, opaque
+	ChannelUUID        string
+	ChannelName        string
+	ChannelType        string // "channel" or "dm"
+	From               string
+	FromType           string // "user", "agent", or "service"
+	Body               string
+	MessageID          int64
+	SentAt             time.Time
+	Mentions           []string
+	MentionIdentityIDs []string
+	ThreadID           *int64
+	Metadata           *string // JSON string, opaque
 }

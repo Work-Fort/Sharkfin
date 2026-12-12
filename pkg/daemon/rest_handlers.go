@@ -489,22 +489,23 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			FromType:   identity.Type,
 			Metadata:   metadataStr,
 		}
-		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store)
+		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
 			Payload: domain.MessageEvent{
-				ChannelUUID: ch.UUID,
-				ChannelName: ch.Name,
-				ChannelType: ch.Type,
-				From:        identity.Username,
-				FromType:    identity.Type,
-				Body:        req.Body,
-				MessageID:   msgID,
-				SentAt:      sentAt,
-				Mentions:    mentionUsernames,
-				ThreadID:    req.ThreadID,
-				Metadata:    metadataStr,
+				ChannelUUID:        ch.UUID,
+				ChannelName:        ch.Name,
+				ChannelType:        ch.Type,
+				From:               identity.Username,
+				FromType:           identity.Type,
+				Body:               req.Body,
+				MessageID:          msgID,
+				SentAt:             sentAt,
+				Mentions:           mentionUsernames,
+				MentionIdentityIDs: mentionIDs,
+				ThreadID:           req.ThreadID,
+				Metadata:           metadataStr,
 			},
 		})
 	}
@@ -646,15 +647,17 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-	isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
-	if err != nil {
-		log.Error("rest: check membership", "err", err)
-		http.Error(w, "mark read failed", http.StatusInternalServerError)
-		return
-	}
-	if !isMember {
-		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-		return
+	if !ch.Public {
+		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			log.Error("rest: check membership", "err", err)
+			http.Error(w, "mark read failed", http.StatusInternalServerError)
+			return
+		}
+		if !isMember {
+			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+			return
+		}
 	}
 
 	var req struct {

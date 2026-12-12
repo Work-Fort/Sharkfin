@@ -11,7 +11,8 @@ import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
 import { getClient } from './client';
-import { connectionState, getStores, initApp, loading } from './stores';
+import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
+import type { BroadcastMessage } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { parseDeepLink } from './lib/deeplink';
 
@@ -55,14 +56,28 @@ type BootPhase =
   | { state: 'ready'; identity: SessionIdentity };
 
 function StandaloneWorkspace(props: { identity: SessionIdentity }) {
+  setCurrentUsername(props.identity.username);
   const { channels, users, unread, permissions } = getStores();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [standaloneRoute, setStandaloneRoute] = createSignal<string | undefined>(getInitialStandaloneRoute());
+  const [notifPermission, setNotifPermission] = createSignal<NotificationPermission | 'unsupported'>(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+  );
   let fromPopstate = false;
 
   const label = () => props.identity.display_name || props.identity.username;
+
+  async function requestNotifPermission() {
+    if (typeof Notification === 'undefined') return;
+    try {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+    } catch {
+      // Ignore permission request failures.
+    }
+  }
 
   onMount(() => {
     if (typeof window === 'undefined') return;
@@ -88,24 +103,59 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     };
     window.addEventListener('popstate', onPopState);
     onCleanup(() => window.removeEventListener('popstate', onPopState));
+
+    const client = getClient();
+    const onAlertMessage = (raw: unknown) => {
+      const msg = raw as BroadcastMessage;
+      const me = props.identity.username;
+      if (!me || msg.from === me) return;
+      const isDM = msg.channelType === 'dm';
+      const isMention = Array.isArray(msg.mentions) && msg.mentions.includes(me);
+      if (!isDM && !isMention) return;
+      if (typeof document !== 'undefined' && !document.hidden && document.hasFocus()) return;
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+
+      const title = isDM ? `DM from ${msg.from}` : `${msg.from} mentioned you in #${msg.channel}`;
+      const n = new Notification(title, {
+        body: msg.body.slice(0, 200),
+        tag: `sharkfin-${msg.channel}-${msg.id}`,
+      });
+      n.onclick = () => {
+        window.focus();
+        window.dispatchEvent(
+          new CustomEvent('workfort:deep-link', {
+            detail: { channel: msg.channel, messageId: msg.id },
+          }),
+        );
+        n.close();
+      };
+    };
+    client.on('message', onAlertMessage);
+    onCleanup(() => client.off('message', onAlertMessage));
   });
 
   createEffect(() => {
     const active = channels.activeChannel();
+    const dmList = channels.dms();
+    const isDM = dmList.some((d) => d.channel === active);
+    const totalMentions = unread.totalMentions();
+    const totalUnread = unread.totalUnread();
+    const prefix = totalMentions > 0 ? `(@${totalMentions}) ` : totalUnread > 0 ? `(${totalUnread}) ` : '';
+    const baseTitle = !active
+      ? 'Sharkfin'
+      : isDM
+        ? 'Direct Message — Sharkfin'
+        : `#${active} — Sharkfin`;
+    if (typeof document !== 'undefined') {
+      document.title = `${prefix}${baseTitle}`;
+    }
+
     if (!active || typeof window === 'undefined') {
-      if (typeof document !== 'undefined') {
-        document.title = 'Sharkfin';
-      }
       return;
     }
 
     const chList = channels.channels();
-    const dmList = channels.dms();
     const chObj = chList.find((c) => c.name === active);
-    const isDM = dmList.some((d) => d.channel === active);
-    if (typeof document !== 'undefined') {
-      document.title = isDM ? 'Direct Message — Sharkfin' : `#${active} — Sharkfin`;
-    }
 
     try {
       sessionStorage.setItem(LAST_CHANNEL_KEY, chObj?.uuid || active);
@@ -173,6 +223,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <a href="/">Sharkfin</a>
         </void-brand>
         <void-spacer />
+        <Show when={notifPermission() === 'default'}>
+          <void-button
+            variant="ghost"
+            size="sm"
+            on:void-click={() => void requestNotifPermission()}
+          >
+            Enable alerts
+          </void-button>
+        </Show>
         <div class="sf-standalone__user">
           <void-avatar initials={initialsFor(label())} size="sm" />
           <span class="sf-standalone__username">{label()}</span>
@@ -230,7 +289,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         </void-sidebar>
 
         <main class="sf-standalone__main">
-          <SharkfinChat connected={connectionState() === 'connected'} route={standaloneRoute()} />
+          <SharkfinChat
+            connected={connectionState() === 'connected'}
+            route={standaloneRoute()}
+            username={props.identity.username}
+          />
         </main>
       </div>
     </div>

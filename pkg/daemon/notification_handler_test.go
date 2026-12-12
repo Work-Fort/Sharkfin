@@ -389,8 +389,11 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	require.NoError(t, store.SetChannelNotifyLevel(chNone, alice.ID, domain.NotifyNone))
 	chNonMember, err := store.CreateChannel("chan-nonmember", true, []string{bob.ID}, "channel")
 	require.NoError(t, err)
+	chPrivateNonMember, err := store.CreateChannel("chan-private-nonmember", false, []string{bob.ID}, "channel")
+	require.NoError(t, err)
 	_ = chAll
 	_ = chNonMember
+	_ = chPrivateNonMember
 
 	dmName, _, err := store.OpenDM(alice.ID, bob.ID, "bob")
 	require.NoError(t, err)
@@ -421,17 +424,29 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-none", ChannelType: "channel", From: "bob", Body: "alert", Metadata: &alertMeta, MessageID: 7}, "alice", alice.ID))
 	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-none", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 8}, "alice", alice.ID))
 
-	// Non-member channel: even @mention returns nil
-	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 9}, "alice", alice.ID))
+	// Non-member public channel: regular noise returns nil, @mention wakes target!
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-nonmember", ChannelType: "channel", From: "bob", Body: "noise", MessageID: 9}, "alice", alice.ID))
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 10}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "Mention in #chan-nonmember", n.Title)
+
+	// Group mention via MentionIdentityIDs wakes member even when Mentions holds group slug.
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "hey @team", Mentions: []string{"team"}, MentionIdentityIDs: []string{alice.ID}, MessageID: 11}, "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "active", n.Urgency)
+
+	// Non-member private channel: even @mention returns nil
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-private-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 12}, "alice", alice.ID))
 
 	// DM: active by default, muted only if notify_level == none
-	n = wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "secret", MessageID: 10}, "alice", alice.ID)
+	n = wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "secret", MessageID: 13}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
 	require.Equal(t, "DM from bob", n.Title)
 
 	require.NoError(t, store.SetChannelNotifyLevel(dmCh.ID, alice.ID, domain.NotifyNone))
-	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "muted dm", MessageID: 11}, "alice", alice.ID))
+	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "muted dm", MessageID: 14}, "alice", alice.ID))
 }
 
 func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
@@ -591,4 +606,53 @@ func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 	isMem, _, err = store.GetChannelNotifyLevel(genCh.ID, noneIdent.ID)
 	require.NoError(t, err)
 	require.False(t, isMem)
+}
+
+func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
+	store, hub, wh := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "agent", "agent")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+
+	// Alice is NOT a member of chan-other (public).
+	chOther, err := store.CreateChannel("chan-other", true, []string{bob.ID}, "channel")
+	require.NoError(t, err)
+
+	m1, err := store.SendMessage(chOther, bob.ID, "regular noise", nil, nil, nil)
+	require.NoError(t, err)
+	m2, err := store.SendMessage(chOther, bob.ID, "ping @alice", nil, []string{alice.ID}, nil)
+	require.NoError(t, err)
+
+	// Offline replay from since=0 only replays the @mention.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "agent"})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?since=0"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	var replayed notificationPayload
+	require.NoError(t, conn.ReadJSON(&replayed))
+	require.Equal(t, m2, replayed.ID)
+	require.Equal(t, "Mention in #chan-other", replayed.Title)
+	require.Equal(t, "active", replayed.Urgency)
+
+	// Live mention on unjoined public channel wakes immediately while noise is ignored.
+	_ = m1
+	hub.BroadcastMessage(chOther, "", "chan-other", "channel", domain.Message{
+		ID: m2 + 1, From: "bob", FromType: "user", Body: "unmentioned", CreatedAt: time.Now(),
+	}, nil, nil, store)
+	hub.BroadcastMessage(chOther, "", "chan-other", "channel", domain.Message{
+		ID: m2 + 2, From: "bob", FromType: "user", Body: "live ping @alice", CreatedAt: time.Now(),
+	}, []string{"alice"}, nil, store, []string{alice.ID})
+
+	var live notificationPayload
+	require.NoError(t, conn.ReadJSON(&live))
+	require.Equal(t, m2+2, live.ID)
+	require.Equal(t, "Mention in #chan-other", live.Title)
 }

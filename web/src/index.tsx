@@ -5,13 +5,17 @@ import { ChannelSidebar } from './components/sidebar';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
-import { getStores, loading } from './stores';
+import { getStores, loading, setCurrentUsername } from './stores';
 import { getClient } from './client';
-import { Show, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal } from 'solid-js';
 import { useAuth } from './lib/hooks';
 
 function SharkfinApp(props: { connected: boolean; route?: string }) {
-  return <SharkfinChat connected={props.connected} route={props.route} />;
+  const { user } = useAuth();
+  createEffect(() => {
+    setCurrentUsername(user()?.username ?? '');
+  });
+  return <SharkfinChat connected={props.connected} route={props.route} username={user()?.username} />;
 }
 
 const roots = new WeakMap<HTMLElement, () => void>();

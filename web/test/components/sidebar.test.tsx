@@ -283,4 +283,33 @@ describe('ChannelSidebar', () => {
     expect(head?.querySelector('void-input.sf-sidebar__search')).toBeTruthy();
     expect(head?.querySelector('void-button[aria-label="New channel"]')).toBeTruthy();
   });
+
+  it('shows urgent @mention badges on channels and unread badges on DMs', () => {
+    const testUnreads: UnreadCount[] = [
+      { channel: 'general', type: 'public', unreadCount: 5, mentionCount: 2 },
+      { channel: 'dm-1', type: 'dm', unreadCount: 1, mentionCount: 0 },
+    ];
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={testUnreads} users={users}
+        activeChannel="random" onSelectChannel={() => {}}
+        currentUsername="me"
+      />
+    ));
+    const genItem = el.querySelector('void-list-item[title="#general"]')!;
+    expect(genItem.querySelector('.sf-channel__name--mentioned')).toBeTruthy();
+    const badges = Array.from(genItem.querySelectorAll('void-badge')).map((b) => ({
+      text: b.textContent,
+      color: (b as any).color ?? b.getAttribute('color'),
+    }));
+    expect(badges).toEqual([
+      { text: '5', color: 'info' },
+      { text: '@2', color: 'error' },
+    ]);
+
+    const dmList = el.querySelectorAll('void-list')[1];
+    const dmBadge = dmList.querySelector('void-badge') as any;
+    expect(dmBadge?.textContent).toBe('1');
+    expect(dmBadge?.color ?? dmBadge?.getAttribute('color')).toBe('error');
+  });
 });

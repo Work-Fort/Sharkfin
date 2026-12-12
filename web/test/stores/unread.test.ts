@@ -195,4 +195,39 @@ describe('createUnreadStore', () => {
       }
     }
   });
+
+  it('tracks live @mention counts for currentUsername and exposes totalMentions', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([]);
+
+    let store!: ReturnType<typeof createUnreadStore>;
+    const [active] = createSignal('general');
+    const [me] = createSignal('kazw');
+
+    createRoot(() => {
+      store = createUnreadStore(client, active, undefined, me);
+    });
+    await flushPromises();
+
+    // Non-mention on another channel -> unreadCount=1, mentionCount=0
+    client._emit('message', {
+      id: 1, channel: 'sharkfin', channelType: 'channel',
+      from: 'alice', body: 'hello all', sentAt: '2026-12-12T00:00:00Z',
+    } as BroadcastMessage);
+    // Explicit mention -> unreadCount=2, mentionCount=1
+    client._emit('message', {
+      id: 2, channel: 'sharkfin', channelType: 'channel',
+      from: 'alice', body: 'hey @kazw', mentions: ['kazw'], sentAt: '2026-12-12T00:01:00Z',
+    } as BroadcastMessage);
+    // Self-sent message -> ignored
+    client._emit('message', {
+      id: 3, channel: 'sharkfin', channelType: 'channel',
+      from: 'kazw', body: 'test @kazw', sentAt: '2026-12-12T00:02:00Z',
+    } as BroadcastMessage);
+
+    const sf = store.unreads().find((u) => u.channel === 'sharkfin');
+    expect(sf?.unreadCount).toBe(2);
+    expect(sf?.mentionCount).toBe(1);
+    expect(store.totalMentions()).toBe(1);
+  });
 });

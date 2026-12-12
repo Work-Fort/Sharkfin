@@ -69,12 +69,14 @@ vi.mock('../../src/stores', async () => {
       channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
       messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined), loadAroundMessage: mocks.loadAroundMessage },
       users: { users, setUsers: () => {} },
-      unread: { unreads, totalUnread: () => 0, setUnreads: () => {} },
+      unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {} },
       permissions: { can: mocks.can, permissions: () => [] },
     }),
     connectionState,
     disconnected,
     loading,
+    currentUsername: () => '',
+    setCurrentUsername: () => {},
     resetStores: () => {},
   };
 });

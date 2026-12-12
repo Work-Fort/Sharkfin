@@ -182,33 +182,40 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 }
 
 // GetMessagesSince returns messages with id > sinceID across channels where
-// identityID is a member, excluding messages sent by identityID, ordered ASC.
+// identityID is a member or is explicitly @mentioned in a public channel,
+// excluding messages sent by identityID, ordered ASC.
 func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([]domain.NotificationMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 
 	rows, err := s.db.Query(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type
+		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type,
+		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned
 		FROM messages m
 		JOIN channels c ON m.channel_id = c.id
-		JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
+		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
 		JOIN identities i ON m.identity_id = i.id
-		WHERE m.id > $2 AND m.identity_id != $3
+		WHERE m.id > $2 AND m.identity_id != $1
 		  AND (
-		    (c.type = 'dm' AND cm.notify_level != 'none')
+		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND cm.notify_level != 'none')
 		    OR (
 		      c.type != 'dm' AND (
-		        cm.notify_level = 'all'
-		        OR (cm.notify_level = 'mentions' AND EXISTS (
-		          SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $4
+		        (cm.identity_id IS NOT NULL AND (
+		          cm.notify_level = 'all'
+		          OR (cm.notify_level = 'mentions' AND EXISTS (
+		            SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1
+		          ))
+		        ))
+		        OR (cm.identity_id IS NULL AND c.public = TRUE AND EXISTS (
+		          SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1
 		        ))
 		      )
 		    )
 		  )
 		ORDER BY m.id ASC
-		LIMIT $5
-	`, identityID, sinceID, identityID, identityID, limit)
+		LIMIT $3
+	`, identityID, sinceID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("get messages since: %w", err)
 	}
@@ -221,7 +228,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		if err := rows.Scan(
 			&nm.ID, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
 			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
-			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType,
+			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.Mentioned,
 		); err != nil {
 			return nil, fmt.Errorf("scan notification message: %w", err)
 		}
@@ -485,24 +492,25 @@ func loadMentionsTx(tx *sql.Tx, messages []domain.Message) error {
 }
 
 // GetUnreadCounts returns per-channel unread message and mention counts for an identity.
-// Only returns channels with >0 unreads. Excludes the identity's own messages.
+// For unjoined public channels, only unread @mentions of the identity are counted.
+// Excludes the identity's own messages.
 func (s *Store) GetUnreadCounts(identityID string) ([]domain.UnreadCount, error) {
 	rows, err := s.db.Query(`
 		SELECT c.id, c.name, c.type,
-		       COUNT(m.id) AS unread_count,
+		       CASE WHEN cm.identity_id IS NOT NULL THEN COUNT(m.id) ELSE COUNT(mm.message_id) END AS unread_count,
 		       COUNT(mm.message_id) AS mention_count
-		FROM channel_members cm
-		JOIN channels c ON cm.channel_id = c.id
+		FROM channels c
+		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
 		JOIN messages m ON m.channel_id = c.id
 		  AND m.identity_id != $1
 		  AND m.id > COALESCE(
 			(SELECT last_read_message_id FROM read_cursors
-			 WHERE channel_id = c.id AND identity_id = $2), 0)
-		LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.identity_id = $3
-		WHERE cm.identity_id = $4
-		GROUP BY c.id, c.name, c.type
-		HAVING COUNT(m.id) > 0
-	`, identityID, identityID, identityID, identityID)
+			 WHERE channel_id = c.id AND identity_id = $1), 0)
+		LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.identity_id = $1
+		WHERE cm.identity_id IS NOT NULL OR (c.type = 'channel' AND c.public = TRUE)
+		GROUP BY c.id, c.name, c.type, cm.identity_id
+		HAVING (CASE WHEN cm.identity_id IS NOT NULL THEN COUNT(m.id) ELSE COUNT(mm.message_id) END) > 0
+	`, identityID)
 	if err != nil {
 		return nil, fmt.Errorf("get unread counts: %w", err)
 	}

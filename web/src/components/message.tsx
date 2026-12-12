@@ -36,6 +36,8 @@ interface MessageProps {
   body: string;
   sentAt: string;
   continuation?: boolean;
+  mentions?: string[];
+  currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
@@ -43,11 +45,24 @@ interface MessageProps {
 
 export function Message(props: MessageProps) {
   const alert = createMemo(() => parseAlertBody(props.body));
+  const isSelfMentioned = createMemo(() => {
+    const me = props.currentUsername;
+    if (!me || props.from === me) return false;
+    if (props.mentions?.includes(me)) return true;
+    const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(props.body);
+  });
+
   const renderRichText = (text: string): JSX.Element => (
     <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
       {(seg) => {
         if (seg.type === 'mention') {
-          return <span class="sf-mention">@{seg.value}</span>;
+          const isSelf = props.currentUsername === seg.value;
+          return (
+            <span class={isSelf ? 'sf-mention sf-mention--self' : 'sf-mention'}>
+              @{seg.value}
+            </span>
+          );
         }
         if (seg.type === 'channel') {
           if (seg.navigable && props.onSelectChannel) {
@@ -70,7 +85,9 @@ export function Message(props: MessageProps) {
 
   return (
     <div
-      class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${props.highlighted ? ' sf-msg--highlighted' : ''}`}
+      class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
+        props.highlighted ? ' sf-msg--highlighted' : ''
+      }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}`}
       data-message-id={props.messageId}
     >
       <void-avatar

@@ -10,6 +10,7 @@ import { createReadCursorStore } from './read-cursors';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
 const [loading, setLoading] = createSignal(true);
+const [currentUsername, setCurrentUsername] = createSignal('');
 
 // Debounced disconnected state: goes true immediately on disconnect,
 // only goes false after 'connected' has been stable for 2 seconds.
@@ -34,10 +35,15 @@ function createStores() {
   const channels = createChannelStore(client);
   const messages = createMessageStore(client, channels.activeChannel);
   const users = createUserStore(client);
-  const unread = createUnreadStore(client, channels.activeChannel, (ch) => {
-    const found = channels.channels().find((c) => c.name === ch);
-    return found ? found.member : true;
-  });
+  const unread = createUnreadStore(
+    client,
+    channels.activeChannel,
+    (ch) => {
+      const found = channels.channels().find((c) => c.name === ch);
+      return found ? found.member || found.public : true;
+    },
+    currentUsername,
+  );
   const readCursors = createReadCursorStore(client, channels.activeChannel);
   return { channels, messages, users, unread, readCursors, permissions: _permissions! };
 }
@@ -72,7 +78,7 @@ function refreshAll(): void {
   const visible = typeof document === 'undefined' || !document.hidden;
   if (activeCh && visible) {
     const chObj = stores.channels.channels().find((c) => c.name === activeCh);
-    if (!chObj || chObj.member) {
+    if (!chObj || chObj.member || chObj.public) {
       client.markRead(activeCh).catch(() => {});
     }
   }
@@ -170,7 +176,7 @@ export function getStores() {
   return _stores;
 }
 
-export { connectionState, disconnected, loading };
+export { connectionState, disconnected, loading, currentUsername, setCurrentUsername };
 
 export function resetStores(): void {
   if (_reconnectDebounce) {
@@ -187,4 +193,5 @@ export function resetStores(): void {
   setConnectionState('connecting');
   setDisconnected(false);
   setLoading(true);
+  setCurrentUsername('');
 }

@@ -156,6 +156,8 @@ export function MessageArea(props: MessageAreaProps) {
                 body={msg.body}
                 sentAt={msg.sentAt}
                 continuation={isContinuation()}
+                mentions={msg.mentions}
+                currentUsername={props.currentUsername}
                 knownUsers={props.knownUsers}
                 knownChannels={props.knownChannels}
                 onSelectChannel={props.onSelectChannel}

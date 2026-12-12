@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import '../styles/chat.css';
-import { initApp, getStores, connectionState, disconnected, loading } from '../stores';
+import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { getClient } from '../client';
@@ -15,6 +15,7 @@ import { RenameChannelDialog } from './rename-channel-dialog';
 interface SharkfinChatProps {
   connected: boolean;
   route?: string;
+  username?: string;
 }
 
 export function SharkfinChat(props: SharkfinChatProps) {
@@ -75,15 +76,19 @@ export function SharkfinChat(props: SharkfinChatProps) {
             <void-banner-description>Connection lost. Reconnecting…</void-banner-description>
           </void-banner>
         </Show>
-        <ChatContent route={props.route} />
+        <ChatContent route={props.route} username={props.username} />
       </Show>
     </div>
   );
 }
 
-function ChatContent(props: { route?: string }) {
+function ChatContent(props: { route?: string; username?: string }) {
   const stores = getStores();
   const { channels, messages, users, permissions } = stores;
+  const activeUsername = () => props.username || storeCurrentUsername?.() || '';
+  createEffect(() => {
+    if (props.username) setCurrentUsername?.(props.username);
+  });
   const readCursors = () =>
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
@@ -299,6 +304,7 @@ function ChatContent(props: { route?: string }) {
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             readCursors={readCursors()}
+            currentUsername={activeUsername()}
             highlightMessageId={highlightMessageId()}
           />
         </Show>

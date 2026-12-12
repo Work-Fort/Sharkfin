@@ -111,8 +111,13 @@ func (h *Hub) ClearState(username string) {
 	h.mu.Unlock()
 }
 
-// BroadcastMessage sends a message.new event to all connected members of a channel.
-func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store) {
+// BroadcastMessage sends a message.new event to all connected members of a channel
+// and to non-member users explicitly @mentioned in a public channel.
+func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store, mentionIDs ...[]string) {
+	var resolvedMentionIDs []string
+	if len(mentionIDs) > 0 {
+		resolvedMentionIDs = mentionIDs[0]
+	}
 	fromType := msg.FromType
 	if fromType == "" {
 		fromType = "user"
@@ -165,8 +170,14 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 	h.mu.RUnlock()
 
-	// Phase 2: check membership outside the lock so Register/Unregister
-	// are never blocked by slow DB queries.
+	isPublic := false
+	if channelType == "channel" {
+		if ch, chErr := store.GetChannelByID(channelID); chErr == nil {
+			isPublic = ch.Public
+		}
+	}
+
+	// Phase 2: check membership (and public non-member @mentions) outside the lock.
 	t0 := time.Now()
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
@@ -176,6 +187,10 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
 		if err == nil && isMember {
 			eligible[t.username] = true
+			continue
+		}
+		if isPublic && isTargetMentioned(t.username, t.identityID, mentions, resolvedMentionIDs) {
+			eligible[t.username] = true
 		}
 	}
 
@@ -184,17 +199,18 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
 			Payload: domain.MessageEvent{
-				ChannelUUID: channelUUID,
-				ChannelName: channelName,
-				ChannelType: channelType,
-				From:        msg.From,
-				FromType:    fromType,
-				Body:        msg.Body,
-				MessageID:   msg.ID,
-				SentAt:      msg.CreatedAt,
-				Mentions:    mentions,
-				ThreadID:    threadID,
-				Metadata:    msg.Metadata,
+				ChannelUUID:        channelUUID,
+				ChannelName:        channelName,
+				ChannelType:        channelType,
+				From:               msg.From,
+				FromType:           fromType,
+				Body:               msg.Body,
+				MessageID:          msg.ID,
+				SentAt:             msg.CreatedAt,
+				Mentions:           mentions,
+				MentionIdentityIDs: resolvedMentionIDs,
+				ThreadID:           threadID,
+				Metadata:           msg.Metadata,
 			},
 		})
 	}

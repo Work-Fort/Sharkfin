@@ -125,7 +125,10 @@ export function ChannelSidebar(props: SidebarProps) {
             <void-list>
               <For each={filteredChannels()}>
                 {(ch) => {
-                  const count = () => unreadFor(ch.name)?.unreadCount ?? 0;
+                  const u = () => unreadFor(ch.name);
+                  const count = () => u()?.unreadCount ?? 0;
+                  const mentions = () => u()?.mentionCount ?? 0;
+                  const hasMentions = () => mentions() > 0;
                   return (
                     <void-list-item
                       interactive
@@ -140,12 +143,21 @@ export function ChannelSidebar(props: SidebarProps) {
                       }}
                     >
                       <span class="sf-channel__hash">#</span>
-                      <span class={ch.member ? 'sf-channel__name' : 'sf-channel__name sf-channel__name--unjoined'}>
+                      <span
+                        class={`sf-channel__name${
+                          ch.member ? '' : ' sf-channel__name--unjoined'
+                        }${hasMentions() ? ' sf-channel__name--mentioned' : ''}`}
+                      >
                         {ch.name}
                       </span>
                       <void-spacer />
-                      <Show when={count() > 0}>
+                      <Show when={count() > mentions()}>
                         <void-badge size="sm" color="info" role="status">{count()}</void-badge>
+                      </Show>
+                      <Show when={hasMentions()}>
+                        <void-badge size="sm" color="error" variant="filled" role="status">
+                          @{mentions()}
+                        </void-badge>
                       </Show>
                     </void-list-item>
                   );
@@ -182,6 +194,7 @@ export function ChannelSidebar(props: SidebarProps) {
                     if (!s?.online) return 'offline';
                     return s.state === 'idle' ? 'away' : 'online';
                   };
+                  const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
                   return (
                     <void-list-item
                       interactive
@@ -194,8 +207,11 @@ export function ChannelSidebar(props: SidebarProps) {
                         alt={other()}
                         size="sm"
                       />
-                      <span class="sf-dm__name">{other()}</span>
+                      <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
                       <void-spacer />
+                      <Show when={dmCount() > 0}>
+                        <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
+                      </Show>
                       <void-status-dot status={presenceStatus()} />
                     </void-list-item>
                   );
