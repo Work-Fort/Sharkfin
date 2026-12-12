@@ -71,6 +71,28 @@
   font-weight: 700;
   color: var(--void-color-text);
 }
+.sf-channel__chevron {
+  flex-shrink: 0;
+  padding-inline: 2px;
+  min-width: 1.125rem;
+}
+.sf-channel-item--child {
+  padding-left: calc(var(--void-space-lg, 1rem) + var(--void-space-sm, 0.5rem));
+}
+.sf-channel__add-sub {
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease;
+}
+.sf-channel-item:hover .sf-channel__add-sub,
+.sf-channel-item:focus-within .sf-channel__add-sub,
+.sf-channel__add-sub:focus-visible {
+  opacity: 1;
+}
+.sf-dialog__hint {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
 .sf-dm__avatar {
   flex-shrink: 0;
 }

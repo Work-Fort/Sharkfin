@@ -13,7 +13,7 @@ import { SettingsDialog } from './components/settings-dialog';
 import { SoundToggleButton } from './components/sound-toggle';
 import { getClient } from './client';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
-import type { BroadcastMessage } from '@workfort/sharkfin-client';
+import type { BroadcastMessage, Channel } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { dmPeerName } from './lib/dm';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
@@ -74,6 +74,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const { channels, users, unread, permissions } = getStores();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
+  const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [mobileNavOpen, setMobileNavOpen] = createSignal(false);
   const [sidebarWidth, setSidebarWidth] = createSignal(loadSidebarWidth());
@@ -293,11 +294,12 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     getClient().dmList().then((dms) => channels.setDms?.(dms)).catch(() => {});
   }
 
-  async function handleCreateChannel(name: string, isPublic: boolean) {
+  async function handleCreateChannel(name: string, isPublic: boolean, parent?: string) {
     setCreateChannelOpen(false);
-    await getClient().createChannel(name, isPublic);
+    setCreateChannelParent(null);
+    const created = await getClient().createChannel(name, isPublic, parent ? { parent } : undefined);
     getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
-    channels.setActiveChannel(name);
+    channels.setActiveChannel(created?.name || name);
   }
 
   async function handleJoinChannel(channel: string) {
@@ -384,7 +386,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             currentUsername={props.identity.username}
             onNewDM={() => setDmDialogOpen(true)}
-            onNewChannel={() => setCreateChannelOpen(true)}
+            onNewChannel={() => {
+              setCreateChannelParent(null);
+              setCreateChannelOpen(true);
+            }}
+            onNewSubChannel={(parent) => {
+              setCreateChannelParent(parent);
+              setCreateChannelOpen(true);
+            }}
             onJoinChannel={handleJoinChannel}
             onOpenSettings={() => setSettingsOpen(true)}
             can={(p) => permissions.can(p)}
@@ -432,6 +441,12 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               }}
               onNewChannel={() => {
                 setMobileNavOpen(false);
+                setCreateChannelParent(null);
+                setCreateChannelOpen(true);
+              }}
+              onNewSubChannel={(parent) => {
+                setMobileNavOpen(false);
+                setCreateChannelParent(parent);
                 setCreateChannelOpen(true);
               }}
               onJoinChannel={(ch) => {
@@ -457,8 +472,12 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         />
         <CreateChannelDialog
           open={createChannelOpen()}
+          parentChannel={createChannelParent()}
           onCreate={handleCreateChannel}
-          onClose={() => setCreateChannelOpen(false)}
+          onClose={() => {
+            setCreateChannelOpen(false);
+            setCreateChannelParent(null);
+          }}
         />
         <Show when={permissions.can('manage_roles')}>
           <SettingsDialog

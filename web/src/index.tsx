@@ -6,6 +6,7 @@ import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
 import { getStores, loading, setCurrentUsername } from './stores';
+import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
 import { Show, createEffect, createSignal } from 'solid-js';
 import { useAuth } from './lib/hooks';
@@ -78,6 +79,7 @@ function SidebarLoaded() {
   const { user } = useAuth();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
+  const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   async function handleDMSelect(username: string) {
@@ -87,11 +89,12 @@ function SidebarLoaded() {
     getClient().dmList().then((dms) => channels.setDms?.(dms)).catch(() => {});
   }
 
-  async function handleCreateChannel(name: string, isPublic: boolean) {
+  async function handleCreateChannel(name: string, isPublic: boolean, parent?: string) {
     setCreateChannelOpen(false);
-    await getClient().createChannel(name, isPublic);
+    setCreateChannelParent(null);
+    const created = await getClient().createChannel(name, isPublic, parent ? { parent } : undefined);
     getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
-    channels.setActiveChannel(name);
+    channels.setActiveChannel(created?.name || name);
   }
 
   async function handleJoinChannel(channel: string) {
@@ -116,7 +119,14 @@ function SidebarLoaded() {
         onSelectChannel={channels.setActiveChannel}
         currentUsername={user()?.name ?? ''}
         onNewDM={() => setDmDialogOpen(true)}
-        onNewChannel={() => setCreateChannelOpen(true)}
+        onNewChannel={() => {
+          setCreateChannelParent(null);
+          setCreateChannelOpen(true);
+        }}
+        onNewSubChannel={(parent) => {
+          setCreateChannelParent(parent);
+          setCreateChannelOpen(true);
+        }}
         onJoinChannel={handleJoinChannel}
         onOpenSettings={() => setSettingsOpen(true)}
         soundEnabled={soundEnabled()}
@@ -125,8 +135,12 @@ function SidebarLoaded() {
       />
       <CreateChannelDialog
         open={createChannelOpen()}
+        parentChannel={createChannelParent()}
         onCreate={handleCreateChannel}
-        onClose={() => setCreateChannelOpen(false)}
+        onClose={() => {
+          setCreateChannelOpen(false);
+          setCreateChannelParent(null);
+        }}
       />
       <DMDialog
         users={users.users()}

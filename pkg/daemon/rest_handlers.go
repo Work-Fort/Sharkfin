@@ -226,6 +226,10 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		ID          int64  `json:"id"`
 		UUID        string `json:"uuid"`
 		Name        string `json:"name"`
+		DisplayName string `json:"display_name,omitempty"`
+		ParentID    *int64 `json:"parent_id,omitempty"`
+		ParentUUID  string `json:"parent_uuid,omitempty"`
+		ParentName  string `json:"parent_name,omitempty"`
 		Public      bool   `json:"public"`
 		Member      bool   `json:"member"`
 		NotifyLevel string `json:"notify_level,omitempty"`
@@ -249,6 +253,10 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 			ID:          ch.ID,
 			UUID:        ch.UUID,
 			Name:        ch.Name,
+			DisplayName: ch.DisplayName,
+			ParentID:    ch.ParentID,
+			ParentUUID:  ch.ParentUUID,
+			ParentName:  ch.ParentName,
 			Public:      ch.Public,
 			Member:      ch.Member,
 			NotifyLevel: nl,
@@ -275,32 +283,31 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		Name   string `json:"name"`
-		Public bool   `json:"public"`
+		Name    string   `json:"name"`
+		Public  *bool    `json:"public"`
+		Parent  string   `json:"parent"`
+		Members []string `json:"members"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, "", req.Name, "manage") {
-		http.Error(w, "forbidden by policy", http.StatusForbidden)
-		return
+	public := false
+	publicSet := req.Public != nil
+	if publicSet {
+		public = *req.Public
 	}
-	channelID, err := h.store.CreateChannel(req.Name, req.Public, []string{identity.ID}, "channel")
+	res, err := executeChannelCreate(h.store, h.policy, caller, identity, req.Name, public, publicSet, req.Parent, req.Members)
 	if err != nil {
+		if re, ok := err.(*channelRenameError); ok {
+			http.Error(w, re.message, re.status)
+			return
+		}
 		log.Error("rest: create channel", "err", err)
 		http.Error(w, "create channel failed", http.StatusInternalServerError)
 		return
 	}
-	resp := map[string]any{
-		"id":     channelID,
-		"name":   req.Name,
-		"public": req.Public,
-	}
-	if created, err := h.store.GetChannelByID(channelID); err == nil {
-		resp["uuid"] = created.UUID
-	}
-	writeJSON(w, http.StatusCreated, resp)
+	writeJSON(w, http.StatusCreated, res)
 }
 
 // --- PATCH /api/v1/channels/{channel} ---

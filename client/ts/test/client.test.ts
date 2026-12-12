@@ -408,4 +408,73 @@ describe("SharkfinClient", () => {
       { channel: "dm_alice_carol", participants: ["alice", "carol"] },
     ]);
   });
+
+  it("createChannel supports parent option and channels converts sub-channel keys", async () => {
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (req.type === "channel_create") {
+          expect(req.d).toEqual({ name: "debug", public: true, parent: "sharkfin" });
+          ws.send(
+            JSON.stringify({
+              type: "reply",
+              ref: req.ref,
+              ok: true,
+              d: {
+                id: 9,
+                uuid: "uuid-sub",
+                name: "sharkfin-debug",
+                display_name: "debug",
+                public: true,
+                parent_id: 2,
+                parent_uuid: "uuid-parent",
+                parent_name: "sharkfin",
+              },
+            }),
+          );
+          return;
+        }
+        ws.send(
+          JSON.stringify({
+            type: "reply",
+            ref: req.ref,
+            ok: true,
+            d: {
+              channels: [
+                {
+                  uuid: "uuid-sub",
+                  name: "sharkfin-debug",
+                  display_name: "debug",
+                  parent_id: 2,
+                  parent_uuid: "uuid-parent",
+                  parent_name: "sharkfin",
+                  public: true,
+                  member: true,
+                },
+              ],
+            },
+          }),
+        );
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const created = await client.createChannel("debug", true, { parent: "sharkfin" });
+    expect(created).toEqual({
+      id: 9,
+      uuid: "uuid-sub",
+      name: "sharkfin-debug",
+      displayName: "debug",
+      public: true,
+      parentId: 2,
+      parentUuid: "uuid-parent",
+      parentName: "sharkfin",
+    });
+
+    const list = await client.channels();
+    expect(list[0].parentName).toBe("sharkfin");
+    expect(list[0].displayName).toBe("debug");
+  });
 });

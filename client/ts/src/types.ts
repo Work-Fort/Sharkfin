@@ -14,12 +14,28 @@ export type NotifyLevel = "all" | "mentions" | "none";
 export interface Channel {
   uuid?: string;
   name: string;
+  displayName?: string;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
   public: boolean;
   member: boolean;
   notifyLevel?: NotifyLevel;
   archived?: boolean;
   archivedAt?: string;
   archivedBy?: string;
+}
+
+/** Result of channel_create RPC. */
+export interface CreateChannelResult {
+  id?: number;
+  uuid?: string;
+  name: string;
+  displayName?: string;
+  public?: boolean;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
 }
 
 /** Message from history or unread_messages response. Wire format uses snake_case. */

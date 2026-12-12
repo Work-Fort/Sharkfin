@@ -401,6 +401,10 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	type channelInfo struct {
 		UUID        string `json:"uuid"`
 		Name        string `json:"name"`
+		DisplayName string `json:"display_name,omitempty"`
+		ParentID    *int64 `json:"parent_id,omitempty"`
+		ParentUUID  string `json:"parent_uuid,omitempty"`
+		ParentName  string `json:"parent_name,omitempty"`
 		Public      bool   `json:"public"`
 		Member      bool   `json:"member"`
 		NotifyLevel string `json:"notify_level,omitempty"`
@@ -423,6 +427,10 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		item := channelInfo{
 			UUID:        ch.UUID,
 			Name:        ch.Name,
+			DisplayName: ch.DisplayName,
+			ParentID:    ch.ParentID,
+			ParentUUID:  ch.ParentUUID,
+			ParentName:  ch.ParentName,
 			Public:      ch.Public,
 			Member:      ch.Member,
 			NotifyLevel: nl,
@@ -441,40 +449,30 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
 	var d struct {
 		Name    string   `json:"name"`
-		Public  bool     `json:"public"`
+		Public  *bool    `json:"public"`
+		Parent  string   `json:"parent"`
 		Members []string `json:"members"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, "", d.Name, "manage") {
-		sendError(sendCh, ref, "permission denied by policy: manage "+d.Name)
-		return
-	}
-
-	memberIDs := []string{identityID}
-	for _, m := range d.Members {
-		identity, err := h.store.GetIdentityByUsername(m)
-		if err != nil {
-			sendError(sendCh, ref, fmt.Sprintf("user not found: %s", m))
-			return
-		}
-		if identity.ID != identityID {
-			memberIDs = append(memberIDs, identity.ID)
-		}
-	}
-
-	chID, err := h.store.CreateChannel(d.Name, d.Public, memberIDs, "channel")
+	creator, err := h.store.GetIdentityByID(identityID)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	reply := map[string]string{"name": d.Name}
-	if created, err := h.store.GetChannelByID(chID); err == nil {
-		reply["uuid"] = created.UUID
+	public := false
+	publicSet := d.Public != nil
+	if publicSet {
+		public = *d.Public
 	}
-	sendReply(sendCh, ref, true, reply)
+	res, err := executeChannelCreate(h.store, h.policy, caller, creator, d.Name, public, publicSet, d.Parent, d.Members)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
 }
 
 func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {

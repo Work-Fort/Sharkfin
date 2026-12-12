@@ -43,4 +43,30 @@ describe('CreateChannelDialog', () => {
 
     expect(onCreate).toHaveBeenCalledWith('new-channel', true);
   });
+
+  it('locks private visibility and previews canonical slug for sub-channels', () => {
+    const onCreate = vi.fn();
+    const el = renderInto(() => (
+      <CreateChannelDialog
+        open={true}
+        parentChannel={{ name: 'ops', public: false, member: true }}
+        onCreate={onCreate}
+        onClose={() => {}}
+      />
+    ));
+    expect(el.querySelector('void-dialog-title')?.textContent).toContain('#ops');
+    const checkbox = el.querySelector('void-checkbox') as HTMLElement;
+    expect(checkbox.hasAttribute('disabled')).toBe(true);
+
+    const input = el.querySelector('void-input') as HTMLElement;
+    input.dispatchEvent(new CustomEvent('void-input', {
+      bubbles: true,
+      detail: { value: 'debug' },
+    }));
+    expect(el.querySelector('.sf-dialog__hint')?.textContent).toContain('#ops-debug');
+
+    const createBtn = Array.from(el.querySelectorAll('void-button')).find(b => b.textContent?.includes('Create'));
+    createBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onCreate).toHaveBeenCalledWith('debug', false, 'ops');
+  });
 });

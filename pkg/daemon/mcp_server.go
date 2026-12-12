@@ -222,9 +222,12 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	}
 
 	type channelInfo struct {
-		UUID   string `json:"uuid"`
-		Name   string `json:"name"`
-		Public bool   `json:"public"`
+		UUID        string `json:"uuid"`
+		Name        string `json:"name"`
+		DisplayName string `json:"display_name,omitempty"`
+		ParentUUID  string `json:"parent_uuid,omitempty"`
+		ParentName  string `json:"parent_name,omitempty"`
+		Public      bool   `json:"public"`
 	}
 	caller := callerFromCtx(ctx)
 	var list []channelInfo
@@ -235,7 +238,14 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		list = append(list, channelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public})
+		list = append(list, channelInfo{
+			UUID:        ch.UUID,
+			Name:        ch.Name,
+			DisplayName: ch.DisplayName,
+			ParentUUID:  ch.ParentUUID,
+			ParentName:  ch.ParentName,
+			Public:      ch.Public,
+		})
 	}
 
 	data, _ := json.Marshal(list)
@@ -244,35 +254,23 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 
 func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name := req.GetString("name", "")
-	public := req.GetBool("public", false)
+	parent := req.GetString("parent", "")
 	members := req.GetStringSlice("members", nil)
-
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), "", name, "manage") {
-		return mcp.NewToolResultError("permission denied by policy: manage " + name), nil
-	}
+	rawArgs := req.GetArguments()
+	_, publicSet := rawArgs["public"]
+	public := req.GetBool("public", false)
 
 	creator, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	memberIDs := []string{creator.ID}
-	for _, username := range members {
-		u, err := s.store.GetIdentityByUsername(username)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", username)), nil
-		}
-		if u.ID != creator.ID {
-			memberIDs = append(memberIDs, u.ID)
-		}
-	}
-
-	chID, err := s.store.CreateChannel(name, public, memberIDs, "channel")
+	res, err := executeChannelCreate(s.store, s.policy, callerFromCtx(ctx), creator, name, public, publicSet, parent, members)
 	if err != nil {
-		return nil, fmt.Errorf("create channel: %w", err)
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("created channel %s (id: %d)", name, chID)), nil
+	return mcp.NewToolResultText(fmt.Sprintf("created channel %s (id: %d)", res.Name, res.ID)), nil
 }
 
 func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

@@ -312,4 +312,47 @@ describe('ChannelSidebar', () => {
     expect(dmBadge?.textContent).toBe('1');
     expect(dmBadge?.color ?? dmBadge?.getAttribute('color')).toBe('error');
   });
+
+  it('renders 2-tier sub-channels, collapses with rolled-up badges, and triggers onNewSubChannel', () => {
+    const treeChannels: Channel[] = [
+      { name: 'general', public: true, member: true },
+      { name: 'sharkfin', public: true, member: true },
+      { name: 'sharkfin-debug', parentName: 'sharkfin', displayName: 'debug', public: true, member: true },
+    ];
+    const treeUnreads: UnreadCount[] = [
+      { channel: 'sharkfin-debug', type: 'channel', unreadCount: 4, mentionCount: 1 },
+    ];
+    const onSelect = vi.fn();
+    const onNewSub = vi.fn();
+
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={treeChannels} dms={[]} unreads={treeUnreads} users={[]}
+        activeChannel="general" onSelectChannel={onSelect} onNewSubChannel={onNewSub}
+        currentUsername="me"
+      />
+    ));
+
+    // Expanded by default: indented child shows short display label "debug" while title keeps full slug.
+    const childRow = el.querySelector('.sf-channel-item--child') as HTMLElement;
+    expect(childRow).toBeTruthy();
+    expect(childRow.getAttribute('title')).toBe('#sharkfin-debug');
+    expect(childRow.querySelector('.sf-channel__name')?.textContent).toBe('debug');
+
+    // Click chevron collapses child row and shows rolled-up mention badge on parent without switching channel.
+    const chevron = el.querySelector('.sf-channel__chevron') as HTMLElement;
+    expect(chevron.getAttribute('aria-expanded')).toBe('true');
+    chevron.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(el.querySelector('.sf-channel-item--child')).toBeFalsy();
+    expect(chevron.getAttribute('aria-expanded')).toBe('false');
+    const parentRow = el.querySelector('void-list-item[title="#sharkfin"]')!;
+    expect(parentRow.querySelector('void-badge')?.textContent).toBe('@1');
+
+    // Click + on parent triggers onNewSubChannel without switching active channel.
+    const addSub = parentRow.querySelector('.sf-channel__add-sub') as HTMLElement;
+    addSub.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onNewSub).toHaveBeenCalledWith(treeChannels[1]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

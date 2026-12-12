@@ -48,11 +48,89 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 	return chID, nil
 }
 
+// CreateSubChannel creates a depth-2 sub-channel under parentID. Non-creator
+// members default to notify_level='mentions' and parent watchers are not auto-subscribed.
+func (s *Store) CreateSubChannel(parentID int64, name string, displayName string, public bool, creatorID string, memberIDs []string) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var pType string
+	var pParentID sql.NullInt64
+	var pArchivedAt sql.NullTime
+	err = tx.QueryRow("SELECT type, parent_id, archived_at FROM channels WHERE id = $1 FOR UPDATE", parentID).Scan(&pType, &pParentID, &pArchivedAt)
+	if err == sql.ErrNoRows {
+		return 0, fmt.Errorf("%w: %d", domain.ErrChannelNotFound, parentID)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("get parent channel: %w", err)
+	}
+	if pType != "channel" {
+		return 0, domain.ErrInvalidParentChannel
+	}
+	if pParentID.Valid {
+		return 0, domain.ErrMaxChannelDepth
+	}
+	if pArchivedAt.Valid {
+		return 0, domain.ErrChannelArchived
+	}
+
+	var chID int64
+	err = tx.QueryRow(
+		"INSERT INTO channels (uuid, name, display_name, public, type, parent_id) VALUES ($1, $2, $3, $4, 'channel', $5) RETURNING id",
+		uuid.New().String(), name, displayName, public, parentID,
+	).Scan(&chID)
+	if err != nil {
+		lower := strings.ToLower(err.Error())
+		if strings.Contains(lower, "unique") || strings.Contains(err.Error(), "23505") {
+			return 0, fmt.Errorf("%w: %s", domain.ErrChannelExists, name)
+		}
+		return 0, fmt.Errorf("insert sub-channel: %w", err)
+	}
+
+	seen := make(map[string]bool)
+	if creatorID != "" {
+		seen[creatorID] = true
+		if _, err := tx.Exec(
+			"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
+			chID, creatorID, domain.NotifyAll,
+		); err != nil {
+			return 0, fmt.Errorf("insert creator %s: %w", creatorID, err)
+		}
+	}
+	for _, id := range memberIDs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if _, err := tx.Exec(
+			"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
+			chID, id, domain.NotifyMentions,
+		); err != nil {
+			return 0, fmt.Errorf("insert member %s: %w", id, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	return chID, nil
+}
+
+const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by`
+
 func scanChannel(scan func(dest ...any) error) (domain.Channel, error) {
 	var ch domain.Channel
+	var parentID sql.NullInt64
 	var archivedAt sql.NullTime
-	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy); err != nil {
+	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy); err != nil {
 		return domain.Channel{}, err
+	}
+	if parentID.Valid {
+		pid := parentID.Int64
+		ch.ParentID = &pid
 	}
 	if archivedAt.Valid {
 		t := archivedAt.Time
@@ -64,7 +142,7 @@ func scanChannel(scan func(dest ...any) error) (domain.Channel, error) {
 // GetChannelByID returns a channel by its ID.
 func (s *Store) GetChannelByID(id int64) (*domain.Channel, error) {
 	row := s.db.QueryRow(
-		"SELECT id, uuid, name, public, type, created_at, archived_at, archived_by FROM channels WHERE id = $1",
+		"SELECT "+channelSelectCols+" FROM channels c LEFT JOIN channels p ON c.parent_id = p.id WHERE c.id = $1",
 		id,
 	)
 	ch, err := scanChannel(row.Scan)
@@ -80,7 +158,7 @@ func (s *Store) GetChannelByID(id int64) (*domain.Channel, error) {
 // GetChannelByUUID returns a channel by its immutable UUID.
 func (s *Store) GetChannelByUUID(chUUID string) (*domain.Channel, error) {
 	row := s.db.QueryRow(
-		"SELECT id, uuid, name, public, type, created_at, archived_at, archived_by FROM channels WHERE uuid = $1",
+		"SELECT "+channelSelectCols+" FROM channels c LEFT JOIN channels p ON c.parent_id = p.id WHERE c.uuid = $1",
 		strings.ToLower(chUUID),
 	)
 	ch, err := scanChannel(row.Scan)
@@ -96,7 +174,7 @@ func (s *Store) GetChannelByUUID(chUUID string) (*domain.Channel, error) {
 // GetChannelByName returns a channel by its name.
 func (s *Store) GetChannelByName(name string) (*domain.Channel, error) {
 	row := s.db.QueryRow(
-		"SELECT id, uuid, name, public, type, created_at, archived_at, archived_by FROM channels WHERE name = $1",
+		"SELECT "+channelSelectCols+" FROM channels c LEFT JOIN channels p ON c.parent_id = p.id WHERE c.name = $1",
 		name,
 	)
 	ch, err := scanChannel(row.Scan)
@@ -152,7 +230,14 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 	defer tx.Rollback()
 
 	var oldName, chType string
-	err = tx.QueryRow("SELECT name, type FROM channels WHERE id = $1 FOR UPDATE", id).Scan(&oldName, &chType)
+	var parentName sql.NullString
+	err = tx.QueryRow(`
+		SELECT c.name, c.type, p.name
+		FROM channels c
+		LEFT JOIN channels p ON c.parent_id = p.id
+		WHERE c.id = $1
+		FOR UPDATE OF c
+	`, id).Scan(&oldName, &chType, &parentName)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
 	}
@@ -175,7 +260,16 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 		return fmt.Errorf("check target channel name: %w", err)
 	}
 
-	if _, err := tx.Exec("UPDATE channels SET name = $1 WHERE id = $2", newName, id); err != nil {
+	newDisplayName := ""
+	if parentName.Valid && parentName.String != "" {
+		if strings.HasPrefix(newName, parentName.String+"-") && len(newName) > len(parentName.String)+1 {
+			newDisplayName = strings.TrimPrefix(newName, parentName.String+"-")
+		} else {
+			newDisplayName = newName
+		}
+	}
+
+	if _, err := tx.Exec("UPDATE channels SET name = $1, display_name = $2 WHERE id = $3", newName, newDisplayName, id); err != nil {
 		lower := strings.ToLower(err.Error())
 		if strings.Contains(lower, "unique") || strings.Contains(err.Error(), "23505") {
 			return fmt.Errorf("%w: %s", domain.ErrChannelExists, newName)
@@ -240,10 +334,11 @@ func (s *Store) SetChannelArchived(id int64, archived bool, archivedBy string) (
 // Each result includes whether the identity is a member.
 func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
-		SELECT DISTINCT c.id, c.uuid, c.name, c.public, c.type, c.created_at, c.archived_at, c.archived_by,
+		SELECT DISTINCT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
 			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
+		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel' AND (c.public = TRUE OR cm.identity_id IS NOT NULL)
 		ORDER BY c.name
@@ -256,9 +351,14 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
+		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
+		}
+		if parentID.Valid {
+			pid := parentID.Int64
+			ch.ParentID = &pid
 		}
 		if archivedAt.Valid {
 			t := archivedAt.Time
@@ -272,10 +372,11 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 // ListAllChannelsWithMembership returns all non-DM channels with membership status for the given identity.
 func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.uuid, c.name, c.public, c.type, c.created_at, c.archived_at, c.archived_by,
+		SELECT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
 			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
+		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel'
 		ORDER BY c.name
@@ -288,9 +389,14 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
+		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
+		}
+		if parentID.Valid {
+			pid := parentID.Int64
+			ch.ParentID = &pid
 		}
 		if archivedAt.Valid {
 			t := archivedAt.Time
@@ -301,11 +407,16 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	return channels, rows.Err()
 }
 
-// AddChannelMember adds an identity to a channel.
+// AddChannelMember adds an identity to a channel. Sub-channel members default to mentions-only.
 func (s *Store) AddChannelMember(channelID int64, identityID string) error {
+	level := domain.NotifyAll
+	var parentID sql.NullInt64
+	if err := s.db.QueryRow("SELECT parent_id FROM channels WHERE id = $1", channelID).Scan(&parentID); err == nil && parentID.Valid {
+		level = domain.NotifyMentions
+	}
 	_, err := s.db.Exec(
-		"INSERT INTO channel_members (channel_id, identity_id) VALUES ($1, $2)",
-		channelID, identityID,
+		"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
+		channelID, identityID, level,
 	)
 	if err != nil {
 		return fmt.Errorf("add member: %w", err)

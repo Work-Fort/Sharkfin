@@ -7,6 +7,7 @@ import type {
   NotifyLevel,
   ChannelRenamed,
   ChannelArchived,
+  CreateChannelResult,
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,
@@ -227,8 +228,23 @@ export class SharkfinClient extends Emitter {
     return toCamelArray<Channel>(data.channels ?? []);
   }
 
-  async createChannel(name: string, isPublic: boolean): Promise<void> {
-    await this.request("channel_create", { name, public: isPublic });
+  async createChannel(
+    name: string,
+    isPublic?: boolean,
+    opts?: { parent?: string; members?: string[] },
+  ): Promise<CreateChannelResult> {
+    const payload: Record<string, unknown> = { name };
+    if (typeof isPublic === "boolean") {
+      payload.public = isPublic;
+    }
+    if (opts?.parent) {
+      payload.parent = opts.parent;
+    }
+    if (opts?.members && opts.members.length > 0) {
+      payload.members = opts.members;
+    }
+    const data = (await this.request("channel_create", payload)) as unknown;
+    return toCamel<CreateChannelResult>(data ?? { name });
   }
 
   async inviteToChannel(channel: string, username: string): Promise<void> {

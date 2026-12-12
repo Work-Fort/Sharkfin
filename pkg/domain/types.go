@@ -24,6 +24,10 @@ var (
 	ErrCannotArchiveGeneral = errors.New("cannot archive #general")
 	// ErrChannelArchived is returned when mutating or posting into an archived channel.
 	ErrChannelArchived = errors.New("channel is archived")
+	// ErrMaxChannelDepth is returned when nesting a sub-channel below depth 2.
+	ErrMaxChannelDepth = errors.New("sub-channels cannot be nested more than 2 levels deep")
+	// ErrInvalidParentChannel is returned when creating a sub-channel under a DM or non-channel.
+	ErrInvalidParentChannel = errors.New("parent must be a top-level non-DM channel")
 )
 
 var channelNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -137,14 +141,32 @@ func ValidNotifyLevel(level string) bool {
 }
 
 type Channel struct {
-	ID         int64
-	UUID       string
-	Name       string
-	Public     bool
-	Type       string // "channel" or "dm"
-	CreatedAt  time.Time
-	ArchivedAt *time.Time
-	ArchivedBy string
+	ID          int64
+	UUID        string
+	Name        string
+	DisplayName string
+	ParentID    *int64
+	ParentUUID  string
+	ParentName  string
+	Public      bool
+	Type        string // "channel" or "dm"
+	CreatedAt   time.Time
+	ArchivedAt  *time.Time
+	ArchivedBy  string
+}
+
+// ShortName returns the sub-channel display label when available, otherwise Name.
+func (c *Channel) ShortName() string {
+	if c == nil {
+		return ""
+	}
+	if c.DisplayName != "" {
+		return c.DisplayName
+	}
+	if c.ParentName != "" && strings.HasPrefix(c.Name, c.ParentName+"-") && len(c.Name) > len(c.ParentName)+1 {
+		return strings.TrimPrefix(c.Name, c.ParentName+"-")
+	}
+	return c.Name
 }
 
 // IsArchived reports whether the channel has been archived.

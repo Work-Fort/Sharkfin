@@ -17,9 +17,10 @@ func newChannelListTool() mcp.Tool {
 
 func newChannelCreateTool() mcp.Tool {
 	return mcp.NewTool("channel_create",
-		mcp.WithDescription("Create a new channel. May be disabled by server configuration."),
-		mcp.WithString("name", mcp.Required(), mcp.Description("Channel name")),
-		mcp.WithBoolean("public", mcp.Required(), mcp.Description("Whether the channel is visible to all users")),
+		mcp.WithDescription("Create a new channel or depth-2 sub-channel. May be disabled by server configuration."),
+		mcp.WithString("name", mcp.Required(), mcp.Description("Channel name (or short sub-channel name when parent is set)")),
+		mcp.WithBoolean("public", mcp.Description("Whether the channel is visible to all users (inherits parent visibility when parent is set)")),
+		mcp.WithString("parent", mcp.Description("Optional parent top-level channel name or UUID to create a sub-channel under")),
 		mcp.WithArray("members", mcp.Description("Usernames of initial members"), mcp.WithStringItems()),
 	)
 }

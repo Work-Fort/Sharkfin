@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createMemo, For, Show } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
+import {
+  buildChannelTree,
+  channelShortName,
+  loadCollapsedParents,
+  rollupSubchannelUnreads,
+  saveCollapsedParents,
+} from '../lib/channel-tree';
 import { initialsFor } from '../lib/date';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
@@ -15,6 +22,7 @@ interface SidebarProps {
   currentUsername: string;
   onNewDM?: () => void;
   onNewChannel?: () => void;
+  onNewSubChannel?: (parent: Channel) => void;
   onJoinChannel?: (channel: string) => void;
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
@@ -33,6 +41,7 @@ export function ChannelSidebar(props: SidebarProps) {
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
   const canManageSettings = createMemo(() => Boolean(props.onOpenSettings && props.can?.('manage_roles')));
   const [searchTerm, setSearchTerm] = createSignal('');
+  const [collapsedParents, setCollapsedParents] = createSignal<Set<string>>(loadCollapsedParents());
 
   const unreadFor = (channel: string) =>
     props.unreads.find((u) => u.channel === channel);
@@ -40,11 +49,28 @@ export function ChannelSidebar(props: SidebarProps) {
   const userStatus = (username: string) =>
     props.users.find((u) => u.username === username);
 
-  const filteredChannels = () => {
-    const term = searchTerm().toLowerCase();
-    if (!term) return props.channels;
-    return props.channels.filter((ch) => ch.name.toLowerCase().includes(term));
-  };
+  const channelTree = createMemo(() => buildChannelTree(props.channels, searchTerm()));
+
+  function toggleParentCollapsed(parentName: string) {
+    setCollapsedParents((prev) => {
+      const next = new Set(prev);
+      if (next.has(parentName)) {
+        next.delete(parentName);
+      } else {
+        next.add(parentName);
+      }
+      saveCollapsedParents(next);
+      return next;
+    });
+  }
+
+  function handleSelectOrJoin(ch: Channel) {
+    if (ch.member || ch.public) {
+      props.onSelectChannel(ch.name);
+    } else if (canJoinChannel()) {
+      props.onJoinChannel?.(ch.name);
+    }
+  }
 
   const filteredDms = () => {
     const term = searchTerm().toLowerCase();
@@ -132,44 +158,157 @@ export function ChannelSidebar(props: SidebarProps) {
             fallback={<div class="sf-muted">No channel access</div>}
           >
             <void-list>
-              <For each={filteredChannels()}>
-                {(ch) => {
+              <For each={channelTree()}>
+                {(node) => {
+                  const ch = node.channel;
                   const u = () => unreadFor(ch.name);
                   const count = () => u()?.unreadCount ?? 0;
                   const mentions = () => u()?.mentionCount ?? 0;
                   const hasMentions = () => mentions() > 0;
+                  const hasChildren = () => node.children.length > 0;
+                  const hasActiveChild = createMemo(() =>
+                    node.children.some((c) => c.name === props.activeChannel),
+                  );
+                  const isExpanded = createMemo(
+                    () =>
+                      hasChildren() &&
+                      (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
+                  );
+                  const childRollup = createMemo(() =>
+                    rollupSubchannelUnreads(node.children, props.unreads),
+                  );
+
                   return (
-                    <void-list-item
-                      interactive
-                      title={`#${ch.name}`}
-                      selected={ch.name === props.activeChannel || undefined}
-                      on:void-click={() => {
-                        if (ch.member || ch.public) {
-                          props.onSelectChannel(ch.name);
-                        } else if (canJoinChannel()) {
-                          props.onJoinChannel?.(ch.name);
-                        }
-                      }}
-                    >
-                      <span class="sf-channel__hash">#</span>
-                      <span
+                    <>
+                      <void-list-item
+                        class="sf-channel-item"
+                        interactive
                         title={`#${ch.name}`}
-                        class={`sf-channel__name${
-                          ch.member ? '' : ' sf-channel__name--unjoined'
-                        }${hasMentions() ? ' sf-channel__name--mentioned' : ''}`}
+                        selected={ch.name === props.activeChannel || undefined}
+                        on:void-click={(e: Event) => {
+                          if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub')) {
+                            return;
+                          }
+                          handleSelectOrJoin(ch);
+                        }}
                       >
-                        {ch.name}
-                      </span>
-                      <void-spacer />
-                      <Show when={count() > mentions()}>
-                        <void-badge size="sm" color="info" role="status">{count()}</void-badge>
+                        <Show when={hasChildren()}>
+                          <void-button
+                            size="sm"
+                            variant="ghost"
+                            class="sf-channel__chevron"
+                            aria-expanded={isExpanded() ? 'true' : 'false'}
+                            aria-label={`${isExpanded() ? 'Collapse' : 'Expand'} sub-channels for #${ch.name}`}
+                            on:void-click={(e: Event) => {
+                              e.stopPropagation();
+                              toggleParentCollapsed(ch.name);
+                            }}
+                          >
+                            {isExpanded() ? '▾' : '▸'}
+                          </void-button>
+                        </Show>
+                        <span class="sf-channel__hash">#</span>
+                        <span
+                          title={`#${ch.name}`}
+                          class={`sf-channel__name${
+                            ch.member ? '' : ' sf-channel__name--unjoined'
+                          }${hasMentions() ? ' sf-channel__name--mentioned' : ''}`}
+                        >
+                          {ch.parentName ? channelShortName(ch) : ch.name}
+                        </span>
+                        <void-spacer />
+                        <Show when={props.onNewSubChannel && canCreateChannel() && !ch.parentName && !ch.archived}>
+                          <void-button
+                            size="sm"
+                            variant="ghost"
+                            class="sf-channel__add-sub"
+                            aria-label={`New sub-channel in #${ch.name}`}
+                            title={`New sub-channel in #${ch.name}`}
+                            on:void-click={(e: Event) => {
+                              e.stopPropagation();
+                              props.onNewSubChannel?.(ch);
+                            }}
+                          >
+                            +
+                          </void-button>
+                        </Show>
+                        <Show when={count() > mentions()}>
+                          <void-badge size="sm" color="info" role="status">{count()}</void-badge>
+                        </Show>
+                        <Show when={hasMentions()}>
+                          <void-badge size="sm" color="error" variant="filled" role="status">
+                            @{mentions()}
+                          </void-badge>
+                        </Show>
+                        <Show when={hasChildren() && !isExpanded() && childRollup().mentionCount > 0}>
+                          <void-badge
+                            size="sm"
+                            color="error"
+                            variant="outline"
+                            role="status"
+                            title="Mentions in sub-channels"
+                          >
+                            @{childRollup().mentionCount}
+                          </void-badge>
+                        </Show>
+                        <Show
+                          when={
+                            hasChildren() &&
+                            !isExpanded() &&
+                            childRollup().mentionCount === 0 &&
+                            childRollup().unreadCount > 0
+                          }
+                        >
+                          <void-badge
+                            size="sm"
+                            color="info"
+                            variant="outline"
+                            role="status"
+                            title="Unread in sub-channels"
+                          >
+                            {childRollup().unreadCount}
+                          </void-badge>
+                        </Show>
+                      </void-list-item>
+                      <Show when={isExpanded()}>
+                        <For each={node.children}>
+                          {(child) => {
+                            const cu = () => unreadFor(child.name);
+                            const cCount = () => cu()?.unreadCount ?? 0;
+                            const cMentions = () => cu()?.mentionCount ?? 0;
+                            const cHasMentions = () => cMentions() > 0;
+                            return (
+                              <void-list-item
+                                class="sf-channel-item sf-channel-item--child"
+                                interactive
+                                title={`#${child.name}`}
+                                selected={child.name === props.activeChannel || undefined}
+                                on:void-click={() => handleSelectOrJoin(child)}
+                              >
+                                <span class="sf-channel__hash">#</span>
+                                <span
+                                  title={`#${child.name}`}
+                                  class={`sf-channel__name${
+                                    child.member ? '' : ' sf-channel__name--unjoined'
+                                  }${cHasMentions() ? ' sf-channel__name--mentioned' : ''}`}
+                                >
+                                  {channelShortName(child)}
+                                </span>
+                                <void-spacer />
+                                <Show when={cCount() > cMentions()}>
+                                  <void-badge size="sm" color="info" role="status">{cCount()}</void-badge>
+                                </Show>
+                                <Show when={cHasMentions()}>
+                                  <void-badge size="sm" color="error" variant="filled" role="status">
+                                    @{cMentions()}
+                                  </void-badge>
+                                </Show>
+                              </void-list-item>
+                            );
+                          }}
+                        </For>
                       </Show>
-                      <Show when={hasMentions()}>
-                        <void-badge size="sm" color="error" variant="filled" role="status">
-                          @{mentions()}
-                        </void-badge>
-                      </Show>
-                    </void-list-item>
+                    </>
                   );
                 }}
               </For>
