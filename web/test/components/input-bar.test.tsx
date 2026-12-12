@@ -95,6 +95,7 @@ describe('InputBar', () => {
     });
     compose.replaceRange = replaceRange;
 
+    compose.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'select' } }));
     compose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'alice', item: items[0] } }));
 
     expect(onSend).not.toHaveBeenCalled();
@@ -119,6 +120,7 @@ describe('InputBar', () => {
     expect(chItems[1].value ?? chItems[1].getAttribute('value')).toBe('allen');
 
     // Fallback when replaceRange is unavailable updates value directly.
+    chCompose.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'select' } }));
     chCompose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'all', item: chItems[0] } }));
     expect(onSend).not.toHaveBeenCalled();
     expect(chCompose.value).toBe('ping @all ');
@@ -180,6 +182,7 @@ describe('InputBar', () => {
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'see #general and #gen', composing: false } }));
     expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(true);
 
+    compose.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'select' } }));
     compose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'general' } }));
     expect(compose.value).toBe('see #general and #general ');
     expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);

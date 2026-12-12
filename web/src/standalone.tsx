@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import '@voidable/theme';
+import '@voidable/theme/themes/aurora.css';
 import '@voidable/ui';
 import './styles/chat.css';
 

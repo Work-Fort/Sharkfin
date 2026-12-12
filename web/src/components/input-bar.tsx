@@ -354,7 +354,8 @@ export function InputBar(props: InputBarProps) {
           prop:maxRows={maxRows()}
           aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
           placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-          open={isOpen() || undefined}
+          attr:open={isOpen() ? '' : undefined}
+          prop:open={isOpen()}
           enterkeyhint={isTouchInput() ? 'enter' : undefined}
           attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
           attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
@@ -379,7 +380,7 @@ export function InputBar(props: InputBarProps) {
             if (reason === 'escape' || reason === 'outside') {
               const active = trigger();
               if (active) setDismissedKey(`${active.kind}:${active.start}`);
-            } else if (reason === 'blur' || reason === 'select') {
+            } else if (reason === 'blur') {
               setTrigger(null);
             }
           }}

@@ -485,6 +485,11 @@ void-list-item.sf-channel-item--child {
   color: inherit;
   opacity: 0.75;
 }
+void-compose-input.sf-compose > void-compose-input-suggestions > void-option[active] {
+  background: var(--void-item-surface-selected, var(--void-color-bg-active, var(--void-color-bg-hover)));
+  color: var(--void-item-ink-selected, var(--void-color-text));
+  box-shadow: inset 2px 0 0 var(--void-color-accent);
+}
 
 /* Inline mentions and channel references */
 .sf-mention,
