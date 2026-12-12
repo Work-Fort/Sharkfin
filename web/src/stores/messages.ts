@@ -29,6 +29,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   const [messages, setMessages] = createSignal<Message[]>([]);
   const [hasMore, setHasMore] = createSignal(false);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
+  const [detachedFromTail, setDetachedFromTail] = createSignal(false);
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
   let fetchSeq = 0;
 
@@ -45,6 +46,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     setMessages([]);
     setHasMore(false);
     setLoadingOlder(false);
+    setDetachedFromTail(false);
     if (!ch) return;
     const seq = ++fetchSeq;
     client
@@ -60,7 +62,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   // Append incoming messages for the active channel, deduplicating by ID.
   const handler = (raw: unknown) => {
     const msg = raw as BroadcastMessage;
-    if (msg.channel === activeChannel()) {
+    if (msg.channel === activeChannel() && !detachedFromTail()) {
       setMessages((prev) => {
         if (msg.id != null && prev.some((m) => m.id === msg.id)) return prev;
         return [
@@ -96,7 +98,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     if (!ch) return;
     const fetched = await client.history(ch, { limit: PAGE_SIZE });
     if (activeChannel() !== ch) return;
-    setMessages((prev) => mergeMessages(prev, fetched, ch));
+    const wasDetached = detachedFromTail();
+    setDetachedFromTail(false);
+    setHasMore(fetched.length >= PAGE_SIZE);
+    setMessages((prev) => (wasDetached ? fetched : mergeMessages(prev, fetched, ch)));
   }
 
   async function loadOlder(): Promise<boolean> {
@@ -181,16 +186,18 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       if (merged.length > 0) {
         setMessages(merged);
         setHasMore(beforeAndAt.length >= 25);
+        setDetachedFromTail(after.length >= 25);
         return;
       }
       const fallback = await client.history(ch, { limit: PAGE_SIZE });
       if (activeChannel() !== ch || seq !== fetchSeq) return;
       setMessages(fallback);
       setHasMore(fallback.length >= PAGE_SIZE);
+      setDetachedFromTail(false);
     } catch {
       // Ignore transient errors when deep-linking to history.
     }
   }
 
-  return { messages, hasMore, loadingOlder, sendMessage, refresh, loadOlder, loadAroundMessage };
+  return { messages, hasMore, loadingOlder, detachedFromTail, sendMessage, refresh, loadOlder, loadAroundMessage };
 }

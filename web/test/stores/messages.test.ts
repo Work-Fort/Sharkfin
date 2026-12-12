@@ -318,4 +318,51 @@ describe('createMessageStore', () => {
     expect(await staleLoad).toBe(false);
     expect(store.messages().map((m) => m.id)).toEqual([700]);
   });
+
+  it('marks detachedFromTail when loadAroundMessage fetches an older window and re-attaches on refresh', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([
+      { id: 200, channel: 'general', from: 'alice', body: 'tail', sentAt: '2026-12-12T03:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+    expect(store.detachedFromTail()).toBe(false);
+
+    const beforeMsgs = [{ id: 10, channel: 'general', from: 'alice', body: 'target', sentAt: '2026-12-12T00:00:00Z' }];
+    const afterMsgs = Array.from({ length: 25 }, (_, i) => ({
+      id: 11 + i,
+      channel: 'general',
+      from: 'bob',
+      body: `after-${11 + i}`,
+      sentAt: '2026-12-12T00:01:00Z',
+    }));
+    client.history.mockResolvedValueOnce(beforeMsgs).mockResolvedValueOnce(afterMsgs);
+
+    await store.loadAroundMessage(10);
+    expect(store.detachedFromTail()).toBe(true);
+
+    // Live tail broadcasts should not create gaps while viewing a detached historical window.
+    client._emit('message', {
+      id: 201,
+      channel: 'general',
+      channelType: 'public',
+      from: 'bob',
+      body: 'live-tail',
+      sentAt: '2026-12-12T03:01:00Z',
+    } as BroadcastMessage);
+    expect(store.messages().some((m) => m.id === 201)).toBe(false);
+
+    client.history.mockResolvedValueOnce([
+      { id: 200, channel: 'general', from: 'alice', body: 'tail', sentAt: '2026-12-12T03:00:00Z' },
+      { id: 201, channel: 'general', from: 'bob', body: 'live-tail', sentAt: '2026-12-12T03:01:00Z' },
+    ]);
+    await store.refresh();
+    expect(store.detachedFromTail()).toBe(false);
+    expect(store.messages().map((m) => m.id)).toEqual([200, 201]);
+  });
 });

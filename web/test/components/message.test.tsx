@@ -310,4 +310,25 @@ describe('Message', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('renders clickable #channel#id shorthand message refs via onNavigateDeepLink', () => {
+    const onNavigateDeepLink = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        channel="general"
+        messageId={10}
+        from="alice"
+        body="See #sharkfin#1442 for details"
+        sentAt="2026-03-15T09:14:00Z"
+        knownChannels={new Set(['general', 'sharkfin'])}
+        onNavigateDeepLink={onNavigateDeepLink}
+      />
+    ));
+
+    const refBtn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
+    expect(refBtn).toBeTruthy();
+    expect(refBtn.textContent).toBe('#sharkfin#1442');
+    refBtn.click();
+    expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', messageId: 1442 });
+  });
 });

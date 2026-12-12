@@ -2,6 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import type { Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
+import type { DeepLinkTarget } from '../lib/deeplink';
 import { Message } from './message';
 
 interface MessageAreaProps {
@@ -10,9 +11,12 @@ interface MessageAreaProps {
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   readCursors?: ReadCursor[];
   currentUsername?: string;
   highlightMessageId?: number | null;
+  highlightSeq?: number;
+  detachedFromTail?: boolean;
   hasMore?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => Promise<boolean> | void;
@@ -236,7 +240,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   // Scroll target message into view when deep-linked.
   createEffect(on(
-    () => [props.highlightMessageId, props.messages.length] as const,
+    () => [props.highlightMessageId, props.highlightSeq, props.messages.length] as const,
     ([targetId]) => {
       if (targetId == null || !messagesEl) return;
       queueMicrotask(() => {
@@ -339,6 +343,7 @@ export function MessageArea(props: MessageAreaProps) {
                     knownUsers={props.knownUsers}
                     knownChannels={props.knownChannels}
                     onSelectChannel={props.onSelectChannel}
+                    onNavigateDeepLink={props.onNavigateDeepLink}
                   />
                   <Show when={seenBy() && seenBy()!.length > 0}>
                     <div class="sf-read-receipts" title={`Seen by ${seenBy()!.join(', ')}`}>
@@ -351,7 +356,7 @@ export function MessageArea(props: MessageAreaProps) {
           </For>
         </div>
       </div>
-      <Show when={showJumpLatest()}>
+      <Show when={showJumpLatest() || props.detachedFromTail}>
         <div class="sf-jump-latest">
           <void-button
             size="sm"

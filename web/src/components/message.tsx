@@ -2,7 +2,7 @@
 import { For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js';
 import '../styles/markdown.css';
 import { formatTime, initialsFor } from '../lib/date';
-import { buildMessagePermalink } from '../lib/deeplink';
+import { buildMessagePermalink, type DeepLinkTarget } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
 import {
   formatMessageForSpeech,
@@ -54,6 +54,7 @@ interface MessageProps {
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
 
 export function Message(props: MessageProps) {
@@ -157,6 +158,20 @@ export function Message(props: MessageProps) {
           }
           return <span class="sf-channel-ref">#{seg.value}</span>;
         }
+        if (seg.type === 'message-ref') {
+          if (seg.navigable && props.onNavigateDeepLink) {
+            return (
+              <button
+                type="button"
+                class="sf-channel-ref sf-channel-ref--link"
+                on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, messageId: seg.messageId })}
+              >
+                {seg.label}
+              </button>
+            );
+          }
+          return <span class="sf-channel-ref">{seg.label}</span>;
+        }
         return <>{seg.value}</>;
       }}
     </For>
@@ -218,7 +233,11 @@ export function Message(props: MessageProps) {
           when={alert()}
           fallback={
             <div class="sf-msg__text">
-              <MarkdownContent content={props.body} renderText={renderRichText} />
+              <MarkdownContent
+                content={props.body}
+                renderText={renderRichText}
+                onNavigateDeepLink={props.onNavigateDeepLink}
+              />
             </div>
           }
         >

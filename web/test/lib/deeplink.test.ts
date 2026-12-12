@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import { parseDeepLink, buildMessagePermalink, buildLoginUrl } from '../../src/lib/deeplink';
+import {
+  parseDeepLink,
+  buildMessagePermalink,
+  buildCanonicalHistoryUrl,
+  parseInAppPermalink,
+  buildLoginUrl,
+} from '../../src/lib/deeplink';
 
 describe('parseDeepLink', () => {
   it('parses /forts/<fort>/chat route with channel and message_id', () => {
@@ -49,6 +55,48 @@ describe('parseDeepLink', () => {
     expect(parseDeepLink('')).toBeNull();
     expect(parseDeepLink({ message_id: 'not-a-number' })).toBeNull();
   });
+
+  it('supports Scope /forts/<fort>/chat/<channel> path shorthand', () => {
+    expect(parseDeepLink('/forts/default/chat/sharkfin')).toEqual({
+      channel: 'sharkfin',
+    });
+    expect(parseDeepLink('/forts/default/chat/sharkfin#msg-91')).toEqual({
+      channel: 'sharkfin',
+      messageId: 91,
+    });
+  });
+});
+
+describe('buildCanonicalHistoryUrl and parseInAppPermalink', () => {
+  it('builds canonical history URL preserving Scope mount without /chat/<channel>', () => {
+    expect(
+      buildCanonicalHistoryUrl(
+        { channel: 'sharkfin', messageId: 42 },
+        { pathname: '/forts/default/chat/general' },
+      ),
+    ).toBe('/forts/default/chat?channel=sharkfin&message_id=42');
+
+    expect(
+      buildCanonicalHistoryUrl({ channel: 'general' }, { pathname: '/ui/' }),
+    ).toBe('/ui/?channel=general');
+  });
+
+  it('parses same-origin and relative Sharkfin/Scope permalinks while rejecting external or unrelated URLs', () => {
+    const loc = { origin: 'https://chat.example.com', pathname: '/forts/main/chat' };
+    expect(
+      parseInAppPermalink('https://chat.example.com/forts/main/chat?channel=sharkfin&message_id=42', loc),
+    ).toEqual({ channel: 'sharkfin', messageId: 42 });
+    expect(parseInAppPermalink('?channel=sharkfin&message_id=42', loc)).toEqual({
+      channel: 'sharkfin',
+      messageId: 42,
+    });
+    expect(parseInAppPermalink('/channels/sharkfin#msg-77', loc)).toEqual({
+      channel: 'sharkfin',
+      messageId: 77,
+    });
+    expect(parseInAppPermalink('https://evil.example.com/?channel=sharkfin&message_id=42', loc)).toBeNull();
+    expect(parseInAppPermalink('https://chat.example.com/forts/main/nexus', loc)).toBeNull();
+  });
 });
 
 describe('buildMessagePermalink', () => {
@@ -66,6 +114,13 @@ describe('buildMessagePermalink', () => {
         pathname: '/channels/dm_alice_bob',
       }),
     ).toBe('https://chat.example.com/?channel=dm_alice_bob&message_id=9');
+
+    expect(
+      buildMessagePermalink('sharkfin', 42, {
+        origin: 'https://chat.example.com',
+        pathname: '/forts/main/chat/general',
+      }),
+    ).toBe('https://chat.example.com/forts/main/chat?channel=sharkfin&message_id=42');
   });
 });
 

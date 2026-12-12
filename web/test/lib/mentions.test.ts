@@ -115,4 +115,23 @@ describe('parseMessageSegments', () => {
       { type: 'text', value: ', not foo@all.com' },
     ]);
   });
+
+  it('parses shorthand #channel#id and #channel/id message references while preserving plain #channel', () => {
+    const knownChannels = new Set(['sharkfin', 'human-needed']);
+    const segs = parseMessageSegments(
+      'See #sharkfin#1442, #human-needed/99, #sharkfin, and #unknown#12',
+      undefined,
+      knownChannels,
+    );
+
+    expect(segs).toEqual([
+      { type: 'text', value: 'See ' },
+      { type: 'message-ref', channel: 'sharkfin', messageId: 1442, label: '#sharkfin#1442', navigable: true },
+      { type: 'text', value: ', ' },
+      { type: 'message-ref', channel: 'human-needed', messageId: 99, label: '#human-needed/99', navigable: true },
+      { type: 'text', value: ', ' },
+      { type: 'channel', value: 'sharkfin', navigable: true },
+      { type: 'text', value: ', and #unknown#12' },
+    ]);
+  });
 });

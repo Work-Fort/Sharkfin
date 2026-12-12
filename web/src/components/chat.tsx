@@ -5,7 +5,7 @@ import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
+import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
 import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '../lib/sound';
 import { getClient } from '../client';
@@ -118,6 +118,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [pendingChannelRef, setPendingChannelRef] = createSignal(initialTarget?.channel ?? '');
   const [pendingMessageId, setPendingMessageId] = createSignal<number | null>(initialTarget?.messageId ?? null);
   const [highlightMessageId, setHighlightMessageId] = createSignal<number | null>(null);
+  const [highlightSeq, setHighlightSeq] = createSignal(0);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   onCleanup(() => clearTimeout(highlightTimer));
@@ -125,6 +126,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   function activateHighlight(msgId: number) {
     clearTimeout(highlightTimer);
     setHighlightMessageId(msgId);
+    setHighlightSeq((n) => n + 1);
     highlightTimer = setTimeout(() => {
       setHighlightMessageId((cur) => (cur === msgId ? null : cur));
     }, 3500);
@@ -159,6 +161,16 @@ function ChatContent(props: { route?: string; username?: string }) {
     }
     if (target.messageId != null) {
       setPendingMessageId(target.messageId);
+    }
+  }
+
+  function navigateToDeepLink(target: DeepLinkTarget) {
+    applyDeepLink(target);
+    if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+      const nextUrl = buildCanonicalHistoryUrl(target);
+      if (nextUrl) {
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
     }
   }
 
@@ -471,9 +483,12 @@ function ChatContent(props: { route?: string; username?: string }) {
             knownUsers={knownUsers()}
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+            onNavigateDeepLink={navigateToDeepLink}
             readCursors={readCursors()}
             currentUsername={activeUsername()}
             highlightMessageId={highlightMessageId()}
+            highlightSeq={highlightSeq()}
+            detachedFromTail={(messages as { detachedFromTail?: () => boolean }).detachedFromTail?.() ?? false}
             scrollToBottomTrigger={sendScrollSeq()}
             hasMore={hasMoreHistory()}
             loadingOlder={loadingOlderHistory()}
@@ -485,6 +500,10 @@ function ChatContent(props: { route?: string; username?: string }) {
             }
             onJumpToLatest={() => {
               const active = channels.activeChannel();
+              const isDetached = (messages as { detachedFromTail?: () => boolean }).detachedFromTail?.();
+              if (isDetached) {
+                void messages.refresh();
+              }
               if (active) unreadStore?.markChannelRead?.(active);
             }}
           />

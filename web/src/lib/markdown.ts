@@ -27,6 +27,8 @@ export type BlockNode =
   | { type: 'hr' };
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+const SAFE_RELATIVE_PERMALINK_RE =
+  /^(?:\?(?:channel|message_id|messageId)=|(?:\/forts\/[^/]+)?\/chat(?:\/[^/?#]+)?(?:[?#]|$)|\/channels\/[^/?#]+(?:[?#]|$))/;
 const ASCII_PUNCT_RE = /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/;
 const WORD_CHAR_RE = /^[a-zA-Z0-9_]$/;
 const HR_RE = /^[ ]{0,3}(?:(\*[ \t]*){3,}|(-[ \t]*){3,}|(_[ \t]*){3,})$/;
@@ -38,7 +40,7 @@ const TASK_RE = /^\[([ xX])\][ \t]+([\s\S]*)$/;
 const AUTOLINK_BOUNDARY_RE = /^[\s(\[{"'<>]$/;
 
 /**
- * Validates and sanitizes link URLs, allowing only http, https, and mailto schemes.
+ * Validates and sanitizes link URLs, allowing http, https, mailto, and safe relative Sharkfin/Scope permalinks.
  */
 export function sanitizeUrl(raw: string): string | null {
   if (!raw) return null;
@@ -51,7 +53,10 @@ export function sanitizeUrl(raw: string): string | null {
   if (trimmed.startsWith('<') && trimmed.endsWith('>') && trimmed.length > 2) {
     trimmed = trimmed.slice(1, -1).trim();
   }
-  if (/^\s/.test(trimmed)) return null;
+  if (/^\s/.test(trimmed) || trimmed.startsWith('//') || trimmed.includes('\\')) return null;
+  if (SAFE_RELATIVE_PERMALINK_RE.test(trimmed)) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return null;

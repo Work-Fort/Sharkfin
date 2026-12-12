@@ -87,4 +87,31 @@ describe('MarkdownContent', () => {
     expect(passedChunks).not.toContain('@code');
     expect(passedChunks).not.toContain('fenced');
   });
+
+  it('intercepts in-app Sharkfin/Scope permalink clicks without target=_blank while keeping external links _blank', () => {
+    const onNavigateDeepLink = vi.fn();
+    const sameOriginUrl = `${window.location.origin}/?channel=sharkfin&message_id=42`;
+    const el = renderInto(() => (
+      <MarkdownContent
+        content={`See [same](${sameOriginUrl}), [rel](?channel=general&message_id=9), and [ext](https://external.example.com/docs)`}
+        onNavigateDeepLink={onNavigateDeepLink}
+      />
+    ));
+
+    const links = Array.from(el.querySelectorAll('a.void-md__link')) as HTMLAnchorElement[];
+    expect(links).toHaveLength(3);
+    expect(links[0].hasAttribute('target')).toBe(false);
+    expect(links[1].hasAttribute('target')).toBe(false);
+    expect(links[2].getAttribute('target')).toBe('_blank');
+
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    links[0].dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', messageId: 42 });
+
+    const evRel = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    links[1].dispatchEvent(evRel);
+    expect(evRel.defaultPrevented).toBe(true);
+    expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'general', messageId: 9 });
+  });
 });

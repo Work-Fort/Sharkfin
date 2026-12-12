@@ -11,7 +11,8 @@ export interface AutocompleteTrigger {
 export type MessageSegment =
   | { type: 'text'; value: string }
   | { type: 'mention'; value: string }
-  | { type: 'channel'; value: string; navigable: boolean };
+  | { type: 'channel'; value: string; navigable: boolean }
+  | { type: 'message-ref'; channel: string; messageId: number; label: string; navigable: boolean };
 
 const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
@@ -128,7 +129,7 @@ export function parseMessageSegments(
     }
   };
 
-  const re = /(@|#)([a-zA-Z0-9_-]+)/g;
+  const re = /(?:@([a-zA-Z0-9_-]+)|#([a-zA-Z0-9_-]+)(?:(?:#|\/)([1-9]\d*))?)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -137,10 +138,8 @@ export function parseMessageSegments(
     const validBoundary = idx === 0 || DELIM_CHAR_RE.test(body[idx - 1]);
     if (!validBoundary) continue;
 
-    const kind = match[1];
-    const name = match[2];
-
-    if (kind === '@') {
+    if (match[1] != null) {
+      const name = match[1];
       const isBroadcast = BROADCAST_MENTIONS.has(name.toLowerCase());
       if (!isBroadcast && knownUsers && knownUsers.size > 0 && !knownUsers.has(name)) {
         continue;
@@ -149,14 +148,31 @@ export function parseMessageSegments(
       segments.push({ type: 'mention', value: name });
       lastIndex = idx + match[0].length;
     } else {
+      const name = match[2]!;
+      const msgRefRaw = match[3];
       if (knownChannels && knownChannels.size > 0 && !knownChannels.has(name)) {
         continue;
       }
+      const navigable = knownChannels ? knownChannels.has(name) : false;
       pushText(body.slice(lastIndex, idx));
+      if (msgRefRaw) {
+        const messageId = Number(msgRefRaw);
+        if (Number.isSafeInteger(messageId) && messageId > 0) {
+          segments.push({
+            type: 'message-ref',
+            channel: name,
+            messageId,
+            label: match[0],
+            navigable,
+          });
+          lastIndex = idx + match[0].length;
+          continue;
+        }
+      }
       segments.push({
         type: 'channel',
         value: name,
-        navigable: knownChannels ? knownChannels.has(name) : false,
+        navigable,
       });
       lastIndex = idx + match[0].length;
     }

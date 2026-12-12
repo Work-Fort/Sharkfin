@@ -54,6 +54,12 @@ function parseRouteString(route: string): DeepLinkTarget | null {
         channel = cleanChannel(decodeURIComponent(channelPathMatch[1]));
       }
     }
+    if (!channel) {
+      const chatPathMatch = /(?:^|\/)chat\/([^/?#]+)/.exec(url.pathname);
+      if (chatPathMatch) {
+        channel = cleanChannel(decodeURIComponent(chatPathMatch[1]));
+      }
+    }
     const messageId =
       parseMessageId(url.searchParams.get('message_id') ?? url.searchParams.get('messageId')) ??
       parseHashMessageId(url.hash);
@@ -113,6 +119,77 @@ export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkT
   };
 }
 
+function normalizePermalinkBasePath(pathname?: string): string {
+  let basePath = pathname || '/';
+  if (basePath.startsWith('/channels/')) {
+    basePath = '/';
+  }
+  basePath = basePath.replace(/\/chat\/[^/?#]+$/, '/chat');
+  return basePath;
+}
+
+/** Builds a canonical relative URL preserving Scope's /forts/<fort>/chat mount when present. */
+export function buildCanonicalHistoryUrl(
+  target: DeepLinkTarget,
+  loc?: Pick<Location, 'pathname'>,
+): string | null {
+  if (!target.channel && target.messageId == null) return null;
+  const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  const basePath = normalizePermalinkBasePath(locationObj?.pathname);
+  const params = new URLSearchParams();
+  if (target.channel) {
+    params.set('channel', target.channel);
+  }
+  if (target.messageId != null) {
+    params.set('message_id', String(target.messageId));
+  }
+  return `${basePath}?${params.toString()}`;
+}
+
+/**
+ * Parses a link href into a DeepLinkTarget when it points to an in-app
+ * Sharkfin/Scope permalink (relative Sharkfin/Scope route or same-origin URL).
+ */
+export function parseInAppPermalink(
+  href: string,
+  loc?: Pick<Location, 'origin' | 'pathname'>,
+): DeepLinkTarget | null {
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) return null;
+
+  const isExplicitRelative =
+    trimmed.startsWith('?') ||
+    trimmed.startsWith('/') ||
+    /^#(?:msg-|message-)\d+$/i.test(trimmed);
+
+  try {
+    let parsed: URL;
+    if (isExplicitRelative) {
+      const basePath = loc?.pathname || '/';
+      parsed = new URL(trimmed, `http://sharkfin.local${basePath.startsWith('/') ? basePath : `/${basePath}`}`);
+    } else {
+      parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      const origin = loc?.origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+      if (!origin || origin === 'null' || parsed.origin !== origin) return null;
+    }
+
+    const hasParam =
+      parsed.searchParams.has('channel') ||
+      parsed.searchParams.has('message_id') ||
+      parsed.searchParams.has('messageId');
+    const hasChannelPath =
+      /(?:^|\/)channels\/[^/]+/.test(parsed.pathname) ||
+      /^(?:\/forts\/[^/]+)?\/chat(?:\/[^/?#]+)?\/?$/.test(parsed.pathname);
+    const hasMsgHash = /^#(?:msg-|message-)\d+$/i.test(parsed.hash);
+
+    if (!hasParam && !hasChannelPath && !hasMsgHash) return null;
+    return parseRouteString(`${parsed.pathname}${parsed.search}${parsed.hash}`);
+  } catch {
+    return null;
+  }
+}
+
 /** Builds a shareable permalink for a message using the current host/path context. */
 export function buildMessagePermalink(
   channel: string,
@@ -121,10 +198,7 @@ export function buildMessagePermalink(
 ): string {
   const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
   const origin = locationObj?.origin && locationObj.origin !== 'null' ? locationObj.origin : '';
-  let basePath = locationObj?.pathname || '/';
-  if (basePath.startsWith('/channels/')) {
-    basePath = '/';
-  }
+  const basePath = normalizePermalinkBasePath(locationObj?.pathname);
   const params = new URLSearchParams({
     channel,
     message_id: String(messageId),

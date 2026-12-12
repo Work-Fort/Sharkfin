@@ -148,4 +148,31 @@ describe('parseMarkdown', () => {
       },
     ]);
   });
+
+  it('allows safe relative Sharkfin and Scope permalink URLs while rejecting arbitrary relative paths', () => {
+    expect(
+      parseMarkdown(
+        'See [msg](?channel=sharkfin&message_id=42), [scope](/forts/main/chat?channel=sharkfin&message_id=42), and [bad](/arbitrary) [proto](//evil.example)',
+      ),
+    ).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'text', value: 'See ' },
+          {
+            type: 'link',
+            href: '?channel=sharkfin&message_id=42',
+            children: [{ type: 'text', value: 'msg' }],
+          },
+          { type: 'text', value: ', ' },
+          {
+            type: 'link',
+            href: '/forts/main/chat?channel=sharkfin&message_id=42',
+            children: [{ type: 'text', value: 'scope' }],
+          },
+          { type: 'text', value: ', and [bad](/arbitrary) [proto](//evil.example)' },
+        ],
+      },
+    ]);
+  });
 });
