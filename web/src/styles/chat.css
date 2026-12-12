@@ -198,7 +198,7 @@ void-list-item.sf-channel-item--child {
   gap: var(--void-space-sm);
   padding: var(--void-space-xs) 0;
   border-radius: var(--void-radius-sm, 4px);
-  transition: background-color 0.3s ease;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, outline-color 0.3s ease;
 }
 .sf-msg:hover {
   background-color: color-mix(in srgb, var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg))) 50%, transparent);
@@ -225,14 +225,16 @@ void-list-item.sf-channel-item--child {
   opacity: 1;
   pointer-events: auto;
 }
-.sf-msg--highlighted {
-  background-color: color-mix(in srgb, var(--void-color-accent) 18%, transparent);
-  box-shadow: inset 2px 0 0 var(--void-color-accent);
-}
 .sf-msg--mentioned {
   background-color: color-mix(in srgb, var(--void-color-warning, var(--void-color-highlight)) 12%, transparent);
   box-shadow: inset 3px 0 0 var(--void-color-warning, var(--void-color-highlight));
   padding-left: var(--void-space-xs);
+}
+.sf-msg.sf-msg--highlighted {
+  background-color: color-mix(in srgb, var(--void-color-accent) 16%, transparent);
+  outline: 2px solid var(--void-color-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--void-color-accent) 18%, transparent);
 }
 .sf-msg + .sf-msg:not(.sf-msg--cont) {
   margin-top: var(--void-space-sm);
