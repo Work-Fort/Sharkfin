@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import type { NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
+import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
@@ -11,6 +13,7 @@ import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
+import { QuickSwitcher } from './quick-switcher';
 
 interface SharkfinChatProps {
   connected: boolean;
@@ -85,6 +88,13 @@ export function SharkfinChat(props: SharkfinChatProps) {
 function ChatContent(props: { route?: string; username?: string }) {
   const stores = getStores();
   const { channels, messages, users, permissions } = stores;
+  const unreadStore = (stores as {
+    unread?: {
+      unreads?: () => import('@workfort/sharkfin-client').UnreadCount[];
+      entryUnread?: () => { channel: string; count: number } | null;
+      markChannelRead?: (ch: string) => void;
+    };
+  }).unread;
   const activeUsername = () => props.username || storeCurrentUsername?.() || '';
   createEffect(() => {
     if (props.username) setCurrentUsername?.(props.username);
@@ -93,6 +103,8 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [switcherOpen, setSwitcherOpen] = createSignal(false);
+  const [focusComposerSeq, setFocusComposerSeq] = createSignal(0);
   const [sendError, setSendError] = createSignal('');
   const initialTarget = parseDeepLink({
     serviceRoute: props.route,
@@ -162,11 +174,49 @@ function ChatContent(props: { route?: string; username?: string }) {
     const onDeepLink = (e: Event) => {
       applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSwitcherOpen((v) => !v);
+        return;
+      }
+      const modalOpen =
+        switcherOpen() ||
+        inviteOpen() ||
+        renameOpen() ||
+        Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
+      if (modalOpen) return;
+
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const navOrder = [
+          ...channels.channels().filter((c) => c.member || c.public).map((c) => c.name),
+          ...channels.dms().map((d) => d.channel),
+        ];
+        if (navOrder.length === 0) return;
+        e.preventDefault();
+        const curIdx = navOrder.indexOf(channels.activeChannel());
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + navOrder.length) % navOrder.length;
+        channels.setActiveChannel(navOrder[nextIdx]);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        const active = channels.activeChannel();
+        if (active) {
+          unreadStore?.markChannelRead?.(active);
+          setFocusComposerSeq((n) => n + 1);
+        }
+      }
+    };
     window.addEventListener('workfort:open-channel', onOpenChannel);
     window.addEventListener('workfort:deep-link', onDeepLink);
+    window.addEventListener('keydown', onKeyDown);
     onCleanup(() => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
+      window.removeEventListener('keydown', onKeyDown);
     });
   });
 
@@ -212,13 +262,53 @@ function ChatContent(props: { route?: string; username?: string }) {
   });
 
   const activeChannelObj = () => channels.channels().find(c => c.name === channels.activeChannel());
-  const isActiveDM = createMemo(() => channels.dms().some((d) => d.channel === channels.activeChannel()));
+  const activeDMObj = () => channels.dms().find((d) => d.channel === channels.activeChannel());
+  const isActiveDM = createMemo(() => Boolean(activeDMObj()));
+  const activeDMPeer = createMemo(() => {
+    const dm = activeDMObj();
+    return dm ? dmPeerName(dm, activeUsername()) : '';
+  });
+  const activeDMPresence = createMemo(() => {
+    const peer = activeDMPeer();
+    if (!peer) return undefined;
+    return userPresenceStatus(users.users().find((u) => u.username === peer));
+  });
   const knownUsers = createMemo(() => new Set(users.users().map((u) => u.username)));
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
   const canJoin = createMemo(() => permissions.can('join_channel'));
   const [joining, setJoining] = createSignal(false);
+  const [notifySaving, setNotifySaving] = createSignal(false);
+
+  const hasMoreHistory = () =>
+    (messages as { hasMore?: () => boolean }).hasMore?.() ?? false;
+  const loadingOlderHistory = () =>
+    (messages as { loadingOlder?: () => boolean }).loadingOlder?.() ?? false;
+  const loadOlderHistory = () =>
+    (messages as { loadOlder?: () => Promise<boolean> }).loadOlder;
+
+  async function handleNotifyChange(level: NotifyLevel) {
+    const ch = channels.activeChannel();
+    if (!ch || notifySaving()) return;
+    setNotifySaving(true);
+    try {
+      const client = getClient();
+      const res = await client.setChannelNotify(ch, level);
+      const nextLevel = res?.notifyLevel ?? level;
+      channels.setChannels?.((prev) =>
+        prev.map((c) =>
+          c.name === ch
+            ? { ...c, notifyLevel: nextLevel, member: nextLevel !== 'none' ? true : c.member }
+            : c,
+        ),
+      );
+    } catch {
+      // Non-fatal — keep previous selection on transient failure.
+    } finally {
+      setNotifySaving(false);
+    }
+  }
 
   async function handleJoin() {
     const ch = channels.activeChannel();
@@ -283,8 +373,13 @@ function ChatContent(props: { route?: string; username?: string }) {
       >
         <ChannelHeader
           name={channels.activeChannel()}
+          displayName={isActiveDM() ? activeDMPeer() : undefined}
+          presenceStatus={isActiveDM() ? activeDMPresence() : undefined}
           isPublic={activeChannelObj()?.public ?? true}
           isDM={isActiveDM()}
+          notifyLevel={activeChannelObj()?.notifyLevel}
+          notifySaving={notifySaving()}
+          onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
           can={permissions.can}
@@ -306,11 +401,23 @@ function ChatContent(props: { route?: string; username?: string }) {
             readCursors={readCursors()}
             currentUsername={activeUsername()}
             highlightMessageId={highlightMessageId()}
+            hasMore={hasMoreHistory()}
+            loadingOlder={loadingOlderHistory()}
+            onLoadOlder={loadOlderHistory()}
+            unreadCountOnEntry={
+              unreadStore?.entryUnread?.()?.channel === channels.activeChannel()
+                ? unreadStore.entryUnread()?.count
+                : 0
+            }
+            onJumpToLatest={() => {
+              const active = channels.activeChannel();
+              if (active) unreadStore?.markChannelRead?.(active);
+            }}
           />
         </Show>
         <TypingIndicator typingUsers={[]} />
         <Show
-          when={canSend() && activeChannelObj()?.member}
+          when={canSend() && (isActiveDM() || activeChannelObj()?.member)}
           fallback={
             <Show
               when={activeChannelObj()?.member === false}
@@ -347,6 +454,8 @@ function ChatContent(props: { route?: string; username?: string }) {
           </Show>
           <InputBar
             channel={channels.activeChannel()}
+            displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
+            focusTrigger={focusComposerSeq()}
             onSend={(body) => void handleSend(body)}
             users={users.users()}
             channels={channels.channels()}
@@ -365,6 +474,17 @@ function ChatContent(props: { route?: string; username?: string }) {
           uuid={activeChannelObj()?.uuid}
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
+        />
+        <QuickSwitcher
+          open={switcherOpen()}
+          channels={channels.channels()}
+          dms={channels.dms()}
+          unreads={unreadStore?.unreads?.() ?? []}
+          users={users.users()}
+          activeChannel={channels.activeChannel()}
+          currentUsername={activeUsername()}
+          onSelect={(ch) => channels.setActiveChannel(ch)}
+          onClose={() => setSwitcherOpen(false)}
         />
       </Show>
     </>

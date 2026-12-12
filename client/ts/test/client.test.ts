@@ -364,4 +364,48 @@ describe("SharkfinClient", () => {
       },
     ]);
   });
+
+  it("setChannelNotify sends channel_notify and converts response keys", async () => {
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_notify");
+        expect(req.d).toEqual({ channel: "general", level: "mentions" });
+        ws.send(
+          JSON.stringify({
+            type: "reply",
+            ref: req.ref,
+            ok: true,
+            d: { channel: "general", notify_level: "mentions" },
+          }),
+        );
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const res = await client.setChannelNotify("general", "mentions");
+    expect(res).toEqual({ channel: "general", notifyLevel: "mentions" });
+  });
+
+  it("dmList normalizes single participant field into participants array", async () => {
+    const url = await startServer((ws) => {
+      readReqAndReply(ws, {
+        dms: [
+          { channel: "dm_alice_bob", participant: "bob" },
+          { channel: "dm_alice_carol", participants: ["alice", "carol"] },
+        ],
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const dms = await client.dmList();
+    expect(dms).toEqual([
+      { channel: "dm_alice_bob", participant: "bob", participants: ["bob"] },
+      { channel: "dm_alice_carol", participants: ["alice", "carol"] },
+    ]);
+  });
 });

@@ -4,6 +4,7 @@ export { SharkfinError } from "./errors.js";
 export type {
   User,
   Channel,
+  NotifyLevel,
   ChannelRenamed,
   ReadCursor,
   ChannelReadCursors,

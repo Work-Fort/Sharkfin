@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { MessageArea } from '../../src/components/message-area';
 import type { Message as Msg } from '@workfort/sharkfin-client';
@@ -182,5 +183,100 @@ describe('MessageArea', () => {
     } finally {
       Element.prototype.scrollIntoView = origScrollIntoView;
     }
+  });
+
+  it('renders Load older messages button and preserves scroll position when older messages prepend', async () => {
+    const [msgs, setMsgs] = createSignal<Msg[]>([
+      { id: 10, from: 'alice', body: 'latest 10', sentAt: '2026-12-12T00:05:00Z' },
+    ]);
+    let scrollTopVal = 40;
+    let scrollHeightVal = 300;
+    const onLoadOlder = vi.fn(async () => {
+      setMsgs([
+        { id: 8, from: 'alice', body: 'older 8', sentAt: '2026-12-12T00:03:00Z' },
+        { id: 9, from: 'alice', body: 'older 9', sentAt: '2026-12-12T00:04:00Z' },
+        { id: 10, from: 'alice', body: 'latest 10', sentAt: '2026-12-12T00:05:00Z' },
+      ]);
+      scrollHeightVal = 540;
+      return true;
+    });
+
+    const el = renderInto(() => (
+      <MessageArea channel="general" messages={msgs()} hasMore={true} onLoadOlder={onLoadOlder} />
+    ));
+    const list = el.querySelector('.sf-messages') as HTMLDivElement;
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => scrollHeightVal });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+
+    const loadBtn = Array.from(el.querySelectorAll('.sf-messages__top void-button')).find((b) =>
+      b.textContent?.includes('Load older messages'),
+    ) as HTMLElement;
+    expect(loadBtn).toBeTruthy();
+
+    loadBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onLoadOlder).toHaveBeenCalledOnce();
+    expect(scrollTopVal).toBe(280);
+  });
+
+  it('renders New unread divider and Jump to latest button when scrolled up', async () => {
+    const [msgs, setMsgs] = createSignal<Msg[]>([
+      { id: 1, from: 'alice', body: 'read', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 2, from: 'bob', body: 'unread 1', sentAt: '2026-12-12T00:01:00Z' },
+      { id: 3, from: 'bob', body: 'unread 2', sentAt: '2026-12-12T00:02:00Z' },
+    ]);
+    const onJumpToLatest = vi.fn();
+
+    const el = renderInto(() => (
+      <MessageArea
+        channel="sharkfin"
+        messages={msgs()}
+        unreadCountOnEntry={2}
+        onJumpToLatest={onJumpToLatest}
+      />
+    ));
+
+    const newDivider = el.querySelector('void-divider.sf-unread-divider');
+    expect(newDivider?.getAttribute('label')).toBe('New');
+
+    const list = el.querySelector('.sf-messages') as HTMLDivElement;
+    let scrollTopVal = 100;
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 300 });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+
+    list.dispatchEvent(new Event('scroll'));
+    await Promise.resolve();
+
+    setMsgs([
+      ...msgs(),
+      { id: 4, from: 'bob', body: 'newest', sentAt: '2026-12-12T00:03:00Z' },
+    ]);
+    await Promise.resolve();
+
+    const jumpBtn = el.querySelector('.sf-jump-latest void-button') as HTMLElement;
+    expect(jumpBtn).toBeTruthy();
+    expect(jumpBtn.textContent).toContain('1 new');
+
+    jumpBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await Promise.resolve();
+    expect(scrollTopVal).toBe(1000);
+    expect(onJumpToLatest).toHaveBeenCalledOnce();
+    expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
   });
 });

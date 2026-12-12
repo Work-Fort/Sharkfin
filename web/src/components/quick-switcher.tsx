@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
+import { initialsFor } from '../lib/date';
+import { dmPeerName, userPresenceStatus } from '../lib/dm';
+
+interface QuickSwitcherProps {
+  open: boolean;
+  channels: Channel[];
+  dms: DM[];
+  unreads: UnreadCount[];
+  users: User[];
+  activeChannel: string;
+  currentUsername: string;
+  onSelect: (channel: string) => void;
+  onClose: () => void;
+}
+
+export interface SwitcherItem {
+  kind: 'channel' | 'dm';
+  channel: string;
+  label: string;
+  member: boolean;
+  unreadCount: number;
+  mentionCount: number;
+  presence?: 'online' | 'away' | 'offline';
+}
+
+export function QuickSwitcher(props: QuickSwitcherProps) {
+  let inputEl: (HTMLElement & { focus?: () => void; shadowRoot?: ShadowRoot | null }) | undefined;
+  const [query, setQuery] = createSignal('');
+  const [selectedIndex, setSelectedIndex] = createSignal(0);
+
+  const unreadMap = createMemo(() => {
+    const map = new Map<string, UnreadCount>();
+    for (const u of props.unreads) map.set(u.channel, u);
+    return map;
+  });
+
+  const userMap = createMemo(() => {
+    const map = new Map<string, User>();
+    for (const u of props.users) map.set(u.username, u);
+    return map;
+  });
+
+  const items = createMemo<SwitcherItem[]>(() => {
+    const q = query().trim().toLowerCase();
+    const uMap = unreadMap();
+    const users = userMap();
+
+    const raw: SwitcherItem[] = [
+      ...props.channels.map((ch) => {
+        const u = uMap.get(ch.name);
+        return {
+          kind: 'channel' as const,
+          channel: ch.name,
+          label: ch.name,
+          member: ch.member,
+          unreadCount: u?.unreadCount ?? 0,
+          mentionCount: u?.mentionCount ?? 0,
+        };
+      }),
+      ...props.dms.map((dm) => {
+        const peer = dmPeerName(dm, props.currentUsername);
+        const u = uMap.get(dm.channel);
+        return {
+          kind: 'dm' as const,
+          channel: dm.channel,
+          label: peer,
+          member: true,
+          unreadCount: u?.unreadCount ?? 0,
+          mentionCount: u?.mentionCount ?? 0,
+          presence: userPresenceStatus(users.get(peer)),
+        };
+      }),
+    ];
+
+    const score = (item: SwitcherItem): number => {
+      const name = item.label.toLowerCase();
+      if (q) {
+        if (name === q) return 0;
+        if (name.startsWith(q)) return 1;
+        if (name.includes(q)) return 2;
+        return 999;
+      }
+      if (item.mentionCount > 0) return 0;
+      if (item.unreadCount > 0) return 1;
+      if (item.channel === props.activeChannel) return 2;
+      if (item.kind === 'channel' && !item.member) return 4;
+      return 3;
+    };
+
+    return raw
+      .filter((item) => !q || item.label.toLowerCase().includes(q) || item.channel.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const sa = score(a);
+        const sb = score(b);
+        if (sa !== sb) return sa - sb;
+        return a.label.localeCompare(b.label);
+      });
+  });
+
+  createEffect(() => {
+    if (props.open) {
+      setQuery('');
+      setSelectedIndex(0);
+      queueMicrotask(() => {
+        const inner =
+          (inputEl?.shadowRoot?.querySelector('input') as HTMLInputElement | null) ??
+          (inputEl?.querySelector('input') as HTMLInputElement | null);
+        if (inner) {
+          inner.focus();
+        } else {
+          inputEl?.focus?.();
+        }
+      });
+    }
+  });
+
+  createEffect(() => {
+    const len = items().length;
+    if (len === 0) {
+      setSelectedIndex(0);
+    } else if (selectedIndex() >= len) {
+      setSelectedIndex(len - 1);
+    }
+  });
+
+  function choose(item: SwitcherItem) {
+    setQuery('');
+    props.onSelect(item.channel);
+    props.onClose();
+  }
+
+  function handleKeyDown(e: KeyboardEvent) {
+    const list = items();
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (list.length > 0) setSelectedIndex((i) => (i + 1) % list.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (list.length > 0) setSelectedIndex((i) => (i - 1 + list.length) % list.length);
+    } else if (e.key === 'Enter' && list.length > 0) {
+      e.preventDefault();
+      choose(list[selectedIndex()] ?? list[0]);
+    }
+  }
+
+  return (
+    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+      <void-dialog-title>Jump to Conversation</void-dialog-title>
+      <void-dialog-body>
+        <void-stack gap="inside" on:keydown={handleKeyDown}>
+          <void-input
+            ref={(el: HTMLElement) => { inputEl = el; }}
+            type="search"
+            size="sm"
+            placeholder="Jump to channel or DM…"
+            aria-label="Jump to channel or DM"
+            value={query()}
+            on:void-input={(e: CustomEvent<{ value: string }>) => {
+              setQuery(e.detail.value ?? '');
+              setSelectedIndex(0);
+            }}
+          />
+          <Show
+            when={items().length > 0}
+            fallback={
+              <void-empty size="sm">
+                <h3>No matches</h3>
+                <p>Try a different channel or username.</p>
+              </void-empty>
+            }
+          >
+            <void-list class="sf-quick-switcher__list" dividers>
+              <For each={items()}>
+                {(item, idx) => (
+                  <void-list-item
+                    interactive
+                    selected={idx() === selectedIndex() || undefined}
+                    on:void-click={() => choose(item)}
+                  >
+                    <Show
+                      when={item.kind === 'dm'}
+                      fallback={<span class="sf-channel__hash">#</span>}
+                    >
+                      <void-avatar
+                        class="sf-dm__avatar"
+                        initials={initialsFor(item.label)}
+                        alt={item.label}
+                        size="sm"
+                      />
+                    </Show>
+                    <span class={item.member ? 'sf-picker__name' : 'sf-picker__name sf-channel__name--unjoined'}>
+                      {item.label}
+                    </span>
+                    <void-spacer />
+                    <Show when={item.unreadCount > item.mentionCount}>
+                      <void-badge size="sm" color="info">{item.unreadCount}</void-badge>
+                    </Show>
+                    <Show when={item.mentionCount > 0}>
+                      <void-badge size="sm" color="error" variant="filled">@{item.mentionCount}</void-badge>
+                    </Show>
+                    <Show when={item.presence}>
+                      {(status) => <void-status-dot status={status()} />}
+                    </Show>
+                  </void-list-item>
+                )}
+              </For>
+            </void-list>
+          </Show>
+        </void-stack>
+      </void-dialog-body>
+      <void-dialog-actions>
+        <void-button variant="ghost" on:void-click={props.onClose}>Close</void-button>
+      </void-dialog-actions>
+    </void-dialog>
+  );
+}

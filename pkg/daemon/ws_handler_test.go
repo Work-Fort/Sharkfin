@@ -1119,3 +1119,74 @@ func TestWSChannelRenameAndBroadcast(t *testing.T) {
 		t.Fatalf("after UUID rename got id=%d name=%q, want id=%d name=ops", renamedCh.ID, renamedCh.Name, ch.ID)
 	}
 }
+
+func TestWSChannelNotify(t *testing.T) {
+	env := newWSTestEnv(t)
+	aliceConn := connectUser(t, env, "alice")
+
+	// Set to mentions on public channel #general.
+	resp := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{
+		"channel": "general", "level": "Mentions",
+	}, "n1")
+	if resp.OK == nil || !*resp.OK {
+		t.Fatalf("channel_notify mentions failed: %+v", resp)
+	}
+	rawD, _ := json.Marshal(resp.D)
+	var nr struct {
+		Channel     string `json:"channel"`
+		NotifyLevel string `json:"notify_level"`
+	}
+	_ = json.Unmarshal(rawD, &nr)
+	if nr.Channel != "general" || nr.NotifyLevel != "mentions" {
+		t.Fatalf("reply = %+v, want general/mentions", nr)
+	}
+
+	// Verify channel_list reflects mentions level.
+	listResp := wsReq(t, aliceConn, "channel_list", map[string]interface{}{}, "cl1")
+	if listResp.OK == nil || !*listResp.OK {
+		t.Fatalf("channel_list failed: %+v", listResp)
+	}
+	listRaw, _ := json.Marshal(listResp.D)
+	var lr struct {
+		Channels []struct {
+			Name        string `json:"name"`
+			NotifyLevel string `json:"notify_level"`
+		} `json:"channels"`
+	}
+	_ = json.Unmarshal(listRaw, &lr)
+	var genLevel string
+	for _, ch := range lr.Channels {
+		if ch.Name == "general" {
+			genLevel = ch.NotifyLevel
+		}
+	}
+	if genLevel != "mentions" {
+		t.Fatalf("channel_list general notify_level = %q, want mentions", genLevel)
+	}
+
+	// Update back to none, then all.
+	for _, lvl := range []string{"none", "all"} {
+		r := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{
+			"channel": "general", "level": lvl,
+		}, "n-"+lvl)
+		if r.OK == nil || !*r.OK {
+			t.Fatalf("channel_notify %s failed: %+v", lvl, r)
+		}
+	}
+
+	// Invalid level rejected.
+	badLvl := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{
+		"channel": "general", "level": "loud",
+	}, "n-bad")
+	if badLvl.OK == nil || *badLvl.OK {
+		t.Fatalf("expected invalid level error, got %+v", badLvl)
+	}
+
+	// Unknown channel rejected.
+	badCh := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{
+		"channel": "does-not-exist", "level": "all",
+	}, "n-missing")
+	if badCh.OK == nil || *badCh.OK {
+		t.Fatalf("expected missing channel error, got %+v", badCh)
+	}
+}

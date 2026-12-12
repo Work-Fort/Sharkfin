@@ -23,9 +23,12 @@ function mergeMessages(existing: Message[], fetched: Message[], channel: string)
 }
 
 const SEND_BROADCAST_FALLBACK_MS = 150;
+const PAGE_SIZE = 50;
 
 export function createMessageStore(client: SharkfinClient, activeChannel: Accessor<string>) {
   const [messages, setMessages] = createSignal<Message[]>([]);
+  const [hasMore, setHasMore] = createSignal(false);
+  const [loadingOlder, setLoadingOlder] = createSignal(false);
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
   let fetchSeq = 0;
 
@@ -40,13 +43,16 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   createEffect(() => {
     const ch = activeChannel();
     setMessages([]);
+    setHasMore(false);
+    setLoadingOlder(false);
     if (!ch) return;
     const seq = ++fetchSeq;
     client
-      .history(ch, { limit: 50 })
+      .history(ch, { limit: PAGE_SIZE })
       .then((fetched) => {
         if (activeChannel() !== ch || seq !== fetchSeq) return;
         setMessages(fetched);
+        setHasMore(fetched.length >= PAGE_SIZE);
       })
       .catch(() => {});
   });
@@ -88,9 +94,52 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   async function refresh(): Promise<void> {
     const ch = activeChannel();
     if (!ch) return;
-    const fetched = await client.history(ch, { limit: 50 });
+    const fetched = await client.history(ch, { limit: PAGE_SIZE });
     if (activeChannel() !== ch) return;
     setMessages((prev) => mergeMessages(prev, fetched, ch));
+  }
+
+  async function loadOlder(): Promise<boolean> {
+    const ch = activeChannel();
+    if (!ch || loadingOlder() || !hasMore()) return false;
+    let oldestId: number | undefined;
+    for (const m of messages()) {
+      if (m.id != null && (oldestId == null || m.id < oldestId)) {
+        oldestId = m.id;
+      }
+    }
+    if (oldestId == null) {
+      setHasMore(false);
+      return false;
+    }
+
+    const seq = fetchSeq;
+    setLoadingOlder(true);
+    try {
+      const older = await client.history(ch, { before: oldestId, limit: PAGE_SIZE });
+      if (activeChannel() !== ch || seq !== fetchSeq) return false;
+      setHasMore(older.length >= PAGE_SIZE);
+      if (older.length === 0) return false;
+      setMessages((prev) => {
+        const byId = new Map<number, Message>();
+        const unkeyed: Message[] = [];
+        for (const m of [...older, ...prev]) {
+          if (m.id != null) {
+            byId.set(m.id, m);
+          } else {
+            unkeyed.push(m);
+          }
+        }
+        return [...byId.values(), ...unkeyed].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+      });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (activeChannel() === ch && seq === fetchSeq) {
+        setLoadingOlder(false);
+      }
+    }
   }
 
   async function sendMessage(body: string): Promise<void> {
@@ -131,15 +180,17 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       const merged = [...byId.values(), ...unkeyed].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
       if (merged.length > 0) {
         setMessages(merged);
+        setHasMore(beforeAndAt.length >= 25);
         return;
       }
-      const fallback = await client.history(ch, { limit: 50 });
+      const fallback = await client.history(ch, { limit: PAGE_SIZE });
       if (activeChannel() !== ch || seq !== fetchSeq) return;
       setMessages(fallback);
+      setHasMore(fallback.length >= PAGE_SIZE);
     } catch {
       // Ignore transient errors when deep-linking to history.
     }
   }
 
-  return { messages, sendMessage, refresh, loadAroundMessage };
+  return { messages, hasMore, loadingOlder, sendMessage, refresh, loadOlder, loadAroundMessage };
 }

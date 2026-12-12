@@ -256,4 +256,66 @@ describe('createMessageStore', () => {
 
     expect(store.messages()[0]?.channel).toBe('ops');
   });
+
+  it('paginates older history via loadOlder, updates hasMore, and ignores stale responses after channel switch', async () => {
+    const client = createMockClient();
+    const firstPage = Array.from({ length: 50 }, (_, idx) => ({
+      id: 101 + idx,
+      channel: 'general',
+      from: 'alice',
+      body: `msg-${101 + idx}`,
+      sentAt: '2026-12-12T00:00:00Z',
+    }));
+    const olderPage = [
+      { id: 99, channel: 'general', from: 'bob', body: 'older-99', sentAt: '2026-12-11T23:58:00Z' },
+      { id: 100, channel: 'general', from: 'bob', body: 'older-100', sentAt: '2026-12-11T23:59:00Z' },
+    ];
+    client.history.mockResolvedValueOnce(firstPage);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active, setActive] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    expect(store.hasMore()).toBe(true);
+    expect(store.loadingOlder()).toBe(false);
+
+    client.history.mockResolvedValueOnce(olderPage);
+    const loaded = await store.loadOlder();
+    expect(loaded).toBe(true);
+    expect(client.history).toHaveBeenLastCalledWith('general', { before: 101, limit: 50 });
+    expect(store.messages()[0]?.id).toBe(99);
+    expect(store.messages()).toHaveLength(52);
+    expect(store.hasMore()).toBe(false); // < 50 returned
+    expect(store.loadingOlder()).toBe(false);
+
+    // Channel switch with 50 messages starts a fresh page, and stale loadOlder from previous channel is ignored.
+    const randomPage = Array.from({ length: 50 }, (_, idx) => ({
+      id: 500 + idx,
+      channel: 'random',
+      from: 'carol',
+      body: `r-${500 + idx}`,
+      sentAt: '2026-12-12T01:00:00Z',
+    }));
+    client.history.mockResolvedValueOnce(randomPage);
+    setActive('random');
+    await flushPromises();
+    expect(store.hasMore()).toBe(true);
+
+    let resolveOlder!: (msgs: any[]) => void;
+    client.history.mockReturnValueOnce(new Promise((r) => { resolveOlder = r; }));
+    const staleLoad = store.loadOlder();
+
+    client.history.mockResolvedValueOnce([
+      { id: 700, channel: 'devops', from: 'dave', body: 'latest', sentAt: '2026-12-12T02:00:00Z' },
+    ]);
+    setActive('devops');
+    await flushPromises();
+
+    resolveOlder([{ id: 499, channel: 'random', from: 'carol', body: 'stale', sentAt: '2026-12-12T00:59:00Z' }]);
+    expect(await staleLoad).toBe(false);
+    expect(store.messages().map((m) => m.id)).toEqual([700]);
+  });
 });

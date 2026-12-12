@@ -112,3 +112,32 @@ export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkT
     ...(target.messageId != null ? { messageId: target.messageId } : {}),
   };
 }
+
+/** Builds a shareable permalink for a message using the current host/path context. */
+export function buildMessagePermalink(
+  channel: string,
+  messageId: number,
+  loc?: Pick<Location, 'origin' | 'pathname'>,
+): string {
+  const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  const origin = locationObj?.origin && locationObj.origin !== 'null' ? locationObj.origin : '';
+  let basePath = locationObj?.pathname || '/';
+  if (basePath.startsWith('/channels/')) {
+    basePath = '/';
+  }
+  const params = new URLSearchParams({
+    channel,
+    message_id: String(messageId),
+  });
+  return `${origin}${basePath}?${params.toString()}`;
+}
+
+/** Builds an SSO login redirect URL preserving the current path, search, and hash. */
+export function buildLoginUrl(loc?: Pick<Location, 'pathname' | 'search' | 'hash'>): string {
+  const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  const raw = locationObj
+    ? `${locationObj.pathname || '/'}${locationObj.search || ''}${locationObj.hash || ''}`
+    : '/';
+  const safe = raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : '/';
+  return `/auth/login?return_to=${encodeURIComponent(safe)}`;
+}

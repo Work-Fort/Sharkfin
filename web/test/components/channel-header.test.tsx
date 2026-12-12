@@ -88,4 +88,50 @@ describe('ChannelHeader', () => {
     );
     expect(dmRenameBtn).toBeFalsy();
   });
+
+  it('renders DM participant avatar, name, and status dot instead of #', () => {
+    const el = renderInto(() => (
+      <ChannelHeader
+        name="dm_alice_bob"
+        displayName="bob"
+        isDM={true}
+        presenceStatus="online"
+        isPublic={false}
+      />
+    ));
+    expect(el.querySelector('.sf-main__channel-hash')).toBeFalsy();
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('bob');
+    const avatar = el.querySelector('void-avatar') as any;
+    expect(avatar).toBeTruthy();
+    expect(avatar.alt ?? avatar.getAttribute('alt')).toBe('bob');
+    const dot = el.querySelector('void-status-dot') as any;
+    expect(dot?.status ?? dot?.getAttribute('status')).toBe('online');
+  });
+
+  it('renders channel notification selector for channels and emits onNotifyChange', () => {
+    const onNotifyChange = vi.fn();
+    const el = renderInto(() => (
+      <ChannelHeader
+        name="sharkfin"
+        isPublic={true}
+        isDM={false}
+        notifyLevel="all"
+        onNotifyChange={onNotifyChange}
+      />
+    ));
+    const selectHost = el.querySelector('void-select.sf-main__notify') as HTMLElement;
+    expect(selectHost).toBeTruthy();
+    selectHost.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'mentions' }, bubbles: true }));
+    expect(onNotifyChange).toHaveBeenCalledWith('mentions');
+
+    const dmEl = renderInto(() => (
+      <ChannelHeader
+        name="dm_alice_bob"
+        displayName="bob"
+        isDM={true}
+        onNotifyChange={onNotifyChange}
+      />
+    ));
+    expect(dmEl.querySelector('void-select.sf-main__notify')).toBeFalsy();
+  });
 });

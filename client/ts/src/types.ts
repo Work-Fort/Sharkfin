@@ -8,12 +8,15 @@ export interface User {
   state?: string;
 }
 
+export type NotifyLevel = "all" | "mentions" | "none";
+
 /** Channel from channel_list response. */
 export interface Channel {
   uuid?: string;
   name: string;
   public: boolean;
   member: boolean;
+  notifyLevel?: NotifyLevel;
 }
 
 /** Message from history or unread_messages response. Wire format uses snake_case. */
@@ -96,6 +99,7 @@ export interface UnreadCount {
 export interface DM {
   channel: string;
   participants: string[];
+  participant?: string;
 }
 
 /** Result of dm_open. */

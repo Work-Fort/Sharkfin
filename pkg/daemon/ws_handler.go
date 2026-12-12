@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -207,6 +208,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "join_channel") {
 				h.handleWSChannelJoin(sendCh, req.Ref, req.D, caller, identityID)
+			}
+		case "channel_notify":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "channel_list") {
+				h.handleWSChannelNotify(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "send_message":
 			if notificationsOnly {
@@ -514,6 +521,55 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 	sendReply(sendCh, ref, true, nil)
+}
+
+func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	var d struct {
+		Channel string `json:"channel"`
+		Level   string `json:"level"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	level := strings.ToLower(strings.TrimSpace(d.Level))
+	if !domain.ValidNotifyLevel(level) {
+		sendError(sendCh, ref, "level must be one of: all, mentions, none")
+		return
+	}
+	ch, err := h.store.GetChannelByRef(d.Channel)
+	if err != nil {
+		sendError(sendCh, ref, "channel not found")
+		return
+	}
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
+		return
+	}
+
+	if level == domain.NotifyNone {
+		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		if isMember {
+			if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, domain.NotifyNone); err != nil {
+				sendError(sendCh, ref, err.Error())
+				return
+			}
+		}
+	} else {
+		if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, level); err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+	}
+
+	sendReply(sendCh, ref, true, map[string]interface{}{
+		"channel":      ch.Name,
+		"notify_level": level,
+	})
 }
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {

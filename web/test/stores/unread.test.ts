@@ -230,4 +230,29 @@ describe('createUnreadStore', () => {
     expect(sf?.mentionCount).toBe(1);
     expect(store.totalMentions()).toBe(1);
   });
+
+  it('captures entryUnread on channel switch and clears it via markChannelRead', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([
+      { channel: 'general', type: 'channel', unreadCount: 0, mentionCount: 0 },
+      { channel: 'sharkfin', type: 'channel', unreadCount: 4, mentionCount: 1 },
+    ]);
+
+    let store!: ReturnType<typeof createUnreadStore>;
+    const [active, setActive] = createSignal('general');
+    createRoot(() => {
+      store = createUnreadStore(client, active);
+    });
+    await flushPromises();
+    expect(store.entryUnread()).toBeNull();
+
+    setActive('sharkfin');
+    await flushPromises();
+    expect(store.entryUnread()).toEqual({ channel: 'sharkfin', count: 4 });
+
+    client.markRead.mockClear();
+    store.markChannelRead('sharkfin');
+    expect(client.markRead).toHaveBeenCalledWith('sharkfin');
+    expect(store.entryUnread()).toBeNull();
+  });
 });

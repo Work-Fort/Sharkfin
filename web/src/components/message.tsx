@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, type JSX } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js';
 import '../styles/markdown.css';
 import { formatTime, initialsFor } from '../lib/date';
+import { buildMessagePermalink } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
 import { MarkdownContent } from './markdown-content';
 
@@ -29,6 +30,7 @@ function parseAlertBody(body: string): ParsedAlert | null {
 }
 
 interface MessageProps {
+  channel?: string;
   messageId?: number;
   highlighted?: boolean;
   from: string;
@@ -44,6 +46,22 @@ interface MessageProps {
 }
 
 export function Message(props: MessageProps) {
+  const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  onCleanup(() => clearTimeout(copiedTimer));
+
+  function copyWithFeedback(kind: 'text' | 'link', value: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(value).catch(() => {});
+    }
+    clearTimeout(copiedTimer);
+    setCopiedAction(kind);
+    copiedTimer = setTimeout(() => {
+      setCopiedAction((cur) => (cur === kind ? null : cur));
+    }, 1500);
+  }
+
   const alert = createMemo(() => parseAlertBody(props.body));
   const isSelfMentioned = createMemo(() => {
     const me = props.currentUsername;
@@ -90,6 +108,26 @@ export function Message(props: MessageProps) {
       }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}`}
       data-message-id={props.messageId}
     >
+      <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
+        <void-button
+          size="sm"
+          variant="ghost"
+          aria-label="Copy message text"
+          on:void-click={() => copyWithFeedback('text', props.body)}
+        >
+          {copiedAction() === 'text' ? 'Copied' : 'Copy'}
+        </void-button>
+        <Show when={props.channel && props.messageId != null}>
+          <void-button
+            size="sm"
+            variant="ghost"
+            aria-label="Copy message link"
+            on:void-click={() => copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!))}
+          >
+            {copiedAction() === 'link' ? 'Copied' : 'Link'}
+          </void-button>
+        </Show>
+      </div>
       <void-avatar
         class={`sf-msg__avatar${props.continuation ? ' sf-msg__avatar--hidden' : ''}`}
         initials={initialsFor(props.from)}

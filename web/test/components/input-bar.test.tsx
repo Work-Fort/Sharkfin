@@ -2,7 +2,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from 'solid-js/web';
 import type { Channel, User } from '@workfort/sharkfin-client';
+import { createSignal } from 'solid-js';
 import { InputBar } from '../../src/components/input-bar';
+import { resetDrafts } from '../../src/lib/drafts';
 import type { DictationStatus } from '../../src/lib/voice';
 
 const disposers: Array<() => void> = [];
@@ -299,5 +301,45 @@ describe('InputBar', () => {
     } finally {
       delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
     }
+  });
+
+  it('preserves unsent drafts per channel, clears on submit, and supports displayTarget', async () => {
+    resetDrafts();
+    const [ch, setCh] = createSignal('general');
+    const [target, setTarget] = createSignal('#general');
+    const onSend = vi.fn();
+
+    const el = renderInto(() => (
+      <InputBar channel={ch()} displayTarget={target()} onSend={onSend} />
+    ));
+    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string; placeholder?: string };
+    expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message #general');
+
+    compose.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'draft for general' }, bubbles: true }));
+
+    setCh('dm_alice_bob');
+    setTarget('@bob');
+    await Promise.resolve();
+    expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message @bob');
+    expect(compose.value).toBe('');
+
+    compose.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'hey bob' }, bubbles: true }));
+    setCh('general');
+    setTarget('#general');
+    await Promise.resolve();
+    expect(compose.value).toBe('draft for general');
+
+    compose.dispatchEvent(new CustomEvent('void-submit', { detail: { value: 'draft for general' }, bubbles: true }));
+    expect(onSend).toHaveBeenCalledWith('draft for general');
+
+    setCh('dm_alice_bob');
+    setTarget('@bob');
+    await Promise.resolve();
+    expect(compose.value).toBe('hey bob');
+
+    setCh('general');
+    setTarget('#general');
+    await Promise.resolve();
+    expect(compose.value).toBe('');
   });
 });

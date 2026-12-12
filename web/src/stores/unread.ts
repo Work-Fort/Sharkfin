@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 
 function isDocumentVisible(): boolean {
@@ -22,9 +22,29 @@ export function createUnreadStore(
   currentUsername?: Accessor<string>,
 ) {
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
+  const [entryUnread, setEntryUnread] = createSignal<{ channel: string; count: number } | null>(null);
+
+  function markChannelRead(ch: string): void {
+    if (!ch) return;
+    if (!isMember || isMember(ch)) {
+      client.markRead(ch).catch(() => {});
+    }
+    setUnreads((prev) =>
+      prev.map((u) =>
+        u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
+      ),
+    );
+    setEntryUnread((cur) => (cur?.channel === ch ? null : cur));
+  }
 
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
+    if (ch && isDocumentVisible()) {
+      const activeEntry = counts.find((u) => u.channel === ch);
+      if (activeEntry && activeEntry.unreadCount > 0) {
+        setEntryUnread({ channel: ch, count: activeEntry.unreadCount });
+      }
+    }
     setUnreads(
       ch && isDocumentVisible()
         ? counts.map((u) =>
@@ -79,6 +99,9 @@ export function createUnreadStore(
     setUnreads((prev) =>
       prev.map((u) => (u.channel === ev.oldName ? { ...u, channel: ev.newName } : u)),
     );
+    setEntryUnread((cur) =>
+      cur && cur.channel === ev.oldName ? { ...cur, channel: ev.newName } : cur,
+    );
   };
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
@@ -86,7 +109,13 @@ export function createUnreadStore(
   // Mark read and reset counts when switching channels while visible.
   createEffect(() => {
     const ch = activeChannel();
-    if (!ch || !isDocumentVisible()) return;
+    if (!ch) {
+      setEntryUnread(null);
+      return;
+    }
+    if (!isDocumentVisible()) return;
+    const prevCount = untrack(() => unreads()).find((u) => u.channel === ch)?.unreadCount ?? 0;
+    setEntryUnread(prevCount > 0 ? { channel: ch, count: prevCount } : null);
     if (!isMember || isMember(ch)) {
       client.markRead(ch).catch(() => {});
     }
@@ -100,5 +129,5 @@ export function createUnreadStore(
   const totalUnread = () => unreads().reduce((sum, u) => sum + u.unreadCount, 0);
   const totalMentions = () => unreads().reduce((sum, u) => sum + u.mentionCount, 0);
 
-  return { unreads, totalUnread, totalMentions, setUnreads };
+  return { unreads, totalUnread, totalMentions, setUnreads, entryUnread, markChannelRead };
 }

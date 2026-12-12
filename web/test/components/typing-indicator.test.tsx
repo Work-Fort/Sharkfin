@@ -9,10 +9,11 @@ function renderInto(component: () => any) {
 }
 
 describe('TypingIndicator', () => {
-  it('renders empty when no one is typing', () => {
+  it('renders empty and collapsed when no one is typing', () => {
     const el = renderInto(() => <TypingIndicator typingUsers={[]} />);
     const indicator = el.querySelector('.sf-typing');
     expect(indicator?.textContent?.trim()).toBe('');
+    expect(indicator?.classList.contains('sf-typing--empty')).toBe(true);
   });
 
   it('shows single user typing', () => {

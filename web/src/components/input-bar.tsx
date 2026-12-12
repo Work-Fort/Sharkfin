@@ -2,6 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import type { Channel, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { clearDraft, loadDraft, saveDraft } from '../lib/drafts';
 import {
   formatElapsed,
   getWorkFortVoice,
@@ -17,6 +18,8 @@ import {
 
 interface InputBarProps {
   channel: string;
+  displayTarget?: string;
+  focusTrigger?: number;
   onSend: (body: string) => void;
   users?: User[];
   channels?: Channel[];
@@ -115,12 +118,63 @@ export function InputBar(props: InputBarProps) {
     }
   });
 
-  // Reset trigger when switching channels.
+  // Sync saved draft and focus composer when switching channels or when focusTrigger updates.
+  const applyComposeValue = (value: string) => {
+    setDraft(value);
+    if (composeEl) {
+      composeEl.value = value;
+      if (value) {
+        composeEl.setAttribute('value', value);
+      } else {
+        composeEl.removeAttribute('value');
+      }
+      composeEl.requestUpdate?.();
+    }
+    const ta = getTextarea();
+    if (ta && ta.value !== value) {
+      ta.value = value;
+    }
+  };
+
+  const hasOpenModal = () =>
+    typeof document !== 'undefined' &&
+    Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
+
+  const focusComposer = () => {
+    if (isTouchInput() || hasOpenModal()) return;
+    const focusNow = () => {
+      if (hasOpenModal()) return;
+      const ta = getTextarea();
+      if (ta) {
+        ta.focus();
+      } else {
+        composeEl?.focus?.();
+      }
+    };
+    focusNow();
+    queueMicrotask(focusNow);
+  };
+
   createEffect(() => {
-    void props.channel;
+    const ch = props.channel;
     setTrigger(null);
     setDismissedKey('');
     setSelectedIndex(0);
+    const saved = ch ? loadDraft(ch) : '';
+    applyComposeValue(saved);
+    queueMicrotask(() => {
+      if (props.channel === ch) {
+        applyComposeValue(saved);
+        focusComposer();
+      }
+    });
+  });
+
+  createEffect(() => {
+    const seq = props.focusTrigger;
+    if (seq != null && seq > 0) {
+      focusComposer();
+    }
   });
 
   const syncTrigger = (value: string, explicitCaret?: number) => {
@@ -146,6 +200,7 @@ export function InputBar(props: InputBarProps) {
     const { text, caret } = applyCompletion(currentText, active, item.value);
 
     setDraft(text);
+    saveDraft(props.channel, text);
     setTrigger(null);
     setDismissedKey('');
     setSelectedIndex(0);
@@ -367,19 +422,21 @@ export function InputBar(props: InputBarProps) {
       <div class={`sf-input__row${voiceAvailable() ? ' sf-input__row--with-voice' : ''}`}>
         <void-compose-input
           ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
-          aria-label={`Message #${props.channel}`}
-          placeholder={`Message #${props.channel}`}
+          aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+          placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
           attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
           attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
           prop:keys={isTouchInput() ? { send: [] } : null}
           on:void-input={(e: CustomEvent<{ value: string }>) => {
             const val = e.detail.value ?? '';
             setDraft(val);
+            saveDraft(props.channel, val);
             syncTrigger(val);
           }}
           on:void-submit={(e: CustomEvent<{ value: string }>) => {
             const text = e.detail.value.trim();
             setDraft('');
+            clearDraft(props.channel);
             setTrigger(null);
             setDismissedKey('');
             if (text) props.onSend(text);

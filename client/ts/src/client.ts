@@ -4,6 +4,7 @@ import { SharkfinError } from "./errors.js";
 import type {
   User,
   Channel,
+  NotifyLevel,
   ChannelRenamed,
   ReadCursor,
   ChannelReadCursors,
@@ -237,6 +238,14 @@ export class SharkfinClient extends Emitter {
     await this.request("channel_rename", { channel, name });
   }
 
+  async setChannelNotify(
+    channel: string,
+    level: NotifyLevel,
+  ): Promise<{ channel: string; notifyLevel: NotifyLevel }> {
+    const data = (await this.request("channel_notify", { channel, level })) as unknown;
+    return toCamel<{ channel: string; notifyLevel: NotifyLevel }>(data);
+  }
+
   // --- Messages ---
 
   async sendMessage(channel: string, body: string, opts?: SendOptions): Promise<number> {
@@ -299,8 +308,17 @@ export class SharkfinClient extends Emitter {
   }
 
   async dmList(): Promise<DM[]> {
-    const data = (await this.request("dm_list")) as { dms: unknown[] };
-    return toCamelArray<DM>(data.dms);
+    const data = (await this.request("dm_list")) as { dms?: unknown[] };
+    const list = toCamelArray<DM>(data.dms ?? []);
+    return list.map((dm) => ({
+      ...dm,
+      participants:
+        Array.isArray(dm.participants) && dm.participants.length > 0
+          ? dm.participants
+          : dm.participant
+            ? [dm.participant]
+            : [],
+    }));
   }
 
   // --- Presence ---

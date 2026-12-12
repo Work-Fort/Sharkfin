@@ -14,7 +14,10 @@ import { getClient } from './client';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
 import type { BroadcastMessage } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
-import { parseDeepLink } from './lib/deeplink';
+import { dmPeerName } from './lib/dm';
+import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
+
+export { buildLoginUrl };
 
 const LAST_CHANNEL_KEY = 'sharkfin:last-channel';
 
@@ -61,6 +64,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [mobileNavOpen, setMobileNavOpen] = createSignal(false);
   const [standaloneRoute, setStandaloneRoute] = createSignal<string | undefined>(getInitialStandaloneRoute());
   const [notifPermission, setNotifPermission] = createSignal<NotificationPermission | 'unsupported'>(
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
@@ -132,19 +136,27 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     };
     client.on('message', onAlertMessage);
     onCleanup(() => client.off('message', onAlertMessage));
+
+    const mqlDesktop =
+      typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 641px)') : null;
+    const onResizeDesktop = () => {
+      if (mqlDesktop?.matches) setMobileNavOpen(false);
+    };
+    mqlDesktop?.addEventListener?.('change', onResizeDesktop);
+    onCleanup(() => mqlDesktop?.removeEventListener?.('change', onResizeDesktop));
   });
 
   createEffect(() => {
     const active = channels.activeChannel();
     const dmList = channels.dms();
-    const isDM = dmList.some((d) => d.channel === active);
+    const activeDm = dmList.find((d) => d.channel === active);
     const totalMentions = unread.totalMentions();
     const totalUnread = unread.totalUnread();
     const prefix = totalMentions > 0 ? `(@${totalMentions}) ` : totalUnread > 0 ? `(${totalUnread}) ` : '';
     const baseTitle = !active
       ? 'Sharkfin'
-      : isDM
-        ? 'Direct Message — Sharkfin'
+      : activeDm
+        ? `@${dmPeerName(activeDm, props.identity.username)} — Sharkfin`
         : `#${active} — Sharkfin`;
     if (typeof document !== 'undefined') {
       document.title = `${prefix}${baseTitle}`;
@@ -219,6 +231,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   return (
     <div class="sf-standalone">
       <void-nav-bar>
+        <void-hamburger
+          class="sf-standalone__menu-btn"
+          size="sm"
+          aria-label="Toggle conversations"
+          open={mobileNavOpen() || undefined}
+          on:void-open={() => setMobileNavOpen(true)}
+          on:void-close={() => setMobileNavOpen(false)}
+        />
         <void-brand>
           <a href="/">Sharkfin</a>
         </void-brand>
@@ -251,7 +271,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       </void-nav-bar>
 
       <div class="sf-standalone__body">
-        <void-sidebar>
+        <void-sidebar class="sf-standalone__sidebar">
           <ChannelSidebar
             channels={channels.channels()}
             dms={channels.dms()}
@@ -267,26 +287,69 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             can={(p) => permissions.can(p)}
             hideTitle={true}
           />
-          <DMDialog
-            users={users.users()}
-            currentUsername={props.identity.username}
-            open={dmDialogOpen()}
-            onSelect={handleDMSelect}
-            onClose={() => setDmDialogOpen(false)}
-          />
-          <CreateChannelDialog
-            open={createChannelOpen()}
-            onCreate={handleCreateChannel}
-            onClose={() => setCreateChannelOpen(false)}
-          />
-          <Show when={permissions.can('manage_roles')}>
-            <SettingsDialog
-              open={settingsOpen()}
-              channels={channels.channels()}
-              onClose={() => setSettingsOpen(false)}
-            />
-          </Show>
         </void-sidebar>
+
+        <void-drawer
+          class="sf-standalone__drawer"
+          side="left"
+          size="sm"
+          open={mobileNavOpen() || undefined}
+          on:void-close={() => setMobileNavOpen(false)}
+        >
+          <void-drawer-title>Conversations</void-drawer-title>
+          <void-drawer-body>
+            <ChannelSidebar
+              channels={channels.channels()}
+              dms={channels.dms()}
+              unreads={unread.unreads()}
+              users={users.users()}
+              activeChannel={channels.activeChannel()}
+              onSelectChannel={(ch) => {
+                channels.setActiveChannel(ch);
+                setMobileNavOpen(false);
+              }}
+              currentUsername={props.identity.username}
+              onNewDM={() => {
+                setMobileNavOpen(false);
+                setDmDialogOpen(true);
+              }}
+              onNewChannel={() => {
+                setMobileNavOpen(false);
+                setCreateChannelOpen(true);
+              }}
+              onJoinChannel={(ch) => {
+                setMobileNavOpen(false);
+                void handleJoinChannel(ch);
+              }}
+              onOpenSettings={() => {
+                setMobileNavOpen(false);
+                setSettingsOpen(true);
+              }}
+              can={(p) => permissions.can(p)}
+              hideTitle={true}
+            />
+          </void-drawer-body>
+        </void-drawer>
+
+        <DMDialog
+          users={users.users()}
+          currentUsername={props.identity.username}
+          open={dmDialogOpen()}
+          onSelect={handleDMSelect}
+          onClose={() => setDmDialogOpen(false)}
+        />
+        <CreateChannelDialog
+          open={createChannelOpen()}
+          onCreate={handleCreateChannel}
+          onClose={() => setCreateChannelOpen(false)}
+        />
+        <Show when={permissions.can('manage_roles')}>
+          <SettingsDialog
+            open={settingsOpen()}
+            channels={channels.channels()}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Show>
 
         <main class="sf-standalone__main">
           <SharkfinChat
@@ -368,7 +431,10 @@ function StandaloneApp() {
                 <void-button
                   variant="filled"
                   onClick={() => {
-                    window.location.href = '/auth/login?return_to=/';
+                    window.location.href = buildLoginUrl();
+                  }}
+                  on:void-click={() => {
+                    window.location.href = buildLoginUrl();
                   }}
                 >
                   Sign in with SSO
@@ -394,7 +460,10 @@ function StandaloneApp() {
                   <void-button
                     variant="ghost"
                     onClick={() => {
-                      window.location.href = '/auth/login?return_to=/';
+                      window.location.href = buildLoginUrl();
+                    }}
+                    on:void-click={() => {
+                      window.location.href = buildLoginUrl();
                     }}
                   >
                     Sign in again

@@ -160,4 +160,43 @@ describe('Message', () => {
     expect(otherEl.querySelector('.sf-msg--mentioned')).toBeFalsy();
     expect(otherEl.querySelector('.sf-mention--self')).toBeFalsy();
   });
+
+  it('copies raw text and message permalink from hover actions', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const el = renderInto(() => (
+        <Message
+          channel="sharkfin"
+          messageId={42}
+          from="alice"
+          body="copy me please"
+          sentAt="2026-03-15T09:14:00Z"
+        />
+      ));
+      const copyBtn = el.querySelector('void-button[aria-label="Copy message text"]') as HTMLElement;
+      const linkBtn = el.querySelector('void-button[aria-label="Copy message link"]') as HTMLElement;
+      expect(copyBtn).toBeTruthy();
+      expect(linkBtn).toBeTruthy();
+
+      copyBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(writeText).toHaveBeenCalledWith('copy me please');
+      expect(copyBtn.textContent?.trim()).toBe('Copied');
+
+      linkBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(writeText).toHaveBeenLastCalledWith(
+        expect.stringContaining('channel=sharkfin&message_id=42'),
+      );
+      expect(linkBtn.textContent?.trim()).toBe('Copied');
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: origClipboard,
+      });
+    }
+  });
 });

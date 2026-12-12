@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createMemo } from 'solid-js';
+import type { NotifyLevel } from '@workfort/sharkfin-client';
+import { initialsFor } from '../lib/date';
+
+const VALID_NOTIFY_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
 interface ChannelHeaderProps {
   name: string;
+  displayName?: string;
   topic?: string;
   isPublic?: boolean;
   isDM?: boolean;
+  presenceStatus?: 'online' | 'away' | 'offline';
+  notifyLevel?: NotifyLevel;
+  notifySaving?: boolean;
+  onNotifyChange?: (level: NotifyLevel) => void;
   onInvite?: () => void;
   onRename?: () => void;
   can?: (permission: string) => boolean;
@@ -14,16 +23,56 @@ interface ChannelHeaderProps {
 export function ChannelHeader(props: ChannelHeaderProps) {
   const canInvite = createMemo(() => !props.isPublic && !!props.onInvite && (!props.can || props.can('invite_channel')));
   const canRename = createMemo(() => !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')));
+  const titleLabel = () => props.displayName || props.name;
+  const effectiveNotify = (): NotifyLevel => props.notifyLevel || 'none';
 
   return (
     <>
       <div class="sf-main__header">
-        <span class="sf-main__channel-hash">#</span>
-        <span class="sf-main__channel-name">{props.name}</span>
+        <Show
+          when={props.isDM}
+          fallback={
+            <>
+              <span class="sf-main__channel-hash">#</span>
+              <span class="sf-main__channel-name">{titleLabel()}</span>
+            </>
+          }
+        >
+          <void-avatar
+            class="sf-dm__avatar"
+            size="sm"
+            initials={initialsFor(titleLabel())}
+            alt={titleLabel()}
+          />
+          <span class="sf-main__channel-name">{titleLabel()}</span>
+          <Show when={props.presenceStatus}>
+            {(status) => <void-status-dot status={status()} />}
+          </Show>
+        </Show>
         <Show when={props.topic}>
           <span class="sf-main__topic">{props.topic}</span>
         </Show>
         <void-spacer />
+        <Show when={!props.isDM && props.onNotifyChange}>
+          <void-select
+            size="sm"
+            class="sf-main__notify"
+            aria-label="Channel notifications"
+            value={effectiveNotify()}
+            on:void-change={(e: CustomEvent<{ value: string }>) => {
+              const next = e.detail.value as NotifyLevel;
+              if (VALID_NOTIFY_LEVELS.has(next)) {
+                props.onNotifyChange?.(next);
+              }
+            }}
+          >
+            <select disabled={props.notifySaving || undefined} value={effectiveNotify()}>
+              <option value="all">All messages</option>
+              <option value="mentions">Mentions only</option>
+              <option value="none">Muted</option>
+            </select>
+          </void-select>
+        </Show>
         <Show when={canRename()}>
           <void-button size="sm" variant="ghost" on:void-click={() => props.onRename!()}>
             Rename

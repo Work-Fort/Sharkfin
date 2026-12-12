@@ -2,6 +2,7 @@
 import { createSignal, createMemo, For, Show } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { dmPeerName, userPresenceStatus } from '../lib/dm';
 
 interface SidebarProps {
   channels: Channel[];
@@ -45,10 +46,9 @@ export function ChannelSidebar(props: SidebarProps) {
   const filteredDms = () => {
     const term = searchTerm().toLowerCase();
     if (!term) return props.dms;
-    return props.dms.filter((dm) => {
-      const other = dm.participants.find((p) => p !== props.currentUsername) ?? dm.participants[0];
-      return other.toLowerCase().includes(term);
-    });
+    return props.dms.filter((dm) =>
+      dmPeerName(dm, props.currentUsername).toLowerCase().includes(term),
+    );
   };
 
   const renderActionButtons = () => (
@@ -187,13 +187,8 @@ export function ChannelSidebar(props: SidebarProps) {
             <void-list>
               <For each={filteredDms()}>
                 {(dm) => {
-                  const other = () => dm.participants.find((p) => p !== props.currentUsername) ?? dm.participants[0];
-                  const status = () => userStatus(other());
-                  const presenceStatus = (): 'online' | 'away' | 'offline' => {
-                    const s = status();
-                    if (!s?.online) return 'offline';
-                    return s.state === 'idle' ? 'away' : 'online';
-                  };
+                  const other = () => dmPeerName(dm, props.currentUsername);
+                  const presenceStatus = () => userPresenceStatus(userStatus(other()));
                   const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
                   return (
                     <void-list-item
