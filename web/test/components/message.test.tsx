@@ -161,6 +161,24 @@ describe('Message', () => {
     expect(otherEl.querySelector('.sf-mention--self')).toBeFalsy();
   });
 
+  it('renders @all as self-highlighted mention pill while leaving inline `@all` literal', () => {
+    const el = renderInto(() => (
+      <Message
+        from="alice"
+        body="Attention @all — compare with `@all` code"
+        sentAt="2026-03-15T09:14:00Z"
+        mentions={['kazw']}
+        currentUsername="kazw"
+        knownUsers={new Set(['alice', 'kazw'])}
+      />
+    ));
+    expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
+    const selfPills = el.querySelectorAll('.sf-mention.sf-mention--self');
+    expect(selfPills).toHaveLength(1);
+    expect(selfPills[0].textContent).toBe('@all');
+    expect(el.querySelector('code.void-md__code')?.textContent).toBe('@all');
+  });
+
   it('copies raw text and message permalink from hover actions', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const origClipboard = navigator.clipboard;

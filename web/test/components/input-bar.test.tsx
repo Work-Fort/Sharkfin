@@ -61,21 +61,54 @@ describe('InputBar', () => {
     compose.value = 'hey @';
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @' } }));
     expect(el.querySelector('.sf-autocomplete')).toBeTruthy();
-    expect(el.querySelectorAll('.sf-autocomplete void-list-item')).toHaveLength(3);
+    // 3 users + @all option
+    expect(el.querySelectorAll('.sf-autocomplete void-list-item')).toHaveLength(4);
 
+    // Typing @al matches alice and @all, keeping alice first so Enter never accidentally picks @all.
     compose.value = 'hey @al';
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @al' } }));
     const items = el.querySelectorAll('.sf-autocomplete void-list-item');
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain('alice');
+    expect(items[1].textContent).toContain('all');
 
-    // Pressing Enter completes @alice instead of submitting message.
+    // Pressing Enter completes @alice instead of @all or submitting message.
     const sfInput = el.querySelector('.sf-input')!;
     sfInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 
     expect(onSend).not.toHaveBeenCalled();
     expect(compose.value).toBe('hey @alice ');
     expect(el.querySelector('.sf-autocomplete')).toBeFalsy();
+  });
+
+  it('ranks @all first on exact @all query and omits @all in DMs', () => {
+    const onSend = vi.fn();
+    const users: User[] = [
+      { username: 'allen', online: true, type: 'user' },
+      { username: 'bob', online: true, type: 'user' },
+    ];
+    const chEl = renderInto(() => <InputBar channel="general" onSend={onSend} users={users} />);
+    const chCompose = chEl.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    chCompose.value = 'ping @all';
+    chCompose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'ping @all' } }));
+    const chItems = chEl.querySelectorAll('.sf-autocomplete void-list-item');
+    expect(chItems).toHaveLength(2);
+    expect(chItems[0].textContent).toContain('all');
+    expect(chItems[1].textContent).toContain('allen');
+
+    chEl.querySelector('.sf-input')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(onSend).not.toHaveBeenCalled();
+    expect(chCompose.value).toBe('ping @all ');
+
+    const dmEl = renderInto(() => <InputBar channel="dm_alice_bob" isDM onSend={onSend} users={users} />);
+    const dmCompose = dmEl.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    dmCompose.value = 'ping @';
+    dmCompose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'ping @' } }));
+    const dmItems = Array.from(dmEl.querySelectorAll('.sf-autocomplete void-list-item'));
+    expect(dmItems).toHaveLength(2);
+    expect(dmItems.some((item) => item.textContent?.includes('Notify everyone in channel'))).toBe(false);
   });
 
   it('shows filtered #channel list, navigates with ArrowDown, completes on Tab, and dismisses with Escape', () => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import type { Channel, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts';
@@ -19,6 +19,7 @@ import {
 interface InputBarProps {
   channel: string;
   displayTarget?: string;
+  isDM?: boolean;
   focusTrigger?: number;
   onSend: (body: string) => void;
   users?: User[];
@@ -27,6 +28,7 @@ interface InputBarProps {
 
 type AutocompleteItem =
   | { kind: '@'; label: string; value: string; user: User }
+  | { kind: '@'; label: string; value: string; broadcast: true; description: string }
   | { kind: '#'; label: string; value: string; channel: Channel };
 
 /**
@@ -91,12 +93,27 @@ export function InputBar(props: InputBarProps) {
     if (dismissedKey() === key) return [];
 
     if (active.kind === '@') {
-      return filterUsers(props.users ?? [], active.query).map((user) => ({
+      const q = active.query.trim().toLowerCase();
+      const userItems: AutocompleteItem[] = filterUsers(props.users ?? [], active.query).map((user) => ({
         kind: '@',
         label: user.username,
         value: user.username,
         user,
       }));
+      if (!props.isDM && (q === '' || 'all'.startsWith(q))) {
+        const allItem: AutocompleteItem = {
+          kind: '@',
+          label: 'all',
+          value: 'all',
+          broadcast: true,
+          description: 'Notify everyone in channel',
+        };
+        if (q === 'all') {
+          return [allItem, ...userItems].slice(0, 10);
+        }
+        return [...userItems.slice(0, 9), allItem];
+      }
+      return userItems;
     }
     return filterChannels(props.channels ?? [], active.query).map((channel) => ({
       kind: '#',
@@ -342,31 +359,44 @@ export function InputBar(props: InputBarProps) {
                   selected={idx() === selectedIndex() || undefined}
                   on:void-click={() => selectSuggestion(item)}
                 >
-                  <Show
-                    when={item.kind === '@' ? item.user : undefined}
-                    fallback={
-                      <>
-                        <span class="sf-channel__hash">#</span>
-                        <span class="sf-autocomplete__name">{item.label}</span>
-                        <Show when={item.kind === '#' && item.channel.member}>
+                  <Switch>
+                    <Match when={item.kind === '@' && 'user' in item && item.user}>
+                      {(u) => (
+                        <>
+                          <void-avatar initials={initialsFor(u().username)} alt={u().username} size="sm" />
+                          <span class="sf-autocomplete__name">{u().username}</span>
+                          <Show when={u().type && u().type !== 'user'}>
+                            <void-badge size="sm" variant="outline" color="info">{u().type}</void-badge>
+                          </Show>
                           <void-spacer />
-                          <span class="sf-muted">joined</span>
-                        </Show>
-                      </>
-                    }
-                  >
-                    {(u) => (
-                      <>
-                        <void-avatar initials={initialsFor(u().username)} alt={u().username} size="sm" />
-                        <span class="sf-autocomplete__name">{u().username}</span>
-                        <Show when={u().type && u().type !== 'user'}>
-                          <void-badge size="sm" variant="outline" color="info">{u().type}</void-badge>
-                        </Show>
-                        <void-spacer />
-                        <void-status-dot status={presenceStatusFor(u())} />
-                      </>
-                    )}
-                  </Show>
+                          <void-status-dot status={presenceStatusFor(u())} />
+                        </>
+                      )}
+                    </Match>
+                    <Match when={item.kind === '@' && 'broadcast' in item && item}>
+                      {(b) => (
+                        <>
+                          <void-avatar initials="@" alt={b().label} size="sm" />
+                          <span class="sf-autocomplete__name">{b().label}</span>
+                          <void-badge size="sm" variant="outline" color="warning">channel</void-badge>
+                          <void-spacer />
+                          <span class="sf-muted">{b().description}</span>
+                        </>
+                      )}
+                    </Match>
+                    <Match when={item.kind === '#' && item}>
+                      {(chItem) => (
+                        <>
+                          <span class="sf-channel__hash">#</span>
+                          <span class="sf-autocomplete__name">{chItem().label}</span>
+                          <Show when={chItem().channel.member}>
+                            <void-spacer />
+                            <span class="sf-muted">joined</span>
+                          </Show>
+                        </>
+                      )}
+                    </Match>
+                  </Switch>
                 </void-list-item>
               )}
             </For>

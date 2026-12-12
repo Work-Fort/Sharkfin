@@ -17,6 +17,8 @@ const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
 const MAX_SUGGESTIONS = 10;
 
+export const BROADCAST_MENTIONS: ReadonlySet<string> = new Set(['all']);
+
 /**
  * Detects an active @user or #channel trigger immediately before the caret.
  * Requires the trigger character to be at position 0 or preceded by whitespace/opening punctuation.
@@ -139,7 +141,8 @@ export function parseMessageSegments(
     const name = match[2];
 
     if (kind === '@') {
-      if (knownUsers && knownUsers.size > 0 && !knownUsers.has(name)) {
+      const isBroadcast = BROADCAST_MENTIONS.has(name.toLowerCase());
+      if (!isBroadcast && knownUsers && knownUsers.size > 0 && !knownUsers.has(name)) {
         continue;
       }
       pushText(body.slice(lastIndex, idx));

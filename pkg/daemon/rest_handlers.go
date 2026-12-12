@@ -470,7 +470,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	sentAt := time.Now()
-	mentionIDs, mentionUsernames := resolveMentions(h.store, req.Body)
+	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identity.ID, req.Body)
 	msgID, err := h.store.SendMessage(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr)
 	if err != nil {
 		log.Error("rest: send message", "err", err)

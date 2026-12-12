@@ -357,6 +357,29 @@ func TestChannelMemberUsernames(t *testing.T) {
 	}
 }
 
+func TestChannelMemberIdentities(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
+	_ = upsertIdentity(t, s, "uuid-charlie", "charlie")
+
+	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
+
+	members, err := s.ChannelMemberIdentities(chID)
+	if err != nil {
+		t.Fatalf("channel member identities: %v", err)
+	}
+	if len(members) != 2 {
+		t.Fatalf("len = %d, want 2", len(members))
+	}
+	if members[0].ID != aliceID || members[0].Username != "alice" {
+		t.Errorf("members[0] = %+v, want alice (%s)", members[0], aliceID)
+	}
+	if members[1].ID != bobID || members[1].Username != "bob" {
+		t.Errorf("members[1] = %+v, want bob (%s)", members[1], bobID)
+	}
+}
+
 // --- Messages ---
 
 func TestSendMessage(t *testing.T) {

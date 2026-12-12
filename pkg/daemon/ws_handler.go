@@ -606,7 +606,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		}
 	}
 
-	mentionIDs, mentionUsernames := resolveMentions(h.store, d.Body)
+	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
 	msgID, err := h.store.SendMessage(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata)
 	if err != nil {
@@ -980,6 +980,10 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 	}
 	if !slugRe.MatchString(d.Slug) {
 		sendError(sendCh, ref, "invalid slug: must match [a-zA-Z0-9_-]+")
+		return
+	}
+	if strings.EqualFold(d.Slug, "all") {
+		sendError(sendCh, ref, "reserved mention name: all")
 		return
 	}
 	if _, err := h.store.GetIdentityByUsername(d.Slug); err == nil {

@@ -75,7 +75,7 @@ export function Message(props: MessageProps) {
     <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
       {(seg) => {
         if (seg.type === 'mention') {
-          const isSelf = props.currentUsername === seg.value;
+          const isSelf = seg.value.toLowerCase() === 'all' || props.currentUsername === seg.value;
           return (
             <span class={isSelf ? 'sf-mention sf-mention--self' : 'sf-mention'}>
               @{seg.value}

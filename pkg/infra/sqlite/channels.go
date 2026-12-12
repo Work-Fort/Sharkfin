@@ -277,6 +277,31 @@ func (s *Store) ChannelMemberUsernames(channelID int64) ([]string, error) {
 	return names, rows.Err()
 }
 
+// ChannelMemberIdentities returns the identities of all members of a channel.
+func (s *Store) ChannelMemberIdentities(channelID int64) ([]domain.Identity, error) {
+	rows, err := s.db.Query(`
+		SELECT i.id, i.auth_id, i.username, i.display_name, i.type, i.role, i.created_at
+		FROM channel_members cm
+		JOIN identities i ON cm.identity_id = i.id
+		WHERE cm.channel_id = ?
+		ORDER BY i.username
+	`, channelID)
+	if err != nil {
+		return nil, fmt.Errorf("channel member identities: %w", err)
+	}
+	defer rows.Close()
+
+	var members []domain.Identity
+	for rows.Next() {
+		var ident domain.Identity
+		if err := rows.Scan(&ident.ID, &ident.AuthID, &ident.Username, &ident.DisplayName, &ident.Type, &ident.Role, &ident.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan identity: %w", err)
+		}
+		members = append(members, ident)
+	}
+	return members, rows.Err()
+}
+
 // GetServiceMemberUsernames returns usernames of service-type members of a channel.
 func (s *Store) GetServiceMemberUsernames(channelID int64) ([]string, error) {
 	rows, err := s.db.Query(`

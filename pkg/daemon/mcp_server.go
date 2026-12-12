@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -372,7 +373,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
-	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, message)
+	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 	metadata := optionalString(req, "metadata")
 
 	msgID, err := s.store.SendMessage(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata)
@@ -852,6 +853,9 @@ func (s *SharkfinMCP) handleMentionGroupCreate(ctx context.Context, req mcp.Call
 	slug := req.GetString("slug", "")
 	if !slugRe.MatchString(slug) {
 		return mcp.NewToolResultError("invalid slug: must match [a-zA-Z0-9_-]+"), nil
+	}
+	if strings.EqualFold(slug, "all") {
+		return mcp.NewToolResultError("reserved mention name: all"), nil
 	}
 	// Reject if slug collides with an existing username.
 	if _, err := s.store.GetIdentityByUsername(slug); err == nil {

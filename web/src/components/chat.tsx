@@ -483,6 +483,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           <InputBar
             channel={channels.activeChannel()}
             displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
+            isDM={isActiveDM()}
             focusTrigger={focusComposerSeq()}
             onSend={(body) => void handleSend(body)}
             users={users.users()}

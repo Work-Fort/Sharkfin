@@ -112,7 +112,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	metaBytes, _ := json.Marshal(metaMap)
 	metaStr := string(metaBytes)
 
-	mentionIDs, mentionUsernames := resolveMentions(h.store, body)
+	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, ident.ID, body)
 	msgID, err := h.store.SendMessage(ch.ID, ident.ID, body, nil, mentionIDs, &metaStr)
 	if err != nil {
 		log.Error("alertmanager webhook: send message", "channel", ch.Name, "err", err)

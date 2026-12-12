@@ -103,4 +103,16 @@ describe('parseMessageSegments', () => {
       { type: 'text', value: ', mail@alice.com, and @unknown #missing' },
     ]);
   });
+
+  it('recognizes @all broadcast mentions even with knownUsers filtering while ignoring emails', () => {
+    const knownUsers = new Set(['alice']);
+    const segs = parseMessageSegments('Notice @all and @ALL, not foo@all.com', knownUsers);
+    expect(segs).toEqual([
+      { type: 'text', value: 'Notice ' },
+      { type: 'mention', value: 'all' },
+      { type: 'text', value: ' and ' },
+      { type: 'mention', value: 'ALL' },
+      { type: 'text', value: ', not foo@all.com' },
+    ]);
+  });
 });
