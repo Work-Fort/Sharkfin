@@ -228,7 +228,17 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 						continue
 					}
 					if !nm.CreatedAt.IsZero() {
-						if remaining := delay - time.Since(nm.CreatedAt); remaining > 0 {
+						created := nm.CreatedAt
+						if created.Nanosecond() == 0 {
+							// SQLite CURRENT_TIMESTAMP truncates sub-second precision; round up by 1s
+							// so freshly created messages never skip their unread-grace delay on replay.
+							created = created.Add(time.Second)
+						}
+						age := time.Since(created)
+						if age < 0 {
+							age = 0
+						}
+						if remaining := delay - age; remaining > 0 {
 							schedulePending(chID, n, remaining)
 							continue
 						}
