@@ -273,6 +273,36 @@ describe('Message', () => {
       expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
       ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(cancel).toHaveBeenCalled();
+
+      // Verify loading label renders cleanly while neural TTS is warming up.
+      class PendingWorker {
+        addEventListener() {}
+        postMessage() {}
+        terminate() {}
+      }
+      class DummyAudioContext {
+        state = 'running';
+        resume = vi.fn(async () => {});
+        close = vi.fn(async () => {});
+        createBuffer = vi.fn();
+        createBufferSource = vi.fn();
+      }
+      vi.stubGlobal('Worker', PendingWorker);
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      Object.defineProperty(window, 'AudioContext', {
+        configurable: true,
+        value: DummyAudioContext,
+      });
+      try {
+        ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+        expect(ttsBtn.textContent).toContain('Loading...');
+        expect(ttsBtn.getAttribute('aria-label')).toBe('Cancel loading voice');
+        ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+        expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
+      } finally {
+        delete (window as any).AudioContext;
+        vi.unstubAllGlobals();
+      }
       expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
     } finally {
       resetTtsForTests();

@@ -1,16 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
+import { getApiBaseUrl } from '../client';
+
+export interface TTSManifest {
+  available: boolean;
+  model?: string;
+  voice?: string;
+  tokenizer?: string;
+  wasm?: string;
+  wasm_js?: string;
+  sample_rate?: number;
+  version?: string;
+}
+
+type WorkerResponse =
+  | { type: 'ready' }
+  | { type: 'audio'; id: number; samples: Float32Array; sampleRate: number }
+  | { type: 'error'; id?: number; message: string };
+
+interface PendingSynthesis {
+  resolve: (audio: { samples: Float32Array; sampleRate: number }) => void;
+  reject: (err: Error) => void;
+}
 
 const [speakingMessageKey, setSpeakingMessageKey] = createSignal<string | null>(null);
+const [ttsLoadingMessageKey, setTtsLoadingMessageKey] = createSignal<string | null>(null);
 const [ttsError, setTtsError] = createSignal<{ key: string; message: string } | null>(null);
 
-export { speakingMessageKey, ttsError };
+export { speakingMessageKey, ttsLoadingMessageKey, ttsError };
 
 let playToken = 0;
 let activeUtterances: SpeechSynthesisUtterance[] = [];
 let unloadBound = false;
 let errorClearTimer: ReturnType<typeof setTimeout> | undefined;
 let startupTimer: ReturnType<typeof setTimeout> | undefined;
+
+let cachedManifest: TTSManifest | null = null;
+let manifestPromise: Promise<TTSManifest | null> | null = null;
+let workerInstance: Worker | null = null;
+let workerReadyPromise: Promise<void> | null = null;
+let nextSynthId = 1;
+const pendingSynth = new Map<number, PendingSynthesis>();
+
+let audioContext: AudioContext | null = null;
+let activeAudioSource: AudioBufferSourceNode | null = null;
 
 function reportTtsError(key: string, message: string) {
   clearTimeout(errorClearTimer);
@@ -20,8 +53,7 @@ function reportTtsError(key: string, message: string) {
   }, 5000);
 }
 
-/** Reports whether browser Web Speech synthesis is available in this runtime. */
-export function isTtsSupported(): boolean {
+function isWebSpeechSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
     'speechSynthesis' in window &&
@@ -30,6 +62,28 @@ export function isTtsSupported(): boolean {
     typeof window.speechSynthesis.cancel === 'function' &&
     typeof SpeechSynthesisUtterance !== 'undefined'
   );
+}
+
+function getAudioContextCtor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  );
+}
+
+function isNeuralSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof Worker !== 'undefined' &&
+    typeof fetch === 'function' &&
+    typeof getAudioContextCtor() === 'function'
+  );
+}
+
+/** Reports whether either self-hosted neural WASM TTS or browser Web Speech is available. */
+export function isTtsSupported(): boolean {
+  return isNeuralSupported() || isWebSpeechSupported();
 }
 
 /** Strips markdown, code blocks, and raw URLs so spoken messages read naturally. */
@@ -50,7 +104,7 @@ export function formatMessageForSpeech(raw: string): string {
     .trim();
 }
 
-/** Splits spoken text into bounded chunks to avoid browser single-utterance cutoffs. */
+/** Splits spoken text into bounded chunks for low-latency synthesis and Web Speech limits. */
 export function splitSpeechChunks(text: string, maxLen = 220): string[] {
   const cleaned = text.trim();
   if (!cleaned) return [];
@@ -110,32 +164,193 @@ function bindUnloadCleanup() {
   });
 }
 
-/** Cancels any active speech synthesis and resets playback state. */
-export function stopSpeaking(): void {
-  playToken += 1;
-  clearTimeout(startupTimer);
-  activeUtterances = [];
-  setSpeakingMessageKey(null);
-  if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
-    window.speechSynthesis.cancel();
+function stopActiveAudioSource() {
+  if (activeAudioSource) {
+    try {
+      activeAudioSource.onended = null;
+      activeAudioSource.stop();
+    } catch {
+      // Ignore already-stopped nodes.
+    }
+    try {
+      activeAudioSource.disconnect();
+    } catch {
+      // Ignore disconnect errors.
+    }
+    activeAudioSource = null;
   }
 }
 
-/** Speaks the given message body chunk-by-chunk via the browser Web Speech API. */
-export function speakMessage(key: string, body: string): void {
-  if (!isTtsSupported()) return;
-  const text = formatMessageForSpeech(body);
-  const chunks = splitSpeechChunks(text);
-  if (chunks.length === 0) return;
+function unlockAudioContext(): AudioContext | null {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return null;
+  if (!audioContext) {
+    audioContext = new Ctor();
+  }
+  if (audioContext.state === 'suspended' && typeof audioContext.resume === 'function') {
+    void audioContext.resume().catch(() => {});
+  }
+  return audioContext;
+}
 
-  bindUnloadCleanup();
+function getTtsBasePath(): string {
+  return `${getApiBaseUrl()}/tts`;
+}
+
+function resolveTtsBaseUrl(): string {
+  const path = getTtsBasePath();
+  if (typeof location !== 'undefined' && location.href) {
+    return new URL(path, location.href).href;
+  }
+  return path;
+}
+
+async function loadManifest(): Promise<TTSManifest | null> {
+  if (cachedManifest) return cachedManifest;
+  if (manifestPromise) return manifestPromise;
+
+  const url = `${getTtsBasePath()}/manifest.json`;
+  manifestPromise = fetch(url, { cache: 'no-store' })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const parsed = (await res.json()) as TTSManifest;
+      cachedManifest = parsed;
+      return parsed;
+    })
+    .catch(() => null)
+    .finally(() => {
+      manifestPromise = null;
+    });
+
+  return manifestPromise;
+}
+
+function rejectAllPending(err: Error) {
+  for (const [, pending] of pendingSynth) {
+    pending.reject(err);
+  }
+  pendingSynth.clear();
+}
+
+function ensureNeuralWorker(manifest: TTSManifest): Promise<void> {
+  if (workerInstance && workerReadyPromise) {
+    return workerReadyPromise;
+  }
+
+  workerReadyPromise = new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const worker = new Worker(new URL('./tts-worker.ts', import.meta.url), { type: 'module' });
+    workerInstance = worker;
+
+    const failAll = (err: Error) => {
+      if (workerInstance === worker) {
+        workerInstance = null;
+        workerReadyPromise = null;
+      }
+      rejectAllPending(err);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    };
+
+    worker.addEventListener('message', (ev: MessageEvent<WorkerResponse>) => {
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === 'ready') {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+        return;
+      }
+      if (msg.type === 'audio') {
+        const pending = pendingSynth.get(msg.id);
+        if (pending) {
+          pendingSynth.delete(msg.id);
+          pending.resolve({ samples: msg.samples, sampleRate: msg.sampleRate });
+        }
+        return;
+      }
+      if (msg.type === 'error') {
+        const err = new Error(msg.message || 'Neural voice synthesis failed');
+        if (msg.id != null) {
+          const pending = pendingSynth.get(msg.id);
+          if (pending) {
+            pendingSynth.delete(msg.id);
+            pending.reject(err);
+            return;
+          }
+        }
+        failAll(err);
+      }
+    });
+
+    worker.addEventListener('error', (ev: Event) => {
+      const msg = (ev as ErrorEvent).message || 'Voice worker failed to load';
+      failAll(new Error(msg));
+    });
+
+    worker.postMessage({
+      type: 'init',
+      baseUrl: resolveTtsBaseUrl(),
+      manifest,
+    });
+  });
+
+  return workerReadyPromise;
+}
+
+function synthesizeChunk(text: string): Promise<{ samples: Float32Array; sampleRate: number }> {
+  const worker = workerInstance;
+  if (!worker) {
+    return Promise.reject(new Error('Voice worker is not initialized'));
+  }
+  const id = nextSynthId++;
+  return new Promise((resolve, reject) => {
+    pendingSynth.set(id, { resolve, reject });
+    worker.postMessage({ type: 'synthesize', id, text });
+  });
+}
+
+function playAudioBuffer(
+  ctx: AudioContext,
+  samples: Float32Array,
+  sampleRate: number,
+  token: number,
+): Promise<void> {
+  if (samples.length === 0 || token !== playToken) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+    buffer.getChannelData(0).set(samples);
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    activeAudioSource = source;
+
+    source.onended = () => {
+      if (activeAudioSource === source) {
+        activeAudioSource = null;
+      }
+      resolve();
+    };
+    source.start();
+  });
+}
+
+function speakWebSpeechChunks(key: string, chunks: string[], token: number): void {
+  if (!isWebSpeechSupported() || token !== playToken || chunks.length === 0) {
+    return;
+  }
   const synth = window.speechSynthesis;
-  const token = ++playToken;
   clearTimeout(startupTimer);
-  clearTimeout(errorClearTimer);
-  setTtsError(null);
   activeUtterances = [];
   synth.cancel();
+  setTtsLoadingMessageKey(null);
   setSpeakingMessageKey(key);
 
   const voice = selectVoice(synth);
@@ -203,7 +418,117 @@ export function speakMessage(key: string, body: string): void {
   speakNext();
 }
 
-/** Starts reading the message aloud, or stops if it is already speaking. */
+async function speakNeuralChunks(
+  key: string,
+  chunks: string[],
+  ctx: AudioContext,
+  token: number,
+): Promise<void> {
+  try {
+    const manifest = await loadManifest();
+    if (token !== playToken) return;
+
+    if (!manifest?.available) {
+      setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
+      if (isWebSpeechSupported()) {
+        speakWebSpeechChunks(key, chunks, token);
+      } else {
+        setSpeakingMessageKey((cur) => (cur === key ? null : cur));
+        reportTtsError(key, 'Self-hosted voice model unavailable');
+      }
+      return;
+    }
+
+    await ensureNeuralWorker(manifest);
+    if (token !== playToken) return;
+
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      await ctx.resume().catch(() => {});
+    }
+
+    let nextAudioPromise: Promise<{ samples: Float32Array; sampleRate: number }> | null =
+      synthesizeChunk(chunks[0]);
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (token !== playToken || !nextAudioPromise) return;
+      const audio = await nextAudioPromise;
+      if (token !== playToken) return;
+
+      setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
+      nextAudioPromise = i + 1 < chunks.length ? synthesizeChunk(chunks[i + 1]) : null;
+
+      await playAudioBuffer(ctx, audio.samples, audio.sampleRate, token);
+      if (token !== playToken) return;
+    }
+
+    setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
+    setSpeakingMessageKey((cur) => (cur === key ? null : cur));
+  } catch (err) {
+    if (token !== playToken) return;
+    setTtsLoadingMessageKey((cur) => (cur === key ? null : cur));
+    if (isWebSpeechSupported()) {
+      speakWebSpeechChunks(key, chunks, token);
+      return;
+    }
+    setSpeakingMessageKey((cur) => (cur === key ? null : cur));
+    const detail = err instanceof Error && err.message ? err.message : 'Voice playback failed';
+    reportTtsError(key, detail);
+  }
+}
+
+/** Cancels any active speech synthesis and resets playback state. */
+export function stopSpeaking(): void {
+  playToken += 1;
+  clearTimeout(startupTimer);
+  activeUtterances = [];
+  stopActiveAudioSource();
+  setTtsLoadingMessageKey(null);
+  setSpeakingMessageKey(null);
+  if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+    window.speechSynthesis.cancel();
+  }
+}
+
+/** Speaks the given message body via self-hosted Kokoro WASM TTS or browser Web Speech fallback. */
+export function speakMessage(key: string, body: string): void {
+  if (!isTtsSupported()) return;
+  const text = formatMessageForSpeech(body);
+  const chunks = splitSpeechChunks(text);
+  if (chunks.length === 0) return;
+
+  bindUnloadCleanup();
+  const token = ++playToken;
+  clearTimeout(startupTimer);
+  clearTimeout(errorClearTimer);
+  setTtsError(null);
+  activeUtterances = [];
+  stopActiveAudioSource();
+
+  // Fast-path synchronous Web Speech if neural TTS isn't supported or manifest already reported unavailable.
+  const canNeural = isNeuralSupported() && cachedManifest?.available !== false;
+  if (!canNeural) {
+    setTtsLoadingMessageKey(null);
+    speakWebSpeechChunks(key, chunks, token);
+    return;
+  }
+
+  if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+    window.speechSynthesis.cancel();
+  }
+
+  const ctx = unlockAudioContext();
+  if (!ctx) {
+    setTtsLoadingMessageKey(null);
+    speakWebSpeechChunks(key, chunks, token);
+    return;
+  }
+
+  setSpeakingMessageKey(key);
+  setTtsLoadingMessageKey(key);
+  void speakNeuralChunks(key, chunks, ctx, token);
+}
+
+/** Starts reading the message aloud, or stops/cancels if already loading or speaking. */
 export function toggleSpeakMessage(key: string, body: string): void {
   if (speakingMessageKey() === key) {
     stopSpeaking();
@@ -212,12 +537,27 @@ export function toggleSpeakMessage(key: string, body: string): void {
   speakMessage(key, body);
 }
 
-/** Clears TTS state between unit tests. */
+/** Clears TTS state, cached manifest, and worker handles between unit tests. */
 export function resetTtsForTests(): void {
   playToken += 1;
   clearTimeout(startupTimer);
   clearTimeout(errorClearTimer);
   activeUtterances = [];
+  stopActiveAudioSource();
+  if (audioContext && typeof audioContext.close === 'function') {
+    void audioContext.close().catch(() => {});
+  }
+  audioContext = null;
+  if (workerInstance) {
+    workerInstance.terminate();
+  }
+  workerInstance = null;
+  workerReadyPromise = null;
+  rejectAllPending(new Error('TTS reset'));
+  nextSynthId = 1;
+  cachedManifest = null;
+  manifestPromise = null;
+  setTtsLoadingMessageKey(null);
   setSpeakingMessageKey(null);
   setTtsError(null);
 }

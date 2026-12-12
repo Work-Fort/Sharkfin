@@ -10,6 +10,7 @@ import {
   stopSpeaking,
   toggleSpeakMessage,
   ttsError,
+  ttsLoadingMessageKey,
 } from '../../src/lib/tts';
 
 class FakeUtterance {
@@ -166,5 +167,214 @@ describe('Web Speech TTS playback controller', () => {
     expect(isTtsSupported()).toBe(false);
     speakMessage('sharkfin:13', 'Should no-op');
     expect(speakingMessageKey()).toBeNull();
+  });
+});
+
+describe('Self-hosted Kokoro WASM neural TTS controller', () => {
+  class MockWorker {
+    static instances: MockWorker[] = [];
+    listeners = new Map<string, Set<(ev: any) => void>>();
+    posted: any[] = [];
+    terminated = false;
+
+    constructor() {
+      MockWorker.instances.push(this);
+    }
+
+    addEventListener(type: string, cb: (ev: any) => void) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type)!.add(cb);
+    }
+
+    postMessage(msg: any) {
+      this.posted.push(msg);
+    }
+
+    emit(type: string, payload: any) {
+      for (const cb of this.listeners.get(type) ?? []) {
+        cb(type === 'message' ? { data: payload } : payload);
+      }
+    }
+
+    terminate() {
+      this.terminated = true;
+    }
+  }
+
+  let createdSources: Array<{ stop: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn>; onended: (() => void) | null }>;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    resetTtsForTests();
+    MockWorker.instances = [];
+    createdSources = [];
+    fetchMock = vi.fn();
+
+    class MockAudioContext {
+      state = 'suspended';
+      destination = {};
+      resume = vi.fn(async () => {
+        this.state = 'running';
+      });
+      close = vi.fn(async () => {});
+      createBuffer = vi.fn((_ch: number, len: number) => ({
+        length: len,
+        getChannelData: () => new Float32Array(len),
+      }));
+      createBufferSource = vi.fn(() => {
+        const src = {
+          buffer: null as any,
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+        createdSources.push(src);
+        return src;
+      });
+    }
+
+    vi.stubGlobal('Worker', MockWorker);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext,
+    });
+  });
+
+  afterEach(() => {
+    resetTtsForTests();
+    delete (window as any).AudioContext;
+    delete (window as any).speechSynthesis;
+    vi.unstubAllGlobals();
+  });
+
+  async function flushMicrotasks() {
+    for (let i = 0; i < 16; i++) {
+      await Promise.resolve();
+    }
+  }
+
+  it('loads Kokoro worker, tracks loading state, synthesizes chunks, and plays audio', async () => {
+    expect(isTtsSupported()).toBe(true);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        available: true,
+        model: 'model_quantized.onnx',
+        voice: 'af_heart.bin',
+        tokenizer: 'tokenizer.json',
+        wasm: 'ort-wasm-simd-threaded.wasm',
+        sample_rate: 24000,
+        version: 'abc123',
+      }),
+    });
+
+    speakMessage('sharkfin:50', 'First sentence. Second sentence.');
+    expect(speakingMessageKey()).toBe('sharkfin:50');
+    expect(ttsLoadingMessageKey()).toBe('sharkfin:50');
+
+    await flushMicrotasks();
+    expect(fetchMock).toHaveBeenCalledWith('/tts/manifest.json', { cache: 'no-store' });
+    expect(MockWorker.instances).toHaveLength(1);
+    const worker = MockWorker.instances[0];
+    expect(worker.posted[0]).toMatchObject({
+      type: 'init',
+      manifest: expect.objectContaining({ available: true, version: 'abc123' }),
+    });
+
+    worker.emit('message', { type: 'ready' });
+    await flushMicrotasks();
+
+    const synthMsg = worker.posted.find((m) => m.type === 'synthesize');
+    expect(synthMsg).toBeTruthy();
+    worker.emit('message', {
+      type: 'audio',
+      id: synthMsg.id,
+      samples: new Float32Array([0.1, 0.2]),
+      sampleRate: 24000,
+    });
+    await flushMicrotasks();
+
+    expect(ttsLoadingMessageKey()).toBeNull();
+    expect(speakingMessageKey()).toBe('sharkfin:50');
+    expect(createdSources).toHaveLength(1);
+    expect(createdSources[0].start).toHaveBeenCalledTimes(1);
+
+    createdSources[0].onended?.();
+    await flushMicrotasks();
+    expect(speakingMessageKey()).toBeNull();
+  });
+
+  it('cancels loading and stops active audio on toggleSpeakMessage', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        available: true,
+        model: 'model_quantized.onnx',
+        voice: 'af_heart.bin',
+        tokenizer: 'tokenizer.json',
+        sample_rate: 24000,
+        version: 'abc123',
+      }),
+    });
+
+    toggleSpeakMessage('sharkfin:51', 'Cancel during loading');
+    expect(ttsLoadingMessageKey()).toBe('sharkfin:51');
+    toggleSpeakMessage('sharkfin:51', 'Cancel during loading');
+    expect(ttsLoadingMessageKey()).toBeNull();
+    expect(speakingMessageKey()).toBeNull();
+
+    await flushMicrotasks();
+    expect(MockWorker.instances).toHaveLength(0);
+  });
+
+  it('falls back to Web Speech when manifest reports unavailable', async () => {
+    const speak = vi.fn();
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        speak,
+        cancel: vi.fn(),
+        resume: vi.fn(),
+        getVoices: () => [{ default: true, lang: 'en-US' } as SpeechSynthesisVoice],
+      },
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ available: false }),
+    });
+
+    speakMessage('sharkfin:52', 'Fallback hello');
+    await flushMicrotasks();
+    expect(ttsLoadingMessageKey()).toBeNull();
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect((speak.mock.calls[0][0] as FakeUtterance).text).toBe('Fallback hello');
+  });
+
+  it('surfaces ttsError when neural worker fails and Web Speech is unavailable', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        available: true,
+        model: 'model_quantized.onnx',
+        voice: 'af_heart.bin',
+        tokenizer: 'tokenizer.json',
+        sample_rate: 24000,
+        version: 'abc123',
+      }),
+    });
+
+    speakMessage('sharkfin:53', 'Failure check');
+    await flushMicrotasks();
+    MockWorker.instances[0].emit('message', { type: 'error', message: 'WASM download failed' });
+    await flushMicrotasks();
+
+    expect(ttsLoadingMessageKey()).toBeNull();
+    expect(speakingMessageKey()).toBeNull();
+    expect(ttsError()).toEqual({ key: 'sharkfin:53', message: 'WASM download failed' });
   });
 });

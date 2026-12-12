@@ -272,7 +272,8 @@
 }
 .sf-msg__tts-btn:hover,
 .sf-msg__tts-btn:focus-visible,
-.sf-msg__tts-btn--active {
+.sf-msg__tts-btn--active,
+.sf-msg__tts-btn--loading {
   opacity: 1;
 }
 .sf-msg__tts-icon {

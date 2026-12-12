@@ -11,6 +11,7 @@ import {
   stopSpeaking,
   toggleSpeakMessage,
   ttsError,
+  ttsLoadingMessageKey,
 } from '../lib/tts';
 import { MarkdownContent } from './markdown-content';
 
@@ -64,6 +65,7 @@ export function Message(props: MessageProps) {
   );
   const canSpeak = createMemo(() => isTtsSupported() && formatMessageForSpeech(props.body).length > 0);
   const isSpeaking = createMemo(() => speakingMessageKey() === ttsKey());
+  const isLoadingTts = createMemo(() => ttsLoadingMessageKey() === ttsKey());
   const localTtsError = createMemo(() => {
     const err = ttsError();
     return err && err.key === ttsKey() ? err.message : '';
@@ -72,12 +74,20 @@ export function Message(props: MessageProps) {
   const renderTtsControl = () => (
     <Show when={canSpeak()}>
       <void-button
-        class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}`}
+        class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}${
+          isLoadingTts() ? ' sf-msg__tts-btn--loading' : ''
+        }`}
         size="sm"
         variant={isSpeaking() ? 'outline' : 'ghost'}
-        aria-label={isSpeaking() ? 'Stop reading message' : 'Read message aloud'}
+        aria-label={
+          isLoadingTts()
+            ? 'Cancel loading voice'
+            : isSpeaking()
+              ? 'Stop reading message'
+              : 'Read message aloud'
+        }
         aria-pressed={isSpeaking() ? 'true' : 'false'}
-        title={isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
+        title={isLoadingTts() ? 'Cancel loading voice' : isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
         on:void-click={() => toggleSpeakMessage(ttsKey(), props.body)}
       >
         <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -89,7 +99,7 @@ export function Message(props: MessageProps) {
           </Show>
         </svg>
         <Show when={isSpeaking()}>
-          <span>Stop</span>
+          <span>{isLoadingTts() ? 'Loading...' : 'Stop'}</span>
         </Show>
       </void-button>
     </Show>

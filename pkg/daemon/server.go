@@ -31,6 +31,7 @@ type ServerConfig struct {
 	Version                   string
 	PassportURL               string
 	UIDir                     string
+	TTSModelDir               string
 	OIDC                      *auth.OIDCConfig
 	SessionTTL                time.Duration
 	PolicyFile                string
@@ -226,6 +227,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	primaryMux := http.NewServeMux()
 	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
+	registerTTSRoutes(primaryMux, resolveTTSModelDir(cfg.TTSModelDir))
 	if oidcProvider != nil {
 		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
 		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader, cfg.BootstrapSuperAdmins))

@@ -29,8 +29,24 @@ ARG TARGETARCH
 ARG VERSION=dev
 RUN eval "$(mise activate bash)" && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} VERSION=${VERSION} TAGS=ui mise run build:release
 
+FROM --platform=$BUILDPLATFORM alpine:3.21 AS tts-models
+RUN apk add --no-cache curl ca-certificates
+ARG KOKORO_REV=1939ad2a8e416c0acfeecc08a694d14ef25f2231
+RUN mkdir -p /tts-models \
+    && curl -fsSL "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${KOKORO_REV}/onnx/model_quantized.onnx" -o /tts-models/model_quantized.onnx \
+    && curl -fsSL "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${KOKORO_REV}/voices/af_heart.bin" -o /tts-models/af_heart.bin \
+    && curl -fsSL "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${KOKORO_REV}/tokenizer.json" -o /tts-models/tokenizer.json \
+    && printf '%s\n' \
+       'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478  /tts-models/model_quantized.onnx' \
+       'd583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b  /tts-models/af_heart.bin' \
+       '77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34  /tts-models/tokenizer.json' \
+       | sha256sum -c -
+
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates
 COPY --from=build /src/build/sharkfin /usr/local/bin/sharkfin
+COPY --from=tts-models /tts-models /opt/sharkfin/tts-models
+COPY --from=web-build /src/web/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm /opt/sharkfin/tts-models/ort-wasm-simd-threaded.wasm
+COPY --from=web-build /src/web/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs /opt/sharkfin/tts-models/ort-wasm-simd-threaded.mjs
 ENTRYPOINT ["sharkfin"]
 CMD ["daemon"]
