@@ -139,6 +139,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	hub := NewHub(cfg.Bus)
 	hub.SetPolicy(polReloader)
 	presenceHandler := NewPresenceHandler(cfg.PongTimeout)
+	presenceHandler.SetStore(cfg.Store)
 
 	if cfg.Bus != nil {
 		closers = append(closers, NewWebhookSubscriber(cfg.Bus, cfg.Store))

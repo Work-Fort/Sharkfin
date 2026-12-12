@@ -820,14 +820,12 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "key is required", http.StatusBadRequest)
 		return
 	}
-	if req.Key == domain.SettingAutoJoinChannels {
-		normalized, err := validateAndNormalizeAutoJoinSetting(req.Value)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		req.Value = normalized
+	normalized, err := validateAndNormalizeSetting(req.Key, req.Value)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
+	req.Value = normalized
 	if err := h.store.SetSetting(req.Key, req.Value); err != nil {
 		log.Error("rest: set setting", "key", req.Key, "err", err)
 		http.Error(w, "set setting failed", http.StatusInternalServerError)

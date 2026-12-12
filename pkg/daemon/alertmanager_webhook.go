@@ -67,6 +67,18 @@ func newAlertmanagerWebhookHandler(store domain.Store, hub *Hub, secret, channel
 	}
 }
 
+func (h *alertmanagerWebhookHandler) resolveChannel() string {
+	if h.store != nil {
+		if raw, err := h.store.GetSetting(domain.SettingAlertmanagerChannel); err == nil {
+			trimmed := strings.TrimPrefix(strings.TrimSpace(raw), "#")
+			if trimmed != "" && trimmed != "all" && domain.ValidateChannelName(trimmed) == nil {
+				return trimmed
+			}
+		}
+	}
+	return h.channel
+}
+
 func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.secret == "" || !h.authorize(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -91,9 +103,10 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ch, err := ensurePublicChannelWithMember(h.store, h.channel, ident.ID)
+	targetChannel := h.resolveChannel()
+	ch, err := ensurePublicChannelWithMember(h.store, targetChannel, ident.ID)
 	if err != nil {
-		log.Error("alertmanager webhook: ensure channel", "channel", h.channel, "err", err)
+		log.Error("alertmanager webhook: ensure channel", "channel", targetChannel, "err", err)
 		http.Error(w, "channel setup failed", http.StatusInternalServerError)
 		return
 	}

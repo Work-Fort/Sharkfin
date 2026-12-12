@@ -9,11 +9,13 @@ import (
 	"github.com/gorilla/websocket"
 
 	auth "github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 type PresenceHandler struct {
 	pongTimeout  time.Duration
 	pingInterval time.Duration
+	store        domain.Store
 
 	mu    sync.RWMutex
 	conns map[string]*presenceConn // username → connection
@@ -30,6 +32,15 @@ func NewPresenceHandler(pongTimeout time.Duration) *PresenceHandler {
 		pingInterval: pongTimeout / 2,
 		conns:        make(map[string]*presenceConn),
 	}
+}
+
+// SetStore configures optional dynamic DB settings lookup for presence_timeout.
+func (h *PresenceHandler) SetStore(store domain.Store) {
+	h.store = store
+}
+
+func (h *PresenceHandler) effectivePongTimeout() time.Duration {
+	return resolveDurationSetting(h.store, domain.SettingPresenceTimeout, h.pongTimeout, 5*time.Second)
 }
 
 func (h *PresenceHandler) SendNotification(username string, data []byte) error {
@@ -83,9 +94,12 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 	}()
 
-	conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+	pongTimeout := h.effectivePongTimeout()
+	pingInterval := pongTimeout / 2
+
+	conn.SetReadDeadline(time.Now().Add(pongTimeout))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+		conn.SetReadDeadline(time.Now().Add(pongTimeout))
 		return nil
 	})
 
@@ -99,14 +113,14 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	ticker := time.NewTicker(h.pingInterval)
+	ticker := time.NewTicker(pingInterval)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C:
 			pc.mu.Lock()
-			pc.conn.SetWriteDeadline(time.Now().Add(h.pingInterval))
+			pc.conn.SetWriteDeadline(time.Now().Add(pingInterval))
 			err := pc.conn.WriteMessage(websocket.PingMessage, nil)
 			pc.mu.Unlock()
 			if err != nil {

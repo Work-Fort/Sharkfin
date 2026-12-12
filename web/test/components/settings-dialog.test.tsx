@@ -7,6 +7,7 @@ let mockClient: ReturnType<typeof createMockClient>;
 
 vi.mock('../../src/client', () => ({
   getClient: () => mockClient,
+  getApiBaseUrl: () => '',
 }));
 
 import {
@@ -43,15 +44,47 @@ describe('auto-join setting helpers', () => {
 });
 
 describe('SettingsDialog', () => {
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     mockClient = createMockClient();
     (mockClient as any).getSettings = vi.fn().mockResolvedValue({
       auto_join_channels: 'general:all',
+      session_ttl: '24h',
+      presence_timeout: '20s',
+      alertmanager_channel: 'alerts',
     });
     (mockClient as any).setSetting = vi.fn().mockResolvedValue(undefined);
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/admin/policy')) {
+        return new Response(
+          JSON.stringify({
+            source: 'db',
+            version: 3,
+            policy_raw: '{"groups":{"admin":["alice"]}}',
+            note: 'initial DB import',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/v1/admin/roles')) {
+        return new Response(
+          JSON.stringify({
+            roles: [
+              { name: 'super_admin', built_in: true, permissions: ['manage_roles', 'send'] },
+              { name: 'user', built_in: true, permissions: ['send'] },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     while (disposers.length > 0) {
       disposers.pop()?.();
     }
@@ -87,7 +120,11 @@ describe('SettingsDialog', () => {
 
     expect(el.querySelectorAll('.sf-settings__row')).toHaveLength(2);
 
-    // Click Save -> persists canonical setting string and closes.
+    // Edit session_ttl runtime override.
+    const ttlInput = el.querySelector('void-input[name="session_ttl"]') as HTMLElement;
+    ttlInput.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: '48h' } }));
+
+    // Click Save -> persists canonical setting string + modified runtime override and closes.
     const buttons = el.querySelectorAll('void-dialog-actions void-button');
     const saveBtn = buttons[1] as HTMLElement;
     saveBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
@@ -97,6 +134,120 @@ describe('SettingsDialog', () => {
       'auto_join_channels',
       'general:all,alerts:mentions',
     );
+    expect((mockClient as any).setSetting).toHaveBeenCalledWith('session_ttl', '48h');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('validates and saves DB-managed policy and displays protected super_admin role', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/admin/policy') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            source: 'db',
+            version: 2,
+            policy_raw: '{"groups":{"admin":["alice"]}}',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/admin/policy/validate') && method === 'POST') {
+        return new Response(JSON.stringify({ valid: true }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/policy') && method === 'PUT') {
+        return new Response(JSON.stringify({ source: 'db', version: 3 }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/roles')) {
+        return new Response(
+          JSON.stringify({
+            roles: [
+              { name: 'super_admin', built_in: true, permissions: ['manage_roles', 'send'] },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const el = renderInto(() => (
+      <SettingsDialog open={true} channels={[]} onClose={() => {}} />
+    ));
+    await flushPromises();
+
+    // Roles tab renders super_admin with Protected badge.
+    expect(el.textContent).toContain('super_admin');
+    expect(el.textContent).toContain('Protected');
+
+    // Policy tab Validate & Save Policy actions hit admin policy endpoints.
+    const policyTab = el.querySelector('void-tabs-content[value="policy"]') as HTMLElement;
+    expect(policyTab.textContent).toContain('DB-managed (v2)');
+
+    const textarea = policyTab.querySelector('void-textarea[name="policy_raw"]') as HTMLElement;
+    textarea.dispatchEvent(
+      new CustomEvent('void-input', { bubbles: true, detail: { value: '{"groups":{"admin":["bob"]}}' } }),
+    );
+
+    const actionBtns = policyTab.querySelectorAll('void-actions void-button');
+    actionBtns[0].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await flushPromises();
+    expect(policyTab.textContent).toContain('Policy syntax and structure are valid.');
+
+    actionBtns[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/admin/policy',
+      expect.objectContaining({ method: 'PUT' }),
+    );
+  });
+
+  it('shows read-only banner and Import button when policy is file-backed', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/admin/policy') && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            source: 'file',
+            path: '/etc/sharkfin/policy.hujson',
+            version: 0,
+            policy_raw: '{}',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/v1/admin/policy/import') && method === 'POST') {
+        return new Response(JSON.stringify({ version: 1, active_in_memory: false }), { status: 201 });
+      }
+      if (url.endsWith('/api/v1/admin/roles')) {
+        return new Response(JSON.stringify({ roles: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const el = renderInto(() => (
+      <SettingsDialog open={true} channels={[]} onClose={() => {}} />
+    ));
+    await flushPromises();
+
+    const policyTab = el.querySelector('void-tabs-content[value="policy"]') as HTMLElement;
+    expect(policyTab.textContent).toContain('File-backed (read-only)');
+    expect(policyTab.textContent).toContain('/etc/sharkfin/policy.hujson');
+
+    const btns = Array.from(policyTab.querySelectorAll('void-actions void-button'));
+    const importBtn = btns.find((b) => b.textContent?.includes('Import file to DB')) as HTMLElement;
+    expect(importBtn).toBeTruthy();
+
+    importBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await flushPromises();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/admin/policy/import',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(policyTab.textContent).toContain('Imported policy revision v1 into DB');
   });
 });

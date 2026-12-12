@@ -58,6 +58,10 @@ func (h *WSHandler) SetBootstrapSuperAdmins(boot *auth.BootstrapSuperAdmins) {
 	h.bootstrap = boot
 }
 
+func (h *WSHandler) effectivePongTimeout() time.Duration {
+	return resolveDurationSetting(h.store, domain.SettingPresenceTimeout, h.pongTimeout, 5*time.Second)
+}
+
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.bootstrap)
 	if err != nil {
@@ -88,7 +92,8 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	username := localIdentity.Username
 	identityID := localIdentity.ID
 	senderType := localIdentity.Type
-	pingInterval := h.pongTimeout / 2
+	pongTimeout := h.effectivePongTimeout()
+	pingInterval := pongTimeout / 2
 
 	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, send: make(chan []byte, 256), hub: h.hub}
 	h.hub.Register(client)
@@ -105,9 +110,9 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// Set up keepalive
-	conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+	conn.SetReadDeadline(time.Now().Add(pongTimeout))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(h.pongTimeout))
+		conn.SetReadDeadline(time.Now().Add(pongTimeout))
 		return nil
 	})
 
@@ -951,14 +956,17 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	if d.Key == domain.SettingAutoJoinChannels {
-		normalized, err := validateAndNormalizeAutoJoinSetting(d.Value)
-		if err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
-		}
-		d.Value = normalized
+	d.Key = strings.TrimSpace(d.Key)
+	if d.Key == "" {
+		sendError(sendCh, ref, "key is required")
+		return
 	}
+	normalized, err := validateAndNormalizeSetting(d.Key, d.Value)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	d.Value = normalized
 	if err := h.store.SetSetting(d.Key, d.Value); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

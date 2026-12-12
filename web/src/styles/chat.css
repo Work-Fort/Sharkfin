@@ -50,8 +50,9 @@
   min-width: 0;
   font-size: var(--void-text-sm);
   line-height: 1.25;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sf-dm__name,
 .sf-picker__name {
@@ -469,7 +470,8 @@
     display: inline-flex;
   }
 
-  .sf-standalone__sidebar {
+  .sf-standalone__sidebar,
+  .sf-sidebar-resizer {
     display: none;
   }
 
@@ -597,4 +599,83 @@ body,
   font-size: var(--void-text-sm);
   font-weight: 500;
   color: var(--void-color-text);
+}
+
+.sf-sidebar-resizer {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--void-color-border);
+  touch-action: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.sf-sidebar-resizer:hover,
+.sf-sidebar-resizer:focus-visible,
+.sf-sidebar-resizer--active {
+  background: color-mix(in srgb, var(--void-color-accent) 20%, transparent);
+  border-left-color: var(--void-color-accent);
+  outline: none;
+}
+
+.sf-settings__section-title {
+  margin: 0;
+  font-size: var(--void-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--void-color-text-muted);
+}
+
+.sf-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--void-space-sm);
+}
+
+.sf-policy__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-sm);
+}
+
+.sf-policy__path {
+  font-size: var(--void-text-xs);
+  font-family: var(--void-font-mono, monospace);
+  color: var(--void-color-text-muted);
+  word-break: break-all;
+}
+
+.sf-policy__editor {
+  font-family: var(--void-font-mono, monospace);
+}
+
+.sf-roles__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  padding: var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm, 6px);
+}
+
+.sf-roles__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
+}
+
+.sf-roles__name {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  color: var(--void-color-text);
+}
+
+.sf-roles__perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
 }

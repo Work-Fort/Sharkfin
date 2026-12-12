@@ -33,8 +33,20 @@ func NewSessionManager(store domain.Store, ttl time.Duration) *SessionManager {
 	return &SessionManager{store: store, ttl: ttl}
 }
 
-// TTL returns the configured session lifetime.
+// TTL returns the configured session lifetime, honoring any valid DB override.
 func (m *SessionManager) TTL() time.Duration {
+	if m == nil {
+		return DefaultSessionTTL
+	}
+	if m.store != nil {
+		if raw, err := m.store.GetSetting(domain.SettingSessionTTL); err == nil {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				if d, err := time.ParseDuration(trimmed); err == nil && d >= time.Minute {
+					return d
+				}
+			}
+		}
+	}
 	return m.ttl
 }
 
@@ -64,7 +76,7 @@ func (m *SessionManager) createWithPrefix(identityID, authMethod string, groups 
 		return "", time.Time{}, fmt.Errorf("generate session token: %w", err)
 	}
 	rawToken = prefix + hex.EncodeToString(buf)
-	expiresAt = time.Now().UTC().Add(m.ttl)
+	expiresAt = time.Now().UTC().Add(m.TTL())
 	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, groups, expiresAt); err != nil {
 		return "", time.Time{}, err
 	}

@@ -108,7 +108,10 @@ const (
 
 // Server setting keys persisted in SettingsStore.
 const (
-	SettingAutoJoinChannels = "auto_join_channels"
+	SettingAutoJoinChannels    = "auto_join_channels"
+	SettingSessionTTL          = "session_ttl"
+	SettingPresenceTimeout     = "presence_timeout"
+	SettingAlertmanagerChannel = "alertmanager_channel"
 )
 
 // ValidNotifyLevel reports whether level is one of all, mentions, or none.

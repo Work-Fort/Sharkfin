@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/log"
 
@@ -96,6 +97,76 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	}
 
 	return caller, localIdent, nil
+}
+
+// validateAndNormalizeSetting validates and normalizes known server settings.
+// Empty string clears runtime overrides so server startup flags act as fallback.
+func validateAndNormalizeSetting(key, raw string) (string, error) {
+	switch key {
+	case domain.SettingAutoJoinChannels:
+		return validateAndNormalizeAutoJoinSetting(raw)
+	case domain.SettingSessionTTL:
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return "", nil
+		}
+		d, err := time.ParseDuration(trimmed)
+		if err != nil {
+			return "", fmt.Errorf("invalid session_ttl duration %q: %w", trimmed, err)
+		}
+		if d < time.Minute {
+			return "", fmt.Errorf("session_ttl must be at least 1m (got %s)", d)
+		}
+		return d.String(), nil
+	case domain.SettingPresenceTimeout:
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return "", nil
+		}
+		d, err := time.ParseDuration(trimmed)
+		if err != nil {
+			return "", fmt.Errorf("invalid presence_timeout duration %q: %w", trimmed, err)
+		}
+		if d < 5*time.Second {
+			return "", fmt.Errorf("presence_timeout must be at least 5s (got %s)", d)
+		}
+		return d.String(), nil
+	case domain.SettingAlertmanagerChannel:
+		trimmed := strings.TrimPrefix(strings.TrimSpace(raw), "#")
+		if trimmed == "" {
+			return "", nil
+		}
+		if err := domain.ValidateChannelName(trimmed); err != nil {
+			return "", err
+		}
+		if trimmed == "all" {
+			return "", fmt.Errorf("channel name %q is reserved", trimmed)
+		}
+		return trimmed, nil
+	default:
+		return strings.TrimSpace(raw), nil
+	}
+}
+
+// resolveDurationSetting reads key from store and returns it when it parses to
+// a duration >= minVal; otherwise it returns fallback.
+func resolveDurationSetting(store domain.Store, key string, fallback, minVal time.Duration) time.Duration {
+	if store == nil {
+		return fallback
+	}
+	raw, err := store.GetSetting(key)
+	if err != nil {
+		return fallback
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil || d < minVal {
+		return fallback
+	}
+	return d
 }
 
 // validateAndNormalizeAutoJoinSetting parses and validates a comma-separated

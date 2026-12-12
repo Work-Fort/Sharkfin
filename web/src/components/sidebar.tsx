@@ -153,6 +153,7 @@ export function ChannelSidebar(props: SidebarProps) {
                     >
                       <span class="sf-channel__hash">#</span>
                       <span
+                        title={`#${ch.name}`}
                         class={`sf-channel__name${
                           ch.member ? '' : ' sf-channel__name--unjoined'
                         }${hasMentions() ? ' sf-channel__name--mentioned' : ''}`}

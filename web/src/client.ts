@@ -17,6 +17,19 @@ export function getWebSocketUrl(): string {
 
 export { getUIHealthUrl } from './lib/rollout';
 
+/**
+ * Derive the API base path prefix (empty string in standalone mode, or the
+ * Scope BFF fort proxy prefix when mounted under /forts/{fort}/...).
+ */
+export function getApiBaseUrl(): string {
+  if (typeof location === 'undefined') return '';
+  const match = location.pathname.match(/^\/forts\/([^/]+)/);
+  if (match) {
+    return `/forts/${match[1]}/api/sharkfin`;
+  }
+  return '';
+}
+
 let _client: SharkfinClient | null = null;
 
 /** Get or create the singleton SharkfinClient. */
