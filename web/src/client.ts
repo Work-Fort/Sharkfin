@@ -15,6 +15,8 @@ export function getWebSocketUrl(): string {
   return `${proto}//${location.host}/ws`;
 }
 
+export { getUIHealthUrl } from './lib/rollout';
+
 let _client: SharkfinClient | null = null;
 
 /** Get or create the singleton SharkfinClient. */

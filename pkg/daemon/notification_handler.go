@@ -19,6 +19,7 @@ import (
 const (
 	defaultNotifPingInterval = 60 * time.Second
 	defaultNotifPongTimeout  = 150 * time.Second
+	maxNotifDelay            = 300 * time.Second
 	maxNotifBodyRunes        = 200
 )
 
@@ -34,6 +35,20 @@ type notificationPayload struct {
 	Urgency     string `json:"urgency"` // "passive" or "active"
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
+}
+
+// dismissPayload tells mobile/client subscribers to clear already-delivered
+// notifications for a channel once the user reads them elsewhere.
+type dismissPayload struct {
+	Type    string `json:"type"`
+	Channel string `json:"channel"`
+	UpToID  int64  `json:"up_to_id"`
+}
+
+type pendingNotif struct {
+	channelID int64
+	payload   *notificationPayload
+	timer     *time.Timer
 }
 
 // handleNotificationSubscribe upgrades to WebSocket and streams pre-classified
@@ -56,12 +71,20 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 
 	sinceID, hasSince := parseSinceID(r)
 	pingInterval, pongTimeout := parseNotifKeepalive(r)
+	delay := parseNotifDelay(r)
+	wantDismiss := delay > 0 || r.URL.Query().Get("dismiss") == "true" || r.URL.Query().Get("dismiss") == "1"
 	fullBody := r.URL.Query().Get("full_body") == "true" || r.URL.Query().Get("full_body") == "1"
 
 	// Subscribe BEFORE upgrading to WebSocket so events published immediately
 	// after the client receives HTTP 101 cannot race ahead of subscription.
 	sub := h.hub.bus.Subscribe(domain.EventMessageNew)
 	defer sub.Close()
+
+	var readSub domain.Subscription
+	if delay > 0 || wantDismiss {
+		readSub = h.hub.bus.Subscribe(domain.EventReadCursorUpdated)
+		defer readSub.Close()
+	}
 
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
@@ -111,8 +134,57 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		}
 	}()
 
-	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
+	pending := make(map[int64]*pendingNotif)
+	dueCh := make(chan int64, 64)
+	connDone := make(chan struct{})
+	lastDismissed := make(map[string]int64)
 	lastSentID := sinceID
+	defer func() {
+		close(connDone)
+		for _, p := range pending {
+			p.timer.Stop()
+		}
+	}()
+
+	isAlreadyRead := func(channelID, msgID int64) bool {
+		if msgID <= 0 || channelID <= 0 {
+			return false
+		}
+		rc, err := h.store.GetReadCursor(identityID, channelID)
+		return err == nil && rc != nil && rc.LastReadMessageID >= msgID
+	}
+
+	writeNotif := func(n *notificationPayload) bool {
+		data, err := json.Marshal(n)
+		if err != nil {
+			return true
+		}
+		conn.SetWriteDeadline(time.Now().Add(pingInterval))
+		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+			return false
+		}
+		if n.ID > lastSentID {
+			lastSentID = n.ID
+		}
+		return true
+	}
+
+	schedulePending := func(chID int64, n *notificationPayload, wait time.Duration) {
+		if existing, ok := pending[n.ID]; ok {
+			existing.timer.Stop()
+			delete(pending, n.ID)
+		}
+		msgID := n.ID
+		t := time.AfterFunc(wait, func() {
+			select {
+			case dueCh <- msgID:
+			case <-connDone:
+			}
+		})
+		pending[msgID] = &pendingNotif{channelID: chID, payload: n, timer: t}
+	}
+
+	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
 	if hasSince {
 		missed, err := h.store.GetMessagesSince(identityID, sinceID, 200)
 		if err != nil {
@@ -144,20 +216,26 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					ThreadID:           nm.ThreadID,
 					Metadata:           nm.Metadata,
 				}
-				n := h.classifyNotification(evt, username, identityID, fullBody)
+				n, chID := h.classifyNotificationWithChannel(evt, username, identityID, fullBody)
 				if n == nil {
 					continue
 				}
-				data, err := json.Marshal(n)
-				if err != nil {
-					continue
+				if delay > 0 {
+					if isAlreadyRead(chID, nm.ID) {
+						if nm.ID > lastSentID {
+							lastSentID = nm.ID
+						}
+						continue
+					}
+					if !nm.CreatedAt.IsZero() {
+						if remaining := delay - time.Since(nm.CreatedAt); remaining > 0 {
+							schedulePending(chID, n, remaining)
+							continue
+						}
+					}
 				}
-				conn.SetWriteDeadline(time.Now().Add(pingInterval))
-				if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				if !writeNotif(n) {
 					return
-				}
-				if nm.ID > lastSentID {
-					lastSentID = nm.ID
 				}
 			}
 		}
@@ -167,6 +245,10 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	defer ticker.Stop()
 
 	eventCh := sub.Events()
+	var readCh <-chan domain.Event
+	if readSub != nil {
+		readCh = readSub.Events()
+	}
 
 	for {
 		select {
@@ -185,21 +267,64 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				continue
 			}
 
-			notification := h.classifyNotification(msg, username, identityID, fullBody)
+			notification, chID := h.classifyNotificationWithChannel(msg, username, identityID, fullBody)
 			if notification == nil {
 				continue
 			}
 
-			data, err := json.Marshal(notification)
-			if err != nil {
+			if delay > 0 && msg.MessageID > 0 {
+				if isAlreadyRead(chID, msg.MessageID) {
+					continue
+				}
+				schedulePending(chID, notification, delay)
 				continue
 			}
-			conn.SetWriteDeadline(time.Now().Add(pingInterval))
-			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+
+			if !writeNotif(notification) {
 				return
 			}
-			if msg.MessageID > lastSentID {
-				lastSentID = msg.MessageID
+
+		case msgID := <-dueCh:
+			p, ok := pending[msgID]
+			if !ok {
+				continue
+			}
+			delete(pending, msgID)
+			if isAlreadyRead(p.channelID, msgID) {
+				continue
+			}
+			if !writeNotif(p.payload) {
+				return
+			}
+
+		case evt, ok := <-readCh:
+			if !ok {
+				readCh = nil
+				continue
+			}
+			rcEvt, ok := evt.Payload.(domain.ReadCursorEvent)
+			if !ok || rcEvt.IdentityID != identityID {
+				continue
+			}
+			for id, p := range pending {
+				if p.channelID == rcEvt.ChannelID && p.payload.ID <= rcEvt.LastReadMessageID {
+					p.timer.Stop()
+					delete(pending, id)
+				}
+			}
+			if wantDismiss && rcEvt.ChannelName != "" && rcEvt.LastReadMessageID > lastDismissed[rcEvt.ChannelName] {
+				dFrame, err := json.Marshal(dismissPayload{
+					Type:    "dismiss",
+					Channel: rcEvt.ChannelName,
+					UpToID:  rcEvt.LastReadMessageID,
+				})
+				if err == nil {
+					conn.SetWriteDeadline(time.Now().Add(pingInterval))
+					if err := conn.WriteMessage(websocket.TextMessage, dFrame); err != nil {
+						return
+					}
+					lastDismissed[rcEvt.ChannelName] = rcEvt.LastReadMessageID
+				}
 			}
 
 		case <-jsonPongCh:
@@ -263,10 +388,30 @@ func parseNotifKeepalive(r *http.Request) (pingInterval, pongTimeout time.Durati
 	return pingInterval, pongTimeout
 }
 
+func parseNotifDelay(r *http.Request) time.Duration {
+	raw := r.URL.Query().Get("delay")
+	if raw == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0
+	}
+	if d > maxNotifDelay {
+		return maxNotifDelay
+	}
+	return d
+}
+
 // classifyNotification determines the notification type for a message event
 // relative to the subscribing user. Returns nil if the user should not be
 // notified (e.g. not a member of the channel).
 func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, identityID string, fullBody ...bool) *notificationPayload {
+	n, _ := h.classifyNotificationWithChannel(msg, username, identityID, fullBody...)
+	return n
+}
+
+func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, username, identityID string, fullBody ...bool) (*notificationPayload, int64) {
 	wantFull := len(fullBody) > 0 && fullBody[0]
 	body := msg.Body
 	if !wantFull {
@@ -285,11 +430,11 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 
 	ch, err := h.store.GetChannelByName(msg.ChannelName)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	isMember, level, err := h.store.GetChannelNotifyLevel(ch.ID, identityID)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	if !isMember {
 		if ch.Public && ch.Type != "dm" && mentioned {
@@ -304,15 +449,15 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
-			}
+			}, ch.ID
 		}
-		return nil
+		return nil, 0
 	}
 
 	// DM — always active urgency for the other participant unless explicitly muted.
 	if msg.ChannelType == "dm" {
 		if level == domain.NotifyNone {
-			return nil
+			return nil, 0
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
@@ -325,15 +470,15 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 			Urgency:     "active",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
-		}
+		}, ch.ID
 	}
 
 	switch level {
 	case domain.NotifyNone:
-		return nil
+		return nil, 0
 	case domain.NotifyMentions:
 		if !mentioned {
-			return nil
+			return nil, 0
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
@@ -346,7 +491,7 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 			Urgency:     "active",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
-		}
+		}, ch.ID
 	default: // domain.NotifyAll
 		if mentioned {
 			return &notificationPayload{
@@ -360,7 +505,7 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
-			}
+			}, ch.ID
 		}
 		if isAlertmanagerMessage(msg.Metadata) {
 			return &notificationPayload{
@@ -374,7 +519,7 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
-			}
+			}, ch.ID
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
@@ -387,7 +532,7 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 			Urgency:     "passive",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
-		}
+		}, ch.ID
 	}
 }
 

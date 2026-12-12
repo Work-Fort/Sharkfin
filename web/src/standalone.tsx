@@ -17,6 +17,7 @@ import type { BroadcastMessage } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { dmPeerName } from './lib/dm';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
+import { isUnsafeToReload, updateAvailable } from './lib/rollout';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 
 export { buildLoginUrl };
@@ -149,6 +150,23 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   });
 
   createEffect(() => {
+    const update = updateAvailable();
+    if (!update || typeof window === 'undefined') return;
+    const tryReload = () => {
+      if (!isUnsafeToReload()) {
+        window.location.reload();
+      }
+    };
+    tryReload();
+    const timer = window.setInterval(tryReload, 2000);
+    window.addEventListener('focusout', tryReload);
+    onCleanup(() => {
+      window.clearInterval(timer);
+      window.removeEventListener('focusout', tryReload);
+    });
+  });
+
+  createEffect(() => {
     const active = channels.activeChannel();
     const dmList = channels.dms();
     const activeDm = dmList.find((d) => d.channel === active);
@@ -278,6 +296,19 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           Sign out
         </void-button>
       </void-nav-bar>
+
+      <Show when={updateAvailable()}>
+        <void-banner color="info">
+          <void-banner-description>
+            A new version of Sharkfin is ready — refreshing automatically once idle.
+          </void-banner-description>
+          <void-banner-actions>
+            <void-button size="sm" variant="filled" on:void-click={() => window.location.reload()}>
+              Refresh now
+            </void-button>
+          </void-banner-actions>
+        </void-banner>
+      </Show>
 
       <div class="sf-standalone__body">
         <void-sidebar class="sf-standalone__sidebar">

@@ -56,6 +56,20 @@ func markReadAndBroadcast(
 			t = userType
 		}
 		hub.BroadcastReadCursor(ch.ID, ch.UUID, ch.Name, u, t, after.LastReadMessageID, after.UpdatedAt, store)
+		if hub.bus != nil {
+			hub.bus.Publish(domain.Event{
+				Type: domain.EventReadCursorUpdated,
+				Payload: domain.ReadCursorEvent{
+					ChannelID:         ch.ID,
+					ChannelUUID:       ch.UUID,
+					ChannelName:       ch.Name,
+					IdentityID:        identityID,
+					Username:          u,
+					LastReadMessageID: after.LastReadMessageID,
+					UpdatedAt:         after.UpdatedAt,
+				},
+			})
+		}
 	}
 	return nil
 }

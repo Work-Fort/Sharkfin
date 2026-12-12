@@ -656,3 +656,87 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 	require.Equal(t, m2+2, live.ID)
 	require.Equal(t, "Mention in #chan-other", live.Title)
 }
+
+func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T) {
+	store, hub, wh := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+
+	chGen, err := store.GetChannelByName("general")
+	require.NoError(t, err)
+	require.NoError(t, store.AddChannelMember(chGen.ID, alice.ID))
+	require.NoError(t, store.AddChannelMember(chGen.ID, bob.ID))
+	require.NoError(t, store.SetChannelNotifyLevel(chGen.ID, alice.ID, domain.NotifyAll))
+
+	// Offline message already marked read should NOT be replayed when delay > 0.
+	mRead, err := store.SendMessage(chGen.ID, bob.ID, "already read", nil, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, store.MarkRead(alice.ID, chGen.ID, &mRead))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?since=0&delay=350ms"
+	conn1, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	require.NoError(t, err)
+
+	// 1. Live message read BEFORE delay expires: notification suppressed, dismiss emitted.
+	mSuppressed, err := store.SendMessage(chGen.ID, bob.ID, "read quickly", nil, nil, nil)
+	require.NoError(t, err)
+	hub.BroadcastMessage(chGen.ID, chGen.UUID, chGen.Name, "channel", domain.Message{
+		ID: mSuppressed, From: "bob", FromType: "user", Body: "read quickly", CreatedAt: time.Now(),
+	}, nil, nil, store)
+
+	time.Sleep(20 * time.Millisecond)
+	require.NoError(t, markReadAndBroadcast(store, hub, chGen, alice.ID, "alice", "user", &mSuppressed))
+
+	conn1.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	var frame1 struct {
+		Type    string `json:"type"`
+		ID      int64  `json:"id"`
+		Channel string `json:"channel"`
+		UpToID  int64  `json:"up_to_id"`
+	}
+	require.NoError(t, conn1.ReadJSON(&frame1))
+	require.Equal(t, "dismiss", frame1.Type)
+	require.Equal(t, "general", frame1.Channel)
+	require.Equal(t, mSuppressed, frame1.UpToID)
+
+	// Confirm no delayed notification arrives past the 350ms delay window.
+	conn1.SetReadDeadline(time.Now().Add(420 * time.Millisecond))
+	var stray map[string]any
+	err = conn1.ReadJSON(&stray)
+	require.Error(t, err)
+	conn1.Close()
+
+	// 2. Live message NOT read within delay: delivered on a fresh connection, and subsequent mark_read sends dismiss.
+	wsURL2 := "ws" + strings.TrimPrefix(srv.URL, "http") + "?delay=150ms"
+	conn2, _, err := websocket.DefaultDialer.Dial(wsURL2, nil)
+	require.NoError(t, err)
+	defer conn2.Close()
+
+	mUnread, err := store.SendMessage(chGen.ID, bob.ID, "stays unread", nil, nil, nil)
+	require.NoError(t, err)
+	hub.BroadcastMessage(chGen.ID, chGen.UUID, chGen.Name, "channel", domain.Message{
+		ID: mUnread, From: "bob", FromType: "user", Body: "stays unread", CreatedAt: time.Now(),
+	}, nil, nil, store)
+
+	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
+	var delivered notificationPayload
+	require.NoError(t, conn2.ReadJSON(&delivered))
+	require.Equal(t, mUnread, delivered.ID)
+	require.Equal(t, "general", delivered.Channel)
+
+	require.NoError(t, markReadAndBroadcast(store, hub, chGen, alice.ID, "alice", "user", &mUnread))
+	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
+	var frame2 dismissPayload
+	require.NoError(t, conn2.ReadJSON(&frame2))
+	require.Equal(t, "dismiss", frame2.Type)
+	require.Equal(t, "general", frame2.Channel)
+	require.Equal(t, mUnread, frame2.UpToID)
+}

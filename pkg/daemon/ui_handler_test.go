@@ -13,7 +13,7 @@ import (
 
 func TestUIHealthReturnsManifest(t *testing.T) {
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, "", nil)
+	registerUIRoutes(mux, "", nil, "v0.28.0")
 
 	req := httptest.NewRequest("GET", "/ui/health", nil)
 	rec := httptest.NewRecorder()
@@ -45,6 +45,12 @@ func TestUIHealthReturnsManifest(t *testing.T) {
 	if health.NotificationPath != "/notifications/subscribe" {
 		t.Fatalf("expected notification_path=/notifications/subscribe, got %s", health.NotificationPath)
 	}
+	if health.Version != "v0.28.0" {
+		t.Fatalf("expected version=v0.28.0, got %s", health.Version)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("expected Cache-Control=no-cache, got %q", cc)
+	}
 }
 
 func TestUIStaticFileServing(t *testing.T) {
@@ -54,7 +60,7 @@ func TestUIStaticFileServing(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, dir, nil)
+	registerUIRoutes(mux, dir, nil, "")
 
 	req := httptest.NewRequest("GET", "/ui/test.js", nil)
 	rec := httptest.NewRecorder()
@@ -70,7 +76,7 @@ func TestUIStaticFileServing(t *testing.T) {
 
 func TestUINoStaticWhenDirEmpty(t *testing.T) {
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, "", nil)
+	registerUIRoutes(mux, "", nil, "")
 
 	req := httptest.NewRequest("GET", "/ui/test.js", nil)
 	rec := httptest.NewRecorder()
@@ -87,7 +93,7 @@ func TestUIEmbeddedFS(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, "", fsys)
+	registerUIRoutes(mux, "", fsys, "")
 
 	req := httptest.NewRequest("GET", "/ui/test.js", nil)
 	rec := httptest.NewRecorder()
@@ -109,10 +115,21 @@ func TestUIRootAndAssetsEmbeddedFS(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, "", fsys)
+	registerUIRoutes(mux, "", fsys, "v0.28.0")
 
-	req := httptest.NewRequest("GET", "/", nil)
+	req := httptest.NewRequest("GET", "/ui/health", nil)
 	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var health uiHealthResponse
+	if err := json.NewDecoder(rec.Body).Decode(&health); err != nil {
+		t.Fatal(err)
+	}
+	if health.UIHash == "" {
+		t.Fatalf("expected non-empty ui_hash when embedded dist exists")
+	}
+
+	req = httptest.NewRequest("GET", "/", nil)
+	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Body.String() != "<html>sharkfin</html>" {
 		t.Fatalf("GET / expected 200 HTML, got %d %q", rec.Code, rec.Body.String())
@@ -156,7 +173,7 @@ func TestUIRootReturns404WithoutIndex(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	registerUIRoutes(mux, "", fsys)
+	registerUIRoutes(mux, "", fsys, "")
 
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()

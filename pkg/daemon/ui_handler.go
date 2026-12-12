@@ -2,9 +2,14 @@
 package daemon
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,15 +23,53 @@ type uiHealthResponse struct {
 	Route            string   `json:"route"`
 	WSPaths          []string `json:"ws_paths"`
 	NotificationPath string   `json:"notification_path,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	UIHash           string   `json:"ui_hash,omitempty"`
+}
+
+func computeUIHash(uiDir string, embeddedFS fs.FS) string {
+	candidates := []string{"index.html", "remoteEntry.js"}
+	h := sha256.New()
+	hashedAny := false
+	for _, name := range candidates {
+		var data []byte
+		if uiDir != "" {
+			b, err := os.ReadFile(filepath.Join(uiDir, name))
+			if err == nil {
+				data = b
+			}
+		} else if embeddedFS != nil {
+			f, err := embeddedFS.Open("dist/" + name)
+			if err == nil {
+				b, readErr := io.ReadAll(io.LimitReader(f, 4<<20))
+				_ = f.Close()
+				if readErr == nil {
+					data = b
+				}
+			}
+		}
+		if len(data) > 0 {
+			hashedAny = true
+			_, _ = h.Write([]byte(name))
+			_, _ = h.Write([]byte{0})
+			_, _ = h.Write(data)
+		}
+	}
+	if !hashedAny {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 // registerUIRoutes adds the /ui/health probe and static file serving.
 // If uiDir is set, files are served from disk (dev mode).
 // Otherwise, embeddedFS is used (production mode with go:embed).
 // If both are empty/nil, only /ui/health is registered.
-func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS) {
+func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, version string) {
+	uiHash := computeUIHash(uiDir, embeddedFS)
 	mux.HandleFunc("GET /ui/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-cache")
 		json.NewEncoder(w).Encode(uiHealthResponse{
 			Status:           "ok",
 			Name:             "sharkfin",
@@ -34,6 +77,8 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS) {
 			Route:            "/chat",
 			WSPaths:          []string{"/ws", "/presence"},
 			NotificationPath: "/notifications/subscribe",
+			Version:          version,
+			UIHash:           uiHash,
 		})
 	})
 

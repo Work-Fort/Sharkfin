@@ -70,6 +70,8 @@ type watchOptions struct {
 	noState         bool
 	pingInterval    time.Duration
 	pongTimeout     time.Duration
+	clientVersion   string
+	versionWarned   bool
 	out             io.Writer
 }
 
@@ -100,6 +102,7 @@ first matching notification, drains any burst within --burst, saves the resume
 cursor, and exits 0 — ideal for waking agents from background tasks.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.clientVersion = cmd.Root().Version
 			applyEnvDefaults(&opts, cmd.OutOrStdout())
 			return runWatch(cmd.Context(), &opts)
 		},
@@ -734,6 +737,11 @@ func consumeStream(
 		}
 		return false, err
 	}
+	if resp != nil && !opts.versionWarned {
+		if config.WarnIfServerNewer(opts.clientVersion, resp.Header.Get("X-Sharkfin-Version"), os.Stderr) {
+			opts.versionWarned = true
+		}
+	}
 	defer conn.Close()
 
 	if opts.pongTimeout > 0 {
@@ -806,7 +814,7 @@ func consumeStream(
 			if err := json.Unmarshal(item.data, &n); err != nil {
 				continue
 			}
-			if n.Type == "pong" || n.Channel == "" {
+			if n.Type != "" || n.Channel == "" {
 				continue
 			}
 

@@ -30,6 +30,7 @@ type sendOptions struct {
 	caCert          string
 	threadID        int64
 	format          string
+	clientVersion   string
 	stdin           io.Reader
 	out             io.Writer
 }
@@ -50,6 +51,7 @@ passed as command-line arguments.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.addr = viper.GetString("daemon")
+			opts.clientVersion = cmd.Root().Version
 			opts.clientCert = firstNonEmpty(opts.clientCert, os.Getenv("SHARKFIN_CLIENT_CERT"))
 			opts.clientKey = firstNonEmpty(opts.clientKey, os.Getenv("SHARKFIN_CLIENT_KEY"))
 			opts.caCert = firstNonEmpty(opts.caCert, os.Getenv("SHARKFIN_CA_CERT"))
@@ -155,6 +157,7 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		return fmt.Errorf("post message: %w", err)
 	}
 	defer resp.Body.Close()
+	config.WarnIfServerNewer(opts.clientVersion, resp.Header.Get("X-Sharkfin-Version"), os.Stderr)
 
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

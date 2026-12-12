@@ -193,7 +193,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	seedInitialChannels(cfg.Store, polReloader, cfg.SeedChannels, amChannel)
 
 	primaryMux := http.NewServeMux()
-	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist)
+	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
 	if oidcProvider != nil {
 		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
 		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader))
@@ -214,7 +214,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		closers:        closers,
 		httpServer: &http.Server{
 			Addr:              cfg.Addr,
-			Handler:           primaryMux,
+			Handler:           versionHeaderMiddleware(cfg.Version, primaryMux),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       15 * time.Second,
 			WriteTimeout:      15 * time.Second,
@@ -233,14 +233,14 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			MTLSSANSuffix: cfg.MTLS.SANSuffix,
 		})
 		mtlsMux := http.NewServeMux()
-		registerUIRoutes(mtlsMux, "", nil) // health check only on agent mTLS listener
+		registerUIRoutes(mtlsMux, "", nil, cfg.Version) // health check only on agent mTLS listener
 		registerAPIRoutes(mtlsMux, mtlsMW)
 
 		srv.mtlsAddr = cfg.MTLS.Addr
 		srv.mtlsTLSConfig = mtlsRel.TLSConfig()
 		srv.mtlsServer = &http.Server{
 			Addr:              cfg.MTLS.Addr,
-			Handler:           mtlsMux,
+			Handler:           versionHeaderMiddleware(cfg.Version, mtlsMux),
 			TLSConfig:         srv.mtlsTLSConfig,
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       15 * time.Second,
@@ -294,4 +294,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return err
 	}
 	return s.store.Close()
+}
+
+func versionHeaderMiddleware(version string, next http.Handler) http.Handler {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if w.Header().Get("X-Sharkfin-Version") == "" {
+			w.Header().Set("X-Sharkfin-Version", v)
+		}
+		next.ServeHTTP(w, r)
+	})
 }

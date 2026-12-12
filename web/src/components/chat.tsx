@@ -6,6 +6,7 @@ import { initApp, getStores, connectionState, disconnected, loading, currentUser
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
+import { startRolloutMonitor } from '../lib/rollout';
 import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '../lib/sound';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
@@ -217,6 +218,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     window.addEventListener('keydown', onKeyDown);
 
     const stopSoundUnlock = initSoundUnlock();
+    const stopRollout = startRolloutMonitor(getClient());
     const client = getClient();
     const onSoundMessage = (raw: unknown) => {
       const msg = raw as BroadcastMessage;
@@ -237,6 +239,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown);
       stopSoundUnlock();
+      stopRollout();
       client.off?.('message', onSoundMessage);
     });
   });

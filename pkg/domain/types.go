@@ -196,6 +196,17 @@ type ReadCursor struct {
 	UpdatedAt         time.Time
 }
 
+// ReadCursorEvent is the EventBus payload emitted when an identity advances its read cursor.
+type ReadCursorEvent struct {
+	ChannelID         int64
+	ChannelUUID       string
+	ChannelName       string
+	IdentityID        string
+	Username          string
+	LastReadMessageID int64
+	UpdatedAt         time.Time
+}
+
 type DMInfo struct {
 	ChannelID     int64
 	ChannelName   string
