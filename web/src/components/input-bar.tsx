@@ -3,6 +3,11 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { Channel, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import {
+  formatElapsed,
+  getWorkFortVoice,
+  type DictationStatus,
+} from '../lib/voice';
+import {
   applyCompletion,
   detectTrigger,
   filterChannels,
@@ -42,6 +47,31 @@ export function InputBar(props: InputBarProps) {
   const [selectedIndex, setSelectedIndex] = createSignal(0);
   const [dismissedKey, setDismissedKey] = createSignal('');
   const [isTouchInput, setIsTouchInput] = createSignal(detectTouchPrimary());
+  const voiceApi = getWorkFortVoice();
+  const [voiceAvailable] = createSignal(Boolean(voiceApi));
+  const [voiceStatus, setVoiceStatus] = createSignal<DictationStatus | null>(
+    voiceApi ? voiceApi.getStatus() : null,
+  );
+
+  const isListening = () => voiceStatus()?.state === 'listening';
+  const isBusy = () => {
+    const state = voiceStatus()?.state;
+    return state === 'downloading' || state === 'loading' || state === 'transcribing';
+  };
+  const voiceButtonLabel = () => {
+    switch (voiceStatus()?.state) {
+      case 'listening':
+        return 'Stop dictation';
+      case 'downloading':
+        return `Downloading voice model (${Math.round(voiceStatus()?.progress ?? 0)}%)`;
+      case 'loading':
+        return 'Loading voice model';
+      case 'transcribing':
+        return 'Transcribing dictation';
+      default:
+        return 'Start voice dictation';
+    }
+  };
 
   const getTextarea = (): HTMLTextAreaElement | null => {
     if (!composeEl) return null;
@@ -199,6 +229,9 @@ export function InputBar(props: InputBarProps) {
     const onPointerChange = () => setIsTouchInput(detectTouchPrimary());
     mqlTouch?.addEventListener?.('change', onPointerChange);
     mqlFine?.addEventListener?.('change', onPointerChange);
+    const unsubscribeVoice = voiceApi?.subscribe((status) => {
+      setVoiceStatus(status);
+    });
 
     onCleanup(() => {
       containerEl.removeEventListener('keydown', onKeyDown, { capture: true });
@@ -206,6 +239,7 @@ export function InputBar(props: InputBarProps) {
       containerEl.removeEventListener('click', onCaretMove);
       mqlTouch?.removeEventListener?.('change', onPointerChange);
       mqlFine?.removeEventListener?.('change', onPointerChange);
+      unsubscribeVoice?.();
     });
   });
 
@@ -230,7 +264,11 @@ export function InputBar(props: InputBarProps) {
   };
 
   return (
-    <div class="sf-input" ref={containerEl}>
+    <div
+      class="sf-input"
+      ref={containerEl}
+      data-wf-voice={voiceAvailable() ? 'custom' : undefined}
+    >
       <Show when={isOpen()}>
         <div
           class="sf-autocomplete"
@@ -280,25 +318,119 @@ export function InputBar(props: InputBarProps) {
           </void-list>
         </div>
       </Show>
-      <void-compose-input
-        ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
-        aria-label={`Message #${props.channel}`}
-        placeholder={`Message #${props.channel}`}
-        attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
-        prop:keys={isTouchInput() ? { send: [] } : null}
-        on:void-input={(e: CustomEvent<{ value: string }>) => {
-          const val = e.detail.value ?? '';
-          setDraft(val);
-          syncTrigger(val);
-        }}
-        on:void-submit={(e: CustomEvent<{ value: string }>) => {
-          const text = e.detail.value.trim();
-          setDraft('');
-          setTrigger(null);
-          setDismissedKey('');
-          if (text) props.onSend(text);
-        }}
-      />
+      <Show when={voiceAvailable() && voiceStatus() && voiceStatus()!.state !== 'idle'}>
+        {(() => {
+          const st = () => voiceStatus()!;
+          return (
+            <div
+              class={`sf-voice-status${st().state === 'error' ? ' sf-voice-status--error' : ''}`}
+              role="status"
+              aria-live="polite"
+            >
+              <Show when={st().state === 'downloading'}>
+                <span>Downloading voice model… {Math.round(st().progress)}%</span>
+              </Show>
+              <Show when={st().state === 'loading'}>
+                <span>Loading voice model…</span>
+              </Show>
+              <Show when={st().state === 'listening'}>
+                <span class="sf-voice-dot" aria-hidden="true" />
+                <span>Listening · {formatElapsed(st().elapsedMs)}</span>
+                <div class="sf-voice-meter" aria-hidden="true">
+                  <div
+                    class="sf-voice-meter__fill"
+                    style={{ '--sf-voice-level': String(Math.max(0, Math.min(1, st().level))) }}
+                  />
+                </div>
+                <Show when={voiceApi?.cancel}>
+                  <void-spacer />
+                  <void-button
+                    size="sm"
+                    variant="ghost"
+                    onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                    on:void-click={() => voiceApi?.cancel?.()}
+                  >
+                    Cancel
+                  </void-button>
+                </Show>
+              </Show>
+              <Show when={st().state === 'transcribing'}>
+                <span>Transcribing…</span>
+              </Show>
+              <Show when={st().state === 'error'}>
+                <span>{st().error || 'Dictation error'}</span>
+              </Show>
+            </div>
+          );
+        })()}
+      </Show>
+      <div class="sf-input__row">
+        <void-compose-input
+          ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
+          aria-label={`Message #${props.channel}`}
+          placeholder={`Message #${props.channel}`}
+          attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
+          attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
+          prop:keys={isTouchInput() ? { send: [] } : null}
+          on:void-input={(e: CustomEvent<{ value: string }>) => {
+            const val = e.detail.value ?? '';
+            setDraft(val);
+            syncTrigger(val);
+          }}
+          on:void-submit={(e: CustomEvent<{ value: string }>) => {
+            const text = e.detail.value.trim();
+            setDraft('');
+            setTrigger(null);
+            setDismissedKey('');
+            if (text) props.onSend(text);
+          }}
+        />
+        <Show when={voiceAvailable()}>
+          <void-button
+            class={`sf-voice-btn${
+              isListening()
+                ? ' sf-voice-btn--listening'
+                : isBusy()
+                  ? ' sf-voice-btn--busy'
+                  : voiceStatus()?.state === 'error'
+                    ? ' sf-voice-btn--error'
+                    : ''
+            }`}
+            size="sm"
+            variant={isListening() ? 'filled' : 'outline'}
+            aria-label={voiceButtonLabel()}
+            aria-pressed={isListening() ? 'true' : 'false'}
+            disabled={isBusy() || undefined}
+            onMouseDown={(e: MouseEvent) => e.preventDefault()}
+            on:void-click={() => voiceApi?.toggle({ target: composeEl })}
+          >
+            <Show
+              when={isListening()}
+              fallback={
+                <Show
+                  when={isBusy()}
+                  fallback={
+                    <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+                      <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                  }
+                >
+                  <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="4" cy="8" r="1.25" fill="currentColor" />
+                    <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+                    <circle cx="12" cy="8" r="1.25" fill="currentColor" />
+                  </svg>
+                </Show>
+              }
+            >
+              <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+              </svg>
+            </Show>
+          </void-button>
+        </Show>
+      </div>
     </div>
   );
 }
