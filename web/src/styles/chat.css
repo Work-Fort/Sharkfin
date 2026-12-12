@@ -3,7 +3,7 @@
 
 /* Sidebar */
 .sf-sidebar {
-  padding: var(--void-space-sm) var(--void-space-md);
+  padding: var(--void-space-sm);
 }
 .sf-sidebar__head {
   display: flex;
@@ -41,12 +41,12 @@
   font-size: var(--void-text-md);
   font-weight: 500;
   color: var(--void-color-text-muted);
-  width: var(--void-space-5);
+  width: auto;
   text-align: center;
   flex-shrink: 0;
 }
 .sf-channel__name {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: var(--void-text-sm);
   line-height: 1.25;
@@ -56,7 +56,7 @@
 }
 .sf-dm__name,
 .sf-picker__name {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -80,14 +80,13 @@
   padding-left: calc(var(--void-space-lg, 1rem) + var(--void-space-sm, 0.5rem));
 }
 .sf-channel__add-sub {
-  opacity: 0;
+  display: none;
   flex-shrink: 0;
-  transition: opacity 0.12s ease;
 }
 .sf-channel-item:hover .sf-channel__add-sub,
 .sf-channel-item:focus-within .sf-channel__add-sub,
 .sf-channel__add-sub:focus-visible {
-  opacity: 1;
+  display: inline-flex;
 }
 .sf-dialog__hint {
   font-size: var(--void-text-xs);

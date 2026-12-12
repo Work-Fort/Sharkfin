@@ -77,7 +77,6 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                     <Show when={u.type && u.type !== 'user'}>
                       <void-badge size="sm" variant="outline" color="info">{u.type}</void-badge>
                     </Show>
-                    <void-spacer />
                     <void-status-dot status={presenceStatus(u)} />
                   </void-list-item>
                 )}

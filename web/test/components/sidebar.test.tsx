@@ -355,4 +355,26 @@ describe('ChannelSidebar', () => {
     expect(onNewSub).toHaveBeenCalledWith(treeChannels[1]);
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('omits competing void-spacer inside channel, sub-channel, and DM rows so labels get full row width', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={[
+          { name: 'infrastructure', public: true, member: true },
+          { name: 'infrastructure-alerts', parentName: 'infrastructure', displayName: 'alerts', public: true, member: true },
+        ]}
+        dms={dms}
+        unreads={[]}
+        users={users}
+        activeChannel="infrastructure"
+        onSelectChannel={() => {}}
+        currentUsername="me"
+      />
+    ));
+    const listItems = Array.from(el.querySelectorAll('void-list-item'));
+    expect(listItems.length).toBeGreaterThanOrEqual(3);
+    for (const item of listItems) {
+      expect(item.querySelector('void-spacer')).toBeFalsy();
+    }
+  });
 });

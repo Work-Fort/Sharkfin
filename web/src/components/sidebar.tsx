@@ -216,7 +216,6 @@ export function ChannelSidebar(props: SidebarProps) {
                         >
                           {ch.parentName ? channelShortName(ch) : ch.name}
                         </span>
-                        <void-spacer />
                         <Show when={props.onNewSubChannel && canCreateChannel() && !ch.parentName && !ch.archived}>
                           <void-button
                             size="sm"
@@ -294,7 +293,6 @@ export function ChannelSidebar(props: SidebarProps) {
                                 >
                                   {channelShortName(child)}
                                 </span>
-                                <void-spacer />
                                 <Show when={cCount() > cMentions()}>
                                   <void-badge size="sm" color="info" role="status">{cCount()}</void-badge>
                                 </Show>
@@ -352,7 +350,6 @@ export function ChannelSidebar(props: SidebarProps) {
                         size="sm"
                       />
                       <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
-                      <void-spacer />
                       <Show when={dmCount() > 0}>
                         <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
                       </Show>

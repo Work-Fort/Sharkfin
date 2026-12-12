@@ -194,7 +194,6 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                     <span class={item.member ? 'sf-picker__name' : 'sf-picker__name sf-channel__name--unjoined'}>
                       {item.label}
                     </span>
-                    <void-spacer />
                     <Show when={item.unreadCount > item.mentionCount}>
                       <void-badge size="sm" color="info">{item.unreadCount}</void-badge>
                     </Show>
