@@ -43,6 +43,11 @@ export function detectTouchPrimary(): boolean {
   return Boolean((window as { WorkFortAndroid?: unknown }).WorkFortAndroid);
 }
 
+export function detectCompactViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return Boolean(window.matchMedia('(max-width: 640px)')?.matches);
+}
+
 export function InputBar(props: InputBarProps) {
   let composeEl: HTMLElement & {
     value?: string;
@@ -62,6 +67,8 @@ export function InputBar(props: InputBarProps) {
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
   const [dismissedKey, setDismissedKey] = createSignal('');
   const [isTouchInput, setIsTouchInput] = createSignal(detectTouchPrimary());
+  const [isNarrowViewport, setIsNarrowViewport] = createSignal(detectCompactViewport());
+  const maxRows = () => (isTouchInput() || isNarrowViewport() ? 3 : 5);
   const voiceApi = getWorkFortVoice();
   const [voiceAvailable] = createSignal(Boolean(voiceApi));
   const [voiceStatus, setVoiceStatus] = createSignal<DictationStatus | null>(
@@ -261,9 +268,15 @@ export function InputBar(props: InputBarProps) {
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(hover: hover) and (pointer: fine)')
         : null;
+    const mqlNarrow =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(max-width: 640px)')
+        : null;
     const onPointerChange = () => setIsTouchInput(detectTouchPrimary());
+    const onViewportChange = () => setIsNarrowViewport(detectCompactViewport());
     mqlTouch?.addEventListener?.('change', onPointerChange);
     mqlFine?.addEventListener?.('change', onPointerChange);
+    mqlNarrow?.addEventListener?.('change', onViewportChange);
     const unsubscribeVoice = voiceApi?.subscribe((status) => {
       setVoiceStatus(status);
     });
@@ -271,6 +284,7 @@ export function InputBar(props: InputBarProps) {
     onCleanup(() => {
       mqlTouch?.removeEventListener?.('change', onPointerChange);
       mqlFine?.removeEventListener?.('change', onPointerChange);
+      mqlNarrow?.removeEventListener?.('change', onViewportChange);
       unsubscribeVoice?.();
     });
   });
@@ -334,6 +348,10 @@ export function InputBar(props: InputBarProps) {
       <div class="sf-input__row">
         <void-compose-input
           ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
+          class="sf-compose"
+          rows={1}
+          attr:max-rows={maxRows()}
+          prop:maxRows={maxRows()}
           aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
           placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
           open={isOpen() || undefined}

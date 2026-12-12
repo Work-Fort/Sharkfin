@@ -373,6 +373,27 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
 }
+.sf-input__row > void-compose-input.sf-compose {
+  --_sf-compose-pad-y: max(
+    var(--void-space-1, 0.25rem),
+    calc((var(--void-control-height-sm, 2rem) - 1lh) / 2)
+  );
+  grid-template-rows: auto;
+  align-items: end;
+  row-gap: 0;
+}
+.sf-input__row > void-compose-input.sf-compose > .void-compose-input-textarea {
+  grid-column: 1;
+  grid-row: 1;
+  padding-block: var(--_sf-compose-pad-y);
+  min-block-size: calc(var(--_void-compose-rows, 1) * 1lh + 2 * var(--_sf-compose-pad-y));
+  max-block-size: calc(var(--_void-compose-max-rows, 5) * 1lh + 2 * var(--_sf-compose-pad-y));
+}
+.sf-input__row > void-compose-input.sf-compose > void-compose-input-actions {
+  grid-column: 2;
+  grid-row: 1;
+  flex-wrap: nowrap;
+}
 .sf-voice-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);

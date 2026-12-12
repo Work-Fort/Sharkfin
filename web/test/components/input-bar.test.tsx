@@ -26,6 +26,9 @@ describe('InputBar', () => {
     const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
     const compose = el.querySelector('void-compose-input') as any;
     expect(compose).toBeTruthy();
+    expect(compose.classList.contains('sf-compose')).toBe(true);
+    expect(String(compose.rows ?? compose.getAttribute('rows'))).toBe('1');
+    expect(String(compose.maxRows ?? compose.getAttribute('max-rows'))).toBe('5');
     expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message #general');
     const actions = compose.querySelector('void-compose-input-actions');
     expect(actions).toBeTruthy();
@@ -209,8 +212,9 @@ describe('InputBar', () => {
       const desktopCompose = desktopEl.querySelector('void-compose-input') as any;
       expect(desktopCompose.getAttribute('keys')).toBeNull();
       expect(desktopCompose.getAttribute('enterkeyhint')).toBeNull();
+      expect(String(desktopCompose.maxRows ?? desktopCompose.getAttribute('max-rows'))).toBe('5');
 
-      // Mobile / coarse pointer: keys='{"send":[]}' disables Enter submit so Enter inserts a newline
+      // Mobile / coarse pointer: keys='{"send":[]}' disables Enter submit so Enter inserts a newline, max-rows=3
       Object.defineProperty(window, 'matchMedia', {
         configurable: true,
         writable: true,
@@ -226,12 +230,29 @@ describe('InputBar', () => {
       const touchCompose = touchEl.querySelector('void-compose-input') as any;
       expect(touchCompose.getAttribute('keys')).toBe('{"send":[]}');
       expect(touchCompose.enterkeyhint ?? touchCompose.getAttribute('enterkeyhint')).toBe('enter');
+      expect(String(touchCompose.maxRows ?? touchCompose.getAttribute('max-rows'))).toBe('3');
 
       touchCompose.dispatchEvent(new CustomEvent('void-submit', {
         bubbles: true,
         detail: { value: 'line 1\nline 2' },
       }));
       expect(onSend).toHaveBeenCalledWith('line 1\nline 2');
+
+      // Narrow desktop viewport (<= 640px) also caps max-rows at 3 while keeping desktop Enter-to-send.
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: (q: string) => ({
+          matches: q.includes('pointer: fine') || q.includes('max-width: 640px'),
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }),
+      });
+      const narrowEl = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+      const narrowCompose = narrowEl.querySelector('void-compose-input') as any;
+      expect(narrowCompose.getAttribute('keys')).toBeNull();
+      expect(String(narrowCompose.maxRows ?? narrowCompose.getAttribute('max-rows'))).toBe('3');
 
       // Also falls back to touch mode when Scope Android bridge is present without fine pointer
       Object.defineProperty(window, 'matchMedia', {
@@ -246,8 +267,9 @@ describe('InputBar', () => {
       });
       (window as any).WorkFortAndroid = { is24HourFormat: () => false };
       const androidEl = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-      const androidCompose = androidEl.querySelector('void-compose-input') as HTMLElement;
+      const androidCompose = androidEl.querySelector('void-compose-input') as any;
       expect(androidCompose.getAttribute('keys')).toBe('{"send":[]}');
+      expect(String(androidCompose.maxRows ?? androidCompose.getAttribute('max-rows'))).toBe('3');
     } finally {
       restore();
     }
