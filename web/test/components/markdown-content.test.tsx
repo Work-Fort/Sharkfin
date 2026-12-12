@@ -44,9 +44,13 @@ describe('MarkdownContent', () => {
 
     const el = renderInto(() => <MarkdownContent content={content} />);
 
-    expect(el.querySelector('h2.void-md__heading--2')?.textContent).toBe('Release');
-    expect(el.querySelectorAll('void-checkbox').length).toBe(2);
-    expect(el.querySelector('void-divider')).toBeTruthy();
+    const prose = el.querySelector('void-prose') as HTMLElement;
+    expect(prose).toBeTruthy();
+    expect(prose.hasAttribute('compact')).toBe(true);
+    expect(prose.getAttribute('width')).toBe('full');
+    expect(prose.querySelector('h2')?.textContent).toBe('Release');
+    expect(prose.querySelectorAll('void-checkbox').length).toBe(2);
+    expect(prose.querySelector('void-divider')).toBeTruthy();
 
     const tableWrap = el.querySelector('void-table');
     expect(tableWrap?.getAttribute('aria-label')).toBe('Formatted table');
@@ -79,7 +83,7 @@ describe('MarkdownContent', () => {
     expect(el.querySelector('script')).toBeFalsy();
     expect(el.querySelector('img')).toBeFalsy();
     expect(el.textContent).toContain('<script>evil()</script>');
-    const imgFallbackLink = el.querySelector('a.void-md__link') as HTMLAnchorElement;
+    const imgFallbackLink = el.querySelector('void-prose a') as HTMLAnchorElement;
     expect(imgFallbackLink?.getAttribute('href')).toBe('https://example.com/x.png');
     expect(imgFallbackLink?.getAttribute('rel')).toBe('noopener noreferrer');
 
@@ -98,7 +102,7 @@ describe('MarkdownContent', () => {
       />
     ));
 
-    const links = Array.from(el.querySelectorAll('a.void-md__link')) as HTMLAnchorElement[];
+    const links = Array.from(el.querySelectorAll('void-prose a')) as HTMLAnchorElement[];
     expect(links).toHaveLength(3);
     expect(links[0].hasAttribute('target')).toBe(false);
     expect(links[1].hasAttribute('target')).toBe(false);

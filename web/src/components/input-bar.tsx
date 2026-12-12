@@ -45,7 +45,7 @@ export function detectTouchPrimary(): boolean {
 
 export function InputBar(props: InputBarProps) {
   let containerEl!: HTMLDivElement;
-  let composeEl: HTMLElement & { value?: string; requestUpdate?: () => void };
+  let composeEl: HTMLElement & { value?: string; clear?: () => void; requestUpdate?: () => void };
 
   const [draft, setDraft] = createSignal('');
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
@@ -139,7 +139,11 @@ export function InputBar(props: InputBarProps) {
   const applyComposeValue = (value: string) => {
     setDraft(value);
     if (composeEl) {
-      composeEl.value = value;
+      if (!value && composeEl.clear) {
+        composeEl.clear();
+      } else {
+        composeEl.value = value;
+      }
       if (value) {
         composeEl.setAttribute('value', value);
       } else {
@@ -315,21 +319,6 @@ export function InputBar(props: InputBarProps) {
     });
   });
 
-  createEffect(() => {
-    const touch = isTouchInput();
-    const syncHint = () => {
-      const ta = getTextarea();
-      if (!ta) return;
-      if (touch) {
-        ta.setAttribute('enterkeyhint', 'enter');
-      } else {
-        ta.removeAttribute('enterkeyhint');
-      }
-    };
-    syncHint();
-    queueMicrotask(syncHint);
-  });
-
   const presenceStatusFor = (u: User): 'online' | 'away' | 'offline' => {
     if (!u.online) return 'offline';
     return u.state === 'idle' ? 'away' : 'online';
@@ -449,11 +438,12 @@ export function InputBar(props: InputBarProps) {
           );
         })()}
       </Show>
-      <div class={`sf-input__row${voiceAvailable() ? ' sf-input__row--with-voice' : ''}`}>
+      <div class="sf-input__row">
         <void-compose-input
           ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
           aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
           placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+          enterkeyhint={isTouchInput() ? 'enter' : undefined}
           attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
           attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
           prop:keys={isTouchInput() ? { send: [] } : null}
@@ -471,51 +461,63 @@ export function InputBar(props: InputBarProps) {
             setDismissedKey('');
             if (text) props.onSend(text);
           }}
-        />
-        <Show when={voiceAvailable()}>
-          <button
-            type="button"
-            class={`sf-voice-btn${
-              isListening()
-                ? ' sf-voice-btn--listening'
-                : isBusy()
-                  ? ' sf-voice-btn--busy'
-                  : voiceStatus()?.state === 'error'
-                    ? ' sf-voice-btn--error'
-                    : ''
-            }`}
-            aria-label={voiceButtonLabel()}
-            aria-pressed={isListening() ? 'true' : 'false'}
-            disabled={isBusy()}
-            onMouseDown={(e: MouseEvent) => e.preventDefault()}
-            on:click={() => voiceApi?.toggle({ target: composeEl })}
-          >
-            <Show
-              when={isListening()}
-              fallback={
+        >
+          <void-compose-input-actions>
+            <Show when={voiceAvailable()}>
+              <button
+                type="button"
+                class={`sf-voice-btn${
+                  isListening()
+                    ? ' sf-voice-btn--listening'
+                    : isBusy()
+                      ? ' sf-voice-btn--busy'
+                      : voiceStatus()?.state === 'error'
+                        ? ' sf-voice-btn--error'
+                        : ''
+                }`}
+                aria-label={voiceButtonLabel()}
+                aria-pressed={isListening() ? 'true' : 'false'}
+                disabled={isBusy()}
+                onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                on:click={() => voiceApi?.toggle({ target: composeEl })}
+              >
                 <Show
-                  when={isBusy()}
+                  when={isListening()}
                   fallback={
-                    <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
-                      <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                    </svg>
+                    <Show
+                      when={isBusy()}
+                      fallback={
+                        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+                          <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                        </svg>
+                      }
+                    >
+                      <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="4" cy="8" r="1.25" fill="currentColor" />
+                        <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+                        <circle cx="12" cy="8" r="1.25" fill="currentColor" />
+                      </svg>
+                    </Show>
                   }
                 >
                   <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <circle cx="4" cy="8" r="1.25" fill="currentColor" />
-                    <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-                    <circle cx="12" cy="8" r="1.25" fill="currentColor" />
+                    <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
                   </svg>
                 </Show>
-              }
-            >
-              <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-              </svg>
+              </button>
             </Show>
-          </button>
-        </Show>
+            <void-button
+              type="submit"
+              variant="filled"
+              color="success"
+              size="sm"
+              aria-label="Send message"
+            >
+              Send
+            </void-button>
+          </void-compose-input-actions>
+        </void-compose-input>
       </div>
     </div>
   );

@@ -61,7 +61,12 @@ describe('Message', () => {
     expect(firingBadges[0].textContent).toBe('FIRING:2');
     expect((firingBadges[0] as any).color ?? firingBadges[0].getAttribute('color')).toBe('error');
     expect(firingEl.querySelector('.sf-msg__alert-title')?.textContent).toBe('DiskFull (critical)');
-    expect(firingEl.querySelector('.sf-msg__alert-details')?.textContent).toBe('- /var full (host=db-1)');
+    const alertDetails = firingEl.querySelector('void-prose.sf-msg__alert-details') as HTMLElement;
+    expect(alertDetails).toBeTruthy();
+    expect(alertDetails.hasAttribute('preserve')).toBe(true);
+    expect(alertDetails.hasAttribute('compact')).toBe(true);
+    expect(alertDetails.getAttribute('width')).toBe('full');
+    expect(alertDetails.textContent).toBe('- /var full (host=db-1)');
 
     const resolvedEl = renderInto(() => (
       <Message
@@ -120,12 +125,12 @@ describe('Message', () => {
       />
     ));
 
-    expect(el.querySelector('ul.void-md__list')).toBeTruthy();
+    expect(el.querySelector('void-prose ul')).toBeTruthy();
     const strongMention = el.querySelector('strong .sf-mention');
     expect(strongMention?.textContent).toBe('@bob');
     expect(el.querySelectorAll('.sf-mention').length).toBe(1);
     expect(el.querySelectorAll('.sf-channel-ref').length).toBe(1);
-    expect(el.querySelector('code.void-md__code')?.textContent).toBe('@bob #sharkfin');
+    expect(el.querySelector('void-prose code')?.textContent).toBe('@bob #sharkfin');
     expect(el.querySelector('void-card.void-code-block pre code')?.textContent).toBe('echo @bob #sharkfin');
 
     const chBtn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
@@ -177,7 +182,7 @@ describe('Message', () => {
     const selfPills = el.querySelectorAll('.sf-mention.sf-mention--self');
     expect(selfPills).toHaveLength(1);
     expect(selfPills[0].textContent).toBe('@all');
-    expect(el.querySelector('code.void-md__code')?.textContent).toBe('@all');
+    expect(el.querySelector('void-prose code')?.textContent).toBe('@all');
   });
 
   it('copies raw text and message permalink from hover actions', async () => {

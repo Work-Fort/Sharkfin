@@ -35,7 +35,7 @@ function InlineNodes(props: {
             <br />
           </Match>
           <Match when={node.type === 'code' && node}>
-            {(n) => <code class="void-md__code">{n().value}</code>}
+            {(n) => <code>{n().value}</code>}
           </Match>
           <Match when={node.type === 'strong' && node}>
             {(n) => (
@@ -63,7 +63,6 @@ function InlineNodes(props: {
               const target = () => (props.onNavigateDeepLink ? parseInAppPermalink(n().href) : null);
               return target() ? (
                 <a
-                  class="void-md__link"
                   href={n().href}
                   on:click={(e) => {
                     const dest = target();
@@ -82,7 +81,6 @@ function InlineNodes(props: {
                 </a>
               ) : (
                 <a
-                  class="void-md__link"
                   href={n().href}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -120,12 +118,10 @@ function ListItems(props: {
               aria-label={item.checked ? 'Completed task' : 'Incomplete task'}
             />
           )}
-          <span class="void-md__list-content">
-            <InlineNodes nodes={item.children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
-            {item.sublists && (
-              <BlockList blocks={item.sublists} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
-            )}
-          </span>
+          <InlineNodes nodes={item.children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+          {item.sublists && (
+            <BlockList blocks={item.sublists} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+          )}
         </li>
       )}
     </For>
@@ -143,17 +139,14 @@ function BlockList(props: {
         <Switch>
           <Match when={block.type === 'paragraph' && block}>
             {(b) => (
-              <p class="void-md__p">
+              <p>
                 <InlineNodes nodes={b().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
               </p>
             )}
           </Match>
           <Match when={block.type === 'heading' && block}>
             {(b) => (
-              <Dynamic
-                component={HEADING_TAGS[b().level - 1]}
-                class={`void-md__heading void-md__heading--${b().level}`}
-              >
+              <Dynamic component={HEADING_TAGS[b().level - 1]}>
                 <InlineNodes nodes={b().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
               </Dynamic>
             )}
@@ -163,7 +156,7 @@ function BlockList(props: {
           </Match>
           <Match when={block.type === 'blockquote' && block}>
             {(b) => (
-              <blockquote class="void-md__quote">
+              <blockquote>
                 <BlockList blocks={b().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
               </blockquote>
             )}
@@ -171,11 +164,11 @@ function BlockList(props: {
           <Match when={block.type === 'list' && block}>
             {(b) =>
               b().ordered ? (
-                <ol class="void-md__list void-md__list--ordered" start={b().start}>
+                <ol start={b().start}>
                   <ListItems items={b().items} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
                 </ol>
               ) : (
-                <ul class="void-md__list">
+                <ul>
                   <ListItems items={b().items} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
                 </ul>
               )
@@ -239,8 +232,8 @@ function BlockList(props: {
 export function MarkdownContent(props: MarkdownContentProps) {
   const blocks = createMemo(() => parseMarkdown(props.content));
   return (
-    <div class={props.class ? `void-md ${props.class}` : 'void-md'}>
+    <void-prose compact width="full" class={props.class}>
       <BlockList blocks={blocks()} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
-    </div>
+    </void-prose>
   );
 }

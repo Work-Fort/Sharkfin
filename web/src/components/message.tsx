@@ -331,7 +331,9 @@ export function Message(props: MessageProps) {
                 <span class="sf-msg__alert-title">{parsed().title}</span>
               </div>
               <Show when={parsed().details}>
-                <div class="sf-msg__text sf-msg__alert-details">{parsed().details}</div>
+                <void-prose compact width="full" preserve class="sf-msg__text sf-msg__alert-details">
+                  {parsed().details}
+                </void-prose>
               </Show>
             </div>
           )}

@@ -299,7 +299,6 @@ void-list-item.sf-channel-item--child {
 }
 .sf-msg__alert-details {
   margin-top: var(--void-space-xs);
-  white-space: pre-wrap;
   color: var(--void-color-text-secondary, var(--void-color-text));
 }
 .sf-msg__tts-btn {
@@ -374,23 +373,10 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
 }
-.sf-input__row .void-compose-input-send {
-  background: var(--void-color-success);
-  color: var(--void-color-text-on-accent);
-}
-.sf-input__row .void-compose-input-send:hover:not(:disabled) {
-  opacity: 0.9;
-}
-.sf-input__row--with-voice .void-compose-input-send {
-  margin-left: calc(2rem + var(--void-space-1, 0.25rem));
-}
 .sf-voice-btn {
-  position: absolute;
-  right: calc(var(--void-space-2, 0.5rem) + var(--void-control-border-width, 1px) + 2rem + var(--void-space-1, 0.25rem));
-  bottom: calc(var(--void-space-2, 0.5rem) + var(--void-control-border-width, 1px));
-  width: 2rem;
-  height: 2rem;
-  z-index: 1;
+  flex-shrink: 0;
+  width: var(--void-control-height-sm, 2rem);
+  height: var(--void-control-height-sm, 2rem);
   display: inline-flex;
   align-items: center;
   justify-content: center;

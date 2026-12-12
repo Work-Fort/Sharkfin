@@ -22,11 +22,17 @@ describe('InputBar', () => {
     }
   });
 
-  it('renders void-compose-input with placeholder', () => {
+  it('renders void-compose-input with placeholder and explicit submit action button', () => {
     const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
     const compose = el.querySelector('void-compose-input') as any;
     expect(compose).toBeTruthy();
     expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message #general');
+    const actions = compose.querySelector('void-compose-input-actions');
+    expect(actions).toBeTruthy();
+    const submitBtn = actions?.querySelector('void-button[type="submit"]') as any;
+    expect(submitBtn).toBeTruthy();
+    expect(submitBtn.textContent?.trim()).toBe('Send');
+    expect(submitBtn.color ?? submitBtn.getAttribute('color')).toBe('success');
   });
 
   it('wraps in sf-input div', () => {
@@ -173,8 +179,9 @@ describe('InputBar', () => {
         }),
       });
       const desktopEl = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-      const desktopCompose = desktopEl.querySelector('void-compose-input') as HTMLElement;
+      const desktopCompose = desktopEl.querySelector('void-compose-input') as any;
       expect(desktopCompose.getAttribute('keys')).toBeNull();
+      expect(desktopCompose.getAttribute('enterkeyhint')).toBeNull();
 
       // Mobile / coarse pointer: keys='{"send":[]}' disables Enter submit so Enter inserts a newline
       Object.defineProperty(window, 'matchMedia', {
@@ -189,8 +196,9 @@ describe('InputBar', () => {
       });
       const onSend = vi.fn();
       const touchEl = renderInto(() => <InputBar channel="general" onSend={onSend} />);
-      const touchCompose = touchEl.querySelector('void-compose-input') as HTMLElement;
+      const touchCompose = touchEl.querySelector('void-compose-input') as any;
       expect(touchCompose.getAttribute('keys')).toBe('{"send":[]}');
+      expect(touchCompose.enterkeyhint ?? touchCompose.getAttribute('enterkeyhint')).toBe('enter');
 
       touchCompose.dispatchEvent(new CustomEvent('void-submit', {
         bubbles: true,
@@ -271,12 +279,12 @@ describe('InputBar', () => {
     try {
       const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
       const sfInput = el.querySelector('.sf-input') as HTMLElement;
-      const row = el.querySelector('.sf-input__row--with-voice') as HTMLElement;
       const compose = el.querySelector('void-compose-input') as HTMLElement;
-      const btn = el.querySelector('.sf-voice-btn') as HTMLButtonElement;
+      const actions = compose.querySelector('void-compose-input-actions') as HTMLElement;
+      const btn = actions?.querySelector('.sf-voice-btn') as HTMLButtonElement;
 
       expect(sfInput.getAttribute('data-wf-voice')).toBe('custom');
-      expect(row).toBeTruthy();
+      expect(actions).toBeTruthy();
       expect(compose.getAttribute('data-wf-voice')).toBe('custom');
       expect(btn).toBeTruthy();
       expect(btn.tagName.toLowerCase()).toBe('button');
