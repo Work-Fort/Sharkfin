@@ -349,6 +349,7 @@ export function InputBar(props: InputBarProps) {
         <void-compose-input
           ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
           class="sf-compose"
+          inline
           rows={1}
           attr:max-rows={maxRows()}
           prop:maxRows={maxRows()}

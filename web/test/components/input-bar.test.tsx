@@ -27,6 +27,7 @@ describe('InputBar', () => {
     const compose = el.querySelector('void-compose-input') as any;
     expect(compose).toBeTruthy();
     expect(compose.classList.contains('sf-compose')).toBe(true);
+    expect(Boolean(compose.inline) || compose.hasAttribute('inline')).toBe(true);
     expect(String(compose.rows ?? compose.getAttribute('rows'))).toBe('1');
     expect(String(compose.maxRows ?? compose.getAttribute('max-rows'))).toBe('5');
     expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message #general');
