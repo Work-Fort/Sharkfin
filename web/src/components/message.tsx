@@ -269,41 +269,6 @@ export function Message(props: MessageProps) {
       }`}
       data-message-id={props.messageId}
     >
-      <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
-        <Show when={props.continuation}>{renderTtsControl()}</Show>
-        <Show when={canInteractReactions()}>
-          {renderReactionPicker(
-            actionPickerOpen,
-            setActionPickerOpen,
-            'end',
-            undefined,
-            <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.25" />
-              <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-              <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-              <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
-            </svg>,
-          )}
-        </Show>
-        <void-button
-          size="sm"
-          variant="ghost"
-          aria-label="Copy message text"
-          on:void-click={() => copyWithFeedback('text', props.body)}
-        >
-          {copiedAction() === 'text' ? 'Copied' : 'Copy'}
-        </void-button>
-        <Show when={props.channel && props.messageId != null}>
-          <void-button
-            size="sm"
-            variant="ghost"
-            aria-label="Copy message link"
-            on:void-click={() => copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!))}
-          >
-            {copiedAction() === 'link' ? 'Copied' : 'Link'}
-          </void-button>
-        </Show>
-      </div>
       <div class="sf-msg__gutter">
         <Show
           when={props.continuation}
@@ -415,6 +380,43 @@ export function Message(props: MessageProps) {
             </Show>
           </void-reaction-bar>
         </Show>
+      </div>
+      <div class="sf-msg__actions-col">
+        <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
+          <Show when={props.continuation}>{renderTtsControl()}</Show>
+          <Show when={canInteractReactions()}>
+            {renderReactionPicker(
+              actionPickerOpen,
+              setActionPickerOpen,
+              'end',
+              undefined,
+              <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.25" />
+                <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
+              </svg>,
+            )}
+          </Show>
+          <void-button
+            size="sm"
+            variant="ghost"
+            aria-label="Copy message text"
+            on:void-click={() => copyWithFeedback('text', props.body)}
+          >
+            {copiedAction() === 'text' ? 'Copied' : 'Copy'}
+          </void-button>
+          <Show when={props.channel && props.messageId != null}>
+            <void-button
+              size="sm"
+              variant="ghost"
+              aria-label="Copy message link"
+              on:void-click={() => copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!))}
+            >
+              {copiedAction() === 'link' ? 'Copied' : 'Link'}
+            </void-button>
+          </Show>
+        </div>
       </div>
     </div>
   );

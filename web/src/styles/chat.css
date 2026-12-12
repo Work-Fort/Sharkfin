@@ -203,11 +203,14 @@ void-list-item.sf-channel-item--child {
 .sf-msg:hover {
   background-color: color-mix(in srgb, var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg))) 50%, transparent);
 }
+.sf-msg__actions-col {
+  min-width: 10.5rem;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
 .sf-msg__actions {
-  position: absolute;
-  top: 2px;
-  right: var(--void-space-xs);
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -563,6 +566,24 @@ void-list-item.sf-channel-item--child {
 
   .sf-input {
     padding: 0 var(--void-space-md) var(--void-space-sm);
+  }
+
+  .sf-msg {
+    flex-wrap: wrap;
+  }
+
+  .sf-msg__actions-col {
+    display: none;
+    min-width: 0;
+    width: 100%;
+    padding-left: calc(3.5rem + var(--void-space-sm));
+    justify-content: flex-start;
+  }
+
+  .sf-msg:hover .sf-msg__actions-col,
+  .sf-msg:focus-within .sf-msg__actions-col,
+  .sf-msg--picker-open .sf-msg__actions-col {
+    display: flex;
   }
 }
 
