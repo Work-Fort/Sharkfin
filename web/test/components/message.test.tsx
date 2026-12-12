@@ -243,7 +243,7 @@ describe('Message', () => {
       expect(items).toEqual(['Put in message', 'Copy link to clipboard']);
 
       menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'insert' } }));
-      expect(onInsertReference).toHaveBeenCalledWith('#sharkfin#42');
+      expect(onInsertReference).toHaveBeenCalledWith('@alice #sharkfin#42');
 
       menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'copy' } }));
       expect(writeText).toHaveBeenLastCalledWith(

@@ -195,6 +195,13 @@ export function formatMessageReference(channel: string, messageId: number): stri
   return `#${channel}#${messageId}`;
 }
 
+/** Formats a reply insert snippet (`@author #channel#id`) for the composer. */
+export function formatReplyReference(from: string, channel: string, messageId: number): string {
+  const ref = formatMessageReference(channel, messageId);
+  const author = from.trim().replace(/^@+/, '');
+  return author ? `@${author} ${ref}` : ref;
+}
+
 /**
  * Converts a standalone same-origin or relative Sharkfin/Scope message permalink
  * into its compact `#channel#id` (or `#channel`) form for pasting into chat.

@@ -6,6 +6,7 @@ import {
   buildCanonicalHistoryUrl,
   parseInAppPermalink,
   formatMessageReference,
+  formatReplyReference,
   formatPastedPermalink,
   buildLoginUrl,
 } from '../../src/lib/deeplink';
@@ -129,6 +130,11 @@ describe('buildMessagePermalink', () => {
 describe('formatMessageReference and formatPastedPermalink', () => {
   it('formats #channel#id reference and converts local permalinks to short links', () => {
     expect(formatMessageReference('sharkfin', 42)).toBe('#sharkfin#42');
+    expect(formatReplyReference('agent-infrastructure-antigravity', 'human-needed', 2483)).toBe(
+      '@agent-infrastructure-antigravity #human-needed#2483',
+    );
+    expect(formatReplyReference('@alice', 'general', 10)).toBe('@alice #general#10');
+    expect(formatReplyReference('', 'general', 10)).toBe('#general#10');
 
     const loc = { origin: 'https://chat.example.com', pathname: '/forts/comms/chat' };
     expect(

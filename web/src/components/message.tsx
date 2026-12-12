@@ -3,7 +3,7 @@ import { For, Show, createMemo, createSignal, onCleanup, type Accessor, type JSX
 import type { ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
-import { buildMessagePermalink, formatMessageReference, type DeepLinkTarget } from '../lib/deeplink';
+import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
 import {
   formatMessageForSpeech,
@@ -436,7 +436,7 @@ export function Message(props: MessageProps) {
                     on:void-select={(e: CustomEvent<{ value: string }>) => {
                       const action = e.detail?.value;
                       if (action === 'insert' && props.onInsertReference) {
-                        props.onInsertReference(formatMessageReference(props.channel!, props.messageId!));
+                        props.onInsertReference(formatReplyReference(props.from, props.channel!, props.messageId!));
                       } else if (action === 'copy') {
                         copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!));
                       }
