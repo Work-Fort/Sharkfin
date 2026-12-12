@@ -558,7 +558,11 @@ func (p *OIDCProvider) HandleLogin(w http.ResponseWriter, r *http.Request) {
 
 // HandleCallback finishes the OIDC Authorization Code exchange, creates a
 // Sharkfin session, sets the HttpOnly session cookie, and redirects.
-func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManager, pol *policy.Reloader) http.HandlerFunc {
+func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManager, pol *policy.Reloader, bootstrap ...*BootstrapSuperAdmins) http.HandlerFunc {
+	var boot *BootstrapSuperAdmins
+	if len(bootstrap) > 0 {
+		boot = bootstrap[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if errCode := r.URL.Query().Get("error"); errCode != "" {
 			log.Warn("oidc callback error", "error", errCode)
@@ -617,17 +621,20 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			return
 		}
 
+		isBootstrapSuper := boot.Matches(ident.ID, ident.Username)
 		activePol := pol.Current()
-		if activePol != nil && !activePol.HasAnyAccess(ident.ID, ident.Username, ident.Groups) {
+		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.ID, ident.Username, ident.Groups) && !IsStoredSuperAdmin(store, ident.ID, ident.Username) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
 			return
 		}
 
 		role := ident.Type
 		if role == "" {
-			role = "user"
+			role = domain.RoleUser
 		}
-		if activePol != nil {
+		if isBootstrapSuper {
+			role = domain.RoleSuperAdmin
+		} else if activePol != nil {
 			role = activePol.ResolvedRole(ident.ID, ident.Username, ident.Groups, ident.Type)
 		}
 		localIdent, err := store.UpsertIdentity(ident.ID, ident.Username, ident.DisplayName, ident.Type, role)
@@ -635,9 +642,17 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 			return
 		}
-		if activePol != nil && localIdent.Role != role {
+		if isBootstrapSuper && localIdent.Role != domain.RoleSuperAdmin {
+			if err := store.SetUserRole(localIdent.Username, domain.RoleSuperAdmin); err != nil {
+				log.Warn("oidc: promote bootstrap super_admin failed", "user", localIdent.Username, "err", err)
+			} else {
+				localIdent.Role = domain.RoleSuperAdmin
+			}
+		} else if activePol != nil && localIdent.Role != domain.RoleSuperAdmin && localIdent.Role != role {
 			if err := store.SetUserRole(localIdent.Username, role); err != nil {
 				log.Warn("oidc: sync policy role failed", "user", localIdent.Username, "role", role, "err", err)
+			} else {
+				localIdent.Role = role
 			}
 		}
 
@@ -645,7 +660,19 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 		if activePol != nil {
 			effectiveGroups = activePol.EffectiveGroups(ident.ID, ident.Username, ident.Groups)
 		} else {
-			effectiveGroups = ident.Groups
+			effectiveGroups = append([]string(nil), ident.Groups...)
+		}
+		if localIdent.Role == domain.RoleSuperAdmin {
+			hasSuper := false
+			for _, g := range effectiveGroups {
+				if g == domain.RoleSuperAdmin {
+					hasSuper = true
+					break
+				}
+			}
+			if !hasSuper {
+				effectiveGroups = append(effectiveGroups, domain.RoleSuperAdmin)
+			}
 		}
 
 		rawSess, _, err := sessions.Create(localIdent.ID, "oidc", effectiveGroups)

@@ -65,6 +65,9 @@ func (s *Store) GrantPermission(role, permission string) error {
 
 // RevokePermission removes a permission from a role.
 func (s *Store) RevokePermission(role, permission string) error {
+	if role == domain.RoleSuperAdmin {
+		return fmt.Errorf("cannot revoke permissions from %s role", domain.RoleSuperAdmin)
+	}
 	_, err := s.db.Exec(
 		"DELETE FROM role_permissions WHERE role = ? AND permission = ?",
 		role, permission,
@@ -99,6 +102,24 @@ func (s *Store) GetRolePermissions(role string) ([]string, error) {
 
 // GetUserPermissions returns all permissions for an identity based on their role.
 func (s *Store) GetUserPermissions(username string) ([]string, error) {
+	var role string
+	if err := s.db.QueryRow("SELECT role FROM identities WHERE username = ?", username).Scan(&role); err == nil && role == domain.RoleSuperAdmin {
+		rows, err := s.db.Query("SELECT name FROM permissions ORDER BY name")
+		if err != nil {
+			return nil, fmt.Errorf("get super_admin permissions: %w", err)
+		}
+		defer rows.Close()
+		var perms []string
+		for rows.Next() {
+			var p string
+			if err := rows.Scan(&p); err != nil {
+				return nil, fmt.Errorf("scan permission: %w", err)
+			}
+			perms = append(perms, p)
+		}
+		return perms, rows.Err()
+	}
+
 	rows, err := s.db.Query(`
 		SELECT rp.permission
 		FROM identities i
@@ -128,9 +149,9 @@ func (s *Store) HasPermission(username, permission string) (bool, error) {
 	err := s.db.QueryRow(`
 		SELECT COUNT(*)
 		FROM identities i
-		JOIN role_permissions rp ON i.role = rp.role
-		WHERE i.username = ? AND rp.permission = ?
-	`, username, permission).Scan(&count)
+		LEFT JOIN role_permissions rp ON i.role = rp.role AND rp.permission = ?
+		WHERE i.username = ? AND (i.role = 'super_admin' OR rp.permission IS NOT NULL)
+	`, permission, username).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("has permission: %w", err)
 	}
@@ -167,4 +188,13 @@ func (s *Store) SetUserType(username, userType string) error {
 		return fmt.Errorf("user not found: %s", username)
 	}
 	return nil
+}
+
+// CountIdentitiesByRole returns the number of identities holding the given role.
+func (s *Store) CountIdentitiesByRole(role string) (int, error) {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM identities WHERE role = ?", role).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count identities by role: %w", err)
+	}
+	return count, nil
 }

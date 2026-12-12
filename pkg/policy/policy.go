@@ -172,6 +172,9 @@ func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, c
 	if p == nil {
 		return false
 	}
+	if p.IsSuperAdmin(subject, username, tokenGroups) {
+		return true
+	}
 
 	groups := p.EffectiveGroups(subject, username, tokenGroups)
 	groupSet := make(map[string]struct{}, len(groups))
@@ -282,8 +285,22 @@ func matchesPrincipal(principals []string, subject, username string, groupSet ma
 	return false
 }
 
+// IsSuperAdmin reports whether the caller holds the super_admin group via
+// token groups or policy group membership.
+func (p *Policy) IsSuperAdmin(subject, username string, tokenGroups []string) bool {
+	if p == nil {
+		return false
+	}
+	for _, g := range p.EffectiveGroups(subject, username, tokenGroups) {
+		if g == "super_admin" {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
-// built-in RBAC role name ("admin", "agent", "bot", or "user").
+// built-in RBAC role name ("super_admin", "admin", "agent", "bot", or "user").
 func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, identityType string) string {
 	groups := p.EffectiveGroups(subject, username, tokenGroups)
 	groupSet := make(map[string]struct{}, len(groups))
@@ -291,6 +308,9 @@ func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, id
 		groupSet[g] = struct{}{}
 	}
 
+	if _, ok := groupSet["super_admin"]; ok {
+		return "super_admin"
+	}
 	if _, ok := groupSet["admin"]; ok {
 		return "admin"
 	}

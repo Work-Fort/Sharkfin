@@ -77,6 +77,7 @@ type RoleStore interface {
 	HasPermission(username, permission string) (bool, error)
 	SetUserRole(username, role string) error
 	SetUserType(username, userType string) error
+	CountIdentitiesByRole(role string) (int, error)
 }
 
 type MentionGroupStore interface {

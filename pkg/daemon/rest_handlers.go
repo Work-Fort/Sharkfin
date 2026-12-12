@@ -20,8 +20,8 @@ import (
 
 // restIdentity auto-provisions and returns the calling identity.
 // Returns nil and writes 401/403/500 on failure.
-func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity) {
-	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel)
+func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, polRel *policy.Reloader, bootstrap ...*auth.BootstrapSuperAdmins) (auth.Identity, *domain.Identity) {
+	caller, localIdentity, err := provisionCaller(r.Context(), store, polRel, bootstrap...)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
@@ -46,11 +46,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // RESTHandler holds all REST endpoint handlers.
 type RESTHandler struct {
-	store    domain.Store
-	hub      *Hub
-	bus      domain.EventBus
-	policy   *policy.Reloader
-	sessions *auth.SessionManager
+	store     domain.Store
+	hub       *Hub
+	bus       domain.EventBus
+	policy    *policy.Reloader
+	sessions  *auth.SessionManager
+	bootstrap *auth.BootstrapSuperAdmins
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
@@ -67,6 +68,15 @@ func (h *RESTHandler) SetSessions(sessions *auth.SessionManager) {
 	h.sessions = sessions
 }
 
+// SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
+func (h *RESTHandler) SetBootstrapSuperAdmins(boot *auth.BootstrapSuperAdmins) {
+	h.bootstrap = boot
+}
+
+func (h *RESTHandler) callerIdentity(w http.ResponseWriter, r *http.Request) (auth.Identity, *domain.Identity) {
+	return restIdentity(w, r, h.store, h.policy, h.bootstrap)
+}
+
 // --- POST /api/v1/auth/session ---
 
 func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +84,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 		http.Error(w, "session exchange unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -117,7 +127,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 // --- GET /api/v1/auth/session ---
 
 func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -186,7 +196,7 @@ func (h *RESTHandler) handleDeleteSession(w http.ResponseWriter, r *http.Request
 
 func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -201,7 +211,7 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // --- GET /api/v1/channels ---
 
 func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -240,7 +250,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -277,7 +287,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 
 func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -303,7 +313,7 @@ func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request
 // --- POST /api/v1/channels/{channel}/join ---
 
 func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -338,7 +348,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/watches ---
 
 func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -377,7 +387,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -437,7 +447,7 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -522,7 +532,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/channels/{channel}/messages ---
 
 func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -594,7 +604,7 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 // --- GET /api/v1/channels/{channel}/read-cursors ---
 
 func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Request) {
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -630,7 +640,7 @@ func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Reques
 
 func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := restIdentity(w, r, h.store, h.policy)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -691,7 +701,7 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 
 func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -718,7 +728,7 @@ func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Reque
 // --- GET /api/v1/webhooks ---
 
 func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -743,7 +753,7 @@ func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request)
 // --- DELETE /api/v1/webhooks/{id} ---
 
 func (h *RESTHandler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -763,7 +773,7 @@ func (h *RESTHandler) handleDeleteWebhook(w http.ResponseWriter, r *http.Request
 // --- GET /api/v1/admin/settings ---
 
 func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) {
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -788,7 +798,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := restIdentity(w, r, h.store, h.policy)
+	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -827,4 +837,146 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		"key":   req.Key,
 		"value": req.Value,
 	})
+}
+
+func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request) *domain.Identity {
+	_, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return nil
+	}
+	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	if err != nil || !ok {
+		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
+		return nil
+	}
+	return identity
+}
+
+// --- GET /api/v1/admin/roles ---
+
+func (h *RESTHandler) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
+	if h.requireManageRoles(w, r) == nil {
+		return
+	}
+	roles, err := h.store.ListRoles()
+	if err != nil {
+		log.Error("rest: list roles", "err", err)
+		http.Error(w, "list roles failed", http.StatusInternalServerError)
+		return
+	}
+	type roleResp struct {
+		Name        string   `json:"name"`
+		BuiltIn     bool     `json:"built_in"`
+		Permissions []string `json:"permissions"`
+	}
+	out := make([]roleResp, 0, len(roles))
+	for _, rl := range roles {
+		perms, err := h.store.GetRolePermissions(rl.Name)
+		if err != nil {
+			log.Error("rest: role permissions", "role", rl.Name, "err", err)
+			http.Error(w, "list roles failed", http.StatusInternalServerError)
+			return
+		}
+		out = append(out, roleResp{Name: rl.Name, BuiltIn: rl.BuiltIn, Permissions: perms})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"roles": out})
+}
+
+// --- PUT /api/v1/admin/identities/{username}/role ---
+
+func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	actor := h.requireManageRoles(w, r)
+	if actor == nil {
+		return
+	}
+	targetUsername := strings.TrimSpace(r.PathValue("username"))
+	var req struct {
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Role = strings.TrimSpace(req.Role)
+	if status, err := validateRoleAssignment(h.store, h.bootstrap, actor.Role, targetUsername, req.Role); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	if err := h.store.SetUserRole(targetUsername, req.Role); err != nil {
+		log.Error("rest: set user role", "user", targetUsername, "role", req.Role, "err", err)
+		http.Error(w, "set user role failed", http.StatusInternalServerError)
+		return
+	}
+	broadcastRoleCapabilities(h.store, h.hub, req.Role)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username": targetUsername,
+		"role":     req.Role,
+	})
+}
+
+// --- PUT /api/v1/admin/identities/{username}/type ---
+
+func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	actor := h.requireManageRoles(w, r)
+	if actor == nil {
+		return
+	}
+	targetUsername := strings.TrimSpace(r.PathValue("username"))
+	target, err := h.store.GetIdentityByUsername(targetUsername)
+	if err != nil {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	if status, err := validateTargetIdentityMutation(actor.Role, target); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	var req struct {
+		Type string `json:"type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	req.Type = strings.TrimSpace(req.Type)
+	if req.Type == "" {
+		http.Error(w, "type is required", http.StatusBadRequest)
+		return
+	}
+	if err := h.store.SetUserType(targetUsername, req.Type); err != nil {
+		log.Error("rest: set user type", "user", targetUsername, "type", req.Type, "err", err)
+		http.Error(w, "set user type failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username": targetUsername,
+		"type":     req.Type,
+	})
+}
+
+// --- DELETE /api/v1/admin/identities/{username}/sessions ---
+
+func (h *RESTHandler) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Request) {
+	actor := h.requireManageRoles(w, r)
+	if actor == nil {
+		return
+	}
+	targetUsername := strings.TrimSpace(r.PathValue("username"))
+	target, err := h.store.GetIdentityByUsername(targetUsername)
+	if err != nil {
+		http.Error(w, "user not found", http.StatusNotFound)
+		return
+	}
+	if status, err := validateTargetIdentityMutation(actor.Role, target); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	if err := h.store.RevokeSessionsForIdentity(target.ID); err != nil {
+		log.Error("rest: revoke user sessions", "user", targetUsername, "err", err)
+		http.Error(w, "revoke sessions failed", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

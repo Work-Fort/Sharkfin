@@ -1187,6 +1187,32 @@ func TestSetUserType(t *testing.T) {
 	}
 }
 
+func TestSuperAdminRoleProtection(t *testing.T) {
+	s := newTestStore(t)
+	upsertIdentity(t, s, "uuid-owner", "owner")
+	upsertIdentity(t, s, "uuid-admin", "infra")
+
+	require.NoError(t, s.SetUserRole("owner", domain.RoleSuperAdmin))
+	require.NoError(t, s.SetUserRole("infra", domain.RoleAdmin))
+
+	count, err := s.CountIdentitiesByRole(domain.RoleSuperAdmin)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	// Built-in super_admin role cannot be deleted or have permissions revoked.
+	require.Error(t, s.DeleteRole(domain.RoleSuperAdmin))
+	require.Error(t, s.RevokePermission(domain.RoleSuperAdmin, "manage_roles"))
+
+	has, err := s.HasPermission("owner", "manage_roles")
+	require.NoError(t, err)
+	require.True(t, has)
+
+	perms, err := s.GetUserPermissions("owner")
+	require.NoError(t, err)
+	require.Contains(t, perms, "manage_roles")
+	require.Contains(t, perms, "send_message")
+}
+
 // --- Import/Backup helpers ---
 
 func TestImportMessage(t *testing.T) {

@@ -319,3 +319,31 @@ func TestCanChannelAccess_PublicFallbackAndRestrictedGroups(t *testing.T) {
 	require.True(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "read"))
 	require.False(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "write"))
 }
+
+func TestSuperAdminPolicyAccess(t *testing.T) {
+	pol, err := Parse([]byte(`{
+		"groups": {
+			"super_admin": ["owner"],
+			"admin": ["infra"]
+		},
+		"channels": [
+			{"channel": "ops-restricted", "read": ["nobody"]}
+		]
+	}`))
+	require.NoError(t, err)
+
+	require.True(t, pol.IsSuperAdmin("", "owner", nil))
+	require.False(t, pol.IsSuperAdmin("", "infra", nil))
+	require.Equal(t, "super_admin", pol.ResolvedRole("", "owner", nil, "user"))
+	require.Equal(t, "admin", pol.ResolvedRole("", "infra", nil, "user"))
+
+	// super_admin cannot be locked out of any channel even when channels has no rule or restrictive rule.
+	for _, act := range []string{"read", "write", "manage"} {
+		require.True(t, pol.CanChannelRef("", "owner", nil, "u1", "ops-restricted", act))
+		require.True(t, pol.CanChannelAccess("", "owner", nil, "u2", "secret", false, act))
+		require.False(t, pol.CanChannelRef("", "infra", nil, "u1", "ops-restricted", act))
+	}
+
+	// Token-supplied super_admin group (e.g. from DB role hydration on sessions) grants full access.
+	require.True(t, pol.CanChannelAccess("sub-other", "owner-session", []string{"super_admin"}, "u2", "secret", false, "manage"))
+}

@@ -42,12 +42,13 @@ func newTestStore(t *testing.T) *Store {
 			s.db.Exec("DELETE FROM " + tbl)
 		}
 		// Re-seed roles and permissions that migrations create.
-		s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
+		s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('super_admin', TRUE), ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
 		s.db.Exec(`INSERT INTO permissions (name) VALUES
 			('send_message'), ('create_channel'), ('rename_channel'), ('join_channel'), ('invite_channel'),
 			('history'), ('unread_messages'), ('unread_counts'), ('mark_read'),
 			('user_list'), ('channel_list'), ('dm_open'), ('dm_list'), ('manage_roles')
 			ON CONFLICT DO NOTHING`)
+		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'super_admin', name FROM permissions ON CONFLICT DO NOTHING")
 		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'admin', name FROM permissions ON CONFLICT DO NOTHING")
 		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
 		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
@@ -66,12 +67,13 @@ func newTestStore(t *testing.T) *Store {
 		s.db.Exec("DELETE FROM " + tbl)
 	}
 	// Re-seed roles and permissions.
-	s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
+	s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('super_admin', TRUE), ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
 	s.db.Exec(`INSERT INTO permissions (name) VALUES
 		('send_message'), ('create_channel'), ('rename_channel'), ('join_channel'), ('invite_channel'),
 		('history'), ('unread_messages'), ('unread_counts'), ('mark_read'),
 		('user_list'), ('channel_list'), ('dm_open'), ('dm_list'), ('manage_roles')
 		ON CONFLICT DO NOTHING`)
+	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'super_admin', name FROM permissions ON CONFLICT DO NOTHING")
 	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'admin', name FROM permissions ON CONFLICT DO NOTHING")
 	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
 	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
@@ -1185,6 +1187,31 @@ func TestSetUserType(t *testing.T) {
 	if err := s.SetUserType("nobody", "agent"); err == nil {
 		t.Error("expected error for non-existent user")
 	}
+}
+
+func TestSuperAdminRoleProtection(t *testing.T) {
+	s := newTestStore(t)
+	upsertTestIdentity(t, s, "owner")
+	upsertTestIdentity(t, s, "infra")
+
+	require.NoError(t, s.SetUserRole("owner", domain.RoleSuperAdmin))
+	require.NoError(t, s.SetUserRole("infra", domain.RoleAdmin))
+
+	count, err := s.CountIdentitiesByRole(domain.RoleSuperAdmin)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	require.Error(t, s.DeleteRole(domain.RoleSuperAdmin))
+	require.Error(t, s.RevokePermission(domain.RoleSuperAdmin, "manage_roles"))
+
+	has, err := s.HasPermission("owner", "manage_roles")
+	require.NoError(t, err)
+	require.True(t, has)
+
+	perms, err := s.GetUserPermissions("owner")
+	require.NoError(t, err)
+	require.Contains(t, perms, "manage_roles")
+	require.Contains(t, perms, "send_message")
 }
 
 // --- Mention Groups ---

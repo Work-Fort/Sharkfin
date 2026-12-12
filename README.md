@@ -136,6 +136,7 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | JWKS disk cache | `--jwks-cache-file` | `SHARKFIN_JWKS_CACHE_FILE` | `$XDG_STATE_HOME/sharkfin/oidc-cache.json` |
 | Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
 | Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
+| Bootstrap `super_admin` | `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
 | mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
 | mTLS client CA / SAN | `--mtls-client-ca` / `--mtls-san-suffix` | `SHARKFIN_MTLS_CLIENT_CA` / `_SAN_SUFFIX` | — |

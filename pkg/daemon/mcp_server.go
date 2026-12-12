@@ -61,11 +61,17 @@ type SharkfinMCP struct {
 	hub       *Hub
 	presence  *PresenceHandler
 	policy    *policy.Reloader
+	bootstrap *auth.BootstrapSuperAdmins
 }
 
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (s *SharkfinMCP) SetPolicy(pol *policy.Reloader) {
 	s.policy = pol
+}
+
+// SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
+func (s *SharkfinMCP) SetBootstrapSuperAdmins(boot *auth.BootstrapSuperAdmins) {
+	s.bootstrap = boot
 }
 
 // NewSharkfinMCP creates the MCP server and registers all tools.
@@ -126,7 +132,7 @@ func (s *SharkfinMCP) Server() *server.MCPServer {
 // authMiddleware authenticates and auto-provisions identities from request context.
 func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		caller, localIdent, err := provisionCaller(ctx, s.store, s.policy)
+		caller, localIdent, err := provisionCaller(ctx, s.store, s.policy, s.bootstrap)
 		if err != nil {
 			if errors.Is(err, errForbidden) {
 				return mcp.NewToolResultError("forbidden by policy"), nil
@@ -711,6 +717,14 @@ func (s *SharkfinMCP) handleSetRole(ctx context.Context, req mcp.CallToolRequest
 	username := req.GetString("username", "")
 	role := req.GetString("role", "")
 
+	actor, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get actor identity: %w", err)
+	}
+	if _, err := validateRoleAssignment(s.store, s.bootstrap, actor.Role, username, role); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+
 	if err := s.store.SetUserRole(username, role); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -729,6 +743,9 @@ func (s *SharkfinMCP) handleCreateRole(_ context.Context, req mcp.CallToolReques
 
 func (s *SharkfinMCP) handleDeleteRole(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name := req.GetString("name", "")
+	if name == domain.RoleSuperAdmin {
+		return mcp.NewToolResultError("cannot delete built-in super_admin role"), nil
+	}
 	if err := s.store.DeleteRole(name); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -750,6 +767,9 @@ func (s *SharkfinMCP) handleGrantPermission(_ context.Context, req mcp.CallToolR
 func (s *SharkfinMCP) handleRevokePermission(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	role := req.GetString("role", "")
 	permission := req.GetString("permission", "")
+	if role == domain.RoleSuperAdmin {
+		return mcp.NewToolResultError("cannot revoke permissions from super_admin role"), nil
+	}
 
 	if err := s.store.RevokePermission(role, permission); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -806,15 +826,7 @@ func (s *SharkfinMCP) handleWaitForMessages(_ context.Context, _ mcp.CallToolReq
 
 // broadcastCapabilities sends a capabilities event to all WS clients with the given role.
 func (s *SharkfinMCP) broadcastCapabilities(role string) {
-	perms, err := s.store.GetRolePermissions(role)
-	if err != nil {
-		return
-	}
-	data, _ := json.Marshal(map[string]interface{}{"permissions": perms})
-	event := wsEnvelope{Type: "capabilities", D: json.RawMessage(data)}
-	eventData, _ := json.Marshal(event)
-
-	s.hub.BroadcastToRole(role, eventData, s.store)
+	broadcastRoleCapabilities(s.store, s.hub, role)
 }
 
 // optionalInt64 extracts an optional integer argument, returning nil if absent.

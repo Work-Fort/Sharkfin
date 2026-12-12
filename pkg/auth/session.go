@@ -93,12 +93,23 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 	if err != nil {
 		return Identity{}, nil, ErrInvalidSession
 	}
+	groups := make([]string, 0, len(sess.Groups)+1)
+	hasSuper := false
+	for _, g := range sess.Groups {
+		groups = append(groups, g)
+		if g == domain.RoleSuperAdmin {
+			hasSuper = true
+		}
+	}
+	if ident.Role == domain.RoleSuperAdmin && !hasSuper {
+		groups = append(groups, domain.RoleSuperAdmin)
+	}
 	return Identity{
 		ID:          ident.AuthID,
 		Username:    ident.Username,
 		DisplayName: ident.DisplayName,
 		Type:        ident.Type,
-		Groups:      sess.Groups,
+		Groups:      groups,
 		AuthMethod:  "session",
 	}, sess, nil
 }

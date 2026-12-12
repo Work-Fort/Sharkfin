@@ -40,6 +40,7 @@ type WSHandler struct {
 	pongTimeout time.Duration
 	version     string
 	policy      *policy.Reloader
+	bootstrap   *auth.BootstrapSuperAdmins
 }
 
 // NewWSHandler creates a new WebSocket handler.
@@ -52,8 +53,13 @@ func (h *WSHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
 
+// SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
+func (h *WSHandler) SetBootstrapSuperAdmins(boot *auth.BootstrapSuperAdmins) {
+	h.bootstrap = boot
+}
+
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy)
+	caller, localIdentity, err := provisionCaller(r.Context(), h.store, h.policy, h.bootstrap)
 	if err != nil {
 		if errors.Is(err, errForbidden) {
 			http.Error(w, "Forbidden", http.StatusForbidden)

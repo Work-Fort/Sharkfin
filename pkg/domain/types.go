@@ -90,6 +90,15 @@ type Identity struct {
 	CreatedAt   time.Time
 }
 
+// Built-in RBAC role names.
+const (
+	RoleSuperAdmin = "super_admin"
+	RoleAdmin      = "admin"
+	RoleUser       = "user"
+	RoleAgent      = "agent"
+	RoleBot        = "bot"
+)
+
 // Channel notification watch levels stored per channel member.
 const (
 	NotifyAll      = "all"

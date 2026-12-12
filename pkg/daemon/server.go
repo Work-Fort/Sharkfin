@@ -38,6 +38,7 @@ type ServerConfig struct {
 	AlertmanagerWebhookSecret string
 	AlertmanagerChannel       string
 	SeedChannels              []string
+	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
 }
 
 type Server struct {
@@ -133,9 +134,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	wsHandler := NewWSHandler(cfg.Store, hub, presenceHandler, cfg.PongTimeout, cfg.Version)
 	wsHandler.SetPolicy(polReloader)
+	wsHandler.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 
 	sharkfinMCP := NewSharkfinMCP(cfg.Store, hub, presenceHandler, cfg.Version)
 	sharkfinMCP.SetPolicy(polReloader)
+	sharkfinMCP.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 	mcpTransport := mcpserver.NewStreamableHTTPServer(sharkfinMCP.Server(),
 		mcpserver.WithStateful(true),
 	)
@@ -143,6 +146,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
 	rest.SetPolicy(polReloader)
 	rest.SetSessions(sessions)
+	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 
 	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
 		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,6 +179,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("DELETE /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleDeleteWebhook)))
 		mux.Handle("GET /api/v1/admin/settings", mw(http.HandlerFunc(rest.handleAdminGetSettings)))
 		mux.Handle("PUT /api/v1/admin/settings", mw(http.HandlerFunc(rest.handleAdminSetSetting)))
+		mux.Handle("GET /api/v1/admin/roles", mw(http.HandlerFunc(rest.handleAdminListRoles)))
+		mux.Handle("PUT /api/v1/admin/identities/{username}/role", mw(http.HandlerFunc(rest.handleAdminSetUserRole)))
+		mux.Handle("PUT /api/v1/admin/identities/{username}/type", mw(http.HandlerFunc(rest.handleAdminSetUserType)))
+		mux.Handle("DELETE /api/v1/admin/identities/{username}/sessions", mw(http.HandlerFunc(rest.handleAdminRevokeUserSessions)))
 	}
 
 	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{
@@ -196,7 +204,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
 	if oidcProvider != nil {
 		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
-		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader))
+		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader, cfg.BootstrapSuperAdmins))
 		primaryMux.HandleFunc("GET /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("POST /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("GET /auth/logout/callback", oidcProvider.HandleLogoutCallback)

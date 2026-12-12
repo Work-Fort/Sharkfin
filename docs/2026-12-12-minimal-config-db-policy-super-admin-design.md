@@ -29,9 +29,8 @@ These values define process binding, cryptographic roots, database connectivity,
 | `--passport-url` | `SHARKFIN_PASSPORT_URL` | Legacy Passport URL (optional) |
 | `--mtls-*` | `SHARKFIN_MTLS_*` | Dedicated mTLS listener address, server cert/key, client CA, SAN suffix |
 | `--alertmanager-webhook-secret-file` | `SHARKFIN_ALERTMANAGER_WEBHOOK_SECRET_FILE` | Bearer shared secret for Alertmanager webhook endpoint |
-| `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | Comma-separated usernames or IdP subject UUIDs guaranteed `super_admin` on startup/auth |
-| `--policy-file` | `SHARKFIN_POLICY_FILE` | Legacy/bootstrap HuJSON policy file (used when DB policy is empty, or via import) |
-| `--policy-seed` | `SHARKFIN_POLICY_SEED` | Optional boolean: seed DB policy on first boot when `policy_revisions` is empty and `--policy-file` is set |
+| `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | Comma-separated IdP `sub` UUIDs, `sub:<id>`, `mtls:<name>`, or verified usernames guaranteed `super_admin` |
+| `--policy-file` | `SHARKFIN_POLICY_FILE` | Authoritative HuJSON policy file whenever set until explicit DB cutover |
 
 ### Dynamic DB Settings (`settings` Table)
 
@@ -59,10 +58,15 @@ Add a built-in role `super_admin` (`built_in = true`) alongside `admin`, `user`,
 
 ### Bootstrap Guarantee
 
-`--bootstrap-super-admin` (`SHARKFIN_BOOTSTRAP_SUPER_ADMIN`) accepts a comma-separated list of usernames or external auth subject IDs (for example, `alice` or an OIDC `sub` UUID). Whenever an identity matching that allowlist is upserted or authenticates via `provisionCaller`:
+`--bootstrap-super-admin` (`SHARKFIN_BOOTSTRAP_SUPER_ADMIN`) accepts a comma-separated allowlist with explicit subject/username safety:
+
+- **Immutable Subject Entries (recommended):** Bare UUIDs (matched case-insensitively), `sub:<id>`, and `mtls:<name>` match **only** the immutable external identity (`AuthID` / OIDC `sub` / mTLS SAN/CN identity), never mutable usernames — preventing account-name spoofing.
+- **Bare Username Entries:** Non-UUID bare names match `username` for local/static auth setups; when OIDC is enabled, startup emits an advisory warning encouraging immutable IdP `sub` UUIDs instead.
+
+Whenever a matching identity authenticates or is provisioned via OIDC, `sfk_` API keys, sessions, or mTLS:
 
 - Its DB role is promoted to `super_admin` if not already `super_admin`.
-- Existing DB identities already holding `super_admin` are never downgraded during OIDC/policy group sync.
+- Existing DB identities already holding `super_admin` are never downgraded during OIDC or policy group sync.
 
 ### Backend Protection Invariants
 
@@ -102,11 +106,10 @@ CREATE TABLE IF NOT EXISTS policy_revisions (
 Introduce a small interface/provider shared across HTTP/WS/MCP/Hub/Notification handlers:
 
 - `Current() *policy.Policy` returns an immutable pointer to the active parsed policy (swapped atomically on reload or DB update — zero per-request DB queries).
-- **Precedence & Zero-Downtime Coexistence:**
-  1. If `policy_revisions` has at least one row, the latest revision is active in memory across restarts and updates immediately upon `PUT /api/v1/admin/policy` (no `SIGHUP` or file edit required).
-  2. If `policy_revisions` is empty and `--policy-file` is configured:
-     - With `--policy-seed=true`, startup imports the validated file into `policy_revisions` (`version = 1`, `updated_by = "bootstrap"`) so the UI/CLI/API immediately manage it from DB.
-     - Without `--policy-seed`, daemon continues running from `--policy-file` (`fsnotify` + `SIGHUP`) as today until an admin explicitly calls `POST /api/v1/admin/policy/import`.
+- **Precedence & Zero-Downtime Coexistence (Deterministic Authoritative Mode):**
+  1. When `--policy-file` is configured, it remains **strictly authoritative** (including `fsnotify` + `SIGHUP` hot-reloading) across restarts so multi-service deployments sharing one `permissions.hujson` never hit silent split-brain.
+  2. Operators switch to DB-managed policy via explicit cutover: call `POST /api/v1/admin/policy/import` to snapshot the current policy into `policy_revisions` (`version = 1`), then omit `--policy-file` (or flip explicit cutover mode) on rollout.
+  3. When `--policy-file` is unset and `policy_revisions` contains a row, the latest DB revision is active in memory and updates atomically on `PUT /api/v1/admin/policy` without restarts.
 
 ### Admin APIs & CLI
 
@@ -133,7 +136,7 @@ All policy-management routes require `manage_roles` (or a dedicated `manage_poli
 - Migration `019_policy_store.sql` (SQLite + Postgres) adding `policy_revisions`.
 - Atomic `PolicyProvider` unifying DB revisions and legacy `--policy-file` watcher (`SIGHUP` reloads DB or file appropriately).
 - Admin policy REST endpoints (`/api/v1/admin/policy*`), `groups.super_admin` mutation guard, and CLI subcommands.
-- Integration tests covering file fallback, `--policy-seed` / explicit import, live `PUT` policy swap, and rollback/revision listing.
+- Integration tests covering authoritative `--policy-file` fallback, explicit import cutover, live `PUT` policy swap, and rollback/revision listing.
 
 ### Slice 3 — Remaining Dynamic DB Settings & Admin UI
 - Dynamic resolution for `session_ttl`, `presence_timeout`, and `alertmanager_channel` from DB `settings` with flag fallbacks.

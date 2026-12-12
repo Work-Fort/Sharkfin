@@ -23,23 +23,32 @@ const defaultAutoJoinSetting = "general:all"
 
 // provisionCaller validates the caller identity from ctx, enforces policy-level
 // access if a policy reloader is active, upserts the local identity, syncs
-// the resolved RBAC role, and auto-joins any server-configured public channels.
-func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader) (auth.Identity, *domain.Identity, error) {
+// the resolved RBAC role, enforces bootstrap super_admin guarantees, and
+// auto-joins any server-configured public channels.
+func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader, bootstrap ...*auth.BootstrapSuperAdmins) (auth.Identity, *domain.Identity, error) {
 	caller, ok := auth.IdentityFromContext(ctx)
 	if !ok {
 		return auth.Identity{}, nil, errUnauthorized
 	}
 
+	var boot *auth.BootstrapSuperAdmins
+	if len(bootstrap) > 0 {
+		boot = bootstrap[0]
+	}
+	isBootstrapSuper := boot.Matches(caller.ID, caller.Username)
+
 	pol := polRel.Current()
-	if pol != nil && !pol.HasAnyAccess(caller.ID, caller.Username, caller.Groups) {
+	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.ID, caller.Username, caller.Groups) && !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username) {
 		return auth.Identity{}, nil, errForbidden
 	}
 
 	role := caller.Type
 	if role == "" {
-		role = "user"
+		role = domain.RoleUser
 	}
-	if pol != nil {
+	if isBootstrapSuper {
+		role = domain.RoleSuperAdmin
+	} else if pol != nil {
 		role = pol.ResolvedRole(caller.ID, caller.Username, caller.Groups, caller.Type)
 	}
 
@@ -48,12 +57,22 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		return auth.Identity{}, nil, err
 	}
 
-	if pol != nil && localIdent.Role != role {
+	if isBootstrapSuper && localIdent.Role != domain.RoleSuperAdmin {
+		if err := store.SetUserRole(localIdent.Username, domain.RoleSuperAdmin); err != nil {
+			log.Warn("identity: promote bootstrap super_admin failed", "user", localIdent.Username, "err", err)
+		} else {
+			localIdent.Role = domain.RoleSuperAdmin
+		}
+	} else if pol != nil && localIdent.Role != domain.RoleSuperAdmin && localIdent.Role != role {
 		if err := store.SetUserRole(localIdent.Username, role); err != nil {
 			log.Warn("policy: failed to sync role", "user", localIdent.Username, "role", role, "err", err)
 		} else {
 			localIdent.Role = role
 		}
+	}
+
+	if localIdent.Role == domain.RoleSuperAdmin {
+		caller = ensureSuperAdminGroups(caller)
 	}
 
 	rawSetting, err := store.GetSetting(domain.SettingAutoJoinChannels)
