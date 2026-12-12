@@ -181,7 +181,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	t0 := time.Now()
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, channelName, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
 			continue
 		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
@@ -202,6 +202,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 				ChannelUUID:        channelUUID,
 				ChannelName:        channelName,
 				ChannelType:        channelType,
+				ChannelPublic:      isPublic,
 				From:               msg.From,
 				FromType:           fromType,
 				Body:               msg.Body,
@@ -277,8 +278,8 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, newName, "read") &&
-			!checkPolicyChannel(polRel, t.authIdentity, channelUUID, oldName, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, newName, isPublic, "read") &&
+			!checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, oldName, isPublic, "read") {
 			continue
 		}
 		if isPublic {
@@ -404,9 +405,14 @@ func (h *Hub) BroadcastReadCursor(
 	}
 	h.mu.RUnlock()
 
+	isPublic := false
+	if ch, chErr := store.GetChannelByID(channelID); chErr == nil && ch.Type == "channel" {
+		isPublic = ch.Public
+	}
+
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, channelName, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
 			continue
 		}
 		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {

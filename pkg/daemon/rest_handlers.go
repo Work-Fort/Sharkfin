@@ -221,7 +221,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	}
 	var out []channelResp
 	for _, ch := range channels {
-		if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		nl := ""
@@ -313,7 +313,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -358,7 +358,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]watchResp, 0, len(watches))
 	for _, cw := range watches {
-		if !checkPolicyChannel(h.policy, caller, cw.ChannelUUID, cw.Channel, "read") {
+		if !checkPolicyChannelAccess(h.policy, caller, cw.ChannelUUID, cw.Channel, cw.Public, "read") {
 			continue
 		}
 		if !includeMuted && cw.NotifyLevel == domain.NotifyNone {
@@ -400,7 +400,7 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -447,7 +447,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "write") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -497,6 +497,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				ChannelUUID:        ch.UUID,
 				ChannelName:        ch.Name,
 				ChannelType:        ch.Type,
+				ChannelPublic:      ch.Public,
 				From:               identity.Username,
 				FromType:           identity.Type,
 				Body:               req.Body,
@@ -531,7 +532,7 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -602,7 +603,7 @@ func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -643,7 +644,7 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}

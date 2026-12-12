@@ -133,6 +133,7 @@ type ChannelWatch struct {
 	ChannelUUID string
 	Channel     string
 	ChannelType string
+	Public      bool
 	NotifyLevel string
 }
 
@@ -152,10 +153,11 @@ type Message struct {
 // NotificationMessage is a message with channel metadata for notification replay.
 type NotificationMessage struct {
 	Message
-	ChannelUUID string
-	ChannelName string
-	ChannelType string
-	Mentioned   bool
+	ChannelUUID   string
+	ChannelName   string
+	ChannelType   string
+	ChannelPublic bool
+	Mentioned     bool
 }
 
 // Session represents a revocable long-lived authentication session.
@@ -246,6 +248,7 @@ type MessageEvent struct {
 	ChannelUUID        string
 	ChannelName        string
 	ChannelType        string // "channel" or "dm"
+	ChannelPublic      bool
 	From               string
 	FromType           string // "user", "agent", or "service"
 	Body               string

@@ -220,7 +220,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	caller := callerFromCtx(ctx)
 	var list []channelInfo
 	for _, ch := range channels {
-		if !checkPolicyChannel(s.policy, caller, ch.UUID, ch.Name, "read") {
+		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		list = append(list, channelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public})
@@ -324,7 +324,7 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -361,7 +361,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "write") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
 	}
 
@@ -414,7 +414,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channelName)), nil
 		}
-		if !checkPolicyChannel(s.policy, caller, ch.UUID, ch.Name, "read") {
+		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
 		channelID = &ch.ID
@@ -426,8 +426,9 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 
 	type channelRef struct {
-		name string
-		uuid string
+		name   string
+		uuid   string
+		public bool
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
@@ -445,11 +446,11 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
 			if ch, err := s.store.GetChannelByID(m.ChannelID); err == nil {
-				cr = channelRef{name: ch.Name, uuid: ch.UUID}
+				cr = channelRef{name: ch.Name, uuid: ch.UUID, public: ch.Public && ch.Type != "dm"}
 			}
 			channelNames[m.ChannelID] = cr
 		}
-		if cr.name != "" && !checkPolicyChannel(s.policy, caller, cr.uuid, cr.name, "read") {
+		if cr.name != "" && !checkPolicyChannelAccess(s.policy, caller, cr.uuid, cr.name, cr.public, "read") {
 			continue
 		}
 		ft := m.FromType
@@ -516,7 +517,7 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -549,7 +550,7 @@ func (s *SharkfinMCP) handleReadCursors(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -585,7 +586,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 

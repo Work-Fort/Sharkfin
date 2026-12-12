@@ -17,8 +17,23 @@ import (
 
 // Policy defines coarse group memberships and per-channel ACL rules loaded from HuJSON.
 type Policy struct {
-	Groups   map[string][]string `json:"groups"`
-	Channels []ChannelRule       `json:"channels"`
+	Groups         map[string][]string `json:"groups"`
+	Channels       []ChannelRule       `json:"channels"`
+	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
+}
+
+// PublicChannelRule defines default read/write principals for public channels
+// that are not matched by any channel-specific (non-"*") rule.
+type PublicChannelRule struct {
+	Read  []string `json:"read,omitempty"`
+	Write []string `json:"write,omitempty"`
+}
+
+var defaultPublicChannelGroups = []string{
+	"group:admin",
+	"group:human",
+	"group:agent-operations",
+	"group:agent-build",
 }
 
 // ChannelRule grants read, write, or manage access for channels matching a glob pattern.
@@ -69,6 +84,16 @@ func Parse(data []byte) (*Policy, error) {
 		if err := cDec.Decode(&p.Channels); err != nil {
 			return nil, fmt.Errorf("decode policy channels: %w", err)
 		}
+	}
+
+	if rawPub, ok := top["public_channels"]; ok && !bytes.Equal(bytes.TrimSpace(rawPub), []byte("null")) {
+		pubDec := json.NewDecoder(bytes.NewReader(rawPub))
+		pubDec.DisallowUnknownFields()
+		var rule PublicChannelRule
+		if err := pubDec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy public_channels: %w", err)
+		}
+		p.PublicChannels = &rule
 	}
 
 	for i, rule := range p.Channels {
@@ -174,6 +199,55 @@ func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, c
 		}
 	}
 	return false
+}
+
+// HasExplicitChannelRule reports whether the policy contains any channel-specific
+// rule (i.e., a rule whose pattern is not the global wildcard "*") matching
+// channelUUID or channelName.
+func (p *Policy) HasExplicitChannelRule(channelUUID, channelName string) bool {
+	if p == nil {
+		return false
+	}
+	for _, rule := range p.Channels {
+		if rule.Channel == "*" {
+			continue
+		}
+		if ruleMatchesChannel(rule.Channel, channelUUID, channelName) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanChannelAccess reports whether the caller is allowed to perform action ("read",
+// "write", or "manage") on a channel, factoring in public-channel fallback for
+// channels not governed by an explicit channel-specific (non-"*") policy rule.
+func (p *Policy) CanChannelAccess(subject, username string, tokenGroups []string, channelUUID, channelName string, isPublic bool, action string) bool {
+	if p == nil {
+		return false
+	}
+	if p.CanChannelRef(subject, username, tokenGroups, channelUUID, channelName, action) {
+		return true
+	}
+	if !isPublic || (action != "read" && action != "write") || p.HasExplicitChannelRule(channelUUID, channelName) {
+		return false
+	}
+
+	groups := p.EffectiveGroups(subject, username, tokenGroups)
+	groupSet := make(map[string]struct{}, len(groups))
+	for _, g := range groups {
+		groupSet[g] = struct{}{}
+	}
+
+	principals := defaultPublicChannelGroups
+	if p.PublicChannels != nil {
+		if action == "read" {
+			principals = p.PublicChannels.Read
+		} else {
+			principals = p.PublicChannels.Write
+		}
+	}
+	return matchesPrincipal(principals, subject, username, groupSet)
 }
 
 func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {

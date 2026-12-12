@@ -191,7 +191,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			log.Warn("notifications: replay failed", "user", username, "since", sinceID, "err", err)
 		} else {
 			for _, nm := range missed {
-				if !checkPolicyChannel(h.policy, caller, nm.ChannelUUID, nm.ChannelName, "read") {
+				if !checkPolicyChannelAccess(h.policy, caller, nm.ChannelUUID, nm.ChannelName, nm.ChannelPublic, "read") {
 					continue
 				}
 				fromType := nm.FromType
@@ -273,7 +273,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			if hasSince && msg.MessageID > 0 && msg.MessageID <= lastSentID {
 				continue // already delivered in replay
 			}
-			if !checkPolicyChannel(h.policy, caller, msg.ChannelUUID, msg.ChannelName, "read") {
+			if !checkPolicyChannelAccess(h.policy, caller, msg.ChannelUUID, msg.ChannelName, msg.ChannelPublic, "read") {
 				continue
 			}
 

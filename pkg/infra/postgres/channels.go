@@ -377,7 +377,7 @@ func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool,
 // ListChannelWatches returns all non-DM channels where identityID is a member along with notify_level.
 func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.uuid, c.name, c.type, cm.notify_level
+		SELECT c.id, c.uuid, c.name, c.type, c.public, cm.notify_level
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel'
@@ -391,7 +391,7 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	var watches []domain.ChannelWatch
 	for rows.Next() {
 		var w domain.ChannelWatch
-		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.NotifyLevel); err != nil {
+		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel watch: %w", err)
 		}
 		watches = append(watches, w)

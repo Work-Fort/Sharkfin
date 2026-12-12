@@ -67,7 +67,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 			continue
 		}
 		seen[name] = true
-		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "read") {
+		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
 				if addErr := store.SetChannelNotifyLevel(ch.ID, localIdent.ID, level); addErr != nil {
 					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "level", level, "err", addErr)
@@ -153,4 +153,24 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 		return true
 	}
 	return pol.CanChannelRef(caller.ID, caller.Username, caller.Groups, channelUUID, channelName, action)
+}
+
+// checkPolicyChannelAccess verifies whether caller is allowed to perform action
+// ("read", "write", or "manage") on a channel.
+//
+// When a policy is active:
+//  1. If any policy rule grants (channelUUID, channelName, action), allow.
+//  2. Otherwise, for public channels on "read" or "write" with no channel-specific
+//     (non-"*") policy rule, allow any caller who has policy access (HasAnyAccess).
+//  3. Otherwise deny (default-deny for private channels, "manage", and any
+//     public channel governed by an explicit channel-specific policy rule).
+func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName string, isPublic bool, action string) bool {
+	if polRel == nil {
+		return true
+	}
+	pol := polRel.Current()
+	if pol == nil {
+		return true
+	}
+	return pol.CanChannelAccess(caller.ID, caller.Username, caller.Groups, channelUUID, channelName, isPublic, action)
 }

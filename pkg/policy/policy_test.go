@@ -219,3 +219,103 @@ func TestUUIDPolicyRulesAndSurvivingRename(t *testing.T) {
 	require.True(t, results[0].Passed)
 	require.True(t, results[1].Passed)
 }
+
+func TestHasExplicitChannelRule(t *testing.T) {
+	chUUID := "550e8400-e29b-41d4-a716-446655440000"
+	otherUUID := "660e8400-e29b-41d4-a716-446655440001"
+	pol, err := Parse([]byte(`{
+		"channels": [
+			{"channel": "*", "read": ["group:admin"], "write": ["group:admin"], "manage": ["group:admin"]},
+			{"channel": "general", "read": ["*"]},
+			{"channel": "agent-*", "read": ["group:agent-operations"]},
+			{"channel": "` + chUUID + `", "read": ["alice"]}
+		]
+	}`))
+	require.NoError(t, err)
+
+	// Unmatched public channel like "human-needed" only matches "*", so no explicit rule.
+	require.False(t, pol.HasExplicitChannelRule(otherUUID, "human-needed"))
+	// Exact name matches.
+	require.True(t, pol.HasExplicitChannelRule(otherUUID, "general"))
+	// Glob matches.
+	require.True(t, pol.HasExplicitChannelRule(otherUUID, "agent-foo"))
+	// UUID rule matches by UUID regardless of channel name.
+	require.True(t, pol.HasExplicitChannelRule(chUUID, "renamed"))
+	// Nil policy returns false safely.
+	var nilPol *Policy
+	require.False(t, nilPol.HasExplicitChannelRule(chUUID, "general"))
+}
+
+func TestCanChannelAccess_PublicFallbackAndRestrictedGroups(t *testing.T) {
+	pol, err := Parse([]byte(`{
+		"groups": {
+			"admin": ["alice"],
+			"human": ["kazw"],
+			"agent-operations": ["agent-ops"],
+			"agent-build": ["agent-builder"],
+			"test-devices": ["phone-tester"],
+			"agent-sandbox": ["sandbox-1"]
+		},
+		"channels": [
+			{"channel": "*", "read": ["group:admin"], "write": ["group:admin"], "manage": ["group:admin"]},
+			{"channel": "general", "read": ["group:human", "group:agent-operations", "group:agent-build", "group:test-devices"], "write": ["group:human", "group:agent-operations"]},
+			{"channel": "ops-restricted", "read": ["nobody"]}
+		]
+	}`))
+	require.NoError(t, err)
+
+	// Un-ruled public channel ("human-needed", isPublic=true):
+	// standard workspace groups get read & write, never manage.
+	for _, user := range []string{"kazw", "agent-ops", "agent-builder", "alice"} {
+		require.True(t, pol.CanChannelAccess("", user, nil, "uuid-hn", "human-needed", true, "read"), user)
+		require.True(t, pol.CanChannelAccess("", user, nil, "uuid-hn", "human-needed", true, "write"), user)
+	}
+	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "manage"))
+	require.True(t, pol.CanChannelAccess("", "alice", nil, "uuid-hn", "human-needed", true, "manage"))
+
+	// Restricted identities ("test-devices", "agent-sandbox", unknown) stay strictly DENIED on un-ruled public channels.
+	for _, restricted := range []string{"phone-tester", "sandbox-1", "stranger"} {
+		require.False(t, pol.CanChannelAccess("", restricted, nil, "uuid-hn", "human-needed", true, "read"), restricted)
+		require.False(t, pol.CanChannelAccess("", restricted, nil, "uuid-hn", "human-needed", true, "write"), restricted)
+	}
+	require.True(t, pol.CanChannelAccess("", "phone-tester", nil, "uuid-gen", "general", true, "read"))
+
+	// Private channel (isPublic=false) remains default-deny for non-admins.
+	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-priv", "secret", false, "read"))
+	require.False(t, pol.CanChannelAccess("", "kazw", nil, "uuid-priv", "secret", false, "write"))
+	require.True(t, pol.CanChannelAccess("", "alice", nil, "uuid-priv", "secret", false, "read"))
+
+	// Explicitly ruled public channels stay strictly bound by their rule.
+	require.False(t, pol.CanChannelAccess("", "kazw", nil, "uuid-ops", "ops-restricted", true, "read"))
+	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-gen", "general", true, "write"))
+
+	// Offline sharkfin policy check RunTests honors optional public flag consistently.
+	results, err := RunTests(pol, []byte(`{
+		"tests": [
+			{"name": "public builder write allowed", "username": "agent-builder", "channel": "human-needed", "public": true, "action": "write", "expect": "allow"},
+			{"name": "private builder read denied", "username": "agent-builder", "channel": "human-needed", "action": "read", "expect": "deny"},
+			{"name": "phone-tester never widens onto public", "username": "phone-tester", "channel": "human-needed", "public": true, "action": "read", "expect": "deny"}
+		]
+	}`))
+	require.NoError(t, err)
+	for _, r := range results {
+		require.True(t, r.Passed, "test %q failed: got=%s want=%s", r.Name, r.Got, r.Want)
+	}
+
+	// Custom public_channels override can restrict or disable fallback cleanly.
+	disabledPol, err := Parse([]byte(`{
+		"groups": {"agent-build": ["agent-builder"]},
+		"channels": [{"channel": "*", "read": ["group:admin"]}],
+		"public_channels": {"read": [], "write": []}
+	}`))
+	require.NoError(t, err)
+	require.False(t, disabledPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "read"))
+
+	customPol, err := Parse([]byte(`{
+		"groups": {"agent-build": ["agent-builder"]},
+		"public_channels": {"read": ["group:agent-build"], "write": []}
+	}`))
+	require.NoError(t, err)
+	require.True(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "read"))
+	require.False(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "write"))
+}

@@ -375,7 +375,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, caller
 	}
 	var list []channelInfo
 	for _, ch := range channels {
-		if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		nl := ""
@@ -501,7 +501,7 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
@@ -542,7 +542,7 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "channel not found")
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
@@ -589,7 +589,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "write") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		sendError(sendCh, ref, "permission denied by policy: write "+ch.Name)
 		return
 	}
@@ -648,7 +648,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
@@ -720,7 +720,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			sendError(sendCh, ref, err.Error())
 			return
 		}
-		if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 			return
 		}
@@ -734,8 +734,9 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	}
 
 	type channelRef struct {
-		name string
-		uuid string
+		name   string
+		uuid   string
+		public bool
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
@@ -753,11 +754,11 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
 			if ch, err := h.store.GetChannelByID(m.ChannelID); err == nil {
-				cr = channelRef{name: ch.Name, uuid: ch.UUID}
+				cr = channelRef{name: ch.Name, uuid: ch.UUID, public: ch.Public && ch.Type != "dm"}
 			}
 			channelNames[m.ChannelID] = cr
 		}
-		if cr.name != "" && !checkPolicyChannel(h.policy, caller, cr.uuid, cr.name, "read") {
+		if cr.name != "" && !checkPolicyChannelAccess(h.policy, caller, cr.uuid, cr.name, cr.public, "read") {
 			continue
 		}
 		ft := m.FromType
@@ -873,7 +874,7 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
@@ -914,7 +915,7 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
+	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}

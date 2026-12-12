@@ -23,6 +23,7 @@ type TestCase struct {
 	Groups      []string `json:"groups,omitempty"`
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
+	Public      bool     `json:"public,omitempty"`
 	Action      string   `json:"action"`
 	Expect      string   `json:"expect"` // "allow" or "deny"
 }
@@ -64,7 +65,7 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 		if channelUUID == "" {
 			channelUUID = tc.Channel
 		}
-		allowed := pol.CanChannelRef(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Action)
+		allowed := pol.CanChannelAccess(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Public, tc.Action)
 		got := "deny"
 		if allowed {
 			got = "allow"

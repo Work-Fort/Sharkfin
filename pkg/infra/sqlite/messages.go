@@ -185,7 +185,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 	}
 
 	rows, err := s.db.Query(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type,
+		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public,
 		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = ?) AS mentioned
 		FROM messages m
 		JOIN channels c ON m.channel_id = c.id
@@ -223,7 +223,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		if err := rows.Scan(
 			&nm.ID, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
 			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
-			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.Mentioned,
+			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelPublic, &nm.Mentioned,
 		); err != nil {
 			return nil, fmt.Errorf("scan notification message: %w", err)
 		}
