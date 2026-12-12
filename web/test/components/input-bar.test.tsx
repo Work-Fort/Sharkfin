@@ -236,17 +236,20 @@ describe('InputBar', () => {
     try {
       const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
       const sfInput = el.querySelector('.sf-input') as HTMLElement;
+      const row = el.querySelector('.sf-input__row--with-voice') as HTMLElement;
       const compose = el.querySelector('void-compose-input') as HTMLElement;
-      const btn = el.querySelector('.sf-voice-btn') as HTMLElement & { disabled?: boolean };
+      const btn = el.querySelector('.sf-voice-btn') as HTMLButtonElement;
 
       expect(sfInput.getAttribute('data-wf-voice')).toBe('custom');
+      expect(row).toBeTruthy();
       expect(compose.getAttribute('data-wf-voice')).toBe('custom');
       expect(btn).toBeTruthy();
+      expect(btn.tagName.toLowerCase()).toBe('button');
       expect(btn.getAttribute('aria-pressed')).toBe('false');
       expect(el.querySelector('.sf-voice-status')).toBeFalsy();
 
       // Clicking mic calls toggle({ target: composeEl }) without overriding onResult.
-      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      btn.click();
       expect(toggle).toHaveBeenCalledTimes(1);
       const toggleArg = toggle.mock.calls[0][0];
       expect(toggleArg.target).toBe(compose);

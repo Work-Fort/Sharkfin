@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => {
   const _renameChannel = vi.fn().mockResolvedValue(undefined);
   const _channelsApi = vi.fn().mockResolvedValue([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const _markRead = vi.fn().mockResolvedValue(undefined);
+  const _loadAroundMessage = vi.fn().mockResolvedValue(undefined);
   let _setChannels: ((chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) | null = null;
   let _setActive: ((ch: string) => void) | null = null;
+  let _setMessages: ((msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => void) | null = null;
   return {
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
@@ -18,14 +20,19 @@ const mocks = vi.hoisted(() => {
     renameChannel: _renameChannel,
     channelsApi: _channelsApi,
     markRead: _markRead,
+    loadAroundMessage: _loadAroundMessage,
     registerChannelsSetter: (fn: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) => {
       _setChannels = fn;
     },
     registerActiveSetter: (fn: (ch: string) => void) => {
       _setActive = fn;
     },
+    registerMessagesSetter: (fn: (msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => void) => {
+      _setMessages = fn;
+    },
     setChannels: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => _setChannels?.(chs),
     setActiveChannel: (ch: string) => _setActive?.(ch),
+    setMessages: (msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => _setMessages?.(msgs),
   };
 });
 
@@ -45,7 +52,7 @@ vi.mock('../../src/stores', async () => {
   const [channels, setChannels] = createSignal<Array<{ uuid?: string; name: string; public: boolean; member: boolean }>>([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const [activeChannel, setActiveChannel] = createSignal('');
   const [dms] = createSignal([]);
-  const [messages] = createSignal([]);
+  const [messages, setMessages] = createSignal<Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>>([]);
   const [unreads] = createSignal([]);
   const [users] = createSignal([]);
   const [connectionState] = createSignal('connected');
@@ -54,12 +61,13 @@ vi.mock('../../src/stores', async () => {
 
   mocks.registerChannelsSetter(setChannels);
   mocks.registerActiveSetter(setActiveChannel);
+  mocks.registerMessagesSetter(setMessages);
 
   return {
     initApp: async () => {},
     getStores: () => ({
       channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
-      messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined) },
+      messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined), loadAroundMessage: mocks.loadAroundMessage },
       users: { users, setUsers: () => {} },
       unread: { unreads, totalUnread: () => 0, setUnreads: () => {} },
       permissions: { can: mocks.can, permissions: () => [] },
@@ -94,8 +102,10 @@ describe('SharkfinChat', () => {
     mocks.renameChannel.mockClear();
     mocks.channelsApi.mockClear();
     mocks.markRead.mockClear();
+    mocks.loadAroundMessage.mockClear();
     mocks.setChannels([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
     mocks.setActiveChannel('');
+    mocks.setMessages([]);
   });
 
   it('renders main layout structure when connected', async () => {
@@ -185,5 +195,55 @@ describe('SharkfinChat', () => {
     window.dispatchEvent(new CustomEvent('workfort:open-channel', { detail: { channel: 'uuid-sf' } }));
     await new Promise(r => setTimeout(r, 30));
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+  });
+
+  it('opens initial route prop with channel and message_id and highlights target message', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+      mocks.setMessages([
+        { id, channel: 'sharkfin', from: 'kazw', body: 'deep linked msg', sentAt: '2026-12-12T00:00:00Z' },
+      ]);
+    });
+    const el = renderInto(() => (
+      <SharkfinChat connected={true} route="/forts/default/chat?channel=uuid-sf&message_id=42" />
+    ));
+    await new Promise(r => setTimeout(r, 100));
+
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(42);
+    expect(el.querySelector('[data-message-id="42"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
+  });
+
+  it('handles workfort:deep-link CustomEvent with rawRoute/search/channel/messageId', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+      mocks.setMessages([
+        { id, channel: 'sharkfin', from: 'alice', body: 'linked msg', sentAt: '2026-12-12T00:00:00Z' },
+      ]);
+    });
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise(r => setTimeout(r, 100));
+
+    window.dispatchEvent(
+      new CustomEvent('workfort:deep-link', {
+        detail: {
+          rawRoute: '/forts/default/chat?channel=sharkfin&message_id=77',
+          search: '?channel=sharkfin&message_id=77',
+          channel: 'sharkfin',
+          messageId: 77,
+        },
+      }),
+    );
+    await new Promise(r => setTimeout(r, 50));
+
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(77);
+    expect(el.querySelector('[data-message-id="77"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
   });
 });

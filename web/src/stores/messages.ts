@@ -27,6 +27,7 @@ const SEND_BROADCAST_FALLBACK_MS = 150;
 export function createMessageStore(client: SharkfinClient, activeChannel: Accessor<string>) {
   const [messages, setMessages] = createSignal<Message[]>([]);
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
+  let fetchSeq = 0;
 
   onCleanup(() => {
     for (const timer of pendingFallbackTimers) {
@@ -38,11 +39,13 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   // Refetch history whenever active channel changes.
   createEffect(() => {
     const ch = activeChannel();
+    setMessages([]);
     if (!ch) return;
+    const seq = ++fetchSeq;
     client
       .history(ch, { limit: 50 })
       .then((fetched) => {
-        if (activeChannel() !== ch) return;
+        if (activeChannel() !== ch || seq !== fetchSeq) return;
         setMessages(fetched);
       })
       .catch(() => {});
@@ -105,5 +108,38 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  return { messages, sendMessage, refresh };
+  async function loadAroundMessage(messageId: number): Promise<void> {
+    const ch = activeChannel();
+    if (!ch || !Number.isFinite(messageId) || messageId <= 0) return;
+    if (messages().some((m) => m.id === messageId)) return;
+    const seq = ++fetchSeq;
+    try {
+      const [beforeAndAt, after] = await Promise.all([
+        client.history(ch, { before: messageId + 1, limit: 25 }),
+        client.history(ch, { after: messageId, limit: 25 }),
+      ]);
+      if (activeChannel() !== ch || seq !== fetchSeq) return;
+      const byId = new Map<number, Message>();
+      const unkeyed: Message[] = [];
+      for (const m of [...beforeAndAt, ...after]) {
+        if (m.id != null) {
+          byId.set(m.id, m);
+        } else {
+          unkeyed.push(m);
+        }
+      }
+      const merged = [...byId.values(), ...unkeyed].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+      if (merged.length > 0) {
+        setMessages(merged);
+        return;
+      }
+      const fallback = await client.history(ch, { limit: 50 });
+      if (activeChannel() !== ch || seq !== fetchSeq) return;
+      setMessages(fallback);
+    } catch {
+      // Ignore transient errors when deep-linking to history.
+    }
+  }
+
+  return { messages, sendMessage, refresh, loadAroundMessage };
 }

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+
+export interface DeepLinkTarget {
+  channel?: string;
+  messageId?: number;
+}
+
+export interface DeepLinkDetail {
+  rawRoute?: string;
+  serviceRoute?: string;
+  path?: string;
+  search?: string;
+  hash?: string;
+  channel?: string;
+  messageId?: number | string;
+  message_id?: number | string;
+}
+
+function cleanChannel(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.replace(/^#/, '').trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseMessageId(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) return undefined;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function parseHashMessageId(hash: unknown): number | undefined {
+  if (typeof hash !== 'string') return undefined;
+  const match = /^#(?:msg-|message-)?(\d+)$/i.exec(hash.trim());
+  return match ? parseMessageId(match[1]) : undefined;
+}
+
+function parseRouteString(route: string): DeepLinkTarget | null {
+  const trimmed = route.trim();
+  if (!trimmed) return null;
+  try {
+    const normalized = trimmed.startsWith('?') ? `/${trimmed}` : trimmed;
+    const url = new URL(normalized, 'http://sharkfin.local');
+    let channel = cleanChannel(url.searchParams.get('channel'));
+    if (!channel) {
+      const channelPathMatch = /(?:^|\/)channels\/([^/]+)/.exec(url.pathname);
+      if (channelPathMatch) {
+        channel = cleanChannel(decodeURIComponent(channelPathMatch[1]));
+      }
+    }
+    const messageId =
+      parseMessageId(url.searchParams.get('message_id') ?? url.searchParams.get('messageId')) ??
+      parseHashMessageId(url.hash);
+
+    if (!channel && messageId == null) return null;
+    return {
+      ...(channel ? { channel } : {}),
+      ...(messageId != null ? { messageId } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mergeTarget(base: DeepLinkTarget, extra: DeepLinkTarget | null): DeepLinkTarget {
+  if (!extra) return base;
+  return {
+    channel: base.channel ?? extra.channel,
+    messageId: base.messageId ?? extra.messageId,
+  };
+}
+
+export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkTarget | null {
+  if (!input) return null;
+  if (typeof input === 'string') {
+    return parseRouteString(input);
+  }
+
+  let target: DeepLinkTarget = {
+    channel: cleanChannel(input.channel),
+    messageId: parseMessageId(input.messageId ?? input.message_id),
+  };
+
+  if (input.search) {
+    target = mergeTarget(target, parseRouteString(input.search));
+  }
+  if (input.serviceRoute) {
+    target = mergeTarget(target, parseRouteString(input.serviceRoute));
+  }
+  if (input.path) {
+    target = mergeTarget(target, parseRouteString(`${input.path}${input.search ?? ''}`));
+  }
+  if (input.rawRoute) {
+    target = mergeTarget(target, parseRouteString(input.rawRoute));
+  }
+  if (input.hash && target.messageId == null) {
+    const hashMsgId = parseHashMessageId(input.hash);
+    if (hashMsgId != null) {
+      target.messageId = hashMsgId;
+    }
+  }
+
+  if (!target.channel && target.messageId == null) return null;
+  return {
+    ...(target.channel ? { channel: target.channel } : {}),
+    ...(target.messageId != null ? { messageId: target.messageId } : {}),
+  };
+}

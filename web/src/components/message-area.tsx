@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, on } from 'solid-js';
+import { For, Show, createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 import type { Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import { Message } from './message';
 
 interface MessageAreaProps {
+  channel?: string;
   messages: Msg[];
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   readCursors?: ReadCursor[];
   currentUsername?: string;
+  highlightMessageId?: number | null;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
+const BOTTOM_THRESHOLD_PX = 24;
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
 
 function isStructuredMessage(msg: Msg): boolean {
@@ -31,6 +34,34 @@ function formatSeenBy(readers: string[]): string {
 
 export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
+  let pinnedToBottom = true;
+
+  function isNearBottom(el: HTMLElement): boolean {
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD_PX;
+  }
+
+  function pinScrollBottom() {
+    if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function scheduleScrollBottom() {
+    if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
+    pinScrollBottom();
+    queueMicrotask(pinScrollBottom);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(pinScrollBottom);
+    }
+  }
+
+  onMount(() => {
+    if (!messagesEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      pinScrollBottom();
+    });
+    ro.observe(messagesEl);
+    onCleanup(() => ro.disconnect());
+  });
 
   const readersByMessageId = createMemo(() => {
     const map = new Map<number, string[]>();
@@ -58,18 +89,46 @@ export function MessageArea(props: MessageAreaProps) {
     return map;
   });
 
-  // Auto-scroll when messages change.
+  // Reset pin state when switching channels.
   createEffect(on(
-    () => props.messages.length,
+    () => props.channel,
     () => {
-      if (messagesEl) {
-        queueMicrotask(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
-      }
-    }
+      pinnedToBottom = true;
+      scheduleScrollBottom();
+    },
+  ));
+
+  // Auto-scroll when messages or read receipts update, while pinned to bottom.
+  createEffect(on(
+    () => [props.channel, props.messages.length, props.messages[props.messages.length - 1]?.id, props.readCursors] as const,
+    () => {
+      scheduleScrollBottom();
+    },
+  ));
+
+  // Scroll target message into view when deep-linked.
+  createEffect(on(
+    () => [props.highlightMessageId, props.messages.length] as const,
+    ([targetId]) => {
+      if (targetId == null || !messagesEl) return;
+      queueMicrotask(() => {
+        const targetEl = messagesEl.querySelector(`[data-message-id="${targetId}"]`) as HTMLElement | null;
+        if (targetEl) {
+          pinnedToBottom = false;
+          targetEl.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        }
+      });
+    },
   ));
 
   return (
-    <div class="sf-messages" ref={messagesEl}>
+    <div
+      class="sf-messages"
+      ref={messagesEl}
+      onScroll={() => {
+        if (messagesEl) pinnedToBottom = isNearBottom(messagesEl);
+      }}
+    >
       <For each={props.messages}>
         {(msg, i) => {
           const prev = () => (i() > 0 ? props.messages[i() - 1] : undefined);
@@ -90,6 +149,8 @@ export function MessageArea(props: MessageAreaProps) {
                 <void-divider label={formatDateLabel(msg.sentAt)} />
               )}
               <Message
+                messageId={msg.id}
+                highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
                 from={msg.from}
                 fromType={msg.fromType}
                 body={msg.body}

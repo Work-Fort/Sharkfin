@@ -10,14 +10,14 @@ import { getClient } from './client';
 import { Show, createSignal } from 'solid-js';
 import { useAuth } from './lib/hooks';
 
-function SharkfinApp(props: { connected: boolean }) {
-  return <SharkfinChat connected={props.connected} />;
+function SharkfinApp(props: { connected: boolean; route?: string }) {
+  return <SharkfinChat connected={props.connected} route={props.route} />;
 }
 
 const roots = new WeakMap<HTMLElement, () => void>();
 
-export function mount(el: HTMLElement, props: { connected: boolean }) {
-  const dispose = render(() => <SharkfinApp connected={props.connected} />, el);
+export function mount(el: HTMLElement, props: { connected: boolean; route?: string }) {
+  const dispose = render(() => <SharkfinApp connected={props.connected} route={props.route} />, el);
   roots.set(el, dispose);
 }
 

@@ -27,6 +27,8 @@ function parseAlertBody(body: string): ParsedAlert | null {
 }
 
 interface MessageProps {
+  messageId?: number;
+  highlighted?: boolean;
   from: string;
   fromType?: string;
   body: string;
@@ -44,7 +46,10 @@ export function Message(props: MessageProps) {
   );
 
   return (
-    <div class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}`}>
+    <div
+      class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${props.highlighted ? ' sf-msg--highlighted' : ''}`}
+      data-message-id={props.messageId}
+    >
       <void-avatar
         class={`sf-msg__avatar${props.continuation ? ' sf-msg__avatar--hidden' : ''}`}
         initials={initialsFor(props.from)}

@@ -223,9 +223,9 @@ type MentionGroup struct {
 
 // Event type constants.
 const (
-	EventMessageNew       = "message.new"
-	EventPresenceUpdate   = "presence.update"
-	EventChannelRenamed   = "channel.renamed"
+	EventMessageNew        = "message.new"
+	EventPresenceUpdate    = "presence.update"
+	EventChannelRenamed    = "channel.renamed"
 	EventReadCursorUpdated = "read_cursor.updated"
 )
 

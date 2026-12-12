@@ -364,7 +364,7 @@ export function InputBar(props: InputBarProps) {
           );
         })()}
       </Show>
-      <div class="sf-input__row">
+      <div class={`sf-input__row${voiceAvailable() ? ' sf-input__row--with-voice' : ''}`}>
         <void-compose-input
           ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
           aria-label={`Message #${props.channel}`}
@@ -386,7 +386,8 @@ export function InputBar(props: InputBarProps) {
           }}
         />
         <Show when={voiceAvailable()}>
-          <void-button
+          <button
+            type="button"
             class={`sf-voice-btn${
               isListening()
                 ? ' sf-voice-btn--listening'
@@ -396,13 +397,11 @@ export function InputBar(props: InputBarProps) {
                     ? ' sf-voice-btn--error'
                     : ''
             }`}
-            size="sm"
-            variant={isListening() ? 'filled' : 'outline'}
             aria-label={voiceButtonLabel()}
             aria-pressed={isListening() ? 'true' : 'false'}
-            disabled={isBusy() || undefined}
+            disabled={isBusy()}
             onMouseDown={(e: MouseEvent) => e.preventDefault()}
-            on:void-click={() => voiceApi?.toggle({ target: composeEl })}
+            on:click={() => voiceApi?.toggle({ target: composeEl })}
           >
             <Show
               when={isListening()}
@@ -428,7 +427,7 @@ export function InputBar(props: InputBarProps) {
                 <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
               </svg>
             </Show>
-          </void-button>
+          </button>
         </Show>
       </div>
     </div>

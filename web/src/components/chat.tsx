@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
+import { parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -13,6 +14,7 @@ import { RenameChannelDialog } from './rename-channel-dialog';
 
 interface SharkfinChatProps {
   connected: boolean;
+  route?: string;
 }
 
 export function SharkfinChat(props: SharkfinChatProps) {
@@ -73,13 +75,13 @@ export function SharkfinChat(props: SharkfinChatProps) {
             <void-banner-description>Connection lost. Reconnecting…</void-banner-description>
           </void-banner>
         </Show>
-        <ChatContent />
+        <ChatContent route={props.route} />
       </Show>
     </div>
   );
 }
 
-function ChatContent() {
+function ChatContent(props: { route?: string }) {
   const stores = getStores();
   const { channels, messages, users, permissions } = stores;
   const readCursors = () =>
@@ -87,11 +89,24 @@ function ChatContent() {
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
   const [sendError, setSendError] = createSignal('');
-  const initialQueryChannel =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('channel')?.replace(/^#/, '').trim() ?? ''
-      : '';
-  const [pendingChannelRef, setPendingChannelRef] = createSignal(initialQueryChannel);
+  const initialTarget = parseDeepLink({
+    serviceRoute: props.route,
+    rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
+  });
+  const [pendingChannelRef, setPendingChannelRef] = createSignal(initialTarget?.channel ?? '');
+  const [pendingMessageId, setPendingMessageId] = createSignal<number | null>(initialTarget?.messageId ?? null);
+  const [highlightMessageId, setHighlightMessageId] = createSignal<number | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+  onCleanup(() => clearTimeout(highlightTimer));
+
+  function activateHighlight(msgId: number) {
+    clearTimeout(highlightTimer);
+    setHighlightMessageId(msgId);
+    highlightTimer = setTimeout(() => {
+      setHighlightMessageId((cur) => (cur === msgId ? null : cur));
+    }, 3500);
+  }
 
   const resolveChannelRef = (ref: string): string | null => {
     const norm = ref.replace(/^#/, '').trim();
@@ -102,21 +117,52 @@ function ChatContent() {
     return dm ? dm.channel : null;
   };
 
+  function applyDeepLink(target: DeepLinkTarget | null) {
+    if (!target) return;
+    if (target.channel) {
+      const resolved = resolveChannelRef(target.channel);
+      if (resolved) {
+        setPendingChannelRef('');
+        if (target.messageId != null) {
+          setPendingMessageId(target.messageId);
+        }
+        channels.setActiveChannel(resolved);
+        return;
+      }
+      setPendingChannelRef(target.channel);
+      if (target.messageId != null) {
+        setPendingMessageId(target.messageId);
+      }
+      return;
+    }
+    if (target.messageId != null) {
+      setPendingMessageId(target.messageId);
+    }
+  }
+
+  createEffect(on(
+    () => props.route,
+    (route) => {
+      if (!route) return;
+      applyDeepLink(parseDeepLink(route));
+    },
+    { defer: true },
+  ));
+
   onMount(() => {
     if (typeof window === 'undefined') return;
     const onOpenChannel = (e: Event) => {
-      const ref = (e as CustomEvent<{ channel?: string }>).detail?.channel;
-      if (!ref) return;
-      const resolved = resolveChannelRef(ref);
-      if (resolved) {
-        setPendingChannelRef('');
-        channels.setActiveChannel(resolved);
-      } else {
-        setPendingChannelRef(ref.replace(/^#/, '').trim());
-      }
+      applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
+    };
+    const onDeepLink = (e: Event) => {
+      applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
     };
     window.addEventListener('workfort:open-channel', onOpenChannel);
-    onCleanup(() => window.removeEventListener('workfort:open-channel', onOpenChannel));
+    window.addEventListener('workfort:deep-link', onDeepLink);
+    onCleanup(() => {
+      window.removeEventListener('workfort:open-channel', onOpenChannel);
+      window.removeEventListener('workfort:deep-link', onDeepLink);
+    });
   });
 
   createEffect(() => {
@@ -138,6 +184,25 @@ function ChatContent() {
     if (chs.length > 0 && !channels.activeChannel()) {
       const joined = chs.find(c => c.member);
       channels.setActiveChannel((joined ?? chs[0]).name);
+    }
+  });
+
+  // Resolve pending message deep-link once target channel is active.
+  createEffect(() => {
+    const active = channels.activeChannel();
+    const pendingCh = pendingChannelRef();
+    const msgId = pendingMessageId();
+    if (!active || pendingCh || msgId == null) return;
+    setPendingMessageId(null);
+    if (messages.messages().some((m) => m.id === msgId)) {
+      activateHighlight(msgId);
+      return;
+    }
+    const loader = (messages as { loadAroundMessage?: (id: number) => Promise<void> }).loadAroundMessage;
+    if (loader) {
+      void loader(msgId).then(() => activateHighlight(msgId));
+    } else {
+      activateHighlight(msgId);
     }
   });
 
@@ -228,11 +293,13 @@ function ChatContent() {
           }
         >
           <MessageArea
+            channel={channels.activeChannel()}
             messages={messages.messages()}
             knownUsers={knownUsers()}
             knownChannels={knownChannels()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             readCursors={readCursors()}
+            highlightMessageId={highlightMessageId()}
           />
         </Show>
         <TypingIndicator typingUsers={[]} />

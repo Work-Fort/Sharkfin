@@ -109,4 +109,78 @@ describe('MessageArea', () => {
     const seenKazw = Array.from(receipts).filter((r) => r.textContent?.includes('kazw'));
     expect(seenKazw).toHaveLength(1);
   });
+
+  it('scrolls to bottom on equal-length channel switch and preserves user scroll-up', async () => {
+    const { createSignal } = await import('solid-js');
+    const makeBatch = (prefix: string): Msg[] =>
+      Array.from({ length: 50 }, (_, idx) => ({
+        id: idx + 1,
+        from: 'alice',
+        body: `${prefix}-${idx + 1}`,
+        sentAt: '2026-12-12T00:00:00Z',
+      }));
+
+    const [channel, setChannel] = createSignal('general');
+    const [msgs, setMsgs] = createSignal<Msg[]>(makeBatch('gen'));
+
+    const el = renderInto(() => <MessageArea channel={channel()} messages={msgs()} />);
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    let scrollHeightVal = 1200;
+    Object.defineProperty(scroller, 'scrollHeight', {
+      get: () => scrollHeightVal,
+      configurable: true,
+    });
+    let scrollTopVal = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+      configurable: true,
+    });
+
+    // Simulate user scrolling up away from bottom.
+    scrollTopVal = 150;
+    scroller.dispatchEvent(new Event('scroll'));
+
+    // New message while user is scrolled up should NOT yank them back to bottom.
+    scrollHeightVal = 1300;
+    setMsgs((prev) => [
+      ...prev,
+      { id: 51, from: 'alice', body: 'new-msg', sentAt: '2026-12-12T00:01:00Z' },
+    ]);
+    await Promise.resolve();
+    expect(scrollTopVal).toBe(150);
+
+    // Switching to another channel with exact same 50 message count resets pin & scrolls to bottom.
+    scrollHeightVal = 1400;
+    setChannel('devops');
+    setMsgs(makeBatch('dev'));
+    await Promise.resolve();
+    expect(scrollTopVal).toBe(1400);
+  });
+
+  it('highlights and scrolls deep-linked message into view', async () => {
+    const msgs: Msg[] = [
+      { id: 10, from: 'alice', body: 'before', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 42, from: 'bob', body: 'target', sentAt: '2026-12-12T00:01:00Z' },
+    ];
+    const scrollIntoView = vi.fn();
+    const origScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const el = renderInto(() => (
+        <MessageArea channel="devops" messages={msgs} highlightMessageId={42} />
+      ));
+      await Promise.resolve();
+      const target = el.querySelector('[data-message-id="42"]') as HTMLElement;
+      expect(target).toBeTruthy();
+      expect(target.classList.contains('sf-msg--highlighted')).toBe(true);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView;
+    }
+  });
 });
