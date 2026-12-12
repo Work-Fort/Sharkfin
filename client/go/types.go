@@ -11,6 +11,7 @@ type User struct {
 
 // Channel represents a channel returned by channel_list.
 type Channel struct {
+	UUID   string `json:"uuid,omitempty"`
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Member bool   `json:"member"`
@@ -32,6 +33,7 @@ type Message struct {
 type BroadcastMessage struct {
 	ID          int64    `json:"id"`
 	Channel     string   `json:"channel"`
+	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	ChannelType string   `json:"channel_type"`
 	From        string   `json:"from"`
 	FromType    string   `json:"from_type,omitempty"`
@@ -39,6 +41,14 @@ type BroadcastMessage struct {
 	SentAt      string   `json:"sent_at"`
 	ThreadID    *int64   `json:"thread_id,omitempty"`
 	Mentions    []string `json:"mentions,omitempty"`
+}
+
+// ChannelRenamedEvent is the payload of a channel.renamed server push.
+type ChannelRenamedEvent struct {
+	ID      int64  `json:"id"`
+	UUID    string `json:"uuid"`
+	OldName string `json:"old_name"`
+	NewName string `json:"new_name"`
 }
 
 // PresenceUpdate is the payload of a presence server push.

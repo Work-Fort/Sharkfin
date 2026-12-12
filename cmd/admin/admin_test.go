@@ -161,3 +161,50 @@ func TestAdminKeyCreateWithNotifyLevelsAndSetNotify(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "mentions", lvl)
 }
+
+func TestAdminListAndRenameChannels(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	_, err = s.CreateChannel("agent-sharkfin-antigravity", true, nil, "channel")
+	require.NoError(t, err)
+	origCh, err := s.GetChannelByName("agent-sharkfin-antigravity")
+	require.NoError(t, err)
+	require.NotEmpty(t, origCh.UUID)
+	require.NoError(t, s.Close())
+
+	listCmd := NewAdminCmd()
+	var listOut bytes.Buffer
+	listCmd.SetOut(&listOut)
+	listCmd.SetArgs([]string{"list-channels", "--db", dbPath})
+	require.NoError(t, listCmd.Execute())
+	require.Contains(t, listOut.String(), origCh.UUID)
+	require.Contains(t, listOut.String(), "#agent-sharkfin-antigravity")
+
+	// Rename by old name -> sharkfin
+	renameCmd := NewAdminCmd()
+	var renameOut bytes.Buffer
+	renameCmd.SetOut(&renameOut)
+	renameCmd.SetArgs([]string{"rename-channel", "--db", dbPath, "agent-sharkfin-antigravity", "sharkfin"})
+	require.NoError(t, renameCmd.Execute())
+	require.Contains(t, renameOut.String(), "#agent-sharkfin-antigravity -> #sharkfin")
+	require.Contains(t, renameOut.String(), origCh.UUID)
+
+	// Rename by UUID -> sharkfin-dev
+	renameUUIDCmd := NewAdminCmd()
+	var renameUUIDOut bytes.Buffer
+	renameUUIDCmd.SetOut(&renameUUIDOut)
+	renameUUIDCmd.SetArgs([]string{"rename-channel", "--db", dbPath, origCh.UUID, "sharkfin-dev"})
+	require.NoError(t, renameUUIDCmd.Execute())
+	require.Contains(t, renameUUIDOut.String(), "#sharkfin -> #sharkfin-dev")
+
+	s, err = sqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer s.Close()
+	got, err := s.GetChannelByUUID(origCh.UUID)
+	require.NoError(t, err)
+	require.Equal(t, origCh.ID, got.ID)
+	require.Equal(t, "sharkfin-dev", got.Name)
+}

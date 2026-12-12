@@ -67,6 +67,15 @@ func (c *Client) JoinChannel(ctx context.Context, channel string) error {
 	return err
 }
 
+// RenameChannel renames a non-DM channel identified by name or UUID.
+func (c *Client) RenameChannel(ctx context.Context, channel, newName string) error {
+	_, err := c.request(ctx, "channel_rename", map[string]any{
+		"channel": channel,
+		"name":    newName,
+	})
+	return err
+}
+
 // --- Messages ---
 
 // SendMessage sends a message to a channel. Returns the message ID.

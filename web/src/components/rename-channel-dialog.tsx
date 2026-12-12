@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
+
+const CHANNEL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+interface RenameChannelDialogProps {
+  open: boolean;
+  channel: string;
+  uuid?: string;
+  onRename: (newName: string) => Promise<void> | void;
+  onClose: () => void;
+}
+
+export function RenameChannelDialog(props: RenameChannelDialogProps) {
+  const [name, setName] = createSignal('');
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal('');
+
+  createEffect(() => {
+    if (props.open) {
+      setName(props.channel);
+      setError('');
+      setSaving(false);
+    }
+  });
+
+  const trimmed = createMemo(() => name().trim().replace(/^#/, ''));
+  const validFormat = createMemo(() => CHANNEL_NAME_RE.test(trimmed()));
+  const canSubmit = createMemo(
+    () => validFormat() && trimmed() !== props.channel && !saving(),
+  );
+
+  async function handleSubmit() {
+    const next = trimmed();
+    if (!CHANNEL_NAME_RE.test(next)) {
+      setError('Channel name must be 1–64 characters of letters, numbers, hyphens, or underscores.');
+      return;
+    }
+    if (next === props.channel || saving()) return;
+
+    setSaving(true);
+    setError('');
+    try {
+      await props.onRename(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename channel.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+      <void-dialog-title>Rename Channel</void-dialog-title>
+      <void-dialog-body>
+        <void-stack gap="inside">
+          <Show when={error()}>
+            <void-alert color="error">
+              <void-alert-description>{error()}</void-alert-description>
+            </void-alert>
+          </Show>
+          <void-field label="Channel name">
+            <void-input
+              placeholder="New channel name"
+              value={name()}
+              on:void-input={(e: CustomEvent<{ value: string }>) => {
+                setName(e.detail.value);
+                if (error()) setError('');
+              }}
+              on:keydown={(e: KeyboardEvent) => {
+                if (e.key === 'Enter') void handleSubmit();
+              }}
+            />
+          </void-field>
+          <Show when={trimmed().length > 0 && !validFormat()}>
+            <div class="sf-muted">Use 1–64 characters: letters, numbers, - or _.</div>
+          </Show>
+          <Show when={props.uuid}>
+            <div class="sf-muted">UUID: {props.uuid}</div>
+          </Show>
+        </void-stack>
+      </void-dialog-body>
+      <void-dialog-actions>
+        <void-button variant="ghost" disabled={saving() || undefined} on:void-click={props.onClose}>
+          Cancel
+        </void-button>
+        <void-button variant="filled" disabled={!canSubmit() || undefined} on:void-click={() => void handleSubmit()}>
+          {saving() ? 'Renaming…' : 'Rename'}
+        </void-button>
+      </void-dialog-actions>
+    </void-dialog>
+  );
+}

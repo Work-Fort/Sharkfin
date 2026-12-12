@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
-import type { SharkfinClient, UnreadCount, BroadcastMessage } from '@workfort/sharkfin-client';
+import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 
 export function createUnreadStore(
   client: SharkfinClient,
@@ -35,6 +35,15 @@ export function createUnreadStore(
   };
   client.on('message', handler);
   onCleanup(() => client.off('message', handler));
+
+  const onRenamed = (raw: unknown) => {
+    const ev = raw as ChannelRenamed;
+    setUnreads((prev) =>
+      prev.map((u) => (u.channel === ev.oldName ? { ...u, channel: ev.newName } : u)),
+    );
+  };
+  client.on?.('channel.renamed', onRenamed);
+  onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
   // Mark read and reset counts when switching channels.
   createEffect(() => {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -39,6 +40,8 @@ func NewAdminCmd() *cobra.Command {
 	cmd.AddCommand(
 		newSetRoleCmd(),
 		newSetNotifyCmd(),
+		newListChannelsCmd(),
+		newRenameChannelCmd(),
 		newCreateRoleCmd(),
 		newDeleteRoleCmd(),
 		newGrantCmd(),
@@ -81,6 +84,77 @@ func newSetNotifyCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Set notify level %q for %q on #%s\n", level, ident.Username, ch.Name)
+			return nil
+		},
+	}
+}
+
+func newListChannelsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list-channels",
+		Short: "List all non-DM channels with their immutable UUIDs",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			channels, err := s.ListAllChannelsWithMembership("")
+			if err != nil {
+				return err
+			}
+
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+			fmt.Fprintln(w, "UUID\tNAME\tVISIBILITY")
+			for _, ch := range channels {
+				vis := "private"
+				if ch.Public {
+					vis = "public"
+				}
+				fmt.Fprintf(w, "%s\t#%s\t%s\n", ch.UUID, ch.Name, vis)
+			}
+			return w.Flush()
+		},
+	}
+}
+
+func newRenameChannelCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename-channel <channel-or-uuid> <new-name>",
+		Short: "Rename a non-DM channel while preserving its ID and UUID",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := strings.TrimPrefix(strings.TrimSpace(args[0]), "#")
+			newName := strings.TrimPrefix(strings.TrimSpace(args[1]), "#")
+			if ref == "" {
+				return fmt.Errorf("channel reference is required")
+			}
+			if err := domain.ValidateChannelName(newName); err != nil {
+				return err
+			}
+
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			ch, err := s.GetChannelByRef(ref)
+			if err != nil {
+				return err
+			}
+			if ch.Type != "channel" {
+				return domain.ErrCannotRenameDM
+			}
+			if ch.Name == newName {
+				return fmt.Errorf("channel is already named #%s", newName)
+			}
+			if err := s.RenameChannel(ch.ID, newName); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Renamed channel #%s -> #%s (uuid=%s)\n", ch.Name, newName, ch.UUID)
 			return nil
 		},
 	}

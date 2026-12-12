@@ -91,6 +91,9 @@ func TestImportDataRoundtrip(t *testing.T) {
 	}
 	for _, ch := range reimported.Channels {
 		src := srcChMap[ch.Name]
+		if ch.UUID == "" || ch.UUID != src.UUID {
+			t.Errorf("channel %q uuid: got %q, want %q", ch.Name, ch.UUID, src.UUID)
+		}
 		if ch.Public != src.Public {
 			t.Errorf("channel %q public: got %v, want %v", ch.Name, ch.Public, src.Public)
 		}

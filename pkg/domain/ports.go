@@ -26,7 +26,11 @@ type IdentityStore interface {
 type ChannelStore interface {
 	CreateChannel(name string, public bool, memberIDs []string, channelType string) (int64, error)
 	GetChannelByID(id int64) (*Channel, error)
+	GetChannelByUUID(uuid string) (*Channel, error)
 	GetChannelByName(name string) (*Channel, error)
+	GetChannelByRef(ref string) (*Channel, error)
+	RenameChannel(id int64, newName string) error
+	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)
 	ListAllChannelsWithMembership(identityID string) ([]ChannelWithMembership, error)
 	AddChannelMember(channelID int64, identityID string) error

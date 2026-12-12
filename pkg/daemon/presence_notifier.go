@@ -31,7 +31,11 @@ func (pn *PresenceNotifier) run() {
 }
 
 func (pn *PresenceNotifier) handleMessage(msg domain.MessageEvent) {
-	ch, err := pn.store.GetChannelByName(msg.ChannelName)
+	ref := msg.ChannelUUID
+	if ref == "" {
+		ref = msg.ChannelName
+	}
+	ch, err := pn.store.GetChannelByRef(ref)
 	if err != nil {
 		return
 	}

@@ -6,23 +6,25 @@ import { render } from 'solid-js/web';
 const mocks = vi.hoisted(() => {
   let _canFn: (p: string) => boolean = () => true;
   const _joinChannel = vi.fn().mockResolvedValue(undefined);
-  const _channelsApi = vi.fn().mockResolvedValue([{ name: 'general', public: true, member: true }]);
+  const _renameChannel = vi.fn().mockResolvedValue(undefined);
+  const _channelsApi = vi.fn().mockResolvedValue([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const _markRead = vi.fn().mockResolvedValue(undefined);
-  let _setChannels: ((chs: Array<{ name: string; public: boolean; member: boolean }>) => void) | null = null;
+  let _setChannels: ((chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) | null = null;
   let _setActive: ((ch: string) => void) | null = null;
   return {
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
     joinChannel: _joinChannel,
+    renameChannel: _renameChannel,
     channelsApi: _channelsApi,
     markRead: _markRead,
-    registerChannelsSetter: (fn: (chs: Array<{ name: string; public: boolean; member: boolean }>) => void) => {
+    registerChannelsSetter: (fn: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) => {
       _setChannels = fn;
     },
     registerActiveSetter: (fn: (ch: string) => void) => {
       _setActive = fn;
     },
-    setChannels: (chs: Array<{ name: string; public: boolean; member: boolean }>) => _setChannels?.(chs),
+    setChannels: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => _setChannels?.(chs),
     setActiveChannel: (ch: string) => _setActive?.(ch),
   };
 });
@@ -30,6 +32,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../../src/client', () => ({
   getClient: () => ({
     joinChannel: mocks.joinChannel,
+    renameChannel: mocks.renameChannel,
     channels: mocks.channelsApi,
     markRead: mocks.markRead,
     inviteToChannel: vi.fn().mockResolvedValue(undefined),
@@ -39,7 +42,7 @@ vi.mock('../../src/client', () => ({
 
 vi.mock('../../src/stores', async () => {
   const { createSignal } = await import('solid-js');
-  const [channels, setChannels] = createSignal([{ name: 'general', public: true, member: true }]);
+  const [channels, setChannels] = createSignal<Array<{ uuid?: string; name: string; public: boolean; member: boolean }>>([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const [activeChannel, setActiveChannel] = createSignal('');
   const [dms] = createSignal([]);
   const [messages] = createSignal([]);
@@ -88,9 +91,10 @@ describe('SharkfinChat', () => {
   beforeEach(() => {
     mocks.setCanFn(() => true);
     mocks.joinChannel.mockClear();
+    mocks.renameChannel.mockClear();
     mocks.channelsApi.mockClear();
     mocks.markRead.mockClear();
-    mocks.setChannels([{ name: 'general', public: true, member: true }]);
+    mocks.setChannels([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
     mocks.setActiveChannel('');
   });
 
@@ -139,5 +143,34 @@ describe('SharkfinChat', () => {
 
     expect(mocks.joinChannel).toHaveBeenCalledWith('announcements');
     expect(mocks.markRead).toHaveBeenCalledWith('announcements');
+  });
+
+  it('renames active channel using UUID via RenameChannelDialog', async () => {
+    mocks.setChannels([{ uuid: 'uuid-sf', name: 'agent-sharkfin', public: true, member: true }]);
+    mocks.setActiveChannel('agent-sharkfin');
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise(r => setTimeout(r, 100));
+
+    const headerRenameBtn = Array.from(el.querySelectorAll('.sf-main__header void-button')).find(
+      (b) => b.textContent?.trim() === 'Rename',
+    ) as HTMLElement;
+    expect(headerRenameBtn).toBeTruthy();
+    headerRenameBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+
+    const dialog = Array.from(el.querySelectorAll('void-dialog')).find(
+      (d) => d.textContent?.includes('Rename Channel'),
+    ) as HTMLElement;
+    expect(dialog).toBeTruthy();
+
+    const input = dialog.querySelector('void-input') as HTMLElement;
+    input.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'sharkfin' } }));
+    const submitBtn = Array.from(dialog.querySelectorAll('void-button')).find(
+      (b) => b.textContent?.trim() === 'Rename',
+    ) as HTMLElement;
+    submitBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 50));
+
+    expect(mocks.renameChannel).toHaveBeenCalledWith('uuid-sf', 'sharkfin');
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
   });
 });

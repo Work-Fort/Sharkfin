@@ -164,7 +164,11 @@ func (ws *WebhookSubscriber) run() {
 
 func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 	// Resolve channel once; used by both the legacy and per-identity paths.
-	ch, err := ws.store.GetChannelByName(msg.ChannelName)
+	ref := msg.ChannelUUID
+	if ref == "" {
+		ref = msg.ChannelName
+	}
+	ch, err := ws.store.GetChannelByRef(ref)
 	if err != nil {
 		return
 	}

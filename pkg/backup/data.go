@@ -37,6 +37,7 @@ type BackupUser struct {
 
 // BackupChannel represents a non-DM channel in the backup.
 type BackupChannel struct {
+	UUID   string `json:"uuid,omitempty"`
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Type   string `json:"type"`

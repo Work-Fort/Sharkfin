@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
@@ -51,7 +52,7 @@ func Open(dsn string) (*Store, error) {
 	var channelCount int
 	_ = sqldb.QueryRow("SELECT COUNT(*) FROM channels").Scan(&channelCount)
 	if channelCount == 0 {
-		_, _ = sqldb.Exec("INSERT INTO channels (name, public, type) VALUES ('general', TRUE, 'channel')")
+		_, _ = sqldb.Exec("INSERT INTO channels (uuid, name, public, type) VALUES ($1, 'general', TRUE, 'channel')", uuid.New().String())
 	}
 
 	return &Store{db: sqldb}, nil

@@ -39,10 +39,17 @@ func (c *RESTClient) CreateChannel(ctx context.Context, name string, public bool
 	return err
 }
 
-// JoinChannel joins a public channel by name.
+// JoinChannel joins a public channel by name or UUID.
 func (c *RESTClient) JoinChannel(ctx context.Context, channel string) error {
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/join"
 	_, err := c.transport.do(ctx, http.MethodPost, path, nil, nil)
+	return err
+}
+
+// RenameChannel renames a non-DM channel identified by name or UUID.
+func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"name": newName}, nil)
 	return err
 }
 

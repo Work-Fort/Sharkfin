@@ -9,6 +9,7 @@ import { MessageArea } from './message-area';
 import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { InviteDialog } from './invite-dialog';
+import { RenameChannelDialog } from './rename-channel-dialog';
 
 interface SharkfinChatProps {
   connected: boolean;
@@ -81,6 +82,7 @@ export function SharkfinChat(props: SharkfinChatProps) {
 function ChatContent() {
   const { channels, messages, users, permissions } = getStores();
   const [inviteOpen, setInviteOpen] = createSignal(false);
+  const [renameOpen, setRenameOpen] = createSignal(false);
   const [sendError, setSendError] = createSignal('');
 
   createEffect(() => {
@@ -97,6 +99,7 @@ function ChatContent() {
   });
 
   const activeChannelObj = () => channels.channels().find(c => c.name === channels.activeChannel());
+  const isActiveDM = createMemo(() => channels.dms().some((d) => d.channel === channels.activeChannel()));
   const knownUsers = createMemo(() => new Set(users.users().map((u) => u.username)));
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const canHistory = createMemo(() => permissions.can('history'));
@@ -126,6 +129,23 @@ function ChatContent() {
     await getClient().inviteToChannel(channel, username);
   }
 
+  async function handleRename(newName: string) {
+    const oldName = channels.activeChannel();
+    const uuid = activeChannelObj()?.uuid;
+    const ref = uuid || oldName;
+    if (!ref) return;
+    await getClient().renameChannel(ref, newName);
+    channels.setChannels?.((prev) =>
+      prev.map((ch) =>
+        (uuid && ch.uuid === uuid) || ch.name === oldName ? { ...ch, name: newName } : ch,
+      ),
+    );
+    if (channels.activeChannel() === oldName) {
+      channels.setActiveChannel(newName);
+    }
+    setRenameOpen(false);
+  }
+
   async function handleSend(body: string) {
     setSendError('');
     try {
@@ -151,7 +171,9 @@ function ChatContent() {
         <ChannelHeader
           name={channels.activeChannel()}
           isPublic={activeChannelObj()?.public ?? true}
+          isDM={isActiveDM()}
           onInvite={() => setInviteOpen(true)}
+          onRename={() => setRenameOpen(true)}
           can={permissions.can}
         />
         <Show
@@ -219,6 +241,13 @@ function ChatContent() {
           open={inviteOpen()}
           onInvite={handleInvite}
           onClose={() => setInviteOpen(false)}
+        />
+        <RenameChannelDialog
+          open={renameOpen()}
+          channel={channels.activeChannel()}
+          uuid={activeChannelObj()?.uuid}
+          onRename={handleRename}
+          onClose={() => setRenameOpen(false)}
         />
       </Show>
     </>

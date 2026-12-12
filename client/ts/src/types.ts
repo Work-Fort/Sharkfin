@@ -10,6 +10,7 @@ export interface User {
 
 /** Channel from channel_list response. */
 export interface Channel {
+  uuid?: string;
   name: string;
   public: boolean;
   member: boolean;
@@ -31,6 +32,7 @@ export interface Message {
 export interface BroadcastMessage {
   id: number;
   channel: string;
+  channelUuid?: string;
   channelType: string;
   from: string;
   fromType?: string;
@@ -38,6 +40,14 @@ export interface BroadcastMessage {
   sentAt: string;
   threadId?: number;
   mentions?: string[];
+}
+
+/** Payload of a channel.renamed broadcast. */
+export interface ChannelRenamed {
+  id: number;
+  uuid: string;
+  oldName: string;
+  newName: string;
 }
 
 /** Payload of a presence broadcast. */

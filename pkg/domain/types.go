@@ -3,11 +3,82 @@ package domain
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 )
 
-// ErrSessionNotFound is returned when a session token hash does not exist.
-var ErrSessionNotFound = errors.New("session not found")
+var (
+	// ErrSessionNotFound is returned when a session token hash does not exist.
+	ErrSessionNotFound = errors.New("session not found")
+	// ErrChannelNotFound is returned when a requested channel does not exist.
+	ErrChannelNotFound = errors.New("channel not found")
+	// ErrChannelExists is returned when a target channel name is already taken.
+	ErrChannelExists = errors.New("channel name already exists")
+	// ErrCannotRenameDM is returned when attempting to rename a direct message channel.
+	ErrCannotRenameDM = errors.New("cannot rename a direct message")
+)
+
+var channelNameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+// ValidateChannelName checks that name is 1-64 characters of [a-zA-Z0-9_-].
+func ValidateChannelName(name string) error {
+	if !channelNameRe.MatchString(name) {
+		return fmt.Errorf("invalid channel name %q: must be 1-64 characters of [a-zA-Z0-9_-]", name)
+	}
+	return nil
+}
+
+// RewriteAutoJoinChannel rewrites any oldName[:level] entry in a comma-separated
+// auto_join_channels setting to newName[:level], deduplicating if newName already
+// exists. It returns the updated string and whether any entry changed.
+func RewriteAutoJoinChannel(raw, oldName, newName string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || oldName == "" || newName == "" || oldName == newName {
+		return raw, false
+	}
+	type item struct {
+		name     string
+		level    string
+		hasColon bool
+	}
+	var parsed []item
+	changed := false
+	for _, part := range strings.Split(trimmed, ",") {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
+			continue
+		}
+		left, right, hasColon := strings.Cut(entry, ":")
+		chName := strings.TrimPrefix(strings.TrimSpace(left), "#")
+		if chName == "" {
+			continue
+		}
+		if chName == oldName {
+			chName = newName
+			changed = true
+		}
+		parsed = append(parsed, item{name: chName, level: strings.TrimSpace(right), hasColon: hasColon})
+	}
+	if !changed {
+		return raw, false
+	}
+	seen := make(map[string]bool, len(parsed))
+	out := make([]string, 0, len(parsed))
+	for _, it := range parsed {
+		if seen[it.name] {
+			continue
+		}
+		seen[it.name] = true
+		if it.hasColon && it.level != "" {
+			out = append(out, it.name+":"+it.level)
+		} else {
+			out = append(out, it.name)
+		}
+	}
+	return strings.Join(out, ","), true
+}
 
 type Identity struct {
 	ID          string // Internal stable UUID (never changes after creation)
@@ -43,6 +114,7 @@ func ValidNotifyLevel(level string) bool {
 
 type Channel struct {
 	ID        int64
+	UUID      string
 	Name      string
 	Public    bool
 	Type      string // "channel" or "dm"
@@ -58,6 +130,7 @@ type ChannelWithMembership struct {
 // ChannelWatch represents an identity's configured watch level for a channel.
 type ChannelWatch struct {
 	ChannelID   int64
+	ChannelUUID string
 	Channel     string
 	ChannelType string
 	NotifyLevel string
@@ -79,6 +152,7 @@ type Message struct {
 // NotificationMessage is a message with channel metadata for notification replay.
 type NotificationMessage struct {
 	Message
+	ChannelUUID string
 	ChannelName string
 	ChannelType string
 }
@@ -140,10 +214,12 @@ type MentionGroup struct {
 const (
 	EventMessageNew     = "message.new"
 	EventPresenceUpdate = "presence.update"
+	EventChannelRenamed = "channel.renamed"
 )
 
 // MessageEvent is the payload for EventMessageNew.
 type MessageEvent struct {
+	ChannelUUID string
 	ChannelName string
 	ChannelType string // "channel" or "dm"
 	From        string

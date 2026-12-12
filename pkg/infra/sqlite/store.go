@@ -9,6 +9,7 @@ import (
 	"io/fs"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 )
@@ -74,7 +75,7 @@ func Open(path string) (*Store, error) {
 	var channelCount int
 	_ = sqldb.QueryRow("SELECT COUNT(*) FROM channels").Scan(&channelCount)
 	if channelCount == 0 {
-		_, _ = sqldb.Exec("INSERT INTO channels (name, public, type) VALUES ('general', 1, 'channel')")
+		_, _ = sqldb.Exec("INSERT INTO channels (uuid, name, public, type) VALUES (?, 'general', 1, 'channel')", uuid.New().String())
 	}
 
 	return &Store{db: sqldb}, nil

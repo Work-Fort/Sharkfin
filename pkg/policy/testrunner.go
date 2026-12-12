@@ -17,13 +17,14 @@ type TestSuite struct {
 
 // TestCase defines a single authorization check against a Policy.
 type TestCase struct {
-	Name     string   `json:"name"`
-	Subject  string   `json:"subject,omitempty"`
-	Username string   `json:"username,omitempty"`
-	Groups   []string `json:"groups,omitempty"`
-	Channel  string   `json:"channel"`
-	Action   string   `json:"action"`
-	Expect   string   `json:"expect"` // "allow" or "deny"
+	Name        string   `json:"name"`
+	Subject     string   `json:"subject,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	Groups      []string `json:"groups,omitempty"`
+	ChannelUUID string   `json:"channel_uuid,omitempty"`
+	Channel     string   `json:"channel"`
+	Action      string   `json:"action"`
+	Expect      string   `json:"expect"` // "allow" or "deny"
 }
 
 // TestResult captures the outcome of running one TestCase.
@@ -59,7 +60,11 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)
 		}
-		allowed := pol.CanChannel(tc.Subject, tc.Username, tc.Groups, tc.Channel, tc.Action)
+		channelUUID := tc.ChannelUUID
+		if channelUUID == "" {
+			channelUUID = tc.Channel
+		}
+		allowed := pol.CanChannelRef(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Action)
 		got := "deny"
 		if allowed {
 			got = "allow"

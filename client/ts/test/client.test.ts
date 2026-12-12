@@ -262,4 +262,35 @@ describe("SharkfinClient", () => {
     await client.ping();
     // Should not throw despite interleaved broadcast.
   });
+
+  it("renameChannel sends channel_rename and emits channel.renamed push", async () => {
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_rename");
+        expect(req.d).toEqual({ channel: "agent-ops", name: "ops" });
+        ws.send(JSON.stringify({
+          type: "channel.renamed",
+          d: { id: 4, uuid: "550e8400-e29b-41d4-a716-446655440000", old_name: "agent-ops", new_name: "ops" },
+        }));
+        ws.send(JSON.stringify({
+          type: "reply",
+          ref: req.ref,
+          ok: true,
+          d: { id: 4, uuid: "550e8400-e29b-41d4-a716-446655440000", old_name: "agent-ops", new_name: "ops" },
+        }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const events: unknown[] = [];
+    client.on("channel.renamed", (ev) => events.push(ev));
+
+    await client.renameChannel("agent-ops", "ops");
+    expect(events).toEqual([
+      { id: 4, uuid: "550e8400-e29b-41d4-a716-446655440000", oldName: "agent-ops", newName: "ops" },
+    ]);
+  });
 });

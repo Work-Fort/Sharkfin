@@ -145,6 +145,7 @@ func TestSeedInitialChannels(t *testing.T) {
 		"channels": [
 			{"channel": "*", "read": ["group:admin"]},
 			{"channel": "agent-*", "read": ["group:admin"]},
+			{"channel": "550e8400-e29b-41d4-a716-446655440000", "read": ["group:admin"]},
 			{"channel": "ops-feed", "read": ["group:admin"]}
 		]
 	}`), 0600))
@@ -161,9 +162,11 @@ func TestSeedInitialChannels(t *testing.T) {
 		require.True(t, ch.Public)
 	}
 
-	// Glob patterns must NOT become literal channel names.
+	// Glob patterns and channel UUIDs must NOT become literal channel names.
 	_, err = store.GetChannelByName("*")
 	require.Error(t, err)
 	_, err = store.GetChannelByName("agent-*")
+	require.Error(t, err)
+	_, err = store.GetChannelByName("550e8400-e29b-41d4-a716-446655440000")
 	require.Error(t, err)
 }

@@ -112,7 +112,7 @@ func (h *Hub) ClearState(username string) {
 }
 
 // BroadcastMessage sends a message.new event to all connected members of a channel.
-func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store) {
+func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store) {
 	fromType := msg.FromType
 	if fromType == "" {
 		fromType = "user"
@@ -125,6 +125,9 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 		"from_type":    fromType,
 		"body":         msg.Body,
 		"sent_at":      msg.CreatedAt.UTC().Format(time.RFC3339),
+	}
+	if channelUUID != "" {
+		d["channel_uuid"] = channelUUID
 	}
 	if threadID != nil {
 		d["thread_id"] = *threadID
@@ -167,7 +170,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	t0 := time.Now()
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannel(polRel, t.authIdentity, channelName, "read") {
+		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, channelName, "read") {
 			continue
 		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
@@ -181,6 +184,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
 			Payload: domain.MessageEvent{
+				ChannelUUID: channelUUID,
 				ChannelName: channelName,
 				ChannelType: channelType,
 				From:        msg.From,
@@ -220,6 +224,69 @@ func (h *Hub) BroadcastMessage(channelID int64, channelName string, channelType 
 	} else {
 		log.Debug("hub: broadcast", "channel", channelName, "targets", len(targets), "sent", sent, "elapsed", elapsed)
 	}
+}
+
+// BroadcastChannelRenamed notifies eligible connected clients that a channel was renamed.
+func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPublic bool, oldName, newName string, store domain.Store) {
+	event := wsEnvelope{
+		Type: domain.EventChannelRenamed,
+		D: map[string]interface{}{
+			"id":       channelID,
+			"uuid":     channelUUID,
+			"old_name": oldName,
+			"new_name": newName,
+		},
+	}
+	data, _ := json.Marshal(event)
+
+	type target struct {
+		username     string
+		identityID   string
+		authIdentity auth.Identity
+	}
+	h.mu.RLock()
+	polRel := h.policy
+	targets := make([]target, 0, len(h.clients))
+	for _, conns := range h.clients {
+		for client := range conns {
+			targets = append(targets, target{
+				username:     client.username,
+				identityID:   client.identityID,
+				authIdentity: client.authIdentity,
+			})
+			break
+		}
+	}
+	h.mu.RUnlock()
+
+	eligible := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		if !checkPolicyChannel(polRel, t.authIdentity, channelUUID, newName, "read") &&
+			!checkPolicyChannel(polRel, t.authIdentity, channelUUID, oldName, "read") {
+			continue
+		}
+		if isPublic {
+			eligible[t.username] = true
+			continue
+		}
+		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
+			eligible[t.username] = true
+		}
+	}
+
+	h.mu.RLock()
+	for username, conns := range h.clients {
+		if !eligible[username] {
+			continue
+		}
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+	h.mu.RUnlock()
 }
 
 // BroadcastToRole sends a pre-encoded event to all connected clients whose identity has the given role.

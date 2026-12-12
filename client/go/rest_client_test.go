@@ -471,3 +471,28 @@ func TestRESTClientRoundTrip(t *testing.T) {
 		t.Errorf("msgs = %+v", msgs)
 	}
 }
+
+func TestRESTClientRenameChannel(t *testing.T) {
+	var gotChannel, gotName string
+	mux := http.NewServeMux()
+	mux.HandleFunc("PATCH /api/v1/channels/{channel}", func(w http.ResponseWriter, r *http.Request) {
+		gotChannel = r.PathValue("channel")
+		var body struct {
+			Name string `json:"name"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		gotName = body.Name
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"id": 1, "old_name": gotChannel, "new_name": gotName})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	if err := c.RenameChannel(context.Background(), "agent-ops", "ops"); err != nil {
+		t.Fatalf("RenameChannel: %v", err)
+	}
+	if gotChannel != "agent-ops" || gotName != "ops" {
+		t.Errorf("got (%q, %q), want (agent-ops, ops)", gotChannel, gotName)
+	}
+}

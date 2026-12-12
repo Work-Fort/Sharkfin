@@ -120,4 +120,29 @@ describe('createUnreadStore', () => {
     await flushPromises();
     expect(client.markRead).toHaveBeenCalledWith('joined');
   });
+
+  it('renames matching unread channel on channel.renamed event', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([
+      { channel: 'agent-ops', type: 'channel', unreadCount: 4, mentionCount: 1 },
+    ]);
+
+    let store!: ReturnType<typeof createUnreadStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createUnreadStore(client, active);
+    });
+    await flushPromises();
+
+    client._emit('channel.renamed', {
+      id: 2,
+      uuid: 'uuid-ops',
+      oldName: 'agent-ops',
+      newName: 'ops',
+    });
+
+    expect(store.unreads()).toEqual([
+      { channel: 'ops', type: 'channel', unreadCount: 4, mentionCount: 1 },
+    ]);
+  });
 });

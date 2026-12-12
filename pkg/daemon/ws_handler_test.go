@@ -1003,3 +1003,119 @@ func TestWSSetSettingAutoJoinValidation(t *testing.T) {
 		t.Fatalf("stored auto_join_channels = %q, want %q", got, "general:all,alerts:mentions")
 	}
 }
+
+func TestWSChannelRenameAndBroadcast(t *testing.T) {
+	env := newWSTestEnv(t)
+	aliceConn := connectUser(t, env, "alice")
+	grantAdmin(t, env, "alice")
+	bobConn := connectUser(t, env, "bob")
+	carolConn := connectUser(t, env, "carol")
+
+	// Alice creates a private channel (members: alice, bob — carol is NOT a member).
+	createResp := wsReq(t, aliceConn, "channel_create", map[string]interface{}{
+		"name": "agent-secret-ops", "public": false, "members": []string{"bob"},
+	}, "c1")
+	if createResp.OK == nil || !*createResp.OK {
+		t.Fatalf("channel_create failed: %+v", createResp)
+	}
+	ch, err := env.store.GetChannelByName("agent-secret-ops")
+	if err != nil {
+		t.Fatalf("get channel: %v", err)
+	}
+	if ch.UUID == "" {
+		t.Fatal("expected non-empty channel UUID")
+	}
+
+	// Non-admin Bob is denied channel_rename.
+	denied := wsReq(t, bobConn, "channel_rename", map[string]interface{}{
+		"channel": ch.Name, "name": "secret-ops",
+	}, "r0")
+	if denied.OK == nil || *denied.OK {
+		t.Fatalf("expected non-admin rejection, got %+v", denied)
+	}
+
+	// Admin Alice renames the private channel by name and capture both her reply and broadcast.
+	rawRename, _ := json.Marshal(map[string]interface{}{"channel": "agent-secret-ops", "name": "secret-ops"})
+	reqBytes, _ := json.Marshal(wsRequest{Type: "channel_rename", D: rawRename, Ref: "r1"})
+	if err := aliceConn.WriteMessage(websocket.TextMessage, reqBytes); err != nil {
+		t.Fatalf("write channel_rename: %v", err)
+	}
+
+	var gotReply bool
+	var uA, oldA, newA string
+	aliceConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for !gotReply || uA == "" {
+		envMsg := readWSEnvelope(t, aliceConn)
+		if envMsg.Ref == "r1" {
+			if envMsg.OK == nil || !*envMsg.OK {
+				t.Fatalf("channel_rename failed: %+v", envMsg)
+			}
+			gotReply = true
+		} else if envMsg.Type == "channel.renamed" {
+			rawD, _ := json.Marshal(envMsg.D)
+			var d struct {
+				UUID    string `json:"uuid"`
+				OldName string `json:"old_name"`
+				NewName string `json:"new_name"`
+			}
+			_ = json.Unmarshal(rawD, &d)
+			uA, oldA, newA = d.UUID, d.OldName, d.NewName
+		}
+	}
+	aliceConn.SetReadDeadline(time.Time{})
+
+	// Bob also receives channel.renamed broadcast.
+	readRenamed := func(conn *websocket.Conn) (string, string, string) {
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		defer conn.SetReadDeadline(time.Time{})
+		for {
+			envMsg := readWSEnvelope(t, conn)
+			if envMsg.Type == "channel.renamed" {
+				rawD, _ := json.Marshal(envMsg.D)
+				var d struct {
+					UUID    string `json:"uuid"`
+					OldName string `json:"old_name"`
+					NewName string `json:"new_name"`
+				}
+				_ = json.Unmarshal(rawD, &d)
+				return d.UUID, d.OldName, d.NewName
+			}
+		}
+	}
+
+	if uA != ch.UUID || oldA != "agent-secret-ops" || newA != "secret-ops" {
+		t.Fatalf("alice got (%s, %s -> %s), want (%s, agent-secret-ops -> secret-ops)", uA, oldA, newA, ch.UUID)
+	}
+	uB, oldB, newB := readRenamed(bobConn)
+	if uB != ch.UUID || oldB != "agent-secret-ops" || newB != "secret-ops" {
+		t.Fatalf("bob got (%s, %s -> %s), want (%s, agent-secret-ops -> secret-ops)", uB, oldB, newB, ch.UUID)
+	}
+
+	// Carol is not a member of the private channel and must NOT receive channel.renamed.
+	carolConn.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+	for {
+		var raw map[string]interface{}
+		if err := carolConn.ReadJSON(&raw); err != nil {
+			break
+		}
+		if raw["type"] == "channel.renamed" {
+			t.Fatalf("non-member carol received private channel.renamed broadcast: %+v", raw)
+		}
+	}
+	carolConn.SetReadDeadline(time.Time{})
+
+	// Alice can also rename the channel by its immutable UUID.
+	byUUIDResp := wsReq(t, aliceConn, "channel_rename", map[string]interface{}{
+		"channel": ch.UUID, "name": "ops",
+	}, "r2")
+	if byUUIDResp.OK == nil || !*byUUIDResp.OK {
+		t.Fatalf("channel_rename by UUID failed: %+v", byUUIDResp)
+	}
+	renamedCh, err := env.store.GetChannelByUUID(ch.UUID)
+	if err != nil {
+		t.Fatalf("GetChannelByUUID: %v", err)
+	}
+	if renamedCh.ID != ch.ID || renamedCh.Name != "ops" {
+		t.Fatalf("after UUID rename got id=%d name=%q, want id=%d name=ops", renamedCh.ID, renamedCh.Name, ch.ID)
+	}
+}

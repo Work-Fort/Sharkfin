@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
-import type { SharkfinClient, Message, BroadcastMessage } from '@workfort/sharkfin-client';
+import type { SharkfinClient, Message, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 
 function mergeMessages(existing: Message[], fetched: Message[], channel: string): Message[] {
   const seenIds = new Set<number>();
@@ -72,6 +72,15 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   };
   client.on('message', handler);
   onCleanup(() => client.off('message', handler));
+
+  const onRenamed = (raw: unknown) => {
+    const ev = raw as ChannelRenamed;
+    setMessages((prev) =>
+      prev.map((m) => (m.channel === ev.oldName ? { ...m, channel: ev.newName } : m)),
+    );
+  };
+  client.on?.('channel.renamed', onRenamed);
+  onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
   async function refresh(): Promise<void> {
     const ch = activeChannel();

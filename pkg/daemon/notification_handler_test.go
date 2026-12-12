@@ -185,7 +185,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	// Live message after replay also arrives
 	m3, err := store.SendMessage(chID, agent.ID, "live message", nil, nil, nil)
 	require.NoError(t, err)
-	hub.BroadcastMessage(chID, "alerts", "channel", domain.Message{
+	hub.BroadcastMessage(chID, "", "alerts", "channel", domain.Message{
 		ID:         m3,
 		ChannelID:  chID,
 		IdentityID: agent.ID,
@@ -492,7 +492,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	// Live: unmentioned message in general is suppressed; DM wakes agent
 	mGenLive, err := store.SendMessage(chGeneral.ID, bob.ID, "more chatter", nil, nil, nil)
 	require.NoError(t, err)
-	hub.BroadcastMessage(chGeneral.ID, "general", "channel", domain.Message{
+	hub.BroadcastMessage(chGeneral.ID, chGeneral.UUID, "general", "channel", domain.Message{
 		ID: mGenLive, ChannelID: chGeneral.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "more chatter", CreatedAt: time.Now(),
 	}, nil, nil, store)
 
@@ -502,7 +502,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	mDM, err := store.SendMessage(dmCh.ID, bob.ID, "direct hello", nil, nil, nil)
 	require.NoError(t, err)
-	hub.BroadcastMessage(dmCh.ID, dmName, "dm", domain.Message{
+	hub.BroadcastMessage(dmCh.ID, dmCh.UUID, dmName, "dm", domain.Message{
 		ID: mDM, ChannelID: dmCh.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "direct hello", CreatedAt: time.Now(),
 	}, nil, nil, store)
 

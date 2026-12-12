@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { ChannelHeader } from '../../src/components/channel-header';
 
@@ -43,5 +43,49 @@ describe('ChannelHeader', () => {
   it('renders void-divider', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('void-divider')).toBeTruthy();
+  });
+
+  it('shows Rename button only for non-DM channels when permitted and triggers onRename', () => {
+    const onRename = vi.fn();
+    const adminEl = renderInto(() => (
+      <ChannelHeader
+        name="agent-ops"
+        isPublic={true}
+        isDM={false}
+        onRename={onRename}
+        can={(p) => p === 'rename_channel'}
+      />
+    ));
+    const renameBtn = Array.from(adminEl.querySelectorAll('void-button')).find(
+      (b) => b.textContent?.trim() === 'Rename',
+    );
+    expect(renameBtn).toBeTruthy();
+    renameBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onRename).toHaveBeenCalledOnce();
+
+    const userEl = renderInto(() => (
+      <ChannelHeader
+        name="agent-ops"
+        isPublic={true}
+        isDM={false}
+        onRename={onRename}
+        can={() => false}
+      />
+    ));
+    expect(userEl.querySelector('void-button')).toBeFalsy();
+
+    const dmEl = renderInto(() => (
+      <ChannelHeader
+        name="dm-alice-bob"
+        isPublic={false}
+        isDM={true}
+        onRename={onRename}
+        can={() => true}
+      />
+    ));
+    const dmRenameBtn = Array.from(dmEl.querySelectorAll('void-button')).find(
+      (b) => b.textContent?.trim() === 'Rename',
+    );
+    expect(dmRenameBtn).toBeFalsy();
   });
 });

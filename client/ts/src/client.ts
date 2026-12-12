@@ -4,6 +4,7 @@ import { SharkfinError } from "./errors.js";
 import type {
   User,
   Channel,
+  ChannelRenamed,
   Message,
   BroadcastMessage,
   PresenceUpdate,
@@ -132,6 +133,9 @@ export class SharkfinClient extends Emitter {
           case "message.new":
             this.emit("message", toCamel<BroadcastMessage>(env.d));
             break;
+          case "channel.renamed":
+            this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
+            break;
           case "presence":
             this.emit("presence", toCamel<PresenceUpdate>(env.d));
             break;
@@ -221,6 +225,10 @@ export class SharkfinClient extends Emitter {
 
   async joinChannel(channel: string): Promise<void> {
     await this.request("channel_join", { channel });
+  }
+
+  async renameChannel(channel: string, name: string): Promise<void> {
+    await this.request("channel_rename", { channel, name });
   }
 
   // --- Messages ---

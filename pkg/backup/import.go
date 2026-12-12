@@ -105,6 +105,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if existing, err := s.GetChannelByName(ch.Name); err == nil {
 			// Pre-seeded channel found — add any members that aren't already there.
 			chID = existing.ID
+			if ch.UUID != "" {
+				if err := s.SetChannelUUID(chID, ch.UUID); err != nil {
+					return fmt.Errorf("restore channel uuid %q: %w", ch.Name, err)
+				}
+			}
 			for _, memberID := range memberIDs {
 				// AddChannelMember is idempotent on most backends; ignore
 				// duplicate-member errors to keep import resilient.
@@ -114,6 +119,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 			chID, err = s.CreateChannel(ch.Name, ch.Public, memberIDs, ch.Type)
 			if err != nil {
 				return fmt.Errorf("create channel %q: %w", ch.Name, err)
+			}
+			if ch.UUID != "" {
+				if err := s.SetChannelUUID(chID, ch.UUID); err != nil {
+					return fmt.Errorf("restore channel uuid %q: %w", ch.Name, err)
+				}
 			}
 		}
 		channelIDByName[ch.Name] = chID

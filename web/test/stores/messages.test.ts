@@ -233,4 +233,27 @@ describe('createMessageStore', () => {
       vi.useRealTimers();
     }
   });
+
+  it('updates cached message channels on channel.renamed event', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([
+      { id: 1, channel: 'agent-ops', from: 'alice', body: 'hi', sentAt: '2026-03-15T09:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('agent-ops');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    client._emit('channel.renamed', {
+      id: 1,
+      uuid: 'uuid-1',
+      oldName: 'agent-ops',
+      newName: 'ops',
+    });
+
+    expect(store.messages()[0]?.channel).toBe('ops');
+  });
 });

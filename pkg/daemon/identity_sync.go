@@ -67,7 +67,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 			continue
 		}
 		seen[name] = true
-		if ch, chErr := store.GetChannelByName(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.Name, "read") {
+		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "read") {
 			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
 				if addErr := store.SetChannelNotifyLevel(ch.ID, localIdent.ID, level); addErr != nil {
 					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "level", level, "err", addErr)
@@ -141,9 +141,10 @@ func parseAutoJoinSpec(raw string) (string, string) {
 }
 
 // checkPolicyChannel verifies whether caller is allowed to perform action
-// ("read", "write", or "manage") on channelName under the active policy.
+// ("read", "write", or "manage") on the channel identified by channelUUID and/or
+// channelName under the active policy.
 // When no policy reloader is configured, it returns true (legacy RBAC only).
-func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelName, action string) bool {
+func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName, action string) bool {
 	if polRel == nil {
 		return true
 	}
@@ -151,5 +152,5 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelNa
 	if pol == nil {
 		return true
 	}
-	return pol.CanChannel(caller.ID, caller.Username, caller.Groups, channelName, action)
+	return pol.CanChannelRef(caller.ID, caller.Username, caller.Groups, channelUUID, channelName, action)
 }

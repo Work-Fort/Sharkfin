@@ -22,6 +22,7 @@ export function createMockClient() {
     unreadCounts: vi.fn().mockResolvedValue([]),
     sendMessage: vi.fn().mockResolvedValue(1),
     markRead: vi.fn().mockResolvedValue(undefined),
+    renameChannel: vi.fn().mockResolvedValue(undefined),
     dmList: vi.fn().mockResolvedValue([]),
     dmOpen: vi.fn().mockResolvedValue({ channel: 'dm-1', participant: 'user', created: false }),
     capabilities: vi.fn().mockResolvedValue([]),

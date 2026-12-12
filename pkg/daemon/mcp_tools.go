@@ -24,6 +24,14 @@ func newChannelCreateTool() mcp.Tool {
 	)
 }
 
+func newChannelRenameTool() mcp.Tool {
+	return mcp.NewTool("channel_rename",
+		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Existing channel name or UUID")),
+		mcp.WithString("name", mcp.Required(), mcp.Description("New channel name")),
+	)
+}
+
 func newChannelInviteTool() mcp.Tool {
 	return mcp.NewTool("channel_invite",
 		mcp.WithDescription("Add a user to a channel. You must be a participant of the channel."),

@@ -174,3 +174,48 @@ func TestRunTests(t *testing.T) {
 	require.False(t, results[2].Passed)
 	require.Equal(t, "deny", results[2].Got)
 }
+
+func TestUUIDPolicyRulesAndSurvivingRename(t *testing.T) {
+	require.True(t, IsUUID("550e8400-e29b-41d4-a716-446655440000"))
+	require.False(t, IsUUID("sharkfin"))
+	require.False(t, IsUUID("agent-*"))
+	require.False(t, IsUUID("*"))
+
+	chUUID := "550e8400-e29b-41d4-a716-446655440000"
+	otherUUID := "660e8400-e29b-41d4-a716-446655440001"
+	pol, err := Parse([]byte(`{
+		"groups": {
+			"team": ["alice", "agent-sharkfin-claude"]
+		},
+		"channels": [
+			{"channel": "` + chUUID + `", "read": ["group:team"], "write": ["group:team"], "manage": ["alice"]},
+			{"channel": "legacy-*", "read": ["bob"]}
+		]
+	}`))
+	require.NoError(t, err)
+
+	// Matches by UUID regardless of channel name before or after rename.
+	require.True(t, pol.CanChannelRef("", "alice", nil, chUUID, "agent-sharkfin-antigravity", "manage"))
+	require.True(t, pol.CanChannelRef("", "alice", nil, chUUID, "sharkfin", "manage"))
+	require.True(t, pol.CanChannelRef("", "agent-sharkfin-claude", nil, chUUID, "sharkfin", "write"))
+	require.False(t, pol.CanChannelRef("", "agent-sharkfin-claude", nil, chUUID, "sharkfin", "manage"))
+
+	// UUID rule never grants access when channel UUID differs, even if name matches legacy string.
+	require.False(t, pol.CanChannelRef("", "alice", nil, otherUUID, chUUID, "read"))
+
+	// Legacy glob rules still match non-UUID channel names during migration.
+	require.True(t, pol.CanChannelRef("", "bob", nil, otherUUID, "legacy-ops", "read"))
+	require.False(t, pol.CanChannelRef("", "bob", nil, otherUUID, "sharkfin", "read"))
+
+	// RunTests honors channel_uuid.
+	results, err := RunTests(pol, []byte(`{
+		"tests": [
+			{"name": "uuid write after rename", "username": "agent-sharkfin-claude", "channel_uuid": "`+chUUID+`", "channel": "sharkfin", "action": "write", "expect": "allow"},
+			{"name": "wrong uuid denied", "username": "agent-sharkfin-claude", "channel_uuid": "`+otherUUID+`", "channel": "sharkfin", "action": "read", "expect": "deny"}
+		]
+	}`))
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	require.True(t, results[0].Passed)
+	require.True(t, results[1].Passed)
+}

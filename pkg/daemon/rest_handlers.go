@@ -211,6 +211,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	}
 	type channelResp struct {
 		ID          int64  `json:"id"`
+		UUID        string `json:"uuid"`
 		Name        string `json:"name"`
 		Public      bool   `json:"public"`
 		Member      bool   `json:"member"`
@@ -218,14 +219,14 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	}
 	var out []channelResp
 	for _, ch := range channels {
-		if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+		if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
 			continue
 		}
 		nl := ""
 		if ch.Member {
 			nl = ch.NotifyLevel
 		}
-		out = append(out, channelResp{ID: ch.ID, Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
+		out = append(out, channelResp{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Public: ch.Public, Member: ch.Member, NotifyLevel: nl})
 	}
 	if out == nil {
 		out = []channelResp{}
@@ -249,7 +250,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, req.Name, "manage") {
+	if !checkPolicyChannel(h.policy, caller, "", req.Name, "manage") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -259,11 +260,42 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "create channel failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	resp := map[string]any{
 		"id":     channelID,
 		"name":   req.Name,
 		"public": req.Public,
-	})
+	}
+	if created, err := h.store.GetChannelByID(channelID); err == nil {
+		resp["uuid"] = created.UUID
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+// --- PATCH /api/v1/channels/{channel} ---
+
+func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
+	caller, identity := restIdentity(w, r, h.store, h.policy)
+	if identity == nil {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Name)
+	if err != nil {
+		if re, ok := err.(*channelRenameError); ok {
+			http.Error(w, re.message, re.status)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // --- POST /api/v1/channels/{channel}/join ---
@@ -274,12 +306,12 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	channelName := r.PathValue("channel")
-	ch, err := h.store.GetChannelByName(channelName)
+	ch, err := h.store.GetChannelByRef(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -319,11 +351,12 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 
 	type watchResp struct {
 		Channel     string `json:"channel"`
+		ChannelUUID string `json:"channel_uuid,omitempty"`
 		NotifyLevel string `json:"notify_level"`
 	}
 	out := make([]watchResp, 0, len(watches))
 	for _, cw := range watches {
-		if !checkPolicyChannel(h.policy, caller, cw.Channel, "read") {
+		if !checkPolicyChannel(h.policy, caller, cw.ChannelUUID, cw.Channel, "read") {
 			continue
 		}
 		if !includeMuted && cw.NotifyLevel == domain.NotifyNone {
@@ -331,6 +364,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 		}
 		out = append(out, watchResp{
 			Channel:     cw.Channel,
+			ChannelUUID: cw.ChannelUUID,
 			NotifyLevel: cw.NotifyLevel,
 		})
 	}
@@ -359,12 +393,12 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 	}
 
 	channelName := r.PathValue("channel")
-	ch, err := h.store.GetChannelByName(channelName)
+	ch, err := h.store.GetChannelByRef(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -406,12 +440,12 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	channelName := r.PathValue("channel")
-	ch, err := h.store.GetChannelByName(channelName)
+	ch, err := h.store.GetChannelByRef(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.Name, "write") {
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "write") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
@@ -453,12 +487,13 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			FromType:   identity.Type,
 			Metadata:   metadataStr,
 		}
-		h.hub.BroadcastMessage(ch.ID, channelName, ch.Type, msg, mentionUsernames, req.ThreadID, h.store)
+		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
 			Payload: domain.MessageEvent{
-				ChannelName: channelName,
+				ChannelUUID: ch.UUID,
+				ChannelName: ch.Name,
 				ChannelType: ch.Type,
 				From:        identity.Username,
 				FromType:    identity.Type,
@@ -488,12 +523,12 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	channelName := r.PathValue("channel")
-	ch, err := h.store.GetChannelByName(channelName)
+	ch, err := h.store.GetChannelByRef(channelName)
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannel(h.policy, caller, ch.Name, "read") {
+	if !checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}

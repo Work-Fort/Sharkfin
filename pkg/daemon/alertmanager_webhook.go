@@ -131,7 +131,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 			FromType:   ident.Type,
 			Metadata:   &metaStr,
 		}
-		h.hub.BroadcastMessage(ch.ID, ch.Name, ch.Type, msg, mentionUsernames, nil, h.store)
+		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, nil, h.store)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -330,7 +330,7 @@ func seedInitialChannels(store domain.Store, polRel *policy.Reloader, explicit [
 		if pol := polRel.Current(); pol != nil {
 			for _, rule := range pol.Channels {
 				name := strings.TrimSpace(rule.Channel)
-				if name == "" || strings.ContainsAny(name, "*?[") {
+				if name == "" || strings.ContainsAny(name, "*?[") || policy.IsUUID(name) {
 					continue
 				}
 				addName(name)

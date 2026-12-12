@@ -34,6 +34,7 @@ var toolPermissions = map[string]string{
 	"user_list":         "user_list",
 	"channel_list":      "channel_list",
 	"channel_create":    "create_channel",
+	"channel_rename":    "rename_channel",
 	"channel_invite":    "invite_channel",
 	"channel_join":      "join_channel",
 	"send_message":      "send_message",
@@ -81,6 +82,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newUserListTool(), Handler: s.handleUserList},
 		server.ServerTool{Tool: newChannelListTool(), Handler: s.handleChannelList},
 		server.ServerTool{Tool: newChannelCreateTool(), Handler: s.handleChannelCreate},
+		server.ServerTool{Tool: newChannelRenameTool(), Handler: s.handleChannelRename},
 		server.ServerTool{Tool: newChannelInviteTool(), Handler: s.handleChannelInvite},
 		server.ServerTool{Tool: newChannelJoinTool(), Handler: s.handleChannelJoin},
 		server.ServerTool{Tool: newSendMessageTool(), Handler: s.handleSendMessage},
@@ -208,16 +210,17 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	}
 
 	type channelInfo struct {
+		UUID   string `json:"uuid"`
 		Name   string `json:"name"`
 		Public bool   `json:"public"`
 	}
 	caller := callerFromCtx(ctx)
 	var list []channelInfo
 	for _, ch := range channels {
-		if !checkPolicyChannel(s.policy, caller, ch.Name, "read") {
+		if !checkPolicyChannel(s.policy, caller, ch.UUID, ch.Name, "read") {
 			continue
 		}
-		list = append(list, channelInfo{Name: ch.Name, Public: ch.Public})
+		list = append(list, channelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public})
 	}
 
 	data, _ := json.Marshal(list)
@@ -229,7 +232,7 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 	public := req.GetBool("public", false)
 	members := req.GetStringSlice("members", nil)
 
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), name, "manage") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), "", name, "manage") {
 		return mcp.NewToolResultError("permission denied by policy: manage " + name), nil
 	}
 
@@ -257,6 +260,18 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 	return mcp.NewToolResultText(fmt.Sprintf("created channel %s (id: %d)", name, chID)), nil
 }
 
+func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	channelRef := req.GetString("channel", "")
+	newName := req.GetString("name", "")
+
+	res, err := executeChannelRename(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), channelRef, newName)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
 func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	channel := req.GetString("channel", "")
 	username := req.GetString("username", "")
@@ -266,11 +281,11 @@ func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolR
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	ch, err := s.store.GetChannelByName(channel)
+	ch, err := s.store.GetChannelByRef(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "manage") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "manage") {
 		return mcp.NewToolResultError("permission denied by policy: manage " + ch.Name), nil
 	}
 
@@ -302,11 +317,11 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	ch, err := s.store.GetChannelByName(channel)
+	ch, err := s.store.GetChannelByRef(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -339,11 +354,11 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	ch, err := s.store.GetChannelByName(channel)
+	ch, err := s.store.GetChannelByRef(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "write") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
 	}
 
@@ -374,7 +389,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		FromType:   sender.Type,
 		Metadata:   metadata,
 	}
-	s.hub.BroadcastMessage(ch.ID, channel, ch.Type, msg, mentionUsernames, threadID, s.store)
+	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store)
 
 	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d)", msgID)), nil
 }
@@ -392,11 +407,11 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	caller := callerFromCtx(ctx)
 	var channelID *int64
 	if channelName != "" {
-		ch, err := s.store.GetChannelByName(channelName)
+		ch, err := s.store.GetChannelByRef(channelName)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channelName)), nil
 		}
-		if !checkPolicyChannel(s.policy, caller, ch.Name, "read") {
+		if !checkPolicyChannel(s.policy, caller, ch.UUID, ch.Name, "read") {
 			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
 		channelID = &ch.ID
@@ -407,7 +422,11 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		return nil, fmt.Errorf("get unreads: %w", err)
 	}
 
-	channelNames := make(map[int64]string)
+	type channelRef struct {
+		name string
+		uuid string
+	}
+	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
 		Channel  string   `json:"channel"`
 		From     string   `json:"from"`
@@ -420,14 +439,14 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 	var list []msgInfo
 	for _, m := range messages {
-		chName, ok := channelNames[m.ChannelID]
+		cr, ok := channelNames[m.ChannelID]
 		if !ok {
 			if ch, err := s.store.GetChannelByID(m.ChannelID); err == nil {
-				chName = ch.Name
+				cr = channelRef{name: ch.Name, uuid: ch.UUID}
 			}
-			channelNames[m.ChannelID] = chName
+			channelNames[m.ChannelID] = cr
 		}
-		if chName != "" && !checkPolicyChannel(s.policy, caller, chName, "read") {
+		if cr.name != "" && !checkPolicyChannel(s.policy, caller, cr.uuid, cr.name, "read") {
 			continue
 		}
 		ft := m.FromType
@@ -435,7 +454,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:  chName,
+			Channel:  cr.name,
 			From:     m.From,
 			FromType: ft,
 			Body:     m.Body,
@@ -490,11 +509,11 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	ch, err := s.store.GetChannelByName(channel)
+	ch, err := s.store.GetChannelByRef(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -525,11 +544,11 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	ch, err := s.store.GetChannelByName(channel)
+	ch, err := s.store.GetChannelByRef(channel)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.Name, "read") {
+	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 

@@ -58,4 +58,32 @@ describe('createChannelStore', () => {
       { channel: 'dm-abc', participants: ['alice', 'bob'] },
     ]);
   });
+
+  it('updates channel list and activeChannel on channel.renamed event', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'agent-ops', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+      store.setActiveChannel('agent-ops');
+    });
+
+    await flushPromises();
+    client._emit('channel.renamed', {
+      id: 1,
+      uuid: 'uuid-1',
+      oldName: 'agent-ops',
+      newName: 'ops',
+    });
+
+    expect(store.channels()).toEqual([
+      { uuid: 'uuid-1', name: 'ops', public: true, member: true },
+      { uuid: 'uuid-2', name: 'general', public: true, member: true },
+    ]);
+    expect(store.activeChannel()).toBe('ops');
+  });
 });

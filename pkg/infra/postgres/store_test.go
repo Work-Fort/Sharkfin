@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,13 +44,13 @@ func newTestStore(t *testing.T) *Store {
 		// Re-seed roles and permissions that migrations create.
 		s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
 		s.db.Exec(`INSERT INTO permissions (name) VALUES
-			('send_message'), ('create_channel'), ('join_channel'), ('invite_channel'),
+			('send_message'), ('create_channel'), ('rename_channel'), ('join_channel'), ('invite_channel'),
 			('history'), ('unread_messages'), ('unread_counts'), ('mark_read'),
 			('user_list'), ('channel_list'), ('dm_open'), ('dm_list'), ('manage_roles')
 			ON CONFLICT DO NOTHING`)
 		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'admin', name FROM permissions ON CONFLICT DO NOTHING")
-		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'manage_roles') ON CONFLICT DO NOTHING")
-		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'manage_roles') ON CONFLICT DO NOTHING")
+		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
+		s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
 		s.Close()
 	})
 
@@ -67,13 +68,13 @@ func newTestStore(t *testing.T) *Store {
 	// Re-seed roles and permissions.
 	s.db.Exec("INSERT INTO roles (name, built_in) VALUES ('admin', TRUE), ('user', TRUE), ('agent', TRUE) ON CONFLICT DO NOTHING")
 	s.db.Exec(`INSERT INTO permissions (name) VALUES
-		('send_message'), ('create_channel'), ('join_channel'), ('invite_channel'),
+		('send_message'), ('create_channel'), ('rename_channel'), ('join_channel'), ('invite_channel'),
 		('history'), ('unread_messages'), ('unread_counts'), ('mark_read'),
 		('user_list'), ('channel_list'), ('dm_open'), ('dm_list'), ('manage_roles')
 		ON CONFLICT DO NOTHING`)
 	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'admin', name FROM permissions ON CONFLICT DO NOTHING")
-	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'manage_roles') ON CONFLICT DO NOTHING")
-	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'manage_roles') ON CONFLICT DO NOTHING")
+	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'user', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
+	s.db.Exec("INSERT INTO role_permissions (role, permission) SELECT 'agent', name FROM permissions WHERE name NOT IN ('create_channel', 'rename_channel', 'manage_roles') ON CONFLICT DO NOTHING")
 
 	return s
 }
@@ -1400,6 +1401,76 @@ func TestChannelNotifyLevelsAndWatches(t *testing.T) {
 		"chan-mentions:ping @alice",
 		dmName + ":hi alice",
 	}, bodies)
+}
+
+func TestChannelUUIDsAndRename(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	require.NoError(t, s.SetUserRole("alice", "admin"))
+	bobID := upsertTestIdentity(t, s, "bob")
+
+	chID, err := s.CreateChannel("agent-sharkfin", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	ch, err := s.GetChannelByID(chID)
+	require.NoError(t, err)
+	_, err = uuid.Parse(ch.UUID)
+	require.NoError(t, err)
+
+	otherID, err := s.CreateChannel("other-chan", true, nil, "channel")
+	require.NoError(t, err)
+	otherCh, err := s.GetChannelByID(otherID)
+	require.NoError(t, err)
+	require.NotEqual(t, ch.UUID, otherCh.UUID)
+
+	byRef, err := s.GetChannelByRef(ch.UUID)
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, byRef.ID)
+
+	_, err = s.SendMessage(ch.ID, bobID, "history survives", nil, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.SetChannelNotifyLevel(ch.ID, bobID, domain.NotifyMentions))
+	require.NoError(t, s.SetSetting(domain.SettingAutoJoinChannels, "agent-sharkfin:all,other-chan:mentions"))
+
+	require.NoError(t, s.RenameChannel(ch.ID, "sharkfin"))
+
+	_, err = s.GetChannelByName("agent-sharkfin")
+	require.ErrorIs(t, err, domain.ErrChannelNotFound)
+
+	renamed, err := s.GetChannelByUUID(ch.UUID)
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, renamed.ID)
+	require.Equal(t, "sharkfin", renamed.Name)
+
+	msgs, err := s.GetMessages(ch.ID, nil, nil, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Equal(t, "history survives", msgs[0].Body)
+
+	isMem, lvl, err := s.GetChannelNotifyLevel(ch.ID, bobID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
+
+	autoJoin, err := s.GetSetting(domain.SettingAutoJoinChannels)
+	require.NoError(t, err)
+	require.Equal(t, "sharkfin:all,other-chan:mentions", autoJoin)
+
+	require.ErrorIs(t, s.RenameChannel(ch.ID, "other-chan"), domain.ErrChannelExists)
+
+	dmName, _, err := s.OpenDM(aliceID, bobID, "bob")
+	require.NoError(t, err)
+	dmCh, err := s.GetChannelByName(dmName)
+	require.NoError(t, err)
+	_, err = uuid.Parse(dmCh.UUID)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.RenameChannel(dmCh.ID, "not-dm"), domain.ErrCannotRenameDM)
+
+	hasAdmin, err := s.HasPermission("alice", "rename_channel")
+	require.NoError(t, err)
+	require.True(t, hasAdmin)
+	hasBob, err := s.HasPermission("bob", "rename_channel")
+	require.NoError(t, err)
+	require.False(t, hasBob)
 }
 
 // --- Compile-time check ---

@@ -3,7 +3,11 @@ package sqlite
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -20,7 +24,7 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 	}
 	defer tx.Rollback()
 
-	res, err := tx.Exec("INSERT INTO channels (name, public, type) VALUES (?, ?, ?)", name, public, channelType)
+	res, err := tx.Exec("INSERT INTO channels (uuid, name, public, type) VALUES (?, ?, ?, ?)", uuid.New().String(), name, public, channelType)
 	if err != nil {
 		return 0, fmt.Errorf("insert channel: %w", err)
 	}
@@ -46,14 +50,30 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 func (s *Store) GetChannelByID(id int64) (*domain.Channel, error) {
 	var ch domain.Channel
 	err := s.db.QueryRow(
-		"SELECT id, name, public, type, created_at FROM channels WHERE id = ?",
+		"SELECT id, uuid, name, public, type, created_at FROM channels WHERE id = ?",
 		id,
-	).Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt)
+	).Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("channel not found: %d", id)
+		return nil, fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get channel: %w", err)
+	}
+	return &ch, nil
+}
+
+// GetChannelByUUID returns a channel by its immutable UUID.
+func (s *Store) GetChannelByUUID(chUUID string) (*domain.Channel, error) {
+	var ch domain.Channel
+	err := s.db.QueryRow(
+		"SELECT id, uuid, name, public, type, created_at FROM channels WHERE uuid = ?",
+		strings.ToLower(chUUID),
+	).Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("%w: %s", domain.ErrChannelNotFound, chUUID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get channel by uuid: %w", err)
 	}
 	return &ch, nil
 }
@@ -62,11 +82,11 @@ func (s *Store) GetChannelByID(id int64) (*domain.Channel, error) {
 func (s *Store) GetChannelByName(name string) (*domain.Channel, error) {
 	var ch domain.Channel
 	err := s.db.QueryRow(
-		"SELECT id, name, public, type, created_at FROM channels WHERE name = ?",
+		"SELECT id, uuid, name, public, type, created_at FROM channels WHERE name = ?",
 		name,
-	).Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt)
+	).Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("channel not found: %s", name)
+		return nil, fmt.Errorf("%w: %s", domain.ErrChannelNotFound, name)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get channel: %w", err)
@@ -74,12 +94,103 @@ func (s *Store) GetChannelByName(name string) (*domain.Channel, error) {
 	return &ch, nil
 }
 
+// GetChannelByRef resolves a channel by UUID (when ref parses as a UUID) or by name.
+func (s *Store) GetChannelByRef(ref string) (*domain.Channel, error) {
+	if _, err := uuid.Parse(ref); err == nil {
+		ch, err := s.GetChannelByUUID(ref)
+		if err == nil {
+			return ch, nil
+		}
+		if !errors.Is(err, domain.ErrChannelNotFound) {
+			return nil, err
+		}
+	}
+	return s.GetChannelByName(ref)
+}
+
+// SetChannelUUID updates a channel's stored UUID (used by backup restore).
+func (s *Store) SetChannelUUID(id int64, chUUID string) error {
+	if chUUID == "" {
+		return nil
+	}
+	res, err := s.db.Exec("UPDATE channels SET uuid = ? WHERE id = ?", strings.ToLower(chUUID), id)
+	if err != nil {
+		return fmt.Errorf("set channel uuid: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel uuid rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
+// RenameChannel renames a non-DM channel by ID while keeping its ID and UUID stable.
+// It also rewrites any matching auto_join_channels entry in settings.
+func (s *Store) RenameChannel(id int64, newName string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var oldName, chType string
+	err = tx.QueryRow("SELECT name, type FROM channels WHERE id = ?", id).Scan(&oldName, &chType)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	if err != nil {
+		return fmt.Errorf("get channel for rename: %w", err)
+	}
+	if chType != "channel" {
+		return domain.ErrCannotRenameDM
+	}
+	if oldName == newName {
+		return nil
+	}
+
+	var existingID int64
+	err = tx.QueryRow("SELECT id FROM channels WHERE name = ?", newName).Scan(&existingID)
+	if err == nil {
+		return fmt.Errorf("%w: %s", domain.ErrChannelExists, newName)
+	}
+	if err != sql.ErrNoRows {
+		return fmt.Errorf("check target channel name: %w", err)
+	}
+
+	if _, err := tx.Exec("UPDATE channels SET name = ? WHERE id = ?", newName, id); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return fmt.Errorf("%w: %s", domain.ErrChannelExists, newName)
+		}
+		return fmt.Errorf("rename channel: %w", err)
+	}
+
+	var autoJoinRaw string
+	err = tx.QueryRow("SELECT value FROM settings WHERE key = ?", domain.SettingAutoJoinChannels).Scan(&autoJoinRaw)
+	if err == nil {
+		if updated, changed := domain.RewriteAutoJoinChannel(autoJoinRaw, oldName, newName); changed {
+			if _, err := tx.Exec("UPDATE settings SET value = ? WHERE key = ?", updated, domain.SettingAutoJoinChannels); err != nil {
+				return fmt.Errorf("update auto_join_channels: %w", err)
+			}
+		}
+	} else if err != sql.ErrNoRows {
+		return fmt.Errorf("read auto_join_channels: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit rename: %w", err)
+	}
+	return nil
+}
+
 // ListChannelsForUser returns non-DM channels visible to an identity:
 // all public channels plus private channels where the identity is a member.
 // Each result includes whether the identity is a member.
 func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
-		SELECT DISTINCT c.id, c.name, c.public, c.type, c.created_at,
+		SELECT DISTINCT c.id, c.uuid, c.name, c.public, c.type, c.created_at,
 			CASE WHEN cm.identity_id IS NOT NULL THEN 1 ELSE 0 END AS member,
 			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
@@ -95,7 +206,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
-		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		channels = append(channels, ch)
@@ -106,7 +217,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 // ListAllChannelsWithMembership returns all non-DM channels with membership status for the given identity.
 func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.ChannelWithMembership, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.name, c.public, c.type, c.created_at,
+		SELECT c.id, c.uuid, c.name, c.public, c.type, c.created_at,
 			CASE WHEN cm.identity_id IS NOT NULL THEN 1 ELSE 0 END AS member,
 			COALESCE(cm.notify_level, '') AS notify_level
 		FROM channels c
@@ -122,7 +233,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	var channels []domain.ChannelWithMembership
 	for rows.Next() {
 		var ch domain.ChannelWithMembership
-		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.Public, &ch.Type, &ch.CreatedAt, &ch.Member, &ch.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		channels = append(channels, ch)
@@ -238,7 +349,7 @@ func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool,
 // ListChannelWatches returns all non-DM channels where identityID is a member along with notify_level.
 func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.name, c.type, cm.notify_level
+		SELECT c.id, c.uuid, c.name, c.type, cm.notify_level
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = ?
 		WHERE c.type = 'channel'
@@ -252,7 +363,7 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	var watches []domain.ChannelWatch
 	for rows.Next() {
 		var w domain.ChannelWatch
-		if err := rows.Scan(&w.ChannelID, &w.Channel, &w.ChannelType, &w.NotifyLevel); err != nil {
+		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.NotifyLevel); err != nil {
 			return nil, fmt.Errorf("scan channel watch: %w", err)
 		}
 		watches = append(watches, w)

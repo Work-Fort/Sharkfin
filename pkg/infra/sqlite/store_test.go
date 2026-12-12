@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1530,6 +1531,87 @@ func TestChannelNotifyLevelsAndWatches(t *testing.T) {
 		"chan-mentions:ping @alice",
 		dmName + ":hi alice",
 	}, bodies)
+}
+
+func TestChannelUUIDsAndRename(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice") // first user auto-promoted to admin
+	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
+
+	genCh, err := s.GetChannelByName("general")
+	require.NoError(t, err)
+	_, err = uuid.Parse(genCh.UUID)
+	require.NoError(t, err, "seeded general channel must have valid UUID")
+
+	chID, err := s.CreateChannel("agent-sharkfin", true, []string{aliceID, bobID}, "channel")
+	require.NoError(t, err)
+	ch, err := s.GetChannelByID(chID)
+	require.NoError(t, err)
+	_, err = uuid.Parse(ch.UUID)
+	require.NoError(t, err)
+	require.NotEqual(t, genCh.UUID, ch.UUID)
+
+	byUUID, err := s.GetChannelByUUID(ch.UUID)
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, byUUID.ID)
+
+	byRefUUID, err := s.GetChannelByRef(ch.UUID)
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, byRefUUID.ID)
+
+	byRefName, err := s.GetChannelByRef("agent-sharkfin")
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, byRefName.ID)
+
+	_, err = s.SendMessage(ch.ID, bobID, "history survives", nil, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.SetChannelNotifyLevel(ch.ID, bobID, domain.NotifyMentions))
+	require.NoError(t, s.SetSetting(domain.SettingAutoJoinChannels, "agent-sharkfin:all,general:mentions"))
+
+	// Rename preserves ID, UUID, messages, and watch level, and rewrites auto_join_channels.
+	require.NoError(t, s.RenameChannel(ch.ID, "sharkfin"))
+
+	_, err = s.GetChannelByName("agent-sharkfin")
+	require.ErrorIs(t, err, domain.ErrChannelNotFound)
+
+	renamed, err := s.GetChannelByUUID(ch.UUID)
+	require.NoError(t, err)
+	require.Equal(t, ch.ID, renamed.ID)
+	require.Equal(t, "sharkfin", renamed.Name)
+
+	msgs, err := s.GetMessages(ch.ID, nil, nil, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Equal(t, "history survives", msgs[0].Body)
+
+	isMem, lvl, err := s.GetChannelNotifyLevel(ch.ID, bobID)
+	require.NoError(t, err)
+	require.True(t, isMem)
+	require.Equal(t, domain.NotifyMentions, lvl)
+
+	autoJoin, err := s.GetSetting(domain.SettingAutoJoinChannels)
+	require.NoError(t, err)
+	require.Equal(t, "sharkfin:all,general:mentions", autoJoin)
+
+	// Duplicate name rejected with ErrChannelExists.
+	require.ErrorIs(t, s.RenameChannel(ch.ID, "general"), domain.ErrChannelExists)
+
+	// DMs get distinct UUIDs and cannot be renamed.
+	dmName, _, err := s.OpenDM(aliceID, bobID, "bob")
+	require.NoError(t, err)
+	dmCh, err := s.GetChannelByName(dmName)
+	require.NoError(t, err)
+	_, err = uuid.Parse(dmCh.UUID)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.RenameChannel(dmCh.ID, "not-dm"), domain.ErrCannotRenameDM)
+
+	// RBAC permission: admin has rename_channel, user does not.
+	hasAdmin, err := s.HasPermission("alice", "rename_channel")
+	require.NoError(t, err)
+	require.True(t, hasAdmin)
+	hasBob, err := s.HasPermission("bob", "rename_channel")
+	require.NoError(t, err)
+	require.False(t, hasBob)
 }
 
 // --- Compile-time check ---

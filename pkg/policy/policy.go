@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/tailscale/hujson"
 )
 
@@ -121,9 +122,28 @@ func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string)
 	return out
 }
 
+// IsUUID reports whether s parses as a valid UUID.
+func IsUUID(s string) bool {
+	_, err := uuid.Parse(strings.TrimSpace(s))
+	return err == nil
+}
+
 // CanChannel reports whether the caller is allowed to perform action ("read",
-// "write", or "manage") on channelName. Default is deny if no rule matches.
-func (p *Policy) CanChannel(subject, username string, tokenGroups []string, channelName, action string) bool {
+// "write", or "manage") on channelRef (either a channel UUID or name).
+// Default is deny if no rule matches.
+func (p *Policy) CanChannel(subject, username string, tokenGroups []string, channelRef, action string) bool {
+	return p.CanChannelRef(subject, username, tokenGroups, channelRef, channelRef, action)
+}
+
+// CanChannelRef reports whether the caller is allowed to perform action ("read",
+// "write", or "manage") on a channel identified by immutable channelUUID and/or
+// mutable channelName. Default is deny if no rule matches.
+//
+// Matching precedence per rule:
+//   - "*" matches every channel.
+//   - A UUID rule matches only when channelUUID matches case-insensitively.
+//   - A non-UUID rule matches channelName via path.Match globbing (legacy compatibility).
+func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, channelUUID, channelName, action string) bool {
 	if p == nil {
 		return false
 	}
@@ -135,8 +155,7 @@ func (p *Policy) CanChannel(subject, username string, tokenGroups []string, chan
 	}
 
 	for _, rule := range p.Channels {
-		matched, err := path.Match(rule.Channel, channelName)
-		if err != nil || !matched {
+		if !ruleMatchesChannel(rule.Channel, channelUUID, channelName) {
 			continue
 		}
 		var principals []string
@@ -155,6 +174,20 @@ func (p *Policy) CanChannel(subject, username string, tokenGroups []string, chan
 		}
 	}
 	return false
+}
+
+func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
+	if pattern == "*" {
+		return true
+	}
+	if IsUUID(pattern) {
+		return channelUUID != "" && strings.EqualFold(pattern, channelUUID)
+	}
+	if channelName == "" {
+		return false
+	}
+	matched, err := path.Match(pattern, channelName)
+	return err == nil && matched
 }
 
 func matchesPrincipal(principals []string, subject, username string, groupSet map[string]struct{}) bool {

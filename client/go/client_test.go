@@ -898,3 +898,22 @@ func TestRESTRegisterIdentity(t *testing.T) {
 		t.Error("expected POST /api/v1/auth/register to be called")
 	}
 }
+
+func TestRenameChannelWS(t *testing.T) {
+	srv, wsURL := mockServer(t, func(conn *websocket.Conn) {
+		readReqAndReply(t, conn, map[string]any{
+			"id": 2, "uuid": "550e8400-e29b-41d4-a716-446655440000", "old_name": "agent-ops", "new_name": "ops",
+		})
+	})
+	defer srv.Close()
+
+	c, err := Dial(context.Background(), wsURL)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+
+	if err := c.RenameChannel(context.Background(), "agent-ops", "ops"); err != nil {
+		t.Fatalf("RenameChannel: %v", err)
+	}
+}
