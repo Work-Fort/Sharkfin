@@ -21,6 +21,7 @@ import (
 	pkgdaemon "github.com/Work-Fort/sharkfin/pkg/daemon"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // NewDaemonCmd creates the daemon subcommand.
@@ -161,10 +162,22 @@ func NewDaemonCmd(version string) *cobra.Command {
 			go func() {
 				for range hupCh {
 					if rel := srv.PolicyReloader(); rel != nil {
-						if err := rel.Reload(); err != nil {
-							log.Warn("SIGHUP policy reload failed", "err", err)
-						} else {
-							log.Info("SIGHUP policy reloaded")
+						if rel.Path() != "" {
+							if err := rel.Reload(); err != nil {
+								log.Warn("SIGHUP policy reload failed", "err", err)
+							} else {
+								log.Info("SIGHUP policy reloaded")
+							}
+						} else if rev, err := store.GetLatestPolicyRevision(); err != nil {
+							log.Warn("SIGHUP DB policy load failed", "err", err)
+						} else if rev != nil {
+							pol, pErr := policy.Parse([]byte(rev.PolicyJSON))
+							if pErr != nil {
+								log.Warn("SIGHUP DB policy parse failed", "version", rev.Version, "err", pErr)
+							} else {
+								rel.SetPolicy(pol, []byte(rev.PolicyJSON))
+								log.Info("SIGHUP DB policy reloaded", "version", rev.Version)
+							}
 						}
 					}
 				}

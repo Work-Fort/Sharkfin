@@ -26,11 +26,22 @@ type Reloader struct {
 	current  atomic.Pointer[Policy]
 	mu       sync.Mutex
 	lastHash [32]byte
+	raw      []byte
 	watcher  *fsnotify.Watcher
 	debounce time.Duration
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 	closed   atomic.Bool
+}
+
+// NewDynamicReloader creates an in-memory Reloader (without an fsnotify file
+// watcher) whose active policy can be atomically swapped via SetPolicy.
+func NewDynamicReloader(initial *Policy, raw []byte) *Reloader {
+	r := &Reloader{}
+	if initial != nil || len(raw) > 0 {
+		r.SetPolicy(initial, raw)
+	}
+	return r
 }
 
 // NewReloader loads filePath immediately (failing if missing or invalid) and
@@ -78,9 +89,66 @@ func (r *Reloader) Current() *Policy {
 	return r.current.Load()
 }
 
+// SetPolicy atomically replaces the active policy and stores a copy of its
+// raw HuJSON bytes.
+func (r *Reloader) SetPolicy(pol *Policy, raw []byte) {
+	if r == nil {
+		return
+	}
+	copied := make([]byte, len(raw))
+	copy(copied, raw)
+	sum := sha256.Sum256(copied)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.current.Store(pol)
+	r.raw = copied
+	r.lastHash = sum
+}
+
+// Path returns the watched file path for file-backed reloaders, or "" in DB mode.
+func (r *Reloader) Path() string {
+	if r == nil {
+		return ""
+	}
+	return r.path
+}
+
+// Source returns "file", "db", or "none" depending on reloader configuration and state.
+func (r *Reloader) Source() string {
+	if r == nil {
+		return "none"
+	}
+	if r.path != "" {
+		return "file"
+	}
+	if r.current.Load() != nil {
+		return "db"
+	}
+	return "none"
+}
+
+// Raw returns a copy of the active raw policy document bytes.
+func (r *Reloader) Raw() []byte {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.raw) == 0 {
+		return nil
+	}
+	out := make([]byte, len(r.raw))
+	copy(out, r.raw)
+	return out
+}
+
 // Reload reads and parses the policy file, swapping it in atomically if valid
 // and changed. On read or parse failure, the previous policy remains active.
 func (r *Reloader) Reload() error {
+	if r == nil || r.path == "" {
+		return nil
+	}
 	data, err := os.ReadFile(r.path)
 	if err != nil {
 		return fmt.Errorf("read policy %s: %w", r.path, err)
@@ -97,7 +165,10 @@ func (r *Reloader) Reload() error {
 	if err != nil {
 		return fmt.Errorf("parse policy %s: %w", r.path, err)
 	}
+	copied := make([]byte, len(data))
+	copy(copied, data)
 	r.current.Store(pol)
+	r.raw = copied
 	r.lastHash = sum
 	return nil
 }
@@ -166,7 +237,7 @@ func (r *Reloader) watchLoop(ctx context.Context) {
 
 // Close stops the fsnotify watcher goroutine.
 func (r *Reloader) Close() {
-	if r == nil {
+	if r == nil || r.watcher == nil {
 		return
 	}
 	if r.closed.CompareAndSwap(false, true) {

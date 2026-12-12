@@ -347,3 +347,28 @@ func TestSuperAdminPolicyAccess(t *testing.T) {
 	// Token-supplied super_admin group (e.g. from DB role hydration on sessions) grants full access.
 	require.True(t, pol.CanChannelAccess("sub-other", "owner-session", []string{"super_admin"}, "u2", "secret", false, "manage"))
 }
+
+func TestDynamicReloaderSetPolicyAndSources(t *testing.T) {
+	rel := NewDynamicReloader(nil, nil)
+	require.Equal(t, "none", rel.Source())
+	require.Nil(t, rel.Current())
+	require.Nil(t, rel.Raw())
+	require.NoError(t, rel.Reload())
+	rel.Close()
+
+	raw1 := []byte(`{"channels":[{"channel":"general","read":["*"]}]}`)
+	pol1, err := Parse(raw1)
+	require.NoError(t, err)
+	rel.SetPolicy(pol1, raw1)
+	require.Equal(t, "db", rel.Source())
+	require.True(t, rel.Current().CanChannel("", "bob", nil, "general", "read"))
+	require.Equal(t, raw1, rel.Raw())
+
+	raw2 := []byte(`{"channels":[{"channel":"general","read":["alice"]}]}`)
+	pol2, err := Parse(raw2)
+	require.NoError(t, err)
+	rel.SetPolicy(pol2, raw2)
+	require.False(t, rel.Current().CanChannel("", "bob", nil, "general", "read"))
+	require.True(t, rel.Current().CanChannel("", "alice", nil, "general", "read"))
+	rel.Close()
+}

@@ -208,3 +208,43 @@ func TestAdminListAndRenameChannels(t *testing.T) {
 	require.Equal(t, origCh.ID, got.ID)
 	require.Equal(t, "sharkfin-dev", got.Name)
 }
+
+func TestAdminPolicyCommands(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+	polPath := filepath.Join(dir, "policy.hujson")
+	require.NoError(t, os.WriteFile(polPath, []byte(`{"groups":{"human":["alice"]},"channels":[{"channel":"general","read":["*"]}]}`), 0600))
+
+	// Empty DB show reports none cleanly.
+	showEmpty := NewAdminCmd()
+	var emptyOut bytes.Buffer
+	showEmpty.SetOut(&emptyOut)
+	showEmpty.SetArgs([]string{"policy", "show", "--db", dbPath})
+	require.NoError(t, showEmpty.Execute())
+	require.Contains(t, emptyOut.String(), "No policy revisions")
+
+	// Import validated policy into DB.
+	impCmd := NewAdminCmd()
+	var impOut bytes.Buffer
+	impCmd.SetOut(&impOut)
+	impCmd.SetArgs([]string{"policy", "import", polPath, "--db", dbPath, "--note", "cutover"})
+	require.NoError(t, impCmd.Execute())
+	require.Contains(t, impOut.String(), "Imported policy revision v1")
+
+	// Show prints stored policy.
+	showCmd := NewAdminCmd()
+	var showOut bytes.Buffer
+	showCmd.SetOut(&showOut)
+	showCmd.SetArgs([]string{"policy", "show", "--db", dbPath})
+	require.NoError(t, showCmd.Execute())
+	require.Contains(t, showOut.String(), `"human":["alice"]`)
+
+	// Revisions prints table.
+	revsCmd := NewAdminCmd()
+	var revsOut bytes.Buffer
+	revsCmd.SetOut(&revsOut)
+	revsCmd.SetArgs([]string{"policy", "revisions", "--db", dbPath})
+	require.NoError(t, revsCmd.Execute())
+	require.Contains(t, revsOut.String(), "v1")
+	require.Contains(t, revsOut.String(), "cutover")
+}

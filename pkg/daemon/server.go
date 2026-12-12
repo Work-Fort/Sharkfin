@@ -119,6 +119,19 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 		polReloader = rel
 		closers = append(closers, rel)
+	} else {
+		polReloader = policy.NewDynamicReloader(nil, nil)
+		if rev, err := cfg.Store.GetLatestPolicyRevision(); err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("load DB policy revision: %w", err)
+		} else if rev != nil {
+			pol, err := policy.Parse([]byte(rev.PolicyJSON))
+			if err != nil {
+				cleanupOnErr()
+				return nil, fmt.Errorf("parse DB policy revision %d: %w", rev.Version, err)
+			}
+			polReloader.SetPolicy(pol, []byte(rev.PolicyJSON))
+		}
 	}
 
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
@@ -183,6 +196,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("PUT /api/v1/admin/identities/{username}/role", mw(http.HandlerFunc(rest.handleAdminSetUserRole)))
 		mux.Handle("PUT /api/v1/admin/identities/{username}/type", mw(http.HandlerFunc(rest.handleAdminSetUserType)))
 		mux.Handle("DELETE /api/v1/admin/identities/{username}/sessions", mw(http.HandlerFunc(rest.handleAdminRevokeUserSessions)))
+		mux.Handle("GET /api/v1/admin/policy", mw(http.HandlerFunc(rest.handleAdminGetPolicy)))
+		mux.Handle("POST /api/v1/admin/policy/validate", mw(http.HandlerFunc(rest.handleAdminValidatePolicy)))
+		mux.Handle("PUT /api/v1/admin/policy", mw(http.HandlerFunc(rest.handleAdminSetPolicy)))
+		mux.Handle("POST /api/v1/admin/policy/import", mw(http.HandlerFunc(rest.handleAdminImportPolicy)))
+		mux.Handle("GET /api/v1/admin/policy/revisions", mw(http.HandlerFunc(rest.handleAdminListPolicyRevisions)))
 	}
 
 	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{

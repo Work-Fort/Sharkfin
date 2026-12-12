@@ -48,6 +48,7 @@ func NewAdminCmd() *cobra.Command {
 		newRevokeCmd(),
 		newListRolesCmd(),
 		newKeyCmd(),
+		newPolicyCmd(),
 	)
 
 	return cmd

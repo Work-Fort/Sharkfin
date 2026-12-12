@@ -105,6 +105,12 @@ type WebhookStore interface {
 	GetWebhooksForChannel(channelID int64) ([]IdentityWebhook, error)
 }
 
+type PolicyStore interface {
+	SavePolicyRevision(policyJSON, updatedBy, note string) (*PolicyRevision, error)
+	GetLatestPolicyRevision() (*PolicyRevision, error)
+	ListPolicyRevisions(limit int) ([]PolicyRevision, error)
+}
+
 // Store is the composite interface for convenient wiring.
 type Store interface {
 	IdentityStore
@@ -115,6 +121,7 @@ type Store interface {
 	SettingsStore
 	WebhookStore
 	SessionStore
+	PolicyStore
 	Close() error
 }
 

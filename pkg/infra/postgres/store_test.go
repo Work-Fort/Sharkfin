@@ -32,6 +32,7 @@ func newTestStore(t *testing.T) *Store {
 	t.Cleanup(func() {
 		// Clean up all tables in reverse dependency order for test isolation.
 		for _, tbl := range []string{
+			"policy_revisions",
 			"mention_group_members", "mention_groups",
 			"sessions",
 			"read_cursors", "message_mentions", "messages",
@@ -57,6 +58,7 @@ func newTestStore(t *testing.T) *Store {
 
 	// Clean up before test too (in case previous test left data).
 	for _, tbl := range []string{
+		"policy_revisions",
 		"mention_group_members", "mention_groups",
 		"sessions",
 		"read_cursors", "message_mentions", "messages",
@@ -1603,6 +1605,34 @@ func TestPublicNonMemberMentionUnreadAndSince(t *testing.T) {
 	counts, err = s.GetUnreadCounts(aliceID)
 	require.NoError(t, err)
 	require.Empty(t, counts)
+}
+
+func TestPolicyRevisions(t *testing.T) {
+	s := newTestStore(t)
+
+	latest, err := s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.Nil(t, latest)
+
+	r1, err := s.SavePolicyRevision(`{"channels":[]}`, "owner", "initial")
+	require.NoError(t, err)
+	require.Greater(t, r1.Version, int64(0))
+	require.Equal(t, "owner", r1.UpdatedBy)
+
+	r2, err := s.SavePolicyRevision(`{"groups":{"human":["alice"]}}`, "infra", "add human")
+	require.NoError(t, err)
+	require.Greater(t, r2.Version, r1.Version)
+
+	latest, err = s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.NotNil(t, latest)
+	require.Equal(t, r2.Version, latest.Version)
+
+	revs, err := s.ListPolicyRevisions(10)
+	require.NoError(t, err)
+	require.Len(t, revs, 2)
+	require.Equal(t, r2.Version, revs[0].Version)
+	require.Equal(t, r1.Version, revs[1].Version)
 }
 
 // --- Compile-time check ---

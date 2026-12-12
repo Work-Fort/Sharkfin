@@ -236,6 +236,15 @@ type Role struct {
 	BuiltIn bool
 }
 
+// PolicyRevision stores a validated snapshot of a DB-managed HuJSON policy.
+type PolicyRevision struct {
+	Version    int64     `json:"version"`
+	PolicyJSON string    `json:"policy_raw"`
+	UpdatedBy  string    `json:"updated_by"`
+	Note       string    `json:"note,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type MentionGroup struct {
 	ID        int64     `json:"id"`
 	Slug      string    `json:"slug"`

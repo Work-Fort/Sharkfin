@@ -1746,6 +1746,36 @@ func TestPublicNonMemberMentionUnreadAndSince(t *testing.T) {
 	require.Empty(t, counts)
 }
 
+func TestPolicyRevisions(t *testing.T) {
+	s := newTestStore(t)
+
+	latest, err := s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.Nil(t, latest)
+
+	r1, err := s.SavePolicyRevision(`{"channels":[]}`, "owner", "initial")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), r1.Version)
+	require.Equal(t, "owner", r1.UpdatedBy)
+	require.Equal(t, "initial", r1.Note)
+
+	r2, err := s.SavePolicyRevision(`{"groups":{"human":["alice"]}}`, "infra", "add human")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), r2.Version)
+
+	latest, err = s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.NotNil(t, latest)
+	require.Equal(t, int64(2), latest.Version)
+	require.Equal(t, `{"groups":{"human":["alice"]}}`, latest.PolicyJSON)
+
+	revs, err := s.ListPolicyRevisions(10)
+	require.NoError(t, err)
+	require.Len(t, revs, 2)
+	require.Equal(t, int64(2), revs[0].Version)
+	require.Equal(t, int64(1), revs[1].Version)
+}
+
 // --- Compile-time check ---
 
 func TestStoreImplementsDomainStore(t *testing.T) {
