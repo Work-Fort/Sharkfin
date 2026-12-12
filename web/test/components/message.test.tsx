@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
 import { Message } from '../../src/components/message';
+import { resetTtsForTests } from '../../src/lib/tts';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -215,6 +216,56 @@ describe('Message', () => {
         configurable: true,
         value: origClipboard,
       });
+    }
+  });
+
+  it('omits TTS footer button when speechSynthesis is unavailable and toggles Listen/Stop when available', () => {
+    const unsupportedEl = renderInto(() => (
+      <Message channel="sharkfin" messageId={99} from="alice" body="Hello listener" sentAt="2026-03-15T09:14:00Z" />
+    ));
+    expect(unsupportedEl.querySelector('.sf-msg__footer')).toBeFalsy();
+
+    class MockUtterance {
+      text: string;
+      lang = '';
+      voice: any = null;
+      onend: (() => void) | null = null;
+      onerror: ((ev: any) => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: { speak, cancel, getVoices: () => [] },
+    });
+
+    try {
+      const el = renderInto(() => (
+        <Message channel="sharkfin" messageId={100} from="alice" body="Hello **world**" sentAt="2026-03-15T09:14:00Z" />
+      ));
+      const ttsBtn = el.querySelector('.sf-msg__footer .sf-msg__tts-btn') as HTMLElement;
+      expect(ttsBtn).toBeTruthy();
+      expect(ttsBtn.textContent).toContain('Listen');
+
+      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(speak).toHaveBeenCalledTimes(1);
+      expect((speak.mock.calls[0][0] as MockUtterance).text).toBe('Hello world');
+      expect(ttsBtn.textContent).toContain('Stop');
+      expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
+
+      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(cancel).toHaveBeenCalledTimes(2);
+      expect(ttsBtn.textContent).toContain('Listen');
+      expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
+    } finally {
+      resetTtsForTests();
+      delete (window as any).speechSynthesis;
+      vi.unstubAllGlobals();
     }
   });
 });

@@ -4,7 +4,16 @@ import '../styles/markdown.css';
 import { formatTime, initialsFor } from '../lib/date';
 import { buildMessagePermalink } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
+import {
+  formatMessageForSpeech,
+  isTtsSupported,
+  speakingMessageKey,
+  stopSpeaking,
+  toggleSpeakMessage,
+} from '../lib/tts';
 import { MarkdownContent } from './markdown-content';
+
+let nextTtsFallbackId = 0;
 
 const BADGED_TYPES = new Set(['agent', 'service', 'bot']);
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
@@ -48,8 +57,19 @@ interface MessageProps {
 export function Message(props: MessageProps) {
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const fallbackKey = `msg-${++nextTtsFallbackId}`;
+  const ttsKey = createMemo(() =>
+    props.messageId != null ? `${props.channel ?? ''}:${props.messageId}` : fallbackKey,
+  );
+  const canSpeak = createMemo(() => isTtsSupported() && formatMessageForSpeech(props.body).length > 0);
+  const isSpeaking = createMemo(() => speakingMessageKey() === ttsKey());
 
-  onCleanup(() => clearTimeout(copiedTimer));
+  onCleanup(() => {
+    clearTimeout(copiedTimer);
+    if (speakingMessageKey() === ttsKey()) {
+      stopSpeaking();
+    }
+  });
 
   function copyWithFeedback(kind: 'text' | 'link', value: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -169,6 +189,29 @@ export function Message(props: MessageProps) {
               </Show>
             </div>
           )}
+        </Show>
+        <Show when={canSpeak()}>
+          <div class="sf-msg__footer">
+            <void-button
+              class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}`}
+              size="sm"
+              variant={isSpeaking() ? 'outline' : 'ghost'}
+              aria-label={isSpeaking() ? 'Stop reading message' : 'Read message aloud'}
+              aria-pressed={isSpeaking() ? 'true' : 'false'}
+              title={isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
+              on:void-click={() => toggleSpeakMessage(ttsKey(), props.body)}
+            >
+              <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <Show
+                  when={isSpeaking()}
+                  fallback={<path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.25 4.75a.75.75 0 0 1 0 1.28l-7.25 4.75A.75.75 0 0 1 4.5 12.75v-9.5Z" />}
+                >
+                  <rect x="4" y="4" width="8" height="8" rx="1.25" />
+                </Show>
+              </svg>
+              <span>{isSpeaking() ? 'Stop' : 'Listen'}</span>
+            </void-button>
+          </div>
         </Show>
       </div>
     </div>
