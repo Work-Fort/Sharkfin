@@ -181,7 +181,7 @@ export function ChannelSidebar(props: SidebarProps) {
                   return (
                     <>
                       <void-list-item
-                        class="sf-channel-item"
+                        class={hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item'}
                         interactive
                         title={`#${ch.name}`}
                         selected={ch.name === props.activeChannel || undefined}

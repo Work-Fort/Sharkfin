@@ -71,13 +71,27 @@
   font-weight: 700;
   color: var(--void-color-text);
 }
+void-list-item.sf-channel-item {
+  gap: var(--void-space-xs, 0.25rem);
+  padding-left: 1.125rem;
+}
+void-list-item.sf-channel-item--parent {
+  padding-left: 0.125rem;
+}
 .sf-channel__chevron {
   flex-shrink: 0;
-  padding-inline: 2px;
-  min-width: 1.125rem;
+  width: 0.875rem;
+  min-width: 0.875rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+  margin-right: -0.125rem;
+  font-size: var(--void-text-xs);
+  line-height: 1;
+  color: var(--void-color-text-muted);
 }
-.sf-channel-item--child {
-  padding-left: calc(var(--void-space-lg, 1rem) + var(--void-space-sm, 0.5rem));
+void-list-item.sf-channel-item--child {
+  padding-left: 2rem;
 }
 .sf-channel__add-sub {
   display: none;

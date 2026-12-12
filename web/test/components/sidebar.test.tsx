@@ -347,6 +347,9 @@ describe('ChannelSidebar', () => {
     expect(el.querySelector('.sf-channel-item--child')).toBeFalsy();
     expect(chevron.getAttribute('aria-expanded')).toBe('false');
     const parentRow = el.querySelector('void-list-item[title="#sharkfin"]')!;
+    expect(parentRow.classList.contains('sf-channel-item--parent')).toBe(true);
+    const generalRow = el.querySelector('void-list-item[title="#general"]')!;
+    expect(generalRow.classList.contains('sf-channel-item--parent')).toBe(false);
     expect(parentRow.querySelector('void-badge')?.textContent).toBe('@1');
 
     // Click + on parent triggers onNewSubChannel without switching active channel.
