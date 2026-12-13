@@ -179,9 +179,367 @@ describe('MessageArea', () => {
       const target = el.querySelector('[data-message-id="42"]') as HTMLElement;
       expect(target).toBeTruthy();
       expect(target.classList.contains('sf-msg--highlighted')).toBe(true);
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
     } finally {
       Element.prototype.scrollIntoView = origScrollIntoView;
+    }
+  });
+
+  it('centers deep-linked message via scrollTop without triggering loadOlder (#sharkfin#3705)', async () => {
+    const msgs: Msg[] = Array.from({ length: 50 }, (_, idx) => ({
+      id: 3647 + idx,
+      from: 'alice',
+      body: `msg ${3647 + idx}`,
+      sentAt: '2026-12-13T18:00:00Z',
+    }));
+    const onLoadOlder = vi.fn(async () => true);
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const [listMsgs, setListMsgs] = createSignal<Msg[]>([]);
+
+    const el = renderInto(() => (
+      <MessageArea
+        channel="infrastructure"
+        messages={listMsgs()}
+        highlightMessageId={highlightId()}
+        hasMore={true}
+        onLoadOlder={onLoadOlder}
+      />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+
+    let scrollTopVal = 0;
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 640 });
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 4500 });
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+    scroller.getBoundingClientRect = () => ({
+      top: 100,
+      bottom: 740,
+      height: 640,
+      left: 0,
+      right: 800,
+      width: 800,
+      x: 0,
+      y: 100,
+      toJSON: () => {},
+    });
+
+    // Simulate cross-channel deep-link: highlight set, then 50-message window around 3671 arrives.
+    setHighlightId(3671);
+    setListMsgs(msgs);
+    const rows = Array.from(el.querySelectorAll('.sf-msg')) as HTMLElement[];
+    rows.forEach((row, idx) => {
+      row.getBoundingClientRect = () => {
+        const absTop = idx * 90;
+        const top = 100 + absTop - scrollTopVal;
+        return {
+          top,
+          bottom: top + 80,
+          height: 80,
+          left: 0,
+          right: 800,
+          width: 800,
+          x: 0,
+          y: top,
+          toJSON: () => {},
+        };
+      };
+    });
+
+    await Promise.resolve();
+    // Message 3671 is at index 24 -> absTop = 2160, center = 2200 -> centered scrollTop = 2200 - 320 = 1880.
+    expect(scrollTopVal).toBeCloseTo(1880, 1);
+
+    // Programmatic scroll event must be absorbed without triggering loadOlder.
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(onLoadOlder).not.toHaveBeenCalled();
+
+    // Target stays highlighted.
+    const target = el.querySelector('[data-message-id="3671"]') as HTMLElement;
+    expect(target.classList.contains('sf-msg--highlighted')).toBe(true);
+
+    // A later incoming tail message while highlight is still active must NOT yank scroll
+    // away from wherever the user has scrolled.
+    scrollTopVal = 1200;
+    scroller.dispatchEvent(new Event('scroll'));
+    setListMsgs([
+      ...msgs,
+      { id: 3697, from: 'bob', body: 'later', sentAt: '2026-12-13T18:05:00Z' },
+    ]);
+    await Promise.resolve();
+    expect(scrollTopVal).toBe(1200);
+
+    // Manual user scroll to the top still triggers loadOlder normally.
+    scrollTopVal = 20;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(onLoadOlder).toHaveBeenCalledOnce();
+  });
+
+  it('aligns deep-linked message near top when taller than the viewport', async () => {
+    const msgs: Msg[] = [
+      { id: 1, from: 'alice', body: 'before', sentAt: '2026-12-13T18:00:00Z' },
+      { id: 2, from: 'bob', body: 'very tall target', sentAt: '2026-12-13T18:01:00Z' },
+      { id: 3, from: 'alice', body: 'after', sentAt: '2026-12-13T18:02:00Z' },
+    ];
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const el = renderInto(() => (
+      <MessageArea channel="infrastructure" messages={msgs} highlightMessageId={highlightId()} />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+
+    let scrollTopVal = 0;
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 500 });
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 2400 });
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+    scroller.getBoundingClientRect = () => ({
+      top: 100,
+      bottom: 600,
+      height: 500,
+      left: 0,
+      right: 800,
+      width: 800,
+      x: 0,
+      y: 100,
+      toJSON: () => {},
+    });
+    const rows = Array.from(el.querySelectorAll('.sf-msg')) as HTMLElement[];
+    const spans = [
+      [0, 400],
+      [400, 1400], // 1000px tall message (> 500px viewport)
+      [1400, 2400],
+    ];
+    rows.forEach((row, idx) => {
+      const [absTop, absBottom] = spans[idx]!;
+      row.getBoundingClientRect = () => {
+        const top = 100 + absTop - scrollTopVal;
+        return {
+          top,
+          bottom: 100 + absBottom - scrollTopVal,
+          height: absBottom - absTop,
+          left: 0,
+          right: 800,
+          width: 800,
+          x: 0,
+          y: top,
+          toJSON: () => {},
+        };
+      };
+    });
+
+    setHighlightId(2);
+    await Promise.resolve();
+    // Aligned 16px below viewport top: absTop (400) - 16 = 384.
+    expect(scrollTopVal).toBeCloseTo(384, 1);
+  });
+
+  // Fake layout: fixed-height rows in a scroller whose scrollTop is observable.
+  function fakeLayout(scroller: HTMLElement, viewport: number, rowHeight: number, rowCount: () => number) {
+    const state = { top: 0 };
+    const rect = (top: number, height: number) =>
+      ({ top, bottom: top + height, height, left: 0, right: 800, width: 800, x: 0, y: top, toJSON: () => {} }) as DOMRect;
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: viewport });
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => rowCount() * rowHeight });
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => state.top,
+      set: (v: number) => {
+        state.top = Math.min(v, Math.max(0, rowCount() * rowHeight - viewport));
+      },
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return rect(0, viewport);
+      const idx = Array.from(scroller.querySelectorAll('.sf-msg')).indexOf(this);
+      return idx < 0 ? rect(0, 0) : rect(idx * rowHeight - state.top, rowHeight);
+    });
+    return state;
+  }
+
+  const numbered = (from: number, count: number): Msg[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: from + i,
+      from: 'alice',
+      body: `msg ${from + i}`,
+      sentAt: '2026-12-13T18:00:00Z',
+    }));
+
+  it('keeps following the tail after jumping to a message near the bottom', async () => {
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const [msgs, setMsgs] = createSignal<Msg[]>(numbered(1, 20));
+    const el = renderInto(() => (
+      <MessageArea channel="general" messages={msgs()} highlightMessageId={highlightId()} />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+    const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+    try {
+      setHighlightId(20);
+      await Promise.resolve();
+      expect(state.top).toBe(1500);
+
+      setHighlightId(null);
+      setMsgs([...msgs(), ...numbered(21, 1)]);
+      await Promise.resolve();
+      expect(state.top).toBe(1600);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('does not let an in-flight loadOlder undo a later deep-link jump', async () => {
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const [seq, setSeq] = createSignal(0);
+    const [msgs, setMsgs] = createSignal<Msg[]>(numbered(100, 30));
+    let finishOlder!: () => void;
+    const onLoadOlder = () => new Promise<boolean>((resolve) => (finishOlder = () => resolve(false)));
+    const el = renderInto(() => (
+      <MessageArea
+        channel="general"
+        messages={msgs()}
+        highlightMessageId={highlightId()}
+        highlightSeq={seq()}
+        hasMore={true}
+        onLoadOlder={onLoadOlder}
+      />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+    const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+    try {
+      state.top = 10;
+      scroller.dispatchEvent(new Event('scroll'));
+
+      // Jump to a replacement window while the older page is still loading.
+      setSeq(1);
+      setHighlightId(20);
+      setMsgs(numbered(1, 50));
+      await Promise.resolve();
+      expect(state.top).toBe(1700);
+
+      await new Promise((r) => setTimeout(r, 80)); // let the settle frames finish
+      finishOlder();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(state.top).toBe(1700);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // Starts an older-page load that the test resolves by hand.
+  function renderWithPendingLoad(initial: Msg[]) {
+    const [channel, setChannel] = createSignal('general');
+    const [msgs, setMsgs] = createSignal<Msg[]>(initial);
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const resolvers: Array<(prepended: boolean) => void> = [];
+    const onLoadOlder = vi.fn(() => new Promise<boolean>((resolve) => resolvers.push(resolve)));
+    const el = renderInto(() => (
+      <MessageArea
+        channel={channel()}
+        messages={msgs()}
+        highlightMessageId={highlightId()}
+        hasMore={true}
+        onLoadOlder={onLoadOlder}
+      />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+    const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+    const scrollTo = (top: number) => {
+      state.top = top;
+      scroller.dispatchEvent(new Event('scroll'));
+    };
+    return { el, state, scrollTo, msgs, setMsgs, setChannel, setHighlightId, onLoadOlder, resolvers };
+  }
+
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+
+  it('does not move the reader when loadOlder reports that nothing was prepended', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setMsgs([...t.msgs(), ...numbered(130, 2)]);
+      t.resolvers[0]!(false);
+      await settle();
+      expect(t.state.top).toBe(10);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('ignores an older page from the previous channel and lets the new one load', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setChannel('devops');
+      t.setMsgs(numbered(500, 40));
+      await settle();
+      expect(t.state.top).toBe(3500);
+
+      t.scrollTo(20);
+      expect(t.onLoadOlder).toHaveBeenCalledTimes(2);
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(20);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('keeps a same-channel jump target in place when an older page prepends after it', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setHighlightId(115);
+      await settle();
+      expect(t.state.top).toBe(1300); // row 15 centred
+
+      t.setMsgs([...numbered(50, 50), ...t.msgs()]);
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(6300); // same row, 50 rows further down
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('shows the tail when the deep-link target is missing from the loaded window', async () => {
+    const t = renderWithPendingLoad([]);
+    try {
+      t.setHighlightId(9999);
+      t.setMsgs(numbered(1, 50));
+      await settle();
+      t.scrollTo(0);
+
+      t.setHighlightId(null);
+      await settle();
+      expect(t.state.top).toBe(4500);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('leaves the reader in place when a missing target did not replace the window', async () => {
+    const t = renderWithPendingLoad(numbered(1, 50));
+    try {
+      await settle();
+      t.scrollTo(2000);
+      t.setHighlightId(9999);
+      await settle();
+      t.setHighlightId(null);
+      await settle();
+      expect(t.state.top).toBe(2000);
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 

@@ -285,6 +285,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     if (!ch || !Number.isFinite(messageId) || messageId <= 0) return false;
     if (messages().some((m) => m.id === messageId)) return true;
     const seq = ++fetchSeq;
+    // An older-page load superseded by this jump will not clear its own flag.
+    setLoadingOlder(false);
     try {
       const [beforeAndAt, after] = await Promise.all([
         client.history(ch, { before: messageId + 1, limit: 25 }),

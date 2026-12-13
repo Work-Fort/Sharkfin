@@ -543,4 +543,26 @@ describe('createMessageStore', () => {
     expect(store.detachedFromTail()).toBe(true);
     expect(store.messages()[0]?.id).toBe(10);
   });
+
+  it('clears loadingOlder when loadAroundMessage supersedes an in-flight older page', async () => {
+    const page = Array.from({ length: 50 }, (_, i) => ({ id: 100 + i, channel: 'general', from: 'a', body: 'x', sentAt: '2026-12-13T00:00:00Z' }));
+    const client = createMockClient();
+    let finishOlder!: (v: Message[]) => void;
+    vi.mocked(client.history).mockImplementation(((_ch: string, opts?: { before?: number; after?: number }) => {
+      if (opts?.before === 100) return new Promise<Message[]>((r) => (finishOlder = r));
+      return Promise.resolve(opts?.before != null || opts?.after != null ? [] : page);
+    }) as typeof client.history);
+
+    await createRoot(async (dispose) => {
+      const store = createMessageStore(client, () => 'general');
+      await flushPromises();
+      const older = store.loadOlder();
+      expect(store.loadingOlder()).toBe(true);
+      await store.loadAroundMessage(10);
+      finishOlder([]);
+      await older;
+      expect(store.loadingOlder()).toBe(false);
+      dispose();
+    });
+  });
 });

@@ -68,6 +68,16 @@ export function MessageArea(props: MessageAreaProps) {
   let lastClientWidth = 0;
   let scrollAnchor: ScrollAnchor | null = null;
   let anchorAdjustTarget: number | null = null;
+  let scrolledHighlightKey: string | null = null;
+  let settleFrame: number | null = null;
+  let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
+
+  function cancelSettle() {
+    if (settleFrame !== null) cancelAnimationFrame(settleFrame);
+    settleFrame = null;
+  }
+
+  onCleanup(cancelSettle);
 
   const [showJumpLatest, setShowJumpLatest] = createSignal(false);
   const [newBelowCount, setNewBelowCount] = createSignal(0);
@@ -153,6 +163,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   function jumpToLatest() {
     if (!messagesEl) return;
+    jumpGeneration++;
     pinnedToBottom = true;
     setShowJumpLatest(false);
     setNewBelowCount(0);
@@ -161,46 +172,54 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   let loadingOlderInFlight = false;
+  // Bumped on channel switch: an older page requested before it is no longer ours.
+  let channelGeneration = 0;
+  // Bumped when a jump places the viewport, so an older page that was in flight
+  // does not move the reader back to where it was requested.
+  let jumpGeneration = 0;
 
   async function handleLoadOlder() {
     if (!props.onLoadOlder || !props.hasMore || props.loadingOlder || loadingOlderInFlight || !messagesEl) return;
     loadingOlderInFlight = true;
     const prevHeight = messagesEl.scrollHeight;
     const prevTop = messagesEl.scrollTop;
+    const channelGen = channelGeneration;
+    const jumpGen = jumpGeneration;
     pinnedToBottom = false;
+    let prepended = false;
     try {
-      await props.onLoadOlder();
+      prepended = (await props.onLoadOlder()) !== false;
     } finally {
-      loadingOlderInFlight = false;
-      const restoreScroll = () => {
-        if (!messagesEl) return;
-        const delta = messagesEl.scrollHeight - prevHeight;
-        if (delta > 0) {
-          messagesEl.scrollTop = prevTop + delta;
+      // After a channel switch the flag and the viewport belong to the new channel.
+      if (channelGen === channelGeneration) {
+        loadingOlderInFlight = false;
+        if (prepended) {
+          keepPlaceAfterPrepend(prevTop, prevHeight, channelGen, jumpGen);
+        } else if (messagesEl && isNearBottom(messagesEl)) {
+          pinnedToBottom = true;
         }
-      };
-      restoreScroll();
-      if (messagesEl) {
+      }
+    }
+  }
+
+  function keepPlaceAfterPrepend(prevTop: number, prevHeight: number, channelGen: number, jumpGen: number) {
+    const restore = () => {
+      if (!messagesEl || channelGen !== channelGeneration) return;
+      if (pinnedToBottom && props.highlightMessageId == null) {
+        pinScrollBottom();
+      } else if (pinnedToBottom || jumpGen !== jumpGeneration) {
+        // Moved while loading: hold the current anchor rather than recapturing it.
+        restoreScrollAnchor(messagesEl);
+      } else {
+        const delta = messagesEl.scrollHeight - prevHeight;
+        if (delta > 0) messagesEl.scrollTop = prevTop + delta;
         recordScrollMetrics(messagesEl);
         captureScrollAnchor(messagesEl);
       }
-      queueMicrotask(() => {
-        restoreScroll();
-        if (messagesEl) {
-          recordScrollMetrics(messagesEl);
-          captureScrollAnchor(messagesEl);
-        }
-      });
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-          restoreScroll();
-          if (messagesEl) {
-            recordScrollMetrics(messagesEl);
-            captureScrollAnchor(messagesEl);
-          }
-        });
-      }
-    }
+    };
+    restore();
+    queueMicrotask(restore);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
   }
 
   onMount(() => {
@@ -243,10 +262,63 @@ export function MessageArea(props: MessageAreaProps) {
     return map;
   });
 
+  // Centre the target (or top-align one taller than the viewport) by setting
+  // scrollTop directly, and anchor on it so later layout shifts keep it in place.
+  function positionDeepLinkTarget(targetId: number): boolean {
+    const targetEl = messagesEl?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
+    if (!targetEl) return false;
+    pinnedToBottom = false;
+    jumpGeneration++;
+    const scrollerRect = messagesEl.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    if (scrollerRect.height <= 0 || targetRect.height <= 0) {
+      // No layout yet (hidden container, jsdom): let the browser do what it can.
+      targetEl.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+      return true;
+    }
+    const inset = Math.max(16, (scrollerRect.height - targetRect.height) / 2);
+    const delta = targetRect.top - scrollerRect.top - inset;
+    const maxScroll = Math.max(0, messagesEl.scrollHeight - messagesEl.clientHeight);
+    const nextTop = Math.min(maxScroll, Math.max(0, messagesEl.scrollTop + delta));
+    if (Math.abs(nextTop - messagesEl.scrollTop) >= 0.5) {
+      anchorAdjustTarget = nextTop;
+      messagesEl.scrollTop = nextTop;
+    }
+    recordScrollMetrics(messagesEl);
+    const relTop = targetEl.getBoundingClientRect().top - scrollerRect.top;
+    scrollAnchor = {
+      el: targetEl,
+      topFraction: relTop < 0 ? Math.min(1, -relTop / targetRect.height) : 0,
+      relTop: Math.max(0, relTop),
+    };
+    // A target at the live tail keeps following new messages once the highlight ends.
+    pinnedToBottom = !props.detachedFromTail && isNearBottom(messagesEl);
+    if (pinnedToBottom) setNewBelowCount(0);
+    setShowJumpLatest(
+      !pinnedToBottom && (distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0),
+    );
+    return true;
+  }
+
+  // Re-position for a couple of frames while custom elements and receipts settle.
+  function settleDeepLink(targetId: number, frames: number) {
+    if (frames <= 0 || typeof requestAnimationFrame !== 'function') return;
+    settleFrame = requestAnimationFrame(() => {
+      settleFrame = null;
+      if (props.highlightMessageId !== targetId || !positionDeepLinkTarget(targetId)) return;
+      settleDeepLink(targetId, frames - 1);
+    });
+  }
+
   // Reset scroll/unread state when switching channels.
   createEffect(on(
     () => props.channel,
     () => {
+      cancelSettle();
+      channelGeneration++;
+      loadingOlderInFlight = false;
+      scrolledHighlightKey = null;
+      pendingHighlight = null;
       pinnedToBottom = true;
       lastTailKey = undefined;
       lastScrollTop = 0;
@@ -268,6 +340,7 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
+      jumpGeneration++;
       pinnedToBottom = true;
       setShowJumpLatest(false);
       setNewBelowCount(0);
@@ -315,19 +388,43 @@ export function MessageArea(props: MessageAreaProps) {
     },
   ));
 
-  // Scroll target message into view when deep-linked.
-  // Track props.messages (not just .length) so replacing a 50-message window
-  // with a different 50-message window around the target still scrolls cleanly.
+  // Position the target message when deep-linked, once per (channel, target, seq)
+  // so later tail messages don't yank the reader back. Tracks props.messages (not
+  // .length) so a replacement window of the same size still positions.
+  // Never smooth-scroll here: it starts near scrollTop=0, which triggers loadOlder
+  // and leaves the highlighted target off-screen (#sharkfin#3705).
   createEffect(on(
-    () => [props.highlightMessageId, props.highlightSeq, props.messages] as const,
-    ([targetId]) => {
-      if (targetId == null || !messagesEl) return;
-      queueMicrotask(() => {
-        const targetEl = messagesEl.querySelector(`[data-message-id="${targetId}"]`) as HTMLElement | null;
-        if (targetEl) {
-          pinnedToBottom = false;
-          targetEl.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    () => [props.channel, props.highlightMessageId, props.highlightSeq, props.messages] as const,
+    ([channel, targetId, seq]) => {
+      if (targetId == null) {
+        cancelSettle();
+        const positioned = scrolledHighlightKey !== null;
+        const missed = pendingHighlight !== null && pendingHighlight.key !== scrolledHighlightKey;
+        const replaced = missed && props.messages[0]?.id !== pendingHighlight!.firstId;
+        scrolledHighlightKey = null;
+        pendingHighlight = null;
+        // The target was never found (deleted or bad id). If its lookup replaced
+        // the window, the old scroll position means nothing: show the tail.
+        if (replaced) {
+          jumpGeneration++;
+          pinnedToBottom = true;
+          setShowJumpLatest(false);
+          setNewBelowCount(0);
         }
+        if (positioned || missed) scheduleScrollBottom();
+        return;
+      }
+      const key = `${channel ?? ''}:${targetId}:${seq ?? 0}`;
+      if (scrolledHighlightKey === key) return;
+      if (pendingHighlight?.key !== key) {
+        pendingHighlight = { key, firstId: props.messages[0]?.id };
+      }
+      queueMicrotask(() => {
+        if (props.highlightMessageId !== targetId || scrolledHighlightKey === key) return;
+        cancelSettle();
+        if (!positionDeepLinkTarget(targetId)) return;
+        scrolledHighlightKey = key;
+        settleDeepLink(targetId, 2);
       });
     },
   ));
@@ -345,6 +442,8 @@ export function MessageArea(props: MessageAreaProps) {
             return;
           }
           anchorAdjustTarget = null;
+          // The reader is scrolling: stop re-positioning on the deep-link target.
+          cancelSettle();
           const nearBottom = isNearBottom(messagesEl);
           if (nearBottom) {
             pinnedToBottom = true;
