@@ -130,6 +130,7 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 	res := &HandleChange{Slug: slug, Holder: ident.Username, Changed: changed}
 	if changed {
 		res.PreviousHolder = prev
+		s.broadcastChange(*res)
 	}
 	// Announce real handoffs only: a runner that released on shutdown and
 	// re-claims on boot (prev == itself) stays quiet.
@@ -166,7 +167,17 @@ func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, sl
 	// Releases are silent: runners release on every shutdown. If the handle
 	// stays unheld, mentions of it get a WarnUnattended notice, and the next
 	// claim by someone else is announced as a handoff from prev.
-	return &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}, nil
+	res := &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}
+	if res.Changed {
+		s.broadcastChange(*res)
+	}
+	return res, nil
+}
+
+func (s *handleService) broadcastChange(change HandleChange) {
+	if s.hub != nil {
+		s.hub.BroadcastHandleChanged(change)
+	}
 }
 
 func (s *handleService) view(g domain.MentionGroup) HandleView {

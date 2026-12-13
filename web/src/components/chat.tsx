@@ -335,6 +335,20 @@ function ChatContent(props: { route?: string; username?: string }) {
     client.listHandles?.().then(setHandles).catch(() => {});
   };
   createEffect(on(() => channels.activeChannel(), refreshHandles));
+  // Claims, handoffs, and releases push handle.changed; refresh so a handle
+  // claimed after page load highlights and autocompletes without a reload.
+  {
+    const client = getClient() as {
+      on?: (ev: string, fn: () => void) => void;
+      off?: (ev: string, fn: () => void) => void;
+    };
+    client.on?.('handle.changed', refreshHandles);
+    client.on?.('reconnect', refreshHandles);
+    onCleanup(() => {
+      client.off?.('handle.changed', refreshHandles);
+      client.off?.('reconnect', refreshHandles);
+    });
+  }
   const knownUsers = createMemo(
     () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
   );

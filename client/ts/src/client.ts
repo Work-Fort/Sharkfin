@@ -160,6 +160,9 @@ export class SharkfinClient extends Emitter {
           case "reaction.removed":
             this.emit(env.type, toCamel<ReactionEvent>(env.d));
             break;
+          case "handle.changed":
+            this.emit("handle.changed", toCamel<HandleChange>(env.d));
+            break;
           default:
             this.emit(env.type, env.d);
         }
