@@ -126,12 +126,12 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const items = el.querySelectorAll('void-list void-list-item');
-    items[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    const row = (name: string) => el.querySelector(`void-list-item[title="#${name}"]`)!;
+    row('public-preview').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('public-preview');
     expect(onJoin).not.toHaveBeenCalled();
 
-    items[2].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    row('private-room').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onJoin).toHaveBeenCalledWith('private-room');
   });
 

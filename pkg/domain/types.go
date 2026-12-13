@@ -224,6 +224,7 @@ type ChannelWithMembership struct {
 	Channel
 	Member      bool
 	NotifyLevel string
+	Starred     bool
 }
 
 // ChannelWatch represents an identity's configured watch level for a channel.
@@ -319,8 +320,10 @@ type ReadCursorEvent struct {
 
 type DMInfo struct {
 	ChannelID     int64
+	ChannelUUID   string
 	ChannelName   string
 	OtherUsername string // removed OtherUserID — not needed
+	Starred       bool
 }
 
 type AllDMInfo struct {

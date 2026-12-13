@@ -17,6 +17,8 @@ import { InputBar } from './input-bar';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { QuickSwitcher } from './quick-switcher';
+import { buildChannelTree } from '../lib/channel-tree';
+import { rankChannelTree, rankChildren, rankDms, unreadLookup } from '../lib/channel-rank';
 
 interface SharkfinChatProps {
   connected: boolean;
@@ -256,9 +258,14 @@ function ChatContent(props: { route?: string; username?: string }) {
       if (modalOpen) return;
 
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        // Same order as the sidebar.
+        const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...channels.channels().filter((c) => c.member || c.public).map((c) => c.name),
-          ...channels.dms().map((d) => d.channel),
+          ...rankChannelTree(buildChannelTree(channels.channels()), unreads)
+            .flatMap((node) => [node.channel, ...rankChildren(node.children, unreads)])
+            .filter((c) => c.member || c.public)
+            .map((c) => c.name),
+          ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
         ];
         if (navOrder.length === 0) return;
         e.preventDefault();
@@ -571,6 +578,10 @@ function ChatContent(props: { route?: string; username?: string }) {
           isPublic={activeChannelObj()?.public ?? true}
           isDM={isActiveDM()}
           archived={isArchivedChannel()}
+          starred={Boolean((activeDMObj() ?? activeChannelObj())?.starred)}
+          onToggleStar={(starred) =>
+            void channels.setChannelStarred(channels.activeChannel(), starred).catch(() => {})
+          }
           notifyLevel={activeChannelObj()?.notifyLevel}
           notifySaving={notifySaving()}
           onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}

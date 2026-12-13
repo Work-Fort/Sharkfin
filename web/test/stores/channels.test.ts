@@ -160,3 +160,49 @@ describe('createChannelStore', () => {
     expect(store.channels().map((c) => c.name)).toEqual(['ops-old', 'general']);
   });
 });
+
+describe('channel stars', () => {
+  function setup() {
+    const listeners = new Map<string, (ev: unknown) => void>();
+    const client = createMockClient();
+    client.channels.mockResolvedValue([{ uuid: 'u1', name: 'general', public: true, member: true }]);
+    client.dmList.mockResolvedValue([{ channel: 'dm-abc', participants: ['alice'] }]);
+    client.on = vi.fn((ev: string, fn: (ev: unknown) => void) => listeners.set(ev, fn)) as never;
+    client.setChannelStarred = vi.fn().mockResolvedValue(undefined) as never;
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    return { client, store, push: (ev: unknown) => listeners.get('channel.starred')!(ev) };
+  }
+
+  it('applies a star before the server replies', async () => {
+    const { client, store } = setup();
+    await flushPromises();
+    const done = store.setChannelStarred('general', true);
+    expect(store.channels()[0].starred).toBe(true);
+    await done;
+    await store.setChannelStarred('dm-abc', true);
+    expect(store.dms()[0].starred).toBe(true);
+    expect(client.setChannelStarred).toHaveBeenCalledWith('dm-abc', true);
+  });
+
+  it('rolls back a failed toggle', async () => {
+    const { client, store } = setup();
+    await flushPromises();
+    vi.mocked(client.setChannelStarred).mockRejectedValue(new Error('nope'));
+    await expect(store.setChannelStarred('general', true)).rejects.toThrow('nope');
+    expect(store.channels()[0].starred).toBe(false);
+  });
+
+  it('syncs stars pushed from other sessions', async () => {
+    const { store, push } = setup();
+    await flushPromises();
+    push({ channel: 'renamed-general', uuid: 'u1', type: 'channel', starred: true });
+    expect(store.channels()[0].starred).toBe(true);
+    push({ channel: 'dm-abc', type: 'dm', starred: true });
+    expect(store.dms()[0].starred).toBe(true);
+    push({ channel: 'general', uuid: 'u1', type: 'channel', starred: false });
+    expect(store.channels()[0].starred).toBe(false);
+  });
+});

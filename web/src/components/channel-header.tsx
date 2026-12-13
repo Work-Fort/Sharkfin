@@ -2,6 +2,7 @@
 import { Show, createMemo } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { StarButton } from './star-button';
 
 const VALID_NOTIFY_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -15,6 +16,8 @@ interface ChannelHeaderProps {
   presenceStatus?: 'online' | 'away' | 'offline';
   notifyLevel?: NotifyLevel;
   notifySaving?: boolean;
+  starred?: boolean;
+  onToggleStar?: (starred: boolean) => void;
   onNotifyChange?: (level: NotifyLevel) => void;
   onInvite?: () => void;
   onRename?: () => void;
@@ -69,6 +72,14 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           <Show when={props.presenceStatus}>
             {(status) => <void-status-dot status={status()} />}
           </Show>
+        </Show>
+        {/* Archived conversations can only be unstarred. */}
+        <Show when={props.onToggleStar && (!props.archived || props.starred)}>
+          <StarButton
+            label={props.isDM ? `DM with @${titleLabel()}` : `#${props.name}`}
+            starred={Boolean(props.starred)}
+            onToggle={(next) => props.onToggleStar?.(next)}
+          />
         </Show>
         <Show when={props.topic}>
           <span class="sf-main__topic">{props.topic}</span>

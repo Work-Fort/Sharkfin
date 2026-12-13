@@ -2,6 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { compareNames } from '../lib/channel-rank';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 
 interface QuickSwitcherProps {
@@ -21,6 +22,7 @@ export interface SwitcherItem {
   channel: string;
   label: string;
   member: boolean;
+  starred: boolean;
   unreadCount: number;
   mentionCount: number;
   presence?: 'online' | 'away' | 'offline';
@@ -56,6 +58,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
           channel: ch.name,
           label: ch.name,
           member: ch.member,
+          starred: Boolean(ch.starred),
           unreadCount: u?.unreadCount ?? 0,
           mentionCount: u?.mentionCount ?? 0,
         };
@@ -68,6 +71,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
           channel: dm.channel,
           label: peer,
           member: true,
+          starred: Boolean(dm.starred),
           unreadCount: u?.unreadCount ?? 0,
           mentionCount: u?.mentionCount ?? 0,
           presence: userPresenceStatus(users.get(peer)),
@@ -84,10 +88,10 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
         return 999;
       }
       if (item.mentionCount > 0) return 0;
-      if (item.unreadCount > 0) return 1;
-      if (item.channel === props.activeChannel) return 2;
-      if (item.kind === 'channel' && !item.member) return 4;
-      return 3;
+      if (item.starred) return 1;
+      if (item.unreadCount > 0) return 2;
+      if (item.channel === props.activeChannel || item.member) return 3;
+      return 4;
     };
 
     return raw
@@ -96,7 +100,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
         const sa = score(a);
         const sb = score(b);
         if (sa !== sb) return sa - sb;
-        return a.label.localeCompare(b.label);
+        return compareNames(a.label, b.label);
       });
   });
 
@@ -202,6 +206,9 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                     <span class={item.member ? 'sf-picker__name' : 'sf-picker__name sf-channel__name--unjoined'}>
                       {item.label}
                     </span>
+                    <Show when={item.starred}>
+                      <span class="sf-star--on" role="img" aria-label="Starred">★</span>
+                    </Show>
                     <Show when={item.unreadCount > item.mentionCount}>
                       <void-badge size="sm" color="info">{item.unreadCount}</void-badge>
                     </Show>

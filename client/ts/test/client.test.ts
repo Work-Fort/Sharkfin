@@ -244,6 +244,28 @@ describe("SharkfinClient", () => {
     expect(channels[0].public).toBe(true);
   });
 
+  it("sets channel stars and emits channel.starred pushes", async () => {
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_star");
+        expect(req.d).toEqual({ channel: "general", starred: true });
+        const star = { channel: "general", uuid: "u1", type: "channel", starred: true };
+        ws.send(JSON.stringify({ type: "channel.starred", d: star }));
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: star }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const pushed: unknown[] = [];
+    client.on("channel.starred", (ev) => pushed.push(ev));
+
+    const res = await client.setChannelStarred("general", true);
+    expect(res.starred).toBe(true);
+    expect(pushed).toEqual([{ channel: "general", uuid: "u1", type: "channel", starred: true }]);
+  });
+
   it("dmOpen returns result", async () => {
     const url = await startServer((ws) => {
       readReqAndReply(ws, {

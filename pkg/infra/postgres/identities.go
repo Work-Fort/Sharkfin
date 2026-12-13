@@ -190,6 +190,7 @@ func (s *Store) WipeAll() error {
 		"message_mentions",
 		"read_cursors",
 		"messages",
+		"channel_stars",
 		"channel_members",
 		"channels",
 		"settings",

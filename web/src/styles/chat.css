@@ -121,6 +121,21 @@ void-list-item.sf-channel-item--child {
 .sf-channel__add-sub:focus-visible {
   display: inline-flex;
 }
+.sf-channel__star {
+  display: none;
+  flex-shrink: 0;
+}
+.sf-channel-item:hover .sf-channel__star,
+.sf-channel-item:focus-within .sf-channel__star,
+.sf-dm-item:hover .sf-channel__star,
+.sf-dm-item:focus-within .sf-channel__star,
+.sf-channel__star:focus-visible,
+.sf-channel__star.sf-star--on {
+  display: inline-flex;
+}
+.sf-star--on {
+  color: var(--void-color-warning);
+}
 .sf-dialog__hint {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);

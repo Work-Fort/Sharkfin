@@ -238,6 +238,13 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if h.checkPermission(sendCh, req.Ref, username, "channel_list") {
 				h.handleWSChannelNotify(sendCh, req.Ref, req.D, caller, identityID)
 			}
+		case "channel_star":
+			// The permission depends on the channel type, so the handler checks it.
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSChannelStar(sendCh, req.Ref, req.D, caller, username, identityID)
+			}
 		case "send_message":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -447,6 +454,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		Archived    bool   `json:"archived,omitempty"`
 		ArchivedAt  string `json:"archived_at,omitempty"`
 		ArchivedBy  string `json:"archived_by,omitempty"`
+		Starred     bool   `json:"starred,omitempty"`
 	}
 	var list []channelInfo
 	for _, ch := range channels {
@@ -472,6 +480,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 			NotifyLevel: nl,
 			Archived:    ch.IsArchived(),
 			ArchivedBy:  ch.ArchivedBy,
+			Starred:     ch.Starred,
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -933,10 +942,11 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 	type dmInfo struct {
 		Channel     string `json:"channel"`
 		Participant string `json:"participant"`
+		Starred     bool   `json:"starred,omitempty"`
 	}
 	var list []dmInfo
 	for _, dm := range dms {
-		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername})
+		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername, Starred: dm.Starred})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"dms": list})
 }

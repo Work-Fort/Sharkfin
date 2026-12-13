@@ -24,6 +24,15 @@ export interface Channel {
   archived?: boolean;
   archivedAt?: string;
   archivedBy?: string;
+  starred?: boolean;
+}
+
+/** Result of channel_star RPC, and payload of the channel.starred push. */
+export interface ChannelStarred {
+  channel: string;
+  uuid?: string;
+  type?: string;
+  starred: boolean;
 }
 
 /** Result of channel_create RPC. */
@@ -159,6 +168,7 @@ export interface DM {
   channel: string;
   participants: string[];
   participant?: string;
+  starred?: boolean;
 }
 
 /** Result of dm_open. */
