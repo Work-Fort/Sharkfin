@@ -387,6 +387,24 @@ func (h *Hub) BroadcastPresence(username string, online bool, state string) {
 	}
 }
 
+// BroadcastHandleChanged tells every connected client that a role handle's
+// holder changed (claim, handoff, or release) so web clients can refresh
+// mention highlighting and autocomplete without a reload (#sharkfin#3210).
+func (h *Hub) BroadcastHandleChanged(change HandleChange) {
+	data, _ := json.Marshal(wsEnvelope{Type: "handle.changed", D: change})
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, conns := range h.clients {
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+}
+
 // BroadcastReadCursor sends a read_cursor.updated event to eligible members of a channel.
 func (h *Hub) BroadcastReadCursor(
 	channelID int64,

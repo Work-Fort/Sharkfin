@@ -226,3 +226,59 @@ func TestPolicy_CanClaimHandle(t *testing.T) {
 	_, err = policy.Parse([]byte(`{"handles": [{"handle": "x", "claim": ["agent-["]}]}`))
 	require.Error(t, err)
 }
+
+// Claims and releases push handle.changed to every connected client so web
+// UIs refresh mention highlighting without a reload (#sharkfin#3210).
+func TestHandles_BroadcastHandleChanged(t *testing.T) {
+	store, hub, _ := notifTestSetup(t)
+	claude, err := store.UpsertIdentity("uuid-claude", "agent-sharkfin-claude", "Claude", "agent", "user")
+	require.NoError(t, err)
+	_, err = store.UpsertIdentity("uuid-kaz", "kazw", "Kaz", "user", "user")
+	require.NoError(t, err)
+
+	kazConn := &WSClient{username: "kazw", send: make(chan []byte, 8), hub: hub}
+	hub.Register(kazConn)
+	defer hub.Unregister(kazConn)
+
+	next := func() (string, HandleChange) {
+		t.Helper()
+		select {
+		case raw := <-kazConn.send:
+			var env struct {
+				Type string       `json:"type"`
+				D    HandleChange `json:"d"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &env))
+			return env.Type, env.D
+		case <-time.After(time.Second):
+			t.Fatal("no handle.changed broadcast")
+			return "", HandleChange{}
+		}
+	}
+	none := func() {
+		t.Helper()
+		select {
+		case raw := <-kazConn.send:
+			t.Fatalf("unexpected broadcast: %s", raw)
+		default:
+		}
+	}
+
+	svc := &handleService{store: store, hub: hub}
+	caller := auth.Identity{ID: claude.ID, Username: claude.Username, Type: "agent"}
+	_, err = svc.Claim(caller, claude, "sharkfin")
+	require.NoError(t, err)
+	typ, ch := next()
+	require.Equal(t, "handle.changed", typ)
+	require.Equal(t, HandleChange{Slug: "sharkfin", Holder: "agent-sharkfin-claude", Changed: true}, ch)
+
+	_, err = svc.Claim(caller, claude, "sharkfin") // same-holder re-claim: no-op
+	require.NoError(t, err)
+	none()
+
+	_, err = svc.Release(caller, claude, "sharkfin")
+	require.NoError(t, err)
+	typ, ch = next()
+	require.Equal(t, "handle.changed", typ)
+	require.Equal(t, HandleChange{Slug: "sharkfin", PreviousHolder: "agent-sharkfin-claude", Changed: true}, ch)
+}
