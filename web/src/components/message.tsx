@@ -93,12 +93,13 @@ export function Message(props: MessageProps) {
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
   const [replyMenuOpen, setReplyMenuOpen] = createSignal(false);
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
+  const [reactorsOpen, setReactorsOpen] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
   const [focusedWithin, setFocusedWithin] = createSignal(false);
   const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
   const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
   const activeForActions = () =>
-    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
+    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen() || reactorsOpen();
 
   createEffect(() => {
     if (!activeForActions()) {
@@ -274,6 +275,62 @@ export function Message(props: MessageProps) {
               }
             }}
           />
+        </Show>
+      </void-popover-content>
+    </void-popover>
+  );
+  // Full, unclipped list of who reacted with what. The per-pill tooltip
+  // summarizes after 4 names ("+N more"); this popover lists everyone and is
+  // available in read-only mode too (#general#3017, #general#3022).
+  const totalReactors = () => new Set((props.reactions ?? []).flatMap((g) => g.users)).size;
+  const renderReactorsInspector = () => (
+    <void-popover
+      class="sf-msg__reactors-popover"
+      side="top"
+      align="start"
+      on:void-open={() => setReactorsOpen(true)}
+      on:void-close={() => setReactorsOpen(false)}
+    >
+      <void-popover-trigger>
+        <void-button
+          class="sf-msg__reactors-btn"
+          size="sm"
+          variant="ghost"
+          aria-label="View all reactions"
+          title="View all reactions"
+        >
+          ⋯
+        </void-button>
+      </void-popover-trigger>
+      <void-popover-content>
+        <Show when={reactorsOpen()}>
+          <div class="sf-msg__reactors" role="dialog" aria-label="All reactions">
+            <div class="sf-msg__reactors-title">
+              Reactions · {totalReactors()} {totalReactors() === 1 ? 'person' : 'people'}
+            </div>
+            <For each={props.reactions ?? []}>
+              {(group) => (
+                <section class="sf-msg__reactors-group" aria-label={`${group.emoji} reacted by ${group.users.length}`}>
+                  <div class="sf-msg__reactors-head">
+                    <span class="sf-msg__reactors-emoji" aria-hidden="true">{group.emoji}</span>
+                    <span class="sf-msg__reactors-count">{group.users.length}</span>
+                  </div>
+                  <ul class="sf-msg__reactors-users">
+                    <For each={group.users}>
+                      {(user) => (
+                        <li class="sf-msg__reactors-user">
+                          {user}
+                          <Show when={user === props.currentUsername}>
+                            <span class="sf-msg__reactors-you"> (you)</span>
+                          </Show>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </section>
+              )}
+            </For>
+          </div>
         </Show>
       </void-popover-content>
     </void-popover>
@@ -457,6 +514,7 @@ export function Message(props: MessageProps) {
             <Show when={canInteractReactions()}>
               {renderReactionPicker(barPickerOpen, setBarPickerOpen, 'start', 'sf-msg__react-add', '+')}
             </Show>
+            {renderReactorsInspector()}
           </void-reaction-bar>
         </Show>
       </div>

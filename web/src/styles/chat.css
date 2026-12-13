@@ -383,6 +383,39 @@ void-list-item.sf-channel-item--child {
 .sf-msg__reactions {
   margin-top: var(--void-space-xs);
 }
+.sf-msg__reactors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  min-width: 12rem;
+  max-width: 20rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  padding: var(--void-space-xs);
+  font-size: var(--void-text-sm);
+}
+.sf-msg__reactors-title {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+.sf-msg__reactors-head {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+  font-weight: 600;
+}
+.sf-msg__reactors-count {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+.sf-msg__reactors-users {
+  margin: 0;
+  padding-inline-start: var(--void-space-lg);
+  overflow-wrap: anywhere;
+}
+.sf-msg__reactors-you {
+  color: var(--void-color-text-muted);
+}
 .sf-msg__react-icon {
   width: 0.875rem;
   height: 0.875rem;

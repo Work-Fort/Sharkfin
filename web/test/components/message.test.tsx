@@ -455,6 +455,47 @@ describe('Message', () => {
     expect(el.querySelector('void-emoji-picker')).toBeFalsy();
   });
 
+  it('lists every reactor unclipped in the reactions inspector, including read-only', () => {
+    const users = ['u1', 'u2', 'u3', 'u4', 'u5', 'kazw', 'u7'];
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={99}
+        from="alice"
+        body="popular"
+        sentAt="2026-12-12T10:00:00Z"
+        currentUsername="kazw"
+        canReact={false}
+        reactions={[
+          { emoji: '🚀', count: users.length, users },
+          { emoji: '👍', count: 1, users: ['u1'] },
+        ]}
+      />
+    ));
+
+    const tooltip = el.querySelector('.sf-msg__reactions void-tooltip void-tooltip-content');
+    expect(tooltip?.textContent).toBe('u1, u2, u3, u4 +3 more');
+
+    const popover = el.querySelector('void-popover.sf-msg__reactors-popover') as HTMLElement;
+    expect(popover).toBeTruthy();
+    expect(popover.querySelector('void-button[aria-label="View all reactions"]')).toBeTruthy();
+    expect(el.querySelector('.sf-msg__reactors')).toBeFalsy();
+
+    popover.dispatchEvent(new CustomEvent('void-open', { bubbles: true, detail: { reason: 'trigger' } }));
+    const panel = el.querySelector('.sf-msg__reactors');
+    expect(panel).toBeTruthy();
+    expect(panel?.querySelector('.sf-msg__reactors-title')?.textContent).toBe('Reactions · 7 people');
+    const groups = Array.from(panel!.querySelectorAll('.sf-msg__reactors-group'));
+    expect(groups).toHaveLength(2);
+    expect(groups[0].querySelector('.sf-msg__reactors-emoji')?.textContent).toBe('🚀');
+    expect(groups[0].querySelector('.sf-msg__reactors-count')?.textContent).toBe('7');
+    const names = Array.from(groups[0].querySelectorAll('.sf-msg__reactors-user')).map((li) => li.textContent);
+    expect(names).toEqual(['u1', 'u2', 'u3', 'u4', 'u5', 'kazw (you)', 'u7']);
+
+    popover.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'outside' } }));
+    expect(el.querySelector('.sf-msg__reactors')).toBeFalsy();
+  });
+
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {
     const onToggleReaction = vi.fn();
     const el = renderInto(() => (
