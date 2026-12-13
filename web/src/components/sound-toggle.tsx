@@ -8,7 +8,7 @@ interface SoundToggleButtonProps {
 }
 
 export function SoundToggleButton(props: SoundToggleButtonProps) {
-  const label = () => (props.enabled ? 'Mute notification chimes' : 'Enable notification chimes (plays preview)');
+  const label = () => (props.enabled ? 'Mute notification sound' : 'Muted: enable notification sound (plays preview)');
 
   return (
     <void-button

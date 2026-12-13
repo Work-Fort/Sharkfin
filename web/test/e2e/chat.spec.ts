@@ -32,17 +32,11 @@ test.describe('Sharkfin Web UI E2E', () => {
     const indexResp = await request.get(`http://${config.daemonAddr}/ui/`);
     const html = await indexResp.text();
     // Extract a CSS asset path from the HTML.
-    const cssMatch = html.match(/href="(\/assets\/[^"]+\.css)"/);
+    const cssMatch = html.match(/href="\.?(\/assets\/[^"]+\.css)"/);
     expect(cssMatch).toBeTruthy();
     const cssResp = await request.get(`http://${config.daemonAddr}/ui${cssMatch![1]}`);
     expect(cssResp.ok()).toBe(true);
     expect(cssResp.headers()['content-type']).toContain('text/css');
   });
 
-  // TODO: Full component rendering and message delivery e2e requires either:
-  // 1. A standalone mount entry point (not Module Federation remote), or
-  // 2. Injecting a JWT into the browser context for WS auth.
-  // The Module Federation remote exports components but does not mount them
-  // when loaded standalone. A future task should add a standalone dev entry
-  // that renders SharkfinChat directly for e2e testing.
 });
