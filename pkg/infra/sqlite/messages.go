@@ -169,8 +169,11 @@ func (s *Store) ImportMessage(channelID int64, identityID string, body string, t
 // If neither is set, returns the most recent `limit` messages in ASC order.
 // If threadID is set, only returns replies to that parent message.
 func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]domain.Message, error) {
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 {
 		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
 	}
 
 	var query string

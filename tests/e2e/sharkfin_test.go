@@ -4100,3 +4100,85 @@ func TestTemporaryWatchExpiry(t *testing.T) {
 		t.Fatalf("expected watch_set on private channel to be rejected, got: %+v", r)
 	}
 }
+
+// An agent watching a public channel at "mentions" can still read the message
+// above a "^" with "sharkfin history".
+func TestE2E_HistoryFollowsCaret(t *testing.T) {
+	maybeParallel(t)
+	addr, err := harness.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.StartDaemon(sharkfinBin, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopFatal(t)
+
+	alice := harness.NewClient(addr, d.SignJWT("uuid-alice", "alice", "Alice", "user"))
+	if err := alice.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	// Provision alice, then let her create channels.
+	if _, err := alice.ToolCall("user_list", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.GrantAdmin(sharkfinBin, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	botToken := d.SignJWT("uuid-bot", "bot", "Bot", "agent")
+	bot := harness.NewClient(addr, botToken)
+	if err := bot.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	// Provision bot's identity; it never joins the channel.
+	if _, err := bot.ToolCall("user_list", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := alice.ToolCall("channel_create", map[string]any{"name": "caret", "public": true}); err != nil || r.Error != nil {
+		t.Fatalf("channel_create: %v %+v", err, r.Error)
+	}
+
+	post := func(body string) int64 {
+		payload, _ := json.Marshal(map[string]string{"body": body})
+		status, resp, err := alice.RawPost("/api/v1/channels/caret/messages", string(payload))
+		if err != nil || status != http.StatusCreated {
+			t.Fatalf("post: status=%d err=%v body=%s", status, err, resp)
+		}
+		var out struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(resp, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.ID
+	}
+	above := post("the message above")
+	caret := post("CC @bot ^")
+
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenFile, []byte(botToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	history := func(args ...string) string {
+		cmd := exec.Command(sharkfinBin, append([]string{"history", "caret", "--daemon", addr, "--token-file", tokenFile}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir,
+			"SHARKFIN_CLIENT_CERT=", "SHARKFIN_CLIENT_KEY=", "SHARKFIN_CA_CERT=", "SHARKFIN_TOKEN=", "SHARKFIN_API_KEY=")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("history %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+
+	want := fmt.Sprintf("[id=%d] #caret alice (user): the message above\n", above)
+	if got := history("--before", fmt.Sprint(caret), "--limit", "1"); got != want {
+		t.Errorf("--before = %q, want %q", got, want)
+	}
+	got := history("--around", fmt.Sprint(caret), "--limit", "5")
+	if wantAround := want + fmt.Sprintf("[id=%d] #caret alice (user): CC @bot ^\n", caret); got != wantAround {
+		t.Errorf("--around = %q, want %q", got, wantAround)
+	}
+}
