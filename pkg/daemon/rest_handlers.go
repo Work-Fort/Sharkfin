@@ -475,6 +475,18 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			log.Error("rest: check channel membership", "err", err)
+			http.Error(w, "set notify level failed", http.StatusInternalServerError)
+			return
+		}
+		if !isMember {
+			http.Error(w, "forbidden: not a member of private channel", http.StatusForbidden)
+			return
+		}
+	}
 
 	deadline, err := req.deadline(req.Level, time.Now())
 	if err != nil {

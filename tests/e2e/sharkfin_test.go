@@ -4084,4 +4084,19 @@ func TestTemporaryWatchExpiry(t *testing.T) {
 	if err := bobPC.NoNotification(time.Second); err != nil {
 		t.Fatalf("expired watch still notified: %v", err)
 	}
+	// @mentions still wake Bob after the temporary watch expires.
+	call(alice, "send_message", map[string]any{"channel": "temp-watch", "message": "ping @bob after expiry"})
+	if _, err := bobPC.ReadNotification(5 * time.Second); err != nil {
+		t.Fatalf("expected mention notification after expiry: %v", err)
+	}
+
+	// Non-members cannot bypass invite-only private channels via watch_set.
+	call(alice, "channel_create", map[string]any{"name": "priv-watch", "public": false})
+	r, err := bob.ToolCall("watch_set", map[string]any{"channel": "priv-watch", "level": "all", "duration": "10m"})
+	if err != nil {
+		t.Fatalf("watch_set private transport err: %v", err)
+	}
+	if r.Error == nil {
+		t.Fatalf("expected watch_set on private channel to be rejected, got: %+v", r)
+	}
 }

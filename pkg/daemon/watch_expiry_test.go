@@ -116,3 +116,43 @@ func TestWatchSweeperRevertsExpiredWatches(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n)
 }
+
+func TestNotifyRejectsNonMemberPrivateAndDM(t *testing.T) {
+	store, hub, _ := notifTestSetup(t)
+	rest := NewRESTHandler(store, hub, nil)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+	eve, err := store.UpsertIdentity("uuid-eve", "eve", "Eve", "user", "user")
+	require.NoError(t, err)
+
+	privID, err := store.CreateChannel("secret-room", false, []string{alice.ID}, "channel")
+	require.NoError(t, err)
+	dmName, _, err := store.OpenDM(alice.ID, bob.ID, bob.Username)
+	require.NoError(t, err)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/channels/{channel}/notify", rest.handleSetChannelNotify)
+	do := func(id auth.Identity, ch, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/channels/"+ch+"/notify", strings.NewReader(body))
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), id))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	aliceAuth := auth.Identity{ID: "uuid-alice", Username: "alice", DisplayName: "Alice", Type: "user"}
+	eveAuth := auth.Identity{ID: "uuid-eve", Username: "eve", DisplayName: "Eve", Type: "user"}
+
+	// Non-member cannot join a private channel or someone else's DM via notify.
+	require.Equal(t, http.StatusForbidden, do(eveAuth, "secret-room", `{"level":"all","duration":"10m"}`).Code)
+	require.Equal(t, http.StatusForbidden, do(eveAuth, dmName, `{"level":"all"}`).Code)
+	isMember, err := store.IsChannelMember(privID, eve.ID)
+	require.NoError(t, err)
+	require.False(t, isMember)
+
+	// Existing members can still change notify level on private channels and DMs.
+	require.Equal(t, http.StatusOK, do(aliceAuth, "secret-room", `{"level":"mentions","duration":"10m"}`).Code)
+	require.Equal(t, http.StatusOK, do(aliceAuth, dmName, `{"level":"none"}`).Code)
+}

@@ -39,6 +39,18 @@ func (s *SharkfinMCP) handleWatchSet(ctx context.Context, req mcp.CallToolReques
 	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
+	if ch.Type == "dm" || !ch.Public {
+		isMember, err := s.store.IsChannelMember(ch.ID, ident.ID)
+		if err != nil {
+			return nil, fmt.Errorf("check membership: %w", err)
+		}
+		if !isMember {
+			if ch.Type == "dm" {
+				return mcp.NewToolResultError("you are not a participant of this channel"), nil
+			}
+			return mcp.NewToolResultError("channel is private, requires an invite"), nil
+		}
+	}
 	if err := applyNotifyLevel(s.store, ch.ID, ident.ID, level, deadline); err != nil {
 		return nil, fmt.Errorf("set notify level: %w", err)
 	}

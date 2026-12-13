@@ -647,6 +647,21 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		if !isMember {
+			if ch.Type == "dm" {
+				sendError(sendCh, ref, "you are not a participant of this channel")
+			} else {
+				sendError(sendCh, ref, "channel is private, requires an invite")
+			}
+			return
+		}
+	}
 
 	deadline, err := d.deadline(level, time.Now())
 	if err != nil {
