@@ -566,3 +566,65 @@ describe('createMessageStore', () => {
     });
   });
 });
+
+describe('createMessageStore deep-link fallbacks (#sharkfin#4072)', () => {
+  const tail: Message[] = [{ id: 9, from: 'alice', body: 'newest', sentAt: '2026-03-15T09:00:00Z' }];
+
+  function setup(client: ReturnType<typeof createMockClient>) {
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active, setActive] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    return { store, setActive };
+  }
+
+  it('shows a tail target when nothing follows it', async () => {
+    const client = createMockClient();
+    client.history.mockImplementation((_ch: string, opts?: { after?: number; before?: number }) => {
+      if (opts?.after != null) return Promise.resolve([]);
+      if (opts?.before != null) return Promise.resolve(tail);
+      return new Promise<Message[]>(() => {});
+    });
+    const { store } = setup(client);
+
+    await expect(store.loadAroundMessage(9)).resolves.toBe(true);
+    expect(store.messages()).toEqual(tail);
+  });
+
+  it('falls back to the channel tail when a window request fails', async () => {
+    const client = createMockClient();
+    client.history.mockImplementation((_ch: string, opts?: { after?: number; before?: number }) => {
+      if (opts?.after != null) return Promise.reject(new Error('boom'));
+      return Promise.resolve(tail);
+    });
+    const { store } = setup(client);
+
+    await expect(store.loadAroundMessage(9)).resolves.toBe(true);
+    expect(store.messages()).toEqual(tail);
+  });
+
+  it('does not write the fallback into a channel switched to meanwhile', async () => {
+    const client = createMockClient();
+    let resolveFallback!: (m: Message[]) => void;
+    let jumped = false;
+    client.history.mockImplementation((ch: string, opts?: { after?: number; before?: number }) => {
+      if (ch !== 'general') return Promise.resolve([]);
+      if (opts?.after != null) return Promise.reject(new Error('boom'));
+      if (opts?.before != null || !jumped) return new Promise<Message[]>(() => {});
+      return new Promise<Message[]>((resolve) => {
+        resolveFallback = resolve;
+      });
+    });
+    const { store, setActive } = setup(client);
+    jumped = true;
+
+    const pending = store.loadAroundMessage(9);
+    await flushPromises();
+    setActive('random');
+    resolveFallback(tail);
+
+    await expect(pending).resolves.toBe(false);
+    expect(store.messages()).toEqual([]);
+  });
+});

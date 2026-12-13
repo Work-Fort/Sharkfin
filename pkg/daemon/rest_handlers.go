@@ -250,7 +250,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		ArchivedBy  string `json:"archived_by,omitempty"`
 		Starred     bool   `json:"starred,omitempty"`
 	}
-	var out []channelResp
+	out := []channelResp{}
 	for _, ch := range channels {
 		if ch.IsArchived() && !includeArchived {
 			continue

@@ -691,3 +691,29 @@ describe("SharkfinClient", () => {
     expect(msgs[0].reactions).toEqual([{ emoji: "🚀", count: 1, users: ["bob"] }]);
   });
 });
+
+describe("null list fields from older daemons (#sharkfin#4072)", () => {
+  for (const [name, call] of [
+    ["users", (c: SharkfinClient) => c.users()],
+    ["channels", (c: SharkfinClient) => c.channels()],
+    ["history", (c: SharkfinClient) => c.history("general", { after: 1 })],
+    ["unreadMessages", (c: SharkfinClient) => c.unreadMessages()],
+    ["unreadCounts", (c: SharkfinClient) => c.unreadCounts()],
+    ["dmList", (c: SharkfinClient) => c.dmList()],
+    ["mentionGroups", (c: SharkfinClient) => c.listMentionGroups()],
+  ] as const) {
+    for (const [label, reply] of [
+      ["null", { users: null, channels: null, messages: null, counts: null, dms: null, groups: null }],
+      ["missing", {}],
+    ] as const) {
+      it(`${name} returns [] when the field is ${label}`, async () => {
+        const url = await startServer((ws) => {
+          void readReqAndReply(ws, reply);
+        });
+        client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+        await client.connect();
+        await expect(call(client)).resolves.toEqual([]);
+      });
+    }
+  }
+});

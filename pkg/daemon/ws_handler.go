@@ -408,7 +408,7 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 		Type     string `json:"type"`
 		State    string `json:"state,omitempty"`
 	}
-	var list []userInfo
+	list := []userInfo{}
 	for _, i := range identities {
 		if i.IsDeactivated() {
 			continue
@@ -456,7 +456,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		ArchivedBy  string `json:"archived_by,omitempty"`
 		Starred     bool   `json:"starred,omitempty"`
 	}
-	var list []channelInfo
+	list := []channelInfo{}
 	for _, ch := range channels {
 		if ch.IsArchived() && !d.IncludeArchived {
 			continue
@@ -823,7 +823,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
 		Metadata  *string                `json:"metadata,omitempty"`
 	}
-	var list []msgInfo
+	list := []msgInfo{}
 	for _, m := range messages {
 		ft := m.FromType
 		if ft == "" {
@@ -900,7 +900,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
 		Metadata  *string                `json:"metadata,omitempty"`
 	}
-	var list []msgInfo
+	list := []msgInfo{}
 	for _, m := range messages {
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
@@ -943,7 +943,7 @@ func (h *WSHandler) handleWSUnreadCounts(sendCh chan<- []byte, ref string, ident
 		UnreadCount  int    `json:"unread_count"`
 		MentionCount int    `json:"mention_count"`
 	}
-	var list []countInfo
+	list := []countInfo{}
 	for _, c := range counts {
 		list = append(list, countInfo{
 			Channel:      c.Channel,
@@ -966,7 +966,7 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 		Participant string `json:"participant"`
 		Starred     bool   `json:"starred,omitempty"`
 	}
-	var list []dmInfo
+	list := []dmInfo{}
 	for _, dm := range dms {
 		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername, Starred: dm.Starred})
 	}
@@ -1200,6 +1200,9 @@ func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string) {
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
+	}
+	if groups == nil {
+		groups = []domain.MentionGroup{}
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"groups": groups})
 }
