@@ -627,6 +627,7 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 	var d struct {
 		Channel string `json:"channel"`
 		Level   string `json:"level"`
+		watchTTL
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -646,30 +647,33 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
-
-	if level == domain.NotifyNone {
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
 		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
 		if err != nil {
 			sendError(sendCh, ref, err.Error())
 			return
 		}
-		if isMember {
-			if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, domain.NotifyNone); err != nil {
-				sendError(sendCh, ref, err.Error())
-				return
+		if !isMember {
+			if ch.Type == "dm" {
+				sendError(sendCh, ref, "you are not a participant of this channel")
+			} else {
+				sendError(sendCh, ref, "channel is private, requires an invite")
 			}
-		}
-	} else {
-		if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, level); err != nil {
-			sendError(sendCh, ref, err.Error())
 			return
 		}
 	}
 
-	sendReply(sendCh, ref, true, map[string]interface{}{
-		"channel":      ch.Name,
-		"notify_level": level,
-	})
+	deadline, err := d.deadline(level, time.Now())
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if err := applyNotifyLevel(h.store, ch.ID, identityID, level, deadline); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+
+	sendReply(sendCh, ref, true, notifyResult(ch.Name, level, deadline))
 }
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {

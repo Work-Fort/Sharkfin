@@ -429,12 +429,8 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 	q := r.URL.Query()
 	includeMuted := q.Get("all") == "true" || q.Get("all") == "1" || q.Get("include_muted") == "true"
 
-	type watchResp struct {
-		Channel     string `json:"channel"`
-		ChannelUUID string `json:"channel_uuid,omitempty"`
-		NotifyLevel string `json:"notify_level"`
-	}
-	out := make([]watchResp, 0, len(watches))
+	now := time.Now()
+	out := make([]watchInfo, 0, len(watches))
 	for _, cw := range watches {
 		if !checkPolicyChannelAccess(h.policy, caller, cw.ChannelUUID, cw.Channel, cw.Public, "read") {
 			continue
@@ -442,11 +438,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 		if !includeMuted && cw.NotifyLevel == domain.NotifyNone {
 			continue
 		}
-		out = append(out, watchResp{
-			Channel:     cw.Channel,
-			ChannelUUID: cw.ChannelUUID,
-			NotifyLevel: cw.NotifyLevel,
-		})
+		out = append(out, newWatchInfo(cw, now))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -461,6 +453,7 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 	}
 	var req struct {
 		Level string `json:"level"`
+		watchTTL
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "level must be one of: all, mentions, none", http.StatusBadRequest)
@@ -482,33 +475,31 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-
-	if req.Level == domain.NotifyNone {
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
 		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
 		if err != nil {
 			log.Error("rest: check channel membership", "err", err)
 			http.Error(w, "set notify level failed", http.StatusInternalServerError)
 			return
 		}
-		if isMember {
-			if err := h.store.SetChannelNotifyLevel(ch.ID, identity.ID, domain.NotifyNone); err != nil {
-				log.Error("rest: set notify level", "err", err)
-				http.Error(w, "set notify level failed", http.StatusInternalServerError)
-				return
-			}
-		}
-	} else {
-		if err := h.store.SetChannelNotifyLevel(ch.ID, identity.ID, req.Level); err != nil {
-			log.Error("rest: set notify level", "err", err)
-			http.Error(w, "set notify level failed", http.StatusInternalServerError)
+		if !isMember {
+			http.Error(w, "forbidden: not a member of private channel", http.StatusForbidden)
 			return
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"channel":      ch.Name,
-		"notify_level": req.Level,
-	})
+	deadline, err := req.deadline(req.Level, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := applyNotifyLevel(h.store, ch.ID, identity.ID, req.Level, deadline); err != nil {
+		log.Error("rest: set notify level", "err", err)
+		http.Error(w, "set notify level failed", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, notifyResult(ch.Name, req.Level, deadline))
 }
 
 // --- POST /api/v1/channels/{channel}/messages ---

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -336,7 +338,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 	rows, err := s.db.Query(`
 		SELECT DISTINCT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
-			COALESCE(cm.notify_level, '') AS notify_level
+			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
@@ -374,7 +376,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	rows, err := s.db.Query(`
 		SELECT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
-			COALESCE(cm.notify_level, '') AS notify_level
+			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
@@ -518,7 +520,8 @@ func (s *Store) SetChannelNotifyLevel(channelID int64, identityID string, level 
 	_, err := s.db.Exec(`
 		INSERT INTO channel_members (channel_id, identity_id, notify_level)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (channel_id, identity_id) DO UPDATE SET notify_level = EXCLUDED.notify_level
+		ON CONFLICT (channel_id, identity_id) DO UPDATE SET notify_level = EXCLUDED.notify_level,
+			notify_expires_at = NULL, notify_revert_level = NULL
 	`, channelID, identityID, level)
 	if err != nil {
 		return fmt.Errorf("set channel notify level: %w", err)
@@ -530,7 +533,7 @@ func (s *Store) SetChannelNotifyLevel(channelID int64, identityID string, level 
 func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool, string, error) {
 	var level string
 	err := s.db.QueryRow(
-		"SELECT notify_level FROM channel_members WHERE channel_id = $1 AND identity_id = $2",
+		"SELECT "+effectiveNotifyLevel("cm", time.Now())+" FROM channel_members cm WHERE cm.channel_id = $1 AND cm.identity_id = $2",
 		channelID, identityID,
 	).Scan(&level)
 	if err == sql.ErrNoRows {
@@ -544,8 +547,10 @@ func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool,
 
 // ListChannelWatches returns all non-DM channels where identityID is a member along with notify_level.
 func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
+	now := time.Now()
 	rows, err := s.db.Query(`
-		SELECT c.id, c.uuid, c.name, c.type, c.public, cm.notify_level
+		SELECT c.id, c.uuid, c.name, c.type, c.public, `+effectiveNotifyLevel("cm", now)+`,
+			CASE WHEN cm.notify_expires_at > `+strconv.FormatInt(now.Unix(), 10)+` THEN cm.notify_expires_at END
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
 		WHERE c.type = 'channel'
@@ -559,8 +564,13 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	var watches []domain.ChannelWatch
 	for rows.Next() {
 		var w domain.ChannelWatch
-		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel); err != nil {
+		var expires sql.NullInt64
+		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel, &expires); err != nil {
 			return nil, fmt.Errorf("scan channel watch: %w", err)
+		}
+		if expires.Valid {
+			t := time.Unix(expires.Int64, 0).UTC()
+			w.ExpiresAt = &t
 		}
 		watches = append(watches, w)
 	}
@@ -719,4 +729,52 @@ func (s *Store) OpenDM(identityID, otherIdentityID string, otherUsername string)
 		return "", false, fmt.Errorf("commit: %w", err)
 	}
 	return dmName, true, nil
+}
+
+// effectiveNotifyLevel is the SQL expression for a membership's notify level at
+// now: an expired temporary watch reads as its revert level even before the
+// cleanup sweep has rewritten the row. It is NULL when there is no membership.
+func effectiveNotifyLevel(alias string, now time.Time) string {
+	return fmt.Sprintf("CASE WHEN %[1]s.notify_expires_at <= %[2]d THEN COALESCE(%[1]s.notify_revert_level, '%[3]s') ELSE %[1]s.notify_level END",
+		alias, now.Unix(), domain.NotifyMentions)
+}
+
+// SetTemporaryChannelNotifyLevel upserts membership and applies level until
+// expiresAt. Afterwards the level reverts to the standing "all" or "mentions"
+// level held before, or "mentions" otherwise, so @mentions still arrive.
+// Re-applying refreshes the expiry and keeps the original revert level.
+func (s *Store) SetTemporaryChannelNotifyLevel(channelID int64, identityID string, level string, expiresAt time.Time) error {
+	if level != domain.NotifyAll && level != domain.NotifyMentions {
+		return fmt.Errorf("invalid temporary notify level %q", level)
+	}
+	// The revert level is derived from the row being replaced, inside the same
+	// statement, so concurrent refreshes cannot record a temporary level.
+	prior := "CASE WHEN channel_members.notify_expires_at IS NULL THEN channel_members.notify_level ELSE channel_members.notify_revert_level END"
+	_, err := s.db.Exec(`
+		INSERT INTO channel_members (channel_id, identity_id, notify_level, notify_expires_at, notify_revert_level)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (channel_id, identity_id) DO UPDATE SET
+			notify_level = EXCLUDED.notify_level,
+			notify_expires_at = EXCLUDED.notify_expires_at,
+			notify_revert_level = CASE WHEN `+prior+` = 'all' THEN 'all' ELSE 'mentions' END
+	`, channelID, identityID, level, expiresAt.Unix(), domain.NotifyMentions)
+	if err != nil {
+		return fmt.Errorf("set temporary channel notify level: %w", err)
+	}
+	return nil
+}
+
+// ExpireChannelWatches reverts temporary watches that expired at or before now.
+// Membership is never removed.
+func (s *Store) ExpireChannelWatches(now time.Time) (int64, error) {
+	res, err := s.db.Exec(`
+		UPDATE channel_members
+		SET notify_level = COALESCE(notify_revert_level, 'mentions'),
+			notify_expires_at = NULL, notify_revert_level = NULL
+		WHERE notify_expires_at <= $1
+	`, now.Unix())
+	if err != nil {
+		return 0, fmt.Errorf("expire channel watches: %w", err)
+	}
+	return res.RowsAffected()
 }

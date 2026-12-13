@@ -234,6 +234,7 @@ type ChannelWatch struct {
 	ChannelType string
 	Public      bool
 	NotifyLevel string
+	ExpiresAt   *time.Time // nil for a standing watch
 }
 
 // ReactionGroup aggregates reactions of one emoji on a message.

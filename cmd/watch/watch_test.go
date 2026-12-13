@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -327,15 +328,15 @@ func TestWatchSubcommandsAndDistinctCursorState(t *testing.T) {
 
 	var setOut bytes.Buffer
 	opts.out = &setOut
-	require.NoError(t, runWatchSet(context.Background(), opts, "#general", "mentions"))
+	require.NoError(t, runWatchSet(context.Background(), opts, "#general", "mentions", 0))
 	require.Equal(t, "/api/v1/channels/general/notify", lastPutPath)
-	require.JSONEq(t, `{"level":"mentions"}`, lastPutLevel)
+	require.JSONEq(t, `{"level":"mentions","permanent":true}`, lastPutLevel)
 	require.Contains(t, setOut.String(), "Updated #general notification level to mentions")
 
 	var rmOut bytes.Buffer
 	opts.out = &rmOut
-	require.NoError(t, runWatchSet(context.Background(), opts, "general", "none"))
-	require.JSONEq(t, `{"level":"none"}`, lastPutLevel)
+	require.NoError(t, runWatchSet(context.Background(), opts, "general", "none", 0))
+	require.JSONEq(t, `{"level":"none","permanent":true}`, lastPutLevel)
 	require.Contains(t, rmOut.String(), "Muted #general notifications (level=none)")
 
 	// watch add rejects --level none
@@ -891,4 +892,89 @@ func TestWatchTLSUnknownAuthorityTriggersReexec(t *testing.T) {
 	require.NoError(t, runWatch(ctx2, opts2))
 	require.Equal(t, int32(0), secondExec.Load())
 	require.Contains(t, errOutCooldown.String(), "cooldown")
+}
+
+func TestWatchAddIsTemporaryByDefault(t *testing.T) {
+	for _, key := range []string{"SHARKFIN_TOKEN", "SHARKFIN_TOKEN_FILE", "SHARKFIN_CREDENTIALS_FILE", "SHARKFIN_API_KEY", "SHARKFIN_CLIENT_CERT", "SHARKFIN_CLIENT_KEY", "SHARKFIN_CA_CERT"} {
+		t.Setenv(key, "")
+	}
+	var lastBody string
+	supportsTTL := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`[{"channel":"workfort","notify_level":"all","remaining_seconds":1421},{"channel":"general","notify_level":"all"}]`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		lastBody = string(body)
+		if supportsTTL && strings.Contains(lastBody, "duration") {
+			_, _ = w.Write([]byte(`{"channel":"workfort","notify_level":"all","expires_at":"2026-01-02T03:04:05Z"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"channel":"workfort","notify_level":"all"}`))
+	}))
+	defer srv.Close()
+
+	prevDaemon := viper.Get("daemon")
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", prevDaemon) })
+	credFile := filepath.Join(t.TempDir(), "agent-a")
+	require.NoError(t, os.WriteFile(credFile, []byte("sfk_testtoken\n"), 0600))
+
+	run := func(args ...string) (string, string, error) {
+		cmd := NewWatchCmd()
+		var out, errOut bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&errOut)
+		cmd.SetArgs(append(args, "--credentials-file", credFile))
+		err := cmd.Execute()
+		return out.String(), errOut.String(), err
+	}
+
+	out, _, err := run("add", "workfort")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"level":"all","duration":"30m0s"}`, lastBody)
+	require.Contains(t, out, "Watching #workfort at all for 30m (expires 2026-01-02T03:04:05Z)")
+
+	_, _, err = run("add", "workfort", "mentions", "--for", "1h")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"level":"mentions","duration":"1h0m0s"}`, lastBody)
+
+	out, _, err = run("add", "workfort", "--permanent")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"level":"all","permanent":true}`, lastBody)
+	require.Contains(t, out, "Updated #workfort notification level to all")
+
+	for _, args := range [][]string{
+		{"add", "workfort", "--permanent", "--for", "1h"},
+		{"add", "workfort", "--for", "0s"},
+		{"add", "workfort", "none"},
+		{"add", "workfort", "all", "--level", "mentions"},
+	} {
+		_, _, err := run(args...)
+		require.Error(t, err, args)
+	}
+
+	out, _, err = run("list")
+	require.NoError(t, err)
+	require.Regexp(t, `#workfort\s+all\s+\(24m left\)`, out)
+	require.NotRegexp(t, `#general\s+all\s+\(`, out)
+
+	// A server without temporary watches ignores the duration: say so.
+	supportsTTL = false
+	_, errOut, err := run("add", "workfort")
+	require.NoError(t, err)
+	require.Contains(t, errOut, "watched permanently")
+}
+
+func TestFormatTTL(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		45 * time.Second:             "45s",
+		time.Minute:                  "1m",
+		23*time.Minute + time.Second: "24m",
+		time.Hour:                    "1h",
+		time.Hour + 5*time.Minute:    "1h5m",
+	} {
+		require.Equal(t, want, formatTTL(d), d)
+	}
 }

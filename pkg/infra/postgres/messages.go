@@ -260,6 +260,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		limit = 200
 	}
 
+	level := effectiveNotifyLevel("cm", time.Now())
 	rows, err := s.db.Query(`
 		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public,
 		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned
@@ -269,12 +270,12 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id > $2 AND m.identity_id != $1
 		  AND (
-		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND cm.notify_level != 'none')
+		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND `+level+` != 'none')
 		    OR (
 		      c.type != 'dm' AND (
 		        (cm.identity_id IS NOT NULL AND (
-		          cm.notify_level = 'all'
-		          OR (cm.notify_level = 'mentions' AND EXISTS (
+		          `+level+` = 'all'
+		          OR (`+level+` = 'mentions' AND EXISTS (
 		            SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1
 		          ))
 		        ))
