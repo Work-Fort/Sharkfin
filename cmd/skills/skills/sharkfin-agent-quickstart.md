@@ -55,6 +55,8 @@ sharkfin watch --once --burst 3s
 
 Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent messages are not missed (your cursor tracks the last delivered message ID cleanly across restarts).
 
+`sharkfin watch` automatically reloads itself in place (`syscall.Exec`) when the binary on disk updates (`--on-update=exec|exit|ignore`, with `exit` returning code `75`) or when OS CA trust anchors rotate (`x509.UnknownAuthorityError`), preserving your saved cursor across reloads.
+
 ## 4. Inspecting History and Read Status
 
 - View recent unconsumed notifications without modifying saved cursor state:

@@ -48,31 +48,43 @@ type notificationMsg struct {
 }
 
 type watchOptions struct {
-	addr            string
-	token           string
-	tokenFile       string
-	credentialsFile string
-	apiKey          string
-	clientCert      string
-	clientKey       string
-	caCert          string
-	identityScope   string
-	once            bool
-	join            bool
-	burst           time.Duration
-	channels        []string
-	urgency         string
-	fromType        string
-	prefix          string
-	format          string
-	since           int64
-	stateFile       string
-	noState         bool
-	pingInterval    time.Duration
-	pongTimeout     time.Duration
-	clientVersion   string
-	versionWarned   bool
-	out             io.Writer
+	addr                string
+	token               string
+	tokenFile           string
+	credentialsFile     string
+	apiKey              string
+	clientCert          string
+	clientKey           string
+	caCert              string
+	identityScope       string
+	once                bool
+	join                bool
+	burst               time.Duration
+	channels            []string
+	urgency             string
+	fromType            string
+	prefix              string
+	format              string
+	since               int64
+	stateFile           string
+	noState             bool
+	pingInterval        time.Duration
+	pongTimeout         time.Duration
+	onUpdate            string
+	updateCheckInterval time.Duration
+	clientVersion       string
+	versionWarned       bool
+	out                 io.Writer
+	errOut              io.Writer
+	execFn              func(argv0 string, argv []string, envv []string) error
+	exePathFn           func() (string, error)
+	nowFn               func() time.Time
+	argsFn              func() []string
+	envFn               func() []string
+	reexecCooldown      time.Duration
+	initialBackoff      time.Duration
+	maxBackoff          time.Duration
+	healthyResetAfter   time.Duration
 }
 
 type watchEntry struct {
@@ -80,7 +92,27 @@ type watchEntry struct {
 	NotifyLevel string `json:"notify_level"`
 }
 
-var errUnauthorized = errors.New("watch: authentication rejected by server")
+const (
+	// UpdateExitCode is returned by watch when --on-update=exit triggers after a binary update (EX_TEMPFAIL).
+	UpdateExitCode        = 75
+	reexecEnvVar          = "SHARKFIN_WATCH_REEXEC_AT"
+	defaultReexecCooldown = 30 * time.Second
+	healthyResetDuration  = 5 * time.Second
+)
+
+var (
+	errUnauthorized    = errors.New("watch: authentication rejected by server")
+	errExecUnsupported = errors.New("in-place exec is not supported on this platform")
+	errReexecCooldown  = errors.New("watch: re-exec skipped due to cooldown")
+)
+
+type exitCodeError struct {
+	code int
+	msg  string
+}
+
+func (e *exitCodeError) Error() string { return e.msg }
+func (e *exitCodeError) ExitCode() int { return e.code }
 
 // NewWatchCmd creates the watch subcommand for streaming or one-shot wakeup on notifications.
 func NewWatchCmd() *cobra.Command {
@@ -99,11 +131,16 @@ client-side glob filter.
 In default streaming mode, watch continuously prints each matching notification
 and reconnects automatically with cursor resume. With --once, watch waits for the
 first matching notification, drains any burst within --burst, saves the resume
-cursor, and exits 0 — ideal for waking agents from background tasks.`,
+cursor, and exits 0 — ideal for waking agents from background tasks.
+
+While running, watch polls its binary on disk (--update-check-interval) and
+handles updates per --on-update (exec by default to reload in place, exit to
+return code 75 after saving the cursor, or ignore), and re-execs on TLS unknown
+authority errors when using system CA roots so OS trust rotations take effect.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.clientVersion = cmd.Root().Version
-			applyEnvDefaults(&opts, cmd.OutOrStdout())
+			applyEnvDefaults(&opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return runWatch(cmd.Context(), &opts)
 		},
 	}
@@ -131,6 +168,8 @@ cursor, and exits 0 — ideal for waking agents from background tasks.`,
 	flags.BoolVar(&opts.noState, "no-state", false, "Disable reading/writing cursor state file")
 	flags.DurationVar(&opts.pingInterval, "ping-interval", 60*time.Second, "WebSocket ping interval query hint")
 	flags.DurationVar(&opts.pongTimeout, "pong-timeout", 150*time.Second, "WebSocket pong timeout query hint")
+	flags.StringVar(&opts.onUpdate, "on-update", "exec", "Action when sharkfin binary updates on disk: exec, exit (code 75), or ignore")
+	flags.DurationVar(&opts.updateCheckInterval, "update-check-interval", 30*time.Second, "Interval to poll executable stat for binary updates (NFS-safe)")
 
 	cmd.AddCommand(
 		newWatchListCmd(&opts),
@@ -152,7 +191,7 @@ func newWatchListCmd(opts *watchOptions) *cobra.Command {
 		Short: "List watched channels and their notification levels",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			applyEnvDefaults(opts, cmd.OutOrStdout())
+			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return runWatchList(cmd.Context(), opts, showAll, format)
 		},
 	}
@@ -167,7 +206,7 @@ func newWatchSetCmd(opts *watchOptions) *cobra.Command {
 		Short: "Set notification level for a channel (all, mentions, or none)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			applyEnvDefaults(opts, cmd.OutOrStdout())
+			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return runWatchSet(cmd.Context(), opts, args[0], args[1])
 		},
 	}
@@ -180,7 +219,7 @@ func newWatchAddCmd(opts *watchOptions) *cobra.Command {
 		Short: "Watch a channel (joins if needed) at the specified level",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			applyEnvDefaults(opts, cmd.OutOrStdout())
+			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			lvl := strings.ToLower(strings.TrimSpace(level))
 			if lvl == domain.NotifyNone {
 				return errors.New("invalid --level \"none\" for watch add (use 'watch remove' or 'watch set <channel> none')")
@@ -201,13 +240,13 @@ func newWatchRemoveCmd(opts *watchOptions) *cobra.Command {
 		Short: "Mute notifications for a channel (sets level to none)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			applyEnvDefaults(opts, cmd.OutOrStdout())
+			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone)
 		},
 	}
 }
 
-func applyEnvDefaults(opts *watchOptions, defaultOut io.Writer) {
+func applyEnvDefaults(opts *watchOptions, defaultOut, defaultErr io.Writer) {
 	opts.addr = firstNonEmpty(opts.addr, viper.GetString("daemon"))
 	opts.token = firstNonEmpty(opts.token, os.Getenv("SHARKFIN_TOKEN"))
 	opts.tokenFile = firstNonEmpty(opts.tokenFile, os.Getenv("SHARKFIN_TOKEN_FILE"))
@@ -223,46 +262,147 @@ func applyEnvDefaults(opts *watchOptions, defaultOut io.Writer) {
 			opts.out = os.Stdout
 		}
 	}
+	if opts.errOut == nil {
+		if defaultErr != nil {
+			opts.errOut = defaultErr
+		} else {
+			opts.errOut = os.Stderr
+		}
+	}
+}
+
+func (o *watchOptions) errWriter() io.Writer {
+	if o.errOut != nil {
+		return o.errOut
+	}
+	return os.Stderr
+}
+
+func (o *watchOptions) effectiveOnUpdate() string {
+	if o.onUpdate == "" {
+		return "ignore"
+	}
+	return o.onUpdate
+}
+
+func (o *watchOptions) effectiveUpdateCheckInterval() time.Duration {
+	if o.updateCheckInterval > 0 {
+		return o.updateCheckInterval
+	}
+	return 30 * time.Second
+}
+
+func (o *watchOptions) now() time.Time {
+	if o.nowFn != nil {
+		return o.nowFn()
+	}
+	return time.Now()
+}
+
+func (o *watchOptions) exec(argv0 string, argv, envv []string) error {
+	if o.execFn != nil {
+		return o.execFn(argv0, argv, envv)
+	}
+	return platformExec(argv0, argv, envv)
+}
+
+func (o *watchOptions) exePath() (string, error) {
+	if o.exePathFn != nil {
+		return o.exePathFn()
+	}
+	return os.Executable()
+}
+
+func (o *watchOptions) args() []string {
+	if o.argsFn != nil {
+		return o.argsFn()
+	}
+	return os.Args
+}
+
+func (o *watchOptions) env() []string {
+	if o.envFn != nil {
+		return o.envFn()
+	}
+	return os.Environ()
+}
+
+func (o *watchOptions) cooldown() time.Duration {
+	if o.reexecCooldown > 0 {
+		return o.reexecCooldown
+	}
+	return defaultReexecCooldown
+}
+
+func (o *watchOptions) initBackoff() time.Duration {
+	if o.initialBackoff > 0 {
+		return o.initialBackoff
+	}
+	return time.Second
+}
+
+func (o *watchOptions) capBackoff() time.Duration {
+	if o.maxBackoff > 0 {
+		return o.maxBackoff
+	}
+	return 30 * time.Second
+}
+
+func (o *watchOptions) healthyAfter() time.Duration {
+	if o.healthyResetAfter > 0 {
+		return o.healthyResetAfter
+	}
+	return healthyResetDuration
+}
+
+func resolveWatchToken(opts *watchOptions) (token string, scope string, err error) {
+	if opts.token != "" {
+		sum := sha256.Sum256([]byte(opts.token))
+		return opts.token, "tok:" + hex.EncodeToString(sum[:8]), nil
+	}
+	if opts.tokenFile != "" {
+		raw, err := os.ReadFile(opts.tokenFile)
+		if err != nil {
+			return "", "", fmt.Errorf("read --token-file: %w", err)
+		}
+		tok := strings.TrimSpace(string(raw))
+		if tok != "" {
+			return tok, "file:" + opts.tokenFile, nil
+		}
+	}
+	if opts.apiKey != "" {
+		sum := sha256.Sum256([]byte(opts.apiKey))
+		return "", "key:" + hex.EncodeToString(sum[:8]), nil
+	}
+	if opts.clientCert != "" {
+		return "", "cert:" + opts.clientCert, nil
+	}
+	tok, resolvedPath, err := config.ResolveCredentials(config.CredentialsOptions{
+		CredentialsFile: opts.credentialsFile,
+		Identity:        viper.GetString("identity"),
+	})
+	if err != nil {
+		return "", "", err
+	}
+	if resolvedPath != "" {
+		scope = "cred:" + resolvedPath
+	} else if tok != "" {
+		sum := sha256.Sum256([]byte(tok))
+		scope = "tok:" + hex.EncodeToString(sum[:8])
+	}
+	return tok, scope, nil
 }
 
 func validateAuthOptions(opts *watchOptions) error {
 	if (opts.clientCert != "") != (opts.clientKey != "") {
 		return errors.New("--client-cert and --client-key must be set together")
 	}
-	if opts.token == "" && opts.tokenFile != "" {
-		raw, err := os.ReadFile(opts.tokenFile)
-		if err != nil {
-			return fmt.Errorf("read --token-file: %w", err)
-		}
-		opts.token = strings.TrimSpace(string(raw))
-		if opts.identityScope == "" {
-			opts.identityScope = "file:" + opts.tokenFile
-		}
-	}
-	if opts.token == "" && opts.apiKey == "" && opts.clientCert == "" {
-		tok, resolvedPath, err := config.ResolveCredentials(config.CredentialsOptions{
-			CredentialsFile: opts.credentialsFile,
-			Identity:        viper.GetString("identity"),
-		})
-		if err != nil {
-			return err
-		}
-		opts.token = tok
-		if opts.identityScope == "" && resolvedPath != "" {
-			opts.identityScope = "cred:" + resolvedPath
-		}
+	_, scope, err := resolveWatchToken(opts)
+	if err != nil {
+		return err
 	}
 	if opts.identityScope == "" {
-		switch {
-		case opts.clientCert != "":
-			opts.identityScope = "cert:" + opts.clientCert
-		case opts.token != "":
-			sum := sha256.Sum256([]byte(opts.token))
-			opts.identityScope = "tok:" + hex.EncodeToString(sum[:8])
-		case opts.apiKey != "":
-			sum := sha256.Sum256([]byte(opts.apiKey))
-			opts.identityScope = "key:" + hex.EncodeToString(sum[:8])
-		}
+		opts.identityScope = scope
 	}
 	return nil
 }
@@ -278,6 +418,11 @@ func validateOptions(opts *watchOptions) error {
 	default:
 		return fmt.Errorf("invalid --format %q (want line or json)", opts.format)
 	}
+	switch opts.onUpdate {
+	case "", "exec", "exit", "ignore":
+	default:
+		return fmt.Errorf("invalid --on-update %q (want exec, exit, or ignore)", opts.onUpdate)
+	}
 	for _, pat := range opts.channels {
 		if _, err := path.Match(pat, "probe"); err != nil {
 			return fmt.Errorf("invalid --channel glob %q: %w", pat, err)
@@ -286,14 +431,18 @@ func validateOptions(opts *watchOptions) error {
 	return validateAuthOptions(opts)
 }
 
-func buildAuthHeader(opts *watchOptions) http.Header {
+func buildAuthHeader(opts *watchOptions) (http.Header, error) {
+	tok, _, err := resolveWatchToken(opts)
+	if err != nil {
+		return nil, err
+	}
 	hdr := make(http.Header)
-	if opts.token != "" {
-		hdr.Set("Authorization", "Bearer "+opts.token)
+	if tok != "" {
+		hdr.Set("Authorization", "Bearer "+tok)
 	} else if opts.apiKey != "" {
 		hdr.Set("Authorization", "ApiKey-v1 "+opts.apiKey)
 	}
-	return hdr
+	return hdr, nil
 }
 
 func buildTLSConfig(opts *watchOptions) (*tls.Config, bool, error) {
@@ -345,12 +494,16 @@ func newWatchHTTPClient(opts *watchOptions) (*http.Client, bool, http.Header, er
 	if err != nil {
 		return nil, false, nil, err
 	}
+	hdr, err := buildAuthHeader(opts)
+	if err != nil {
+		return nil, false, nil, err
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if tlsCfg != nil {
 		transport.TLSClientConfig = tlsCfg
 	}
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
-	return client, useTLS, buildAuthHeader(opts), nil
+	return client, useTLS, hdr, nil
 }
 
 func buildAPIURL(addr string, useTLS bool, apiPath, rawQuery string) (string, error) {
@@ -635,16 +788,226 @@ func formatNotification(n notificationMsg, raw []byte, opts *watchOptions) strin
 	return fmt.Sprintf("%s%s%s %s (%s): %s", prefix, idPrefix, target, n.From, fromType, body)
 }
 
+type binaryIdentity struct {
+	path    string
+	dev     uint64
+	ino     uint64
+	hasIno  bool
+	size    int64
+	modTime time.Time
+}
+
+func resolveCleanExePath(exePathFn func() (string, error)) (string, error) {
+	if exePathFn == nil {
+		return "", errors.New("executable path resolver unavailable")
+	}
+	p, err := exePathFn()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(p, " (deleted)"), nil
+}
+
+func captureBinaryIdentity(exePath string) (*binaryIdentity, error) {
+	if exePath == "" {
+		return nil, errors.New("executable path is empty")
+	}
+	info, err := os.Stat(exePath)
+	if err != nil {
+		return nil, err
+	}
+	if !platformIsExecutable(info) {
+		return nil, fmt.Errorf("executable %q is not a non-empty executable file", exePath)
+	}
+	dev, ino, hasIno := platformFileIdentity(info)
+	return &binaryIdentity{
+		path:    exePath,
+		dev:     dev,
+		ino:     ino,
+		hasIno:  hasIno,
+		size:    info.Size(),
+		modTime: info.ModTime(),
+	}, nil
+}
+
+func (b *binaryIdentity) changed() bool {
+	if b == nil || b.path == "" {
+		return false
+	}
+	info, err := os.Stat(b.path)
+	if err != nil || !platformIsExecutable(info) {
+		return false
+	}
+	dev, ino, hasIno := platformFileIdentity(info)
+	modified := false
+	if b.hasIno && hasIno {
+		modified = dev != b.dev || ino != b.ino || info.Size() != b.size || !info.ModTime().Equal(b.modTime)
+	} else {
+		modified = info.Size() != b.size || !info.ModTime().Equal(b.modTime)
+	}
+	if !modified {
+		return false
+	}
+	f, err := os.Open(b.path)
+	if err != nil {
+		return false
+	}
+	var hdr [4]byte
+	_, readErr := io.ReadFull(f, hdr[:])
+	_ = f.Close()
+	return readErr == nil
+}
+
+func buildReexecArgs(origArgs []string, lastID int64, hasSince bool, noState bool) []string {
+	argv := append([]string(nil), origArgs...)
+	if !hasSince {
+		return argv
+	}
+	idStr := strconv.FormatInt(lastID, 10)
+	replaced := false
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		if arg == "--" {
+			break
+		}
+		if arg == "--since" {
+			if i+1 < len(argv) {
+				argv[i+1] = idStr
+				replaced = true
+				i++
+			}
+			continue
+		}
+		if strings.HasPrefix(arg, "--since=") {
+			argv[i] = "--since=" + idStr
+			replaced = true
+		}
+	}
+	if !replaced && noState {
+		argv = append(argv, "--since", idStr)
+	}
+	return argv
+}
+
+func withReexecEnv(env []string, now time.Time) []string {
+	prefix := reexecEnvVar + "="
+	val := prefix + strconv.FormatInt(now.Unix(), 10)
+	out := make([]string, 0, len(env)+1)
+	found := false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			if !found {
+				out = append(out, val)
+				found = true
+			}
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !found {
+		out = append(out, val)
+	}
+	return out
+}
+
+func withinReexecCooldown(env []string, now time.Time, cooldown time.Duration) bool {
+	if cooldown <= 0 {
+		return false
+	}
+	prefix := reexecEnvVar + "="
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, prefix) {
+			continue
+		}
+		secs, err := strconv.ParseInt(strings.TrimPrefix(entry, prefix), 10, 64)
+		if err != nil {
+			return false
+		}
+		prev := time.Unix(secs, 0)
+		diff := now.Sub(prev)
+		return diff >= 0 && diff < cooldown
+	}
+	return false
+}
+
+func isTLSAuthorityError(err error) bool {
+	var ua x509.UnknownAuthorityError
+	return errors.As(err, &ua)
+}
+
+func persistCursorIfEnabled(opts *watchOptions, statePath string, lastID int64, hasSince bool) {
+	if !opts.noState && statePath != "" && hasSince {
+		_ = saveCursor(statePath, lastID)
+	}
+}
+
+func attemptReexec(opts *watchOptions, exePath string, lastID int64, hasSince bool, statePath string, reason string) error {
+	persistCursorIfEnabled(opts, statePath, lastID, hasSince)
+	if exePath == "" {
+		return errors.New("executable path is empty")
+	}
+	now := opts.now()
+	origEnv := opts.env()
+	if withinReexecCooldown(origEnv, now, opts.cooldown()) {
+		fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; re-exec suppressed during %s cooldown\n", reason, opts.cooldown())
+		return errReexecCooldown
+	}
+	argv := buildReexecArgs(opts.args(), lastID, hasSince, opts.noState)
+	envv := withReexecEnv(origEnv, now)
+	fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; reloading %s\n", reason, exePath)
+	return opts.exec(exePath, argv, envv)
+}
+
+func handleBinaryUpdate(opts *watchOptions, binID *binaryIdentity, exePath string, lastID int64, hasSince bool, statePath string) (bool, error) {
+	mode := opts.effectiveOnUpdate()
+	switch mode {
+	case "ignore":
+		return false, nil
+	case "exit":
+		persistCursorIfEnabled(opts, statePath, lastID, hasSince)
+		fmt.Fprintf(opts.errWriter(), "sharkfin watch: binary updated on disk; exiting with code %d\n", UpdateExitCode)
+		return true, &exitCodeError{
+			code: UpdateExitCode,
+			msg:  "sharkfin binary updated on disk; restart watch",
+		}
+	case "exec":
+		targetPath := exePath
+		if binID != nil && binID.path != "" {
+			targetPath = binID.path
+		}
+		err := attemptReexec(opts, targetPath, lastID, hasSince, statePath, "binary updated on disk")
+		if err == nil {
+			return true, nil
+		}
+		if errors.Is(err, errExecUnsupported) {
+			fmt.Fprintf(opts.errWriter(), "sharkfin watch: in-place exec unsupported; exiting with code %d\n", UpdateExitCode)
+			return true, &exitCodeError{
+				code: UpdateExitCode,
+				msg:  "sharkfin binary updated on disk; restart watch",
+			}
+		}
+		if !errors.Is(err, errReexecCooldown) {
+			fmt.Fprintf(opts.errWriter(), "sharkfin watch: re-exec failed: %v\n", err)
+		}
+		return false, nil
+	default:
+		return false, nil
+	}
+}
+
+type streamResult struct {
+	done           bool
+	connected      bool
+	receivedMsg    bool
+	connectedFor   time.Duration
+	updateDetected bool
+	err            error
+}
+
 func runWatch(ctx context.Context, opts *watchOptions) error {
 	if err := validateOptions(opts); err != nil {
 		return err
 	}
-
-	dialer, useTLS, err := buildDialer(opts)
-	if err != nil {
-		return err
-	}
-	hdr := buildAuthHeader(opts)
 
 	if opts.join {
 		if err := joinWatchChannels(ctx, opts); err != nil {
@@ -669,15 +1032,79 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 		}
 	}
 
+	exePath, _ := resolveCleanExePath(opts.exePath)
+	var binID *binaryIdentity
+	if opts.effectiveOnUpdate() != "ignore" && exePath != "" {
+		binID, _ = captureBinaryIdentity(exePath)
+	}
+
 	sigCtx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	backoff := time.Second
-	const maxBackoff = 30 * time.Second
+	backoff := opts.initBackoff()
+	maxBackoff := opts.capBackoff()
+	var (
+		lastErrStr   string
+		sameErrCount int
+	)
+
+	logRetryError := func(err error, wait time.Duration) {
+		if err == nil {
+			return
+		}
+		errStr := err.Error()
+		if errStr != lastErrStr {
+			lastErrStr = errStr
+			sameErrCount = 0
+		}
+		sameErrCount++
+		if sameErrCount == 1 || sameErrCount%5 == 0 {
+			fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; retrying in %s\n", errStr, wait)
+		}
+	}
+
+	sleepBackoff := func() bool {
+		timer := time.NewTimer(backoff)
+		defer timer.Stop()
+		select {
+		case <-sigCtx.Done():
+			return false
+		case <-timer.C:
+		}
+		backoff *= 2
+		if backoff > maxBackoff {
+			backoff = maxBackoff
+		}
+		return true
+	}
 
 	for {
 		if sigCtx.Err() != nil {
 			return nil
+		}
+
+		if binID != nil && binID.changed() {
+			handled, err := handleBinaryUpdate(opts, binID, exePath, lastID, hasSince, statePath)
+			if handled {
+				return err
+			}
+		}
+
+		dialer, useTLS, err := buildDialer(opts)
+		if err != nil {
+			logRetryError(err, backoff)
+			if !sleepBackoff() {
+				return nil
+			}
+			continue
+		}
+		hdr, err := buildAuthHeader(opts)
+		if err != nil {
+			logRetryError(err, backoff)
+			if !sleepBackoff() {
+				return nil
+			}
+			continue
 		}
 
 		wsURL, err := buildWatchURL(opts.addr, useTLS, lastID, hasSince, opts.pingInterval, opts.pongTimeout)
@@ -685,24 +1112,35 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 			return err
 		}
 
-		done, err := consumeStream(sigCtx, dialer, wsURL, hdr, opts, statePath, &lastID, &hasSince)
-		if done || sigCtx.Err() != nil {
+		res := consumeStream(sigCtx, dialer, wsURL, hdr, opts, statePath, &lastID, &hasSince, binID)
+		if res.updateDetected {
+			handled, err := handleBinaryUpdate(opts, binID, exePath, lastID, hasSince, statePath)
+			if handled {
+				return err
+			}
+		}
+		if res.done || sigCtx.Err() != nil {
 			return nil
 		}
-		if errors.Is(err, errUnauthorized) {
-			return err
+		if errors.Is(res.err, errUnauthorized) {
+			return res.err
 		}
 
-		timer := time.NewTimer(backoff)
-		select {
-		case <-sigCtx.Done():
-			timer.Stop()
-			return nil
-		case <-timer.C:
+		if opts.caCert == "" && isTLSAuthorityError(res.err) && exePath != "" {
+			if err := attemptReexec(opts, exePath, lastID, hasSince, statePath, "TLS unknown authority error (reloading system CA trust store)"); err == nil {
+				return nil
+			}
 		}
-		backoff *= 2
-		if backoff > maxBackoff {
-			backoff = maxBackoff
+
+		if res.connected && (res.receivedMsg || res.connectedFor >= opts.healthyAfter()) {
+			backoff = opts.initBackoff()
+			lastErrStr = ""
+			sameErrCount = 0
+		}
+
+		logRetryError(res.err, backoff)
+		if !sleepBackoff() {
+			return nil
 		}
 	}
 }
@@ -730,20 +1168,40 @@ func consumeStream(
 	statePath string,
 	lastID *int64,
 	hasSince *bool,
-) (bool, error) {
+	binID *binaryIdentity,
+) streamResult {
 	conn, resp, err := dialer.DialContext(ctx, wsURL, hdr)
 	if err != nil {
 		if resp != nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-				return false, fmt.Errorf("%w (HTTP %d)", errUnauthorized, resp.StatusCode)
+				return streamResult{err: fmt.Errorf("%w (HTTP %d)", errUnauthorized, resp.StatusCode)}
 			}
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				loc := resp.Header.Get("Location")
+				return streamResult{err: fmt.Errorf("dial %s: HTTP %d redirect to %q (%w)", wsURL, resp.StatusCode, loc, err)}
+			}
+			return streamResult{err: fmt.Errorf("dial %s: HTTP %d (%w)", wsURL, resp.StatusCode, err)}
 		}
-		return false, err
+		return streamResult{err: err}
+	}
+	connectedAt := opts.now()
+	res := streamResult{connected: true}
+	closeClean := func() {
+		_ = conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+			time.Now().Add(2*time.Second))
 	}
 	if resp != nil && !opts.versionWarned {
-		if config.WarnIfServerNewer(opts.clientVersion, resp.Header.Get("X-Sharkfin-Version"), os.Stderr) {
+		if config.WarnIfServerNewer(opts.clientVersion, resp.Header.Get("X-Sharkfin-Version"), opts.errWriter()) {
 			opts.versionWarned = true
+			if binID != nil && binID.changed() {
+				closeClean()
+				_ = conn.Close()
+				res.updateDetected = true
+				res.connectedFor = opts.now().Sub(connectedAt)
+				return res
+			}
 		}
 	}
 	defer conn.Close()
@@ -784,34 +1242,53 @@ func consumeStream(
 		}
 	}()
 
-	closeClean := func() {
-		_ = conn.WriteControl(websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
-			time.Now().Add(2*time.Second))
+	var updateTicker *time.Ticker
+	var updateC <-chan time.Time
+	if binID != nil && opts.effectiveOnUpdate() != "ignore" {
+		updateTicker = time.NewTicker(opts.effectiveUpdateCheckInterval())
+		updateC = updateTicker.C
+		defer updateTicker.Stop()
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			closeClean()
-			return true, nil
+			res.done = true
+			res.connectedFor = opts.now().Sub(connectedAt)
+			return res
 
 		case <-burstC:
 			closeClean()
-			return true, nil
+			res.done = true
+			res.connectedFor = opts.now().Sub(connectedAt)
+			return res
+
+		case <-updateC:
+			if burstTimer == nil && binID.changed() {
+				closeClean()
+				res.updateDetected = true
+				res.connectedFor = opts.now().Sub(connectedAt)
+				return res
+			}
 
 		case item, ok := <-msgCh:
+			res.connectedFor = opts.now().Sub(connectedAt)
 			if !ok {
 				if burstTimer != nil {
-					return true, nil
+					res.done = true
+					return res
 				}
-				return false, errors.New("connection closed")
+				res.err = errors.New("connection closed")
+				return res
 			}
 			if item.err != nil {
 				if burstTimer != nil {
-					return true, nil
+					res.done = true
+					return res
 				}
-				return false, item.err
+				res.err = item.err
+				return res
 			}
 
 			var n notificationMsg
@@ -821,6 +1298,7 @@ func consumeStream(
 			if n.Type != "" || n.Channel == "" {
 				continue
 			}
+			res.receivedMsg = true
 
 			if n.ID > *lastID {
 				*lastID = n.ID
@@ -839,7 +1317,8 @@ func consumeStream(
 			if opts.once && burstTimer == nil {
 				if opts.burst <= 0 {
 					closeClean()
-					return true, nil
+					res.done = true
+					return res
 				}
 				burstTimer = time.NewTimer(opts.burst)
 				burstC = burstTimer.C

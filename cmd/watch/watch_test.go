@@ -4,11 +4,15 @@ package watch
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -407,4 +411,484 @@ func TestWatchBareWithoutChannelFlag(t *testing.T) {
 	got := out.String()
 	require.Contains(t, got, "#general alice (user): @agent-a check")
 	require.Contains(t, got, "dm:dm-agent-a-alice alice (user): hello dm")
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func writeTestExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte(content), 0755))
+	require.NoError(t, os.Rename(tmp, path))
+}
+
+func TestBuildReexecArgs(t *testing.T) {
+	cases := []struct {
+		name     string
+		args     []string
+		lastID   int64
+		hasSince bool
+		noState  bool
+		want     []string
+	}{
+		{
+			name:     "updates space-separated --since",
+			args:     []string{"sharkfin", "watch", "--once", "--since", "10"},
+			lastID:   42,
+			hasSince: true,
+			want:     []string{"sharkfin", "watch", "--once", "--since", "42"},
+		},
+		{
+			name:     "updates equals --since",
+			args:     []string{"sharkfin", "watch", "--since=10", "--once"},
+			lastID:   42,
+			hasSince: true,
+			want:     []string{"sharkfin", "watch", "--since=42", "--once"},
+		},
+		{
+			name:     "leaves state-backed command unchanged when no --since",
+			args:     []string{"sharkfin", "watch", "--once"},
+			lastID:   42,
+			hasSince: true,
+			noState:  false,
+			want:     []string{"sharkfin", "watch", "--once"},
+		},
+		{
+			name:     "appends --since when noState and hasSince",
+			args:     []string{"sharkfin", "watch", "--once", "--no-state"},
+			lastID:   42,
+			hasSince: true,
+			noState:  true,
+			want:     []string{"sharkfin", "watch", "--once", "--no-state", "--since", "42"},
+		},
+		{
+			name:     "no-op when hasSince is false",
+			args:     []string{"sharkfin", "watch", "--once", "--no-state"},
+			lastID:   0,
+			hasSince: false,
+			noState:  true,
+			want:     []string{"sharkfin", "watch", "--once", "--no-state"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildReexecArgs(tc.args, tc.lastID, tc.hasSince, tc.noState)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestWatchReloadsTokenFileOnReconnect(t *testing.T) {
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("tok-one\n"), 0600))
+
+	upgrader := websocket.Upgrader{}
+	var attempt atomic.Int32
+	var authMu sync.Mutex
+	var seenAuth []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/notifications/subscribe" {
+			http.NotFound(w, r)
+			return
+		}
+		authMu.Lock()
+		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
+		authMu.Unlock()
+
+		n := attempt.Add(1)
+		conn, err := upgrader.Upgrade(w, r, nil)
+		require.NoError(t, err)
+		defer conn.Close()
+		if n == 1 {
+			// Rotate token file before forcing reconnect.
+			require.NoError(t, os.WriteFile(tokenPath, []byte("tok-two\n"), 0600))
+			return
+		}
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":9,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"reconnected","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+		time.Sleep(50 * time.Millisecond)
+	}))
+	defer srv.Close()
+
+	var out, errOut syncBuffer
+	opts := &watchOptions{
+		addr:           srv.URL,
+		tokenFile:      tokenPath,
+		once:           true,
+		burst:          10 * time.Millisecond,
+		urgency:        "all",
+		format:         "line",
+		since:          -1,
+		noState:        true,
+		initialBackoff: 5 * time.Millisecond,
+		maxBackoff:     20 * time.Millisecond,
+		out:            &out,
+		errOut:         &errOut,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, runWatch(ctx, opts))
+
+	authMu.Lock()
+	defer authMu.Unlock()
+	require.GreaterOrEqual(t, len(seenAuth), 2)
+	require.Equal(t, "Bearer tok-one", seenAuth[0])
+	require.Equal(t, "Bearer tok-two", seenAuth[1])
+	require.Contains(t, out.String(), "reconnected")
+}
+
+func TestWatchResetsBackoffAfterHealthyStream(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	var attempt atomic.Int32
+	var tsMu sync.Mutex
+	var dialTimes []time.Time
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tsMu.Lock()
+		dialTimes = append(dialTimes, time.Now())
+		tsMu.Unlock()
+
+		n := attempt.Add(1)
+		switch {
+		case n == 1:
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+			return
+		case n == 2:
+			// Distinct status ensures rate-limited logger prints the escalated 20ms wait before healthy connect.
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		case n == 3:
+			// Healthy connection delivers a message then drops -> should reset backoff back to 10ms.
+			conn, err := upgrader.Upgrade(w, r, nil)
+			require.NoError(t, err)
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":15,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"first","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+			conn.Close()
+			return
+		default:
+			conn, err := upgrader.Upgrade(w, r, nil)
+			require.NoError(t, err)
+			defer conn.Close()
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":16,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"second","urgency":"active","sent_at":"2026-12-13T00:00:01Z"}`))
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+
+	var out, errOut syncBuffer
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var delivered atomic.Int32
+	opts := &watchOptions{
+		addr:           srv.URL,
+		token:          "sfk_test",
+		urgency:        "all",
+		format:         "line",
+		since:          -1,
+		noState:        true,
+		initialBackoff: 10 * time.Millisecond,
+		maxBackoff:     80 * time.Millisecond,
+		out: &watchCountWriter{target: &out, onWrite: func() {
+			if delivered.Add(1) >= 2 {
+				cancel()
+			}
+		}},
+		errOut: &errOut,
+	}
+
+	require.NoError(t, runWatch(ctx, opts))
+
+	logs := errOut.String()
+	require.Contains(t, logs, "HTTP 502")
+	require.Contains(t, logs, "HTTP 503")
+	require.Contains(t, logs, "retrying in 10ms")
+	require.Contains(t, logs, "retrying in 20ms")
+	require.Regexp(t, `close 1006.*retrying in 10ms`, logs)
+	tsMu.Lock()
+	defer tsMu.Unlock()
+	require.GreaterOrEqual(t, len(dialTimes), 4)
+}
+
+type watchCountWriter struct {
+	target  *syncBuffer
+	onWrite func()
+}
+
+func (w *watchCountWriter) Write(p []byte) (int, error) {
+	n, err := w.target.Write(p)
+	if w.onWrite != nil {
+		w.onWrite()
+	}
+	return n, err
+}
+
+func TestWatchLogsRetryErrorsAndRedirect(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	var attempt atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempt.Add(1) == 1 {
+			http.Redirect(w, r, "https://example.com/login", http.StatusFound)
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		require.NoError(t, err)
+		defer conn.Close()
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":21,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"ok","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+		time.Sleep(40 * time.Millisecond)
+	}))
+	defer srv.Close()
+
+	var out, errOut syncBuffer
+	opts := &watchOptions{
+		addr:           srv.URL,
+		token:          "sfk_test",
+		once:           true,
+		burst:          10 * time.Millisecond,
+		urgency:        "all",
+		format:         "line",
+		since:          -1,
+		noState:        true,
+		initialBackoff: 5 * time.Millisecond,
+		maxBackoff:     20 * time.Millisecond,
+		out:            &out,
+		errOut:         &errOut,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, runWatch(ctx, opts))
+
+	logs := errOut.String()
+	require.Contains(t, logs, "HTTP 302 redirect to \"https://example.com/login\"")
+	require.Contains(t, out.String(), "ok")
+}
+
+func TestWatchBinaryUpdateExecMode(t *testing.T) {
+	binPath := filepath.Join(t.TempDir(), "sharkfin")
+	writeTestExecutable(t, binPath, "#!/bin/sh\necho v1\n")
+
+	statePath := filepath.Join(t.TempDir(), "watch.cursor")
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		require.NoError(t, err)
+		defer conn.Close()
+		// Send a message filtered out by --channel so cursor advances to 55 without exiting --once.
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":55,"channel":"other","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"hidden","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+		time.Sleep(30 * time.Millisecond)
+		writeTestExecutable(t, binPath, "#!/bin/sh\necho v2-longer-binary\n")
+		time.Sleep(300 * time.Millisecond)
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1700000100, 0)
+	var execCalled atomic.Int32
+	var gotArgv0 string
+	var gotArgv, gotEnvv []string
+	var errOut syncBuffer
+
+	opts := &watchOptions{
+		addr:                srv.URL,
+		token:               "sfk_test",
+		once:                true,
+		channels:            []string{"general"},
+		urgency:             "all",
+		format:              "line",
+		since:               10,
+		stateFile:           statePath,
+		onUpdate:            "exec",
+		updateCheckInterval: 15 * time.Millisecond,
+		initialBackoff:      5 * time.Millisecond,
+		out:                 &syncBuffer{},
+		errOut:              &errOut,
+		exePathFn:           func() (string, error) { return binPath, nil },
+		nowFn:               func() time.Time { return now },
+		argsFn:              func() []string { return []string{"sharkfin", "watch", "--once", "--since", "10"} },
+		envFn:               func() []string { return []string{"PATH=/bin"} },
+		execFn: func(argv0 string, argv, envv []string) error {
+			execCalled.Add(1)
+			gotArgv0 = argv0
+			gotArgv = append([]string(nil), argv...)
+			gotEnvv = append([]string(nil), envv...)
+			return nil
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, runWatch(ctx, opts))
+
+	require.Equal(t, int32(1), execCalled.Load())
+	require.Equal(t, binPath, gotArgv0)
+	require.Equal(t, []string{"sharkfin", "watch", "--once", "--since", "55"}, gotArgv)
+	require.Contains(t, gotEnvv, fmt.Sprintf("%s=%d", reexecEnvVar, now.Unix()))
+
+	saved, ok, err := loadCursor(statePath)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, int64(55), saved)
+
+	// Verify cooldown suppresses re-exec when re-exec happened recently.
+	var cooldownExec atomic.Int32
+	var coolErr syncBuffer
+	err = attemptReexec(&watchOptions{
+		noState:        true,
+		errOut:         &coolErr,
+		nowFn:          func() time.Time { return now.Add(10 * time.Second) },
+		envFn:          func() []string { return gotEnvv },
+		reexecCooldown: 30 * time.Second,
+		execFn: func(argv0 string, argv, envv []string) error {
+			cooldownExec.Add(1)
+			return nil
+		},
+	}, binPath, 55, true, "", "binary updated")
+	require.ErrorIs(t, err, errReexecCooldown)
+	require.Equal(t, int32(0), cooldownExec.Load())
+	require.Contains(t, coolErr.String(), "cooldown")
+}
+
+func TestWatchBinaryUpdateExitMode(t *testing.T) {
+	binPath := filepath.Join(t.TempDir(), "sharkfin")
+	writeTestExecutable(t, binPath, "#!/bin/sh\necho v1\n")
+
+	statePath := filepath.Join(t.TempDir(), "watch.cursor")
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		require.NoError(t, err)
+		defer conn.Close()
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":77,"channel":"other","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"hidden","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+		time.Sleep(30 * time.Millisecond)
+		writeTestExecutable(t, binPath, "#!/bin/sh\necho v2-updated\n")
+		time.Sleep(300 * time.Millisecond)
+	}))
+	defer srv.Close()
+
+	var errOut syncBuffer
+	opts := &watchOptions{
+		addr:                srv.URL,
+		token:               "sfk_test",
+		once:                true,
+		channels:            []string{"general"},
+		urgency:             "all",
+		format:              "line",
+		since:               -1,
+		stateFile:           statePath,
+		onUpdate:            "exit",
+		updateCheckInterval: 15 * time.Millisecond,
+		out:                 &syncBuffer{},
+		errOut:              &errOut,
+		exePathFn:           func() (string, error) { return binPath, nil },
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := runWatch(ctx, opts)
+	require.Error(t, err)
+
+	var ec interface{ ExitCode() int }
+	require.True(t, errors.As(err, &ec))
+	require.Equal(t, UpdateExitCode, ec.ExitCode())
+	require.Contains(t, errOut.String(), "exiting with code 75")
+
+	saved, ok, loadErr := loadCursor(statePath)
+	require.NoError(t, loadErr)
+	require.True(t, ok)
+	require.Equal(t, int64(77), saved)
+}
+
+func TestWatchTLSUnknownAuthorityTriggersReexec(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	binPath := filepath.Join(t.TempDir(), "sharkfin")
+	writeTestExecutable(t, binPath, "#!/bin/sh\necho v1\n")
+
+	now := time.Unix(1700000200, 0)
+	var execCalled atomic.Int32
+	var gotArgv0 string
+	var gotEnvv []string
+	var errOut syncBuffer
+
+	opts := &watchOptions{
+		addr:      srv.URL,
+		token:     "sfk_test",
+		once:      true,
+		urgency:   "all",
+		format:    "line",
+		since:     -1,
+		noState:   true,
+		onUpdate:  "exec",
+		out:       &syncBuffer{},
+		errOut:    &errOut,
+		exePathFn: func() (string, error) { return binPath, nil },
+		nowFn:     func() time.Time { return now },
+		argsFn:    func() []string { return []string{"sharkfin", "watch", "--once"} },
+		envFn:     func() []string { return []string{"PATH=/bin"} },
+		execFn: func(argv0 string, argv, envv []string) error {
+			execCalled.Add(1)
+			gotArgv0 = argv0
+			gotEnvv = append([]string(nil), envv...)
+			return nil
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, runWatch(ctx, opts))
+
+	require.Equal(t, int32(1), execCalled.Load())
+	require.Equal(t, binPath, gotArgv0)
+	require.Contains(t, gotEnvv, fmt.Sprintf("%s=%d", reexecEnvVar, now.Unix()))
+	require.Contains(t, errOut.String(), "TLS unknown authority")
+
+	// When already within reexec cooldown, runWatch skips repeat exec and backs off cleanly.
+	var secondExec atomic.Int32
+	var errOutCooldown syncBuffer
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel2()
+	opts2 := &watchOptions{
+		addr:           srv.URL,
+		token:          "sfk_test",
+		once:           true,
+		urgency:        "all",
+		format:         "line",
+		since:          -1,
+		noState:        true,
+		onUpdate:       "exec",
+		initialBackoff: 100 * time.Millisecond,
+		reexecCooldown: 30 * time.Second,
+		out:            &syncBuffer{},
+		errOut:         &errOutCooldown,
+		exePathFn:      func() (string, error) { return binPath, nil },
+		nowFn:          func() time.Time { return now.Add(5 * time.Second) },
+		argsFn:         func() []string { return []string{"sharkfin", "watch", "--once"} },
+		envFn:          func() []string { return gotEnvv },
+		execFn: func(argv0 string, argv, envv []string) error {
+			secondExec.Add(1)
+			return nil
+		},
+	}
+	require.NoError(t, runWatch(ctx2, opts2))
+	require.Equal(t, int32(0), secondExec.Load())
+	require.Contains(t, errOutCooldown.String(), "cooldown")
 }
