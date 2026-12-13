@@ -334,4 +334,123 @@ describe('SettingsDialog', () => {
     expect(el.querySelector('.sf-users__row')?.textContent).toContain('Deactivated');
     expect(el.querySelector('.sf-users__row void-button')?.textContent?.trim()).toBe('Reactivate');
   });
+
+  describe('Users tab roles', () => {
+    let reject = false;
+    let fetchMock: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      reject = false;
+      fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/admin/roles')) {
+          return new Response(
+            JSON.stringify({
+              roles: [
+                { name: 'admin', built_in: true, permissions: [] },
+                { name: 'user', built_in: true, permissions: [] },
+              ],
+            }),
+          );
+        }
+        if (url.endsWith('/api/v1/admin/identities')) {
+          return new Response(
+            JSON.stringify({
+              identities: [
+                { id: '1', username: 'kaz', display_name: 'Kaz W', type: 'user', role: 'user', deactivated: false },
+                { id: '2', username: 'bot', type: 'agent', role: 'agent', deactivated: false },
+              ],
+            }),
+          );
+        }
+        if (init?.method === 'PUT') {
+          return reject
+            ? new Response('cannot modify super_admin\n', { status: 403 })
+            : new Response('{}');
+        }
+        return new Response('{}');
+      });
+      globalThis.fetch = fetchMock as typeof fetch;
+    });
+
+    async function open(onUsersChanged = vi.fn()) {
+      const el = renderInto(() => (
+        <SettingsDialog open={true} channels={[]} onClose={vi.fn()} onUsersChanged={onUsersChanged} />
+      ));
+      await flushPromises();
+      return el;
+    }
+
+    const roleSelect = (el: Element, name: string) =>
+      el.querySelector(`void-select[aria-label="Role for ${name}"]`) as HTMLElement & { value?: string };
+
+    function choose(select: HTMLElement & { value?: string }, value: string) {
+      select.value = value;
+      select.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value } }));
+    }
+
+    it('saves a new role without switching tabs', async () => {
+      const onUsersChanged = vi.fn();
+      const el = await open(onUsersChanged);
+      const tabs = el.querySelector('void-tabs') as HTMLElement & { value?: string };
+      tabs.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'users' } }));
+      const select = roleSelect(el, 'kaz');
+
+      choose(select, 'admin');
+      await flushPromises();
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/admin/identities/kaz/role',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify({ role: 'admin' }) }),
+      );
+      expect(el.textContent).toContain('Changed the role of kaz to admin.');
+      expect(onUsersChanged).toHaveBeenCalledOnce();
+      expect(roleSelect(el, 'kaz')).toBe(select);
+      expect(select.value).toBe('admin');
+      expect(tabs.getAttribute('value') ?? tabs.value).toBe('users');
+    });
+
+    it('reverts the select and shows the reason when the server rejects', async () => {
+      reject = true;
+      const onUsersChanged = vi.fn();
+      const el = await open(onUsersChanged);
+      const select = roleSelect(el, 'kaz');
+
+      choose(select, 'admin');
+      await flushPromises();
+
+      expect(select.value).toBe('user');
+      expect(el.textContent).toContain('Could not change the role of kaz: cannot modify super_admin');
+      expect(onUsersChanged).not.toHaveBeenCalled();
+    });
+
+    it('offers a role that is missing from the role list', async () => {
+      const el = await open();
+      const values = [...roleSelect(el, 'bot').querySelectorAll('option')].map((o) => o.value);
+      expect(values).toEqual(['agent', 'admin', 'user']);
+    });
+
+    it('filters by username, display name, role and type, and points to the tab from Roles', async () => {
+      const el = await open();
+      const input = el.querySelector('void-input[name="user_filter"]')!;
+      const rows = () =>
+        [...el.querySelectorAll('.sf-users__row void-select')].map((s) => s.getAttribute('aria-label'));
+      const filter = (value: string) =>
+        input.dispatchEvent(new CustomEvent('void-input', { detail: { value } }));
+
+      for (const [query, expected] of [
+        ['KA', ['Role for kaz']],
+        ['kaz w', ['Role for kaz']],
+        ['agent', ['Role for bot']],
+        ['user', ['Role for kaz']],
+        ['', ['Role for kaz', 'Role for bot']],
+        ['nobody', []],
+      ] as const) {
+        filter(query);
+        expect(rows()).toEqual(expected);
+      }
+      expect(el.textContent).toContain('No users match the filter.');
+      expect(el.textContent).toContain('use the Users tab');
+    });
+  });
 });
