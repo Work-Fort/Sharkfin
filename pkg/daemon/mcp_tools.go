@@ -221,6 +221,27 @@ func newMentionGroupRemoveMemberTool() mcp.Tool {
 	)
 }
 
+func newHandleClaimTool() mcp.Tool {
+	return mcp.NewTool("handle_claim",
+		mcp.WithDescription("Claim an exclusive role handle (e.g. @sharkfin) so mentions of it notify you. Creates the handle on first claim; re-claiming a handle you hold is a silent no-op."),
+		mcp.WithString("handle", mcp.Required(), mcp.Description("Handle name without @")),
+	)
+}
+
+func newHandleReleaseTool() mcp.Tool {
+	return mcp.NewTool("handle_release",
+		mcp.WithDescription("Release an exclusive role handle you hold (admins may release any)."),
+		mcp.WithString("handle", mcp.Required(), mcp.Description("Handle name without @")),
+	)
+}
+
+func newHandleListTool() mcp.Tool {
+	return mcp.NewTool("handle_list",
+		mcp.WithDescription("List role handles with their current holder and whether the holder is listening."),
+		mcp.WithBoolean("all", mcp.Description("Include broadcast mention groups too")),
+	)
+}
+
 func newRegisterWebhookTool() mcp.Tool {
 	return mcp.NewTool("register_webhook",
 		mcp.WithDescription("Register a webhook callback URL for this identity"),

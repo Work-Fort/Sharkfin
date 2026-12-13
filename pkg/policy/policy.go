@@ -20,6 +20,16 @@ type Policy struct {
 	Groups         map[string][]string `json:"groups"`
 	Channels       []ChannelRule       `json:"channels"`
 	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
+	Handles        []HandleRule        `json:"handles,omitempty"`
+}
+
+// HandleRule controls who may claim exclusive role handles (for example
+// @sharkfin) whose slug matches the Handle glob. Claim entries are principals
+// as elsewhere ("*", "group:<name>", subject, or username); username entries
+// may also be globs such as "agent-sharkfin-*".
+type HandleRule struct {
+	Handle string   `json:"handle"`
+	Claim  []string `json:"claim,omitempty"`
 }
 
 // PublicChannelRule defines default read/write principals for public channels
@@ -94,6 +104,30 @@ func Parse(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("decode policy public_channels: %w", err)
 		}
 		p.PublicChannels = &rule
+	}
+
+	if rawHandles, ok := top["handles"]; ok && !bytes.Equal(bytes.TrimSpace(rawHandles), []byte("null")) {
+		hDec := json.NewDecoder(bytes.NewReader(rawHandles))
+		hDec.DisallowUnknownFields()
+		if err := hDec.Decode(&p.Handles); err != nil {
+			return nil, fmt.Errorf("decode policy handles: %w", err)
+		}
+	}
+	for i, rule := range p.Handles {
+		if strings.TrimSpace(rule.Handle) == "" {
+			return nil, fmt.Errorf("handle rule %d: handle pattern is required", i)
+		}
+		if _, err := path.Match(rule.Handle, "probe"); err != nil {
+			return nil, fmt.Errorf("handle rule %d (%q): invalid glob pattern: %w", i, rule.Handle, err)
+		}
+		for _, entry := range rule.Claim {
+			if strings.HasPrefix(entry, "group:") || entry == "*" {
+				continue
+			}
+			if _, err := path.Match(entry, "probe"); err != nil {
+				return nil, fmt.Errorf("handle rule %d (%q): invalid claim pattern %q: %w", i, rule.Handle, entry, err)
+			}
+		}
 	}
 
 	for i, rule := range p.Channels {
@@ -353,4 +387,43 @@ func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bo
 		}
 	}
 	return false
+}
+
+// DefaultHandleClaimPattern returns the username glob allowed to claim a
+// handle when no policy handle rule matches it: the project's own agents,
+// e.g. "agent-sharkfin-*" for @sharkfin.
+func DefaultHandleClaimPattern(handle string) string {
+	return "agent-" + handle + "-*"
+}
+
+// CanClaimHandle reports whether the caller may claim the exclusive handle.
+// The first rule whose Handle glob matches decides. With no matching rule (or
+// a nil policy) only usernames matching DefaultHandleClaimPattern may claim.
+// Super-admin/admin overrides are applied by the caller.
+func (p *Policy) CanClaimHandle(subject, username string, tokenGroups []string, handle string) bool {
+	if p != nil {
+		for _, rule := range p.Handles {
+			if ok, err := path.Match(rule.Handle, handle); err != nil || !ok {
+				continue
+			}
+			groupSet := make(map[string]struct{})
+			for _, g := range p.EffectiveGroups(subject, username, tokenGroups) {
+				groupSet[g] = struct{}{}
+			}
+			if matchesPrincipal(rule.Claim, subject, username, groupSet) {
+				return true
+			}
+			for _, entry := range rule.Claim {
+				if strings.HasPrefix(entry, "group:") || !strings.ContainsAny(entry, "*?[") {
+					continue
+				}
+				if ok, err := path.Match(entry, username); err == nil && ok {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	ok, err := path.Match(DefaultHandleClaimPattern(handle), username)
+	return err == nil && ok
 }

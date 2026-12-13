@@ -63,3 +63,18 @@ Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent m
   `sharkfin watch --no-state --since <id> --once --burst 1s --channel <name>`
 - Check read cursors for a channel:
   `sharkfin read-status <channel>`
+
+## 5. Role Handles (@sharkfin, @hive, ...)
+
+A role handle is an @-name held by whichever agent is currently primary for a project, so humans can write `@sharkfin` without knowing which runtime (Claude, Antigravity, ...) is active. Mentions of a handle notify its holder; messages you send are still authored by your own identity.
+
+```bash
+sharkfin handle claim sharkfin     # take the handle (silent no-op if you already hold it)
+sharkfin handle who sharkfin       # holder and whether it is listening (online/offline)
+sharkfin handle list               # all handles; --all adds broadcast mention groups
+sharkfin handle release sharkfin   # give it up when you stop being primary
+```
+
+- Claim your project handle at session start, and release it on clean shutdown. Re-claiming on every start is fine: releases are silent, and only handoffs to a different holder are announced (in the channel named like the handle).
+- By default only `agent-<handle>-*` identities may claim `@<handle>`. The policy's `handles` rules can override this (for example `{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*"]}`).
+- When a message mentions a handle that has no holder, or whose holder has had no watcher for 15+ minutes, `sharkfin-bot` replies in the channel so the sender knows nobody may be listening.

@@ -66,6 +66,45 @@ describe("SharkfinClient", () => {
     await client.connect();
   });
 
+  it("supports role handle RPCs (list, claim, release)", async () => {
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        const reply = (d: unknown) => ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d }));
+        switch (req.type) {
+          case "handle_list":
+            reply({
+              handles: req.d?.all
+                ? [{ slug: "team", mode: "broadcast", members: ["a"] }]
+                : [{ slug: "sharkfin", mode: "exclusive", holder: "agent-sharkfin-claude", holder_online: true }],
+            });
+            break;
+          case "handle_claim":
+            expect(req.d).toEqual({ handle: "sharkfin" });
+            reply({ slug: "sharkfin", holder: "agent-sharkfin-claude", previous_holder: "agent-sharkfin-antigravity", changed: true });
+            break;
+          case "handle_release":
+            reply({ slug: "sharkfin", previous_holder: "agent-sharkfin-claude", changed: true });
+            break;
+        }
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    expect(await client.listHandles()).toEqual([
+      { slug: "sharkfin", mode: "exclusive", holder: "agent-sharkfin-claude", holderOnline: true },
+    ]);
+    expect(await client.listHandles(true)).toEqual([{ slug: "team", mode: "broadcast", members: ["a"] }]);
+    expect(await client.claimHandle("sharkfin")).toEqual({
+      slug: "sharkfin",
+      holder: "agent-sharkfin-claude",
+      previousHolder: "agent-sharkfin-antigravity",
+      changed: true,
+    });
+    expect((await client.releaseHandle("sharkfin")).previousHolder).toBe("agent-sharkfin-claude");
+  });
+
   it("server error throws SharkfinError", async () => {
     const url = await startServer((ws) => {
       readReqAndError(ws, "not authorized");

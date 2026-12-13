@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/log"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
+)
+
+// Claimable role handles (#sharkfin#3076, #sharkfin#3109, #adjutant#3149).
+//
+// A handle is an exclusive mention group: @sharkfin notifies whichever agent
+// currently holds it, so callers need not know whether the Claude or the
+// Antigravity runtime is primary. Message authorship stays with the concrete
+// identity. Handoffs to a different holder are announced in the handle's
+// project channel (the public channel named like the handle, when it exists);
+// releases and same-holder re-claims are silent. Mentions of
+// an unheld or unattended handle get an immediate notice instead of failing
+// silently.
+
+const (
+	handlesBotIdentityID  = "service:sharkfin-handles"
+	handlesBotUsername    = "sharkfin-bot"
+	handlesBotDisplayName = "Sharkfin"
+
+	// handleListenGrace is how long after its last watcher disconnected a
+	// holder still counts as listening (agents re-arm one-shot watches
+	// between tasks).
+	handleListenGrace = 15 * time.Minute
+)
+
+var (
+	errHandleClaimDenied   = errors.New("not allowed to claim this handle")
+	errHandleReleaseDenied = errors.New("only the current holder or an admin can release this handle")
+	errHandleNotHeld       = errors.New("handle is not held")
+)
+
+// listenChecker reports whether a username is currently reachable.
+type listenChecker interface {
+	IsOnline(username string) bool
+}
+
+type handleService struct {
+	store    domain.Store
+	hub      *Hub
+	presence listenChecker
+	policy   *policy.Reloader
+}
+
+// HandleView is the API shape for a handle (an exclusive or broadcast mention group).
+type HandleView struct {
+	Slug         string   `json:"slug"`
+	Mode         string   `json:"mode"`
+	Holder       string   `json:"holder,omitempty"`
+	HolderOnline bool     `json:"holder_online,omitempty"`
+	Members      []string `json:"members,omitempty"`
+	CreatedBy    string   `json:"created_by,omitempty"`
+}
+
+// HandleChange is the result of a claim or release.
+type HandleChange struct {
+	Slug           string `json:"slug"`
+	Holder         string `json:"holder,omitempty"`
+	PreviousHolder string `json:"previous_holder,omitempty"`
+	Changed        bool   `json:"changed"`
+}
+
+func (s *handleService) currentPolicy() *policy.Policy {
+	if s.policy == nil {
+		return nil
+	}
+	return s.policy.Current()
+}
+
+func (s *handleService) isAdmin(caller auth.Identity, username string) bool {
+	if pol := s.currentPolicy(); pol != nil && pol.IsSuperAdmin(caller.ID, caller.Username, caller.Groups) {
+		return true
+	}
+	if auth.IsStoredSuperAdmin(s.store, caller.ID, username) {
+		return true
+	}
+	ok, err := s.store.HasPermission(username, "manage_roles")
+	return err == nil && ok
+}
+
+func (s *handleService) listening(username string) bool {
+	if s.presence != nil && s.presence.IsOnline(username) {
+		return true
+	}
+	return s.hub != nil && s.hub.IsListening(username, handleListenGrace)
+}
+
+func validateHandleSlug(slug string) error {
+	if !slugRe.MatchString(slug) {
+		return fmt.Errorf("invalid handle: must match [a-zA-Z0-9_-]+")
+	}
+	if strings.EqualFold(slug, "all") {
+		return fmt.Errorf("reserved mention name: all")
+	}
+	return nil
+}
+
+// Claim makes the caller the holder of slug (creating the exclusive handle on
+// first claim). Re-claiming a held handle is a silent no-op.
+func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug string) (*HandleChange, error) {
+	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
+	if err := validateHandleSlug(slug); err != nil {
+		return nil, err
+	}
+	if other, err := s.store.GetIdentityByUsername(slug); err == nil && other != nil {
+		return nil, fmt.Errorf("handle conflicts with existing username: %s", slug)
+	}
+	if g, err := s.store.GetMentionGroup(slug); err == nil && g.Mode != domain.MentionGroupModeExclusive {
+		return nil, domain.ErrMentionGroupNotExclusive
+	}
+	if !s.currentPolicy().CanClaimHandle(caller.ID, ident.Username, caller.Groups, slug) && !s.isAdmin(caller, ident.Username) {
+		return nil, errHandleClaimDenied
+	}
+	prev, changed, err := s.store.ClaimHandle(slug, ident.ID)
+	if err != nil {
+		return nil, err
+	}
+	res := &HandleChange{Slug: slug, Holder: ident.Username, Changed: changed}
+	if changed {
+		res.PreviousHolder = prev
+	}
+	// Announce real handoffs only: a runner that released on shutdown and
+	// re-claims on boot (prev == itself) stays quiet.
+	if changed && prev != ident.Username {
+		if prev != "" {
+			s.announce(slug, fmt.Sprintf("**%s** claimed `@%s` (previously %s).", ident.Username, slug, prev))
+		} else {
+			s.announce(slug, fmt.Sprintf("**%s** claimed `@%s`.", ident.Username, slug))
+		}
+	}
+	return res, nil
+}
+
+// Release clears the holder of slug. Only the holder or an admin may release.
+func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, slug string) (*HandleChange, error) {
+	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
+	g, err := s.store.GetMentionGroup(slug)
+	if err != nil {
+		return nil, err
+	}
+	if g.Mode != domain.MentionGroupModeExclusive {
+		return nil, domain.ErrMentionGroupNotExclusive
+	}
+	if len(g.Members) == 0 {
+		return &HandleChange{Slug: slug, Changed: false}, nil
+	}
+	if g.Members[0] != ident.Username && !s.isAdmin(caller, ident.Username) {
+		return nil, errHandleReleaseDenied
+	}
+	prev, err := s.store.ReleaseHandle(slug)
+	if err != nil {
+		return nil, err
+	}
+	// Releases are silent: runners release on every shutdown. If the handle
+	// stays unheld, mentions of it get a WarnUnattended notice, and the next
+	// claim by someone else is announced as a handoff from prev.
+	return &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}, nil
+}
+
+func (s *handleService) view(g domain.MentionGroup) HandleView {
+	v := HandleView{Slug: g.Slug, Mode: g.Mode, CreatedBy: g.CreatedBy}
+	if v.Mode == "" {
+		v.Mode = domain.MentionGroupModeBroadcast
+	}
+	if v.Mode == domain.MentionGroupModeExclusive {
+		if len(g.Members) > 0 {
+			v.Holder = g.Members[0]
+			v.HolderOnline = s.listening(v.Holder)
+		}
+	} else {
+		v.Members = g.Members
+	}
+	return v
+}
+
+// Get returns one handle.
+func (s *handleService) Get(slug string) (*HandleView, error) {
+	g, err := s.store.GetMentionGroup(strings.TrimPrefix(strings.TrimSpace(slug), "@"))
+	if err != nil {
+		return nil, err
+	}
+	v := s.view(*g)
+	return &v, nil
+}
+
+// List returns all handles; exclusiveOnly filters out broadcast groups.
+func (s *handleService) List(exclusiveOnly bool) ([]HandleView, error) {
+	groups, err := s.store.ListMentionGroups()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HandleView, 0, len(groups))
+	for _, g := range groups {
+		if exclusiveOnly && g.Mode != domain.MentionGroupModeExclusive {
+			continue
+		}
+		out = append(out, s.view(g))
+	}
+	return out, nil
+}
+
+// mentionCandidates returns the distinct @tokens in body (outside code), in order.
+func mentionCandidates(body string) []string {
+	cleaned := stripCodeForMentions(body)
+	seen := make(map[string]bool)
+	var out []string
+	for _, match := range mentionRe.FindAllStringSubmatchIndex(cleaned, -1) {
+		if match[0] > 0 && !isMentionBoundary(cleaned[match[0]-1]) {
+			continue
+		}
+		u := cleaned[match[2]:match[3]]
+		if strings.EqualFold(u, "all") || seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	return out
+}
+
+// WarnUnattended posts a notice in ch when body mentions an exclusive handle
+// that has no holder, or whose holder has no active watcher. Only public
+// channels get notices (the bot is not added to private channels or DMs).
+func (s *handleService) WarnUnattended(ch *domain.Channel, senderUsername, body string) {
+	if s == nil || ch == nil || !ch.Public || ch.Type == "dm" || senderUsername == handlesBotUsername || senderUsername == alertmanagerUsername {
+		return
+	}
+	var notes []string
+	for _, tok := range mentionCandidates(body) {
+		if _, err := s.store.GetIdentityByUsername(tok); err == nil {
+			continue
+		}
+		g, err := s.store.GetMentionGroup(tok)
+		if err != nil || g.Mode != domain.MentionGroupModeExclusive {
+			continue
+		}
+		if len(g.Members) == 0 {
+			notes = append(notes, fmt.Sprintf("`@%s` has no holder, so nobody was notified. An agent can take it with `sharkfin handle claim %s`.", g.Slug, g.Slug))
+			continue
+		}
+		holder := g.Members[0]
+		if holder == senderUsername || s.listening(holder) {
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("`@%s` is held by %s, which has had no active watcher for %d+ minutes. It may be busy or down.", g.Slug, holder, int(handleListenGrace.Minutes())))
+	}
+	if len(notes) == 0 {
+		return
+	}
+	s.post(ch, fmt.Sprintf("@%s %s", senderUsername, strings.Join(notes, " ")))
+}
+
+// announce posts a holder-change notice in the handle's project channel: the
+// existing public channel named like the handle. No channel, no notice.
+func (s *handleService) announce(slug, text string) {
+	ch, err := s.store.GetChannelByName(slug)
+	if err != nil || ch == nil || !ch.Public || ch.IsArchived() {
+		return
+	}
+	s.post(ch, text)
+}
+
+func (s *handleService) post(ch *domain.Channel, body string) {
+	bot, err := s.store.UpsertIdentity(handlesBotIdentityID, handlesBotUsername, handlesBotDisplayName, "service", "service")
+	if err != nil {
+		log.Warn("handles: upsert bot identity", "err", err)
+		return
+	}
+	if ok, err := s.store.IsChannelMember(ch.ID, bot.ID); err == nil && !ok {
+		if err := s.store.AddChannelMember(ch.ID, bot.ID); err != nil {
+			log.Warn("handles: join channel", "channel", ch.Name, "err", err)
+			return
+		}
+	}
+	mentionIDs, mentionUsernames := resolveMentions(s.store, ch.ID, bot.ID, body)
+	sentAt := time.Now()
+	msgID, err := s.store.SendMessage(ch.ID, bot.ID, body, nil, mentionIDs, nil)
+	if err != nil {
+		log.Warn("handles: post notice", "channel", ch.Name, "err", err)
+		return
+	}
+	if s.hub != nil {
+		s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{
+			ID:         msgID,
+			ChannelID:  ch.ID,
+			IdentityID: bot.ID,
+			Body:       body,
+			CreatedAt:  sentAt,
+			From:       bot.Username,
+			FromType:   bot.Type,
+		}, mentionUsernames, nil, s.store, mentionIDs)
+	}
+}

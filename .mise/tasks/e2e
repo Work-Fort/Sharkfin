@@ -6,7 +6,9 @@
 set -euo pipefail
 
 export SHARKFIN_BINARY="${MISE_PROJECT_ROOT}/build/sharkfin"
-FLAGS=(-v -race -timeout 240s)
+# -count=1: the e2e module builds the daemon from the parent module, which Go's
+# test cache cannot see, so cached results would hide server regressions.
+FLAGS=(-v -race -count=1 -timeout 240s)
 if [[ -n "${SHARKFIN_DB:-}" ]]; then
   FLAGS+=(-p 1)
 fi

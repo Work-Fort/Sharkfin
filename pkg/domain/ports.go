@@ -89,6 +89,9 @@ type RoleStore interface {
 
 type MentionGroupStore interface {
 	CreateMentionGroup(slug string, createdByID string) (int64, error)
+	CreateMentionGroupWithMode(slug, createdByID, mode string) (int64, error)
+	ClaimHandle(slug, identityID string) (previousHolder string, changed bool, err error)
+	ReleaseHandle(slug string) (previousHolder string, err error)
 	DeleteMentionGroup(id int64) error
 	GetMentionGroup(slug string) (*MentionGroup, error)
 	ListMentionGroups() ([]MentionGroup, error)

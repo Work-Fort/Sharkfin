@@ -119,6 +119,9 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newMentionGroupListTool(), Handler: s.handleMentionGroupList},
 		server.ServerTool{Tool: newMentionGroupAddMemberTool(), Handler: s.handleMentionGroupAddMember},
 		server.ServerTool{Tool: newMentionGroupRemoveMemberTool(), Handler: s.handleMentionGroupRemoveMember},
+		server.ServerTool{Tool: newHandleClaimTool(), Handler: s.handleHandleClaim},
+		server.ServerTool{Tool: newHandleReleaseTool(), Handler: s.handleHandleRelease},
+		server.ServerTool{Tool: newHandleListTool(), Handler: s.handleHandleList},
 		server.ServerTool{Tool: newRegisterWebhookTool(), Handler: s.handleRegisterWebhook},
 		server.ServerTool{Tool: newUnregisterWebhookTool(), Handler: s.handleUnregisterWebhook},
 		server.ServerTool{Tool: newListWebhooksTool(), Handler: s.handleListWebhooks},
@@ -412,8 +415,17 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		Metadata:   metadata,
 	}
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
+	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), message)
 
 	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d)", msgID)), nil
+}
+
+func (s *SharkfinMCP) handles() *handleService {
+	svc := &handleService{store: s.store, hub: s.hub, policy: s.policy}
+	if s.presence != nil {
+		svc.presence = s.presence
+	}
+	return svc
 }
 
 func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -943,6 +955,9 @@ func (s *SharkfinMCP) handleMentionGroupAddMember(ctx context.Context, req mcp.C
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if g.Mode == domain.MentionGroupModeExclusive {
+		return mcp.NewToolResultError("exclusive handle: use handle_claim instead of adding members"), nil
+	}
 	if g.CreatedBy != usernameFromCtx(ctx) {
 		return mcp.NewToolResultError("only the group creator can manage members"), nil
 	}
@@ -1090,5 +1105,42 @@ func (s *SharkfinMCP) handleReactionList(ctx context.Context, req mcp.CallToolRe
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+// --- Role handle handlers ---
+
+func (s *SharkfinMCP) handleHandleClaim(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	ident, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	res, err := s.handles().Claim(callerFromCtx(ctx), ident, req.GetString("handle", ""))
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleHandleRelease(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	ident, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	res, err := s.handles().Release(callerFromCtx(ctx), ident, req.GetString("handle", ""))
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleHandleList(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	views, err := s.handles().List(!req.GetBool("all", false))
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(views)
 	return mcp.NewToolResultText(string(data)), nil
 }

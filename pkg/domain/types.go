@@ -15,6 +15,8 @@ var (
 	ErrSessionNotFound = errors.New("session not found")
 	// ErrChannelNotFound is returned when a requested channel does not exist.
 	ErrChannelNotFound = errors.New("channel not found")
+	// ErrMentionGroupNotExclusive is returned when claim/release targets a broadcast mention group.
+	ErrMentionGroupNotExclusive = errors.New("mention group is not a claimable (exclusive) handle")
 	// ErrChannelExists is returned when a target channel name is already taken.
 	ErrChannelExists = errors.New("channel name already exists")
 	// ErrCannotRenameDM is returned when attempting to rename a direct message channel.
@@ -341,9 +343,19 @@ type PolicyRevision struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// Mention group modes.
+const (
+	// MentionGroupModeBroadcast notifies every member (default).
+	MentionGroupModeBroadcast = "broadcast"
+	// MentionGroupModeExclusive is a claimable role handle with at most one
+	// holder (for example @sharkfin held by whichever agent is primary).
+	MentionGroupModeExclusive = "exclusive"
+)
+
 type MentionGroup struct {
 	ID        int64     `json:"id"`
 	Slug      string    `json:"slug"`
+	Mode      string    `json:"mode"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	Members   []string  `json:"members,omitempty"`
 	CreatedAt time.Time `json:"created_at,omitempty"`

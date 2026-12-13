@@ -20,7 +20,19 @@ import (
 
 var sharkfinBin string
 
+// hostSharkfinEnv lists ambient client settings exported by Step B mTLS agent
+// VMs. Subprocesses inherit os.Environ(), so leaving these set would point the
+// CLI/bridge/presence children at the real daemon over mTLS instead of the
+// per-test daemon.
+var hostSharkfinEnv = []string{
+	"SHARKFIN_CLIENT_CERT", "SHARKFIN_CLIENT_KEY", "SHARKFIN_CA_CERT", "SHARKFIN_DAEMON",
+	"SHARKFIN_IDENTITY", "SHARKFIN_CREDENTIALS_FILE", "SHARKFIN_TOKEN_FILE", "SHARKFIN_TOKEN",
+}
+
 func TestMain(m *testing.M) {
+	for _, k := range hostSharkfinEnv {
+		_ = os.Unsetenv(k)
+	}
 	tmpDir, err := os.MkdirTemp("", "sharkfin-e2e-bin-*")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create temp dir: %v\n", err)
@@ -372,6 +384,7 @@ func TestToolsList(t *testing.T) {
 		"grant_permission", "revoke_permission", "list_roles", "wait_for_messages",
 		"mention_group_create", "mention_group_delete", "mention_group_get",
 		"mention_group_list", "mention_group_add_member", "mention_group_remove_member",
+		"handle_claim", "handle_release", "handle_list",
 		"register_webhook", "unregister_webhook", "list_webhooks",
 		"reaction_add", "reaction_remove", "reaction_list",
 	}
@@ -3923,5 +3936,103 @@ func TestWSMentionGroupExpansion(t *testing.T) {
 	}, "u1")
 	if err != nil || env.OK == nil || !*env.OK {
 		t.Fatalf("unread: err=%v env=%+v", err, env)
+	}
+}
+
+func TestWSHandleClaimReleaseList(t *testing.T) {
+	maybeParallel(t)
+	addr, err := harness.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.StartDaemon(sharkfinBin, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopFatal(t)
+
+	connect := func(sub, name, typ string) *harness.WSClient {
+		t.Helper()
+		c, err := harness.NewWSClient(addr, d.SignJWT(sub, name, name, typ))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		c.Req("user_list", map[string]any{}, "prov-"+name)
+		return c
+	}
+	// Sentinel first so no test identity gets first-user-auto-admin.
+	connect("uuid-admin-bootstrap", "admin-bootstrap", "user")
+	claude := connect("uuid-claude", "agent-sharkfin-claude", "agent")
+	agy := connect("uuid-agy", "agent-sharkfin-antigravity", "agent")
+	kaz := connect("uuid-kaz", "kazw", "user")
+
+	type change struct {
+		Slug           string `json:"slug"`
+		Holder         string `json:"holder"`
+		PreviousHolder string `json:"previous_holder"`
+		Changed        bool   `json:"changed"`
+	}
+	req := func(c *harness.WSClient, typ string, d map[string]any, ref string) (harness.WSEnvelope, bool) {
+		t.Helper()
+		env, err := c.Req(typ, d, ref)
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		return env, env.OK != nil && *env.OK
+	}
+	mustChange := func(c *harness.WSClient, typ, ref string) change {
+		t.Helper()
+		env, ok := req(c, typ, map[string]any{"handle": "sharkfin"}, ref)
+		if !ok {
+			t.Fatalf("%s failed: %s", typ, env.D)
+		}
+		var ch change
+		if err := json.Unmarshal(env.D, &ch); err != nil {
+			t.Fatal(err)
+		}
+		return ch
+	}
+
+	if ch := mustChange(claude, "handle_claim", "h1"); !ch.Changed || ch.Holder != "agent-sharkfin-claude" {
+		t.Fatalf("first claim: %+v", ch)
+	}
+	if ch := mustChange(claude, "handle_claim", "h2"); ch.Changed {
+		t.Fatalf("re-claim should be a no-op: %+v", ch)
+	}
+	if env, ok := req(kaz, "handle_claim", map[string]any{"handle": "sharkfin"}, "h3"); ok {
+		t.Fatalf("kazw should not be allowed to claim by default: %s", env.D)
+	}
+	if ch := mustChange(agy, "handle_claim", "h4"); !ch.Changed || ch.PreviousHolder != "agent-sharkfin-claude" {
+		t.Fatalf("handoff: %+v", ch)
+	}
+
+	env, ok := req(kaz, "handle_list", map[string]any{}, "h5")
+	if !ok {
+		t.Fatalf("handle_list: %s", env.D)
+	}
+	var list struct {
+		Handles []struct {
+			Slug   string `json:"slug"`
+			Mode   string `json:"mode"`
+			Holder string `json:"holder"`
+		} `json:"handles"`
+	}
+	if err := json.Unmarshal(env.D, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Handles) != 1 || list.Handles[0].Slug != "sharkfin" || list.Handles[0].Mode != "exclusive" || list.Handles[0].Holder != "agent-sharkfin-antigravity" {
+		t.Fatalf("handle_list: %+v", list.Handles)
+	}
+
+	if env, ok := req(claude, "handle_release", map[string]any{"handle": "sharkfin"}, "h6"); ok {
+		t.Fatalf("non-holder release should fail: %s", env.D)
+	}
+	if ch := mustChange(agy, "handle_release", "h7"); !ch.Changed || ch.PreviousHolder != "agent-sharkfin-antigravity" {
+		t.Fatalf("release: %+v", ch)
+	}
+	// Re-claim after own release reports the last holder (silent restart path).
+	if ch := mustChange(agy, "handle_claim", "h8"); !ch.Changed || ch.PreviousHolder != "agent-sharkfin-antigravity" {
+		t.Fatalf("re-claim after release: %+v", ch)
 	}
 }

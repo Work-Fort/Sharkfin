@@ -162,6 +162,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetPolicy(polReloader)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
+	rest.SetPresence(presenceHandler)
 
 	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
 		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +213,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("PUT /api/v1/admin/policy", mw(http.HandlerFunc(rest.handleAdminSetPolicy)))
 		mux.Handle("POST /api/v1/admin/policy/import", mw(http.HandlerFunc(rest.handleAdminImportPolicy)))
 		mux.Handle("GET /api/v1/admin/policy/revisions", mw(http.HandlerFunc(rest.handleAdminListPolicyRevisions)))
+		mux.Handle("GET /api/v1/handles", mw(http.HandlerFunc(rest.handleListHandles)))
+		mux.Handle("GET /api/v1/handles/{slug}", mw(http.HandlerFunc(rest.handleGetHandle)))
+		mux.Handle("POST /api/v1/handles/{slug}/claim", mw(http.HandlerFunc(rest.handleClaimHandle)))
+		mux.Handle("POST /api/v1/handles/{slug}/release", mw(http.HandlerFunc(rest.handleReleaseHandle)))
 	}
 
 	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{

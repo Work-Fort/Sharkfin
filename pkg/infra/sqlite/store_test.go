@@ -1854,3 +1854,66 @@ func TestStoreImplementsDomainStore(t *testing.T) {
 	// This test validates the compile-time check at the top of store.go.
 	var _ domain.Store = (*Store)(nil)
 }
+
+func TestClaimAndReleaseHandle(t *testing.T) {
+	s := newTestStore(t)
+	claudeID := upsertIdentity(t, s, "uuid-agent-x-claude", "agent-x-claude")
+	agyID := upsertIdentity(t, s, "uuid-agent-x-antigravity", "agent-x-antigravity")
+
+	// First claim creates an exclusive handle.
+	prev, changed, err := s.ClaimHandle("x", claudeID)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Empty(t, prev)
+	g, err := s.GetMentionGroup("x")
+	require.NoError(t, err)
+	require.Equal(t, domain.MentionGroupModeExclusive, g.Mode)
+	require.Equal(t, []string{"agent-x-claude"}, g.Members)
+
+	// Re-claim is a no-op.
+	prev, changed, err = s.ClaimHandle("x", claudeID)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, "agent-x-claude", prev)
+
+	// Handoff replaces the single holder.
+	prev, changed, err = s.ClaimHandle("x", agyID)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "agent-x-claude", prev)
+	expanded, err := s.ExpandMentionGroups([]string{"x"})
+	require.NoError(t, err)
+	require.Equal(t, []string{agyID}, expanded["x"])
+
+	// Release clears it; releasing again reports no previous holder.
+	prev, err = s.ReleaseHandle("x")
+	require.NoError(t, err)
+	require.Equal(t, "agent-x-antigravity", prev)
+	prev, err = s.ReleaseHandle("x")
+	require.NoError(t, err)
+	require.Empty(t, prev)
+	g, err = s.GetMentionGroup("x")
+	require.NoError(t, err)
+	require.Empty(t, g.Members)
+
+	// Re-claim after release reports the last holder as previous.
+	prev, changed, err = s.ClaimHandle("x", agyID)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "agent-x-antigravity", prev)
+	_, err = s.ReleaseHandle("x")
+	require.NoError(t, err)
+
+	// Broadcast groups are not claimable; unknown handles cannot be released.
+	_, err = s.CreateMentionGroup("team", claudeID)
+	require.NoError(t, err)
+	g, err = s.GetMentionGroup("team")
+	require.NoError(t, err)
+	require.Equal(t, domain.MentionGroupModeBroadcast, g.Mode)
+	_, _, err = s.ClaimHandle("team", claudeID)
+	require.ErrorIs(t, err, domain.ErrMentionGroupNotExclusive)
+	_, err = s.ReleaseHandle("team")
+	require.ErrorIs(t, err, domain.ErrMentionGroupNotExclusive)
+	_, err = s.ReleaseHandle("missing")
+	require.Error(t, err)
+}

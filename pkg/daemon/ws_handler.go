@@ -332,6 +332,18 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.handleWSMentionGroupRemoveMember(sendCh, req.Ref, req.D, username)
 			}
+		case "handle_claim", "handle_release":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSHandleMutate(sendCh, req.Ref, req.D, caller, username, req.Type)
+			}
+		case "handle_list":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSHandleList(sendCh, req.Ref, req.D)
+			}
 		case "reaction_add":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -720,6 +732,15 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		Metadata:   d.Metadata,
 	}
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
+	h.handles().WarnUnattended(ch, username, d.Body)
+}
+
+func (h *WSHandler) handles() *handleService {
+	svc := &handleService{store: h.store, hub: h.hub, policy: h.policy}
+	if h.presence != nil {
+		svc.presence = h.presence
+	}
+	return svc
 }
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
@@ -1161,6 +1182,10 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	if g.Mode == domain.MentionGroupModeExclusive {
+		sendError(sendCh, ref, "exclusive handle: use handle_claim instead of adding members")
+		return
+	}
 	if g.CreatedBy != username {
 		sendError(sendCh, ref, "only the group creator can manage members")
 		return
@@ -1297,4 +1322,45 @@ func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD 
 		return
 	}
 	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSHandleMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, op string) {
+	var d struct {
+		Handle string `json:"handle"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	ident, err := h.store.GetIdentityByUsername(username)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	var res *HandleChange
+	if op == "handle_claim" {
+		res, err = h.handles().Claim(caller, ident, d.Handle)
+	} else {
+		res, err = h.handles().Release(caller, ident, d.Handle)
+	}
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSHandleList(sendCh chan<- []byte, ref string, rawD json.RawMessage) {
+	var d struct {
+		All bool `json:"all"`
+	}
+	if len(rawD) > 0 {
+		_ = json.Unmarshal(rawD, &d)
+	}
+	views, err := h.handles().List(!d.All)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, map[string]any{"handles": views})
 }

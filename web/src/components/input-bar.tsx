@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import type { Channel, User } from '@workfort/sharkfin-client';
+import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
 import { clearDraft, loadDraft, saveDraft } from '../lib/drafts';
@@ -25,12 +25,15 @@ interface InputBarProps {
   insertRequest?: { text: string; seq: number } | null;
   onSend: (body: string) => void;
   users?: User[];
+  /** Role handles (e.g. @sharkfin) offered in @-autocomplete. */
+  handles?: Handle[];
   channels?: Channel[];
 }
 
 type AutocompleteItem =
   | { kind: '@'; label: string; value: string; user: User }
   | { kind: '@'; label: string; value: string; broadcast: true; description: string }
+  | { kind: '@'; label: string; value: string; handle: Handle }
   | { kind: '#'; label: string; value: string; channel: Channel };
 
 /**
@@ -115,12 +118,25 @@ export function InputBar(props: InputBarProps) {
 
     if (active.kind === '@') {
       const q = active.query.trim().toLowerCase();
-      const userItems: AutocompleteItem[] = filterUsers(props.users ?? [], active.query).map((user) => ({
-        kind: '@',
-        label: user.username,
-        value: user.username,
-        user,
-      }));
+      const handleItems: AutocompleteItem[] = (props.handles ?? [])
+        .filter((h) => h.mode === 'exclusive' && (q === '' || h.slug.toLowerCase().includes(q)))
+        .sort((a, b) => {
+          const ap = a.slug.toLowerCase().startsWith(q) ? 0 : 1;
+          const bp = b.slug.toLowerCase().startsWith(q) ? 0 : 1;
+          return ap - bp || a.slug.localeCompare(b.slug);
+        })
+        .map((handle) => ({ kind: '@', label: handle.slug, value: handle.slug, handle }));
+      const userItems: AutocompleteItem[] = [
+        // Role handles first when they prefix-match (typing "@shark" offers @sharkfin before its agents).
+        ...handleItems.filter((h) => h.label.toLowerCase().startsWith(q)),
+        ...filterUsers(props.users ?? [], active.query).map((user) => ({
+          kind: '@' as const,
+          label: user.username,
+          value: user.username,
+          user,
+        })),
+        ...handleItems.filter((h) => !h.label.toLowerCase().startsWith(q)),
+      ];
       if (!props.isDM && (q === '' || 'all'.startsWith(q))) {
         const allItem: AutocompleteItem = {
           kind: '@',
@@ -560,6 +576,18 @@ export function InputBar(props: InputBarProps) {
                           </Show>
                           <void-spacer />
                           <void-status-dot status={presenceStatusFor(u())} />
+                        </>
+                      )}
+                    </Match>
+                    <Match when={item.kind === '@' && 'handle' in item && item.handle}>
+                      {(h) => (
+                        <>
+                          <void-avatar initials="@" alt={h().slug} size="sm" />
+                          <span class="sf-autocomplete__name">{h().slug}</span>
+                          <void-badge size="sm" variant="outline" color="info">handle</void-badge>
+                          <void-spacer />
+                          <span class="sf-autocomplete__desc">{h().holder ? `→ ${h().holder}` : 'unheld'}</span>
+                          <void-status-dot status={h().holder && h().holderOnline ? 'online' : 'offline'} />
                         </>
                       )}
                     </Match>
