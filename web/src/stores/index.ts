@@ -4,6 +4,7 @@ import { getClient } from '../client';
 import { createChannelStore } from './channels';
 import { createMessageStore } from './messages';
 import { createUserStore } from './users';
+import { createHandleStore } from './handles';
 import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
@@ -35,6 +36,7 @@ function createStores() {
   const channels = createChannelStore(client);
   const messages = createMessageStore(client, channels.activeChannel);
   const users = createUserStore(client);
+  const handles = createHandleStore(client);
   const unread = createUnreadStore(
     client,
     channels.activeChannel,
@@ -45,7 +47,7 @@ function createStores() {
     currentUsername,
   );
   const readCursors = createReadCursorStore(client, channels.activeChannel);
-  return { channels, messages, users, unread, readCursors, permissions: _permissions! };
+  return { channels, messages, users, handles, unread, readCursors, permissions: _permissions! };
 }
 
 function refreshAll(): void {
@@ -58,6 +60,7 @@ function refreshAll(): void {
   client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
   client.dmList().then((dms) => stores.channels.setDms?.(dms)).catch(() => {});
   client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
+  stores.handles.refresh().catch(() => {});
   client
     .unreadCounts()
     .then((counts) => {

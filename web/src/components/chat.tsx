@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import type { BroadcastMessage, Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
@@ -117,8 +117,17 @@ function ChatContent(props: { route?: string; username?: string }) {
     rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
   });
   const [pendingChannelRef, setPendingChannelRef] = createSignal(initialTarget?.channel ?? '');
-  const [pendingMessageId, setPendingMessageId] = createSignal<number | null>(initialTarget?.messageId ?? null);
-  const [highlightMessageId, setHighlightMessageId] = createSignal<number | null>(null);
+  const [pendingMessageTarget, setPendingMessageTarget] = createSignal<{
+    channel: string | null;
+    messageId: number;
+  } | null>(initialTarget?.messageId != null ? { channel: null, messageId: initialTarget.messageId } : null);
+  // A highlight belongs to one channel, so effect ordering on a channel switch
+  // cannot clear the new channel's highlight or leak the old one.
+  const [highlight, setHighlight] = createSignal<{ channel: string; messageId: number } | null>(null);
+  const highlightMessageId = () => {
+    const h = highlight();
+    return h && h.channel === channels.activeChannel() ? h.messageId : null;
+  };
   const [highlightSeq, setHighlightSeq] = createSignal(0);
   const [insertRequest, setInsertRequest] = createSignal<{ text: string; seq: number } | null>(null);
   // Message Info drawer (#sharkfin#3027): id of the message shown, or null when closed.
@@ -127,19 +136,38 @@ function ChatContent(props: { route?: string; username?: string }) {
     const id = infoMessageId();
     return id == null ? undefined : messages.messages().find((m) => m.id === id);
   };
-  createEffect(on(() => channels.activeChannel(), () => setInfoMessageId(null), { defer: true }));
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  let deepLinkLoadSeq = 0;
 
   onCleanup(() => clearTimeout(highlightTimer));
 
+  function clearHighlight() {
+    clearTimeout(highlightTimer);
+    highlightTimer = undefined;
+    setHighlight(null);
+  }
+
   function activateHighlight(msgId: number) {
     clearTimeout(highlightTimer);
-    setHighlightMessageId(msgId);
+    setHighlight({ channel: channels.activeChannel(), messageId: msgId });
     setHighlightSeq((n) => n + 1);
     highlightTimer = setTimeout(() => {
-      setHighlightMessageId((cur) => (cur === msgId ? null : cur));
+      setHighlight((cur) => (cur?.messageId === msgId ? null : cur));
     }, 3500);
   }
+
+  createEffect(on(
+    () => channels.activeChannel(),
+    (ch) => {
+      setInfoMessageId(null);
+      const h = highlight();
+      if (h && h.channel !== ch) {
+        deepLinkLoadSeq++;
+        clearHighlight();
+      }
+    },
+    { defer: true },
+  ));
 
   const resolveChannelRef = (ref: string): string | null => {
     const norm = ref.replace(/^#/, '').trim();
@@ -155,21 +183,29 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (target.channel) {
       const resolved = resolveChannelRef(target.channel);
       if (resolved) {
-        setPendingChannelRef('');
-        if (target.messageId != null) {
-          setPendingMessageId(target.messageId);
-        }
-        channels.setActiveChannel(resolved);
+        batch(() => {
+          setPendingChannelRef('');
+          if (target.messageId != null) {
+            setPendingMessageTarget({ channel: resolved, messageId: target.messageId });
+          } else {
+            setPendingMessageTarget(null);
+          }
+          channels.setActiveChannel(resolved);
+        });
         return;
       }
-      setPendingChannelRef(target.channel);
-      if (target.messageId != null) {
-        setPendingMessageId(target.messageId);
-      }
+      batch(() => {
+        setPendingChannelRef(target.channel!);
+        if (target.messageId != null) {
+          setPendingMessageTarget({ channel: null, messageId: target.messageId });
+        } else {
+          setPendingMessageTarget(null);
+        }
+      });
       return;
     }
     if (target.messageId != null) {
-      setPendingMessageId(target.messageId);
+      setPendingMessageTarget({ channel: channels.activeChannel() || null, messageId: target.messageId });
     }
   }
 
@@ -215,6 +251,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         switcherOpen() ||
         inviteOpen() ||
         renameOpen() ||
+        archiveOpen() ||
         Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
       if (modalOpen) return;
 
@@ -233,6 +270,14 @@ function ChatContent(props: { route?: string; username?: string }) {
       }
 
       if (e.key === 'Escape') {
+        if (infoMessageId() != null) {
+          e.preventDefault();
+          setInfoMessageId(null);
+          return;
+        }
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
+          return;
+        }
         const active = channels.activeChannel();
         if (active) {
           unreadStore?.markChannelRead?.(active);
@@ -282,8 +327,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (pending) {
       const resolved = resolveChannelRef(pending);
       if (resolved) {
-        setPendingChannelRef('');
-        channels.setActiveChannel(resolved);
+        batch(() => {
+          setPendingChannelRef('');
+          setPendingMessageTarget((cur) => (cur ? { ...cur, channel: resolved } : null));
+          channels.setActiveChannel(resolved);
+        });
         return;
       }
     }
@@ -297,16 +345,33 @@ function ChatContent(props: { route?: string; username?: string }) {
   createEffect(() => {
     const active = channels.activeChannel();
     const pendingCh = pendingChannelRef();
-    const msgId = pendingMessageId();
-    if (!active || pendingCh || msgId == null) return;
-    setPendingMessageId(null);
+    const pending = pendingMessageTarget();
+    if (!active || pendingCh || !pending) return;
+    if (pending.channel != null && pending.channel !== active) return;
+
+    const msgId = pending.messageId;
+    setPendingMessageTarget(null);
+    const loadSeq = ++deepLinkLoadSeq;
+
     if (messages.messages().some((m) => m.id === msgId)) {
       activateHighlight(msgId);
       return;
     }
-    const loader = (messages as { loadAroundMessage?: (id: number) => Promise<void> }).loadAroundMessage;
+
+    const loader = (messages as { loadAroundMessage?: (id: number) => Promise<boolean | void> }).loadAroundMessage;
     if (loader) {
-      void loader(msgId).then(() => activateHighlight(msgId));
+      // Suppress auto-scroll-to-bottom immediately while history around msgId loads,
+      // then start the 3.5s highlight timer once the target message is loaded.
+      clearTimeout(highlightTimer);
+      setHighlight({ channel: active, messageId: msgId });
+      void loader(msgId).then((loaded) => {
+        if (loadSeq !== deepLinkLoadSeq || channels.activeChannel() !== active) return;
+        if (loaded === false) {
+          setHighlight((cur) => (cur?.messageId === msgId ? null : cur));
+          return;
+        }
+        activateHighlight(msgId);
+      });
     } else {
       activateHighlight(msgId);
     }
@@ -329,26 +394,35 @@ function ChatContent(props: { route?: string; username?: string }) {
     return userPresenceStatus(users.users().find((u) => u.username === peer));
   });
   // Role handles (@sharkfin etc.) for autocomplete and mention highlighting.
-  const [handles, setHandles] = createSignal<Handle[]>([]);
-  const refreshHandles = () => {
-    const client = getClient() as { listHandles?: () => Promise<Handle[]> };
-    client.listHandles?.().then(setHandles).catch(() => {});
-  };
-  createEffect(on(() => channels.activeChannel(), refreshHandles));
-  // Claims, handoffs, and releases push handle.changed; refresh so a handle
-  // claimed after page load highlights and autocompletes without a reload.
-  {
+  // Use the first-class handle store when available (refreshed on handle.changed,
+  // reconnect, and focus/visibility), falling back to a local signal for minimal mocks.
+  const storeHandles = (stores as { handles?: { handles: () => Handle[]; refresh?: () => Promise<void> } }).handles;
+  const [fallbackHandles, setFallbackHandles] = createSignal<Handle[]>([]);
+  if (!storeHandles) {
+    const refreshFallbackHandles = () => {
+      const client = getClient() as { listHandles?: () => Promise<Handle[]> };
+      client.listHandles?.().then(setFallbackHandles).catch(() => {});
+    };
+    refreshFallbackHandles();
     const client = getClient() as {
       on?: (ev: string, fn: () => void) => void;
       off?: (ev: string, fn: () => void) => void;
     };
-    client.on?.('handle.changed', refreshHandles);
-    client.on?.('reconnect', refreshHandles);
+    client.on?.('handle.changed', refreshFallbackHandles);
+    client.on?.('reconnect', refreshFallbackHandles);
     onCleanup(() => {
-      client.off?.('handle.changed', refreshHandles);
-      client.off?.('reconnect', refreshHandles);
+      client.off?.('handle.changed', refreshFallbackHandles);
+      client.off?.('reconnect', refreshFallbackHandles);
     });
   }
+  const handles = () => (storeHandles ? storeHandles.handles() : fallbackHandles());
+  const handlesBySlug = createMemo(() => {
+    const map = new Map<string, Handle>();
+    for (const h of handles()) {
+      if (h.mode === 'exclusive') map.set(h.slug, h);
+    }
+    return map;
+  });
   const knownUsers = createMemo(
     () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
   );
@@ -467,7 +541,7 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   async function handleSend(body: string) {
     setSendError('');
-    setHighlightMessageId(null);
+    clearHighlight();
     setSendScrollSeq((n) => n + 1);
     try {
       await messages.sendMessage(body);
@@ -520,6 +594,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 channel={channels.activeChannel()}
                 messages={messages.messages()}
                 knownUsers={knownUsers()}
+                handlesBySlug={handlesBySlug()}
                 knownChannels={knownChannels()}
                 onSelectChannel={(ch) => channels.setActiveChannel(ch)}
                 onNavigateDeepLink={navigateToDeepLink}

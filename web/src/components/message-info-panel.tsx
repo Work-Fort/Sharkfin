@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import type { Message } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, initialsFor } from '../lib/date';
 import { buildMessagePermalink, formatMessageReference } from '../lib/deeplink';
@@ -21,6 +21,15 @@ interface MessageInfoPanelProps {
 export function MessageInfoPanel(props: MessageInfoPanelProps) {
   const [copied, setCopied] = createSignal<'link' | 'ref' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  createEffect(on(
+    () => props.message?.id,
+    () => {
+      clearTimeout(copiedTimer);
+      setCopied(null);
+    },
+    { defer: true },
+  ));
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !e.defaultPrevented) props.onClose();

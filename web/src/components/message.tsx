@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
-import type { ReactionGroup } from '@workfort/sharkfin-client';
+import type { Handle, ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
@@ -71,6 +71,7 @@ interface MessageProps {
   infoActive?: boolean;
   currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
+  handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
@@ -294,9 +295,21 @@ export function Message(props: MessageProps) {
     <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
       {(seg) => {
         if (seg.type === 'mention') {
-          const isSelf = seg.value.toLowerCase() === 'all' || props.currentUsername === seg.value;
+          const handle = props.handlesBySlug?.get(seg.value);
+          const isSelf =
+            seg.value.toLowerCase() === 'all' ||
+            props.currentUsername === seg.value ||
+            Boolean(props.currentUsername && handle?.holder === props.currentUsername);
+          const handleTitle = handle
+            ? handle.holder
+              ? `@${handle.slug} → ${handle.holder} (${handle.holderOnline ? 'online' : 'offline'})`
+              : `@${handle.slug} (unheld)`
+            : undefined;
           return (
-            <span class={isSelf ? 'sf-mention sf-mention--self' : 'sf-mention'}>
+            <span
+              class={isSelf ? 'sf-mention sf-mention--self' : 'sf-mention'}
+              title={handleTitle}
+            >
               @{seg.value}
             </span>
           );
