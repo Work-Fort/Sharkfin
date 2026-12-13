@@ -314,6 +314,9 @@ func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolR
 	if !checkPolicyChannel(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, "manage") {
 		return mcp.NewToolResultError("permission denied by policy: manage " + ch.Name), nil
 	}
+	if ch.Type == "dm" {
+		return mcp.NewToolResultError(errInviteDM.Error()), nil
+	}
 
 	isMember, err := s.store.IsChannelMember(ch.ID, caller.ID)
 	if err != nil {

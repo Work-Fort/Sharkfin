@@ -572,6 +572,10 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "permission denied by policy: manage "+ch.Name)
 		return
 	}
+	if ch.Type == "dm" {
+		sendError(sendCh, ref, errInviteDM.Error())
+		return
+	}
 
 	isMember, err := h.store.IsChannelMember(ch.ID, callerID)
 	if err != nil {
@@ -622,6 +626,10 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 	}
 	if isMember {
 		sendError(sendCh, ref, "already a member")
+		return
+	}
+	if err := selfJoinError(ch); err != nil {
+		sendError(sendCh, ref, err.Error())
 		return
 	}
 

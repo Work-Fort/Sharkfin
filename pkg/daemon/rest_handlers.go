@@ -407,6 +407,10 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	if err := selfJoinError(ch); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	if err := h.store.AddChannelMember(ch.ID, identity.ID); err != nil {
 		log.Error("rest: join channel", "err", err)
 		http.Error(w, "join channel failed", http.StatusInternalServerError)
@@ -521,6 +525,20 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
+	}
+	// DMs always require membership. Private channels do too unless a policy is
+	// active, in which case its rules (checked above) decide.
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			log.Error("rest: check membership", "err", err)
+			http.Error(w, "send message failed", http.StatusInternalServerError)
+			return
+		}
+		if !isMember {
+			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+			return
+		}
 	}
 	if ch.IsArchived() {
 		http.Error(w, domain.ErrChannelArchived.Error(), http.StatusConflict)
