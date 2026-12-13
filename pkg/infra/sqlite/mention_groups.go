@@ -181,20 +181,18 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if _, err := tx.Exec(
+		"INSERT OR IGNORE INTO mention_groups (slug, created_by, mode) VALUES (?, ?, ?)",
+		slug, identityID, domain.MentionGroupModeExclusive,
+	); err != nil {
+		return "", false, fmt.Errorf("create handle: %w", err)
+	}
 	var groupID int64
 	var mode string
-	err = tx.QueryRow("SELECT id, mode FROM mention_groups WHERE slug = ?", slug).Scan(&groupID, &mode)
-	switch {
-	case err == sql.ErrNoRows:
-		if _, err := tx.Exec("INSERT INTO mention_groups (slug, created_by, mode) VALUES (?, ?, ?)", slug, identityID, domain.MentionGroupModeExclusive); err != nil {
-			return "", false, fmt.Errorf("create handle: %w", err)
-		}
-		if err := tx.QueryRow("SELECT id FROM mention_groups WHERE slug = ?", slug).Scan(&groupID); err != nil {
-			return "", false, fmt.Errorf("create handle: %w", err)
-		}
-	case err != nil:
+	if err := tx.QueryRow("SELECT id, mode FROM mention_groups WHERE slug = ?", slug).Scan(&groupID, &mode); err != nil {
 		return "", false, fmt.Errorf("claim handle: %w", err)
-	case mode != domain.MentionGroupModeExclusive:
+	}
+	if mode != domain.MentionGroupModeExclusive {
 		return "", false, domain.ErrMentionGroupNotExclusive
 	}
 
