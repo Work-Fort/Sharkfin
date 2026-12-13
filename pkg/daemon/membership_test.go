@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -189,4 +190,141 @@ func TestMCPInviteRejectsDM(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	requireMember(t, store, ids["dm-alice-bob"], "eve", false)
+}
+
+// forBothPolicyModes runs fn without a policy and again with permissivePolicy.
+func forBothPolicyModes(t *testing.T, fn func(t *testing.T, withPolicy bool)) {
+	t.Helper()
+	t.Run("no policy", func(t *testing.T) { fn(t, false) })
+	t.Run("active policy", func(t *testing.T) { fn(t, true) })
+}
+
+// seedMessages posts one message from alice into every fixture channel.
+func seedMessages(t *testing.T, store domain.Store, ids map[string]int64) {
+	t.Helper()
+	alice, err := store.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	for name, id := range ids {
+		_, err := store.SendMessage(id, alice.ID, "hello "+name, nil, nil, nil)
+		require.NoError(t, err)
+	}
+}
+
+func requireNoReadCursor(t *testing.T, store domain.Store, channelID int64, username string) {
+	t.Helper()
+	ident, err := store.GetIdentityByUsername(username)
+	require.NoError(t, err)
+	cursors, err := store.GetChannelReadCursors(channelID)
+	require.NoError(t, err)
+	for _, c := range cursors {
+		require.NotEqual(t, ident.ID, c.IdentityID, "read cursor advanced for %s", username)
+	}
+}
+
+func TestWSUnreadListAndNotifyMembership(t *testing.T) {
+	forBothPolicyModes(t, func(t *testing.T, withPolicy bool) {
+		env := newWSTestEnv(t)
+		ids := membershipFixture(t, env.store)
+		seedMessages(t, env.store, ids)
+		if withPolicy {
+			env.wh.SetPolicy(permissivePolicy(t))
+		}
+		alice := connectUser(t, env, "alice")
+		bob := connectUser(t, env, "bob")
+		eve := connectUser(t, env, "eve")
+		root := connectUser(t, env, "root")
+
+		for user, conn := range map[string]*websocket.Conn{"eve": eve, "root": root} {
+			for _, ch := range []string{"secret", "dm-alice-bob"} {
+				res := wsReq(t, conn, "unread_messages", map[string]any{"channel": ch}, "unread-"+ch)
+				require.False(t, res.OK != nil && *res.OK, "%s reads %s", user, ch)
+				require.NotContains(t, fmt.Sprint(res.D), "hello", "%s reads %s", user, ch)
+				requireNoReadCursor(t, env.store, ids[ch], user)
+
+				res = wsReq(t, conn, "channel_notify", map[string]any{"channel": ch, "level": "all"}, "notify-"+ch)
+				require.False(t, res.OK != nil && *res.OK, "%s notify %s", user, ch)
+				requireMember(t, env.store, ids[ch], user, false)
+			}
+		}
+		for ch := range ids {
+			res := wsReq(t, bob, "unread_messages", map[string]any{"channel": ch}, "member-"+ch)
+			require.Contains(t, fmt.Sprint(res.D), "hello "+ch)
+		}
+		res := wsReq(t, eve, "unread_messages", map[string]any{"channel": "open"}, "public")
+		require.Contains(t, fmt.Sprint(res.D), "hello open")
+
+		// Private channels are listed to their members only.
+		res = wsReq(t, eve, "channel_list", nil, "list-eve")
+		require.Contains(t, fmt.Sprint(res.D), "open")
+		require.NotContains(t, fmt.Sprint(res.D), "secret")
+		res = wsReq(t, alice, "channel_list", nil, "list-alice")
+		require.Contains(t, fmt.Sprint(res.D), "secret")
+	})
+}
+
+func TestMCPUnreadMembership(t *testing.T) {
+	forBothPolicyModes(t, func(t *testing.T, withPolicy bool) {
+		store, hub, _ := notifTestSetup(t)
+		ids := membershipFixture(t, store)
+		seedMessages(t, store, ids)
+		srv := NewSharkfinMCP(store, hub, nil, "test")
+		if withPolicy {
+			srv.SetPolicy(permissivePolicy(t))
+		}
+		unread := func(user, ch string) *mcp.CallToolResult {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = map[string]any{"channel": ch}
+			ctx := context.WithValue(t.Context(), usernameKey, user)
+			ctx = context.WithValue(ctx, callerKey, auth.Identity{ID: "uuid-" + user, Username: user, Type: "user"})
+			res, err := srv.handleUnreadMessages(ctx, req)
+			require.NoError(t, err)
+			return res
+		}
+
+		for _, ch := range []string{"secret", "dm-alice-bob"} {
+			require.True(t, unread("eve", ch).IsError, ch)
+			requireNoReadCursor(t, store, ids[ch], "eve")
+			require.False(t, unread("alice", ch).IsError, ch)
+		}
+		require.False(t, unread("eve", "open").IsError)
+	})
+}
+
+func TestRESTListAndNotifyMembership(t *testing.T) {
+	forBothPolicyModes(t, func(t *testing.T, withPolicy bool) {
+		store, hub, _ := notifTestSetup(t)
+		ids := membershipFixture(t, store)
+		rest := NewRESTHandler(store, hub, nil)
+		if withPolicy {
+			rest.SetPolicy(permissivePolicy(t))
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/v1/channels", rest.handleListChannels)
+		mux.HandleFunc("PUT /api/v1/channels/{channel}/notify", rest.handleSetChannelNotify)
+
+		do := func(user, method, path, body string) (int, string) {
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{
+				ID: "uuid-" + user, Username: user, DisplayName: user, Type: "user",
+			}))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			return rec.Code, rec.Body.String()
+		}
+
+		for _, user := range []string{"eve", "root"} {
+			for _, ch := range []string{"secret", "dm-alice-bob"} {
+				code, _ := do(user, http.MethodPut, "/api/v1/channels/"+ch+"/notify", `{"level":"all"}`)
+				require.Equal(t, http.StatusForbidden, code, "%s notify %s", user, ch)
+				requireMember(t, store, ids[ch], user, false)
+			}
+			// An active policy decides discovery, which keeps break-glass.
+			code, body := do(user, http.MethodGet, "/api/v1/channels", "")
+			require.Equal(t, http.StatusOK, code)
+			require.Contains(t, body, `"open"`)
+			require.Equal(t, withPolicy, strings.Contains(body, `"secret"`), "%s lists secret", user)
+		}
+		_, body := do("alice", http.MethodGet, "/api/v1/channels", "")
+		require.Contains(t, body, `"secret"`)
+	})
 }

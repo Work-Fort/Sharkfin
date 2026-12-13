@@ -461,6 +461,11 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		if ch.IsArchived() && !d.IncludeArchived {
 			continue
 		}
+		// Non-members cannot read or join a private channel over WS, so
+		// listing it would only leak its name.
+		if !ch.Public && !ch.Member {
+			continue
+		}
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
@@ -664,7 +669,7 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
-	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+	if ch.Type == "dm" || !ch.Public {
 		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
 		if err != nil {
 			sendError(sendCh, ref, err.Error())
@@ -858,6 +863,15 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		}
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
+			return
+		}
+		ok, err := canReadUnread(h.store, ch, identityID)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		if !ok {
+			sendError(sendCh, ref, errJoinNotParticipant.Error())
 			return
 		}
 		channelID = &ch.ID

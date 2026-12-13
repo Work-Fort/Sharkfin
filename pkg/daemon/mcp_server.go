@@ -455,6 +455,13 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
+		ok, err := canReadUnread(s.store, ch, identity.ID)
+		if err != nil {
+			return nil, fmt.Errorf("check membership: %w", err)
+		}
+		if !ok {
+			return mcp.NewToolResultError(errJoinNotParticipant.Error()), nil
+		}
 		channelID = &ch.ID
 	}
 

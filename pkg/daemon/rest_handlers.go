@@ -255,6 +255,11 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		if ch.IsArchived() && !includeArchived {
 			continue
 		}
+		// With no active policy, private channels are members only. An active
+		// policy decides instead, which keeps super_admin discovery.
+		if !ch.Public && !ch.Member && (h.policy == nil || h.policy.Current() == nil) {
+			continue
+		}
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
@@ -481,7 +486,7 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+	if ch.Type == "dm" || !ch.Public {
 		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
 		if err != nil {
 			log.Error("rest: check channel membership", "err", err)
