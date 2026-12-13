@@ -70,6 +70,7 @@ export function MessageArea(props: MessageAreaProps) {
   let anchorAdjustTarget: number | null = null;
   let scrolledHighlightKey: string | null = null;
   let settleFrame: number | null = null;
+  let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
 
   function cancelSettle() {
     if (settleFrame !== null) cancelAnimationFrame(settleFrame);
@@ -162,6 +163,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   function jumpToLatest() {
     if (!messagesEl) return;
+    jumpGeneration++;
     pinnedToBottom = true;
     setShowJumpLatest(false);
     setNewBelowCount(0);
@@ -170,51 +172,54 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   let loadingOlderInFlight = false;
+  // Bumped on channel switch: an older page requested before it is no longer ours.
+  let channelGeneration = 0;
+  // Bumped when a jump places the viewport, so an older page that was in flight
+  // does not move the reader back to where it was requested.
+  let jumpGeneration = 0;
 
   async function handleLoadOlder() {
     if (!props.onLoadOlder || !props.hasMore || props.loadingOlder || loadingOlderInFlight || !messagesEl) return;
     loadingOlderInFlight = true;
     const prevHeight = messagesEl.scrollHeight;
     const prevTop = messagesEl.scrollTop;
-    const prevHighlightSeq = props.highlightSeq;
-    const prevHighlightId = props.highlightMessageId;
+    const channelGen = channelGeneration;
+    const jumpGen = jumpGeneration;
     pinnedToBottom = false;
+    let prepended = false;
     try {
-      await props.onLoadOlder();
+      prepended = (await props.onLoadOlder()) !== false;
     } finally {
-      loadingOlderInFlight = false;
-      const jumped = () =>
-        props.highlightMessageId != null &&
-        (props.highlightMessageId !== prevHighlightId || props.highlightSeq !== prevHighlightSeq);
-      const restoreScroll = () => {
-        if (!messagesEl || jumped()) return;
-        const delta = messagesEl.scrollHeight - prevHeight;
-        if (delta > 0) {
-          messagesEl.scrollTop = prevTop + delta;
+      // After a channel switch the flag and the viewport belong to the new channel.
+      if (channelGen === channelGeneration) {
+        loadingOlderInFlight = false;
+        if (prepended) {
+          keepPlaceAfterPrepend(prevTop, prevHeight, channelGen, jumpGen);
+        } else if (messagesEl && isNearBottom(messagesEl)) {
+          pinnedToBottom = true;
         }
-      };
-      restoreScroll();
-      if (messagesEl) {
+      }
+    }
+  }
+
+  function keepPlaceAfterPrepend(prevTop: number, prevHeight: number, channelGen: number, jumpGen: number) {
+    const restore = () => {
+      if (!messagesEl || channelGen !== channelGeneration) return;
+      if (pinnedToBottom && props.highlightMessageId == null) {
+        pinScrollBottom();
+      } else if (pinnedToBottom || jumpGen !== jumpGeneration) {
+        // Moved while loading: hold the current anchor rather than recapturing it.
+        restoreScrollAnchor(messagesEl);
+      } else {
+        const delta = messagesEl.scrollHeight - prevHeight;
+        if (delta > 0) messagesEl.scrollTop = prevTop + delta;
         recordScrollMetrics(messagesEl);
         captureScrollAnchor(messagesEl);
       }
-      queueMicrotask(() => {
-        restoreScroll();
-        if (messagesEl) {
-          recordScrollMetrics(messagesEl);
-          captureScrollAnchor(messagesEl);
-        }
-      });
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-          restoreScroll();
-          if (messagesEl) {
-            recordScrollMetrics(messagesEl);
-            captureScrollAnchor(messagesEl);
-          }
-        });
-      }
-    }
+    };
+    restore();
+    queueMicrotask(restore);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
   }
 
   onMount(() => {
@@ -263,6 +268,7 @@ export function MessageArea(props: MessageAreaProps) {
     const targetEl = messagesEl?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
     if (!targetEl) return false;
     pinnedToBottom = false;
+    jumpGeneration++;
     const scrollerRect = messagesEl.getBoundingClientRect();
     const targetRect = targetEl.getBoundingClientRect();
     if (scrollerRect.height <= 0 || targetRect.height <= 0) {
@@ -309,7 +315,10 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.channel,
     () => {
       cancelSettle();
+      channelGeneration++;
+      loadingOlderInFlight = false;
       scrolledHighlightKey = null;
+      pendingHighlight = null;
       pinnedToBottom = true;
       lastTailKey = undefined;
       lastScrollTop = 0;
@@ -331,6 +340,7 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
+      jumpGeneration++;
       pinnedToBottom = true;
       setShowJumpLatest(false);
       setNewBelowCount(0);
@@ -388,14 +398,27 @@ export function MessageArea(props: MessageAreaProps) {
     ([channel, targetId, seq]) => {
       if (targetId == null) {
         cancelSettle();
-        if (scrolledHighlightKey !== null) {
-          scrolledHighlightKey = null;
-          scheduleScrollBottom();
+        const positioned = scrolledHighlightKey !== null;
+        const missed = pendingHighlight !== null && pendingHighlight.key !== scrolledHighlightKey;
+        const replaced = missed && props.messages[0]?.id !== pendingHighlight!.firstId;
+        scrolledHighlightKey = null;
+        pendingHighlight = null;
+        // The target was never found (deleted or bad id). If its lookup replaced
+        // the window, the old scroll position means nothing: show the tail.
+        if (replaced) {
+          jumpGeneration++;
+          pinnedToBottom = true;
+          setShowJumpLatest(false);
+          setNewBelowCount(0);
         }
+        if (positioned || missed) scheduleScrollBottom();
         return;
       }
       const key = `${channel ?? ''}:${targetId}:${seq ?? 0}`;
       if (scrolledHighlightKey === key) return;
+      if (pendingHighlight?.key !== key) {
+        pendingHighlight = { key, firstId: props.messages[0]?.id };
+      }
       queueMicrotask(() => {
         if (props.highlightMessageId !== targetId || scrolledHighlightKey === key) return;
         cancelSettle();

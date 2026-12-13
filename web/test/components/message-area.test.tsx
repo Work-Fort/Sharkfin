@@ -433,6 +433,116 @@ describe('MessageArea', () => {
     }
   });
 
+  // Starts an older-page load that the test resolves by hand.
+  function renderWithPendingLoad(initial: Msg[]) {
+    const [channel, setChannel] = createSignal('general');
+    const [msgs, setMsgs] = createSignal<Msg[]>(initial);
+    const [highlightId, setHighlightId] = createSignal<number | null>(null);
+    const resolvers: Array<(prepended: boolean) => void> = [];
+    const onLoadOlder = vi.fn(() => new Promise<boolean>((resolve) => resolvers.push(resolve)));
+    const el = renderInto(() => (
+      <MessageArea
+        channel={channel()}
+        messages={msgs()}
+        highlightMessageId={highlightId()}
+        hasMore={true}
+        onLoadOlder={onLoadOlder}
+      />
+    ));
+    const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+    const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+    const scrollTo = (top: number) => {
+      state.top = top;
+      scroller.dispatchEvent(new Event('scroll'));
+    };
+    return { el, state, scrollTo, msgs, setMsgs, setChannel, setHighlightId, onLoadOlder, resolvers };
+  }
+
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+
+  it('does not move the reader when loadOlder reports that nothing was prepended', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setMsgs([...t.msgs(), ...numbered(130, 2)]);
+      t.resolvers[0]!(false);
+      await settle();
+      expect(t.state.top).toBe(10);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('ignores an older page from the previous channel and lets the new one load', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setChannel('devops');
+      t.setMsgs(numbered(500, 40));
+      await settle();
+      expect(t.state.top).toBe(3500);
+
+      t.scrollTo(20);
+      expect(t.onLoadOlder).toHaveBeenCalledTimes(2);
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(20);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('keeps a same-channel jump target in place when an older page prepends after it', async () => {
+    const t = renderWithPendingLoad(numbered(100, 30));
+    try {
+      await settle();
+      t.scrollTo(10);
+      t.setHighlightId(115);
+      await settle();
+      expect(t.state.top).toBe(1300); // row 15 centred
+
+      t.setMsgs([...numbered(50, 50), ...t.msgs()]);
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(6300); // same row, 50 rows further down
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('shows the tail when the deep-link target is missing from the loaded window', async () => {
+    const t = renderWithPendingLoad([]);
+    try {
+      t.setHighlightId(9999);
+      t.setMsgs(numbered(1, 50));
+      await settle();
+      t.scrollTo(0);
+
+      t.setHighlightId(null);
+      await settle();
+      expect(t.state.top).toBe(4500);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('leaves the reader in place when a missing target did not replace the window', async () => {
+    const t = renderWithPendingLoad(numbered(1, 50));
+    try {
+      await settle();
+      t.scrollTo(2000);
+      t.setHighlightId(9999);
+      await settle();
+      t.setHighlightId(null);
+      await settle();
+      expect(t.state.top).toBe(2000);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('renders Load older messages button and preserves scroll position when older messages prepend', async () => {
     const [msgs, setMsgs] = createSignal<Msg[]>([
       { id: 10, from: 'alice', body: 'latest 10', sentAt: '2026-12-12T00:05:00Z' },
