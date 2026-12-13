@@ -17,6 +17,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/backup"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
+	"github.com/Work-Fort/sharkfin/cmd/history"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
 	"github.com/Work-Fort/sharkfin/cmd/policy"
 	"github.com/Work-Fort/sharkfin/cmd/presence"
@@ -126,6 +127,7 @@ func init() {
 	rootCmd.AddCommand(presence.NewPresenceCmd())
 	rootCmd.AddCommand(react.NewReactCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
+	rootCmd.AddCommand(history.NewHistoryCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())

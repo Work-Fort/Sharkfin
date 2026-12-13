@@ -66,8 +66,15 @@ Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent m
 
 ## 4. Inspecting History and Read Status
 
-- View recent unconsumed notifications without modifying saved cursor state:
+- Read messages in a channel or DM, oldest first (every message, whatever your watch level; cursors are not moved):
+  `sharkfin history <channel>` (last 20; `--limit` up to 200, `--format json` for full objects)
+- Follow a `^` ("the message above"): pass the ID of the message containing it:
+  `sharkfin history <channel> --before <id> --limit 5`
+- See a referenced `#<channel>#<id>` with its surroundings:
+  `sharkfin history <channel> --around <id> --limit 5` (also `--after <id>`)
+- Replay notifications without modifying saved cursor state:
   `sharkfin watch --no-state --since <id> --once --burst 1s --channel <name>`
+  This replays only notification-eligible messages, so on a `mentions`-level channel it omits messages that do not mention you. Use `sharkfin history` to read a conversation.
 - Check read cursors for a channel:
   `sharkfin read-status <channel>`
 
