@@ -172,8 +172,31 @@ export interface DMOpenResult {
 export interface MentionGroup {
   id: number;
   slug: string;
+  /** "broadcast" (default) or "exclusive" (claimable role handle). */
+  mode?: "broadcast" | "exclusive";
   createdBy?: string;
   members?: string[];
+}
+
+/** A role handle such as @sharkfin: an exclusive mention group with at most one holder. */
+export interface Handle {
+  slug: string;
+  mode: "broadcast" | "exclusive";
+  /** Current holder (exclusive handles only). */
+  holder?: string;
+  /** Whether the holder has a live watcher/presence connection. */
+  holderOnline?: boolean;
+  /** Members (broadcast groups only). */
+  members?: string[];
+  createdBy?: string;
+}
+
+/** Result of claiming or releasing a handle. */
+export interface HandleChange {
+  slug: string;
+  holder?: string;
+  previousHolder?: string;
+  changed: boolean;
 }
 
 /** Options for sendMessage. */

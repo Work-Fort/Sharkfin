@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from 'solid-js/web';
-import type { Channel, User } from '@workfort/sharkfin-client';
+import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { createSignal } from 'solid-js';
 import { InputBar } from '../../src/components/input-bar';
 import { resetDrafts } from '../../src/lib/drafts';
@@ -103,6 +103,39 @@ describe('InputBar', () => {
     expect(replaceRange).toHaveBeenCalledWith(4, 7, '@alice ', 'end');
     expect(compose.value).toBe('hey @alice ');
     expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
+  });
+
+  it('offers role handles with their holder in @-autocomplete, ahead of matching agents', () => {
+    const users: User[] = [
+      { username: 'agent-sharkfin-claude', online: true, type: 'agent' },
+      { username: 'bob', online: true, type: 'user' },
+    ];
+    const handles: Handle[] = [
+      { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: true },
+      { slug: 'hive', mode: 'exclusive' },
+      { slug: 'team', mode: 'broadcast', members: ['bob'] },
+    ];
+    const el = renderInto(() => <InputBar channel="general" onSend={() => {}} users={users} handles={handles} />);
+    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+
+    compose.value = 'hey @shark';
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @shark' } }));
+    let items = Array.from(compose.querySelectorAll('void-compose-input-suggestions void-option')) as any[];
+    expect(items.map((i) => i.value ?? i.getAttribute('value'))).toEqual(['sharkfin', 'agent-sharkfin-claude']);
+    expect(items[0].textContent).toContain('handle');
+    expect(items[0].textContent).toContain('→ agent-sharkfin-claude');
+    const dot = items[0].querySelector('void-status-dot') as any;
+    expect(dot.status ?? dot.getAttribute('status')).toBe('online');
+
+    // Unheld handles say so; broadcast groups are not offered as handles.
+    compose.value = 'hey @hi';
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @hi' } }));
+    items = Array.from(compose.querySelectorAll('void-compose-input-suggestions void-option')) as any[];
+    expect(items.map((i) => i.value ?? i.getAttribute('value'))).toEqual(['hive']);
+    expect(items[0].textContent).toContain('unheld');
+    compose.value = 'hey @team';
+    compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @team' } }));
+    expect(compose.querySelectorAll('void-compose-input-suggestions void-option')).toHaveLength(0);
   });
 
   it('ranks @all first on exact @all query and omits @all in DMs', () => {

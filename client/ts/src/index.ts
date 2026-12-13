@@ -20,6 +20,8 @@ export type {
   DM,
   DMOpenResult,
   MentionGroup,
+  Handle,
+  HandleChange,
   SendOptions,
   HistoryOptions,
   UnreadOptions,

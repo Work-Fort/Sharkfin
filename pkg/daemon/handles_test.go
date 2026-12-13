@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
+)
+
+func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
+	store, hub, _ := notifTestSetup(t)
+	// Past the post-start optimism window so listening state is real.
+	hub.startedAt = time.Now().Add(-time.Hour)
+
+	claude, err := store.UpsertIdentity("uuid-claude", "agent-sharkfin-claude", "Claude", "agent", "user")
+	require.NoError(t, err)
+	agy, err := store.UpsertIdentity("uuid-agy", "agent-sharkfin-antigravity", "Antigravity", "agent", "user")
+	require.NoError(t, err)
+	kaz, err := store.UpsertIdentity("uuid-kaz", "kazw", "Kaz", "user", "user")
+	require.NoError(t, err)
+	oncall, err := store.UpsertIdentity("uuid-oncall", "pager", "Pager", "user", "user")
+	require.NoError(t, err)
+
+	members := []string{claude.ID, agy.ID, kaz.ID, oncall.ID}
+	sfID, err := store.CreateChannel("sharkfin", true, members, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateMentionGroup("team", kaz.ID)
+	require.NoError(t, err)
+
+	polPath := filepath.Join(t.TempDir(), "policy.hujson")
+	require.NoError(t, os.WriteFile(polPath, []byte(`{
+		"groups": {"everyone": ["agent-sharkfin-claude", "agent-sharkfin-antigravity", "kazw", "pager"], "oncall": ["pager"]},
+		"channels": [{"channel": "*", "read": ["group:everyone"], "write": ["group:everyone"]}],
+		"handles": [{"handle": "ops", "claim": ["group:oncall"]}]
+	}`), 0600))
+	rel, err := policy.NewReloader(t.Context(), polPath, 0)
+	require.NoError(t, err)
+	defer rel.Close()
+
+	rest := NewRESTHandler(store, hub, nil)
+	rest.SetPolicy(rel)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/handles", rest.handleListHandles)
+	mux.HandleFunc("GET /api/v1/handles/{slug}", rest.handleGetHandle)
+	mux.HandleFunc("POST /api/v1/handles/{slug}/claim", rest.handleClaimHandle)
+	mux.HandleFunc("POST /api/v1/handles/{slug}/release", rest.handleReleaseHandle)
+	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
+
+	as := func(i *domain.Identity) auth.Identity {
+		return auth.Identity{ID: i.ID, Username: i.Username, DisplayName: i.DisplayName, Type: i.Type}
+	}
+	do := func(caller *domain.Identity, method, target, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, bytes.NewReader([]byte(body)))
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), as(caller)))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	change := func(rec *httptest.ResponseRecorder) HandleChange {
+		t.Helper()
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var c HandleChange
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &c))
+		return c
+	}
+	botMessages := func(channelID int64) []string {
+		t.Helper()
+		msgs, err := store.GetMessages(channelID, nil, nil, 200, nil)
+		require.NoError(t, err)
+		var out []string
+		for _, m := range msgs {
+			if m.From == handlesBotUsername {
+				out = append(out, m.Body)
+			}
+		}
+		return out
+	}
+	send := func(sender *domain.Identity, body string) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]string{"body": body})
+		rec := do(sender, http.MethodPost, "/api/v1/channels/sharkfin/messages", string(b))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	}
+
+	// Mentioning an unheld (nonexistent) handle is ignored: not a handle yet.
+	send(kaz, "@sharkfin hello?")
+	require.Empty(t, botMessages(sfID))
+
+	// First claim creates the exclusive handle and announces it in #sharkfin.
+	c := change(do(claude, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
+	require.True(t, c.Changed)
+	require.Equal(t, "agent-sharkfin-claude", c.Holder)
+	require.Empty(t, c.PreviousHolder)
+	require.Equal(t, []string{"**agent-sharkfin-claude** claimed `@sharkfin`."}, botMessages(sfID))
+
+	// Re-claim on restart is a silent no-op.
+	c = change(do(claude, http.MethodPost, "/api/v1/handles/@sharkfin/claim", ""))
+	require.False(t, c.Changed)
+	require.Len(t, botMessages(sfID), 1)
+
+	// Mentions of the handle resolve to the holder.
+	ids, names := resolveMentions(store, sfID, kaz.ID, "@sharkfin ping")
+	require.Equal(t, []string{claude.ID}, ids)
+	require.Contains(t, names, "sharkfin")
+
+	// Not in agent-sharkfin-*: denied. Username collision and broadcast groups: conflict.
+	require.Equal(t, http.StatusForbidden, do(kaz, http.MethodPost, "/api/v1/handles/sharkfin/claim", "").Code)
+	require.Equal(t, http.StatusConflict, do(kaz, http.MethodPost, "/api/v1/handles/kazw/claim", "").Code)
+	require.Equal(t, http.StatusBadRequest, do(claude, http.MethodPost, "/api/v1/handles/all/claim", "").Code)
+
+	// Policy rule overrides the default pattern.
+	require.Equal(t, http.StatusOK, do(oncall, http.MethodPost, "/api/v1/handles/ops/claim", "").Code)
+	require.Equal(t, http.StatusForbidden, do(agy, http.MethodPost, "/api/v1/handles/ops/claim", "").Code)
+
+	// Handoff: Antigravity takes over and the notice names the previous holder.
+	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
+	require.True(t, c.Changed)
+	require.Equal(t, "agent-sharkfin-claude", c.PreviousHolder)
+	require.Contains(t, botMessages(sfID)[1], "**agent-sharkfin-antigravity** claimed `@sharkfin` (previously agent-sharkfin-claude).")
+
+	// Holder has never had a watcher: offline, and a mention gets a warning.
+	rec := do(kaz, http.MethodGet, "/api/v1/handles/sharkfin", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var v HandleView
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &v))
+	require.Equal(t, HandleView{Slug: "sharkfin", Mode: "exclusive", Holder: "agent-sharkfin-antigravity", CreatedBy: "agent-sharkfin-claude"}, v)
+
+	send(kaz, "@sharkfin are you there?")
+	notices := botMessages(sfID)
+	require.Len(t, notices, 3)
+	require.Contains(t, notices[2], "@kazw `@sharkfin` is held by agent-sharkfin-antigravity, which has had no active watcher")
+
+	// With a live watcher: online, no warning. After disconnect it stays
+	// online through the grace window, then goes offline.
+	untrack := hub.TrackWatcher("agent-sharkfin-antigravity")
+	send(kaz, "@sharkfin now?")
+	require.Len(t, botMessages(sfID), 3)
+	untrack()
+	require.True(t, hub.IsListening("agent-sharkfin-antigravity", handleListenGrace))
+	hub.mu.Lock()
+	hub.lastWatcher["agent-sharkfin-antigravity"] = time.Now().Add(-2 * handleListenGrace)
+	hub.mu.Unlock()
+	require.False(t, hub.IsListening("agent-sharkfin-antigravity", handleListenGrace))
+
+	// List: exclusive only by default, broadcast groups with ?all=true.
+	rec = do(kaz, http.MethodGet, "/api/v1/handles", "")
+	var list []HandleView
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 2)
+	require.Equal(t, "ops", list[0].Slug)
+	require.Equal(t, "sharkfin", list[1].Slug)
+	rec = do(kaz, http.MethodGet, "/api/v1/handles?all=true", "")
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 3)
+	require.Equal(t, http.StatusConflict, do(claude, http.MethodPost, "/api/v1/handles/team/claim", "").Code)
+	require.Equal(t, http.StatusConflict, do(kaz, http.MethodPost, "/api/v1/handles/team/release", "").Code)
+
+	// Release: only the holder (or an admin); releasing again is unchanged.
+	require.Equal(t, http.StatusForbidden, do(claude, http.MethodPost, "/api/v1/handles/sharkfin/release", "").Code)
+	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
+	require.True(t, c.Changed)
+	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
+	require.Contains(t, botMessages(sfID)[3], "released `@sharkfin`; it has no holder now.")
+	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
+	require.False(t, c.Changed)
+	require.Equal(t, http.StatusNotFound, do(agy, http.MethodPost, "/api/v1/handles/nope/release", "").Code)
+
+	// Unheld handle mention: warning instead of silence; bot notices never warn.
+	send(kaz, "@sharkfin anyone?")
+	notices = botMessages(sfID)
+	require.Len(t, notices, 5)
+	require.Contains(t, notices[4], "@kazw `@sharkfin` has no holder, so nobody was notified.")
+	rest.handles().WarnUnattended(&domain.Channel{ID: sfID, Name: "sharkfin", Public: true, Type: "channel"}, handlesBotUsername, "@sharkfin")
+	require.Len(t, botMessages(sfID), 5)
+}
+
+func TestPolicy_CanClaimHandle(t *testing.T) {
+	var nilPol *policy.Policy
+	require.True(t, nilPol.CanClaimHandle("", "agent-hive-claude", nil, "hive"))
+	require.False(t, nilPol.CanClaimHandle("", "agent-hivemind-claude", nil, "hive"))
+	require.False(t, nilPol.CanClaimHandle("", "kazw", nil, "hive"))
+
+	pol, err := policy.Parse([]byte(`{
+		"groups": {"leads": ["kazw"]},
+		"handles": [
+			{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*"]},
+			{"handle": "lead-*", "claim": ["group:leads"]}
+		]
+	}`))
+	require.NoError(t, err)
+	require.True(t, pol.CanClaimHandle("", "agent-design-claude", nil, "voidable"))
+	require.True(t, pol.CanClaimHandle("", "agent-voidable-antigravity", nil, "voidable"))
+	require.True(t, pol.CanClaimHandle("", "kazw", nil, "lead-ops"))
+	require.False(t, pol.CanClaimHandle("", "agent-lead-ops-claude", nil, "lead-ops"))
+	require.True(t, pol.CanClaimHandle("", "agent-flow-claude", nil, "flow"))
+
+	_, err = policy.Parse([]byte(`{"handles": [{"handle": ""}]}`))
+	require.Error(t, err)
+	_, err = policy.Parse([]byte(`{"handles": [{"handle": "x", "claim": ["agent-["]}]}`))
+	require.Error(t, err)
+}

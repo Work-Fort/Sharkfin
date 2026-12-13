@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
+import type { BroadcastMessage, Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
@@ -328,7 +328,16 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (!peer) return undefined;
     return userPresenceStatus(users.users().find((u) => u.username === peer));
   });
-  const knownUsers = createMemo(() => new Set(users.users().map((u) => u.username)));
+  // Role handles (@sharkfin etc.) for autocomplete and mention highlighting.
+  const [handles, setHandles] = createSignal<Handle[]>([]);
+  const refreshHandles = () => {
+    const client = getClient() as { listHandles?: () => Promise<Handle[]> };
+    client.listHandles?.().then(setHandles).catch(() => {});
+  };
+  createEffect(on(() => channels.activeChannel(), refreshHandles));
+  const knownUsers = createMemo(
+    () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
+  );
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
@@ -600,6 +609,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 insertRequest={insertRequest()}
                 onSend={(body) => void handleSend(body)}
                 users={users.users()}
+                handles={handles()}
                 channels={channels.channels()}
               />
             </Show>

@@ -18,8 +18,15 @@ type Hub struct {
 	mu      sync.RWMutex
 	clients map[string]map[*WSClient]struct{} // username → set of active clients
 	states  map[string]string                 // username → "active" or "idle"
-	bus     domain.EventBus
-	policy  *policy.Reloader
+
+	// Notification watchers (sharkfin watch / agent runners) per username and
+	// the last time each username had one connected; used to tell whether a
+	// handle holder is actually listening.
+	watchers    map[string]int
+	lastWatcher map[string]time.Time
+	startedAt   time.Time
+	bus         domain.EventBus
+	policy      *policy.Reloader
 }
 
 // WSClient represents a connected WebSocket client.
@@ -37,6 +44,10 @@ func NewHub(bus domain.EventBus) *Hub {
 		clients: make(map[string]map[*WSClient]struct{}),
 		states:  make(map[string]string),
 		bus:     bus,
+
+		watchers:    make(map[string]int),
+		lastWatcher: make(map[string]time.Time),
+		startedAt:   time.Now(),
 	}
 }
 
@@ -547,4 +558,45 @@ type wsEnvelope struct {
 	D    interface{} `json:"d,omitempty"`
 	Ref  string      `json:"ref,omitempty"`
 	OK   *bool       `json:"ok,omitempty"`
+}
+
+// TrackWatcher records an open notification watcher for username and returns
+// a func that must be called when it disconnects.
+func (h *Hub) TrackWatcher(username string) func() {
+	h.mu.Lock()
+	h.watchers[username]++
+	h.lastWatcher[username] = time.Now()
+	h.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.lastWatcher[username] = time.Now()
+			if h.watchers[username] <= 1 {
+				delete(h.watchers, username)
+			} else {
+				h.watchers[username]--
+			}
+		})
+	}
+}
+
+// IsListening reports whether username has a live WebSocket client or
+// notification watcher, or had a watcher within grace (agents that re-arm a
+// one-shot watch between tasks briefly disconnect). During the first grace
+// period after daemon start the answer is optimistic, since watchers may not
+// have reconnected yet.
+func (h *Hub) IsListening(username string, grace time.Duration) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if len(h.clients[username]) > 0 || h.watchers[username] > 0 {
+		return true
+	}
+	now := time.Now()
+	if now.Sub(h.startedAt) < grace {
+		return true
+	}
+	last, ok := h.lastWatcher[username]
+	return ok && now.Sub(last) < grace
 }

@@ -21,6 +21,8 @@ import type {
   DM,
   DMOpenResult,
   MentionGroup,
+  Handle,
+  HandleChange,
   SendOptions,
   HistoryOptions,
   UnreadOptions,
@@ -419,6 +421,26 @@ export class SharkfinClient extends Emitter {
 
   async removeMentionGroupMember(slug: string, username: string): Promise<void> {
     await this.request("mention_group_remove_member", { slug, username });
+  }
+
+  // --- Role handles (@sharkfin etc.) ---
+
+  /** List role handles; pass all=true to include broadcast mention groups. */
+  async listHandles(all = false): Promise<Handle[]> {
+    const data = (await this.request("handle_list", all ? { all: true } : {})) as { handles: unknown[] | null };
+    return toCamelArray<Handle>(data.handles ?? []);
+  }
+
+  /** Claim an exclusive handle (silent no-op if already held by the caller). */
+  async claimHandle(handle: string): Promise<HandleChange> {
+    const data = (await this.request("handle_claim", { handle })) as unknown;
+    return toCamel<HandleChange>(data);
+  }
+
+  /** Release an exclusive handle held by the caller (admins may release any). */
+  async releaseHandle(handle: string): Promise<HandleChange> {
+    const data = (await this.request("handle_release", { handle })) as unknown;
+    return toCamel<HandleChange>(data);
   }
 
   // --- Reactions ---

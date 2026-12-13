@@ -98,6 +98,8 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 
 	username := localIdentity.Username
 	identityID := localIdentity.ID
+	untrackWatcher := h.hub.TrackWatcher(username)
+	defer untrackWatcher()
 
 	log.Info("notifications: connect", "user", username, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
 	defer func() {

@@ -10,7 +10,11 @@ import (
 )
 
 func (s *Store) CreateMentionGroup(slug string, createdByID string) (int64, error) {
-	res, err := s.db.Exec("INSERT INTO mention_groups (slug, created_by) VALUES (?, ?)", slug, createdByID)
+	return s.CreateMentionGroupWithMode(slug, createdByID, domain.MentionGroupModeBroadcast)
+}
+
+func (s *Store) CreateMentionGroupWithMode(slug, createdByID, mode string) (int64, error) {
+	res, err := s.db.Exec("INSERT INTO mention_groups (slug, created_by, mode) VALUES (?, ?, ?)", slug, createdByID, mode)
 	if err != nil {
 		return 0, fmt.Errorf("create mention group: %w", err)
 	}
@@ -32,9 +36,9 @@ func (s *Store) DeleteMentionGroup(id int64) error {
 func (s *Store) GetMentionGroup(slug string) (*domain.MentionGroup, error) {
 	var g domain.MentionGroup
 	err := s.db.QueryRow(
-		"SELECT mg.id, mg.slug, i.username, mg.created_at FROM mention_groups mg JOIN identities i ON mg.created_by = i.id WHERE mg.slug = ?",
+		"SELECT mg.id, mg.slug, mg.mode, i.username, mg.created_at FROM mention_groups mg JOIN identities i ON mg.created_by = i.id WHERE mg.slug = ?",
 		slug,
-	).Scan(&g.ID, &g.Slug, &g.CreatedBy, &g.CreatedAt)
+	).Scan(&g.ID, &g.Slug, &g.Mode, &g.CreatedBy, &g.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("mention group not found: %s", slug)
 	}
@@ -52,7 +56,7 @@ func (s *Store) GetMentionGroup(slug string) (*domain.MentionGroup, error) {
 
 func (s *Store) ListMentionGroups() ([]domain.MentionGroup, error) {
 	rows, err := s.db.Query(
-		"SELECT mg.id, mg.slug, i.username, mg.created_at FROM mention_groups mg JOIN identities i ON mg.created_by = i.id ORDER BY mg.slug",
+		"SELECT mg.id, mg.slug, mg.mode, i.username, mg.created_at FROM mention_groups mg JOIN identities i ON mg.created_by = i.id ORDER BY mg.slug",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list mention groups: %w", err)
@@ -63,7 +67,7 @@ func (s *Store) ListMentionGroups() ([]domain.MentionGroup, error) {
 	var groups []domain.MentionGroup
 	for rows.Next() {
 		var g domain.MentionGroup
-		if err := rows.Scan(&g.ID, &g.Slug, &g.CreatedBy, &g.CreatedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.Slug, &g.Mode, &g.CreatedBy, &g.CreatedAt); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan mention group: %w", err)
 		}
@@ -163,4 +167,93 @@ func (s *Store) ExpandMentionGroups(slugs []string) (map[string][]string, error)
 		result[slug] = append(result[slug], identityID)
 	}
 	return result, rows.Err()
+}
+
+// ClaimHandle makes identityID the sole holder of the exclusive handle slug,
+// creating the handle if it does not exist. It returns the previous holder's
+// username ("" when unheld) and whether the holder changed. Re-claiming a
+// handle the caller already holds is a no-op (changed == false).
+func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var groupID int64
+	var mode string
+	err = tx.QueryRow("SELECT id, mode FROM mention_groups WHERE slug = ?", slug).Scan(&groupID, &mode)
+	switch {
+	case err == sql.ErrNoRows:
+		if _, err := tx.Exec("INSERT INTO mention_groups (slug, created_by, mode) VALUES (?, ?, ?)", slug, identityID, domain.MentionGroupModeExclusive); err != nil {
+			return "", false, fmt.Errorf("create handle: %w", err)
+		}
+		if err := tx.QueryRow("SELECT id FROM mention_groups WHERE slug = ?", slug).Scan(&groupID); err != nil {
+			return "", false, fmt.Errorf("create handle: %w", err)
+		}
+	case err != nil:
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	case mode != domain.MentionGroupModeExclusive:
+		return "", false, domain.ErrMentionGroupNotExclusive
+	}
+
+	var prevID, prevName string
+	err = tx.QueryRow(
+		"SELECT i.id, i.username FROM mention_group_members mgm JOIN identities i ON mgm.identity_id = i.id WHERE mgm.group_id = ? ORDER BY i.username LIMIT 1",
+		groupID,
+	).Scan(&prevID, &prevName)
+	if err != nil && err != sql.ErrNoRows {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+	if prevID == identityID {
+		return prevName, false, nil
+	}
+	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = ?", groupID); err != nil {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+	if _, err := tx.Exec("INSERT INTO mention_group_members (group_id, identity_id) VALUES (?, ?)", groupID, identityID); err != nil {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+	return prevName, true, nil
+}
+
+// ReleaseHandle clears the holder of the exclusive handle slug and returns the
+// previous holder's username ("" when it was already unheld).
+func (s *Store) ReleaseHandle(slug string) (string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var groupID int64
+	var mode string
+	err = tx.QueryRow("SELECT id, mode FROM mention_groups WHERE slug = ?", slug).Scan(&groupID, &mode)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("mention group not found: %s", slug)
+	}
+	if err != nil {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
+	if mode != domain.MentionGroupModeExclusive {
+		return "", domain.ErrMentionGroupNotExclusive
+	}
+	var prevName string
+	err = tx.QueryRow(
+		"SELECT i.username FROM mention_group_members mgm JOIN identities i ON mgm.identity_id = i.id WHERE mgm.group_id = ? ORDER BY i.username LIMIT 1",
+		groupID,
+	).Scan(&prevName)
+	if err != nil && err != sql.ErrNoRows {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = ?", groupID); err != nil {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
+	return prevName, nil
 }

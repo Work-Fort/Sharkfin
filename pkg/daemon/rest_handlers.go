@@ -52,6 +52,18 @@ type RESTHandler struct {
 	policy    *policy.Reloader
 	sessions  *auth.SessionManager
 	bootstrap *auth.BootstrapSuperAdmins
+	presence  listenChecker
+}
+
+// SetPresence configures the presence tracker used for handle holder status.
+func (h *RESTHandler) SetPresence(p *PresenceHandler) {
+	if p != nil {
+		h.presence = p
+	}
+}
+
+func (h *RESTHandler) handles() *handleService {
+	return &handleService{store: h.store, hub: h.hub, presence: h.presence, policy: h.policy}
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
@@ -560,6 +572,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			Metadata:   metadataStr,
 		}
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
+		h.handles().WarnUnattended(ch, identity.Username, req.Body)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
