@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, afterEach } from 'vitest';
-import { formatFullTimestamp, formatTime, syncHostHourCycle } from '../../src/lib/date';
+import {
+  formatFullTimestamp,
+  formatLocalizedTimestamp,
+  formatTime,
+  formatTimestampForSpeech,
+  formatTimestampTooltip,
+  syncHostHourCycle,
+} from '../../src/lib/date';
 
 // Build local ISO-like timestamps for fixed local wall-clock hours so tests stay timezone-independent.
 function localISO(hour: number, minute: number, second = 0): string {
@@ -107,5 +114,43 @@ describe('formatFullTimestamp', () => {
 
   it('returns empty string for invalid timestamps', () => {
     expect(formatFullTimestamp('not-a-date')).toBe('');
+  });
+});
+
+describe('message timestamp formatting', () => {
+  const now = new Date(2026, 11, 13, 12, 0);
+  const local = (y: number, mo: number, d: number) => new Date(y, mo, d, 15, 46).toISOString();
+
+  it('shows only the time on the same local day', () => {
+    expect(formatLocalizedTimestamp(local(2026, 11, 13), 'en-US', 'h12', now)).toBe('3:46 PM');
+    expect(formatLocalizedTimestamp(local(2026, 11, 13), 'en-US', 'h23', now)).toBe('15:46');
+  });
+
+  it('adds the date on another day, and the year in another year', () => {
+    const sameYear = formatLocalizedTimestamp(local(2026, 11, 12), 'en-US', 'h12', now);
+    expect(sameYear).toMatch(/^Dec 12,? (at )?3:46 PM$/);
+    expect(formatLocalizedTimestamp(local(2025, 11, 13), 'en-US', 'h12', now)).toMatch(
+      /^Dec 13, 2025,? (at )?3:46 PM$/,
+    );
+  });
+
+  it('gives the tooltip the full time, zone and original string', () => {
+    const tip = formatTimestampTooltip('2026-12-13T21:46Z', 'en-US', 'h23');
+    expect(tip).toContain('Dec 1');
+    expect(tip).toContain('2026');
+    expect(tip).toMatch(/:46:00 (GMT|UTC|[A-Z]{2,5})/);
+    expect(tip.endsWith('(2026-12-13T21:46Z)')).toBe(true);
+  });
+
+  it('spells out the month for speech', () => {
+    expect(formatTimestampForSpeech(local(2026, 11, 12), 'en-US', 'h12', now)).toMatch(
+      /^December 12,? (at )?3:46 PM$/,
+    );
+  });
+
+  it('returns nothing for an invalid timestamp', () => {
+    expect(formatLocalizedTimestamp('2026-02-31T10:00Z')).toBe('');
+    expect(formatTimestampTooltip('nope')).toBe('');
+    expect(formatTimestampForSpeech('2026-12-13')).toBe('');
   });
 });

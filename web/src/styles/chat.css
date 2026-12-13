@@ -706,6 +706,24 @@ void-compose-input-suggestions > void-option > void-status-dot {
   border-color: var(--void-color-info, var(--void-color-accent));
 }
 
+.sf-timestamp-tooltip {
+  display: inline-block;
+}
+.sf-timestamp {
+  padding: 0 5px;
+  border-radius: var(--void-radius-sm, 4px);
+  background: var(--void-color-bg-hover);
+  color: var(--void-color-text);
+  border: 1px solid var(--void-color-border);
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: help;
+}
+.sf-timestamp:focus-visible {
+  outline: 2px solid var(--void-color-accent);
+  outline-offset: 1px;
+}
+
 .sf-standalone__menu-btn {
   display: none;
 }

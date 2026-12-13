@@ -3,7 +3,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { computeCompactActionsPlacement, Message } from '../../src/components/message';
-import { formatFullTimestamp, formatTime } from '../../src/lib/date';
+import {
+  formatFullTimestamp,
+  formatLocalizedTimestamp,
+  formatTime,
+  formatTimestampTooltip,
+  syncHostHourCycle,
+} from '../../src/lib/date';
 import { resetTtsForTests } from '../../src/lib/tts';
 
 function renderInto(component: () => any) {
@@ -601,5 +607,46 @@ describe('Message', () => {
     } finally {
       window.matchMedia = origMatchMedia;
     }
+  });
+});
+
+describe('Message inline timestamps', () => {
+  const iso = '2026-03-15T09:14Z';
+  const renderBody = (body: string) =>
+    renderInto(() => <Message from="alice" body={body} sentAt="2026-03-15T09:14:00Z" />);
+
+  it('renders a localized time with a tooltip', () => {
+    const el = renderBody(`ship at **${iso}** please`);
+    const time = el.querySelector('.sf-msg__text time.sf-timestamp');
+    expect(time?.getAttribute('datetime')).toBe(iso);
+    expect(time?.textContent).toBe(formatLocalizedTimestamp(iso));
+    expect(
+      time?.closest('void-tooltip')?.querySelector('void-tooltip-content')?.textContent,
+    ).toBe(formatTimestampTooltip(iso));
+  });
+
+  it('follows the host hour cycle', () => {
+    const el = renderBody(`at ${iso}`);
+    for (const hc of ['h23', 'h12'] as const) {
+      document.documentElement.dataset.hourCycle = hc;
+      syncHostHourCycle();
+      expect(el.querySelector('time.sf-timestamp')?.textContent).toBe(formatLocalizedTimestamp(iso, undefined, hc));
+    }
+    delete document.documentElement.dataset.hourCycle;
+    syncHostHourCycle();
+  });
+
+  it('leaves code, URLs and bare dates as written', () => {
+    const body = `\`${iso}\`\n\n\`\`\`\n${iso}\n\`\`\`\n\nhttps://x.test/?t=${iso} on 2026-03-15`;
+    const el = renderBody(body);
+    expect(el.querySelector('time.sf-timestamp')).toBeNull();
+  });
+
+  it('copies the raw body', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const el = renderBody(`at ${iso}`);
+    el.querySelector('void-button[aria-label="Copy message text"]')!.dispatchEvent(new CustomEvent('void-click'));
+    expect(writeText).toHaveBeenCalledWith(`at ${iso}`);
   });
 });

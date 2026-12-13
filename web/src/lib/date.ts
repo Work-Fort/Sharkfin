@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
+import { parseTimestamp } from './timestamps';
 
 export type HourCycleOverride = 'h23' | 'h12';
 
@@ -82,6 +83,69 @@ export function formatFullTimestamp(
     ? { dateStyle: 'medium', timeStyle: 'medium', hourCycle: hc }
     : { dateStyle: 'medium', timeStyle: 'medium' };
   return normalizeMeridiem(date.toLocaleString(locale, opts));
+}
+
+function formatRelativeDate(
+  date: Date,
+  month: 'short' | 'long',
+  locale: string | string[] | undefined,
+  hourCycleOverride: HourCycleOverride | undefined,
+  now: Date,
+): string {
+  const hc = hourCycleOverride ?? hostHourCycle();
+  const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  if (hc) opts.hourCycle = hc;
+  if (date.toDateString() === now.toDateString()) {
+    return normalizeMeridiem(date.toLocaleTimeString(locale, opts));
+  }
+  opts.month = month;
+  opts.day = 'numeric';
+  if (date.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return normalizeMeridiem(date.toLocaleString(locale, opts));
+}
+
+/** Short local form of a timestamp written in a message: time, plus date and year only when they differ from now. */
+export function formatLocalizedTimestamp(
+  iso: string,
+  locale?: string | string[],
+  hourCycleOverride?: HourCycleOverride,
+  now: Date = new Date(),
+): string {
+  const date = parseTimestamp(iso);
+  return date ? formatRelativeDate(date, 'short', locale, hourCycleOverride, now) : '';
+}
+
+/** Full local date, time and zone, followed by the timestamp as written. */
+export function formatTimestampTooltip(
+  iso: string,
+  locale?: string | string[],
+  hourCycleOverride?: HourCycleOverride,
+): string {
+  const date = parseTimestamp(iso);
+  if (!date) return '';
+  const hc = hourCycleOverride ?? hostHourCycle();
+  const opts: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
+  };
+  if (hc) opts.hourCycle = hc;
+  return `${normalizeMeridiem(date.toLocaleString(locale, opts))} (${iso})`;
+}
+
+/** Like formatLocalizedTimestamp, with the month spelled out so it reads well aloud. */
+export function formatTimestampForSpeech(
+  iso: string,
+  locale?: string | string[],
+  hourCycleOverride?: HourCycleOverride,
+  now: Date = new Date(),
+): string {
+  const date = parseTimestamp(iso);
+  return date ? formatRelativeDate(date, 'long', locale, hourCycleOverride, now) : '';
 }
 
 /** Returns true if two ISO timestamps fall on the same local calendar day. */
