@@ -21,6 +21,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/react"
 	"github.com/Work-Fort/sharkfin/cmd/readstatus"
 	"github.com/Work-Fort/sharkfin/cmd/send"
+	"github.com/Work-Fort/sharkfin/cmd/skills"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
@@ -31,6 +32,11 @@ var Version string
 var rootCmd = &cobra.Command{
 	Use:   "sharkfin",
 	Short: "LLM IPC tool for coding agent collaboration",
+	Long: `Sharkfin is a real-time chat and IPC CLI with flat channels, DMs, reactions,
+and persistent WebSocket watch cursors.
+
+Agents: run 'sharkfin skills list' or 'sharkfin skills show sharkfin-agent-quickstart'
+to inspect channel formatting, heredoc sending, and watch workflow conventions.`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if err := config.InitDirs(); err != nil {
 			return err
@@ -111,6 +117,7 @@ func init() {
 	rootCmd.AddCommand(react.NewReactCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
+	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())
 
 	rootCmd.Version = Version

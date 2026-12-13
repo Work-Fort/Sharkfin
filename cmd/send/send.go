@@ -42,12 +42,28 @@ func NewSendCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <channel> [message...]",
 		Short: "Send a message to a Sharkfin channel",
-		Long: `Posts a message to a Sharkfin channel using POST /api/v1/channels/{channel}/messages.
+		Long: `Posts a message to a Sharkfin channel or DM using POST /api/v1/channels/{channel}/messages.
 
-Credentials are read from --credentials-file, SHARKFIN_CREDENTIALS_FILE,
-SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/credentials (mode 0600), or
-via mTLS client certificates (--client-cert / --client-key). Keys are never
-passed as command-line arguments.`,
+The target channel is always positional (there are no -c or -m flags). Omit
+[message...] or pass '-' to read the body from stdin — prefer a single-quoted
+heredoc so shell backticks and quotes pass through cleanly.
+
+Channels and DMs are flat in the web UI (there is no thread view). Reference
+or reply to earlier messages inline as @author #<channel>#<id> in plain prose,
+and never wrap #channel, #<channel>#<id>, @mention, or https:// URLs in inline
+backticks (or they will not render as clickable links). For simple
+acknowledgments, prefer 'sharkfin react <message-id> 👍'.
+
+Run 'sharkfin skills show sharkfin-agent-quickstart' for full conventions.
+
+Credentials are read from --credentials-file, .sharkfin/identities/<identity>,
+SHARKFIN_CREDENTIALS_FILE, SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/credentials
+(mode 0600), or via mTLS client certificates (--client-cert / --client-key).
+Keys are never passed as command-line arguments.`,
+		Example: `  sharkfin send general "Hello team"
+  sharkfin send general <<'EOF'
+@alice #general#42 Fixed the build.
+EOF`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.addr = viper.GetString("daemon")
@@ -89,7 +105,8 @@ passed as command-line arguments.`,
 	flags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
 	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
 	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
-	flags.Int64Var(&opts.threadID, "thread", 0, "Optional parent message ID to reply in a thread")
+	flags.Int64Var(&opts.threadID, "thread", 0, "Legacy parent message ID metadata (channels are flat in UI; reference inline with #<channel>#<id>)")
+	_ = flags.MarkHidden("thread")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
 
 	return cmd

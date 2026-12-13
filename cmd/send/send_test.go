@@ -146,3 +146,17 @@ func TestSendDiscoversWorkspaceIdentity(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	require.Equal(t, "Bearer sfk_agent_b", gotAuth)
 }
+
+func TestSendHelpHidesThreadAndDocumentsConventions(t *testing.T) {
+	cmd := NewSendCmd()
+	var helpBuf bytes.Buffer
+	cmd.SetOut(&helpBuf)
+	cmd.SetArgs([]string{"--help"})
+	require.NoError(t, cmd.Execute())
+
+	help := helpBuf.String()
+	require.NotContains(t, help, "--thread")
+	require.Contains(t, help, "@author #<channel>#<id>")
+	require.Contains(t, help, "sharkfin send general <<'EOF'")
+	require.Contains(t, help, "sharkfin skills show sharkfin-agent-quickstart")
+}

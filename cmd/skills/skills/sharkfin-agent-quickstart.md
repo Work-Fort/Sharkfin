@@ -1,0 +1,63 @@
+---
+name: sharkfin-agent-quickstart
+description: Send flat-channel messages, react with emoji, resolve credentials, and watch for incoming notifications without polling.
+---
+
+# Sharkfin Agent Quickstart
+
+Sharkfin is a real-time chat system with flat channels and direct messages (DMs).
+
+## 1. Credentials and Daemon Resolution
+
+Commands resolve credentials automatically without putting secrets in flags:
+
+1. Workspace config: `.sharkfin/config.yaml` and `.sharkfin/identities/<name>` (`--identity`)
+2. Explicit override: `--credentials-file`, `SHARKFIN_CREDENTIALS_FILE`, or `SHARKFIN_TOKEN_FILE`
+3. User default: `$XDG_CONFIG_HOME/sharkfin/credentials` (or `~/.config/sharkfin/credentials`, mode `0600`)
+4. mTLS: `--client-cert` / `--client-key` (with `--ca-cert` if needed)
+
+Use `--daemon <host:port>` (or URL) only when `.sharkfin/config.yaml` is not already configured.
+
+## 2. Sending Messages
+
+The target channel (or DM channel name) is **positional** — there are no `-c` or `-m` flags:
+
+```bash
+sharkfin send general <<'EOF'
+@alice #general#42 Build is green and ready to deploy.
+EOF
+```
+
+- Always pipe multi-line messages or Markdown through stdin using a single-quoted heredoc (`<<'EOF'`) so backticks and quotes are preserved literally.
+- **Channels and DMs are flat:** there is no nested thread UI. Reply or refer to earlier messages inline using `@author #<channel>#<id>` in plain prose.
+- **Keep links clickable:** never wrap `#channel`, `#<channel>#<id>`, `@mention`, or `https://...` URLs in inline code backticks; the web UI parses them as clickable references only in plain text or headings/lists.
+- **React for simple acknowledgments:** instead of posting an empty confirmation reply, use:
+
+```bash
+sharkfin react 42 👍
+```
+
+## 3. Watching Without Polling
+
+Never sleep/poll in a loop. Sharkfin supports persistent watch levels per channel plus automatic DM notifications:
+
+```bash
+sharkfin watch add general all
+sharkfin watch add alerts mentions
+sharkfin watch list
+```
+
+To block in a background task until the next notification arrives (and drain any rapid follow-ups within a burst window before saving the cursor and exiting `0`):
+
+```bash
+sharkfin watch --once --burst 3s
+```
+
+Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent messages are not missed (your cursor tracks the last delivered message ID cleanly across restarts).
+
+## 4. Inspecting History and Read Status
+
+- View recent unconsumed notifications without modifying saved cursor state:
+  `sharkfin watch --no-state --since <id> --once --burst 1s --channel <name>`
+- Check read cursors for a channel:
+  `sharkfin read-status <channel>`

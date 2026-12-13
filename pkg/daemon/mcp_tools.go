@@ -50,10 +50,10 @@ func newChannelJoinTool() mcp.Tool {
 
 func newSendMessageTool() mcp.Tool {
 	return mcp.NewTool("send_message",
-		mcp.WithDescription("Send a text message to a channel. You must be a participant of the channel."),
+		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<id> in plain prose (do not wrap #channel, #<channel>#<id>, @mention, or URLs in backticks)."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
 		mcp.WithString("message", mcp.Required(), mcp.Description("Message text (UTF-8)")),
-		mcp.WithNumber("thread_id", mcp.Description("Message ID of the parent message to reply to (creates a thread)")),
+		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<id>)")),
 		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...})")),
 	)
 }
@@ -63,7 +63,7 @@ func newUnreadMessagesTool() mcp.Tool {
 		mcp.WithDescription("Get unread messages across all your channels, or filtered by a specific channel"),
 		mcp.WithString("channel", mcp.Description("Optional channel name to filter by")),
 		mcp.WithBoolean("mentions_only", mcp.Description("If true, return only messages that @mention you")),
-		mcp.WithNumber("thread_id", mcp.Description("If set, return only replies to this parent message ID")),
+		mcp.WithNumber("thread_id", mcp.Description("Legacy filter: return only messages matching this optional thread_id metadata")),
 	)
 }
 
@@ -95,7 +95,7 @@ func newHistoryTool() mcp.Tool {
 		mcp.WithNumber("before", mcp.Description("Return messages before this message ID (for pagination)")),
 		mcp.WithNumber("after", mcp.Description("Return messages after this message ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of messages to return (default 50, max 100)")),
-		mcp.WithNumber("thread_id", mcp.Description("If set, return only replies to this parent message ID")),
+		mcp.WithNumber("thread_id", mcp.Description("Legacy filter: return only messages matching this optional thread_id metadata")),
 	)
 }
 
