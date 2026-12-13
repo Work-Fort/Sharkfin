@@ -70,7 +70,7 @@ jobs:
       - run: pnpm --filter @workfort/sharkfin-ui build
 
   web-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -82,7 +82,11 @@ jobs:
           version: 9.15.9
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workfort/sharkfin-client build
-      - run: pnpm --filter @workfort/sharkfin-ui exec playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --dir web exec playwright install --with-deps chromium
       - run: pnpm --filter @workfort/sharkfin-ui test:e2e
 
   e2e-sqlite:
