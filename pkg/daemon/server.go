@@ -135,6 +135,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 	}
 
+	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
+
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
 
 	hub := NewHub(cfg.Bus)

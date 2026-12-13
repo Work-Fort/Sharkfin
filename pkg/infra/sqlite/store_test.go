@@ -1948,3 +1948,87 @@ func TestClaimHandleConcurrentFirstClaim(t *testing.T) {
 		require.Len(t, g.Members, 1)
 	}
 }
+
+func TestTemporaryChannelWatches(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
+	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
+	chID, err := s.CreateChannel("temp", true, []string{bobID}, "channel")
+	require.NoError(t, err)
+
+	level := func() string {
+		t.Helper()
+		member, lvl, err := s.GetChannelNotifyLevel(chID, aliceID)
+		require.NoError(t, err)
+		require.True(t, member)
+		return lvl
+	}
+	watch := func() domain.ChannelWatch {
+		t.Helper()
+		watches, err := s.ListChannelWatches(aliceID)
+		require.NoError(t, err)
+		require.Len(t, watches, 1)
+		return watches[0]
+	}
+	future := time.Now().Add(time.Hour).Truncate(time.Second)
+	past := time.Now().Add(-time.Second)
+	_, err = s.SendMessage(chID, bobID, "noise", nil, nil, nil)
+	require.NoError(t, err)
+	replayed := func() int {
+		t.Helper()
+		msgs, err := s.GetMessagesSince(aliceID, 0, 10)
+		require.NoError(t, err)
+		return len(msgs)
+	}
+
+	require.Error(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyNone, future))
+
+	// A temporary watch joins a non-member and falls back to mentions.
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyAll, future))
+	require.Equal(t, domain.NotifyAll, level())
+	require.NotNil(t, watch().ExpiresAt)
+	require.True(t, future.Equal(*watch().ExpiresAt))
+	require.Equal(t, 1, replayed())
+
+	// Expiry applies to every read before any sweep has run.
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyAll, past))
+	require.Equal(t, domain.NotifyMentions, level())
+	require.Equal(t, domain.NotifyMentions, watch().NotifyLevel)
+	require.Nil(t, watch().ExpiresAt)
+	require.Zero(t, replayed())
+	chs, err := s.ListAllChannelsWithMembership(aliceID)
+	require.NoError(t, err)
+	for _, c := range chs {
+		if c.ID == chID {
+			require.Equal(t, domain.NotifyMentions, c.NotifyLevel)
+		}
+	}
+
+	n, err := s.ExpireChannelWatches(time.Now())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	require.Equal(t, domain.NotifyMentions, level())
+
+	// A standing "all" watch survives a temporary one, including refreshes.
+	require.NoError(t, s.SetChannelNotifyLevel(chID, aliceID, domain.NotifyAll))
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyMentions, future))
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyMentions, past))
+	require.Equal(t, domain.NotifyAll, level())
+
+	// Refreshing an expired but unswept watch keeps its revert level.
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyMentions, past))
+	require.Equal(t, domain.NotifyAll, level())
+
+	// A muted channel reverts to mentions so later @mentions still arrive.
+	require.NoError(t, s.SetChannelNotifyLevel(chID, aliceID, domain.NotifyNone))
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyAll, past))
+	require.Equal(t, domain.NotifyMentions, level())
+
+	// A permanent set clears the expiry, so the sweep leaves it alone.
+	require.NoError(t, s.SetTemporaryChannelNotifyLevel(chID, aliceID, domain.NotifyAll, past))
+	require.NoError(t, s.SetChannelNotifyLevel(chID, aliceID, domain.NotifyAll))
+	n, err = s.ExpireChannelWatches(time.Now().Add(24 * time.Hour))
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, domain.NotifyAll, level())
+}

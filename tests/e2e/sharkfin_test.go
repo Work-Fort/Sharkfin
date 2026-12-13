@@ -385,6 +385,7 @@ func TestToolsList(t *testing.T) {
 		"mention_group_create", "mention_group_delete", "mention_group_get",
 		"mention_group_list", "mention_group_add_member", "mention_group_remove_member",
 		"handle_claim", "handle_release", "handle_list",
+		"watch_set", "watch_list",
 		"register_webhook", "unregister_webhook", "list_webhooks",
 		"reaction_add", "reaction_remove", "reaction_list",
 	}
@@ -4038,5 +4039,49 @@ func TestWSHandleClaimReleaseList(t *testing.T) {
 	// Re-claim after own release reports the last holder (silent restart path).
 	if ch := mustChange(agy, "handle_claim", "h8"); !ch.Changed || ch.PreviousHolder != "agent-sharkfin-antigravity" {
 		t.Fatalf("re-claim after release: %+v", ch)
+	}
+}
+
+func TestTemporaryWatchExpiry(t *testing.T) {
+	maybeParallel(t)
+	addr, err := harness.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.StartDaemon(sharkfinBin, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopFatal(t)
+
+	alice := newMCPClient(t, d, "uuid-alice", "alice", "Alice", "user")
+	bobPC, bob := setupPresenceUser(t, d, "uuid-bob", "bob", "Bob")
+	defer bobPC.Close()
+	if err := d.GrantAdmin(sharkfinBin, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(c *harness.Client, name string, args map[string]any) string {
+		t.Helper()
+		r, err := c.ToolCall(name, args)
+		if err != nil || r.Error != nil {
+			t.Fatalf("%s: err=%v result=%+v", name, err, r)
+		}
+		return fmt.Sprintf("%+v", r)
+	}
+
+	call(alice, "channel_create", map[string]any{"name": "temp-watch", "public": true})
+	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "all", "duration": "2s"})
+	if list := call(bob, "watch_list", map[string]any{}); !strings.Contains(list, "expires_at") {
+		t.Fatalf("watch_list lacks expiry: %s", list)
+	}
+
+	time.Sleep(2500 * time.Millisecond)
+	if list := call(bob, "watch_list", map[string]any{}); strings.Contains(list, "expires_at") {
+		t.Fatalf("watch_list still reports an expired watch: %s", list)
+	}
+	call(alice, "send_message", map[string]any{"channel": "temp-watch", "message": "noise after expiry"})
+	if err := bobPC.NoNotification(time.Second); err != nil {
+		t.Fatalf("expired watch still notified: %v", err)
 	}
 }

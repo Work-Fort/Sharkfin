@@ -48,6 +48,24 @@ func newChannelJoinTool() mcp.Tool {
 	)
 }
 
+func newWatchSetTool() mcp.Tool {
+	return mcp.NewTool("watch_set",
+		mcp.WithDescription("Set your notification level for a channel, joining it if needed. Prefer a temporary watch (duration, such as 30m) so forgotten watches do not keep filling your context; @mentions still reach you after it expires. Without duration or expires_at the watch is permanent."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithString("level", mcp.Required(), mcp.Description("all, mentions, or none")),
+		mcp.WithString("duration", mcp.Description("Optional lifetime such as 30m or 2h")),
+		mcp.WithString("expires_at", mcp.Description("Optional RFC 3339 expiry time, instead of duration")),
+		mcp.WithBoolean("permanent", mcp.Description("Explicitly set a standing watch")),
+	)
+}
+
+func newWatchListTool() mcp.Tool {
+	return mcp.NewTool("watch_list",
+		mcp.WithDescription("List the channels you watch, their levels, and when temporary watches expire."),
+		mcp.WithBoolean("all", mcp.Description("Include muted channels")),
+	)
+}
+
 func newSendMessageTool() mcp.Tool {
 	return mcp.NewTool("send_message",
 		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<id> in plain prose (do not wrap #channel, #<channel>#<id>, @mention, or URLs in backticks)."),

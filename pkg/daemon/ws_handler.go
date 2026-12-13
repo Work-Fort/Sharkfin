@@ -627,6 +627,7 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 	var d struct {
 		Channel string `json:"channel"`
 		Level   string `json:"level"`
+		watchTTL
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -647,29 +648,17 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		return
 	}
 
-	if level == domain.NotifyNone {
-		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
-		}
-		if isMember {
-			if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, domain.NotifyNone); err != nil {
-				sendError(sendCh, ref, err.Error())
-				return
-			}
-		}
-	} else {
-		if err := h.store.SetChannelNotifyLevel(ch.ID, identityID, level); err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
-		}
+	deadline, err := d.deadline(level, time.Now())
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if err := applyNotifyLevel(h.store, ch.ID, identityID, level, deadline); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
 	}
 
-	sendReply(sendCh, ref, true, map[string]interface{}{
-		"channel":      ch.Name,
-		"notify_level": level,
-	})
+	sendReply(sendCh, ref, true, notifyResult(ch.Name, level, deadline))
 }
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {

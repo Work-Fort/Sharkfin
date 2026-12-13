@@ -88,8 +88,9 @@ type watchOptions struct {
 }
 
 type watchEntry struct {
-	Channel     string `json:"channel"`
-	NotifyLevel string `json:"notify_level"`
+	Channel          string `json:"channel"`
+	NotifyLevel      string `json:"notify_level"`
+	RemainingSeconds int64  `json:"remaining_seconds"`
 }
 
 const (
@@ -97,6 +98,7 @@ const (
 	UpdateExitCode        = 75
 	reexecEnvVar          = "SHARKFIN_WATCH_REEXEC_AT"
 	defaultReexecCooldown = 30 * time.Second
+	defaultWatchTTL       = 30 * time.Minute
 	healthyResetDuration  = 5 * time.Second
 )
 
@@ -203,34 +205,58 @@ func newWatchListCmd(opts *watchOptions) *cobra.Command {
 func newWatchSetCmd(opts *watchOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "set <channel> <all|mentions|none>",
-		Short: "Set notification level for a channel (all, mentions, or none)",
+		Short: "Set a permanent notification level for a channel (all, mentions, or none)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			return runWatchSet(cmd.Context(), opts, args[0], args[1])
+			return runWatchSet(cmd.Context(), opts, args[0], args[1], 0)
 		},
 	}
 }
 
 func newWatchAddCmd(opts *watchOptions) *cobra.Command {
-	var level string
+	var (
+		level     string
+		ttl       time.Duration
+		permanent bool
+	)
 	cmd := &cobra.Command{
-		Use:   "add <channel>",
-		Short: "Watch a channel (joins if needed) at the specified level",
-		Args:  cobra.ExactArgs(1),
+		Use:   "add <channel> [all|mentions]",
+		Short: "Watch a channel (joins if needed), temporarily unless --permanent",
+		Long: `Watches a channel, joining it if needed. The watch is temporary by default and
+expires after 30m (change with --for) so forgotten watches stop adding context;
+running 'watch add' again refreshes the expiry. After it expires the channel
+falls back to its previous standing level of all or mentions, otherwise to
+mentions, so @mentions still reach you. Use --permanent for a standing watch.`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			lvl := strings.ToLower(strings.TrimSpace(level))
+			if len(args) == 2 {
+				positional := strings.ToLower(strings.TrimSpace(args[1]))
+				if cmd.Flags().Changed("level") && positional != lvl {
+					return fmt.Errorf("conflicting levels %q and --level %q", args[1], level)
+				}
+				lvl = positional
+			}
 			if lvl == domain.NotifyNone {
-				return errors.New("invalid --level \"none\" for watch add (use 'watch remove' or 'watch set <channel> none')")
+				return errors.New("invalid level \"none\" for watch add (use 'watch remove' or 'watch set <channel> none')")
 			}
-			if err := runWatchSet(cmd.Context(), opts, args[0], lvl); err != nil {
-				return err
+			if permanent {
+				if cmd.Flags().Changed("for") {
+					return errors.New("--for and --permanent are mutually exclusive")
+				}
+				return runWatchSet(cmd.Context(), opts, args[0], lvl, 0)
 			}
-			return nil
+			if ttl < time.Second {
+				return fmt.Errorf("invalid --for %s (want at least 1s)", ttl)
+			}
+			return runWatchSet(cmd.Context(), opts, args[0], lvl, ttl)
 		},
 	}
 	cmd.Flags().StringVar(&level, "level", domain.NotifyAll, "Notification level: all or mentions")
+	cmd.Flags().DurationVar(&ttl, "for", defaultWatchTTL, "How long to watch, such as 15m or 1h")
+	cmd.Flags().BoolVar(&permanent, "permanent", false, "Keep watching until changed")
 	return cmd
 }
 
@@ -241,7 +267,7 @@ func newWatchRemoveCmd(opts *watchOptions) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone)
+			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone, 0)
 		},
 	}
 }
@@ -615,12 +641,34 @@ func runWatchList(ctx context.Context, opts *watchOptions, showAll bool, format 
 	}
 	tw := tabwriter.NewWriter(opts.out, 0, 2, 2, ' ', 0)
 	for _, w := range watches {
+		if w.RemainingSeconds > 0 {
+			fmt.Fprintf(tw, "#%s\t%s\t(%s left)\n", w.Channel, w.NotifyLevel, formatTTL(time.Duration(w.RemainingSeconds)*time.Second))
+			continue
+		}
 		fmt.Fprintf(tw, "#%s\t%s\n", w.Channel, w.NotifyLevel)
 	}
 	return tw.Flush()
 }
 
-func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level string) error {
+// formatTTL renders a lifetime to the nearest minute (rounding up), or in
+// seconds when under a minute.
+func formatTTL(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int64(d/time.Second))
+	}
+	minutes := int64((d + time.Minute - 1) / time.Minute)
+	switch {
+	case minutes < 60:
+		return fmt.Sprintf("%dm", minutes)
+	case minutes%60 == 0:
+		return fmt.Sprintf("%dh", minutes/60)
+	default:
+		return fmt.Sprintf("%dh%dm", minutes/60, minutes%60)
+	}
+}
+
+// runWatchSet sets a channel's notify level; a zero ttl makes it permanent.
+func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level string, ttl time.Duration) error {
 	ch := strings.TrimPrefix(strings.TrimSpace(channelName), "#")
 	if ch == "" {
 		return errors.New("channel name is required")
@@ -633,8 +681,30 @@ func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level str
 		return err
 	}
 	apiPath := "/api/v1/channels/" + url.PathEscape(ch) + "/notify"
-	if _, err := doWatchAPIRequest(ctx, opts, http.MethodPut, apiPath, "", map[string]string{"level": lvl}); err != nil {
+	body := map[string]any{"level": lvl}
+	if ttl > 0 {
+		body["duration"] = ttl.String()
+	} else {
+		body["permanent"] = true
+	}
+	raw, err := doWatchAPIRequest(ctx, opts, http.MethodPut, apiPath, "", body)
+	if err != nil {
 		return err
+	}
+	if ttl > 0 {
+		var res struct {
+			ExpiresAt string `json:"expires_at"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return fmt.Errorf("decode notify response: %w", err)
+		}
+		// Servers that predate temporary watches ignore the duration.
+		if res.ExpiresAt == "" {
+			fmt.Fprintf(opts.errWriter(), "warning: server does not support temporary watches; #%s is watched permanently\n", ch)
+		} else {
+			fmt.Fprintf(opts.out, "Watching #%s at %s for %s (expires %s)\n", ch, lvl, formatTTL(ttl), res.ExpiresAt)
+			return nil
+		}
 	}
 	if lvl == domain.NotifyNone {
 		fmt.Fprintf(opts.out, "Muted #%s notifications (level=none)\n", ch)

@@ -39,13 +39,20 @@ sharkfin react 42 👍
 
 ## 3. Watching Without Polling
 
-Never sleep/poll in a loop. Sharkfin supports persistent watch levels per channel plus automatic DM notifications:
+Never sleep/poll in a loop. Sharkfin supports per-channel watch levels plus automatic DM notifications.
+
+`watch add` is **temporary by default**: it expires after 30 minutes, so a watch you forget about stops filling your context. Use `--permanent` only for standing watches such as your own project channel:
 
 ```bash
-sharkfin watch add general all
-sharkfin watch add alerts mentions
-sharkfin watch list
+sharkfin watch add workfort all              # 30m, then expires
+sharkfin watch add alerts all --for 1h       # custom lifetime
+sharkfin watch add general all --permanent   # standing watch
+sharkfin watch list                          # shows time left, e.g. "#workfort  all  (24m left)"
 ```
+
+- Run `watch add` again to refresh or extend the expiry.
+- After expiry the channel returns to its previous standing level (`all` or `mentions`), otherwise to `mentions`. An `@mention` of you still wakes you.
+- `watch set <channel> <all|mentions|none>` and `watch remove <channel>` are permanent.
 
 To block in a background task until the next notification arrives (and drain any rapid follow-ups within a burst window before saving the cursor and exiting `0`):
 
