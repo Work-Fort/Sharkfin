@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup } from 'solid-js';
-import type { SharkfinClient, Channel, ChannelArchived, ChannelRenamed, DM } from '@workfort/sharkfin-client';
+import type { SharkfinClient, Channel, ChannelArchived, ChannelRenamed, ChannelStarred, DM } from '@workfort/sharkfin-client';
 
 export function createChannelStore(client: SharkfinClient) {
   const [channels, setRawChannels] = createSignal<Channel[]>([]);
@@ -66,6 +66,42 @@ export function createChannelStore(client: SharkfinClient) {
     }
   }
 
+  function applyStar(ref: { channel: string; uuid?: string }, starred: boolean) {
+    const matches = (ch: Channel) => Boolean(ref.uuid && ch.uuid === ref.uuid) || ch.name === ref.channel;
+    const update = (ch: Channel) => (matches(ch) && Boolean(ch.starred) !== starred ? { ...ch, starred } : ch);
+    setRawChannels((prev) => prev.map(update));
+    setArchivedPreview((prev) => (prev ? update(prev) : prev));
+    setDms((prev) =>
+      prev.map((d) =>
+        d.channel === ref.channel && Boolean(d.starred) !== starred ? { ...d, starred } : d,
+      ),
+    );
+  }
+
+  const isStarred = (channel: string): boolean =>
+    Boolean(
+      channels().find((c) => c.name === channel)?.starred ??
+        dms().find((d) => d.channel === channel)?.starred ??
+        (archivedPreview()?.name === channel && archivedPreview()?.starred),
+    );
+
+  const starRequests = new Map<string, number>();
+
+  /** Stars or unstars a channel or DM, updating the UI before the server replies. */
+  async function setChannelStarred(channel: string, starred: boolean): Promise<void> {
+    const previous = isStarred(channel);
+    const seq = (starRequests.get(channel) ?? 0) + 1;
+    starRequests.set(channel, seq);
+    applyStar({ channel }, starred);
+    try {
+      await client.setChannelStarred(channel, starred);
+    } catch (err) {
+      // A newer toggle owns the state now.
+      if (starRequests.get(channel) === seq) applyStar({ channel }, previous);
+      throw err;
+    }
+  }
+
   // Fetch initial data.
   client.channels().then(setChannels).catch(() => {});
   client.dmList().then(setDms).catch(() => {});
@@ -102,9 +138,15 @@ export function createChannelStore(client: SharkfinClient) {
     }
     client.channels().then(setChannels).catch(() => {});
   };
+  const onStarred = (raw: unknown) => {
+    const ev = raw as ChannelStarred;
+    applyStar(ev, ev.starred);
+  };
+  client.on?.('channel.starred', onStarred);
   client.on?.('channel.renamed', onRenamed);
   client.on?.('channel.archived', onArchived);
   onCleanup(() => {
+    client.off?.('channel.starred', onStarred);
     client.off?.('channel.renamed', onRenamed);
     client.off?.('channel.archived', onArchived);
   });
@@ -118,5 +160,6 @@ export function createChannelStore(client: SharkfinClient) {
     setDms,
     archivedPreview,
     openArchivedChannel,
+    setChannelStarred,
   };
 }

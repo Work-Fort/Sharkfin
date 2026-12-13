@@ -127,6 +127,7 @@ function SidebarLoaded() {
           setCreateChannelParent(parent);
           setCreateChannelOpen(true);
         }}
+        onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
         onJoinChannel={handleJoinChannel}
         onOpenSettings={() => setSettingsOpen(true)}
         soundEnabled={soundEnabled()}

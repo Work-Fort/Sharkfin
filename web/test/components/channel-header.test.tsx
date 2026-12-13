@@ -193,4 +193,19 @@ describe('ChannelHeader', () => {
     unarchiveBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onUnarchive).toHaveBeenCalledOnce();
   });
+
+  it('shows a star toggle and hides it on unstarred archived channels', () => {
+    const onToggle = vi.fn();
+    const el = renderInto(() => <ChannelHeader name="general" onToggleStar={onToggle} />);
+    const star = el.querySelector('void-button[aria-label="Star #general"]')!;
+    star.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onToggle).toHaveBeenCalledWith(true);
+
+    const archived = renderInto(() => <ChannelHeader name="old" archived onToggleStar={onToggle} />);
+    expect(archived.querySelector('.sf-star')).toBeFalsy();
+    const starred = renderInto(() => <ChannelHeader name="old" archived starred onToggleStar={onToggle} />);
+    expect(starred.querySelector('void-button[aria-label="Unstar #old"]')).toBeTruthy();
+    const dm = renderInto(() => <ChannelHeader name="dm-1" displayName="amy" isDM onToggleStar={onToggle} />);
+    expect(dm.querySelector('void-button[aria-label="Star DM with @amy"]')).toBeTruthy();
+  });
 });

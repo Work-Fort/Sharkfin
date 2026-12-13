@@ -11,6 +11,9 @@ import {
 import { initialsFor } from '../lib/date';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
+import { StarButton } from './star-button';
+import { stopNativeClick } from '../lib/stop-click';
+import { rankChannelTree, rankChildren, rankDms, unreadLookup } from '../lib/channel-rank';
 
 interface SidebarProps {
   channels: Channel[];
@@ -24,6 +27,7 @@ interface SidebarProps {
   onNewChannel?: () => void;
   onNewSubChannel?: (parent: Channel) => void;
   onJoinChannel?: (channel: string) => void;
+  onToggleStar?: (channel: string, starred: boolean) => void;
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
@@ -44,14 +48,17 @@ export function ChannelSidebar(props: SidebarProps) {
   const [activeTab, setActiveTab] = createSignal<'channels' | 'dms'>('channels');
   const [collapsedParents, setCollapsedParents] = createSignal<Set<string>>(loadCollapsedParents());
 
+  // Follow the active conversation to its tab once. List updates (a star, say)
+  // must not pull the user off the tab they are browsing.
+  let tabSyncedFor = '';
   createEffect(() => {
     const active = props.activeChannel;
     if (!active) return;
-    if (props.dms.some((d) => d.channel === active)) {
-      setActiveTab('dms');
-    } else if (props.channels.some((c) => c.name === active)) {
-      setActiveTab('channels');
-    }
+    const isDm = props.dms.some((d) => d.channel === active);
+    const isChannel = props.channels.some((c) => c.name === active);
+    if (active === tabSyncedFor || (!isDm && !isChannel)) return;
+    tabSyncedFor = active;
+    setActiveTab(isDm ? 'dms' : 'channels');
   });
 
   const unreadFor = (channel: string) =>
@@ -79,7 +86,10 @@ export function ChannelSidebar(props: SidebarProps) {
   const userStatus = (username: string) =>
     props.users.find((u) => u.username === username);
 
+  const unreadMap = createMemo(() => unreadLookup(props.unreads));
+  // Built and ranked separately: unread changes then only reorder the same nodes.
   const channelTree = createMemo(() => buildChannelTree(props.channels, searchTerm()));
+  const rankedTree = createMemo(() => rankChannelTree(channelTree(), unreadMap()));
 
   function toggleParentCollapsed(parentName: string) {
     setCollapsedParents((prev) => {
@@ -102,13 +112,26 @@ export function ChannelSidebar(props: SidebarProps) {
     }
   }
 
-  const filteredDms = () => {
+  const filteredDms = createMemo(() => {
     const term = searchTerm().toLowerCase();
-    if (!term) return props.dms;
-    return props.dms.filter((dm) =>
-      dmPeerName(dm, props.currentUsername).toLowerCase().includes(term),
-    );
-  };
+    const matching = term
+      ? props.dms.filter((dm) =>
+          dmPeerName(dm, props.currentUsername).toLowerCase().includes(term),
+        )
+      : props.dms;
+    return rankDms(matching, unreadMap(), props.currentUsername);
+  });
+
+  const renderStar = (label: string, channel: string, starred: boolean | undefined) => (
+    <Show when={props.onToggleStar}>
+      <StarButton
+        class="sf-channel__star"
+        label={label}
+        starred={Boolean(starred)}
+        onToggle={(next) => props.onToggleStar?.(channel, next)}
+      />
+    </Show>
+  );
 
   const renderActionButtons = () => (
     <>
@@ -225,7 +248,7 @@ export function ChannelSidebar(props: SidebarProps) {
                 fallback={<div class="sf-muted">No channel access</div>}
               >
                 <void-list>
-              <For each={channelTree()}>
+              <For each={rankedTree()}>
                 {(node) => {
                   const ch = node.channel;
                   const u = () => unreadFor(ch.name);
@@ -241,6 +264,7 @@ export function ChannelSidebar(props: SidebarProps) {
                       hasChildren() &&
                       (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
                   );
+                  const rankedChildren = createMemo(() => rankChildren(node.children, unreadMap()));
                   const childRollup = createMemo(() =>
                     rollupSubchannelUnreads(node.children, props.unreads),
                   );
@@ -253,7 +277,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         title={`#${ch.name}`}
                         selected={ch.name === props.activeChannel || undefined}
                         on:void-click={(e: Event) => {
-                          if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub')) {
+                          if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
                             return;
                           }
                           handleSelectOrJoin(ch);
@@ -266,6 +290,7 @@ export function ChannelSidebar(props: SidebarProps) {
                             class="sf-channel__chevron"
                             aria-expanded={isExpanded() ? 'true' : 'false'}
                             aria-label={`${isExpanded() ? 'Collapse' : 'Expand'} sub-channels for #${ch.name}`}
+                            ref={stopNativeClick}
                             on:void-click={(e: Event) => {
                               e.stopPropagation();
                               toggleParentCollapsed(ch.name);
@@ -290,6 +315,7 @@ export function ChannelSidebar(props: SidebarProps) {
                             class="sf-channel__add-sub"
                             aria-label={`New sub-channel in #${ch.name}`}
                             title={`New sub-channel in #${ch.name}`}
+                            ref={stopNativeClick}
                             on:void-click={(e: Event) => {
                               e.stopPropagation();
                               props.onNewSubChannel?.(ch);
@@ -298,6 +324,7 @@ export function ChannelSidebar(props: SidebarProps) {
                             +
                           </void-button>
                         </Show>
+                        {renderStar(`#${ch.name}`, ch.name, ch.starred)}
                         <Show when={count() > mentions()}>
                           <void-badge size="sm" color="info" role="status">{count()}</void-badge>
                         </Show>
@@ -337,7 +364,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         </Show>
                       </void-list-item>
                       <Show when={isExpanded()}>
-                        <For each={node.children}>
+                        <For each={rankedChildren()}>
                           {(child) => {
                             const cu = () => unreadFor(child.name);
                             const cCount = () => cu()?.unreadCount ?? 0;
@@ -349,7 +376,10 @@ export function ChannelSidebar(props: SidebarProps) {
                                 interactive
                                 title={`#${child.name}`}
                                 selected={child.name === props.activeChannel || undefined}
-                                on:void-click={() => handleSelectOrJoin(child)}
+                                on:void-click={(e: Event) => {
+                                  if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+                                  handleSelectOrJoin(child);
+                                }}
                               >
                                 <span class="sf-channel__hash">#</span>
                                 <span
@@ -360,6 +390,7 @@ export function ChannelSidebar(props: SidebarProps) {
                                 >
                                   {channelShortName(child)}
                                 </span>
+                                {renderStar(`#${child.name}`, child.name, child.starred)}
                                 <Show when={cCount() > cMentions()}>
                                   <void-badge size="sm" color="info" role="status">{cCount()}</void-badge>
                                 </Show>
@@ -407,9 +438,13 @@ export function ChannelSidebar(props: SidebarProps) {
                       const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
                       return (
                         <void-list-item
+                          class="sf-dm-item"
                           interactive
                           selected={dm.channel === props.activeChannel || undefined}
-                          on:void-click={() => props.onSelectChannel(dm.channel)}
+                          on:void-click={(e: Event) => {
+                            if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+                            props.onSelectChannel(dm.channel);
+                          }}
                         >
                           <void-avatar
                             class="sf-dm__avatar"
@@ -418,6 +453,7 @@ export function ChannelSidebar(props: SidebarProps) {
                             size="sm"
                           />
                           <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
+                          {renderStar(`DM with @${other()}`, dm.channel, dm.starred)}
                           <Show when={dmCount() > 0}>
                             <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
                           </Show>

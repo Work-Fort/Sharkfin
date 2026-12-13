@@ -388,3 +388,26 @@ describe('SharkfinChat', () => {
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
 });
+
+describe('SharkfinChat keyboard navigation', () => {
+  it('steps through conversations in ranked sidebar order', async () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const dispose = render(() => <SharkfinChat connected={true} />, el);
+    await new Promise((r) => setTimeout(r, 0));
+    const ranked = [
+      { name: 'alpha', public: true, member: true },
+      { name: 'zulu', public: true, member: true, starred: true },
+    ];
+    mocks.setChannels(ranked);
+    mocks.setActiveChannel('zulu');
+
+    const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true }));
+    press('ArrowDown');
+    expect(mocks.getActiveChannel()).toBe('alpha');
+    press('ArrowUp');
+    expect(mocks.getActiveChannel()).toBe('zulu');
+    dispose();
+    el.remove();
+  });
+});
