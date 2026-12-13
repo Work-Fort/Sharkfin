@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createMemo, For, Show } from 'solid-js';
+import { createEffect, createSignal, createMemo, For, Show } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
   buildChannelTree,
@@ -41,10 +41,40 @@ export function ChannelSidebar(props: SidebarProps) {
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
   const canManageSettings = createMemo(() => Boolean(props.onOpenSettings && props.can?.('manage_roles')));
   const [searchTerm, setSearchTerm] = createSignal('');
+  const [activeTab, setActiveTab] = createSignal<'channels' | 'dms'>('channels');
   const [collapsedParents, setCollapsedParents] = createSignal<Set<string>>(loadCollapsedParents());
+
+  createEffect(() => {
+    const active = props.activeChannel;
+    if (!active) return;
+    if (props.dms.some((d) => d.channel === active)) {
+      setActiveTab('dms');
+    } else if (props.channels.some((c) => c.name === active)) {
+      setActiveTab('channels');
+    }
+  });
 
   const unreadFor = (channel: string) =>
     props.unreads.find((u) => u.channel === channel);
+
+  const channelTabUnreads = createMemo(() => {
+    let unread = 0;
+    let mentions = 0;
+    for (const ch of props.channels) {
+      const u = unreadFor(ch.name);
+      unread += u?.unreadCount ?? 0;
+      mentions += u?.mentionCount ?? 0;
+    }
+    return { unread, mentions };
+  });
+
+  const dmTabUnreadCount = createMemo(() => {
+    let total = 0;
+    for (const dm of props.dms) {
+      total += unreadFor(dm.channel)?.unreadCount ?? 0;
+    }
+    return total;
+  });
 
   const userStatus = (username: string) =>
     props.users.find((u) => u.username === username);
@@ -102,17 +132,6 @@ export function ChannelSidebar(props: SidebarProps) {
           </svg>
         </void-button>
       </Show>
-      <Show when={canCreateChannel()}>
-        <void-button
-          size="sm"
-          variant="ghost"
-          aria-label="New channel"
-          title="New channel"
-          on:void-click={() => props.onNewChannel?.()}
-        >
-          +
-        </void-button>
-      </Show>
     </>
   );
 
@@ -121,7 +140,7 @@ export function ChannelSidebar(props: SidebarProps) {
       class={compact ? 'sf-sidebar__search' : undefined}
       type="search"
       size="sm"
-      placeholder="Search conversations…"
+      placeholder="Search… (Ctrl+K)"
       aria-label="Search conversations"
       value={searchTerm()}
       on:void-input={(e: CustomEvent<{ value: string }>) => setSearchTerm(e.detail.value)}
@@ -149,15 +168,63 @@ export function ChannelSidebar(props: SidebarProps) {
           {renderSearchInput(false)}
         </Show>
 
-        <void-section gap="inside">
-          <div class="sf-sidebar__section-head">
-            <h3>Channels</h3>
-          </div>
-          <Show
-            when={canChannelList()}
-            fallback={<div class="sf-muted">No channel access</div>}
-          >
-            <void-list>
+        <void-tabs
+          class="sf-sidebar__tabs"
+          size="sm"
+          activation="auto"
+          value={activeTab()}
+          on:void-change={(e: CustomEvent<{ value: string }>) => {
+            const val = e.detail?.value;
+            if (val === 'channels' || val === 'dms') setActiveTab(val);
+          }}
+        >
+          <void-tabs-list>
+            <void-tabs-trigger value="channels">
+              <span>Channels</span>
+              <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions > 0}>
+                <void-badge size="sm" color="error" variant="filled" role="status">
+                  @{channelTabUnreads().mentions}
+                </void-badge>
+              </Show>
+              <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions === 0 && channelTabUnreads().unread > 0}>
+                <void-badge size="sm" color="info" role="status">
+                  {channelTabUnreads().unread}
+                </void-badge>
+              </Show>
+            </void-tabs-trigger>
+            <Show when={canDmList()}>
+              <void-tabs-trigger value="dms">
+                <span>DMs</span>
+                <Show when={activeTab() !== 'dms' && dmTabUnreadCount() > 0}>
+                  <void-badge size="sm" color="error" variant="filled" role="status">
+                    {dmTabUnreadCount()}
+                  </void-badge>
+                </Show>
+              </void-tabs-trigger>
+            </Show>
+          </void-tabs-list>
+
+          <void-tabs-content value="channels">
+            <div class="sf-sidebar__panel">
+              <Show when={canCreateChannel()}>
+                <div class="sf-sidebar__tab-action">
+                  <void-button
+                    size="sm"
+                    variant="ghost"
+                    class="sf-sidebar__new-btn"
+                    aria-label="New channel"
+                    title="New channel"
+                    on:void-click={() => props.onNewChannel?.()}
+                  >
+                    + New channel
+                  </void-button>
+                </div>
+              </Show>
+              <Show
+                when={canChannelList()}
+                fallback={<div class="sf-muted">No channel access</div>}
+              >
+                <void-list>
               <For each={channelTree()}>
                 {(node) => {
                   const ch = node.channel;
@@ -310,57 +377,60 @@ export function ChannelSidebar(props: SidebarProps) {
                   );
                 }}
               </For>
-            </void-list>
-          </Show>
-        </void-section>
-
-        <Show when={canDmList()}>
-          <void-section gap="inside">
-            <div class="sf-sidebar__section-head">
-              <h3>Direct Messages</h3>
-              <void-spacer />
-              <Show when={props.onNewDM && canDmOpen()}>
-                <void-button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="New DM"
-                  title="New DM"
-                  on:void-click={() => props.onNewDM!()}
-                >
-                  +
-                </void-button>
+                </void-list>
               </Show>
             </div>
-            <void-list>
-              <For each={filteredDms()}>
-                {(dm) => {
-                  const other = () => dmPeerName(dm, props.currentUsername);
-                  const presenceStatus = () => userPresenceStatus(userStatus(other()));
-                  const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
-                  return (
-                    <void-list-item
-                      interactive
-                      selected={dm.channel === props.activeChannel || undefined}
-                      on:void-click={() => props.onSelectChannel(dm.channel)}
+          </void-tabs-content>
+
+          <Show when={canDmList()}>
+            <void-tabs-content value="dms">
+              <div class="sf-sidebar__panel">
+                <Show when={props.onNewDM && canDmOpen()}>
+                  <div class="sf-sidebar__tab-action">
+                    <void-button
+                      size="sm"
+                      variant="ghost"
+                      class="sf-sidebar__new-btn"
+                      aria-label="New DM"
+                      title="New DM"
+                      on:void-click={() => props.onNewDM!()}
                     >
-                      <void-avatar
-                        class="sf-dm__avatar"
-                        initials={initialsFor(other())}
-                        alt={other()}
-                        size="sm"
-                      />
-                      <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
-                      <Show when={dmCount() > 0}>
-                        <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
-                      </Show>
-                      <void-status-dot status={presenceStatus()} />
-                    </void-list-item>
-                  );
-                }}
-              </For>
-            </void-list>
-          </void-section>
-        </Show>
+                      + New DM
+                    </void-button>
+                  </div>
+                </Show>
+                <void-list>
+                  <For each={filteredDms()}>
+                    {(dm) => {
+                      const other = () => dmPeerName(dm, props.currentUsername);
+                      const presenceStatus = () => userPresenceStatus(userStatus(other()));
+                      const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
+                      return (
+                        <void-list-item
+                          interactive
+                          selected={dm.channel === props.activeChannel || undefined}
+                          on:void-click={() => props.onSelectChannel(dm.channel)}
+                        >
+                          <void-avatar
+                            class="sf-dm__avatar"
+                            initials={initialsFor(other())}
+                            alt={other()}
+                            size="sm"
+                          />
+                          <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
+                          <Show when={dmCount() > 0}>
+                            <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
+                          </Show>
+                          <void-status-dot status={presenceStatus()} />
+                        </void-list-item>
+                      );
+                    }}
+                  </For>
+                </void-list>
+              </div>
+            </void-tabs-content>
+          </Show>
+        </void-tabs>
       </void-stack>
     </nav>
   );

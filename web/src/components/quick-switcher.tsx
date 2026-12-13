@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
@@ -100,19 +100,27 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
       });
   });
 
+  const focusInput = () => {
+    const inner =
+      (inputEl?.shadowRoot?.querySelector('input') as HTMLInputElement | null) ??
+      (inputEl?.querySelector('input') as HTMLInputElement | null);
+    if (inner) {
+      inner.focus();
+    } else {
+      inputEl?.focus?.();
+    }
+  };
+
   createEffect(() => {
     if (props.open) {
       setQuery('');
       setSelectedIndex(0);
-      queueMicrotask(() => {
-        const inner =
-          (inputEl?.shadowRoot?.querySelector('input') as HTMLInputElement | null) ??
-          (inputEl?.querySelector('input') as HTMLInputElement | null);
-        if (inner) {
-          inner.focus();
-        } else {
-          inputEl?.focus?.();
-        }
+      queueMicrotask(focusInput);
+      const rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(focusInput) : 0;
+      const timerId = setTimeout(focusInput, 50);
+      onCleanup(() => {
+        if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        clearTimeout(timerId);
       });
     }
   });
@@ -147,7 +155,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+    <void-dialog size="sm" open={props.open || undefined} on:void-open={focusInput} on:void-close={props.onClose}>
       <void-dialog-title>Jump to Conversation</void-dialog-title>
       <void-dialog-body>
         <void-stack gap="inside" on:keydown={handleKeyDown}>

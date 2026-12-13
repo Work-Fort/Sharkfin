@@ -35,6 +35,25 @@
   letter-spacing: 0.04em;
   color: var(--void-color-text-muted);
 }
+.sf-sidebar__tabs void-tabs-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+.sf-sidebar__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  padding-top: var(--void-space-xs);
+}
+.sf-sidebar__tab-action {
+  display: flex;
+}
+.sf-sidebar__new-btn {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--void-color-text-muted);
+}
 
 /* Channel & DM items */
 .sf-channel__hash {

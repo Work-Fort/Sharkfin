@@ -197,12 +197,12 @@ function ChatContent(props: { route?: string; username?: string }) {
       applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSwitcherOpen((v) => !v);
         return;
       }
+      if (e.defaultPrevented) return;
       const modalOpen =
         switcherOpen() ||
         inviteOpen() ||
@@ -234,7 +234,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     };
     window.addEventListener('workfort:open-channel', onOpenChannel);
     window.addEventListener('workfort:deep-link', onDeepLink);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
 
     const stopSoundUnlock = initSoundUnlock();
     const stopRollout = startRolloutMonitor(getClient());
@@ -256,7 +256,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     onCleanup(() => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       stopSoundUnlock();
       stopRollout();
       client.off?.('message', onSoundMessage);

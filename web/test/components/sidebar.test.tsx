@@ -281,7 +281,9 @@ describe('ChannelSidebar', () => {
     const head = el.querySelector('.sf-sidebar__head--compact');
     expect(head).toBeTruthy();
     expect(head?.querySelector('void-input.sf-sidebar__search')).toBeTruthy();
-    expect(head?.querySelector('void-button[aria-label="New channel"]')).toBeTruthy();
+    expect(head?.querySelector('void-button[aria-label="New channel"]')).toBeFalsy();
+    const channelsPanel = el.querySelector('void-tabs-content[value="channels"]');
+    expect(channelsPanel?.querySelector('void-button[aria-label="New channel"]')).toBeTruthy();
   });
 
   it('shows urgent @mention badges on channels and unread badges on DMs', () => {
@@ -379,5 +381,70 @@ describe('ChannelSidebar', () => {
     for (const item of listItems) {
       expect(item.querySelector('void-spacer')).toBeFalsy();
     }
+  });
+
+  it('switches Channels and DMs tabs, puts create actions inside each tab, and badges inactive tab unreads', () => {
+    const onNewChannel = vi.fn();
+    const onNewDM = vi.fn();
+    const tabUnreads: UnreadCount[] = [
+      { channel: 'general', type: 'public', unreadCount: 5, mentionCount: 2 },
+      { channel: 'dm-1', type: 'dm', unreadCount: 1, mentionCount: 0 },
+    ];
+
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels}
+        dms={dms}
+        unreads={tabUnreads}
+        users={users}
+        activeChannel="random"
+        onSelectChannel={() => {}}
+        onNewChannel={onNewChannel}
+        onNewDM={onNewDM}
+        currentUsername="me"
+      />
+    ));
+
+    const tabs = el.querySelector('void-tabs.sf-sidebar__tabs') as any;
+    expect(tabs).toBeTruthy();
+    expect(tabs.value ?? tabs.getAttribute('value')).toBe('channels');
+
+    // Header has no + button; Channels tab owns + New channel and DMs tab owns + New DM.
+    expect(el.querySelector('.sf-sidebar__head void-button[aria-label="New channel"]')).toBeFalsy();
+    const newChBtn = el.querySelector('void-tabs-content[value="channels"] void-button[aria-label="New channel"]') as HTMLElement;
+    const newDmBtn = el.querySelector('void-tabs-content[value="dms"] void-button[aria-label="New DM"]') as HTMLElement;
+    expect(newChBtn).toBeTruthy();
+    expect(newDmBtn).toBeTruthy();
+    newChBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    newDmBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onNewChannel).toHaveBeenCalledOnce();
+    expect(onNewDM).toHaveBeenCalledOnce();
+
+    // Inactive DMs trigger shows unread badge "1"; active Channels trigger omits badge.
+    const chTrigger = el.querySelector('void-tabs-trigger[value="channels"]')!;
+    const dmTrigger = el.querySelector('void-tabs-trigger[value="dms"]')!;
+    expect(chTrigger.querySelector('void-badge')).toBeFalsy();
+    expect(dmTrigger.querySelector('void-badge')?.textContent).toBe('1');
+
+    // Switching tab to "dms" moves unread badge to inactive Channels trigger ("@2").
+    tabs.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'dms' }, bubbles: true }));
+    expect(chTrigger.querySelector('void-badge')?.textContent).toBe('@2');
+    expect(dmTrigger.querySelector('void-badge')).toBeFalsy();
+  });
+
+  it('auto-selects DMs tab when activeChannel is a DM', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels}
+        dms={dms}
+        unreads={[]}
+        users={users}
+        activeChannel="dm-1"
+        onSelectChannel={() => {}}
+        currentUsername="me"
+      />
+    ));
+    const tabs = el.querySelector('void-tabs.sf-sidebar__tabs') as any;
+    expect(tabs.value ?? tabs.getAttribute('value')).toBe('dms');
   });
 });
