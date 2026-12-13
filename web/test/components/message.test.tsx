@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'solid-js/web';
-import { Message } from '../../src/components/message';
+import { computeCompactActionsPlacement, Message } from '../../src/components/message';
 import { formatFullTimestamp, formatTime } from '../../src/lib/date';
 import { resetTtsForTests } from '../../src/lib/tts';
 
@@ -478,5 +478,70 @@ describe('Message', () => {
 
     pill.dispatchEvent(new CustomEvent('void-change', { bubbles: true, cancelable: true }));
     expect(onToggleReaction).not.toHaveBeenCalled();
+  });
+
+  it('chooses non-overlapping compact placement before overlay fallback', () => {
+    const scroller = { top: 60, bottom: 700 };
+    // Short message fully inside viewport -> bottom.
+    expect(computeCompactActionsPlacement({ top: 100, bottom: 220 }, scroller)).toBe('bottom');
+    // Tall message whose bottom is visible while top is scrolled off -> bottom.
+    expect(computeCompactActionsPlacement({ top: -300, bottom: 500 }, scroller)).toBe('bottom');
+    // Tall message whose top is visible while bottom extends below viewport -> top.
+    expect(computeCompactActionsPlacement({ top: 120, bottom: 900 }, scroller)).toBe('top');
+    // Tall message spanning across both top and bottom of viewport -> overlay.
+    expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller)).toBe('overlay');
+  });
+
+  it('updates data-actions-pos on mouseenter/mouseleave in compact viewport', () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      const scroller = document.createElement('div');
+      scroller.className = 'sf-messages';
+      scroller.getBoundingClientRect = () => ({
+        top: 50, bottom: 650, left: 0, right: 500, width: 500, height: 600, x: 0, y: 50, toJSON: () => {},
+      });
+
+      let msgTop = -200;
+      let msgBottom = 900;
+      render(() => (
+        <Message
+          channel="sharkfin"
+          messageId={90}
+          from="alice"
+          body="very long message"
+          sentAt="2026-12-12T10:00:00Z"
+        />
+      ), scroller);
+
+      const msgEl = scroller.querySelector('.sf-msg') as HTMLDivElement;
+      msgEl.getBoundingClientRect = () => ({
+        top: msgTop, bottom: msgBottom, left: 0, right: 500, width: 500, height: msgBottom - msgTop, x: 0, y: msgTop, toJSON: () => {},
+      });
+
+      msgEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+      expect(msgEl.getAttribute('data-actions-pos')).toBe('overlay');
+
+      msgTop = 100;
+      msgBottom = 900;
+      scroller.dispatchEvent(new Event('scroll'));
+      expect(msgEl.getAttribute('data-actions-pos')).toBe('top');
+
+      msgTop = -200;
+      msgBottom = 500;
+      scroller.dispatchEvent(new Event('scroll'));
+      expect(msgEl.getAttribute('data-actions-pos')).toBe('bottom');
+
+      msgEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+      expect(msgEl.getAttribute('data-actions-pos')).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 });

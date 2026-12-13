@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
 import type { ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
@@ -73,11 +73,79 @@ interface MessageProps {
   onInsertReference?: (ref: string) => void;
 }
 
+export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
+
+/** Choose non-overlapping bottom/top placement before falling back to a superimposed overlay on compact viewports. */
+export function computeCompactActionsPlacement(
+  msgRect: Pick<DOMRect, 'top' | 'bottom'>,
+  scrollerRect: Pick<DOMRect, 'top' | 'bottom'>,
+): CompactActionsPlacement {
+  const bottomVisible = msgRect.bottom <= scrollerRect.bottom + 4 && msgRect.bottom >= scrollerRect.top + 36;
+  if (bottomVisible) return 'bottom';
+  const topVisible = msgRect.top >= scrollerRect.top - 4 && msgRect.top <= scrollerRect.bottom - 36;
+  if (topVisible) return 'top';
+  return 'overlay';
+}
+
 export function Message(props: MessageProps) {
+  let msgEl!: HTMLDivElement;
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
   const [replyMenuOpen, setReplyMenuOpen] = createSignal(false);
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
+  const [focusedWithin, setFocusedWithin] = createSignal(false);
+  const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
+  const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
+  const activeForActions = () =>
+    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
+
+  createEffect(() => {
+    if (!activeForActions()) {
+      setActionsPos(undefined);
+      setOverlayCoords(null);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia?.('(max-width: 640px)') ?? null;
+    const scroller = msgEl?.closest('.sf-messages') as HTMLElement | null;
+
+    const syncPlacement = () => {
+      const isCompact = mql ? mql.matches : window.innerWidth <= 640;
+      if (!isCompact || !msgEl || !scroller) {
+        setActionsPos(undefined);
+        setOverlayCoords(null);
+        return;
+      }
+      const msgRect = msgEl.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      if (scrollerRect.height <= 0 || msgRect.height <= 0) {
+        setActionsPos('bottom');
+        setOverlayCoords(null);
+        return;
+      }
+      const pos = computeCompactActionsPlacement(msgRect, scrollerRect);
+      setActionsPos(pos);
+      if (pos === 'overlay') {
+        setOverlayCoords({
+          top: Math.max(8, scrollerRect.top + 8),
+          right: Math.max(8, window.innerWidth - scrollerRect.right + 12),
+        });
+      } else {
+        setOverlayCoords(null);
+      }
+    };
+
+    syncPlacement();
+    scroller?.addEventListener('scroll', syncPlacement, { passive: true });
+    window.addEventListener('resize', syncPlacement, { passive: true });
+    mql?.addEventListener?.('change', syncPlacement);
+    onCleanup(() => {
+      scroller?.removeEventListener('scroll', syncPlacement);
+      window.removeEventListener('resize', syncPlacement);
+      mql?.removeEventListener?.('change', syncPlacement);
+    });
+  });
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const fallbackKey = `msg-${++nextTtsFallbackId}`;
   const ttsKey = createMemo(() =>
@@ -264,12 +332,21 @@ export function Message(props: MessageProps) {
 
   return (
     <div
+      ref={msgEl}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
+      data-actions-pos={actionsPos()}
+      on:mouseenter={() => setHovered(true)}
+      on:mouseleave={() => setHovered(false)}
+      on:focusin={() => setFocusedWithin(true)}
+      on:focusout={(e: FocusEvent) => {
+        if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
+        setFocusedWithin(false);
+      }}
     >
       <div class="sf-msg__gutter">
         <Show
@@ -383,7 +460,17 @@ export function Message(props: MessageProps) {
           </void-reaction-bar>
         </Show>
       </div>
-      <div class="sf-msg__actions-col">
+      <div
+        class="sf-msg__actions-col"
+        style={
+          actionsPos() === 'overlay' && overlayCoords()
+            ? {
+                '--sf-overlay-top': `${overlayCoords()!.top}px`,
+                '--sf-overlay-right': `${overlayCoords()!.right}px`,
+              }
+            : undefined
+        }
+      >
         <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
           <Show when={props.continuation}>{renderTtsControl()}</Show>
           <Show when={canInteractReactions()}>

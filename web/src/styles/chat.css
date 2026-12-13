@@ -203,6 +203,11 @@ void-list-item.sf-channel-item--child {
 .sf-msg:hover {
   background-color: color-mix(in srgb, var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg))) 50%, transparent);
 }
+.sf-msg:hover,
+.sf-msg:focus-within,
+.sf-msg--picker-open {
+  z-index: 4;
+}
 .sf-msg__actions-col {
   min-width: 11.5rem;
   flex-shrink: 0;
@@ -214,6 +219,8 @@ void-list-item.sf-channel-item--child {
   padding: 0;
 }
 .sf-msg__actions {
+  position: sticky;
+  top: var(--void-space-xs);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -587,6 +594,30 @@ void-list-item.sf-channel-item--child {
   .sf-msg:focus-within .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col {
     display: flex;
+  }
+
+  .sf-msg__actions {
+    position: static;
+    top: auto;
+  }
+
+  .sf-msg[data-actions-pos="top"] .sf-msg__actions-col {
+    order: -1;
+    padding-bottom: var(--void-space-xs);
+  }
+
+  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col {
+    position: fixed;
+    width: auto;
+    padding-left: 0;
+    top: var(--sf-overlay-top, 4rem);
+    right: var(--sf-overlay-right, 1rem);
+    z-index: 20;
+    justify-content: flex-end;
+  }
+
+  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions {
+    box-shadow: var(--void-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.25));
   }
 }
 
