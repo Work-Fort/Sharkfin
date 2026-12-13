@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { computeCompactActionsPlacement, Message } from '../../src/components/message';
 import { formatFullTimestamp, formatTime } from '../../src/lib/date';
@@ -453,6 +454,36 @@ describe('Message', () => {
     popover.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'outside' } }));
     expect(el.querySelector('.sf-msg--picker-open')).toBeFalsy();
     expect(el.querySelector('void-emoji-picker')).toBeFalsy();
+  });
+
+  it('offers Message info in the Reply menu and marks the message active while shown', () => {
+    const onShowInfo = vi.fn();
+    const [active, setActive] = createSignal(false);
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={99}
+        from="alice"
+        body="popular"
+        sentAt="2026-12-12T10:00:00Z"
+        canReact={false}
+        onShowInfo={onShowInfo}
+        infoActive={active()}
+        reactions={[{ emoji: '🚀', count: 1, users: ['u1'] }]}
+      />
+    ));
+    const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    const items = Array.from(menu.querySelectorAll('void-menu-item')).map((n) => n.textContent?.trim());
+    expect(items).toEqual(['Copy link to clipboard', 'Message info']);
+
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'info' } }));
+    expect(onShowInfo).toHaveBeenCalledWith(99);
+
+    expect(el.querySelector('.sf-msg--info-active')).toBeFalsy();
+    setActive(true);
+    expect(el.querySelector('.sf-msg--info-active')).toBeTruthy();
   });
 
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {

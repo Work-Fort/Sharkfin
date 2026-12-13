@@ -11,6 +11,7 @@ import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
+import { MessageInfoPanel } from './message-info-panel';
 import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { InviteDialog } from './invite-dialog';
@@ -120,6 +121,13 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [highlightMessageId, setHighlightMessageId] = createSignal<number | null>(null);
   const [highlightSeq, setHighlightSeq] = createSignal(0);
   const [insertRequest, setInsertRequest] = createSignal<{ text: string; seq: number } | null>(null);
+  // Message Info drawer (#sharkfin#3027): id of the message shown, or null when closed.
+  const [infoMessageId, setInfoMessageId] = createSignal<number | null>(null);
+  const infoMessage = () => {
+    const id = infoMessageId();
+    return id == null ? undefined : messages.messages().find((m) => m.id === id);
+  };
+  createEffect(on(() => channels.activeChannel(), () => setInfoMessageId(null), { defer: true }));
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   onCleanup(() => clearTimeout(highlightTimer));
@@ -475,122 +483,136 @@ function ChatContent(props: { route?: string; username?: string }) {
           onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
         />
-        <Show
-          when={canHistory()}
-          fallback={
-            <div class="sf-messages sf-messages--center sf-muted">
-              You don't have permission to view message history.
-            </div>
-          }
-        >
-          <MessageArea
-            channel={channels.activeChannel()}
-            messages={messages.messages()}
-            knownUsers={knownUsers()}
-            knownChannels={knownChannels()}
-            onSelectChannel={(ch) => channels.setActiveChannel(ch)}
-            onNavigateDeepLink={navigateToDeepLink}
-            onInsertReference={
-              !isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)
-                ? handleInsertReference
-                : undefined
-            }
-            canReact={canReact()}
-            onToggleReaction={(messageId, emoji) =>
-              void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
-            }
-            readCursors={readCursors()}
-            currentUsername={activeUsername()}
-            highlightMessageId={highlightMessageId()}
-            highlightSeq={highlightSeq()}
-            detachedFromTail={(messages as { detachedFromTail?: () => boolean }).detachedFromTail?.() ?? false}
-            scrollToBottomTrigger={sendScrollSeq()}
-            hasMore={hasMoreHistory()}
-            loadingOlder={loadingOlderHistory()}
-            onLoadOlder={loadOlderHistory()}
-            unreadCountOnEntry={
-              unreadStore?.entryUnread?.()?.channel === channels.activeChannel()
-                ? unreadStore.entryUnread()?.count
-                : 0
-            }
-            onJumpToLatest={() => {
-              const active = channels.activeChannel();
-              const isDetached = (messages as { detachedFromTail?: () => boolean }).detachedFromTail?.();
-              if (isDetached) {
-                void messages.refresh();
-              }
-              if (active) unreadStore?.markChannelRead?.(active);
-            }}
-          />
-        </Show>
-        <TypingIndicator typingUsers={[]} />
-        <Show
-          when={!isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)}
-          fallback={
+        <div class="sf-chat-body">
+          <div class="sf-chat-col">
             <Show
-              when={isArchivedChannel()}
+              when={canHistory()}
+              fallback={
+                <div class="sf-messages sf-messages--center sf-muted">
+                  You don't have permission to view message history.
+                </div>
+              }
+            >
+              <MessageArea
+                channel={channels.activeChannel()}
+                messages={messages.messages()}
+                knownUsers={knownUsers()}
+                knownChannels={knownChannels()}
+                onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+                onNavigateDeepLink={navigateToDeepLink}
+                onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
+                infoMessageId={infoMessageId()}
+                onInsertReference={
+                  !isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)
+                    ? handleInsertReference
+                    : undefined
+                }
+                canReact={canReact()}
+                onToggleReaction={(messageId, emoji) =>
+                  void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
+                }
+                readCursors={readCursors()}
+                currentUsername={activeUsername()}
+                highlightMessageId={highlightMessageId()}
+                highlightSeq={highlightSeq()}
+                detachedFromTail={(messages as { detachedFromTail?: () => boolean }).detachedFromTail?.() ?? false}
+                scrollToBottomTrigger={sendScrollSeq()}
+                hasMore={hasMoreHistory()}
+                loadingOlder={loadingOlderHistory()}
+                onLoadOlder={loadOlderHistory()}
+                unreadCountOnEntry={
+                  unreadStore?.entryUnread?.()?.channel === channels.activeChannel()
+                    ? unreadStore.entryUnread()?.count
+                    : 0
+                }
+                onJumpToLatest={() => {
+                  const active = channels.activeChannel();
+                  const isDetached = (messages as { detachedFromTail?: () => boolean }).detachedFromTail?.();
+                  if (isDetached) {
+                    void messages.refresh();
+                  }
+                  if (active) unreadStore?.markChannelRead?.(active);
+                }}
+              />
+            </Show>
+            <TypingIndicator typingUsers={[]} />
+            <Show
+              when={!isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)}
               fallback={
                 <Show
-                  when={activeChannelObj()?.member === false}
+                  when={isArchivedChannel()}
                   fallback={
-                    <div class="sf-typing sf-muted">
-                      You don't have permission to send messages.
-                    </div>
+                    <Show
+                      when={activeChannelObj()?.member === false}
+                      fallback={
+                        <div class="sf-typing sf-muted">
+                          You don't have permission to send messages.
+                        </div>
+                      }
+                    >
+                      <div class="sf-join-bar">
+                        <span class="sf-muted">You're previewing #{channels.activeChannel()}.</span>
+                        <void-spacer />
+                        <Show when={canJoin()}>
+                          <void-button
+                            variant="filled"
+                            size="sm"
+                            disabled={joining() || undefined}
+                            on:void-click={() => void handleJoin()}
+                          >
+                            {joining() ? 'Joining…' : 'Join channel'}
+                          </void-button>
+                        </Show>
+                      </div>
+                    </Show>
                   }
                 >
                   <div class="sf-join-bar">
-                    <span class="sf-muted">You're previewing #{channels.activeChannel()}.</span>
+                    <span class="sf-muted">#{channels.activeChannel()} is archived and read-only.</span>
                     <void-spacer />
-                    <Show when={canJoin()}>
+                    <Show when={permissions.can('archive_channel')}>
                       <void-button
-                        variant="filled"
+                        variant="outline"
                         size="sm"
-                        disabled={joining() || undefined}
-                        on:void-click={() => void handleJoin()}
+                        disabled={archiving() || undefined}
+                        on:void-click={() => void handleUnarchive()}
                       >
-                        {joining() ? 'Joining…' : 'Join channel'}
+                        {archiving() ? 'Unarchiving…' : 'Unarchive channel'}
                       </void-button>
                     </Show>
                   </div>
                 </Show>
               }
             >
-              <div class="sf-join-bar">
-                <span class="sf-muted">#{channels.activeChannel()} is archived and read-only.</span>
-                <void-spacer />
-                <Show when={permissions.can('archive_channel')}>
-                  <void-button
-                    variant="outline"
-                    size="sm"
-                    disabled={archiving() || undefined}
-                    on:void-click={() => void handleUnarchive()}
-                  >
-                    {archiving() ? 'Unarchiving…' : 'Unarchive channel'}
-                  </void-button>
-                </Show>
-              </div>
+              <Show when={sendError()}>
+                <void-alert class="sf-send-error" color="error">
+                  <void-alert-description>{sendError()}</void-alert-description>
+                  <void-alert-close>
+                    <button type="button" aria-label="Dismiss" on:click={() => setSendError('')}>×</button>
+                  </void-alert-close>
+                </void-alert>
+              </Show>
+              <InputBar
+                channel={channels.activeChannel()}
+                displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
+                isDM={isActiveDM()}
+                focusTrigger={focusComposerSeq()}
+                insertRequest={insertRequest()}
+                onSend={(body) => void handleSend(body)}
+                users={users.users()}
+                channels={channels.channels()}
+              />
             </Show>
-          }
-        >
-          <Show when={sendError()}>
-            <void-alert class="sf-send-error" color="error">
-              <void-alert-description>{sendError()}</void-alert-description>
-              <void-alert-close>
-                <button type="button" aria-label="Dismiss" on:click={() => setSendError('')}>×</button>
-              </void-alert-close>
-            </void-alert>
+          </div>
+          <Show when={infoMessageId() != null}>
+            <MessageInfoPanel
+              channel={channels.activeChannel()}
+              message={infoMessage()}
+              currentUsername={activeUsername()}
+              onClose={() => setInfoMessageId(null)}
+            />
           </Show>
-          <InputBar
-            channel={channels.activeChannel()}
-            displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
-            isDM={isActiveDM()}
-            focusTrigger={focusComposerSeq()}
-            insertRequest={insertRequest()}
-            onSend={(body) => void handleSend(body)}
-            users={users.users()}
-            channels={channels.channels()}
-          />
-        </Show>
+        </div>
         <InviteDialog
           channel={channels.activeChannel()}
           users={users.users()}

@@ -65,6 +65,10 @@ interface MessageProps {
   reactions?: ReactionGroup[];
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
+  /** Opens the right-side Message Info drawer for this message. */
+  onShowInfo?: (messageId: number) => void;
+  /** True while this message is shown in the Message Info drawer. */
+  infoActive?: boolean;
   currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
@@ -335,7 +339,7 @@ export function Message(props: MessageProps) {
       ref={msgEl}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
-      }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
+      }${props.infoActive ? ' sf-msg--info-active' : ''}${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
@@ -526,6 +530,8 @@ export function Message(props: MessageProps) {
                         props.onInsertReference(formatReplyReference(props.from, props.channel!, props.messageId!));
                       } else if (action === 'copy') {
                         copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!));
+                      } else if (action === 'info') {
+                        props.onShowInfo?.(props.messageId!);
                       }
                     }}
                   >
@@ -534,6 +540,9 @@ export function Message(props: MessageProps) {
                         <void-menu-item value="insert">Put in message</void-menu-item>
                       </Show>
                       <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
+                      <Show when={props.onShowInfo}>
+                        <void-menu-item value="info">Message info</void-menu-item>
+                      </Show>
                     </void-menu-content>
                   </void-menu>
                 </Show>
