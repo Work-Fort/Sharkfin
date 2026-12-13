@@ -7,6 +7,7 @@ import type {
   NotifyLevel,
   ChannelRenamed,
   ChannelArchived,
+  ChannelStarred,
   CreateChannelResult,
   ReadCursor,
   ChannelReadCursors,
@@ -150,6 +151,9 @@ export class SharkfinClient extends Emitter {
           case "channel.archived":
             this.emit("channel.archived", toCamel<ChannelArchived>(env.d));
             break;
+          case "channel.starred":
+            this.emit("channel.starred", toCamel<ChannelStarred>(env.d));
+            break;
           case "read_cursor.updated":
             this.emit("read_cursor.updated", toCamel<ReadCursorUpdated>(env.d));
             break;
@@ -279,6 +283,12 @@ export class SharkfinClient extends Emitter {
   async unarchiveChannel(channel: string): Promise<ChannelArchived> {
     const data = (await this.request("channel_unarchive", { channel })) as unknown;
     return toCamel<ChannelArchived>(data);
+  }
+
+  /** Stars or unstars a channel or DM for the current identity. */
+  async setChannelStarred(channel: string, starred: boolean): Promise<ChannelStarred> {
+    const data = (await this.request("channel_star", { channel, starred })) as unknown;
+    return toCamel<ChannelStarred>(data);
   }
 
   async setChannelNotify(
