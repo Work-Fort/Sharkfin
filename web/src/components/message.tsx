@@ -65,6 +65,10 @@ interface MessageProps {
   reactions?: ReactionGroup[];
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
+  /** Opens the right-side Message Info drawer for this message. */
+  onShowInfo?: (messageId: number) => void;
+  /** True while this message is shown in the Message Info drawer. */
+  infoActive?: boolean;
   currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
   knownChannels?: ReadonlySet<string>;
@@ -93,13 +97,12 @@ export function Message(props: MessageProps) {
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
   const [replyMenuOpen, setReplyMenuOpen] = createSignal(false);
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
-  const [reactorsOpen, setReactorsOpen] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
   const [focusedWithin, setFocusedWithin] = createSignal(false);
   const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
   const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
   const activeForActions = () =>
-    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen() || reactorsOpen();
+    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
 
   createEffect(() => {
     if (!activeForActions()) {
@@ -279,62 +282,6 @@ export function Message(props: MessageProps) {
       </void-popover-content>
     </void-popover>
   );
-  // Full, unclipped list of who reacted with what. The per-pill tooltip
-  // summarizes after 4 names ("+N more"); this popover lists everyone and is
-  // available in read-only mode too (#general#3017, #general#3022).
-  const totalReactors = () => new Set((props.reactions ?? []).flatMap((g) => g.users)).size;
-  const renderReactorsInspector = () => (
-    <void-popover
-      class="sf-msg__reactors-popover"
-      side="top"
-      align="start"
-      on:void-open={() => setReactorsOpen(true)}
-      on:void-close={() => setReactorsOpen(false)}
-    >
-      <void-popover-trigger>
-        <void-button
-          class="sf-msg__reactors-btn"
-          size="sm"
-          variant="ghost"
-          aria-label="View all reactions"
-          title="View all reactions"
-        >
-          ⋯
-        </void-button>
-      </void-popover-trigger>
-      <void-popover-content>
-        <Show when={reactorsOpen()}>
-          <div class="sf-msg__reactors" role="dialog" aria-label="All reactions">
-            <div class="sf-msg__reactors-title">
-              Reactions · {totalReactors()} {totalReactors() === 1 ? 'person' : 'people'}
-            </div>
-            <For each={props.reactions ?? []}>
-              {(group) => (
-                <section class="sf-msg__reactors-group" aria-label={`${group.emoji} reacted by ${group.users.length}`}>
-                  <div class="sf-msg__reactors-head">
-                    <span class="sf-msg__reactors-emoji" aria-hidden="true">{group.emoji}</span>
-                    <span class="sf-msg__reactors-count">{group.users.length}</span>
-                  </div>
-                  <ul class="sf-msg__reactors-users">
-                    <For each={group.users}>
-                      {(user) => (
-                        <li class="sf-msg__reactors-user">
-                          {user}
-                          <Show when={user === props.currentUsername}>
-                            <span class="sf-msg__reactors-you"> (you)</span>
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </section>
-              )}
-            </For>
-          </div>
-        </Show>
-      </void-popover-content>
-    </void-popover>
-  );
   const isSelfMentioned = createMemo(() => {
     const me = props.currentUsername;
     if (!me || props.from === me) return false;
@@ -392,7 +339,7 @@ export function Message(props: MessageProps) {
       ref={msgEl}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
-      }${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
+      }${props.infoActive ? ' sf-msg--info-active' : ''}${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
@@ -514,7 +461,6 @@ export function Message(props: MessageProps) {
             <Show when={canInteractReactions()}>
               {renderReactionPicker(barPickerOpen, setBarPickerOpen, 'start', 'sf-msg__react-add', '+')}
             </Show>
-            {renderReactorsInspector()}
           </void-reaction-bar>
         </Show>
       </div>
@@ -584,6 +530,8 @@ export function Message(props: MessageProps) {
                         props.onInsertReference(formatReplyReference(props.from, props.channel!, props.messageId!));
                       } else if (action === 'copy') {
                         copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!));
+                      } else if (action === 'info') {
+                        props.onShowInfo?.(props.messageId!);
                       }
                     }}
                   >
@@ -592,6 +540,9 @@ export function Message(props: MessageProps) {
                         <void-menu-item value="insert">Put in message</void-menu-item>
                       </Show>
                       <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
+                      <Show when={props.onShowInfo}>
+                        <void-menu-item value="info">Message info</void-menu-item>
+                      </Show>
                     </void-menu-content>
                   </void-menu>
                 </Show>

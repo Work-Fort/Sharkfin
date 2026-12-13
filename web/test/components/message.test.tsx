@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { computeCompactActionsPlacement, Message } from '../../src/components/message';
 import { formatFullTimestamp, formatTime } from '../../src/lib/date';
@@ -455,8 +456,9 @@ describe('Message', () => {
     expect(el.querySelector('void-emoji-picker')).toBeFalsy();
   });
 
-  it('lists every reactor unclipped in the reactions inspector, including read-only', () => {
-    const users = ['u1', 'u2', 'u3', 'u4', 'u5', 'kazw', 'u7'];
+  it('offers Message info in the Reply menu and marks the message active while shown', () => {
+    const onShowInfo = vi.fn();
+    const [active, setActive] = createSignal(false);
     const el = renderInto(() => (
       <Message
         channel="sharkfin"
@@ -464,36 +466,24 @@ describe('Message', () => {
         from="alice"
         body="popular"
         sentAt="2026-12-12T10:00:00Z"
-        currentUsername="kazw"
         canReact={false}
-        reactions={[
-          { emoji: '🚀', count: users.length, users },
-          { emoji: '👍', count: 1, users: ['u1'] },
-        ]}
+        onShowInfo={onShowInfo}
+        infoActive={active()}
+        reactions={[{ emoji: '🚀', count: 1, users: ['u1'] }]}
       />
     ));
+    const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    const items = Array.from(menu.querySelectorAll('void-menu-item')).map((n) => n.textContent?.trim());
+    expect(items).toEqual(['Copy link to clipboard', 'Message info']);
 
-    const tooltip = el.querySelector('.sf-msg__reactions void-tooltip void-tooltip-content');
-    expect(tooltip?.textContent).toBe('u1, u2, u3, u4 +3 more');
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'info' } }));
+    expect(onShowInfo).toHaveBeenCalledWith(99);
 
-    const popover = el.querySelector('void-popover.sf-msg__reactors-popover') as HTMLElement;
-    expect(popover).toBeTruthy();
-    expect(popover.querySelector('void-button[aria-label="View all reactions"]')).toBeTruthy();
-    expect(el.querySelector('.sf-msg__reactors')).toBeFalsy();
-
-    popover.dispatchEvent(new CustomEvent('void-open', { bubbles: true, detail: { reason: 'trigger' } }));
-    const panel = el.querySelector('.sf-msg__reactors');
-    expect(panel).toBeTruthy();
-    expect(panel?.querySelector('.sf-msg__reactors-title')?.textContent).toBe('Reactions · 7 people');
-    const groups = Array.from(panel!.querySelectorAll('.sf-msg__reactors-group'));
-    expect(groups).toHaveLength(2);
-    expect(groups[0].querySelector('.sf-msg__reactors-emoji')?.textContent).toBe('🚀');
-    expect(groups[0].querySelector('.sf-msg__reactors-count')?.textContent).toBe('7');
-    const names = Array.from(groups[0].querySelectorAll('.sf-msg__reactors-user')).map((li) => li.textContent);
-    expect(names).toEqual(['u1', 'u2', 'u3', 'u4', 'u5', 'kazw (you)', 'u7']);
-
-    popover.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'outside' } }));
-    expect(el.querySelector('.sf-msg__reactors')).toBeFalsy();
+    expect(el.querySelector('.sf-msg--info-active')).toBeFalsy();
+    setActive(true);
+    expect(el.querySelector('.sf-msg--info-active')).toBeTruthy();
   });
 
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {

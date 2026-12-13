@@ -201,6 +201,35 @@ describe('SharkfinChat', () => {
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
   });
 
+  it('opens the Message info drawer from the Reply menu beside the timeline and resets on channel switch', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    mocks.setActiveChannel('general');
+    mocks.setMessages([
+      { id: 7, channel: 'general', from: 'kazw', body: 'react to me', sentAt: '2026-12-12T00:00:00Z' },
+    ]);
+    await new Promise(r => setTimeout(r, 50));
+    expect(el.querySelector('.sf-msg-info')).toBeFalsy();
+
+    const replyPopover = el.querySelector('[data-message-id="7"] void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'info' } }));
+
+    const drawer = el.querySelector('.sf-chat-body > aside.sf-msg-info');
+    expect(drawer).toBeTruthy();
+    expect(el.querySelector('.sf-chat-body > .sf-chat-col .sf-messages')).toBeTruthy();
+    expect(drawer?.querySelector('.sf-msg-info__sender-name')?.textContent).toBe('kazw');
+    expect(el.querySelector('[data-message-id="7"]')?.classList.contains('sf-msg--info-active')).toBe(true);
+
+    mocks.setActiveChannel('sharkfin');
+    await new Promise(r => setTimeout(r, 0));
+    expect(el.querySelector('.sf-msg-info')).toBeFalsy();
+  });
+
   it('opens initial route prop with channel and message_id and highlights target message', async () => {
     mocks.setChannels([
       { uuid: 'uuid-gen', name: 'general', public: true, member: true },
