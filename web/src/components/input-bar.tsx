@@ -13,8 +13,9 @@ import {
   applyCompletion,
   detectTrigger,
   filterChannels,
-  filterUsers,
+  filterMentionCandidates,
   type AutocompleteTrigger,
+  type MentionPresenceStatus,
 } from '../lib/mentions';
 
 interface InputBarProps {
@@ -31,9 +32,9 @@ interface InputBarProps {
 }
 
 type AutocompleteItem =
-  | { kind: '@'; label: string; value: string; user: User }
+  | { kind: '@'; label: string; value: string; user: User; status: MentionPresenceStatus }
   | { kind: '@'; label: string; value: string; broadcast: true; description: string }
-  | { kind: '@'; label: string; value: string; handle: Handle }
+  | { kind: '@'; label: string; value: string; handle: Handle; status: MentionPresenceStatus }
   | { kind: '#'; label: string; value: string; channel: Channel };
 
 /**
@@ -117,40 +118,21 @@ export function InputBar(props: InputBarProps) {
     if (dismissedKey() === key) return [];
 
     if (active.kind === '@') {
-      const q = active.query.trim().toLowerCase();
-      const handleItems: AutocompleteItem[] = (props.handles ?? [])
-        .filter((h) => h.mode === 'exclusive' && (q === '' || h.slug.toLowerCase().includes(q)))
-        .sort((a, b) => {
-          const ap = a.slug.toLowerCase().startsWith(q) ? 0 : 1;
-          const bp = b.slug.toLowerCase().startsWith(q) ? 0 : 1;
-          return ap - bp || a.slug.localeCompare(b.slug);
-        })
-        .map((handle) => ({ kind: '@', label: handle.slug, value: handle.slug, handle }));
-      const userItems: AutocompleteItem[] = [
-        // Role handles first when they prefix-match (typing "@shark" offers @sharkfin before its agents).
-        ...handleItems.filter((h) => h.label.toLowerCase().startsWith(q)),
-        ...filterUsers(props.users ?? [], active.query).map((user) => ({
-          kind: '@' as const,
-          label: user.username,
-          value: user.username,
-          user,
-        })),
-        ...handleItems.filter((h) => !h.label.toLowerCase().startsWith(q)),
-      ];
-      if (!props.isDM && (q === '' || 'all'.startsWith(q))) {
-        const allItem: AutocompleteItem = {
-          kind: '@',
-          label: 'all',
-          value: 'all',
-          broadcast: true,
-          description: 'Notify everyone in channel',
-        };
-        if (q === 'all') {
-          return [allItem, ...userItems].slice(0, 10);
+      return filterMentionCandidates({
+        users: props.users ?? [],
+        handles: props.handles ?? [],
+        query: active.query,
+        activeChannel: props.isDM ? undefined : props.channel,
+        isDM: props.isDM,
+      }).map((c): AutocompleteItem => {
+        if (c.kind === 'handle') {
+          return { kind: '@', label: c.label, value: c.value, handle: c.handle, status: c.status };
         }
-        return [...userItems.slice(0, 9), allItem];
-      }
-      return userItems;
+        if (c.kind === 'broadcast') {
+          return { kind: '@', label: c.label, value: c.value, broadcast: true, description: c.description };
+        }
+        return { kind: '@', label: c.label, value: c.value, user: c.user, status: c.status };
+      });
     }
     return filterChannels(props.channels ?? [], active.query).map((channel) => ({
       kind: '#',
@@ -294,6 +276,7 @@ export function InputBar(props: InputBarProps) {
     setDismissedKey('');
     setDraft(text);
     saveDraft(props.channel, text);
+    lastSelection = { start: caret, end: caret };
 
     if (typeof composeEl?.replaceRange === 'function') {
       const hasSpace = currentText.slice(active.end).startsWith(' ');
@@ -356,11 +339,6 @@ export function InputBar(props: InputBarProps) {
       unsubscribeVoice?.();
     });
   });
-
-  const presenceStatusFor = (u: User): 'online' | 'away' | 'offline' => {
-    if (!u.online) return 'offline';
-    return u.state === 'idle' ? 'away' : 'online';
-  };
 
   return (
     <div
@@ -566,30 +544,34 @@ export function InputBar(props: InputBarProps) {
                   label={item.kind === '@' ? `@${item.label}` : `#${item.label}`}
                 >
                   <Switch>
-                    <Match when={item.kind === '@' && 'user' in item && item.user}>
-                      {(u) => (
+                    <Match when={item.kind === '@' && 'user' in item && item}>
+                      {(uItem) => (
                         <>
-                          <void-avatar initials={initialsFor(u().username)} alt={u().username} size="sm" />
-                          <span class="sf-autocomplete__name">{u().username}</span>
-                          <Show when={u().type && u().type !== 'user'}>
-                            <void-badge size="sm" variant="outline" color="info">{u().type}</void-badge>
+                          <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
+                          <span class="sf-autocomplete__name">{uItem().user.username}</span>
+                          <Show when={uItem().user.type && uItem().user.type !== 'user'}>
+                            <void-badge size="sm" variant="outline" color="info">{uItem().user.type}</void-badge>
                           </Show>
                           <void-spacer />
-                          <void-status-dot status={presenceStatusFor(u())} />
+                          <void-status-dot status={uItem().status} />
                         </>
                       )}
                     </Match>
-                    <Match when={item.kind === '@' && 'handle' in item && item.handle}>
-                      {(h) => (
-                        <>
-                          <void-avatar initials="@" alt={h().slug} size="sm" />
-                          <span class="sf-autocomplete__name">{h().slug}</span>
-                          <void-badge size="sm" variant="outline" color="info">handle</void-badge>
-                          <void-spacer />
-                          <span class="sf-autocomplete__desc">{h().holder ? `→ ${h().holder}` : 'unheld'}</span>
-                          <void-status-dot status={h().holder && h().holderOnline ? 'online' : 'offline'} />
-                        </>
-                      )}
+                    <Match when={item.kind === '@' && 'handle' in item && item}>
+                      {(hItem) => {
+                        const h = () => hItem().handle;
+                        const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
+                        return (
+                          <>
+                            <void-avatar initials="@" alt={h().slug} size="sm" />
+                            <span class="sf-autocomplete__name">{h().slug}</span>
+                            <void-badge size="sm" variant="outline" color="info">handle</void-badge>
+                            <void-spacer />
+                            <span class="sf-autocomplete__desc" title={desc()}>{desc()}</span>
+                            <void-status-dot status={hItem().status} />
+                          </>
+                        );
+                      }}
                     </Match>
                     <Match when={item.kind === '@' && 'broadcast' in item && item}>
                       {(b) => (

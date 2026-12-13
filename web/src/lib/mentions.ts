@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Channel, User } from '@workfort/sharkfin-client';
+import type { Channel, Handle, User } from '@workfort/sharkfin-client';
+
+export type MentionPresenceStatus = 'online' | 'away' | 'offline';
+
+export type MentionCandidate =
+  | { kind: 'handle'; value: string; label: string; handle: Handle; online: boolean; status: MentionPresenceStatus }
+  | { kind: 'user'; value: string; label: string; user: User; online: boolean; status: MentionPresenceStatus }
+  | { kind: 'broadcast'; value: 'all'; label: 'all'; description: string };
 
 export interface AutocompleteTrigger {
   kind: '@' | '#';
@@ -86,6 +93,152 @@ export function filterUsers(users: User[], query: string): User[] {
   });
 
   return matches.slice(0, MAX_SUGGESTIONS);
+}
+
+function userStatus(u: User): MentionPresenceStatus {
+  if (!u.online) return 'offline';
+  return u.state === 'idle' ? 'away' : 'online';
+}
+
+function isHumanUser(u: User): boolean {
+  return !u.type || u.type === 'user';
+}
+
+/**
+ * Filters, deduplicates, and ranks @-mention candidates (role handles, users, and @all).
+ * - Deduplicates handle/username collisions (real usernames win, matching server resolution).
+ * - Merges live user presence into handle holder status dots.
+ * - On bare `@`: prioritizes the active channel's handle (if any), then online humans,
+ *   then held online handles, then online agents, so many project handles never drown out humans.
+ * - On non-empty queries: ranks exact matches -> prefix matches (online/held first, handles ahead
+ *   of agents) -> substring matches, and always caps the list at `limit` (default 10).
+ */
+export function filterMentionCandidates(opts: {
+  users: User[];
+  handles: Handle[];
+  query: string;
+  activeChannel?: string;
+  isDM?: boolean;
+  limit?: number;
+}): MentionCandidate[] {
+  const limit = opts.limit ?? MAX_SUGGESTIONS;
+  const q = opts.query.trim().toLowerCase();
+  const activeChannelNorm = opts.activeChannel?.trim().toLowerCase() ?? '';
+
+  const userByLower = new Map<string, User>();
+  for (const u of opts.users) {
+    userByLower.set(u.username.toLowerCase(), u);
+  }
+
+  type Ranked = {
+    candidate: Exclude<MentionCandidate, { kind: 'broadcast' }>;
+    tier: number;
+    subTier: number;
+    nameLower: string;
+  };
+
+  const ranked: Ranked[] = [];
+  const seen = new Set<string>();
+
+  // Collect users first so real usernames win any slug collision.
+  for (const user of opts.users) {
+    const nameLower = user.username.toLowerCase();
+    if (seen.has(nameLower)) continue;
+    if (q && !nameLower.includes(q)) continue;
+    seen.add(nameLower);
+
+    const status = userStatus(user);
+    const online = user.online;
+    const human = isHumanUser(user);
+
+    let tier: number;
+    let subTier: number;
+    if (q === '') {
+      // Bare '@': online humans (1) -> online agents (3) -> offline humans (4) -> offline agents (7).
+      tier = online ? (human ? 1 : 3) : (human ? 4 : 7);
+      subTier = status === 'online' ? 0 : status === 'away' ? 1 : 2;
+    } else {
+      const matchKind = nameLower === q ? 0 : nameLower.startsWith(q) ? 1 : 2;
+      tier = matchKind;
+      // Within a match tier: online humans/handles before online agents before offline.
+      subTier = online ? (human ? 1 : 2) : (human ? 4 : 5);
+    }
+
+    ranked.push({
+      candidate: { kind: 'user', value: user.username, label: user.username, user, online, status },
+      tier,
+      subTier,
+      nameLower,
+    });
+  }
+
+  for (const handle of opts.handles) {
+    if (handle.mode !== 'exclusive') continue;
+    const slugLower = handle.slug.toLowerCase();
+    if (seen.has(slugLower)) continue;
+    if (q && !slugLower.includes(q)) continue;
+    seen.add(slugLower);
+
+    const holderUser = handle.holder ? userByLower.get(handle.holder.toLowerCase()) : undefined;
+    let status: MentionPresenceStatus = 'offline';
+    let online = false;
+    if (handle.holder) {
+      if (holderUser?.online && holderUser.state === 'idle') {
+        status = 'away';
+        online = true;
+      } else if (handle.holderOnline || holderUser?.online) {
+        status = 'online';
+        online = true;
+      }
+    }
+
+    let tier: number;
+    let subTier: number;
+    if (q === '') {
+      // Bare '@': active channel's handle at top (0), held online handles (2), held offline (5), unheld (6).
+      if (activeChannelNorm && slugLower === activeChannelNorm) {
+        tier = 0;
+        subTier = online ? 0 : handle.holder ? 1 : 2;
+      } else if (online) {
+        tier = 2;
+        subTier = status === 'online' ? 0 : 1;
+      } else {
+        tier = handle.holder ? 5 : 6;
+        subTier = 0;
+      }
+    } else {
+      const matchKind = slugLower === q ? 0 : slugLower.startsWith(q) ? 1 : 2;
+      tier = matchKind;
+      // Prefix-matching handles rank at the top of online (0) or held-offline (3) / unheld (4).
+      subTier = online ? 0 : handle.holder ? 3 : 4;
+    }
+
+    ranked.push({
+      candidate: { kind: 'handle', value: handle.slug, label: handle.slug, handle, online, status },
+      tier,
+      subTier,
+      nameLower: slugLower,
+    });
+  }
+
+  ranked.sort(
+    (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
+  );
+
+  const items: MentionCandidate[] = ranked.map((r) => r.candidate);
+  if (!opts.isDM && (q === '' || 'all'.startsWith(q))) {
+    const allItem: MentionCandidate = {
+      kind: 'broadcast',
+      value: 'all',
+      label: 'all',
+      description: 'Notify everyone in channel',
+    };
+    if (q === 'all') {
+      return [allItem, ...items].slice(0, limit);
+    }
+    return [...items.slice(0, Math.max(0, limit - 1)), allItem];
+  }
+  return items.slice(0, limit);
 }
 
 /** Filters and ranks channels for #channel autocomplete (prefix matches first, joined first). */

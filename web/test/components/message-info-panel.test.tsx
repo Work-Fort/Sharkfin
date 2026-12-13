@@ -69,6 +69,10 @@ describe('MessageInfoPanel', () => {
       expect(writeText).toHaveBeenCalledWith(expect.stringContaining('channel=sharkfin&message_id=3027'));
       expect(copyLink.textContent?.trim()).toBe('Copied');
 
+      // Switching inspected message resets stale Copied feedback immediately.
+      setMsg({ ...baseMessage, id: 3028, reactions: [] });
+      expect(copyLink.textContent?.trim()).toBe('Copy link');
+
       (el.querySelector('void-button[aria-label="Close message info"]') as HTMLElement)
         .dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(onClose).toHaveBeenCalledTimes(1);

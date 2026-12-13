@@ -8,6 +8,13 @@ function localISO(hour: number, minute: number, second = 0): string {
   return d.toISOString();
 }
 
+// Node builds with small-icu fall back en-GB to base en (h12); only assert en-GB 24h when ICU supports it.
+const hasFullIcuEnGB24h =
+  new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' }).resolvedOptions().hourCycle === 'h23';
+const h24Locales = hasFullIcuEnGB24h
+  ? ['en-GB', 'en-CA-u-hc-h23', 'en-US-u-hc-h23']
+  : ['en-CA-u-hc-h23', 'en-US-u-hc-h23'];
+
 describe('formatTime', () => {
   afterEach(() => {
     delete (window as any).WorkFortAndroid;
@@ -31,10 +38,12 @@ describe('formatTime', () => {
   });
 
   it('uses zero-padded 24-hour format without AM/PM when locale or hourCycle is 24h', () => {
-    for (const loc of ['en-GB', 'en-CA-u-hc-h23', 'en-US-u-hc-h23']) {
+    for (const loc of h24Locales) {
       expect(formatTime(localISO(14, 51), loc)).toBe('14:51');
       expect(formatTime(localISO(9, 5), loc)).toBe('09:05');
     }
+    expect(formatTime(localISO(14, 51), 'en-US', 'h23')).toBe('14:51');
+    expect(formatTime(localISO(9, 5), 'en-US', 'h23')).toBe('09:05');
   });
 
   it('honors Scope Android 24h bridge and workfort:hour-cycle event', () => {
@@ -75,13 +84,15 @@ describe('formatFullTimestamp', () => {
   });
 
   it('uses zero-padded 24-hour format with seconds when locale or hourCycle is 24h', () => {
-    for (const loc of ['en-GB', 'en-CA-u-hc-h23', 'en-US-u-hc-h23']) {
+    for (const loc of h24Locales) {
       const morning = formatFullTimestamp(localISO(9, 5, 7), loc);
       const afternoon = formatFullTimestamp(localISO(14, 51, 7), loc);
       expect(morning).toContain('09:05:07');
       expect(afternoon).toContain('14:51:07');
       expect(morning).not.toMatch(/\b[AP]M\b/);
     }
+    expect(formatFullTimestamp(localISO(9, 5, 7), 'en-US', 'h23')).toContain('09:05:07');
+    expect(formatFullTimestamp(localISO(14, 51, 7), 'en-US', 'h23')).toContain('14:51:07');
   });
 
   it('honors WorkFortAndroid and workfort:hour-cycle events', () => {

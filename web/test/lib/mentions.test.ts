@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import type { Channel, User } from '@workfort/sharkfin-client';
+import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import {
   applyCompletion,
   detectTrigger,
   filterChannels,
+  filterMentionCandidates,
   filterUsers,
   parseMessageSegments,
 } from '../../src/lib/mentions';
@@ -80,6 +81,64 @@ describe('filterUsers and filterChannels', () => {
       'general',
       'agent-ops',
     ]);
+  });
+});
+
+describe('filterMentionCandidates', () => {
+  it('boosts active channel handle and keeps online humans visible on bare @ even with 12+ handles', () => {
+    const users: User[] = [
+      { username: 'kazw', online: true, type: 'user' },
+      { username: 'agent-sharkfin-antigravity', online: true, type: 'agent' },
+    ];
+    const handles: Handle[] = [
+      'anvil', 'combine', 'flow', 'hive', 'infrastructure', 'nexus',
+      'omcachy', 'pylon', 'scope', 'sharkfin', 'voidable', 'workfort',
+    ].map((slug) => ({
+      slug,
+      mode: 'exclusive',
+      holder: `agent-${slug}-antigravity`,
+      holderOnline: true,
+    }));
+
+    const items = filterMentionCandidates({
+      users,
+      handles,
+      query: '',
+      activeChannel: 'sharkfin',
+      isDM: false,
+    });
+
+    expect(items).toHaveLength(10);
+    expect(items[0]?.value).toBe('sharkfin');
+    expect(items[1]?.value).toBe('kazw');
+    expect(items[items.length - 1]?.value).toBe('all');
+  });
+
+  it('caps non-empty queries and DMs at 10, prioritizes online/held handles, merges live presence, and deduplicates', () => {
+    const users: User[] = Array.from({ length: 12 }, (_, i) => ({
+      username: `agent-alpha-${i}`,
+      online: i % 2 === 0,
+      type: 'agent',
+    }));
+    users.push({ username: 'agent-idle', online: true, state: 'idle', type: 'agent' });
+    users.push({ username: 'sharkfin', online: true, type: 'user' }); // collision test
+
+    const handles: Handle[] = [
+      { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-alpha-0', holderOnline: true }, // collides with username
+      { slug: 'alpha-online', mode: 'exclusive', holder: 'agent-idle', holderOnline: false },
+      { slug: 'alpha-unheld', mode: 'exclusive' },
+      { slug: 'alpha-broadcast', mode: 'broadcast', members: ['kazw'] },
+    ];
+
+    const alphaItems = filterMentionCandidates({ users, handles, query: 'alpha', isDM: true });
+    expect(alphaItems).toHaveLength(10);
+    expect(alphaItems[0]?.value).toBe('alpha-online');
+    expect(alphaItems[0]?.kind === 'handle' && alphaItems[0].status).toBe('away');
+    expect(alphaItems.some((i) => i.value === 'alpha-broadcast')).toBe(false);
+
+    const sharkItems = filterMentionCandidates({ users, handles, query: 'sharkfin', isDM: true });
+    expect(sharkItems.filter((i) => i.value === 'sharkfin')).toHaveLength(1);
+    expect(sharkItems[0]?.kind).toBe('user');
   });
 });
 

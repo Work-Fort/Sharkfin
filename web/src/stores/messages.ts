@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, createComputed, createEffect, onCleanup, type Accessor } from 'solid-js';
 import type {
   SharkfinClient,
   Message,
@@ -118,8 +118,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     pendingFallbackTimers.clear();
   });
 
-  // Refetch history whenever active channel changes.
-  createEffect(() => {
+  // Refetch history whenever active channel changes. This is a computation, not
+  // an effect, so it always runs before UI effects that react to the same switch:
+  // otherwise its fetchSeq bump cancels a deep-link loadAroundMessage (#sharkfin#3294).
+  createComputed(() => {
     const ch = activeChannel();
     setMessages([]);
     setHasMore(false);
@@ -278,17 +280,17 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  async function loadAroundMessage(messageId: number): Promise<void> {
+  async function loadAroundMessage(messageId: number): Promise<boolean> {
     const ch = activeChannel();
-    if (!ch || !Number.isFinite(messageId) || messageId <= 0) return;
-    if (messages().some((m) => m.id === messageId)) return;
+    if (!ch || !Number.isFinite(messageId) || messageId <= 0) return false;
+    if (messages().some((m) => m.id === messageId)) return true;
     const seq = ++fetchSeq;
     try {
       const [beforeAndAt, after] = await Promise.all([
         client.history(ch, { before: messageId + 1, limit: 25 }),
         client.history(ch, { after: messageId, limit: 25 }),
       ]);
-      if (activeChannel() !== ch || seq !== fetchSeq) return;
+      if (activeChannel() !== ch || seq !== fetchSeq) return false;
       const byId = new Map<number, Message>();
       const unkeyed: Message[] = [];
       for (const m of [...beforeAndAt, ...after]) {
@@ -303,15 +305,17 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
         setMessages(merged);
         setHasMore(beforeAndAt.length >= 25);
         setDetachedFromTail(after.length >= 25);
-        return;
+        return merged.some((m) => m.id === messageId);
       }
       const fallback = await client.history(ch, { limit: PAGE_SIZE });
-      if (activeChannel() !== ch || seq !== fetchSeq) return;
+      if (activeChannel() !== ch || seq !== fetchSeq) return false;
       setMessages(fallback);
       setHasMore(fallback.length >= PAGE_SIZE);
       setDetachedFromTail(false);
+      return fallback.some((m) => m.id === messageId);
     } catch {
       // Ignore transient errors when deep-linking to history.
+      return false;
     }
   }
 

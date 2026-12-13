@@ -9,10 +9,14 @@ const mocks = vi.hoisted(() => {
   const _renameChannel = vi.fn().mockResolvedValue(undefined);
   const _channelsApi = vi.fn().mockResolvedValue([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const _markRead = vi.fn().mockResolvedValue(undefined);
-  const _loadAroundMessage = vi.fn().mockResolvedValue(undefined);
+  const _loadAroundMessage = vi.fn().mockResolvedValue(true);
+  const _listHandles = vi.fn().mockResolvedValue([]);
+  const _listeners = new Map<string, Set<(...args: unknown[]) => void>>();
   let _setChannels: ((chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) | null = null;
   let _setActive: ((ch: string) => void) | null = null;
+  let _getActive: (() => string) | null = null;
   let _setMessages: ((msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => void) | null = null;
+  let _setUsers: ((us: Array<{ username: string; online: boolean; type?: string }>) => void) | null = null;
   return {
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
@@ -21,18 +25,36 @@ const mocks = vi.hoisted(() => {
     channelsApi: _channelsApi,
     markRead: _markRead,
     loadAroundMessage: _loadAroundMessage,
+    listHandles: _listHandles,
+    on: vi.fn((ev: string, fn: (...args: unknown[]) => void) => {
+      if (!_listeners.has(ev)) _listeners.set(ev, new Set());
+      _listeners.get(ev)!.add(fn);
+    }),
+    off: vi.fn((ev: string, fn: (...args: unknown[]) => void) => {
+      _listeners.get(ev)?.delete(fn);
+    }),
+    emit: (ev: string, data?: unknown) => {
+      _listeners.get(ev)?.forEach((fn) => fn(data));
+    },
+    clearListeners: () => { _listeners.clear(); },
     registerChannelsSetter: (fn: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) => {
       _setChannels = fn;
     },
-    registerActiveSetter: (fn: (ch: string) => void) => {
-      _setActive = fn;
+    registerActiveAccessors: (getter: () => string, setter: (ch: string) => void) => {
+      _getActive = getter;
+      _setActive = setter;
     },
     registerMessagesSetter: (fn: (msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => void) => {
       _setMessages = fn;
     },
+    registerUsersSetter: (fn: (us: Array<{ username: string; online: boolean; type?: string }>) => void) => {
+      _setUsers = fn;
+    },
     setChannels: (chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => _setChannels?.(chs),
     setActiveChannel: (ch: string) => _setActive?.(ch),
+    getActiveChannel: () => _getActive?.() ?? '',
     setMessages: (msgs: Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>) => _setMessages?.(msgs),
+    setUsers: (us: Array<{ username: string; online: boolean; type?: string }>) => _setUsers?.(us),
   };
 });
 
@@ -42,10 +64,11 @@ vi.mock('../../src/client', () => ({
     renameChannel: mocks.renameChannel,
     channels: mocks.channelsApi,
     markRead: mocks.markRead,
+    listHandles: mocks.listHandles,
     inviteToChannel: vi.fn().mockResolvedValue(undefined),
     setState: vi.fn().mockResolvedValue(undefined),
-    on: vi.fn(),
-    off: vi.fn(),
+    on: mocks.on,
+    off: mocks.off,
   }),
 }));
 
@@ -56,14 +79,15 @@ vi.mock('../../src/stores', async () => {
   const [dms] = createSignal([]);
   const [messages, setMessages] = createSignal<Array<{ id: number; channel?: string; from: string; body: string; sentAt: string }>>([]);
   const [unreads] = createSignal([]);
-  const [users] = createSignal([]);
+  const [users, setUsers] = createSignal<Array<{ username: string; online: boolean; type?: string }>>([]);
   const [connectionState] = createSignal('connected');
   const [disconnected] = createSignal(false);
   const [loading] = createSignal(false);
 
   mocks.registerChannelsSetter(setChannels);
-  mocks.registerActiveSetter(setActiveChannel);
+  mocks.registerActiveAccessors(activeChannel, setActiveChannel);
   mocks.registerMessagesSetter(setMessages);
+  mocks.registerUsersSetter(setUsers);
 
   return {
     initApp: async () => {},
@@ -71,7 +95,7 @@ vi.mock('../../src/stores', async () => {
       channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
       messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined), loadAroundMessage: mocks.loadAroundMessage },
       users: { users, setUsers: () => {} },
-      unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {} },
+      unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead },
       permissions: { can: mocks.can, permissions: () => [] },
     }),
     connectionState,
@@ -107,9 +131,15 @@ describe('SharkfinChat', () => {
     mocks.channelsApi.mockClear();
     mocks.markRead.mockClear();
     mocks.loadAroundMessage.mockClear();
+    mocks.listHandles.mockReset();
+    mocks.listHandles.mockResolvedValue([]);
+    mocks.on.mockClear();
+    mocks.off.mockClear();
+    mocks.clearListeners();
     mocks.setChannels([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
     mocks.setActiveChannel('');
     mocks.setMessages([]);
+    mocks.setUsers([]);
   });
 
   it('renders main layout structure when connected', async () => {
@@ -278,5 +308,83 @@ describe('SharkfinChat', () => {
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
     expect(mocks.loadAroundMessage).toHaveBeenCalledWith(77);
     expect(el.querySelector('[data-message-id="77"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
+  });
+
+  it('switches to target channel BEFORE calling loadAroundMessage on cross-channel #channel#id click and highlights on first jump (#sharkfin#3294)', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    mocks.setActiveChannel('general');
+    mocks.setMessages([
+      { id: 10, channel: 'general', from: 'kazw', body: 'see #sharkfin#3027', sentAt: '2026-12-13T09:00:00Z' },
+    ]);
+    await new Promise(r => setTimeout(r, 50));
+
+    let channelAtLoadTime = '';
+    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+      channelAtLoadTime = mocks.getActiveChannel();
+      mocks.setMessages([
+        { id, channel: 'sharkfin', from: 'alice', body: 'target message', sentAt: '2026-12-13T08:00:00Z' },
+      ]);
+      return true;
+    });
+
+    const refBtn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
+    expect(refBtn?.textContent).toBe('#sharkfin#3027');
+    refBtn.click();
+    await new Promise(r => setTimeout(r, 50));
+
+    expect(channelAtLoadTime).toBe('sharkfin');
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(3027);
+    expect(el.querySelector('[data-message-id="3027"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
+  });
+
+  it('re-renders @handle mention pills live with holder tooltip on handle.changed without reload', async () => {
+    mocks.setChannels([{ uuid: 'uuid-wf', name: 'workfort', public: true, member: true }]);
+    mocks.setUsers([{ username: 'kazw', online: true, type: 'user' }]);
+    mocks.listHandles
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { slug: 'workfort', mode: 'exclusive', holder: 'agent-workfort-antigravity', holderOnline: true },
+      ]);
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    mocks.setActiveChannel('workfort');
+    mocks.setMessages([
+      { id: 50, channel: 'workfort', from: 'kazw', body: 'ping @workfort', sentAt: '2026-12-13T09:00:00Z' },
+    ]);
+    await new Promise(r => setTimeout(r, 50));
+    expect(el.querySelector('.sf-mention')).toBeFalsy();
+
+    mocks.emit('handle.changed', { slug: 'workfort', holder: 'agent-workfort-antigravity', changed: true });
+    await new Promise(r => setTimeout(r, 50));
+
+    const pill = el.querySelector('.sf-mention') as HTMLElement | null;
+    expect(pill?.textContent).toBe('@workfort');
+    expect(pill?.getAttribute('title')).toBe('@workfort → agent-workfort-antigravity (online)');
+  });
+
+  it('closes Message info drawer on Escape without marking channel read', async () => {
+    mocks.setChannels([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    mocks.setActiveChannel('general');
+    mocks.setMessages([
+      { id: 7, channel: 'general', from: 'kazw', body: 'hello', sentAt: '2026-12-13T09:00:00Z' },
+    ]);
+    await new Promise(r => setTimeout(r, 50));
+
+    const replyPopover = el.querySelector('[data-message-id="7"] void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'info' } }));
+    expect(el.querySelector('.sf-msg-info')).toBeTruthy();
+
+    mocks.markRead.mockClear();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    await new Promise(r => setTimeout(r, 0));
+
+    expect(el.querySelector('.sf-msg-info')).toBeFalsy();
+    expect(mocks.markRead).not.toHaveBeenCalled();
   });
 });

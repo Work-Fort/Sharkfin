@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
+import type { Handle, Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { Message } from './message';
@@ -9,6 +9,7 @@ interface MessageAreaProps {
   channel?: string;
   messages: Msg[];
   knownUsers?: ReadonlySet<string>;
+  handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
@@ -315,8 +316,10 @@ export function MessageArea(props: MessageAreaProps) {
   ));
 
   // Scroll target message into view when deep-linked.
+  // Track props.messages (not just .length) so replacing a 50-message window
+  // with a different 50-message window around the target still scrolls cleanly.
   createEffect(on(
-    () => [props.highlightMessageId, props.highlightSeq, props.messages.length] as const,
+    () => [props.highlightMessageId, props.highlightSeq, props.messages] as const,
     ([targetId]) => {
       if (targetId == null || !messagesEl) return;
       queueMicrotask(() => {
@@ -432,6 +435,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onToggleReaction={props.onToggleReaction}
                     currentUsername={props.currentUsername}
                     knownUsers={props.knownUsers}
+                    handlesBySlug={props.handlesBySlug}
                     knownChannels={props.knownChannels}
                     onSelectChannel={props.onSelectChannel}
                     onNavigateDeepLink={props.onNavigateDeepLink}

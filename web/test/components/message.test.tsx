@@ -486,6 +486,33 @@ describe('Message', () => {
     expect(el.querySelector('.sf-msg--info-active')).toBeTruthy();
   });
 
+  it('shows handle holder tooltip on @handle mentions and highlights self when holding the handle', () => {
+    const handlesBySlug = new Map([
+      ['sharkfin', { slug: 'sharkfin', mode: 'exclusive' as const, holder: 'agent-sharkfin-antigravity', holderOnline: true }],
+      ['hive', { slug: 'hive', mode: 'exclusive' as const }],
+    ]);
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={101}
+        from="kazw"
+        body="cc @sharkfin and @hive"
+        sentAt="2026-12-13T10:00:00Z"
+        currentUsername="agent-sharkfin-antigravity"
+        knownUsers={new Set(['sharkfin', 'hive', 'kazw'])}
+        handlesBySlug={handlesBySlug}
+      />
+    ));
+    const pills = Array.from(el.querySelectorAll('.sf-mention')) as HTMLElement[];
+    expect(pills).toHaveLength(2);
+    expect(pills[0].textContent).toBe('@sharkfin');
+    expect(pills[0].classList.contains('sf-mention--self')).toBe(true);
+    expect(pills[0].getAttribute('title')).toBe('@sharkfin → agent-sharkfin-antigravity (online)');
+    expect(pills[1].textContent).toBe('@hive');
+    expect(pills[1].classList.contains('sf-mention--self')).toBe(false);
+    expect(pills[1].getAttribute('title')).toBe('@hive (unheld)');
+  });
+
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {
     const onToggleReaction = vi.fn();
     const el = renderInto(() => (

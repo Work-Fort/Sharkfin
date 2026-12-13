@@ -1777,3 +1777,34 @@ func TestClaimAndReleaseHandle(t *testing.T) {
 	_, err = s.ReleaseHandle("missing")
 	require.Error(t, err)
 }
+
+// Racing first claims of a brand-new slug must serialize, not fail on the
+// unique constraint.
+func TestClaimHandleConcurrentFirstClaim(t *testing.T) {
+	s := newTestStore(t)
+	const n = 8
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = upsertTestIdentity(t, s, fmt.Sprintf("racer-%d", i))
+	}
+
+	for round := range 5 {
+		slug := fmt.Sprintf("race-%d", round)
+		start := make(chan struct{})
+		errs := make(chan error, n)
+		for _, id := range ids {
+			go func() {
+				<-start
+				_, _, err := s.ClaimHandle(slug, id)
+				errs <- err
+			}()
+		}
+		close(start)
+		for range ids {
+			require.NoError(t, <-errs)
+		}
+		g, err := s.GetMentionGroup(slug)
+		require.NoError(t, err)
+		require.Len(t, g.Members, 1)
+	}
+}

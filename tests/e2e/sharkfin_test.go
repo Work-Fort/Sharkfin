@@ -1617,8 +1617,12 @@ func TestWSChannelCreateAndInvite(t *testing.T) {
 	defer bob.Close()
 
 	// Auto-provision both users
-	alice.Req("user_list", map[string]any{}, "prov1")
-	bob.Req("user_list", map[string]any{}, "prov2")
+	if _, err := alice.Req("user_list", map[string]any{}, "prov1"); err != nil {
+		t.Fatalf("alice user_list: %v", err)
+	}
+	if _, err := bob.Req("user_list", map[string]any{}, "prov2"); err != nil {
+		t.Fatalf("bob user_list: %v", err)
+	}
 
 	if err := d.GrantAdmin(sharkfinBin, "alice"); err != nil {
 		t.Fatal(err)

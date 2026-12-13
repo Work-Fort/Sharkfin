@@ -127,20 +127,25 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 		return nil, fmt.Errorf("start daemon: %w", err)
 	}
 
+	healthClient := &http.Client{Timeout: 250 * time.Millisecond}
+	healthURL := fmt.Sprintf("http://%s/ui/health", addr)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+		resp, err := healthClient.Get(healthURL)
 		if err == nil {
-			conn.Close()
-			return &Daemon{
-				cmd:        cmd,
-				addr:       addr,
-				xdgDir:     xdgDir,
-				stderrFile: stderrFile,
-				stubStop:   stubStop,
-				signJWT:    signJWT,
-				JWKS:       jwksStub,
-			}, nil
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return &Daemon{
+					cmd:        cmd,
+					addr:       addr,
+					xdgDir:     xdgDir,
+					stderrFile: stderrFile,
+					stubStop:   stubStop,
+					signJWT:    signJWT,
+					JWKS:       jwksStub,
+				}, nil
+			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
