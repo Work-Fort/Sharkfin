@@ -402,20 +402,22 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             hideTitle={true}
           />
         </void-sidebar>
-        <div
-          class={`sf-sidebar-resizer${resizingSidebar() ? ' sf-sidebar-resizer--active' : ''}`}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize sidebar"
-          aria-valuemin={MIN_SIDEBAR_WIDTH}
-          aria-valuemax={MAX_SIDEBAR_WIDTH}
-          aria-valuenow={sidebarWidth()}
-          tabIndex={0}
-          title="Drag to resize sidebar (double-click to reset)"
-          onPointerDown={handleResizeStart}
-          onDblClick={handleResizeReset}
-          onKeyDown={handleResizeKeyDown}
-        />
+        <div class="sf-sidebar-resizer-region" role="region" aria-label="Sidebar width">
+          <div
+            class={`sf-sidebar-resizer${resizingSidebar() ? ' sf-sidebar-resizer--active' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth()}
+            tabIndex={0}
+            title="Drag to resize sidebar (double-click to reset)"
+            onPointerDown={handleResizeStart}
+            onDblClick={handleResizeReset}
+            onKeyDown={handleResizeKeyDown}
+          />
+        </div>
 
         <void-drawer
           class="sf-standalone__drawer"
@@ -501,6 +503,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         </Show>
 
         <main class="sf-standalone__main">
+          <h1 class="sf-visually-hidden">Sharkfin</h1>
           <SharkfinChat
             connected={connectionState() === 'connected'}
             route={standaloneRoute()}

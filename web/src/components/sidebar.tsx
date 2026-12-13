@@ -276,6 +276,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         interactive
                         title={`#${ch.name}`}
                         selected={ch.name === props.activeChannel || undefined}
+                        aria-current={ch.name === props.activeChannel ? 'page' : undefined}
                         on:void-click={(e: Event) => {
                           if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
                             return;
@@ -376,6 +377,7 @@ export function ChannelSidebar(props: SidebarProps) {
                                 interactive
                                 title={`#${child.name}`}
                                 selected={child.name === props.activeChannel || undefined}
+                                aria-current={child.name === props.activeChannel ? 'page' : undefined}
                                 on:void-click={(e: Event) => {
                                   if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
                                   handleSelectOrJoin(child);
@@ -441,6 +443,7 @@ export function ChannelSidebar(props: SidebarProps) {
                           class="sf-dm-item"
                           interactive
                           selected={dm.channel === props.activeChannel || undefined}
+                          aria-current={dm.channel === props.activeChannel ? 'page' : undefined}
                           on:void-click={(e: Event) => {
                             if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
                             props.onSelectChannel(dm.channel);

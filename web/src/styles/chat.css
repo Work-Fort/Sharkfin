@@ -661,8 +661,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
 }
 .sf-autocomplete__desc {
   font-size: var(--void-text-xs);
-  color: inherit;
-  opacity: 0.75;
+  color: var(--void-color-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -977,4 +976,79 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: var(--void-space-xs);
+}
+
+/* Selected rows: an accent border and leading bar on a tinted surface.
+   Voidable's default (an 8% foreground mix) is all but invisible, and a solid
+   accent fill would hide badges and status dots. Resting rows reserve the
+   border so selection does not shift the layout. */
+.sf-sidebar {
+  --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 15%, var(--void-color-bg));
+  --void-list-item-ink-selected: var(--void-color-text);
+}
+.sf-sidebar void-list-item {
+  border: 1px solid transparent;
+}
+.sf-sidebar void-list-item[selected] {
+  border-color: var(--void-color-accent);
+  box-shadow: inset 3px 0 0 var(--void-color-accent);
+  font-weight: var(--void-weight-semibold, 600);
+}
+.sf-sidebar void-list-item[selected] .sf-channel__hash {
+  color: var(--void-color-text);
+}
+
+void-compose-input-suggestions > void-option {
+  margin-inline: var(--void-space-1, 0.25rem);
+  border: 1px solid transparent;
+  border-radius: var(--void-control-radius, var(--void-radius-md));
+}
+void-compose-input-suggestions > void-option[active] {
+  background: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
+  border-color: var(--void-color-accent);
+  box-shadow: inset 3px 0 0 var(--void-color-accent);
+  color: var(--void-color-text);
+  font-weight: var(--void-weight-semibold, 600);
+}
+
+/* The quick switcher list draws dividers with borders, so use an outline. */
+.sf-quick-switcher__list {
+  --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
+  --void-list-item-ink-selected: var(--void-color-text);
+}
+.sf-quick-switcher__list void-list-item[selected] {
+  outline: 1px solid var(--void-color-accent);
+  outline-offset: -1px;
+  box-shadow: inset 3px 0 0 var(--void-color-accent);
+  font-weight: var(--void-weight-semibold, 600);
+}
+
+/* Forced colors paints transparent borders and drops shadows. */
+@media (forced-colors: active) {
+  .sf-sidebar void-list-item,
+  void-compose-input-suggestions > void-option {
+    border-color: Canvas;
+  }
+  .sf-sidebar void-list-item[selected],
+  void-compose-input-suggestions > void-option[active] {
+    border-color: Highlight;
+  }
+  .sf-quick-switcher__list void-list-item[selected] {
+    outline-color: Highlight;
+  }
+}
+
+.sf-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Gives the resize handle a landmark without changing the flex layout. */
+.sf-sidebar-resizer-region {
+  display: flex;
+  flex-shrink: 0;
 }

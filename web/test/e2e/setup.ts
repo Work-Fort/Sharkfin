@@ -25,6 +25,49 @@ async function findFreePort(): Promise<number> {
   });
 }
 
+/** Opens a WS session and returns a request helper that fails on any error reply. */
+async function session(daemonAddr: string, token: string) {
+  const ws = new WebSocket(`ws://${daemonAddr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', reject);
+  });
+  let ref = 0;
+  const request = (type: string, d: object) =>
+    new Promise<any>((resolve, reject) => {
+      const id = `seed-${++ref}`;
+      const onMessage = (raw: unknown) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.ref !== id) return;
+        ws.off('message', onMessage);
+        if (msg.ok) resolve(msg.d);
+        else reject(new Error(`${type}: ${JSON.stringify(msg.d)}`));
+      };
+      ws.on('message', onMessage);
+      ws.send(JSON.stringify({ type, d, ref: id }));
+    });
+  return { request, close: () => ws.close() };
+}
+
+/** Returns alice's session, left open so she shows as online in the UI. */
+async function seed(daemonAddr: string, adminToken: string, aliceToken: string) {
+  const admin = await session(daemonAddr, adminToken);
+  const alice = await session(daemonAddr, aliceToken);
+  for (const name of ['lounge', 'releases', 'random']) {
+    await admin.request('channel_create', { name, public: true });
+    await alice.request('channel_join', { channel: name });
+  }
+  await admin.request('channel_create', { name: 'design', public: true, parent: 'lounge' });
+  await admin.request('send_message', { channel: 'lounge', body: 'Welcome @alice, see #releases and `code`.' });
+  await alice.request('send_message', { channel: 'lounge', body: 'Thanks @admin, reading https://example.com now.' });
+  await alice.request('send_message', { channel: 'releases', body: '@admin the release is ready' });
+  await alice.request('send_message', { channel: 'random', body: 'unread chatter' });
+  const dm = await alice.request('dm_open', { username: 'admin' });
+  await alice.request('send_message', { channel: dm.channel, body: 'a direct hello' });
+  admin.close();
+  return alice;
+}
+
 export default async function globalSetup() {
   // 1. Build web UI.
   execSync('pnpm build', { cwd: join(PROJECT_ROOT, 'web'), stdio: 'inherit' });
@@ -123,13 +166,18 @@ export default async function globalSetup() {
     stdio: 'inherit',
   });
 
-  // 8. Write config for tests.
+  // 8. Seed channels, a DM and messages so the sidebar, message list,
+  // autocomplete and quick switcher all render real rows.
+  const alice = await seed(daemonAddr, adminToken, aliceToken);
+
+  // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
   writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
   return async () => {
+    alice.close();
     daemon?.kill();
     jwksServer?.close();
   };
