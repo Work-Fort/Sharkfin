@@ -72,7 +72,7 @@ function refreshAll(): void {
     })
     .catch(() => {});
   client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
-  stores.messages.refresh().catch(() => {});
+  stores.messages.refresh({ preserveDetached: true }).catch(() => {});
   stores.readCursors.refresh().catch(() => {});
 
   const visible = typeof document === 'undefined' || !document.hidden;

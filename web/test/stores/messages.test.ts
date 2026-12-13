@@ -460,4 +460,87 @@ describe('createMessageStore', () => {
     expect(client.toggleReaction).toHaveBeenCalledTimes(3);
     expect(store.messages()[0].reactions).toEqual([]);
   });
+
+  it('refresh preserves paginated older history, unchanged object identity, and hasMore=false', async () => {
+    const client = createMockClient();
+    const initialTail = Array.from({ length: 50 }, (_, idx) => ({
+      id: 101 + idx,
+      channel: 'general',
+      from: 'alice',
+      body: `msg-${101 + idx}`,
+      sentAt: '2026-12-12T00:00:00Z',
+    }));
+    const olderPage = [
+      { id: 99, channel: 'general', from: 'bob', body: 'older-99', sentAt: '2026-12-11T23:58:00Z' },
+      { id: 100, channel: 'general', from: 'bob', body: 'older-100', sentAt: '2026-12-11T23:59:00Z' },
+    ];
+    client.history.mockResolvedValueOnce(initialTail);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    client.history.mockResolvedValueOnce(olderPage);
+    await store.loadOlder();
+    expect(store.hasMore()).toBe(false);
+    expect(store.messages()).toHaveLength(52);
+    const snapshotBefore = store.messages();
+    const olderRef = snapshotBefore[0];
+    const tailRef = snapshotBefore[2];
+
+    // Window focus refresh returns fresh JSON clones of the latest 50 -> must preserve older 99..100,
+    // keep array/object identity when unchanged, and keep hasMore=false.
+    client.history.mockResolvedValueOnce(initialTail.map((m) => ({ ...m })));
+    await store.refresh({ preserveDetached: true });
+    expect(store.messages()).toBe(snapshotBefore);
+    expect(store.messages()[0]).toBe(olderRef);
+    expect(store.messages()[2]).toBe(tailRef);
+    expect(store.hasMore()).toBe(false);
+
+    // If a new message arrives on focus refresh, older 99..100 and unchanged tail objects stay ===.
+    client.history.mockResolvedValueOnce([
+      ...initialTail.slice(1).map((m) => ({ ...m })),
+      { id: 151, channel: 'general', from: 'carol', body: 'new-151', sentAt: '2026-12-12T00:05:00Z' },
+    ]);
+    await store.refresh({ preserveDetached: true });
+    expect(store.messages().map((m) => m.id)).toEqual([99, 100, ...Array.from({ length: 51 }, (_, i) => 101 + i)]);
+    expect(store.messages()[0]).toBe(olderRef);
+    expect(store.messages()[2]).toBe(tailRef);
+    expect(store.hasMore()).toBe(false);
+  });
+
+  it('refresh with preserveDetached keeps deep-linked historical window intact', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([
+      { id: 200, channel: 'general', from: 'alice', body: 'tail', sentAt: '2026-12-12T03:00:00Z' },
+    ]);
+
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    const beforeMsgs = [{ id: 10, channel: 'general', from: 'alice', body: 'target', sentAt: '2026-12-12T00:00:00Z' }];
+    const afterMsgs = Array.from({ length: 25 }, (_, i) => ({
+      id: 11 + i,
+      channel: 'general',
+      from: 'bob',
+      body: `after-${11 + i}`,
+      sentAt: '2026-12-12T00:01:00Z',
+    }));
+    client.history.mockResolvedValueOnce(beforeMsgs).mockResolvedValueOnce(afterMsgs);
+    await store.loadAroundMessage(10);
+    expect(store.detachedFromTail()).toBe(true);
+
+    client.history.mockClear();
+    await store.refresh({ preserveDetached: true });
+    expect(client.history).not.toHaveBeenCalled();
+    expect(store.detachedFromTail()).toBe(true);
+    expect(store.messages()[0]?.id).toBe(10);
+  });
 });

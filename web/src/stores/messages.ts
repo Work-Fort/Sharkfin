@@ -9,15 +9,77 @@ import type {
   ReactionGroup,
 } from '@workfort/sharkfin-client';
 
-function mergeMessages(existing: Message[], fetched: Message[], channel: string): Message[] {
-  const seenIds = new Set<number>();
-  let maxFetchedId = 0;
-  for (const m of fetched) {
-    if (m.id != null) {
-      seenIds.add(m.id);
-      if (m.id > maxFetchedId) maxFetchedId = m.id;
+function stringArraysEqual(a?: string[], b?: string[]): boolean {
+  if (a === b) return true;
+  if ((a?.length ?? 0) === 0 && (b?.length ?? 0) === 0) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function reactionsEqual(a?: ReactionGroup[], b?: ReactionGroup[]): boolean {
+  if (a === b) return true;
+  if ((a?.length ?? 0) === 0 && (b?.length ?? 0) === 0) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ga = a[i]!;
+    const gb = b[i]!;
+    if (ga.emoji !== gb.emoji || ga.count !== gb.count || !stringArraysEqual(ga.users, gb.users)) {
+      return false;
     }
   }
+  return true;
+}
+
+function messageEqual(a: Message, b: Message): boolean {
+  return (
+    a.id === b.id &&
+    a.channel === b.channel &&
+    a.from === b.from &&
+    a.fromType === b.fromType &&
+    a.body === b.body &&
+    a.sentAt === b.sentAt &&
+    a.threadId === b.threadId &&
+    stringArraysEqual(a.mentions, b.mentions) &&
+    reactionsEqual(a.reactions, b.reactions)
+  );
+}
+
+function mergeMessages(existing: Message[], fetched: Message[], channel: string): Message[] {
+  const existingById = new Map<number, Message>();
+  for (const m of existing) {
+    if (m.id != null) existingById.set(m.id, m);
+  }
+
+  const seenIds = new Set<number>();
+  let minFetchedId = Infinity;
+  let maxFetchedId = 0;
+  const mergedFetched = fetched.map((m) => {
+    if (m.id != null) {
+      seenIds.add(m.id);
+      if (m.id < minFetchedId) minFetchedId = m.id;
+      if (m.id > maxFetchedId) maxFetchedId = m.id;
+      const prev = existingById.get(m.id);
+      if (prev && messageEqual(prev, m)) return prev;
+    }
+    return m;
+  });
+
+  const hasOverlap =
+    minFetchedId < Infinity && existing.some((m) => m.id != null && m.id >= minFetchedId);
+  const older =
+    hasOverlap
+      ? existing.filter(
+          (m) =>
+            m.id != null &&
+            !seenIds.has(m.id) &&
+            m.id < minFetchedId &&
+            (m.channel == null || m.channel === channel),
+        )
+      : [];
+
   const trailing = existing.filter(
     (m) =>
       m.id != null &&
@@ -25,8 +87,16 @@ function mergeMessages(existing: Message[], fetched: Message[], channel: string)
       m.id > maxFetchedId &&
       (m.channel == null || m.channel === channel),
   );
-  if (trailing.length === 0) return fetched;
-  return [...fetched, ...trailing].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+
+  const combined =
+    older.length === 0 && trailing.length === 0
+      ? mergedFetched
+      : [...older, ...mergedFetched, ...trailing].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+
+  if (combined.length === existing.length && combined.every((m, idx) => m === existing[idx])) {
+    return existing;
+  }
+  return combined;
 }
 
 const SEND_BROADCAST_FALLBACK_MS = 150;
@@ -123,15 +193,31 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     client.off?.('reaction.removed', onReaction);
   });
 
-  async function refresh(): Promise<void> {
+  async function refresh(opts?: { preserveDetached?: boolean }): Promise<void> {
     const ch = activeChannel();
     if (!ch) return;
+    if (opts?.preserveDetached && detachedFromTail()) return;
     const fetched = await client.history(ch, { limit: PAGE_SIZE });
     if (activeChannel() !== ch) return;
     const wasDetached = detachedFromTail();
+    if (opts?.preserveDetached && wasDetached) return;
     setDetachedFromTail(false);
-    setHasMore(fetched.length >= PAGE_SIZE);
-    setMessages((prev) => (wasDetached ? fetched : mergeMessages(prev, fetched, ch)));
+    let keptOlder = false;
+    setMessages((prev) => {
+      if (wasDetached) return fetched;
+      let minFetchedId = Infinity;
+      for (const m of fetched) {
+        if (m.id != null && m.id < minFetchedId) minFetchedId = m.id;
+      }
+      keptOlder =
+        minFetchedId < Infinity &&
+        prev.some((m) => m.id != null && m.id >= minFetchedId) &&
+        prev.some((m) => m.id != null && m.id < minFetchedId);
+      return mergeMessages(prev, fetched, ch);
+    });
+    if (wasDetached || !keptOlder) {
+      setHasMore(fetched.length >= PAGE_SIZE);
+    }
   }
 
   async function loadOlder(): Promise<boolean> {
