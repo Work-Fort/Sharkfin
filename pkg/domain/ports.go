@@ -45,6 +45,7 @@ type ChannelStore interface {
 	ListChannelWatches(identityID string) ([]ChannelWatch, error)
 	SetTemporaryChannelNotifyLevel(channelID int64, identityID string, level string, expiresAt time.Time) error
 	ExpireChannelWatches(now time.Time) (int64, error)
+	SetChannelStarred(channelID int64, identityID string, starred bool) error
 	GetServiceMemberUsernames(channelID int64) ([]string, error)
 	ListDMsForUser(identityID string) ([]DMInfo, error)
 	ListAllDMs() ([]AllDMInfo, error)

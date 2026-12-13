@@ -36,7 +36,7 @@ func newTestStore(t *testing.T) *Store {
 			"mention_group_members", "mention_groups",
 			"sessions",
 			"read_cursors", "message_reactions", "message_mentions", "messages",
-			"channel_members", "channels",
+			"channel_stars", "channel_members", "channels",
 			"role_permissions", "permissions", "roles",
 			"settings", "identities",
 		} {
@@ -62,7 +62,7 @@ func newTestStore(t *testing.T) *Store {
 		"mention_group_members", "mention_groups",
 		"sessions",
 		"read_cursors", "message_reactions", "message_mentions", "messages",
-		"channel_members", "channels",
+		"channel_stars", "channel_members", "channels",
 		"role_permissions", "permissions", "roles",
 		"settings", "identities",
 	} {

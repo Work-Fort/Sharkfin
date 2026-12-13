@@ -337,13 +337,15 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 	rows, err := s.db.Query(`
 		SELECT DISTINCT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN 1 ELSE 0 END AS member,
-			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level
+			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level,
+			CASE WHEN cs.identity_id IS NOT NULL THEN 1 ELSE 0 END AS starred
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = ?
+		LEFT JOIN channel_stars cs ON c.id = cs.channel_id AND cs.identity_id = ?
 		WHERE c.type = 'channel' AND (c.public = 1 OR cm.identity_id IS NOT NULL)
 		ORDER BY c.name
-	`, identityID)
+	`, identityID, identityID)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
 	}
@@ -354,7 +356,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -375,13 +377,15 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	rows, err := s.db.Query(`
 		SELECT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN 1 ELSE 0 END AS member,
-			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level
+			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level,
+			CASE WHEN cs.identity_id IS NOT NULL THEN 1 ELSE 0 END AS starred
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
 		LEFT JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = ?
+		LEFT JOIN channel_stars cs ON c.id = cs.channel_id AND cs.identity_id = ?
 		WHERE c.type = 'channel'
 		ORDER BY c.name
-	`, identityID)
+	`, identityID, identityID)
 	if err != nil {
 		return nil, fmt.Errorf("list all channels: %w", err)
 	}
@@ -392,7 +396,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -576,18 +580,33 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	return watches, rows.Err()
 }
 
+// SetChannelStarred stars or unstars a channel for an identity. Both directions
+// are idempotent.
+func (s *Store) SetChannelStarred(channelID int64, identityID string, starred bool) error {
+	query := "INSERT OR IGNORE INTO channel_stars (identity_id, channel_id) VALUES (?, ?)"
+	if !starred {
+		query = "DELETE FROM channel_stars WHERE identity_id = ? AND channel_id = ?"
+	}
+	if _, err := s.db.Exec(query, identityID, channelID); err != nil {
+		return fmt.Errorf("set channel starred: %w", err)
+	}
+	return nil
+}
+
 // ListDMsForUser returns all DM channels the identity is a member of,
 // with the other participant's info.
 func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.name, i.username
+		SELECT c.id, c.uuid, c.name, i.username,
+			CASE WHEN cs.identity_id IS NOT NULL THEN 1 ELSE 0 END AS starred
 		FROM channels c
 		JOIN channel_members cm1 ON c.id = cm1.channel_id AND cm1.identity_id = ?
 		JOIN channel_members cm2 ON c.id = cm2.channel_id AND cm2.identity_id != ?
 		JOIN identities i ON cm2.identity_id = i.id
+		LEFT JOIN channel_stars cs ON c.id = cs.channel_id AND cs.identity_id = ?
 		WHERE c.type = 'dm'
 		ORDER BY i.username
-	`, identityID, identityID)
+	`, identityID, identityID, identityID)
 	if err != nil {
 		return nil, fmt.Errorf("list dms: %w", err)
 	}
@@ -596,7 +615,7 @@ func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {
 	var dms []domain.DMInfo
 	for rows.Next() {
 		var dm domain.DMInfo
-		if err := rows.Scan(&dm.ChannelID, &dm.ChannelName, &dm.OtherUsername); err != nil {
+		if err := rows.Scan(&dm.ChannelID, &dm.ChannelUUID, &dm.ChannelName, &dm.OtherUsername, &dm.Starred); err != nil {
 			return nil, fmt.Errorf("scan dm: %w", err)
 		}
 		dms = append(dms, dm)

@@ -248,6 +248,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		Archived    bool   `json:"archived,omitempty"`
 		ArchivedAt  string `json:"archived_at,omitempty"`
 		ArchivedBy  string `json:"archived_by,omitempty"`
+		Starred     bool   `json:"starred,omitempty"`
 	}
 	var out []channelResp
 	for _, ch := range channels {
@@ -274,6 +275,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 			NotifyLevel: nl,
 			Archived:    ch.IsArchived(),
 			ArchivedBy:  ch.ArchivedBy,
+			Starred:     ch.Starred,
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)

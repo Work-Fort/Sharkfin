@@ -405,6 +405,26 @@ func (h *Hub) BroadcastHandleChanged(change HandleChange) {
 	}
 }
 
+// BroadcastChannelStarred tells the identity's own connections that it starred
+// or unstarred a channel. Stars are private: nobody else receives the event.
+func (h *Hub) BroadcastChannelStarred(identityID string, star channelStar) {
+	data, _ := json.Marshal(wsEnvelope{Type: "channel.starred", D: star})
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, conns := range h.clients {
+		for client := range conns {
+			if client.identityID != identityID {
+				continue
+			}
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+}
+
 // BroadcastReadCursor sends a read_cursor.updated event to eligible members of a channel.
 func (h *Hub) BroadcastReadCursor(
 	channelID int64,
