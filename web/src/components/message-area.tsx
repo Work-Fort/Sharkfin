@@ -47,6 +47,12 @@ function formatSeenBy(readers: string[]): string {
   return `Seen by ${readers.slice(0, 3).join(', ')} +${readers.length - 3}`;
 }
 
+interface ScrollAnchor {
+  el: HTMLElement;
+  topFraction: number;
+  relTop: number;
+}
+
 export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
   let contentEl!: HTMLDivElement;
@@ -56,6 +62,9 @@ export function MessageArea(props: MessageAreaProps) {
   let lastScrollTop = 0;
   let lastScrollHeight = 0;
   let lastClientHeight = 0;
+  let lastClientWidth = 0;
+  let scrollAnchor: ScrollAnchor | null = null;
+  let anchorAdjustTarget: number | null = null;
 
   const [showJumpLatest, setShowJumpLatest] = createSignal(false);
   const [newBelowCount, setNewBelowCount] = createSignal(0);
@@ -65,6 +74,50 @@ export function MessageArea(props: MessageAreaProps) {
     lastScrollTop = el.scrollTop;
     lastScrollHeight = el.scrollHeight;
     lastClientHeight = el.clientHeight;
+    lastClientWidth = el.clientWidth;
+  }
+
+  function captureScrollAnchor(scroller: HTMLElement) {
+    if (pinnedToBottom && props.highlightMessageId == null) {
+      scrollAnchor = null;
+      return;
+    }
+    const scrollerRect = scroller.getBoundingClientRect();
+    if (scrollerRect.height <= 0) return;
+    const rows = scroller.querySelectorAll<HTMLElement>('.sf-msg');
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      if (rect.bottom > scrollerRect.top + 1) {
+        const relTop = rect.top - scrollerRect.top;
+        scrollAnchor = {
+          el: row,
+          topFraction: relTop < 0 ? Math.min(1, -relTop / rect.height) : 0,
+          relTop: relTop >= 0 ? relTop : 0,
+        };
+        return;
+      }
+    }
+    scrollAnchor = null;
+  }
+
+  function restoreScrollAnchor(scroller: HTMLElement) {
+    if (!scrollAnchor || !scroller.contains(scrollAnchor.el)) return;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const rowRect = scrollAnchor.el.getBoundingClientRect();
+    if (scrollerRect.height <= 0 || rowRect.height <= 0) return;
+    const targetRelTop =
+      scrollAnchor.topFraction > 0
+        ? -(scrollAnchor.topFraction * rowRect.height)
+        : scrollAnchor.relTop;
+    const currentRelTop = rowRect.top - scrollerRect.top;
+    const delta = currentRelTop - targetRelTop;
+    if (Math.abs(delta) < 0.5) return;
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const nextTop = Math.min(maxScroll, Math.max(0, scroller.scrollTop + delta));
+    anchorAdjustTarget = nextTop;
+    scroller.scrollTop = nextTop;
+    recordScrollMetrics(scroller);
   }
 
   function isNearBottom(el: HTMLElement): boolean {
@@ -77,6 +130,8 @@ export function MessageArea(props: MessageAreaProps) {
 
   function pinScrollBottom() {
     if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
+    scrollAnchor = null;
+    anchorAdjustTarget = null;
     messagesEl.scrollTop = messagesEl.scrollHeight;
     recordScrollMetrics(messagesEl);
   }
@@ -122,15 +177,24 @@ export function MessageArea(props: MessageAreaProps) {
         }
       };
       restoreScroll();
-      if (messagesEl) recordScrollMetrics(messagesEl);
+      if (messagesEl) {
+        recordScrollMetrics(messagesEl);
+        captureScrollAnchor(messagesEl);
+      }
       queueMicrotask(() => {
         restoreScroll();
-        if (messagesEl) recordScrollMetrics(messagesEl);
+        if (messagesEl) {
+          recordScrollMetrics(messagesEl);
+          captureScrollAnchor(messagesEl);
+        }
       });
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
           restoreScroll();
-          if (messagesEl) recordScrollMetrics(messagesEl);
+          if (messagesEl) {
+            recordScrollMetrics(messagesEl);
+            captureScrollAnchor(messagesEl);
+          }
         });
       }
     }
@@ -139,7 +203,11 @@ export function MessageArea(props: MessageAreaProps) {
   onMount(() => {
     if (!messagesEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      pinScrollBottom();
+      if (pinnedToBottom && props.highlightMessageId == null) {
+        pinScrollBottom();
+      } else if (!loadingOlderInFlight) {
+        restoreScrollAnchor(messagesEl);
+      }
     });
     ro.observe(messagesEl);
     if (contentEl) ro.observe(contentEl);
@@ -181,6 +249,9 @@ export function MessageArea(props: MessageAreaProps) {
       lastScrollTop = 0;
       lastScrollHeight = 0;
       lastClientHeight = 0;
+      lastClientWidth = 0;
+      scrollAnchor = null;
+      anchorAdjustTarget = null;
       latchedDividerForChannel = false;
       setShowJumpLatest(false);
       setNewBelowCount(0);
@@ -263,24 +334,36 @@ export function MessageArea(props: MessageAreaProps) {
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;
+          if (anchorAdjustTarget !== null && Math.abs(messagesEl.scrollTop - anchorAdjustTarget) <= 1.5) {
+            anchorAdjustTarget = null;
+            recordScrollMetrics(messagesEl);
+            return;
+          }
+          anchorAdjustTarget = null;
           const nearBottom = isNearBottom(messagesEl);
           if (nearBottom) {
             pinnedToBottom = true;
+            scrollAnchor = null;
             setShowJumpLatest(false);
             setNewBelowCount(0);
             recordScrollMetrics(messagesEl);
           } else {
+            const widthResized =
+              pinnedToBottom &&
+              lastClientWidth > 0 &&
+              messagesEl.clientWidth !== lastClientWidth;
             const layoutGrew =
               pinnedToBottom &&
               lastScrollHeight > 0 &&
               (messagesEl.scrollHeight > lastScrollHeight || messagesEl.clientHeight < lastClientHeight) &&
               messagesEl.scrollTop >= lastScrollTop - 1;
-            if (layoutGrew && props.highlightMessageId == null) {
+            if ((widthResized || layoutGrew) && props.highlightMessageId == null) {
               pinScrollBottom();
             } else {
               pinnedToBottom = false;
               setShowJumpLatest(distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0);
               recordScrollMetrics(messagesEl);
+              captureScrollAnchor(messagesEl);
             }
           }
           if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {

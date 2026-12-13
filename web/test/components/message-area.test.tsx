@@ -364,4 +364,126 @@ describe('MessageArea', () => {
     pill.dispatchEvent(new CustomEvent('void-change', { bubbles: true, cancelable: true }));
     expect(onToggleReaction).toHaveBeenCalledWith(12, '🚀');
   });
+
+  it('preserves reading anchor position when container narrows while scrolled up', async () => {
+    const msgs: Msg[] = [
+      { id: 1, from: 'alice', body: 'first long command block', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 2, from: 'bob', body: 'target command to copy', sentAt: '2026-12-12T00:01:00Z' },
+      { id: 3, from: 'alice', body: 'later message', sentAt: '2026-12-12T00:02:00Z' },
+    ];
+
+    const roCallbacks: Array<() => void> = [];
+    const origResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const el = renderInto(() => <MessageArea channel="sharkfin" messages={msgs} />);
+      const list = el.querySelector('.sf-messages') as HTMLDivElement;
+      const rows = Array.from(el.querySelectorAll('.sf-msg')) as HTMLElement[];
+      expect(rows).toHaveLength(3);
+
+      let clientHeightVal = 400;
+      let scrollHeightVal = 1200;
+      let scrollTopVal = 360;
+      let narrow = false;
+
+      Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => clientHeightVal });
+      Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => scrollHeightVal });
+      Object.defineProperty(list, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTopVal,
+        set: (v: number) => {
+          scrollTopVal = v;
+        },
+      });
+      list.getBoundingClientRect = () => ({ top: 0, bottom: clientHeightVal, height: clientHeightVal, left: 0, right: 600, width: 600, x: 0, y: 0, toJSON: () => {} });
+
+      // Before resize: row[0] at [0..340], row[1] at [340..440], row[2] at [440..1200].
+      // With scrollTop=360: row[1] starts 20px above viewport top (topFraction = 0.2).
+      // After half-width resize (narrow=true): rows double in height ->
+      // row[0] ends at 680, row[1] spans [680..880] (height 200).
+      rows.forEach((row, idx) => {
+        row.getBoundingClientRect = () => {
+          const spans = narrow
+            ? [
+                [0, 680],
+                [680, 880],
+                [880, 2400],
+              ]
+            : [
+                [0, 340],
+                [340, 440],
+                [440, 1200],
+              ];
+          const [absTop, absBottom] = spans[idx]!;
+          const top = absTop - scrollTopVal;
+          const bottom = absBottom - scrollTopVal;
+          return { top, bottom, height: absBottom - absTop, left: 0, right: 600, width: 600, x: 0, y: top, toJSON: () => {} };
+        };
+      });
+
+      // User scrolls up to 360 -> captures row[1] with topFraction = 0.2.
+      list.dispatchEvent(new Event('scroll'));
+
+      // Simulate half-width reflow: scrollHeight doubles, scrollTop initially remains 360.
+      narrow = true;
+      scrollHeightVal = 2400;
+      roCallbacks.forEach((cb) => cb());
+
+      // row[1] top is now 680, height is 200 -> 20% inside row[1] is 680 + 40 = 720.
+      expect(scrollTopVal).toBeCloseTo(720, 1);
+
+      // Browser dispatches async scroll event after scrollTop adjustment; must not drift anchor.
+      list.dispatchEvent(new Event('scroll'));
+      roCallbacks.forEach((cb) => cb());
+      expect(scrollTopVal).toBeCloseTo(720, 1);
+    } finally {
+      globalThis.ResizeObserver = origResizeObserver;
+    }
+  });
+
+  it('stays pinned to bottom on rapid width resize across sidebar breakpoint even if scrollTop clamps briefly', async () => {
+    const msgs: Msg[] = [
+      { id: 1, from: 'alice', body: 'msg 1', sentAt: '2026-12-12T00:00:00Z' },
+      { id: 2, from: 'alice', body: 'msg 2', sentAt: '2026-12-12T00:01:00Z' },
+    ];
+    const el = renderInto(() => <MessageArea channel="sharkfin" messages={msgs} />);
+    const list = el.querySelector('.sf-messages') as HTMLDivElement;
+
+    let clientWidthVal = 560;
+    let clientHeightVal = 400;
+    let scrollHeightVal = 1200;
+    let scrollTopVal = 800;
+
+    Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => clientWidthVal });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => clientHeightVal });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => scrollHeightVal });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTopVal,
+      set: (v: number) => {
+        scrollTopVal = v;
+      },
+    });
+
+    // Establish bottom-pinned metrics at 560px width (800 + 400 = 1200).
+    list.dispatchEvent(new Event('scroll'));
+
+    // Rapid resize crosses 640px breakpoint: sidebar hides (scroller widens to 640px),
+    // clamping scrollTop below lastScrollTop (800 -> 700), then narrows with wrapped lines (scrollHeight=1600).
+    clientWidthVal = 640;
+    scrollHeightVal = 1600;
+    scrollTopVal = 700;
+    list.dispatchEvent(new Event('scroll'));
+
+    expect(scrollTopVal).toBe(1600);
+    expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
+  });
 });
