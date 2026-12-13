@@ -119,6 +119,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [usersBusyName, setUsersBusyName] = createSignal('');
   const [usersError, setUsersError] = createSignal('');
   const [identities, setIdentities] = createSignal<AdminIdentityInfo[]>([]);
+  const [usersStatus, setUsersStatus] = createSignal('');
+  const [userFilter, setUserFilter] = createSignal('');
+  // Roles saved since the last load. Kept beside the identity list so a saved
+  // change does not recreate its row (and drop keyboard focus).
+  const [assignedRoles, setAssignedRoles] = createSignal<Record<string, string>>({});
+  const [roleBusy, setRoleBusy] = createSignal<ReadonlySet<string>>(new Set<string>());
+
+  const roleOf = (ident: AdminIdentityInfo) => assignedRoles()[ident.username] ?? ident.role;
+
+  const filteredIdentities = createMemo(() => {
+    const query = userFilter().trim().toLowerCase();
+    if (!query) return identities();
+    return identities().filter((ident) =>
+      [ident.username, ident.display_name ?? '', roleOf(ident), ident.type].some((field) =>
+        field.toLowerCase().includes(query),
+      ),
+    );
+  });
 
   const availableChannels = createMemo(() => {
     const selected = new Set(entries().map((e) => e.channel));
@@ -238,6 +256,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       }
       const data = (await res.json()) as { identities?: AdminIdentityInfo[] };
       setIdentities(Array.isArray(data.identities) ? data.identities : []);
+      setAssignedRoles({});
     } catch (err) {
       setUsersError(err instanceof Error ? err.message : 'Failed to load users.');
     } finally {
@@ -294,11 +313,55 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
+  async function handleRoleChange(
+    ident: AdminIdentityInfo,
+    select: HTMLElement & { value: string },
+    role: string,
+  ) {
+    const name = ident.username;
+    const previous = roleOf(ident);
+    if (role === previous || roleBusy().has(name) || typeof fetch !== 'function') return;
+    setRoleBusy((prev) => new Set(prev).add(name));
+    setUsersError('');
+    setUsersStatus('');
+    try {
+      const res = await fetch(
+        `${getApiBaseUrl()}/api/v1/admin/identities/${encodeURIComponent(name)}/role`,
+        {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role }),
+        },
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text.trim() || `HTTP ${res.status}`);
+      }
+      setAssignedRoles((prev) => ({ ...prev, [name]: role }));
+      setUsersStatus(`Changed the role of ${name} to ${role}.`);
+      props.onUsersChanged?.();
+    } catch (err) {
+      // The select already shows the rejected choice; put the saved one back.
+      select.value = previous;
+      const reason = err instanceof Error ? err.message : 'request failed';
+      setUsersError(`Could not change the role of ${name}: ${reason}`);
+    } finally {
+      setRoleBusy((prev) => {
+        const next = new Set(prev);
+        next.delete(name);
+        return next;
+      });
+    }
+  }
+
   createEffect(() => {
     if (!props.open) return;
     setError('');
     setPolicyStatus('');
     setPolicyError('');
+    setUsersStatus('');
+    setUserFilter('');
     setLoading(true);
     setNewLevel('all');
     getClient()
@@ -462,7 +525,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
       <void-dialog-body>
         <void-tabs
           value={activeTab()}
-          on:void-change={(e: CustomEvent<{ value: string }>) => setActiveTab(e.detail.value)}
+          on:void-change={(e: CustomEvent<{ value: string }>) => {
+            // void-change bubbles: a select inside a tab panel is not a tab switch.
+            if (e.target === e.currentTarget) setActiveTab(e.detail.value);
+          }}
         >
           <void-tabs-list>
             <void-tabs-trigger value="general">Settings</void-tabs-trigger>
@@ -769,23 +835,70 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 </void-alert>
               </Show>
 
+              <Show when={usersStatus()}>
+                <void-alert color="success">
+                  <void-alert-description>{usersStatus()}</void-alert-description>
+                </void-alert>
+              </Show>
+
               <Show when={usersLoading()}>
                 <void-skeleton shape="text" />
               </Show>
+
+              <void-field label="Filter users" helper="Match username, display name, role or type">
+                <void-input
+                  size="sm"
+                  name="user_filter"
+                  value={userFilter()}
+                  on:void-input={(e: CustomEvent<{ value: string }>) => setUserFilter(e.detail.value)}
+                />
+              </void-field>
 
               <Show when={!usersLoading() && identities().length === 0 && !usersError()}>
                 <div class="sf-muted">No identities returned.</div>
               </Show>
 
+              <Show when={identities().length > 0 && filteredIdentities().length === 0}>
+                <div class="sf-muted">No users match the filter.</div>
+              </Show>
+
               <void-stack gap="tight">
-                <For each={identities()}>
+                <For each={filteredIdentities()}>
                   {(ident) => (
                     <div class="sf-users__row">
                       <span class="sf-settings__channel">
                         {ident.username}
+                        <Show when={ident.display_name && ident.display_name !== ident.username}>
+                          <span class="sf-muted"> {ident.display_name}</span>
+                        </Show>
                       </span>
                       <void-badge size="sm" variant="outline">{ident.type}</void-badge>
-                      <void-badge size="sm" variant="outline">{ident.role}</void-badge>
+                      <Show
+                        when={roles().length > 0}
+                        fallback={<void-badge size="sm" variant="outline">{roleOf(ident)}</void-badge>}
+                      >
+                        <void-select
+                          size="sm"
+                          aria-label={`Role for ${ident.username}`}
+                          value={roleOf(ident)}
+                          on:void-change={(e: CustomEvent<{ value: string }>) =>
+                            void handleRoleChange(
+                              ident,
+                              e.currentTarget as HTMLElement & { value: string },
+                              e.detail.value,
+                            )
+                          }
+                        >
+                          <select disabled={roleBusy().has(ident.username)}>
+                            <Show when={!roles().some((r) => r.name === ident.role)}>
+                              <option value={ident.role}>{ident.role}</option>
+                            </Show>
+                            <For each={roles()}>
+                              {(r) => <option value={r.name}>{r.name}</option>}
+                            </For>
+                          </select>
+                        </void-select>
+                      </Show>
                       <Show when={ident.deactivated}>
                         <void-badge size="sm" color="warning">Deactivated</void-badge>
                       </Show>
@@ -812,6 +925,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <void-stack gap="inside">
               <div class="sf-settings__desc">
                 Built-in and custom RBAC roles. super_admin is protected from deletion, demotion, and non-super_admin mutation.
+                To change someone's role, use the Users tab.
               </div>
 
               <Show when={rolesError()}>
