@@ -613,6 +613,21 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// DMs always require membership. Private channels do too unless a policy is
+	// active, in which case its rules (checked above) decide.
+	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
+		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+		if err != nil {
+			log.Error("rest: check membership", "err", err)
+			http.Error(w, "list messages failed", http.StatusInternalServerError)
+			return
+		}
+		if !isMember {
+			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+			return
+		}
+	}
+
 	q := r.URL.Query()
 	var before, after *int64
 	var limit int = 50
