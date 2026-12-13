@@ -316,8 +316,19 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       setDetachedFromTail(false);
       return fallback.some((m) => m.id === messageId);
     } catch {
-      // Ignore transient errors when deep-linking to history.
-      return false;
+      // This jump superseded the normal channel load, so an empty view here
+      // would stay blank. Load the tail instead.
+      if (activeChannel() !== ch || seq !== fetchSeq || messages().length > 0) return false;
+      try {
+        const tail = await client.history(ch, { limit: PAGE_SIZE });
+        if (activeChannel() !== ch || seq !== fetchSeq) return false;
+        setMessages(tail);
+        setHasMore(tail.length >= PAGE_SIZE);
+        setDetachedFromTail(false);
+        return tail.some((m) => m.id === messageId);
+      } catch {
+        return false;
+      }
     }
   }
 

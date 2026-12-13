@@ -51,7 +51,9 @@ function toCamel<T>(obj: unknown): T {
 /**
  * Convert an array of objects from snake_case to camelCase (shallow per element).
  */
-function toCamelArray<T>(arr: unknown[]): T[] {
+function toCamelArray<T>(arr: unknown): T[] {
+  // Older daemons send null for an empty list.
+  if (!Array.isArray(arr)) return [];
   return arr.map((item) => toCamel<T>(item));
 }
 

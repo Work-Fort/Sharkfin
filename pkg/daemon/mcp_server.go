@@ -202,7 +202,7 @@ func (s *SharkfinMCP) handleUserList(_ context.Context, _ mcp.CallToolRequest) (
 		Type     string `json:"type"`
 		State    string `json:"state,omitempty"`
 	}
-	var list []userInfo
+	list := []userInfo{}
 	for _, id := range identities {
 		if id.IsDeactivated() {
 			continue
@@ -243,7 +243,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 		Public      bool   `json:"public"`
 	}
 	caller := callerFromCtx(ctx)
-	var list []channelInfo
+	list := []channelInfo{}
 	for _, ch := range channels {
 		if ch.IsArchived() {
 			continue
@@ -487,7 +487,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
 		Metadata  *string                `json:"metadata,omitempty"`
 	}
-	var list []msgInfo
+	list := []msgInfo{}
 	for _, m := range messages {
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
@@ -537,7 +537,7 @@ func (s *SharkfinMCP) handleUnreadCounts(ctx context.Context, _ mcp.CallToolRequ
 		UnreadCount  int    `json:"unread_count"`
 		MentionCount int    `json:"mention_count"`
 	}
-	var list []countInfo
+	list := []countInfo{}
 	for _, c := range counts {
 		list = append(list, countInfo{
 			Channel:      c.Channel,
@@ -666,7 +666,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
 		Metadata  *string                `json:"metadata,omitempty"`
 	}
-	var list []msgInfo
+	list := []msgInfo{}
 	for _, m := range messages {
 		ft := m.FromType
 		if ft == "" {
@@ -705,7 +705,7 @@ func (s *SharkfinMCP) handleDMList(ctx context.Context, _ mcp.CallToolRequest) (
 		Channel     string `json:"channel"`
 		Participant string `json:"participant"`
 	}
-	var list []dmInfo
+	list := []dmInfo{}
 	for _, dm := range dms {
 		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername})
 	}
@@ -833,7 +833,7 @@ func (s *SharkfinMCP) handleListRoles(_ context.Context, _ mcp.CallToolRequest) 
 		BuiltIn     bool     `json:"built_in"`
 		Permissions []string `json:"permissions"`
 	}
-	var list []roleInfo
+	list := []roleInfo{}
 	for _, r := range roles {
 		perms, err := s.store.GetRolePermissions(r.Name)
 		if err != nil {
@@ -957,6 +957,9 @@ func (s *SharkfinMCP) handleMentionGroupList(_ context.Context, _ mcp.CallToolRe
 	groups, err := s.store.ListMentionGroups()
 	if err != nil {
 		return nil, fmt.Errorf("list mention groups: %w", err)
+	}
+	if groups == nil {
+		groups = []domain.MentionGroup{}
 	}
 	data, _ := json.Marshal(groups)
 	return mcp.NewToolResultText(string(data)), nil
