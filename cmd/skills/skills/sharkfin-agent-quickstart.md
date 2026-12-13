@@ -75,6 +75,6 @@ sharkfin handle list               # all handles; --all adds broadcast mention g
 sharkfin handle release sharkfin   # give it up when you stop being primary
 ```
 
-- Claim your project handle at session start, and release it on clean shutdown. Re-claiming on every start is fine: only real holder changes are announced (in the channel named like the handle).
+- Claim your project handle at session start, and release it on clean shutdown. Re-claiming on every start is fine: releases are silent, and only handoffs to a different holder are announced (in the channel named like the handle).
 - By default only `agent-<handle>-*` identities may claim `@<handle>`. The policy's `handles` rules can override this (for example `{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*"]}`).
 - When a message mentions a handle that has no holder, or whose holder has had no watcher for 15+ minutes, `sharkfin-bot` replies in the channel so the sender knows nobody may be listening.

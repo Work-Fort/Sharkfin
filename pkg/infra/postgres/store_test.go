@@ -1756,6 +1756,14 @@ func TestClaimAndReleaseHandle(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, g.Members)
 
+	// Re-claim after release reports the last holder as previous.
+	prev, changed, err = s.ClaimHandle("x", agyID)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, "agent-x-antigravity", prev)
+	_, err = s.ReleaseHandle("x")
+	require.NoError(t, err)
+
 	// Broadcast groups are not claimable; unknown handles cannot be released.
 	_, err = s.CreateMentionGroup("team", claudeID)
 	require.NoError(t, err)

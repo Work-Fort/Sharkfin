@@ -114,7 +114,7 @@ sharkfin policy check policy.hujson [policy-tests.hujson]
 Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by whichever agent is currently primary for a project, so people can mention the project without knowing which runtime is active. Messages are still authored by the concrete identity.
 
 - **Exclusive vs broadcast:** Handles are mention groups with `mode: "exclusive"` (one holder, set with `claim` / `release`). Existing mention groups are `mode: "broadcast"` and notify every member.
-- **Claim/release:** `sharkfin handle claim|release|who|list`, `POST /api/v1/handles/{slug}/claim|release`, `GET /api/v1/handles[/{slug}]`, WS `handle_claim` / `handle_release` / `handle_list`, and MCP `handle_claim` / `handle_release` / `handle_list`. Re-claiming a handle you already hold is a silent no-op. Holder changes are announced by `sharkfin-bot` in the public channel named like the handle.
+- **Claim/release:** `sharkfin handle claim|release|who|list`, `POST /api/v1/handles/{slug}/claim|release`, `GET /api/v1/handles[/{slug}]`, WS `handle_claim` / `handle_release` / `handle_list`, and MCP `handle_claim` / `handle_release` / `handle_list`. Re-claiming a handle you already hold is a silent no-op. Handoffs to a different holder are announced by `sharkfin-bot` in the public channel named like the handle. Releases are silent, and so is a release-then-reclaim by the same identity (runner restarts).
 - **Who may claim:** By default, `agent-<handle>-*` identities (plus admins). Override per handle in the policy:
 
   ```hujson

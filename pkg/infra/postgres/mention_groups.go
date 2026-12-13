@@ -172,8 +172,9 @@ func (s *Store) ExpandMentionGroups(slugs []string) (map[string][]string, error)
 
 // ClaimHandle makes identityID the sole holder of the exclusive handle slug,
 // creating the handle if it does not exist. It returns the previous holder's
-// username ("" when unheld) and whether the holder changed. Re-claiming a
-// handle the caller already holds is a no-op (changed == false).
+// username and whether the holder changed. For an unheld handle the previous
+// holder is whoever held it before the last release ("" if never held).
+// Re-claiming a handle the caller already holds is a no-op (changed == false).
 func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -200,10 +201,21 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 		"SELECT i.id, i.username FROM mention_group_members mgm JOIN identities i ON mgm.identity_id = i.id WHERE mgm.group_id = $1 ORDER BY i.username LIMIT 1",
 		groupID,
 	).Scan(&prevID, &prevName)
-	if err != nil && err != sql.ErrNoRows {
+	switch {
+	case err == sql.ErrNoRows:
+		// Unheld: report the holder from before the last release, so a
+		// release-then-reclaim by the same identity reads as no handoff.
+		var lastName sql.NullString
+		if err := tx.QueryRow(
+			"SELECT i.username FROM mention_groups mg LEFT JOIN identities i ON mg.last_holder_id = i.id WHERE mg.id = $1",
+			groupID,
+		).Scan(&lastName); err != nil && err != sql.ErrNoRows {
+			return "", false, fmt.Errorf("claim handle: %w", err)
+		}
+		prevName = lastName.String
+	case err != nil:
 		return "", false, fmt.Errorf("claim handle: %w", err)
-	}
-	if prevID == identityID {
+	case prevID == identityID:
 		return prevName, false, nil
 	}
 	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = $1", groupID); err != nil {
@@ -218,8 +230,8 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 	return prevName, true, nil
 }
 
-// ReleaseHandle clears the holder of the exclusive handle slug and returns the
-// previous holder's username ("" when it was already unheld).
+// ReleaseHandle clears the holder of the exclusive handle slug, remembers it as
+// the last holder, and returns its username ("" when it was already unheld).
 func (s *Store) ReleaseHandle(slug string) (string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -249,6 +261,14 @@ func (s *Store) ReleaseHandle(slug string) (string, error) {
 	}
 	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = $1", groupID); err != nil {
 		return "", fmt.Errorf("release handle: %w", err)
+	}
+	if prevName != "" {
+		if _, err := tx.Exec(
+			"UPDATE mention_groups SET last_holder_id = (SELECT id FROM identities WHERE username = $1) WHERE id = $2",
+			prevName, groupID,
+		); err != nil {
+			return "", fmt.Errorf("release handle: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("release handle: %w", err)

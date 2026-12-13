@@ -66,8 +66,8 @@ notifies its holder, so humans need not know which runtime is active.
   sharkfin handle list [--all]       # list handles (--all adds broadcast groups)
 
 Claiming is allowed for usernames matching agent-<handle>-* unless the
-policy's "handles" rules say otherwise. Holder changes are announced in the
-project channel named like the handle.`,
+policy's "handles" rules say otherwise. Handoffs to a different holder are
+announced in the project channel named like the handle; releases are silent.`,
 	}
 
 	pf := cmd.PersistentFlags()

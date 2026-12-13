@@ -166,12 +166,13 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	require.Equal(t, http.StatusConflict, do(claude, http.MethodPost, "/api/v1/handles/team/claim", "").Code)
 	require.Equal(t, http.StatusConflict, do(kaz, http.MethodPost, "/api/v1/handles/team/release", "").Code)
 
-	// Release: only the holder (or an admin); releasing again is unchanged.
+	// Release: only the holder (or an admin); releases are silent and
+	// releasing again is unchanged.
 	require.Equal(t, http.StatusForbidden, do(claude, http.MethodPost, "/api/v1/handles/sharkfin/release", "").Code)
 	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
 	require.True(t, c.Changed)
 	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
-	require.Contains(t, botMessages(sfID)[3], "released `@sharkfin`; it has no holder now.")
+	require.Len(t, botMessages(sfID), 3)
 	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
 	require.False(t, c.Changed)
 	require.Equal(t, http.StatusNotFound, do(agy, http.MethodPost, "/api/v1/handles/nope/release", "").Code)
@@ -179,10 +180,25 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	// Unheld handle mention: warning instead of silence; bot notices never warn.
 	send(kaz, "@sharkfin anyone?")
 	notices = botMessages(sfID)
-	require.Len(t, notices, 5)
-	require.Contains(t, notices[4], "@kazw `@sharkfin` has no holder, so nobody was notified.")
+	require.Len(t, notices, 4)
+	require.Contains(t, notices[3], "@kazw `@sharkfin` has no holder, so nobody was notified.")
 	rest.handles().WarnUnattended(&domain.Channel{ID: sfID, Name: "sharkfin", Public: true, Type: "channel"}, handlesBotUsername, "@sharkfin")
-	require.Len(t, botMessages(sfID), 5)
+	require.Len(t, botMessages(sfID), 4)
+
+	// Runner restart: release on shutdown then re-claim on boot is silent.
+	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
+	require.True(t, c.Changed)
+	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
+	require.Len(t, botMessages(sfID), 4)
+
+	// A different runtime taking over after a release is announced as a
+	// handoff from the last holder.
+	change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
+	c = change(do(claude, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
+	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
+	notices = botMessages(sfID)
+	require.Len(t, notices, 5)
+	require.Equal(t, "**agent-sharkfin-claude** claimed `@sharkfin` (previously agent-sharkfin-antigravity).", notices[4])
 }
 
 func TestPolicy_CanClaimHandle(t *testing.T) {

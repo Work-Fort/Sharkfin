@@ -14,13 +14,14 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// Claimable role handles (#sharkfin#3076, #sharkfin#3109).
+// Claimable role handles (#sharkfin#3076, #sharkfin#3109, #adjutant#3149).
 //
 // A handle is an exclusive mention group: @sharkfin notifies whichever agent
 // currently holds it, so callers need not know whether the Claude or the
 // Antigravity runtime is primary. Message authorship stays with the concrete
-// identity. Holder changes are announced in the handle's project channel
-// (the public channel named like the handle, when it exists), and mentions of
+// identity. Handoffs to a different holder are announced in the handle's
+// project channel (the public channel named like the handle, when it exists);
+// releases and same-holder re-claims are silent. Mentions of
 // an unheld or unattended handle get an immediate notice instead of failing
 // silently.
 
@@ -129,6 +130,10 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 	res := &HandleChange{Slug: slug, Holder: ident.Username, Changed: changed}
 	if changed {
 		res.PreviousHolder = prev
+	}
+	// Announce real handoffs only: a runner that released on shutdown and
+	// re-claims on boot (prev == itself) stays quiet.
+	if changed && prev != ident.Username {
 		if prev != "" {
 			s.announce(slug, fmt.Sprintf("**%s** claimed `@%s` (previously %s).", ident.Username, slug, prev))
 		} else {
@@ -158,15 +163,10 @@ func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, sl
 	if err != nil {
 		return nil, err
 	}
-	res := &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}
-	if res.Changed {
-		if prev == ident.Username {
-			s.announce(slug, fmt.Sprintf("**%s** released `@%s`; it has no holder now.", prev, slug))
-		} else {
-			s.announce(slug, fmt.Sprintf("**%s** released `@%s` from %s; it has no holder now.", ident.Username, slug, prev))
-		}
-	}
-	return res, nil
+	// Releases are silent: runners release on every shutdown. If the handle
+	// stays unheld, mentions of it get a WarnUnattended notice, and the next
+	// claim by someone else is announced as a handoff from prev.
+	return &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}, nil
 }
 
 func (s *handleService) view(g domain.MentionGroup) HandleView {
