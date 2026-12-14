@@ -46,6 +46,11 @@ var defaultPublicChannelGroups = []string{
 	"group:agent-build",
 }
 
+// Principals in group members and in channel / public_channels rules are exact
+// subjects or usernames, "group:<name>" references (rules only), or a trailing-"*"
+// prefix such as "local-worker-*" matched against the username only. A bare "*"
+// means everyone and is valid in channel and public_channels rules only.
+
 // ChannelRule grants read, write, or manage access for channels matching a glob pattern.
 type ChannelRule struct {
 	Channel string   `json:"channel"`
@@ -113,6 +118,10 @@ func Parse(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("decode policy handles: %w", err)
 		}
 	}
+	if err := p.validatePrincipals(); err != nil {
+		return nil, err
+	}
+
 	for i, rule := range p.Handles {
 		if strings.TrimSpace(rule.Handle) == "" {
 			return nil, fmt.Errorf("handle rule %d: handle pattern is required", i)
@@ -142,6 +151,76 @@ func Parse(data []byte) (*Policy, error) {
 	return &p, nil
 }
 
+// validatePrincipals rejects wildcard principals that would otherwise be
+// silently inert or grant more than intended. Handle claim entries are globs
+// and are validated separately.
+func (p *Policy) validatePrincipals() error {
+	groupNames := make([]string, 0, len(p.Groups))
+	for name := range p.Groups {
+		groupNames = append(groupNames, name)
+	}
+	sort.Strings(groupNames)
+	for _, name := range groupNames {
+		for _, m := range p.Groups[name] {
+			if !strings.Contains(m, "*") {
+				continue
+			}
+			if name == "super_admin" {
+				return fmt.Errorf("group %q: wildcard member %q is not allowed", name, m)
+			}
+			if _, ok := principalPrefix(m); !ok || strings.HasPrefix(m, "group:") {
+				return fmt.Errorf("group %q: invalid member %q: only a single trailing \"*\" after a non-empty prefix is allowed", name, m)
+			}
+		}
+	}
+
+	check := func(where string, principals []string) error {
+		for _, entry := range principals {
+			if entry == "*" || !strings.Contains(entry, "*") {
+				continue
+			}
+			if _, ok := principalPrefix(entry); !ok || strings.HasPrefix(entry, "group:") {
+				return fmt.Errorf("%s: invalid principal %q: only \"*\" or a single trailing \"*\" after a non-empty prefix is allowed", where, entry)
+			}
+		}
+		return nil
+	}
+	for i, rule := range p.Channels {
+		where := fmt.Sprintf("channel rule %d (%q)", i, rule.Channel)
+		for _, list := range [][]string{rule.Read, rule.Write, rule.Manage} {
+			if err := check(where, list); err != nil {
+				return err
+			}
+		}
+	}
+	if p.PublicChannels != nil {
+		for _, list := range [][]string{p.PublicChannels.Read, p.PublicChannels.Write} {
+			if err := check("public_channels", list); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// principalPrefix returns the prefix of a "prefix*" principal.
+func principalPrefix(entry string) (string, bool) {
+	prefix, found := strings.CutSuffix(entry, "*")
+	if !found || prefix == "" || strings.Contains(prefix, "*") {
+		return "", false
+	}
+	return prefix, true
+}
+
+// matchesMember reports whether a single non-group principal entry names the
+// caller. Prefix entries match the username only, never the external subject.
+func matchesMember(entry, subject, username string) bool {
+	if prefix, ok := principalPrefix(entry); ok {
+		return strings.HasPrefix(username, prefix)
+	}
+	return (subject != "" && entry == subject) || (username != "" && entry == username)
+}
+
 // LoadFile reads, parses, and validates a policy file from disk.
 func LoadFile(filePath string) (*Policy, error) {
 	data, err := os.ReadFile(filePath)
@@ -163,7 +242,7 @@ func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string)
 	if p != nil {
 		for groupName, members := range p.Groups {
 			for _, m := range members {
-				if (subject != "" && m == subject) || (username != "" && m == username) {
+				if matchesMember(m, subject, username) {
 					set[groupName] = struct{}{}
 					break
 				}
@@ -312,7 +391,7 @@ func matchesPrincipal(principals []string, subject, username string, groupSet ma
 			}
 			continue
 		}
-		if (subject != "" && entry == subject) || (username != "" && entry == username) {
+		if matchesMember(entry, subject, username) {
 			return true
 		}
 	}

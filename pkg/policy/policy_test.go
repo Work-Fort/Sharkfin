@@ -372,3 +372,66 @@ func TestDynamicReloaderSetPolicyAndSources(t *testing.T) {
 	require.True(t, rel.Current().CanChannel("", "alice", nil, "general", "read"))
 	rel.Close()
 }
+
+func TestPrefixPrincipals(t *testing.T) {
+	p, err := Parse([]byte(`{
+		"groups": {"agent-build": ["local-worker-*"]},
+		"channels": [{"channel": "ops", "read": ["ci-*"], "write": ["group:agent-build"]}]
+	}`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	for _, tc := range []struct {
+		subject, username string
+		want              bool
+	}{
+		{"", "local-worker-wi-1", true},
+		{"", "local-worker-", true},
+		{"", "local-worker", false},
+		{"", "xlocal-worker-wi-1", false},
+		// Prefixes never match the external subject.
+		{"local-worker-wi-1", "mallory", false},
+		{"", "", false},
+	} {
+		got := p.CanChannel(tc.subject, tc.username, nil, "ops", "write")
+		if got != tc.want {
+			t.Errorf("write subject=%q username=%q = %v, want %v", tc.subject, tc.username, got, tc.want)
+		}
+	}
+	if !p.CanChannel("", "ci-runner", nil, "ops", "read") {
+		t.Error("prefix principal in a channel rule did not match")
+	}
+	if p.CanChannel("", "cd-runner", nil, "ops", "read") {
+		t.Error("prefix principal matched an unrelated username")
+	}
+}
+
+func TestWildcardPrincipalValidation(t *testing.T) {
+	for name, doc := range map[string]string{
+		"bare star in group":    `{"groups": {"agent-build": ["*"]}}`,
+		"leading star":          `{"groups": {"agent-build": ["*-worker"]}}`,
+		"mid-string star":       `{"groups": {"agent-build": ["local-*-wi"]}}`,
+		"double trailing star":  `{"groups": {"agent-build": ["local-**"]}}`,
+		"prefix in super_admin": `{"groups": {"super_admin": ["admin-*"]}}`,
+		"bare in super_admin":   `{"groups": {"super_admin": ["*"]}}`,
+		"mid-string in rule":    `{"channels": [{"channel": "a", "read": ["a*b"]}]}`,
+		"group glob in rule":    `{"channels": [{"channel": "a", "write": ["group:agent-*"]}]}`,
+		"public_channels mid":   `{"public_channels": {"read": ["a*b"]}}`,
+		"manage mid-string":     `{"channels": [{"channel": "a", "manage": ["*x"]}]}`,
+	} {
+		if _, err := Parse([]byte(doc)); err == nil {
+			t.Errorf("%s: parse succeeded, want error", name)
+		}
+	}
+
+	for name, doc := range map[string]string{
+		"bare star in rule":            `{"channels": [{"channel": "a", "read": ["*"]}]}`,
+		"bare star in public_channels": `{"public_channels": {"write": ["*"]}}`,
+		"handle claim glob":            `{"handles": [{"handle": "x", "claim": ["agent-*-x", "a?*"]}]}`,
+	} {
+		if _, err := Parse([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
