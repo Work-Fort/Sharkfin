@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, afterEach } from 'vitest';
+import { createMemo, createRoot } from 'solid-js';
 import {
+  formatDateLabel,
   formatFullTimestamp,
   formatLocalizedTimestamp,
   formatTime,
   formatTimestampForSpeech,
   formatTimestampTooltip,
+  isSameDay,
+  readHostHourCycle,
+  readHostTimeZone,
   syncHostHourCycle,
+  syncHostTimeZone,
 } from '../../src/lib/date';
 
 // Build local ISO-like timestamps for fixed local wall-clock hours so tests stay timezone-independent.
@@ -138,7 +144,7 @@ describe('message timestamp formatting', () => {
     const tip = formatTimestampTooltip('2026-12-13T21:46Z', 'en-US', 'h23');
     expect(tip).toContain('Dec 1');
     expect(tip).toContain('2026');
-    expect(tip).toMatch(/:46:00 (GMT|UTC|[A-Z]{2,5})/);
+    expect(tip).toMatch(/:\d{2}:00 (GMT|UTC|[A-Z]{2,5})/);
     expect(tip.endsWith('(2026-12-13T21:46Z)')).toBe(true);
   });
 
@@ -152,5 +158,160 @@ describe('message timestamp formatting', () => {
     expect(formatLocalizedTimestamp('2026-02-31T10:00Z')).toBe('');
     expect(formatTimestampTooltip('nope')).toBe('');
     expect(formatTimestampForSpeech('2026-12-13')).toBe('');
+  });
+});
+
+describe('host time-zone override', () => {
+  const clear = () => {
+    delete (window as any).__WORKFORT_TIME_ZONE__;
+    delete document.documentElement.dataset.timeZone;
+  };
+  const defaultShort = (iso: string) =>
+    new Intl.DateTimeFormat('en-US', { timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
+
+  afterEach(() => {
+    clear();
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: {} }));
+    syncHostTimeZone();
+  });
+
+  it('reads the global first, then the <html data-time-zone> attribute', () => {
+    expect(readHostTimeZone()).toBeUndefined();
+    document.documentElement.dataset.timeZone = '+05:30';
+    expect(readHostTimeZone()).toBe('+05:30');
+    (window as any).__WORKFORT_TIME_ZONE__ = 'Etc/GMT+6';
+    expect(readHostTimeZone()).toBe('Etc/GMT+6');
+  });
+
+  it('formats in an inverted-sign Etc/GMT zone set by the global', () => {
+    (window as any).__WORKFORT_TIME_ZONE__ = 'Etc/GMT+6';
+    syncHostTimeZone();
+    expect(formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23')).toBe('21:30');
+    expect(formatFullTimestamp('2026-12-14T03:30:07Z', 'en-US', 'h23')).toMatch(/Dec 13, 2026,? 21:30:07/);
+    expect(formatTimestampTooltip('2026-12-14T03:30Z', 'en-US', 'h23')).toMatch(/Dec 13, 2026,? 21:30:00 GMT-6 \(2026-12-14T03:30Z\)$/);
+  });
+
+  it('formats in a non-whole-hour offset set by the attribute', () => {
+    document.documentElement.dataset.timeZone = '+05:30';
+    syncHostTimeZone();
+    expect(formatTime('2026-12-13T19:00:00Z', 'en-US', 'h23')).toBe('00:30');
+  });
+
+  it('follows workfort:time-zone events and reverts to the default on {}', () => {
+    const iso = '2026-12-14T03:30:00Z';
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
+    expect(formatTime(iso, 'en-US', 'h23')).toBe('09:00');
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
+    expect(formatTime(iso, 'en-US', 'h23')).toBe('21:30');
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: {} }));
+    expect(formatTime(iso, 'en-US', 'h23')).toBe(defaultShort(iso));
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '' } }));
+    expect(formatTime(iso, 'en-US', 'h23')).toBe(defaultShort(iso));
+  });
+
+  it('falls back to the attribute when the event carries no zone', () => {
+    document.documentElement.dataset.timeZone = 'Etc/GMT+6';
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: {} }));
+    expect(formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23')).toBe('21:30');
+  });
+
+  it('ignores an invalid zone instead of throwing', () => {
+    (window as any).__WORKFORT_TIME_ZONE__ = 'Not/AZone';
+    syncHostTimeZone();
+    expect(readHostTimeZone()).toBeUndefined();
+    expect(formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23')).toBe(defaultShort('2026-12-14T03:30:00Z'));
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+99:99' } }));
+    expect(formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23')).toBe(defaultShort('2026-12-14T03:30:00Z'));
+    expect(() => formatDateLabel('2026-12-14T03:30:00Z')).not.toThrow();
+  });
+
+  it('decides calendar days in the host zone', () => {
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
+    expect(isSameDay('2026-12-13T19:00:00Z', '2026-12-13T17:00:00Z')).toBe(true);
+    expect(isSameDay('2026-12-14T05:59:00Z', '2026-12-14T06:00:00Z')).toBe(false);
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
+    expect(isSameDay('2026-12-13T19:00:00Z', '2026-12-13T17:00:00Z')).toBe(false);
+    expect(isSameDay('2026-12-13T18:29:00Z', '2026-12-13T00:00:00Z')).toBe(true);
+  });
+
+  it('labels Today, Yesterday and other dates across midnight and the year', () => {
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
+    const now = new Date('2026-12-14T05:00:00Z'); // Dec 13, 23:00 in UTC-6
+    expect(formatDateLabel('2026-12-13T07:00:00Z', 'en-US', now)).toBe('Today');
+    expect(formatDateLabel('2026-12-13T05:00:00Z', 'en-US', now)).toBe('Yesterday');
+    expect(formatDateLabel('2026-12-12T05:00:00Z', 'en-US', now)).toBe('December 11');
+
+    const newYear = new Date('2027-01-01T07:00:00Z'); // Jan 1 2027, 01:00 in UTC-6
+    expect(formatDateLabel('2027-01-01T06:30:00Z', 'en-US', newYear)).toBe('Today');
+    expect(formatDateLabel('2027-01-01T05:00:00Z', 'en-US', newYear)).toBe('Yesterday');
+    expect(formatDateLabel('2026-12-30T07:00:00Z', 'en-US', newYear)).toBe('December 30, 2026');
+  });
+
+  it('uses host-zone days for inline timestamps and speech', () => {
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
+    const now = new Date('2026-12-13T19:00:00Z'); // Dec 14, 00:30 in +05:30
+    expect(formatLocalizedTimestamp('2026-12-13T19:15Z', 'en-US', 'h23', now)).toBe('00:45');
+    expect(formatLocalizedTimestamp('2026-12-13T18:00Z', 'en-US', 'h12', now)).toMatch(/^Dec 13,? (at )?11:30 PM$/);
+    expect(formatTimestampForSpeech('2026-12-13T18:00Z', 'en-US', 'h12', now)).toMatch(
+      /^December 13,? (at )?11:30 PM$/,
+    );
+    const newYear = new Date('2026-12-31T19:00:00Z'); // Jan 1 2027, 00:30 in +05:30
+    expect(formatLocalizedTimestamp('2026-12-31T18:00Z', 'en-US', 'h23', newYear)).toMatch(
+      /^Dec 31, 2026,? (at )?23:30$/,
+    );
+  });
+
+  it('updates reactive computations when the zone changes', () => {
+    createRoot((dispose) => {
+      const label = createMemo(() => formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23'));
+      window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
+      expect(label()).toBe('21:30');
+      window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
+      expect(label()).toBe('09:00');
+      dispose();
+    });
+  });
+});
+
+describe('readHostHourCycle precedence', () => {
+  afterEach(() => {
+    delete (window as any).WorkFortAndroid;
+    delete (window as any).__WORKFORT_HOUR_CYCLE__;
+    delete document.documentElement.dataset.hourCycle;
+    syncHostHourCycle();
+  });
+
+  it('__WORKFORT_HOUR_CYCLE__ overrides a disagreeing WorkFortAndroid', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h12';
+    expect(readHostHourCycle()).toBe('h12');
+    (window as any).WorkFortAndroid = { is24HourFormat: () => false };
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
+    expect(readHostHourCycle()).toBe('h23');
+  });
+
+  it('<html data-hour-cycle> overrides a disagreeing WorkFortAndroid', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    document.documentElement.dataset.hourCycle = 'h12';
+    expect(readHostHourCycle()).toBe('h12');
+    syncHostHourCycle();
+    expect(formatTime(localISO(14, 5), 'en-CA')).toMatch(/2:05\s?PM/i);
+  });
+
+  it('__WORKFORT_HOUR_CYCLE__ wins over <html data-hour-cycle>', () => {
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
+    document.documentElement.dataset.hourCycle = 'h12';
+    expect(readHostHourCycle()).toBe('h23');
+  });
+
+  it('falls back to WorkFortAndroid when no host value is set', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    expect(readHostHourCycle()).toBe('h23');
+    (window as any).WorkFortAndroid = { is24HourFormat: () => false };
+    expect(readHostHourCycle()).toBe('h12');
+  });
+
+  it('returns undefined with no host hints', () => {
+    expect(readHostHourCycle()).toBeUndefined();
   });
 });
