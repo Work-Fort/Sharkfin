@@ -101,6 +101,32 @@ func TestClassifyNotification_RegularMessageIncludesBody(t *testing.T) {
 	require.Equal(t, "hello everyone", n.Body)
 }
 
+func TestClassifyNotification_AttachmentOnlyPreview(t *testing.T) {
+	store, _, wh := notifTestSetup(t)
+
+	alice, _ := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	bob, _ := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	store.CreateChannel("testchan", true, []string{alice.ID, bob.ID}, "channel")
+
+	msg := domain.MessageEvent{
+		ChannelName: "testchan",
+		ChannelType: "channel",
+		From:        "bob",
+		FromType:    "user",
+		Body:        "",
+		MessageID:   3,
+		SentAt:      time.Now(),
+		Attachments: []domain.Attachment{{ID: "att_x", Filename: "shot.png"}},
+	}
+
+	for _, full := range []bool{false, true} {
+		n := wh.classifyNotification(msg, "alice", alice.ID, full)
+		require.NotNil(t, n)
+		require.NotEmpty(t, n.Body, "fullBody=%v", full)
+		require.Contains(t, n.Body, "shot.png", "fullBody=%v", full)
+	}
+}
+
 func TestClassifyNotification_NotMember(t *testing.T) {
 	store, _, wh := notifTestSetup(t)
 

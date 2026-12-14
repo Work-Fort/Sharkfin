@@ -305,6 +305,63 @@ func TestMediaSweepRemovesStalePending(t *testing.T) {
 	require.Error(t, err)
 }
 
+// bindOnListStore binds the stale rows to a message right after the sweeper
+// lists them, simulating a send that races with the sweep.
+type bindOnListStore struct {
+	domain.Store
+	bind func([]domain.Attachment)
+}
+
+func (s bindOnListStore) ListStalePendingAttachments(cutoff time.Time, limit int) ([]domain.Attachment, error) {
+	rows, err := s.Store.ListStalePendingAttachments(cutoff, limit)
+	if err == nil && len(rows) > 0 && s.bind != nil {
+		s.bind(rows)
+	}
+	return rows, err
+}
+
+func TestMediaSweepSkipsRowBoundConcurrently(t *testing.T) {
+	blobs, err := media.NewFSStore(t.TempDir())
+	require.NoError(t, err)
+	f := newMediaFixture(t, blobs, MediaConfig{PendingTTL: time.Hour})
+	_, att := f.upload(t, "alice", "open", "race.png", "image/png", testPNG(t, 2, 2))
+	row, err := f.store.GetAttachment(att.ID)
+	require.NoError(t, err)
+
+	bound := false
+	f.media.store = bindOnListStore{Store: f.store, bind: func(rows []domain.Attachment) {
+		if bound {
+			return
+		}
+		bound = true
+		_, err := f.store.SendMessageWithAttachments(row.ChannelID, row.UploaderIdentityID, "", nil, nil, nil, []string{row.ID})
+		require.NoError(t, err)
+	}}
+	f.media.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+
+	require.Equal(t, 0, f.media.sweepPending(context.Background()))
+	require.True(t, bound)
+	got, err := f.store.GetAttachment(att.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.MessageID, "row stays bound to the message")
+	rc, err := blobs.Open(row.ObjectKey)
+	require.NoError(t, err, "blob of a bound attachment must survive the sweep")
+	_ = rc.Close()
+}
+
+func TestMediaServeCacheControlUsesInjectedClock(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	_, att := f.upload(t, "alice", "open", "c.png", "image/png", testPNG(t, 2, 2))
+	// Serving with a clock 10 minutes behind wall time leaves ~TTL+10m.
+	f.media.now = func() time.Time { return time.Now().Add(-10 * time.Minute) }
+	rec := f.do("", http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var maxAge int
+	_, err := fmt.Sscanf(rec.Header().Get("Cache-Control"), "private, max-age=%d", &maxAge)
+	require.NoError(t, err)
+	require.Greater(t, maxAge, int((DefaultMediaImageTTL + 5*time.Minute).Seconds()))
+}
+
 func TestMediaSigningKeyIsSecret(t *testing.T) {
 	f := newMediaFixture(t, nil, MediaConfig{})
 	key, err := f.store.GetSetting(domain.SettingMediaSigningKey)

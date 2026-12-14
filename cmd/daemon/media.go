@@ -32,8 +32,9 @@ var mediaFlags = []struct {
 	{"media-s3-region", "us-east-1", "S3 region"},
 	{"media-s3-bucket", "", "S3 bucket for media"},
 	{"media-s3-prefix", "sharkfin/", "Key prefix inside the S3 bucket"},
-	{"media-s3-access-key-file", "", "Path to file containing the S3 access key ID"},
-	{"media-s3-secret-key-file", "", "Path to file containing the S3 secret access key"},
+	{"media-s3-access-key-file", "", "Path to file containing the S3 access key ID (falls back to $SHARKFIN_MEDIA_S3_ACCESS_KEY)"},
+	{"media-s3-secret-key-file", "", "Path to file containing the S3 secret access key (falls back to $SHARKFIN_MEDIA_S3_SECRET_KEY)"},
+	{"media-s3-path-style", "auto", "S3 addressing: auto (path-style when an endpoint is set), true, or false"},
 	{"media-s3-proxy", "false", "Stream S3 media through sharkfind instead of handing out presigned S3 URLs (use when browsers can't reach the S3 endpoint)"},
 }
 
@@ -57,15 +58,34 @@ func parseByteSize(raw string) (int64, error) {
 	return n * mult, nil
 }
 
-func readSecretFile(flag, path string) (string, error) {
+// readSecretFile reads a secret from the file named by --flag. When the flag
+// is unset it falls back to the env var envName; the file stays primary.
+func readSecretFile(flag, path, envName string) (string, error) {
 	if path == "" {
-		return "", fmt.Errorf("--%s is required for the s3 media backend", flag)
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+			return v, nil
+		}
+		return "", fmt.Errorf("--%s (or $%s) is required for the s3 media backend", flag, envName)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read --%s: %w", flag, err)
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+// parsePathStyle maps --media-s3-path-style to s3util.Config.PathStyle
+// (nil = auto).
+func parsePathStyle(raw string) (*bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "auto":
+		return nil, nil
+	}
+	b, err := strconv.ParseBool(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("--media-s3-path-style must be auto, true or false (got %q)", raw)
+	}
+	return &b, nil
 }
 
 // buildMediaConfig turns the media flags into a server config (nil = disabled).
@@ -103,11 +123,15 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 		}
 		cfg.Store = st
 	case "s3":
-		access, err := readSecretFile("media-s3-access-key-file", v.GetString("media-s3-access-key-file"))
+		access, err := readSecretFile("media-s3-access-key-file", v.GetString("media-s3-access-key-file"), "SHARKFIN_MEDIA_S3_ACCESS_KEY")
 		if err != nil {
 			return nil, err
 		}
-		secret, err := readSecretFile("media-s3-secret-key-file", v.GetString("media-s3-secret-key-file"))
+		secret, err := readSecretFile("media-s3-secret-key-file", v.GetString("media-s3-secret-key-file"), "SHARKFIN_MEDIA_S3_SECRET_KEY")
+		if err != nil {
+			return nil, err
+		}
+		pathStyle, err := parsePathStyle(v.GetString("media-s3-path-style"))
 		if err != nil {
 			return nil, err
 		}
@@ -118,6 +142,7 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 				Endpoint:  v.GetString("media-s3-endpoint"),
 				AccessKey: access,
 				SecretKey: secret,
+				PathStyle: pathStyle,
 			},
 			Prefix: v.GetString("media-s3-prefix"),
 		})

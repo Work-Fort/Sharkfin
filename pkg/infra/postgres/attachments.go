@@ -127,8 +127,17 @@ func (s *Store) DeletePendingAttachment(id, uploaderID string, channelID int64) 
 	if err != nil {
 		return nil, fmt.Errorf("get pending attachment: %w", err)
 	}
-	if _, err := tx.Exec(`DELETE FROM attachments WHERE id = $1 AND status = 'pending'`, id); err != nil {
+	res, err := tx.Exec(`DELETE FROM attachments WHERE id = $1 AND status = 'pending'`, id)
+	if err != nil {
 		return nil, fmt.Errorf("delete attachment: %w", err)
+	}
+	// A concurrent send may have bound the row between the SELECT and the
+	// DELETE; only report success (and let the caller delete the blob) when
+	// this statement actually removed the pending row.
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, fmt.Errorf("delete attachment rows: %w", err)
+	} else if n != 1 {
+		return nil, domain.ErrAttachmentUnavailable
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
@@ -190,9 +199,19 @@ func (s *Store) ListStalePendingAttachments(cutoff time.Time, limit int) ([]doma
 }
 
 // DeleteAttachmentRow removes a pending row; attached rows are never removed.
+// It returns domain.ErrAttachmentUnavailable when no pending row was deleted
+// (already gone, or bound to a message concurrently).
 func (s *Store) DeleteAttachmentRow(id string) error {
-	if _, err := s.db.Exec(`DELETE FROM attachments WHERE id = $1 AND status = 'pending'`, id); err != nil {
+	res, err := s.db.Exec(`DELETE FROM attachments WHERE id = $1 AND status = 'pending'`, id)
+	if err != nil {
 		return fmt.Errorf("delete attachment row: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete attachment row rows: %w", err)
+	}
+	if n != 1 {
+		return domain.ErrAttachmentUnavailable
 	}
 	return nil
 }

@@ -435,7 +435,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		body = attachmentPreview(msg.Attachments)
 	}
 	if !wantFull {
-		body = truncate(msg.Body, maxNotifBodyRunes)
+		body = truncate(body, maxNotifBodyRunes)
 	}
 	fromType := msg.FromType
 	if fromType == "" {

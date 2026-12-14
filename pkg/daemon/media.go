@@ -651,7 +651,7 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 	// The signed disposition can only make serving stricter, never inline a
 	// type outside the allowlist.
 	disp = normalizeDisposition(a.ContentType, disp)
-	remaining := time.Until(time.Unix(exp, 0))
+	remaining := time.Unix(exp, 0).Sub(m.now())
 	if remaining < 0 {
 		remaining = 0
 	}
@@ -774,16 +774,23 @@ func (m *MediaService) sweepPending(ctx context.Context) int {
 		}
 		progressed := false
 		for _, a := range stale {
-			if err := m.cfg.Store.Delete(ctx, a.ObjectKey); err != nil {
-				log.Warn("media: delete stale blob", "key", a.ObjectKey, "err", err)
-				continue
-			}
+			// Claim the row first: the conditional DELETE only succeeds while
+			// the row is still pending, so a send that binds it concurrently
+			// wins and its blob is never deleted out from under the message.
 			if err := m.store.DeleteAttachmentRow(a.ID); err != nil {
-				log.Warn("media: delete stale row", "id", a.ID, "err", err)
+				if errors.Is(err, domain.ErrAttachmentUnavailable) {
+					progressed = true // bound or removed meanwhile; no longer stale
+				} else {
+					log.Warn("media: delete stale row", "id", a.ID, "err", err)
+				}
 				continue
 			}
 			removed++
 			progressed = true
+			if err := m.cfg.Store.Delete(ctx, a.ObjectKey); err != nil {
+				// The row is gone; an undeleted blob is an orphan, not data loss.
+				log.Warn("media: delete stale blob", "key", a.ObjectKey, "err", err)
+			}
 		}
 		if !progressed {
 			return removed

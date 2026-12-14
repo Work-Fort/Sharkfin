@@ -352,6 +352,23 @@ func TestWSSendMessageSenderReceivesBroadcast(t *testing.T) {
 	}
 }
 
+func TestWSSendMessageRejectsEmptyBody(t *testing.T) {
+	env := newWSTestEnv(t)
+	conn := connectUser(t, env, "alice")
+	grantAdmin(t, env, "alice")
+
+	wsReq(t, conn, "channel_create", map[string]interface{}{
+		"name": "dev", "public": true,
+	}, "c1")
+
+	resp := wsReq(t, conn, "send_message", map[string]interface{}{
+		"channel": "dev", "body": "",
+	}, "m1")
+	if resp.OK != nil && *resp.OK {
+		t.Fatalf("expected error for empty body without attachments, got %+v", resp)
+	}
+}
+
 func TestWSSendMessageNonParticipant(t *testing.T) {
 	env := newWSTestEnv(t)
 	aliceConn := connectUser(t, env, "alice")

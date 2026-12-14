@@ -19,6 +19,9 @@ type Config struct {
 	Endpoint  string
 	AccessKey string
 	SecretKey string
+	// PathStyle forces path-style (true) or virtual-hosted (false)
+	// addressing. nil means auto: path-style whenever Endpoint is set.
+	PathStyle *bool
 }
 
 // Validate checks that all required fields are set.
@@ -40,14 +43,24 @@ func (c *Config) Validate() error {
 
 // NewClient creates an s3.Client using explicit static credentials. When
 // Endpoint is set (MinIO, Garage, R2, ...) it is used as the base endpoint
-// with path-style addressing.
+// with path-style addressing unless PathStyle says otherwise.
+//
+// Request checksums are only sent when an operation requires them, and
+// response checksums are only validated when required. The SDK default
+// (WhenSupported) adds x-amz-sdk-checksum-algorithm / CRC32 trailers to
+// PutObject, which S3-compatible stores such as Cloudflare R2 reject.
 func NewClient(c Config) *s3.Client {
 	return s3.New(s3.Options{}, func(o *s3.Options) {
 		o.Region = c.Region
 		o.Credentials = credentials.NewStaticCredentialsProvider(c.AccessKey, c.SecretKey, "")
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 		if c.Endpoint != "" {
 			o.BaseEndpoint = aws.String(c.Endpoint)
 			o.UsePathStyle = true
+		}
+		if c.PathStyle != nil {
+			o.UsePathStyle = *c.PathStyle
 		}
 	})
 }

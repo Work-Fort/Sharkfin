@@ -148,7 +148,9 @@ func TestAttachmentsStaleSweep(t *testing.T) {
 	require.Equal(t, "att_old", stale[0].ID)
 
 	require.NoError(t, s.DeleteAttachmentRow("att_old"))
-	require.NoError(t, s.DeleteAttachmentRow("att_old_sent")) // attached rows are kept
+	// Attached rows are kept, and a second delete reports nothing removed.
+	require.ErrorIs(t, s.DeleteAttachmentRow("att_old_sent"), domain.ErrAttachmentUnavailable)
+	require.ErrorIs(t, s.DeleteAttachmentRow("att_old"), domain.ErrAttachmentUnavailable)
 	_, err = s.GetAttachment("att_old")
 	require.ErrorIs(t, err, domain.ErrAttachmentUnavailable)
 	_, err = s.GetAttachment("att_old_sent")

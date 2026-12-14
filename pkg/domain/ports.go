@@ -140,8 +140,9 @@ type AttachmentStore interface {
 	SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, error)
 	// ListStalePendingAttachments returns pending rows created before cutoff.
 	ListStalePendingAttachments(cutoff time.Time, limit int) ([]Attachment, error)
-	// DeleteAttachmentRow removes a pending row by id (used by the sweeper
-	// after its blob is deleted). It never removes attached rows.
+	// DeleteAttachmentRow removes a pending row by id (used by the sweeper,
+	// which deletes the row before its blob). It never removes attached rows
+	// and returns ErrAttachmentUnavailable when no pending row was removed.
 	DeleteAttachmentRow(id string) error
 }
 

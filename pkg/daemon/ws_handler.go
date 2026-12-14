@@ -721,6 +721,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
+	if d.Body == "" && len(d.AttachmentIDs) == 0 {
+		sendError(sendCh, ref, "body or attachment_ids is required")
+		return
+	}
 	if err := validateAttachmentIDs(d.AttachmentIDs); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

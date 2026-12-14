@@ -36,6 +36,22 @@ func TestParseByteSize(t *testing.T) {
 	}
 }
 
+func TestParsePathStyle(t *testing.T) {
+	for _, in := range []string{"", "auto", "AUTO"} {
+		got, err := parsePathStyle(in)
+		require.NoError(t, err)
+		require.Nil(t, got, in)
+	}
+	got, err := parsePathStyle("true")
+	require.NoError(t, err)
+	require.True(t, *got)
+	got, err = parsePathStyle("false")
+	require.NoError(t, err)
+	require.False(t, *got)
+	_, err = parsePathStyle("maybe")
+	require.Error(t, err)
+}
+
 func TestBuildMediaConfig(t *testing.T) {
 	state := t.TempDir()
 	cfg, err := buildMediaConfig(mediaViper(nil), state)
@@ -57,8 +73,26 @@ func TestBuildMediaConfig(t *testing.T) {
 		require.Error(t, err, k)
 	}
 
+	t.Setenv("SHARKFIN_MEDIA_S3_ACCESS_KEY", "")
+	t.Setenv("SHARKFIN_MEDIA_S3_SECRET_KEY", "")
 	_, err = buildMediaConfig(mediaViper(map[string]string{"media-backend": "s3", "media-s3-bucket": "b"}), state)
 	require.ErrorContains(t, err, "media-s3-access-key-file")
+
+	// Env fallback when the key-file flags are unset.
+	t.Setenv("SHARKFIN_MEDIA_S3_ACCESS_KEY", "AKIA")
+	t.Setenv("SHARKFIN_MEDIA_S3_SECRET_KEY", "secret")
+	cfg, err = buildMediaConfig(mediaViper(map[string]string{
+		"media-backend": "s3", "media-s3-bucket": "b", "media-s3-region": "auto",
+		"media-s3-endpoint": "http://127.0.0.1:9", "media-s3-path-style": "false",
+	}), state)
+	require.NoError(t, err)
+	_, ok = cfg.Store.(*media.S3Store)
+	require.True(t, ok)
+
+	_, err = buildMediaConfig(mediaViper(map[string]string{
+		"media-backend": "s3", "media-s3-bucket": "b", "media-s3-path-style": "sometimes",
+	}), state)
+	require.ErrorContains(t, err, "media-s3-path-style")
 
 	keyFile := filepath.Join(t.TempDir(), "k")
 	require.NoError(t, os.WriteFile(keyFile, []byte("AKIA\n"), 0o600))
