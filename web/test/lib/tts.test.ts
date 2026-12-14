@@ -12,6 +12,7 @@ import {
   ttsError,
   ttsLoadingMessageKey,
 } from '../../src/lib/tts';
+import { formatTimestampForSpeech } from '../../src/lib/date';
 
 class FakeUtterance {
   text: string;
@@ -376,5 +377,21 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
     expect(ttsLoadingMessageKey()).toBeNull();
     expect(speakingMessageKey()).toBeNull();
     expect(ttsError()).toEqual({ key: 'sharkfin:53', message: 'WASM download failed' });
+  });
+});
+
+describe('formatMessageForSpeech timestamps', () => {
+  const iso = '2026-12-13T21:46Z';
+
+  it('speaks prose timestamps as local time', () => {
+    const spoken = formatTimestampForSpeech(iso);
+    expect(formatMessageForSpeech(`deploy at ${iso}.`)).toBe(`deploy at ${spoken}.`);
+    expect(formatMessageForSpeech(`deploy at **${iso}**`)).toBe(`deploy at ${spoken}`);
+  });
+
+  it('leaves code and URLs alone', () => {
+    expect(formatMessageForSpeech(`run \`--since ${iso}\``)).toBe(`run --since ${iso}`);
+    expect(formatMessageForSpeech(`\`\`\`\n${iso}\n\`\`\``)).toBe('code block');
+    expect(formatMessageForSpeech(`see https://x.test/a,${iso}`)).toBe('see link');
   });
 });

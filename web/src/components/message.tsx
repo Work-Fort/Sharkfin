@@ -2,9 +2,16 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
 import type { Handle, ReactionGroup } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
-import { formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
+import {
+  formatFullTimestamp,
+  formatLocalizedTimestamp,
+  formatTime,
+  formatTimestampTooltip,
+  initialsFor,
+} from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
 import { parseMessageSegments } from '../lib/mentions';
+import { splitTimestamps } from '../lib/timestamps';
 import {
   formatMessageForSpeech,
   isTtsSupported,
@@ -50,6 +57,20 @@ function parseAlertBody(body: string): ParsedAlert | null {
     title: match[3].trim(),
     details: (match[4] ?? '').trim(),
   };
+}
+
+/** A timestamp written in a message, shown in the viewer's timezone. */
+function InlineTimestamp(props: { value: string }) {
+  return (
+    <void-tooltip side="top" align="center" class="sf-timestamp-tooltip">
+      <void-tooltip-trigger>
+        <time class="sf-timestamp" datetime={props.value} tabIndex={0}>
+          {formatLocalizedTimestamp(props.value)}
+        </time>
+      </void-tooltip-trigger>
+      <void-tooltip-content>{formatTimestampTooltip(props.value)}</void-tooltip-content>
+    </void-tooltip>
+  );
 }
 
 interface MessageProps {
@@ -342,7 +363,11 @@ export function Message(props: MessageProps) {
           }
           return <span class="sf-channel-ref">{seg.label}</span>;
         }
-        return <>{seg.value}</>;
+        return (
+          <For each={splitTimestamps(seg.value)}>
+            {(part) => (part.type === 'timestamp' ? <InlineTimestamp value={part.value} /> : <>{part.value}</>)}
+          </For>
+        );
       }}
     </For>
   );

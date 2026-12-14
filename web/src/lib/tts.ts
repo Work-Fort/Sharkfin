@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { formatTimestampForSpeech } from './date';
+import { splitTimestamps } from './timestamps';
 import { createSignal } from 'solid-js';
 import { getApiBaseUrl } from '../client';
 
@@ -87,12 +89,27 @@ export function isTtsSupported(): boolean {
   return isNeuralSupported() || isWebSpeechSupported();
 }
 
+/** Rewrites prose timestamps as local time, leaving inline code as written. */
+function localizeTimestampsForSpeech(text: string): string {
+  return text
+    .split(/(`[^`]+`)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : splitTimestamps(part, { markdown: true })
+            .map((s) => (s.type === 'timestamp' ? formatTimestampForSpeech(s.value) : s.value))
+            .join(''),
+    )
+    .join('');
+}
+
 /** Strips markdown, code blocks, and raw URLs so spoken messages read naturally. */
 export function formatMessageForSpeech(raw: string): string {
   if (!raw) return '';
-  return raw
+  const prose = raw
     .replace(/```[\s\S]*?```/g, ' code block ')
-    .replace(/~~~[\s\S]*?~~~/g, ' code block ')
+    .replace(/~~~[\s\S]*?~~~/g, ' code block ');
+  return localizeTimestampsForSpeech(prose)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
