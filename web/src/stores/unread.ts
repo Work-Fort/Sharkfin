@@ -37,6 +37,26 @@ export function createUnreadStore(
     setEntryUnread((cur) => (cur?.channel === ch ? null : cur));
   }
 
+  const MARK_ALL_BATCH = 8;
+
+  // Shift+Escape: clear every unread member channel/DM and advance server cursors.
+  async function markAllRead(): Promise<void> {
+    const targets = unreads()
+      .filter((u) => (u.unreadCount > 0 || u.mentionCount > 0) && (!isMember || isMember(u.channel)))
+      .map((u) => u.channel);
+    if (targets.length === 0) return;
+    const set = new Set(targets);
+    setUnreads((prev) =>
+      prev.map((u) => (set.has(u.channel) ? { ...u, unreadCount: 0, mentionCount: 0 } : u)),
+    );
+    setEntryUnread(null);
+    for (let i = 0; i < targets.length; i += MARK_ALL_BATCH) {
+      await Promise.all(
+        targets.slice(i, i + MARK_ALL_BATCH).map((ch) => client.markRead(ch).catch(() => {})),
+      );
+    }
+  }
+
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
     if (ch && isDocumentVisible()) {
@@ -129,5 +149,5 @@ export function createUnreadStore(
   const totalUnread = () => unreads().reduce((sum, u) => sum + u.unreadCount, 0);
   const totalMentions = () => unreads().reduce((sum, u) => sum + u.mentionCount, 0);
 
-  return { unreads, totalUnread, totalMentions, setUnreads, entryUnread, markChannelRead };
+  return { unreads, totalUnread, totalMentions, setUnreads, entryUnread, markChannelRead, markAllRead };
 }

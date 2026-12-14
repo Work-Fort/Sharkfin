@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
   const _renameChannel = vi.fn().mockResolvedValue(undefined);
   const _channelsApi = vi.fn().mockResolvedValue([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
   const _markRead = vi.fn().mockResolvedValue(undefined);
+  const _markAllRead = vi.fn().mockResolvedValue(undefined);
   const _loadAroundMessage = vi.fn().mockResolvedValue(true);
   const _listHandles = vi.fn().mockResolvedValue([]);
   const _listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => {
     renameChannel: _renameChannel,
     channelsApi: _channelsApi,
     markRead: _markRead,
+    markAllRead: _markAllRead,
     loadAroundMessage: _loadAroundMessage,
     listHandles: _listHandles,
     on: vi.fn((ev: string, fn: (...args: unknown[]) => void) => {
@@ -95,7 +97,7 @@ vi.mock('../../src/stores', async () => {
       channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
       messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined), loadAroundMessage: mocks.loadAroundMessage },
       users: { users, setUsers: () => {} },
-      unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead },
+      unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead, markAllRead: mocks.markAllRead },
       permissions: { can: mocks.can, permissions: () => [] },
     }),
     connectionState,
@@ -130,6 +132,7 @@ describe('SharkfinChat', () => {
     mocks.renameChannel.mockClear();
     mocks.channelsApi.mockClear();
     mocks.markRead.mockClear();
+    mocks.markAllRead.mockClear();
     mocks.loadAroundMessage.mockClear();
     mocks.listHandles.mockReset();
     mocks.listHandles.mockResolvedValue([]);
@@ -385,6 +388,73 @@ describe('SharkfinChat', () => {
     await new Promise(r => setTimeout(r, 0));
 
     expect(el.querySelector('.sf-msg-info')).toBeFalsy();
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('SharkfinChat Shift+Escape mark all read', () => {
+  afterEach(() => {
+    while (disposers.length > 0) disposers.pop()?.();
+    document.querySelectorAll('[data-test-overlay]').forEach((n) => n.remove());
+  });
+  beforeEach(() => {
+    mocks.markRead.mockClear();
+    mocks.markAllRead.mockClear();
+    mocks.setChannels([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
+    mocks.setActiveChannel('general');
+  });
+
+  const press = (init: KeyboardEventInit) => {
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, ...init });
+    window.dispatchEvent(ev);
+    return ev;
+  };
+
+  it('marks all channels read on Shift+Escape without marking only the active channel', async () => {
+    renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise((r) => setTimeout(r, 0));
+    const ev = press({ shiftKey: true });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(mocks.markAllRead).toHaveBeenCalledTimes(1);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
+  it('plain Escape still marks only the active channel', async () => {
+    renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise((r) => setTimeout(r, 0));
+    press({});
+    expect(mocks.markAllRead).not.toHaveBeenCalled();
+    expect(mocks.markRead).toHaveBeenCalledWith('general');
+  });
+
+  it.each([
+    ['key repeat', { repeat: true }],
+    ['IME composition', { isComposing: true }],
+    ['Ctrl held', { ctrlKey: true }],
+    ['Alt held', { altKey: true }],
+    ['Meta held', { metaKey: true }],
+  ])('ignores Shift+Escape during %s', async (_label, extra) => {
+    renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise((r) => setTimeout(r, 0));
+    press({ shiftKey: true, ...extra });
+    expect(mocks.markAllRead).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['open popover', 'void-popover'],
+    ['open menu', 'void-menu'],
+    ['open compose suggestions', 'void-compose-input'],
+    ['open dialog', 'void-dialog'],
+  ])('ignores Shift+Escape with an %s and does not fall through', async (_label, tag) => {
+    renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise((r) => setTimeout(r, 0));
+    const overlay = document.createElement(tag);
+    overlay.setAttribute('open', '');
+    overlay.setAttribute('data-test-overlay', '');
+    document.body.appendChild(overlay);
+    const ev = press({ shiftKey: true });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(mocks.markAllRead).not.toHaveBeenCalled();
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
 });

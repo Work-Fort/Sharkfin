@@ -98,6 +98,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       unreads?: () => import('@workfort/sharkfin-client').UnreadCount[];
       entryUnread?: () => { channel: string; count: number } | null;
       markChannelRead?: (ch: string) => void;
+      markAllRead?: () => Promise<void>;
     };
   }).unread;
   const activeUsername = () => props.username || storeCurrentUsername?.() || '';
@@ -273,6 +274,18 @@ function ChatContent(props: { route?: string; username?: string }) {
         const delta = e.key === 'ArrowDown' ? 1 : -1;
         const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + navOrder.length) % navOrder.length;
         channels.setActiveChannel(navOrder[nextIdx]);
+        return;
+      }
+
+      if (e.key === 'Escape' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Slack-style Shift+Escape: mark all channels and DMs read.
+        if (e.repeat || e.isComposing) return;
+        if (infoMessageId() != null) return;
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
+          return;
+        }
+        e.preventDefault();
+        void unreadStore?.markAllRead?.();
         return;
       }
 
