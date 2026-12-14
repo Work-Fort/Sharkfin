@@ -14,6 +14,29 @@ const [connectionState, setConnectionState] = createSignal<'connecting' | 'conne
 const [loading, setLoading] = createSignal(true);
 const [currentUsername, setCurrentUsername] = createSignal('');
 
+// Mount-counted chat view activity. Stores outlive the Chat view (Scope keeps
+// them across route changes), so read/unread handling must know whether a chat
+// view is actually mounted. A ref-count keeps overlapping mount/unmount during
+// route transitions from clobbering the state.
+const [activeViews, setActiveViews] = createSignal(0);
+
+/** True while at least one Chat view is mounted. */
+export const viewActive = (): boolean => activeViews() > 0;
+
+/** Registers a mounted Chat view. Pair with leaveChatView(). */
+export function enterChatView(): void {
+  setActiveViews((n) => n + 1);
+}
+
+/** Unregisters a mounted Chat view. */
+export function leaveChatView(): void {
+  setActiveViews((n) => Math.max(0, n - 1));
+}
+
+function isDocumentVisible(): boolean {
+  return typeof document === 'undefined' || !document.hidden;
+}
+
 // Debounced disconnected state: goes true immediately on disconnect,
 // only goes false after 'connected' has been stable for 2 seconds.
 // Prevents banner flashing during rapid reconnect cycles.
@@ -46,6 +69,7 @@ function createStores() {
       return found ? found.member || found.public : true;
     },
     currentUsername,
+    viewActive,
   );
   const readCursors = createReadCursorStore(client, channels.activeChannel);
   return { channels, messages, users, handles, unread, readCursors, permissions: _permissions! };
@@ -67,7 +91,7 @@ function refreshAll(): void {
     .then((counts) => {
       const currentCh = stores.channels.activeChannel();
       stores.unread.setUnreads?.(
-        currentCh
+        currentCh && viewActive() && isDocumentVisible()
           ? counts.map((u) =>
               u.channel === currentCh ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
             )
@@ -79,8 +103,9 @@ function refreshAll(): void {
   stores.messages.refresh({ preserveDetached: true }).catch(() => {});
   stores.readCursors.refresh().catch(() => {});
 
-  const visible = typeof document === 'undefined' || !document.hidden;
-  if (activeCh && visible) {
+  // Only a mounted, visible Chat view reads the active channel; otherwise a
+  // tab focus or reconnect would mark a stale channel read while Chat is closed.
+  if (activeCh && viewActive() && isDocumentVisible()) {
     const chObj = stores.channels.channels().find((c) => c.name === activeCh);
     if (!chObj || chObj.member || chObj.public) {
       client.markRead(activeCh).catch(() => {});

@@ -93,6 +93,33 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     expect(highlighted(el)).toBe('7001');
   });
 
+  it('jumps to the Scope bell notification route /chat?channel=<uuid>&seq=<seq>', async () => {
+    const el = await mount();
+    window.dispatchEvent(
+      new CustomEvent('workfort:deep-link', {
+        detail: { serviceRoute: '/chat?channel=uuid-sf&seq=3027' },
+      }),
+    );
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(history).toHaveBeenCalledWith('sharkfin', { beforeSeq: 3028, limit: 25 });
+    expect(highlightedSeq(el)).toBe('3027');
+    expect(highlighted(el)).toBe('9027');
+  });
+
+  it('honors a seq notification route passed as the initial route on remount', async () => {
+    const first = await mount();
+    dispose?.();
+    first.remove();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(() => <SharkfinChat connected={true} route="/chat?channel=uuid-sf&seq=3027" />, el);
+    await tick();
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(highlightedSeq(el)).toBe('3027');
+  });
+
   it('drops the highlight on a plain channel switch', async () => {
     const el = await mount();
     (el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();

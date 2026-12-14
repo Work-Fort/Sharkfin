@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import type { BroadcastMessage, Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
-import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
+import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
@@ -40,6 +40,12 @@ export function SharkfinChat(props: SharkfinChatProps) {
   }
 
   onCleanup(() => stopIdle?.());
+
+  // Mark this view as mounted so the unread store reads the active channel
+  // only while Chat is on screen. onMount runs after ChatContent has applied
+  // any initial deep-link, so a remount never marks a stale channel read.
+  onMount(() => enterChatView());
+  onCleanup(() => leaveChatView());
 
   onMount(async () => {
     try {
@@ -200,6 +206,23 @@ function ChatContent(props: { route?: string; username?: string }) {
     const dm = channels.dms().find((d) => d.channel === norm);
     return dm ? dm.channel : null;
   };
+
+  // Apply the initial deep-link synchronously during setup, before the chat
+  // view is marked active (SharkfinChat's onMount), so remounting with a
+  // route for channel B never marks the previously active channel A read.
+  if (initialTarget?.channel) {
+    const target = initialTarget.channel;
+    untrack(() => {
+      const resolved = resolveChannelRef(target);
+      if (resolved) {
+        batch(() => {
+          setPendingChannelRef('');
+          setPendingMessageTarget(pendingFor(initialTarget, resolved));
+          channels.setActiveChannel(resolved);
+        });
+      }
+    });
+  }
 
   function applyDeepLink(target: DeepLinkTarget | null) {
     if (!target) return;

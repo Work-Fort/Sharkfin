@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createSignal, createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 
 function isDocumentVisible(): boolean {
@@ -20,7 +20,13 @@ export function createUnreadStore(
   activeChannel: Accessor<string>,
   isMember?: (channel: string) => boolean,
   currentUsername?: Accessor<string>,
+  viewActive?: Accessor<boolean>,
 ) {
+  // The active channel is only "being read" while a Chat view is mounted and
+  // the document is visible. Memoized so ref-count changes (1 -> 2) don't
+  // retrigger the mark-read effect.
+  const viewing = createMemo(() => (viewActive ? viewActive() : true));
+  const isReading = () => viewing() && isDocumentVisible();
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
   const [entryUnread, setEntryUnread] = createSignal<{ channel: string; count: number } | null>(null);
 
@@ -39,14 +45,15 @@ export function createUnreadStore(
 
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
-    if (ch && isDocumentVisible()) {
+    const reading = isReading();
+    if (ch && reading) {
       const activeEntry = counts.find((u) => u.channel === ch);
       if (activeEntry && activeEntry.unreadCount > 0) {
         setEntryUnread({ channel: ch, count: activeEntry.unreadCount });
       }
     }
     setUnreads(
-      ch && isDocumentVisible()
+      ch && reading
         ? counts.map((u) =>
             u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
           )
@@ -60,7 +67,7 @@ export function createUnreadStore(
     const ch = activeChannel();
     const me = currentUsername?.() ?? '';
     if (me && msg.from === me) return;
-    if (msg.channel === ch && isDocumentVisible()) {
+    if (msg.channel === ch && isReading()) {
       if (!isMember || isMember(ch)) {
         client.markRead(ch, msg.id).catch(() => {});
       }
@@ -106,14 +113,16 @@ export function createUnreadStore(
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
-  // Mark read and reset counts when switching channels while visible.
+  // Mark read and reset counts when switching channels, or when a Chat view
+  // (re)mounts, while visible.
   createEffect(() => {
     const ch = activeChannel();
+    const active = viewing();
     if (!ch) {
       setEntryUnread(null);
       return;
     }
-    if (!isDocumentVisible()) return;
+    if (!active || !isDocumentVisible()) return;
     const prevCount = untrack(() => unreads()).find((u) => u.channel === ch)?.unreadCount ?? 0;
     setEntryUnread(prevCount > 0 ? { channel: ch, count: prevCount } : null);
     if (!isMember || isMember(ch)) {
