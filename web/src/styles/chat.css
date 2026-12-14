@@ -562,6 +562,13 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
 }
+/* WebKitGTK: the 1-row floor (rows * 1lh + padding) can land a sub-pixel below
+   the rounded line box, so an empty or single-line textarea overflows by <1px
+   and shows classic scrollbars. Round the floor up and never scroll sideways. */
+.sf-input__row > void-compose-input > .void-compose-input-textarea {
+  overflow-x: hidden;
+  min-block-size: round(up, calc(var(--_void-compose-rows, 1) * 1lh + 2 * var(--void-space-1)), 1px);
+}
 .sf-voice-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);
