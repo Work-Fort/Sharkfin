@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-js';
+import type {
+  SharkfinClient,
+  BroadcastMessage,
+  ChannelRenamed,
+  FeedMessage,
+  ReactionEvent,
+  ReactionGroup,
+} from '@workfort/sharkfin-client';
+import { isMentioningUser } from './unread';
+
+export type FeedFilter = 'all' | 'mentions';
+
+const PAGE_SIZE = 50;
+
+interface FeedStoreOptions {
+  /** True while the Latest feed view is shown; loads the first page on activation. */
+  active: Accessor<boolean>;
+  /** Whether live messages from this channel belong in the feed (joined, non-archived). */
+  isFeedChannel: (channel: string) => boolean;
+  currentUsername?: Accessor<string>;
+}
+
+/**
+ * Latest feed: a read-only, chronological view across joined, non-archived
+ * channels (DMs excluded). It never marks anything read.
+ */
+export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) {
+  const [messages, setMessages] = createSignal<FeedMessage[]>([]);
+  const [filter, setFilterSignal] = createSignal<FeedFilter>('all');
+  const [hasMore, setHasMore] = createSignal(false);
+  const [loading, setLoading] = createSignal(false);
+  const [loadingOlder, setLoadingOlder] = createSignal(false);
+  // Bumped per (re)load so stale replies from a previous filter are dropped.
+  let generation = 0;
+
+  async function loadInitial(): Promise<void> {
+    const gen = ++generation;
+    setLoading(true);
+    setLoadingOlder(false);
+    try {
+      const res = await client.feed({ limit: PAGE_SIZE, mentionsOnly: filter() === 'mentions' });
+      if (gen !== generation) return;
+      setMessages(res.messages);
+      setHasMore(res.hasMore);
+    } catch {
+      // Non-fatal; keep the current page.
+    } finally {
+      if (gen === generation) setLoading(false);
+    }
+  }
+
+  /** Re-fetch the newest page (reconnect / resume), keeping the filter. */
+  function refresh(): Promise<void> {
+    return loadInitial();
+  }
+
+  async function loadOlder(): Promise<boolean> {
+    const oldest = messages()[0];
+    if (!hasMore() || loadingOlder() || oldest?.id == null) return false;
+    const gen = generation;
+    setLoadingOlder(true);
+    try {
+      const res = await client.feed({
+        beforeId: oldest.id,
+        limit: PAGE_SIZE,
+        mentionsOnly: filter() === 'mentions',
+      });
+      if (gen !== generation) return false;
+      const known = new Set(messages().map((m) => m.id));
+      const older = res.messages.filter((m) => !known.has(m.id));
+      setHasMore(res.hasMore && res.messages.length > 0);
+      if (older.length === 0) return false;
+      setMessages((prev) => [...older, ...prev]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (gen === generation) setLoadingOlder(false);
+    }
+  }
+
+  function setFilter(next: FeedFilter): void {
+    if (next === filter()) return;
+    setFilterSignal(next);
+    setMessages([]);
+    setHasMore(false);
+    if (opts.active()) void loadInitial();
+  }
+
+  createEffect(
+    on(opts.active, (active) => {
+      if (active) void loadInitial();
+    }),
+  );
+
+  const onMessage = (raw: unknown) => {
+    const msg = raw as BroadcastMessage;
+    if (msg.id == null || msg.channelType === 'dm' || !opts.isFeedChannel(msg.channel)) return;
+    if (filter() === 'mentions' && !isMentioningUser(msg, opts.currentUsername?.() ?? '')) return;
+    setMessages((prev) => {
+      if (prev.some((m) => m.id === msg.id)) return prev;
+      return [
+        ...prev,
+        {
+          id: msg.id,
+          ...(msg.seq ? { seq: msg.seq } : {}),
+          channel: msg.channel,
+          from: msg.from,
+          fromType: msg.fromType,
+          body: msg.body,
+          sentAt: msg.sentAt,
+          threadId: msg.threadId,
+          mentions: msg.mentions,
+          attachments: msg.attachments,
+        },
+      ];
+    });
+  };
+
+  function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.id === messageId);
+      if (idx === -1) return prev;
+      const next = prev.slice();
+      next[idx] = { ...prev[idx], reactions };
+      return next;
+    });
+  }
+
+  const onReaction = (raw: unknown) => {
+    const ev = raw as ReactionEvent;
+    applyReactions(ev.messageId, ev.reactions ?? []);
+  };
+
+  const onRenamed = (raw: unknown) => {
+    const ev = raw as ChannelRenamed;
+    setMessages((prev) =>
+      prev.some((m) => m.channel === ev.oldName)
+        ? prev.map((m) => (m.channel === ev.oldName ? { ...m, channel: ev.newName } : m))
+        : prev,
+    );
+  };
+
+  client.on('message', onMessage);
+  client.on?.('reaction.added', onReaction);
+  client.on?.('reaction.removed', onReaction);
+  client.on?.('channel.renamed', onRenamed);
+  onCleanup(() => {
+    client.off('message', onMessage);
+    client.off?.('reaction.added', onReaction);
+    client.off?.('reaction.removed', onReaction);
+    client.off?.('channel.renamed', onRenamed);
+  });
+
+  const inFlightReactions = new Set<string>();
+  async function toggleReaction(messageId: number, emoji: string): Promise<void> {
+    const trimmed = emoji.trim();
+    if (!Number.isFinite(messageId) || messageId <= 0 || !trimmed) return;
+    const key = `${messageId}:${trimmed}`;
+    if (inFlightReactions.has(key)) return;
+    inFlightReactions.add(key);
+    try {
+      const res = await client.toggleReaction(messageId, trimmed);
+      if (res?.reactions) applyReactions(res.messageId ?? messageId, res.reactions);
+    } catch {
+      // Non-fatal.
+    } finally {
+      inFlightReactions.delete(key);
+    }
+  }
+
+  return {
+    messages,
+    filter,
+    setFilter,
+    hasMore,
+    loading,
+    loadingOlder,
+    loadInitial,
+    loadOlder,
+    refresh,
+    toggleReaction,
+  };
+}

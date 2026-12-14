@@ -73,6 +73,7 @@ type BootPhase =
 function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   setCurrentUsername(props.identity.username);
   const { channels, users, unread, permissions } = getStores();
+  const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
@@ -397,6 +398,8 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             users={users.users()}
             activeChannel={channels.activeChannel()}
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+            latestFeedActive={channels.activeView?.() === 'feed'}
+            onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
             currentUsername={props.identity.username}
             onNewDM={() => setDmDialogOpen(true)}
             onNewChannel={() => {
@@ -450,6 +453,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                 channels.setActiveChannel(ch);
                 setMobileNavOpen(false);
               }}
+              latestFeedActive={channels.activeView?.() === 'feed'}
+              onOpenLatestFeed={
+                canHistory()
+                  ? () => {
+                      channels.openLatestFeed?.();
+                      setMobileNavOpen(false);
+                    }
+                  : undefined
+              }
               currentUsername={props.identity.username}
               onNewDM={() => {
                 setMobileNavOpen(false);

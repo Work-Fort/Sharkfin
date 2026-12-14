@@ -276,6 +276,44 @@ describe("SharkfinClient", () => {
     expect(msgs[0].sentAt).toBe("2026-03-11T00:00:00Z"); // snake -> camel
   });
 
+  it("feed sends before_id/limit/mentions_only and maps has_more", async () => {
+    let received: { type: string; d: Record<string, unknown> } | undefined;
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        received = req;
+        ws.send(JSON.stringify({
+          type: "reply", ref: req.ref, ok: true,
+          d: {
+            messages: [{ id: 7, seq: 3, channel: "dev", from: "alice", body: "hi", sent_at: "2026-03-11T00:00:00Z" }],
+            has_more: true,
+          },
+        }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const res = await client.feed({ beforeId: 10, limit: 25, mentionsOnly: true });
+    expect(received?.type).toBe("feed");
+    expect(received?.d).toEqual({ before_id: 10, limit: 25, mentions_only: true });
+    expect(res.hasMore).toBe(true);
+    expect(res.messages).toHaveLength(1);
+    expect(res.messages[0].channel).toBe("dev");
+    expect(res.messages[0].seq).toBe(3);
+    expect(res.messages[0].sentAt).toBe("2026-03-11T00:00:00Z");
+  });
+
+  it("feed tolerates missing fields", async () => {
+    const url = await startServer((ws) => {
+      void readReqAndReply(ws, {});
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    await expect(client.feed()).resolves.toEqual({ messages: [], hasMore: false });
+  });
+
   it("channels returns channel list", async () => {
     const url = await startServer((ws) => {
       readReqAndReply(ws, {

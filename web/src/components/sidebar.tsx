@@ -33,6 +33,9 @@ interface SidebarProps {
   onToggleSound?: () => void;
   can?: (permission: string) => boolean;
   hideTitle?: boolean;
+  /** True while the Latest feed view is shown (no conversation row is active). */
+  latestFeedActive?: boolean;
+  onOpenLatestFeed?: () => void;
 }
 
 export function ChannelSidebar(props: SidebarProps) {
@@ -60,6 +63,9 @@ export function ChannelSidebar(props: SidebarProps) {
     tabSyncedFor = active;
     setActiveTab(isDm ? 'dms' : 'channels');
   });
+
+  // The highlighted conversation row; none while the Latest feed is shown.
+  const selectedChannel = () => (props.latestFeedActive ? '' : props.activeChannel);
 
   const unreadFor = (channel: string) =>
     props.unreads.find((u) => u.channel === channel);
@@ -191,6 +197,22 @@ export function ChannelSidebar(props: SidebarProps) {
           {renderSearchInput(false)}
         </Show>
 
+        <Show when={props.onOpenLatestFeed}>
+          <void-list class="sf-sidebar__feed">
+            <void-list-item
+              class="sf-sidebar__feed-item"
+              interactive
+              title="Latest feed"
+              selected={props.latestFeedActive || undefined}
+              aria-current={props.latestFeedActive ? 'page' : undefined}
+              on:void-click={() => props.onOpenLatestFeed?.()}
+            >
+              <span class="sf-sidebar__feed-icon" aria-hidden="true">≡</span>
+              <span class="sf-sidebar__feed-label">Latest feed</span>
+            </void-list-item>
+          </void-list>
+        </Show>
+
         <void-tabs
           class="sf-sidebar__tabs"
           size="sm"
@@ -257,7 +279,7 @@ export function ChannelSidebar(props: SidebarProps) {
                   const hasMentions = () => mentions() > 0;
                   const hasChildren = () => node.children.length > 0;
                   const hasActiveChild = createMemo(() =>
-                    node.children.some((c) => c.name === props.activeChannel),
+                    node.children.some((c) => c.name === selectedChannel()),
                   );
                   const isExpanded = createMemo(
                     () =>
@@ -275,8 +297,8 @@ export function ChannelSidebar(props: SidebarProps) {
                         class={hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item'}
                         interactive
                         title={`#${ch.name}`}
-                        selected={ch.name === props.activeChannel || undefined}
-                        aria-current={ch.name === props.activeChannel ? 'page' : undefined}
+                        selected={ch.name === selectedChannel() || undefined}
+                        aria-current={ch.name === selectedChannel() ? 'page' : undefined}
                         on:void-click={(e: Event) => {
                           if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
                             return;
@@ -376,8 +398,8 @@ export function ChannelSidebar(props: SidebarProps) {
                                 class="sf-channel-item sf-channel-item--child"
                                 interactive
                                 title={`#${child.name}`}
-                                selected={child.name === props.activeChannel || undefined}
-                                aria-current={child.name === props.activeChannel ? 'page' : undefined}
+                                selected={child.name === selectedChannel() || undefined}
+                                aria-current={child.name === selectedChannel() ? 'page' : undefined}
                                 on:void-click={(e: Event) => {
                                   if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
                                   handleSelectOrJoin(child);
@@ -442,8 +464,8 @@ export function ChannelSidebar(props: SidebarProps) {
                         <void-list-item
                           class="sf-dm-item"
                           interactive
-                          selected={dm.channel === props.activeChannel || undefined}
-                          aria-current={dm.channel === props.activeChannel ? 'page' : undefined}
+                          selected={dm.channel === selectedChannel() || undefined}
+                          aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
                           on:void-click={(e: Event) => {
                             if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
                             props.onSelectChannel(dm.channel);

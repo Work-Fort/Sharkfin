@@ -6,7 +6,7 @@ function isDocumentVisible(): boolean {
   return typeof document === 'undefined' || !document.hidden;
 }
 
-function isMentioningUser(msg: BroadcastMessage, username: string): boolean {
+export function isMentioningUser(msg: BroadcastMessage, username: string): boolean {
   if (!username || msg.from === username) return false;
   if (Array.isArray(msg.mentions) && msg.mentions.includes(username)) return true;
   if (!msg.body) return false;
