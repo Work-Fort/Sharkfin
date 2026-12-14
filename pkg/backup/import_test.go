@@ -23,7 +23,7 @@ func populateSource(t *testing.T, s domain.Store) {
 	devID, _ := s.CreateChannel("dev", true, []string{alice.ID, bob.ID}, "channel")
 	s.CreateChannel("secret", false, []string{alice.ID}, "channel")
 
-	parentID, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
+	parentID, _, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
 	s.SendMessage(devID, bob.ID, "reply to alice", &parentID, nil, nil)
 
 	s.OpenDM(alice.ID, bob.ID, "bob")
@@ -131,6 +131,9 @@ func TestImportDataRoundtrip(t *testing.T) {
 		if dstMsg.Body != srcMsg.Body {
 			t.Errorf("msg[%d] body: got %q, want %q", i, dstMsg.Body, srcMsg.Body)
 		}
+		if srcMsg.Seq == 0 || dstMsg.Seq != srcMsg.Seq {
+			t.Errorf("msg[%d] seq: got %d, want %d (non-zero)", i, dstMsg.Seq, srcMsg.Seq)
+		}
 		if !dstMsg.CreatedAt.Equal(srcMsg.CreatedAt) {
 			t.Errorf("msg[%d] created_at: got %v, want %v", i, dstMsg.CreatedAt, srcMsg.CreatedAt)
 		}
@@ -229,5 +232,42 @@ func TestImportDataForceOverride(t *testing.T) {
 	}
 	if bob.Username != "bob" {
 		t.Errorf("username = %q, want bob", bob.Username)
+	}
+}
+
+// Legacy backups carry no seq; import allocates 1..N per channel in order.
+func TestImportDataLegacyBackupAllocatesSeq(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	exported, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	for i := range exported.Messages {
+		exported.Messages[i].Seq = 0
+	}
+	dst := newTestStore(t)
+	dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+	if err := backup.ImportData(dst, exported, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	re, err := backup.ExportData(dst)
+	if err != nil {
+		t.Fatalf("re-export: %v", err)
+	}
+	next := map[string]int64{}
+	for i, m := range re.Messages {
+		next[m.Channel]++
+		if m.Seq != next[m.Channel] {
+			t.Errorf("msg[%d] in %s: seq %d, want %d", i, m.Channel, m.Seq, next[m.Channel])
+		}
+	}
+	dev, err := dst.GetChannelByName("dev")
+	if err != nil {
+		t.Fatalf("get dev: %v", err)
+	}
+	ident, _ := dst.GetIdentityByUsername("alice")
+	if _, seq, err := dst.SendMessage(dev.ID, ident.ID, "after import", nil, nil, nil); err != nil || seq != next["dev"]+1 {
+		t.Errorf("post-import send seq = %d (%v), want %d", seq, err, next["dev"]+1)
 	}
 }

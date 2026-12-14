@@ -34,8 +34,62 @@ type reactOptions struct {
 	toggle          bool
 	list            bool
 	format          string
+	channel         string
 	clientVersion   string
 	out             io.Writer
+}
+
+// target is the message a reaction applies to: a global id, or a
+// per-channel seq (#channel#seq).
+type target struct {
+	id      int64
+	channel string
+	seq     int64
+}
+
+func (t target) label() string {
+	if t.channel != "" {
+		return fmt.Sprintf("#%s#%d", t.channel, t.seq)
+	}
+	return fmt.Sprintf("id=%d", t.id)
+}
+
+func (t target) reactionsPath() string {
+	if t.channel != "" {
+		return "/api/v1/channels/" + url.PathEscape(t.channel) + "/messages/" + strconv.FormatInt(t.seq, 10) + "/reactions"
+	}
+	return "/api/v1/messages/" + strconv.FormatInt(t.id, 10) + "/reactions"
+}
+
+// parseTarget accepts sharkfin#42, #sharkfin#42, sharkfin/42 (channel + seq),
+// a bare seq with --channel, or a bare global message id.
+func parseTarget(arg, channel string) (target, error) {
+	arg = strings.TrimSpace(arg)
+	positive := func(v string) (int64, bool) {
+		n, err := strconv.ParseInt(v, 10, 64)
+		return n, err == nil && n > 0
+	}
+	if channel = strings.TrimPrefix(strings.TrimSpace(channel), "#"); channel != "" {
+		seq, ok := positive(arg)
+		if !ok {
+			return target{}, fmt.Errorf("invalid message number %q (must be a positive integer with --channel)", arg)
+		}
+		return target{channel: channel, seq: seq}, nil
+	}
+	ref := strings.TrimPrefix(arg, "#")
+	if i := strings.LastIndexAny(ref, "#/"); i > 0 {
+		ch, num := ref[:i], ref[i+1:]
+		seq, ok := positive(num)
+		if !ok || strings.ContainsAny(ch, "#/") {
+			return target{}, fmt.Errorf("invalid message reference %q (want channel#N)", arg)
+		}
+		return target{channel: ch, seq: seq}, nil
+	}
+	id, ok := positive(arg)
+	if !ok {
+		return target{}, fmt.Errorf("invalid message-id %q (must be a positive integer or channel#N)", arg)
+	}
+	return target{id: id}, nil
 }
 
 // NewReactCmd creates the react subcommand for adding, removing, toggling, or listing message reactions.
@@ -43,12 +97,19 @@ func NewReactCmd() *cobra.Command {
 	var opts reactOptions
 
 	cmd := &cobra.Command{
-		Use:   "react <message-id> [emoji]",
+		Use:   "react <channel#N | message-id> [emoji]",
 		Short: "Add, remove, toggle, or list emoji reactions on a message",
-		Long: `Manages emoji reactions on a Sharkfin message via /api/v1/messages/{id}/reactions.
+		Long: `Manages emoji reactions on a Sharkfin message.
+
+The message is a channel reference (sharkfin#42, '#sharkfin#42', sharkfin/42,
+or -c sharkfin 42), where N is the per-channel message number, or a bare
+global message ID.
 
 When [emoji] is omitted (and --list is not set), it defaults to 👍 (thumbs up).
 Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
+		Example: `  sharkfin react sharkfin#42
+  sharkfin react -c sharkfin 42 🚀
+  sharkfin react 3831 --list`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.addr = viper.GetString("daemon")
@@ -60,9 +121,9 @@ Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
 				opts.out = cmd.OutOrStdout()
 			}
 
-			msgID, err := strconv.ParseInt(strings.TrimSpace(args[0]), 10, 64)
-			if err != nil || msgID <= 0 {
-				return fmt.Errorf("invalid message-id %q (must be a positive integer)", args[0])
+			tgt, err := parseTarget(args[0], opts.channel)
+			if err != nil {
+				return err
 			}
 
 			if opts.list && (opts.remove || opts.toggle) {
@@ -83,7 +144,7 @@ Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
 				}
 			}
 
-			return runReact(cmd.Context(), &opts, msgID, emoji)
+			return runReact(cmd.Context(), &opts, tgt, emoji)
 		},
 	}
 
@@ -96,11 +157,12 @@ Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
 	flags.BoolVarP(&opts.toggle, "toggle", "t", false, "Toggle your reaction on or off")
 	flags.BoolVarP(&opts.list, "list", "L", false, "List reactions on the message")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
+	flags.StringVarP(&opts.channel, "channel", "c", "", "Channel of the message; the argument is then its per-channel number")
 
 	return cmd
 }
 
-func runReact(ctx context.Context, opts *reactOptions, msgID int64, emoji string) error {
+func runReact(ctx context.Context, opts *reactOptions, tgt target, emoji string) error {
 	switch opts.format {
 	case "line", "json":
 	default:
@@ -140,7 +202,7 @@ func runReact(ctx context.Context, opts *reactOptions, msgID int64, emoji string
 		reqBody  io.Reader
 		haveBody bool
 	)
-	basePath := "/api/v1/messages/" + strconv.FormatInt(msgID, 10) + "/reactions"
+	basePath := tgt.reactionsPath()
 	switch {
 	case opts.list:
 		method = http.MethodGet
@@ -209,14 +271,14 @@ func runReact(ctx context.Context, opts *reactOptions, msgID int64, emoji string
 			return fmt.Errorf("decode reactions: %w", err)
 		}
 		if len(parsed.Reactions) == 0 {
-			fmt.Fprintf(opts.out, "id=%d (no reactions)\n", msgID)
+			fmt.Fprintf(opts.out, "%s (no reactions)\n", tgt.label())
 			return nil
 		}
 		var parts []string
 		for _, g := range parsed.Reactions {
 			parts = append(parts, fmt.Sprintf("%s %d (%s)", g.Emoji, g.Count, strings.Join(g.Users, ", ")))
 		}
-		fmt.Fprintf(opts.out, "id=%d %s\n", msgID, strings.Join(parts, " | "))
+		fmt.Fprintf(opts.out, "%s %s\n", tgt.label(), strings.Join(parts, " | "))
 		return nil
 	}
 
@@ -238,7 +300,7 @@ func runReact(ctx context.Context, opts *reactOptions, msgID int64, emoji string
 	if parsed.Emoji == "" {
 		parsed.Emoji = emoji
 	}
-	fmt.Fprintf(opts.out, "reacted id=%d emoji=%s action=%s channel=%s\n", msgID, parsed.Emoji, action, parsed.Channel)
+	fmt.Fprintf(opts.out, "reacted %s emoji=%s action=%s channel=%s\n", tgt.label(), parsed.Emoji, action, parsed.Channel)
 	return nil
 }
 

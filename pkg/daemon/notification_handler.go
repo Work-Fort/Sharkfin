@@ -25,7 +25,9 @@ const (
 
 // notificationPayload is the JSON envelope sent to notification subscribers.
 type notificationPayload struct {
-	ID          int64  `json:"id"`
+	ID int64 `json:"id"`
+	// Seq is the per-channel message number (0 from pre-seq servers).
+	Seq         int64  `json:"seq,omitempty"`
 	Channel     string `json:"channel"`
 	ChannelType string `json:"channel_type"`
 	From        string `json:"from"`
@@ -215,6 +217,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					FromType:           fromType,
 					Body:               nm.Body,
 					MessageID:          nm.ID,
+					MessageSeq:         nm.Seq,
 					SentAt:             nm.CreatedAt,
 					Mentions:           nm.Mentions,
 					MentionIdentityIDs: mentionIDs,
@@ -460,6 +463,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		if ch.Public && ch.Type != "dm" && mentioned {
 			return &notificationPayload{
 				ID:          msg.MessageID,
+				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
@@ -482,6 +486,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
+			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
@@ -504,6 +509,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
+			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
@@ -519,6 +525,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		if mentioned {
 			return &notificationPayload{
 				ID:          msg.MessageID,
+				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
@@ -534,6 +541,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		if isAlertmanagerMessage(msg.Metadata) {
 			return &notificationPayload{
 				ID:          msg.MessageID,
+				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
@@ -548,6 +556,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,
+			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,

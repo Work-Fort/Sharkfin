@@ -11,16 +11,16 @@ import (
 )
 
 // SendMessage inserts a message into a channel with optional thread, mentions, and metadata.
-func (s *Store) SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, error) {
+func (s *Store) SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, int64, error) {
 	return s.SendMessageWithAttachments(channelID, identityID, body, threadID, mentionIdentityIDs, metadata, nil)
 }
 
 // SendMessageWithAttachments inserts a message and binds pending attachments
 // to it in one transaction.
-func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, error) {
+func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, fmt.Errorf("begin tx: %w", err)
+		return 0, 0, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -31,23 +31,30 @@ func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, b
 			"SELECT channel_id, thread_id FROM messages WHERE id = $1", *threadID,
 		).Scan(&parentChannelID, &parentThreadID)
 		if err != nil {
-			return 0, fmt.Errorf("parent message not found: %d", *threadID)
+			return 0, 0, fmt.Errorf("parent message not found: %d", *threadID)
 		}
 		if parentChannelID != channelID {
-			return 0, fmt.Errorf("parent message is in a different channel")
+			return 0, 0, fmt.Errorf("parent message is in a different channel")
 		}
 		if parentThreadID != nil {
-			return 0, fmt.Errorf("cannot reply to a reply (threads are 1 level deep)")
+			return 0, 0, fmt.Errorf("cannot reply to a reply (threads are 1 level deep)")
 		}
+	}
+
+	// Allocate the per-channel seq atomically inside the insert tx. Never
+	// MAX(seq)+1: the counter row update serializes concurrent senders.
+	seq, err := allocSeq(tx, channelID)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	var msgID int64
 	err = tx.QueryRow(
-		"INSERT INTO messages (channel_id, identity_id, body, thread_id, metadata) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-		channelID, identityID, body, threadID, metadata,
+		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, metadata) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+		channelID, seq, identityID, body, threadID, metadata,
 	).Scan(&msgID)
 	if err != nil {
-		return 0, fmt.Errorf("send message: %w", err)
+		return 0, 0, fmt.Errorf("send message: %w", err)
 	}
 
 	for _, id := range mentionIdentityIDs {
@@ -55,29 +62,29 @@ func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, b
 			"INSERT INTO message_mentions (message_id, identity_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
 			msgID, id,
 		); err != nil {
-			return 0, fmt.Errorf("insert mention: %w", err)
+			return 0, 0, fmt.Errorf("insert mention: %w", err)
 		}
 	}
 
 	if err := bindAttachments(tx, msgID, identityID, channelID, attachmentIDs); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit: %w", err)
+		return 0, 0, fmt.Errorf("commit: %w", err)
 	}
-	return msgID, nil
+	return msgID, seq, nil
 }
 
 // GetMessageByID returns a single message by ID along with mentions and reactions.
 func (s *Store) GetMessageByID(messageID int64) (*domain.Message, error) {
 	var m domain.Message
 	err := s.db.QueryRow(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 		FROM messages m
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id = $1
-	`, messageID).Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata)
+	`, messageID).Scan(&m.ID, &m.Seq, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata)
 	if err == sql.ErrNoRows {
 		return nil, domain.ErrMessageNotFound
 	}
@@ -142,17 +149,27 @@ func (s *Store) ListReactions(messageID int64) ([]domain.ReactionGroup, error) {
 
 // ImportMessage inserts a message with an explicit created_at timestamp.
 // Used by the backup import to preserve original message timestamps.
-func (s *Store) ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time) (int64, error) {
+func (s *Store) ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
+	if seq > 0 {
+		if _, err := tx.Exec("UPDATE channels SET last_seq = GREATEST(last_seq, $1) WHERE id = $2", seq, channelID); err != nil {
+			return 0, fmt.Errorf("advance last_seq: %w", err)
+		}
+	} else {
+		if seq, err = allocSeq(tx, channelID); err != nil {
+			return 0, err
+		}
+	}
+
 	var msgID int64
 	err = tx.QueryRow(
-		"INSERT INTO messages (channel_id, identity_id, body, thread_id, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-		channelID, identityID, body, threadID, createdAt,
+		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+		channelID, seq, identityID, body, threadID, createdAt,
 	).Scan(&msgID)
 	if err != nil {
 		return 0, fmt.Errorf("import message: %w", err)
@@ -175,6 +192,18 @@ func (s *Store) ImportMessage(channelID int64, identityID string, body string, t
 // If neither is set, returns the most recent `limit` messages in ASC order.
 // If threadID is set, only returns replies to that parent message.
 func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]domain.Message, error) {
+	return s.getMessagesBy(channelID, "id", before, after, limit, threadID)
+}
+
+// GetMessagesBySeq is GetMessages paginated by per-channel seq instead of
+// global id. Within one channel seq and id order agree, so ordering stays on id.
+func (s *Store) GetMessagesBySeq(channelID int64, beforeSeq *int64, afterSeq *int64, limit int, threadID *int64) ([]domain.Message, error) {
+	return s.getMessagesBy(channelID, "seq", beforeSeq, afterSeq, limit, threadID)
+}
+
+// getMessagesBy implements GetMessages/GetMessagesBySeq; col is the trusted
+// cursor column ("id" or "seq").
+func (s *Store) getMessagesBy(channelID int64, col string, before *int64, after *int64, limit int, threadID *int64) ([]domain.Message, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -206,32 +235,32 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 		lPh := ph()
 		query = fmt.Sprintf(`
 			SELECT * FROM (
-				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+				SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 				FROM messages m
 				JOIN identities i ON m.identity_id = i.id
-				WHERE m.channel_id = %s AND m.id < %s%s
+				WHERE m.channel_id = %s AND m.%s < %s%s
 				ORDER BY m.id DESC
 				LIMIT %s
-			) sub ORDER BY sub.id ASC`, chPh, bPh, threadFilter, lPh)
+			) sub ORDER BY sub.id ASC`, chPh, col, bPh, threadFilter, lPh)
 		args = append(args, channelID, *before, limit)
 	case after != nil:
 		chPh := ph()
 		aPh := ph()
 		lPh := ph()
 		query = fmt.Sprintf(`
-			SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+			SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 			FROM messages m
 			JOIN identities i ON m.identity_id = i.id
-			WHERE m.channel_id = %s AND m.id > %s%s
+			WHERE m.channel_id = %s AND m.%s > %s%s
 			ORDER BY m.id ASC
-			LIMIT %s`, chPh, aPh, threadFilter, lPh)
+			LIMIT %s`, chPh, col, aPh, threadFilter, lPh)
 		args = append(args, channelID, *after, limit)
 	default:
 		chPh := ph()
 		lPh := ph()
 		query = fmt.Sprintf(`
 			SELECT * FROM (
-				SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+				SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 				FROM messages m
 				JOIN identities i ON m.identity_id = i.id
 				WHERE m.channel_id = %s%s
@@ -250,7 +279,7 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	var messages []domain.Message
 	for rows.Next() {
 		var m domain.Message
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
+		if err := rows.Scan(&m.ID, &m.Seq, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		messages = append(messages, m)
@@ -281,7 +310,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 
 	level := effectiveNotifyLevel("cm", time.Now())
 	rows, err := s.db.Query(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public,
+		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public,
 		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned
 		FROM messages m
 		JOIN channels c ON m.channel_id = c.id
@@ -317,7 +346,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 	for rows.Next() {
 		var nm domain.NotificationMessage
 		if err := rows.Scan(
-			&nm.ID, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
+			&nm.ID, &nm.Seq, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
 			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
 			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelPublic, &nm.Mentioned,
 		); err != nil {
@@ -417,7 +446,7 @@ func fetchUnreadForChannel(tx *sql.Tx, identityID string, channelID int64, menti
 	}
 
 	query := fmt.Sprintf(`
-		SELECT m.id, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
+		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata
 		FROM messages m
 		JOIN identities i ON m.identity_id = i.id%s
 		WHERE m.channel_id = %s
@@ -437,7 +466,7 @@ func fetchUnreadForChannel(tx *sql.Tx, identityID string, channelID int64, menti
 	var maxID int64
 	for rows.Next() {
 		var m domain.Message
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
+		if err := rows.Scan(&m.ID, &m.Seq, &m.ChannelID, &m.IdentityID, &m.Body, &m.CreatedAt, &m.From, &m.FromType, &m.ThreadID, &m.Metadata); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
 		}
 		if m.ID > maxID {

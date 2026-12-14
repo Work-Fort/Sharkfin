@@ -169,9 +169,9 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	chID, err := store.CreateChannel("alerts", true, []string{alice.ID, agent.ID}, "channel")
 	require.NoError(t, err)
 
-	m1, err := store.SendMessage(chID, agent.ID, "first", nil, nil, nil)
+	m1, _, err := store.SendMessage(chID, agent.ID, "first", nil, nil, nil)
 	require.NoError(t, err)
-	m2, err := store.SendMessage(chID, agent.ID, "second @alice", nil, []string{alice.ID}, nil)
+	m2, _, err := store.SendMessage(chID, agent.ID, "second @alice", nil, []string{alice.ID}, nil)
 	require.NoError(t, err)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +209,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	require.JSONEq(t, `{"type":"pong"}`, string(pongRaw))
 
 	// Live message after replay also arrives
-	m3, err := store.SendMessage(chID, agent.ID, "live message", nil, nil, nil)
+	m3, _, err := store.SendMessage(chID, agent.ID, "live message", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(chID, "", "alerts", "channel", domain.Message{
 		ID:         m3,
@@ -243,7 +243,7 @@ func TestNotificationSubscribeFullBody(t *testing.T) {
 	require.NoError(t, err)
 
 	longBody := strings.Repeat("a", 260)
-	m1, err := store.SendMessage(chID, agent.ID, longBody, nil, nil, nil)
+	m1, _, err := store.SendMessage(chID, agent.ID, longBody, nil, nil, nil)
 	require.NoError(t, err)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -493,13 +493,13 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.NoError(t, store.SetChannelNotifyLevel(chMuted, agent.ID, domain.NotifyNone))
 
 	// Offline messages before agent subscribes
-	_, err = store.SendMessage(chMuted, bob.ID, "muted @agent-a", nil, []string{agent.ID}, nil)
+	_, _, err = store.SendMessage(chMuted, bob.ID, "muted @agent-a", nil, []string{agent.ID}, nil)
 	require.NoError(t, err)
-	_, err = store.SendMessage(chGeneral.ID, bob.ID, "general chatter", nil, nil, nil)
+	_, _, err = store.SendMessage(chGeneral.ID, bob.ID, "general chatter", nil, nil, nil)
 	require.NoError(t, err)
-	mMent, err := store.SendMessage(chGeneral.ID, bob.ID, "ping @agent-a", nil, []string{agent.ID}, nil)
+	mMent, _, err := store.SendMessage(chGeneral.ID, bob.ID, "ping @agent-a", nil, []string{agent.ID}, nil)
 	require.NoError(t, err)
-	mOwn, err := store.SendMessage(chOwn, bob.ID, "task for you", nil, nil, nil)
+	mOwn, _, err := store.SendMessage(chOwn, bob.ID, "task for you", nil, nil, nil)
 	require.NoError(t, err)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +531,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.Equal(t, mOwn, p2.ID)
 
 	// Live: unmentioned message in general is suppressed; DM wakes agent
-	mGenLive, err := store.SendMessage(chGeneral.ID, bob.ID, "more chatter", nil, nil, nil)
+	mGenLive, _, err := store.SendMessage(chGeneral.ID, bob.ID, "more chatter", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(chGeneral.ID, chGeneral.UUID, "general", "channel", domain.Message{
 		ID: mGenLive, ChannelID: chGeneral.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "more chatter", CreatedAt: time.Now(),
@@ -541,7 +541,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	dmCh, err := store.GetChannelByName(dmName)
 	require.NoError(t, err)
-	mDM, err := store.SendMessage(dmCh.ID, bob.ID, "direct hello", nil, nil, nil)
+	mDM, _, err := store.SendMessage(dmCh.ID, bob.ID, "direct hello", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(dmCh.ID, dmCh.UUID, dmName, "dm", domain.Message{
 		ID: mDM, ChannelID: dmCh.ID, IdentityID: bob.ID, From: "bob", FromType: "user", Body: "direct hello", CreatedAt: time.Now(),
@@ -645,9 +645,9 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 	chOther, err := store.CreateChannel("chan-other", true, []string{bob.ID}, "channel")
 	require.NoError(t, err)
 
-	m1, err := store.SendMessage(chOther, bob.ID, "regular noise", nil, nil, nil)
+	m1, _, err := store.SendMessage(chOther, bob.ID, "regular noise", nil, nil, nil)
 	require.NoError(t, err)
-	m2, err := store.SendMessage(chOther, bob.ID, "ping @alice", nil, []string{alice.ID}, nil)
+	m2, _, err := store.SendMessage(chOther, bob.ID, "ping @alice", nil, []string{alice.ID}, nil)
 	require.NoError(t, err)
 
 	// Offline replay from since=0 only replays the @mention.
@@ -697,7 +697,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, store.SetChannelNotifyLevel(chGen.ID, alice.ID, domain.NotifyAll))
 
 	// Offline message already marked read should NOT be replayed when delay > 0.
-	mRead, err := store.SendMessage(chGen.ID, bob.ID, "already read", nil, nil, nil)
+	mRead, _, err := store.SendMessage(chGen.ID, bob.ID, "already read", nil, nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, store.MarkRead(alice.ID, chGen.ID, &mRead))
 
@@ -712,7 +712,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, err)
 
 	// 1. Live message read BEFORE delay expires: notification suppressed, dismiss emitted.
-	mSuppressed, err := store.SendMessage(chGen.ID, bob.ID, "read quickly", nil, nil, nil)
+	mSuppressed, _, err := store.SendMessage(chGen.ID, bob.ID, "read quickly", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(chGen.ID, chGen.UUID, chGen.Name, "channel", domain.Message{
 		ID: mSuppressed, From: "bob", FromType: "user", Body: "read quickly", CreatedAt: time.Now(),
@@ -746,7 +746,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, err)
 	defer conn2.Close()
 
-	mUnread, err := store.SendMessage(chGen.ID, bob.ID, "stays unread", nil, nil, nil)
+	mUnread, _, err := store.SendMessage(chGen.ID, bob.ID, "stays unread", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(chGen.ID, chGen.UUID, chGen.Name, "channel", domain.Message{
 		ID: mUnread, From: "bob", FromType: "user", Body: "stays unread", CreatedAt: time.Now(),

@@ -68,10 +68,10 @@ func newWatchListTool() mcp.Tool {
 
 func newSendMessageTool() mcp.Tool {
 	return mcp.NewTool("send_message",
-		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<id> in plain prose (do not wrap #channel, #<channel>#<id>, @mention, or URLs in backticks)."),
+		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<seq> in plain prose (do not wrap #channel, #<channel>#<seq>, @mention, or URLs in backticks)."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
 		mcp.WithString("message", mcp.Description("Message text (UTF-8). Required unless attachment_ids is given.")),
-		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<id>)")),
+		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<seq>)")),
 		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...})")),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 	)
@@ -113,6 +113,8 @@ func newHistoryTool() mcp.Tool {
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
 		mcp.WithNumber("before", mcp.Description("Return messages before this message ID (for pagination)")),
 		mcp.WithNumber("after", mcp.Description("Return messages after this message ID")),
+		mcp.WithNumber("before_seq", mcp.Description("Return messages before this per-channel seq (the N in #channel#N); not combinable with before/after")),
+		mcp.WithNumber("after_seq", mcp.Description("Return messages after this per-channel seq; not combinable with before/after")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of messages to return (default 50, max 100)")),
 		mcp.WithNumber("thread_id", mcp.Description("Legacy filter: return only messages matching this optional thread_id metadata")),
 	)
@@ -284,7 +286,9 @@ func newListWebhooksTool() mcp.Tool {
 func newReactionAddTool() mcp.Tool {
 	return mcp.NewTool("reaction_add",
 		mcp.WithDescription("Add an emoji reaction to a message"),
-		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID to react to")),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel message seq, the N in #channel#N (with channel)")),
 		mcp.WithString("emoji", mcp.Required(), mcp.Description("Emoji or shortcode (e.g. 👍, +1, :rocket:)")),
 	)
 }
@@ -292,7 +296,9 @@ func newReactionAddTool() mcp.Tool {
 func newReactionRemoveTool() mcp.Tool {
 	return mcp.NewTool("reaction_remove",
 		mcp.WithDescription("Remove your emoji reaction from a message"),
-		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID")),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel message seq, the N in #channel#N (with channel)")),
 		mcp.WithString("emoji", mcp.Required(), mcp.Description("Emoji or shortcode to remove")),
 	)
 }
@@ -300,6 +306,8 @@ func newReactionRemoveTool() mcp.Tool {
 func newReactionListTool() mcp.Tool {
 	return mcp.NewTool("reaction_list",
 		mcp.WithDescription("List reactions grouped by emoji for a message"),
-		mcp.WithNumber("message_id", mcp.Required(), mcp.Description("Message ID")),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel message seq, the N in #channel#N (with channel)")),
 	)
 }

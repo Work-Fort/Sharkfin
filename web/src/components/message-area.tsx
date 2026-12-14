@@ -522,6 +522,7 @@ export function MessageArea(props: MessageAreaProps) {
                   <Message
                     channel={props.channel}
                     messageId={msg.id}
+                    messageSeq={msg.seq || undefined}
                     highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
                     from={msg.from}
                     fromType={msg.fromType}

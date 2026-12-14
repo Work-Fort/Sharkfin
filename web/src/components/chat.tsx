@@ -90,6 +90,24 @@ export function SharkfinChat(props: SharkfinChatProps) {
   );
 }
 
+/** A message to jump to: per-channel `seq` (canonical) or legacy global `messageId`. */
+type MessageRef = { seq?: number; messageId?: number };
+type PendingMessageTarget = { channel: string | null } & MessageRef;
+
+function pendingFor(target: DeepLinkTarget | null, channel: string | null): PendingMessageTarget | null {
+  if (target?.seq != null) return { channel, seq: target.seq };
+  if (target?.messageId != null) return { channel, messageId: target.messageId };
+  return null;
+}
+
+function sameRef(a: MessageRef, b: MessageRef): boolean {
+  return a.seq === b.seq && a.messageId === b.messageId;
+}
+
+function matchesRef(m: { id?: number; seq?: number }, ref: MessageRef): boolean {
+  return ref.seq != null ? m.seq === ref.seq : m.id === ref.messageId;
+}
+
 function ChatContent(props: { route?: string; username?: string }) {
   const stores = getStores();
   const { channels, messages, users, permissions } = stores;
@@ -119,16 +137,19 @@ function ChatContent(props: { route?: string; username?: string }) {
     rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
   });
   const [pendingChannelRef, setPendingChannelRef] = createSignal(initialTarget?.channel ?? '');
-  const [pendingMessageTarget, setPendingMessageTarget] = createSignal<{
-    channel: string | null;
-    messageId: number;
-  } | null>(initialTarget?.messageId != null ? { channel: null, messageId: initialTarget.messageId } : null);
+  const [pendingMessageTarget, setPendingMessageTarget] = createSignal<PendingMessageTarget | null>(
+    pendingFor(initialTarget, null),
+  );
   // A highlight belongs to one channel, so effect ordering on a channel switch
   // cannot clear the new channel's highlight or leak the old one.
-  const [highlight, setHighlight] = createSignal<{ channel: string; messageId: number } | null>(null);
+  const [highlight, setHighlight] = createSignal<({ channel: string } & MessageRef) | null>(null);
+  // Resolved to the row's global id. A seq target that is not loaded yet maps to
+  // 0, which matches no row but still holds the viewport off the live tail.
   const highlightMessageId = () => {
     const h = highlight();
-    return h && h.channel === channels.activeChannel() ? h.messageId : null;
+    if (!h || h.channel !== channels.activeChannel()) return null;
+    if (h.seq == null) return h.messageId ?? null;
+    return messages.messages().find((m) => m.seq === h.seq)?.id ?? 0;
   };
   const [highlightSeq, setHighlightSeq] = createSignal(0);
   const [insertRequest, setInsertRequest] = createSignal<{ text: string; seq: number } | null>(null);
@@ -149,12 +170,12 @@ function ChatContent(props: { route?: string; username?: string }) {
     setHighlight(null);
   }
 
-  function activateHighlight(msgId: number) {
+  function activateHighlight(ref: MessageRef) {
     clearTimeout(highlightTimer);
-    setHighlight({ channel: channels.activeChannel(), messageId: msgId });
+    setHighlight({ channel: channels.activeChannel(), ...ref });
     setHighlightSeq((n) => n + 1);
     highlightTimer = setTimeout(() => {
-      setHighlight((cur) => (cur?.messageId === msgId ? null : cur));
+      setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur));
     }, 3500);
   }
 
@@ -187,28 +208,19 @@ function ChatContent(props: { route?: string; username?: string }) {
       if (resolved) {
         batch(() => {
           setPendingChannelRef('');
-          if (target.messageId != null) {
-            setPendingMessageTarget({ channel: resolved, messageId: target.messageId });
-          } else {
-            setPendingMessageTarget(null);
-          }
+          setPendingMessageTarget(pendingFor(target, resolved));
           channels.setActiveChannel(resolved);
         });
         return;
       }
       batch(() => {
         setPendingChannelRef(target.channel!);
-        if (target.messageId != null) {
-          setPendingMessageTarget({ channel: null, messageId: target.messageId });
-        } else {
-          setPendingMessageTarget(null);
-        }
+        setPendingMessageTarget(pendingFor(target, null));
       });
       return;
     }
-    if (target.messageId != null) {
-      setPendingMessageTarget({ channel: channels.activeChannel() || null, messageId: target.messageId });
-    }
+    const pending = pendingFor(target, channels.activeChannel() || null);
+    if (pending) setPendingMessageTarget(pending);
   }
 
   function navigateToDeepLink(target: DeepLinkTarget) {
@@ -356,31 +368,33 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (!active || pendingCh || !pending) return;
     if (pending.channel != null && pending.channel !== active) return;
 
-    const msgId = pending.messageId;
+    const ref: MessageRef = pending.seq != null ? { seq: pending.seq } : { messageId: pending.messageId };
     setPendingMessageTarget(null);
     const loadSeq = ++deepLinkLoadSeq;
 
-    if (messages.messages().some((m) => m.id === msgId)) {
-      activateHighlight(msgId);
+    if (messages.messages().some((m) => matchesRef(m, ref))) {
+      activateHighlight(ref);
       return;
     }
 
-    const loader = (messages as { loadAroundMessage?: (id: number) => Promise<boolean | void> }).loadAroundMessage;
+    const loader = (messages as {
+      loadAroundMessage?: (target: MessageRef) => Promise<boolean | void>;
+    }).loadAroundMessage;
     if (loader) {
-      // Suppress auto-scroll-to-bottom immediately while history around msgId loads,
-      // then start the 3.5s highlight timer once the target message is loaded.
+      // Suppress auto-scroll-to-bottom immediately while history around the
+      // target loads, then start the 3.5s highlight timer once it is loaded.
       clearTimeout(highlightTimer);
-      setHighlight({ channel: active, messageId: msgId });
-      void loader(msgId).then((loaded) => {
+      setHighlight({ channel: active, ...ref });
+      void loader(ref).then((loaded) => {
         if (loadSeq !== deepLinkLoadSeq || channels.activeChannel() !== active) return;
         if (loaded === false) {
-          setHighlight((cur) => (cur?.messageId === msgId ? null : cur));
+          setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur));
           return;
         }
-        activateHighlight(msgId);
+        activateHighlight(ref);
       });
     } else {
-      activateHighlight(msgId);
+      activateHighlight(ref);
     }
   });
 

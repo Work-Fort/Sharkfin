@@ -85,6 +85,16 @@ func (c *RESTClient) MarkRead(ctx context.Context, channel string, messageID *in
 // metadata is parsed into a map before sending. Invalid JSON returns
 // an error without contacting the server.
 func (c *RESTClient) SendMessage(ctx context.Context, channel, body string, opts *SendOpts) (int64, error) {
+	sent, err := c.SendMessageResult(ctx, channel, body, opts)
+	if err != nil {
+		return 0, err
+	}
+	return sent.ID, nil
+}
+
+// SendMessageResult is SendMessage returning the global id and the
+// per-channel seq.
+func (c *RESTClient) SendMessageResult(ctx context.Context, channel, body string, opts *SendOpts) (*SentMessage, error) {
 	reqBody := map[string]any{"body": body}
 	if opts != nil {
 		if opts.ThreadID != nil {
@@ -93,7 +103,7 @@ func (c *RESTClient) SendMessage(ctx context.Context, channel, body string, opts
 		if opts.Metadata != nil {
 			var m map[string]any
 			if err := json.Unmarshal([]byte(*opts.Metadata), &m); err != nil {
-				return 0, fmt.Errorf("client: metadata is not valid JSON: %w", err)
+				return nil, fmt.Errorf("client: metadata is not valid JSON: %w", err)
 			}
 			reqBody["metadata"] = m
 		}
@@ -101,14 +111,15 @@ func (c *RESTClient) SendMessage(ctx context.Context, channel, body string, opts
 			reqBody["attachment_ids"] = opts.AttachmentIDs
 		}
 	}
-	var out struct {
-		ID int64 `json:"id"`
-	}
+	var out SentMessage
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages"
 	if _, err := c.transport.do(ctx, http.MethodPost, path, reqBody, &out); err != nil {
-		return 0, err
+		return nil, err
 	}
-	return out.ID, nil
+	if out.Channel == "" {
+		out.Channel = channel
+	}
+	return &out, nil
 }
 
 // ListMessages retrieves messages from a channel, subject to
@@ -121,6 +132,12 @@ func (c *RESTClient) ListMessages(ctx context.Context, channel string, opts *His
 		}
 		if opts.After != nil {
 			q.Set("after", strconv.FormatInt(*opts.After, 10))
+		}
+		if opts.BeforeSeq != nil {
+			q.Set("before_seq", strconv.FormatInt(*opts.BeforeSeq, 10))
+		}
+		if opts.AfterSeq != nil {
+			q.Set("after_seq", strconv.FormatInt(*opts.AfterSeq, 10))
 		}
 		if opts.Limit != nil {
 			q.Set("limit", strconv.Itoa(*opts.Limit))
@@ -136,6 +153,53 @@ func (c *RESTClient) ListMessages(ctx context.Context, channel string, opts *His
 	}
 	resolveMessages(c.transport.baseURL, out)
 	return out, nil
+}
+
+// GetMessageBySeq fetches one message by its per-channel seq.
+func (c *RESTClient) GetMessageBySeq(ctx context.Context, channel string, seq int64) (*Message, error) {
+	var out Message
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10)
+	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	msgs := []Message{out}
+	resolveMessages(c.transport.baseURL, msgs)
+	return &msgs[0], nil
+}
+
+func seqReactionsPath(channel string, seq int64) string {
+	return "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/reactions"
+}
+
+// ListReactionsBySeq lists reactions on the message #channel#seq.
+func (c *RESTClient) ListReactionsBySeq(ctx context.Context, channel string, seq int64) (*ReactionResult, error) {
+	var out ReactionResult
+	if _, err := c.transport.do(ctx, http.MethodGet, seqReactionsPath(channel, seq), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AddReactionBySeq adds (or, with toggle, toggles) an emoji reaction on
+// the message #channel#seq.
+func (c *RESTClient) AddReactionBySeq(ctx context.Context, channel string, seq int64, emoji string, toggle bool) (*ReactionResult, error) {
+	var out ReactionResult
+	body := map[string]any{"emoji": emoji, "toggle": toggle}
+	if _, err := c.transport.do(ctx, http.MethodPost, seqReactionsPath(channel, seq), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveReactionBySeq removes the caller's emoji reaction from the
+// message #channel#seq.
+func (c *RESTClient) RemoveReactionBySeq(ctx context.Context, channel string, seq int64, emoji string) (*ReactionResult, error) {
+	var out ReactionResult
+	path := seqReactionsPath(channel, seq) + "/" + url.PathEscape(emoji)
+	if _, err := c.transport.do(ctx, http.MethodDelete, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // --- Webhooks ---

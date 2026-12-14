@@ -59,6 +59,38 @@ describe('parseDeepLink', () => {
     expect(parseDeepLink({ message_id: 'not-a-number' })).toBeNull();
   });
 
+  it('parses ?channel=&seq= and /c/<channel>/<seq> routes', () => {
+    expect(parseDeepLink('/?channel=general&seq=12')).toEqual({ channel: 'general', seq: 12 });
+    expect(parseDeepLink('/forts/default/chat?channel=%23devops&seq=3')).toEqual({ channel: 'devops', seq: 3 });
+    expect(parseDeepLink('/c/general/12')).toEqual({ channel: 'general', seq: 12 });
+    expect(parseDeepLink('/c/general')).toEqual({ channel: 'general' });
+    expect(parseDeepLink('https://chat.example.com/c/dm-alice-bob/5')).toEqual({ channel: 'dm-alice-bob', seq: 5 });
+    expect(parseDeepLink('/forts/default/chat/c/sharkfin/99')).toEqual({ channel: 'sharkfin', seq: 99 });
+    expect(parseDeepLink('/c/general/0')).toEqual({ channel: 'general' });
+    expect(parseDeepLink({ channel: 'general', seq: '8' })).toEqual({ channel: 'general', seq: 8 });
+  });
+
+  it('keeps legacy message_id and #msg-<id> links as global ids', () => {
+    expect(parseDeepLink('/?channel=general&message_id=4242')).toEqual({ channel: 'general', messageId: 4242 });
+    expect(parseDeepLink('/forts/default/chat/sharkfin#msg-91')).toEqual({ channel: 'sharkfin', messageId: 91 });
+  });
+
+  it('takes the message reference from one source when detail fields and routes disagree', () => {
+    expect(
+      parseDeepLink({
+        rawRoute: '/forts/kaz/chat?channel=general&seq=5',
+        channel: 'sharkfin',
+        messageId: 88,
+      }),
+    ).toEqual({ channel: 'sharkfin', messageId: 88 });
+    expect(
+      parseDeepLink({
+        rawRoute: '/forts/kaz/chat?channel=general&message_id=5',
+        search: '?channel=general&seq=6',
+      }),
+    ).toEqual({ channel: 'general', seq: 6 });
+  });
+
   it('supports Scope /forts/<fort>/chat/<channel> path shorthand', () => {
     expect(parseDeepLink('/forts/default/chat/sharkfin')).toEqual({
       channel: 'sharkfin',
@@ -84,6 +116,23 @@ describe('buildCanonicalHistoryUrl and parseInAppPermalink', () => {
     ).toBe('/ui/?channel=general');
   });
 
+  it('emits seq in canonical history URLs, preferring it over a legacy id', () => {
+    expect(
+      buildCanonicalHistoryUrl({ channel: 'sharkfin', seq: 7 }, { pathname: '/forts/default/chat/c/general/3' }),
+    ).toBe('/forts/default/chat?channel=sharkfin&seq=7');
+    expect(
+      buildCanonicalHistoryUrl({ channel: 'sharkfin', seq: 7, messageId: 900 }, { pathname: '/c/general/3' }),
+    ).toBe('/?channel=sharkfin&seq=7');
+  });
+
+  it('parses seq permalinks (query and /c/<channel>/<seq> paths)', () => {
+    const loc = { origin: 'https://chat.example.com', pathname: '/forts/main/chat' };
+    expect(parseInAppPermalink('?channel=sharkfin&seq=42', loc)).toEqual({ channel: 'sharkfin', seq: 42 });
+    expect(parseInAppPermalink('https://chat.example.com/c/sharkfin/42', loc)).toEqual({ channel: 'sharkfin', seq: 42 });
+    expect(parseInAppPermalink('/forts/main/chat/c/sharkfin/42', loc)).toEqual({ channel: 'sharkfin', seq: 42 });
+    expect(parseInAppPermalink('https://evil.example.com/c/sharkfin/42', loc)).toBeNull();
+  });
+
   it('parses same-origin and relative Sharkfin/Scope permalinks while rejecting external or unrelated URLs', () => {
     const loc = { origin: 'https://chat.example.com', pathname: '/forts/main/chat' };
     expect(
@@ -103,54 +152,87 @@ describe('buildCanonicalHistoryUrl and parseInAppPermalink', () => {
 });
 
 describe('buildMessagePermalink', () => {
-  it('builds a deep-link permalink with channel and message_id', () => {
+  it('builds a deep-link permalink with channel and seq', () => {
     expect(
-      buildMessagePermalink('sharkfin', 42, {
+      buildMessagePermalink('sharkfin', { seq: 42, id: 9001 }, {
         origin: 'https://chat.example.com',
         pathname: '/ui/',
       }),
-    ).toBe('https://chat.example.com/ui/?channel=sharkfin&message_id=42');
+    ).toBe('https://chat.example.com/ui/?channel=sharkfin&seq=42');
 
     expect(
-      buildMessagePermalink('dm_alice_bob', 9, {
+      buildMessagePermalink('dm_alice_bob', { seq: 9 }, {
         origin: 'https://chat.example.com',
         pathname: '/channels/dm_alice_bob',
       }),
-    ).toBe('https://chat.example.com/?channel=dm_alice_bob&message_id=9');
+    ).toBe('https://chat.example.com/?channel=dm_alice_bob&seq=9');
 
     expect(
-      buildMessagePermalink('sharkfin', 42, {
+      buildMessagePermalink('sharkfin', { seq: 42 }, {
         origin: 'https://chat.example.com',
         pathname: '/forts/main/chat/general',
       }),
-    ).toBe('https://chat.example.com/forts/main/chat?channel=sharkfin&message_id=42');
+    ).toBe('https://chat.example.com/forts/main/chat?channel=sharkfin&seq=42');
+
+    expect(
+      buildMessagePermalink('sharkfin', { seq: 42 }, {
+        origin: 'https://chat.example.com',
+        pathname: '/forts/main/chat/c/general/7',
+      }),
+    ).toBe('https://chat.example.com/forts/main/chat?channel=sharkfin&seq=42');
+
+    expect(
+      buildMessagePermalink('sharkfin', { seq: 42 }, {
+        origin: 'https://chat.example.com',
+        pathname: '/c/general/7',
+      }),
+    ).toBe('https://chat.example.com/?channel=sharkfin&seq=42');
+  });
+
+  it('falls back to the legacy message_id when the message has no seq', () => {
+    expect(
+      buildMessagePermalink('sharkfin', { id: 42 }, { origin: 'https://chat.example.com', pathname: '/ui/' }),
+    ).toBe('https://chat.example.com/ui/?channel=sharkfin&message_id=42');
+    expect(
+      buildMessagePermalink('sharkfin', { seq: 0, id: 42 }, { origin: 'https://chat.example.com', pathname: '/' }),
+    ).toBe('https://chat.example.com/?channel=sharkfin&message_id=42');
   });
 });
 
 describe('formatMessageReference and formatPastedPermalink', () => {
-  it('formats #channel#id reference and converts local permalinks to short links', () => {
-    expect(formatMessageReference('sharkfin', 42)).toBe('#sharkfin#42');
-    expect(formatReplyReference('agent-infrastructure-antigravity', 'human-needed', 2483)).toBe(
+  it('formats #channel#seq references, falling back to the global id', () => {
+    expect(formatMessageReference('sharkfin', { seq: 42, id: 9001 })).toBe('#sharkfin#42');
+    expect(formatMessageReference('sharkfin', { id: 9001 })).toBe('#sharkfin#9001');
+    expect(formatMessageReference('sharkfin', {})).toBe('#sharkfin');
+    expect(formatReplyReference('agent-infrastructure-antigravity', 'human-needed', { seq: 2483, id: 1 })).toBe(
       '@agent-infrastructure-antigravity #human-needed#2483',
     );
-    expect(formatReplyReference('@alice', 'general', 10)).toBe('@alice #general#10');
-    expect(formatReplyReference('', 'general', 10)).toBe('#general#10');
+    expect(formatReplyReference('@alice', 'general', { seq: 10 })).toBe('@alice #general#10');
+    expect(formatReplyReference('', 'general', { id: 10 })).toBe('#general#10');
+  });
 
+  it('converts local seq permalinks to short references', () => {
     const loc = { origin: 'https://chat.example.com', pathname: '/forts/comms/chat' };
     expect(
-      formatPastedPermalink('https://chat.example.com/?channel=sharkfin&message_id=2469', loc),
+      formatPastedPermalink('https://chat.example.com/?channel=sharkfin&seq=2469', loc),
     ).toBe('#sharkfin#2469');
     expect(
-      formatPastedPermalink('  https://chat.example.com/forts/comms/chat?channel=general&message_id=12  ', loc),
+      formatPastedPermalink('  https://chat.example.com/forts/comms/chat?channel=general&seq=12  ', loc),
     ).toBe('#general#12');
+    expect(formatPastedPermalink('https://chat.example.com/c/general/12', loc)).toBe('#general#12');
+    expect(formatPastedPermalink('https://chat.example.com/forts/comms/chat/c/general/12', loc)).toBe('#general#12');
     expect(
       formatPastedPermalink('https://chat.example.com/channels/sharkfin', loc),
     ).toBe('#sharkfin');
+    // Legacy global-id permalinks are not valid #channel#seq references: keep the link.
     expect(
-      formatPastedPermalink('https://external.example.com/?channel=sharkfin&message_id=42', loc),
+      formatPastedPermalink('https://chat.example.com/?channel=sharkfin&message_id=2469', loc),
     ).toBeNull();
     expect(
-      formatPastedPermalink('see https://chat.example.com/?channel=sharkfin&message_id=42', loc),
+      formatPastedPermalink('https://external.example.com/?channel=sharkfin&seq=42', loc),
+    ).toBeNull();
+    expect(
+      formatPastedPermalink('see https://chat.example.com/?channel=sharkfin&seq=42', loc),
     ).toBeNull();
     expect(formatPastedPermalink('not a link', loc)).toBeNull();
   });

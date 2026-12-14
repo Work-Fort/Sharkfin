@@ -35,7 +35,10 @@ import (
 )
 
 type notificationMsg struct {
-	ID          int64  `json:"id"`
+	ID int64 `json:"id"`
+	// Seq is the per-channel message number (0 from pre-seq servers). The
+	// resume cursor (--since, watch_state) stays on the global ID.
+	Seq         int64  `json:"seq,omitempty"`
 	Channel     string `json:"channel"`
 	ChannelType string `json:"channel_type"`
 	From        string `json:"from"`
@@ -853,6 +856,10 @@ func formatNotification(n notificationMsg, raw []byte, opts *watchOptions) strin
 	prefix := ""
 	if opts.prefix != "" {
 		prefix = opts.prefix + " "
+	}
+	if n.Seq > 0 {
+		// [#channel#seq] or [dm:channel#seq]: a copyable message reference.
+		return fmt.Sprintf("%s[%s#%d] %s (%s): %s", prefix, target, n.Seq, n.From, fromType, body)
 	}
 	idPrefix := ""
 	if n.ID > 0 {

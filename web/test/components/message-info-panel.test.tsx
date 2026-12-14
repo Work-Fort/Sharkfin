@@ -86,4 +86,27 @@ describe('MessageInfoPanel', () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
     }
   });
+
+  it('shows #channel#seq with the global id as a muted detail, and copies seq links/refs', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { el, dispose } = renderInto(() => (
+      <MessageInfoPanel channel="sharkfin" message={{ ...baseMessage, seq: 41 }} onClose={() => {}} />
+    ));
+    try {
+      const monos = Array.from(el.querySelectorAll('section[aria-label="Reference"] .sf-msg-info__mono'));
+      expect(monos[0]?.textContent).toBe('#sharkfin#41');
+      expect(monos[1]?.classList.contains('sf-muted')).toBe(true);
+      expect(monos[1]?.textContent).toContain('3027');
+      const [copyLink, copyRef] = Array.from(el.querySelectorAll('section[aria-label="Reference"] void-button')) as HTMLElement[];
+      copyLink.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('channel=sharkfin&seq=41'));
+      copyRef.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(writeText).toHaveBeenLastCalledWith('#sharkfin#41');
+    } finally {
+      dispose();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
+    }
+  });
 });

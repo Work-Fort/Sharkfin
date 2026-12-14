@@ -4139,22 +4139,23 @@ func TestE2E_HistoryFollowsCaret(t *testing.T) {
 		t.Fatalf("channel_create: %v %+v", err, r.Error)
 	}
 
-	post := func(body string) int64 {
+	post := func(body string) (int64, int64) {
 		payload, _ := json.Marshal(map[string]string{"body": body})
 		status, resp, err := alice.RawPost("/api/v1/channels/caret/messages", string(payload))
 		if err != nil || status != http.StatusCreated {
 			t.Fatalf("post: status=%d err=%v body=%s", status, err, resp)
 		}
 		var out struct {
-			ID int64 `json:"id"`
+			ID  int64 `json:"id"`
+			Seq int64 `json:"seq"`
 		}
 		if err := json.Unmarshal(resp, &out); err != nil {
 			t.Fatal(err)
 		}
-		return out.ID
+		return out.ID, out.Seq
 	}
-	above := post("the message above")
-	caret := post("CC @bot ^")
+	_, above := post("the message above")
+	caretID, caret := post("CC @bot ^")
 
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "token")
@@ -4173,12 +4174,17 @@ func TestE2E_HistoryFollowsCaret(t *testing.T) {
 		return string(out)
 	}
 
-	want := fmt.Sprintf("[id=%d] #caret alice (user): the message above\n", above)
+	// Cursors are per-channel seqs (the N in #caret#N) by default.
+	want := fmt.Sprintf("[#caret#%d] alice (user): the message above\n", above)
 	if got := history("--before", fmt.Sprint(caret), "--limit", "1"); got != want {
 		t.Errorf("--before = %q, want %q", got, want)
 	}
 	got := history("--around", fmt.Sprint(caret), "--limit", "5")
-	if wantAround := want + fmt.Sprintf("[id=%d] #caret alice (user): CC @bot ^\n", caret); got != wantAround {
+	if wantAround := want + fmt.Sprintf("[#caret#%d] alice (user): CC @bot ^\n", caret); got != wantAround {
 		t.Errorf("--around = %q, want %q", got, wantAround)
+	}
+	// --by-id pages by global message id.
+	if got := history("--by-id", "--before", fmt.Sprint(caretID), "--limit", "1"); got != want {
+		t.Errorf("--by-id --before = %q, want %q", got, want)
 	}
 }

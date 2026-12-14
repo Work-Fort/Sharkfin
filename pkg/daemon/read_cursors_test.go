@@ -35,9 +35,9 @@ func TestRESTReadCursorsAndMarkReadBroadcast(t *testing.T) {
 	ch, err := store.GetChannelByID(chID)
 	require.NoError(t, err)
 
-	m1, err := store.SendMessage(ch.ID, agent.ID, "first update", nil, nil, nil)
+	m1, _, err := store.SendMessage(ch.ID, agent.ID, "first update", nil, nil, nil)
 	require.NoError(t, err)
-	m2, err := store.SendMessage(ch.ID, agent.ID, "second update", nil, nil, nil)
+	m2, _, err := store.SendMessage(ch.ID, agent.ID, "second update", nil, nil, nil)
 	require.NoError(t, err)
 
 	hub := NewHub(nil)
@@ -122,7 +122,7 @@ func TestWSAndMCPReadCursors(t *testing.T) {
 	bobIdent, err := env.store.GetIdentityByUsername("bob")
 	require.NoError(t, err)
 
-	m1, err := env.store.SendMessage(ch.ID, aliceIdent.ID, "ping bob", nil, nil, nil)
+	m1, _, err := env.store.SendMessage(ch.ID, aliceIdent.ID, "ping bob", nil, nil, nil)
 	require.NoError(t, err)
 
 	// Bob marks general read over WS -> Alice receives read_cursor.updated.

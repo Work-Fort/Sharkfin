@@ -177,7 +177,7 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 			}
 		}
 
-		realID, err := s.ImportMessage(chID, identityID, msg.Body, threadID, mentionIDs, msg.CreatedAt)
+		realID, err := s.ImportMessage(chID, identityID, msg.Body, threadID, mentionIDs, msg.CreatedAt, msg.Seq)
 		if err != nil {
 			return fmt.Errorf("import message %d: %w", msg.ID, err)
 		}

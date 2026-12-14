@@ -126,6 +126,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 
 				b.Messages = append(b.Messages, BackupMessage{
 					ID:        exportID,
+					Seq:       m.Seq,
 					Channel:   channelNameByID[m.ChannelID],
 					From:      m.From,
 					Body:      m.Body,

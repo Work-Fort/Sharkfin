@@ -495,8 +495,8 @@ describe('InputBar', () => {
     expect(compose.value).toBe('re #general#2467 check this');
     expect(replaceRange).toHaveBeenCalledWith(3, 3, '#general#2467 ', 'end');
 
-    // Pasting a same-origin Sharkfin permalink converts it to #channel#id.
-    const sameOriginUrl = `${window.location.origin}/?channel=sharkfin&message_id=2469`;
+    // Pasting a same-origin Sharkfin permalink converts it to #channel#seq.
+    const sameOriginUrl = `${window.location.origin}/?channel=sharkfin&seq=2469`;
     const localPaste = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
       clipboardData?: { getData: (t: string) => string };
     };

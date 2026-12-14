@@ -19,7 +19,8 @@ export type MessageSegment =
   | { type: 'text'; value: string }
   | { type: 'mention'; value: string }
   | { type: 'channel'; value: string; navigable: boolean }
-  | { type: 'message-ref'; channel: string; messageId: number; label: string; navigable: boolean };
+  /** `#channel#N` / `#channel/N`: N is the per-channel message seq. */
+  | { type: 'message-ref'; channel: string; seq: number; label: string; navigable: boolean };
 
 const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
@@ -309,12 +310,12 @@ export function parseMessageSegments(
       const navigable = knownChannels ? knownChannels.has(name) : false;
       pushText(body.slice(lastIndex, idx));
       if (msgRefRaw) {
-        const messageId = Number(msgRefRaw);
-        if (Number.isSafeInteger(messageId) && messageId > 0) {
+        const seq = Number(msgRefRaw);
+        if (Number.isSafeInteger(seq) && seq > 0) {
           segments.push({
             type: 'message-ref',
             channel: name,
-            messageId,
+            seq,
             label: match[0],
             navigable,
           });

@@ -24,6 +24,8 @@ export type {
   Handle,
   HandleChange,
   SendOptions,
+  SendMessageResult,
+  MessageTarget,
   Attachment,
   AttachmentUrl,
   AttachmentDisposition,

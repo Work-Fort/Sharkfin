@@ -41,13 +41,13 @@ func TestReactions_REST_WorkflowAndAccess(t *testing.T) {
 	roID, err := store.CreateChannel("ro-react", true, []string{alice.ID}, "channel")
 	require.NoError(t, err)
 
-	pubMsgID, err := store.SendMessage(pubID, alice.ID, "ship it", nil, nil, nil)
+	pubMsgID, _, err := store.SendMessage(pubID, alice.ID, "ship it", nil, nil, nil)
 	require.NoError(t, err)
-	privMsgID, err := store.SendMessage(privID, alice.ID, "secret", nil, nil, nil)
+	privMsgID, _, err := store.SendMessage(privID, alice.ID, "secret", nil, nil, nil)
 	require.NoError(t, err)
-	archMsgID, err := store.SendMessage(archID, alice.ID, "old", nil, nil, nil)
+	archMsgID, _, err := store.SendMessage(archID, alice.ID, "old", nil, nil, nil)
 	require.NoError(t, err)
-	roMsgID, err := store.SendMessage(roID, alice.ID, "read-only", nil, nil, nil)
+	roMsgID, _, err := store.SendMessage(roID, alice.ID, "read-only", nil, nil, nil)
 	require.NoError(t, err)
 
 	_, err = store.SetChannelArchived(archID, true, alice.Username)
@@ -179,7 +179,7 @@ func TestReactions_WS_BroadcastAndNotificationsSilent(t *testing.T) {
 
 	privID, err := store.CreateChannel("priv-ws-react", false, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
-	msgID, err := store.SendMessage(privID, alice.ID, "react here", nil, nil, nil)
+	msgID, _, err := store.SendMessage(privID, alice.ID, "react here", nil, nil, nil)
 	require.NoError(t, err)
 
 	// Open /notifications/subscribe for bob and verify reaction mutations do NOT produce notifications.
@@ -284,7 +284,7 @@ func TestReactions_MCP(t *testing.T) {
 	require.NoError(t, err)
 	chID, err := store.CreateChannel("mcp-react", true, []string{alice.ID}, "channel")
 	require.NoError(t, err)
-	msgID, err := store.SendMessage(chID, alice.ID, "mcp hello", nil, nil, nil)
+	msgID, _, err := store.SendMessage(chID, alice.ID, "mcp hello", nil, nil, nil)
 	require.NoError(t, err)
 
 	mcpSrv := NewSharkfinMCP(store, hub, NewPresenceHandler(20*time.Second), "test")

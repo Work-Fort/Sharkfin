@@ -419,7 +419,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 	metadata := optionalString(req, "metadata")
 
-	msgID, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
+	msgID, msgSeq, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
 	if err != nil {
 		if errors.Is(err, domain.ErrAttachmentUnavailable) {
 			return mcp.NewToolResultError(err.Error()), nil
@@ -431,6 +431,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	// Broadcast to WebSocket clients.
 	msg := domain.Message{
 		ID:          msgID,
+		Seq:         msgSeq,
 		ChannelID:   ch.ID,
 		IdentityID:  sender.ID,
 		Body:        message,
@@ -443,7 +444,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
 	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), message)
 
-	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d)", msgID)), nil
+	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq)), nil
 }
 
 func (s *SharkfinMCP) handles() *handleService {
@@ -497,6 +498,8 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
 		Channel     string                 `json:"channel"`
+		ID          int64                  `json:"id"`
+		Seq         int64                  `json:"seq"`
 		From        string                 `json:"from"`
 		FromType    string                 `json:"from_type"`
 		Body        string                 `json:"body"`
@@ -525,6 +528,8 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		}
 		list = append(list, msgInfo{
 			Channel:     cr.name,
+			ID:          m.ID,
+			Seq:         m.Seq,
 			From:        m.From,
 			FromType:    ft,
 			Body:        m.Body,
@@ -642,8 +647,14 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	channel := req.GetString("channel", "")
 	before := optionalInt64(req, "before")
 	after := optionalInt64(req, "after")
+	beforeSeq := optionalInt64(req, "before_seq")
+	afterSeq := optionalInt64(req, "after_seq")
 	limit := req.GetInt("limit", 50)
 	threadID := optionalInt64(req, "thread_id")
+	bySeq := beforeSeq != nil || afterSeq != nil
+	if bySeq && (before != nil || after != nil) {
+		return mcp.NewToolResultError("before_seq/after_seq cannot be combined with before/after"), nil
+	}
 
 	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
@@ -670,7 +681,12 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		limit = 50
 	}
 
-	messages, err := s.store.GetMessages(ch.ID, before, after, limit, threadID)
+	var messages []domain.Message
+	if bySeq {
+		messages, err = s.store.GetMessagesBySeq(ch.ID, beforeSeq, afterSeq, limit, threadID)
+	} else {
+		messages, err = s.store.GetMessages(ch.ID, before, after, limit, threadID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get messages: %w", err)
 	}
@@ -678,6 +694,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	type msgInfo struct {
 		Channel     string                 `json:"channel"`
 		ID          int64                  `json:"id"`
+		Seq         int64                  `json:"seq"`
 		From        string                 `json:"from"`
 		FromType    string                 `json:"from_type"`
 		Body        string                 `json:"body"`
@@ -697,6 +714,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		list = append(list, msgInfo{
 			Channel:     channel,
 			ID:          m.ID,
+			Seq:         m.Seq,
 			From:        m.From,
 			FromType:    ft,
 			Body:        m.Body,
@@ -1095,9 +1113,9 @@ func (s *SharkfinMCP) handleListWebhooks(ctx context.Context, _ mcp.CallToolRequ
 // --- Reaction handlers ---
 
 func (s *SharkfinMCP) handleReactionMutate(ctx context.Context, req mcp.CallToolRequest, mode string) (*mcp.CallToolResult, error) {
-	msgIDPtr := optionalInt64(req, "message_id")
-	if msgIDPtr == nil || *msgIDPtr <= 0 {
-		return mcp.NewToolResultError("message_id is required"), nil
+	msgID, errRes := s.reactionMessageID(req)
+	if errRes != nil {
+		return errRes, nil
 	}
 	emoji := req.GetString("emoji", "")
 
@@ -1109,7 +1127,7 @@ func (s *SharkfinMCP) handleReactionMutate(ctx context.Context, req mcp.CallTool
 	if s.hub != nil {
 		bus = s.hub.bus
 	}
-	res, status, err := executeReactionMutation(s.store, s.hub, bus, s.policy, callerFromCtx(ctx), identity, *msgIDPtr, emoji, mode)
+	res, status, err := executeReactionMutation(s.store, s.hub, bus, s.policy, callerFromCtx(ctx), identity, msgID, emoji, mode)
 	if err != nil {
 		if status >= 500 {
 			return nil, err
@@ -1118,6 +1136,26 @@ func (s *SharkfinMCP) handleReactionMutate(ctx context.Context, req mcp.CallTool
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+// reactionMessageID resolves a reaction tool's target from message_id or
+// channel + seq.
+func (s *SharkfinMCP) reactionMessageID(req mcp.CallToolRequest) (int64, *mcp.CallToolResult) {
+	var msgID, seq int64
+	if p := optionalInt64(req, "message_id"); p != nil {
+		msgID = *p
+	}
+	if p := optionalInt64(req, "seq"); p != nil {
+		seq = *p
+	}
+	id, _, err := resolveMessageRef(s.store, msgID, req.GetString("channel", ""), seq)
+	if err != nil {
+		if msgID == 0 && seq == 0 && req.GetString("channel", "") == "" {
+			return 0, mcp.NewToolResultError("message_id (or channel + seq) is required")
+		}
+		return 0, mcp.NewToolResultError(err.Error())
+	}
+	return id, nil
 }
 
 func (s *SharkfinMCP) handleReactionAdd(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1129,15 +1167,15 @@ func (s *SharkfinMCP) handleReactionRemove(ctx context.Context, req mcp.CallTool
 }
 
 func (s *SharkfinMCP) handleReactionList(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	msgIDPtr := optionalInt64(req, "message_id")
-	if msgIDPtr == nil || *msgIDPtr <= 0 {
-		return mcp.NewToolResultError("message_id is required"), nil
+	msgID, errRes := s.reactionMessageID(req)
+	if errRes != nil {
+		return errRes, nil
 	}
 	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
-	res, status, err := executeReactionList(s.store, s.policy, callerFromCtx(ctx), identity, *msgIDPtr)
+	res, status, err := executeReactionList(s.store, s.policy, callerFromCtx(ctx), identity, msgID)
 	if err != nil {
 		if status >= 500 {
 			return nil, err

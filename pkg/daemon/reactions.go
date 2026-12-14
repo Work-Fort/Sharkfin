@@ -13,6 +13,7 @@ import (
 
 type reactionResult struct {
 	MessageID   int64                  `json:"message_id"`
+	Seq         int64                  `json:"seq"`
 	Channel     string                 `json:"channel"`
 	ChannelUUID string                 `json:"channel_uuid,omitempty"`
 	Emoji       string                 `json:"emoji"`
@@ -23,9 +24,41 @@ type reactionResult struct {
 
 type reactionListResult struct {
 	MessageID   int64                  `json:"message_id"`
+	Seq         int64                  `json:"seq"`
 	Channel     string                 `json:"channel"`
 	ChannelUUID string                 `json:"channel_uuid,omitempty"`
 	Reactions   []domain.ReactionGroup `json:"reactions"`
+}
+
+// resolveMessageRef turns either a global message id or a (channel, seq)
+// pair into a global message id. Access checks happen afterwards on the
+// resolved message (resolveReactionTarget), so an unreadable channel's seq
+// lookup only reveals "not found" vs "forbidden" the same way ids do.
+func resolveMessageRef(store domain.Store, messageID int64, channel string, seq int64) (int64, int, error) {
+	if messageID > 0 {
+		if channel != "" || seq != 0 {
+			return 0, http.StatusBadRequest, errors.New("pass either message_id or channel+seq, not both")
+		}
+		return messageID, 0, nil
+	}
+	if channel == "" && seq == 0 {
+		return 0, http.StatusBadRequest, errors.New("message_id must be a positive integer")
+	}
+	if channel == "" || seq <= 0 {
+		return 0, http.StatusBadRequest, errors.New("channel and a positive seq are both required")
+	}
+	ch, err := store.GetChannelByRef(channel)
+	if err != nil {
+		return 0, http.StatusNotFound, domain.ErrChannelNotFound
+	}
+	msg, err := store.GetMessageBySeq(ch.ID, seq)
+	if err != nil {
+		if errors.Is(err, domain.ErrMessageNotFound) {
+			return 0, http.StatusNotFound, domain.ErrMessageNotFound
+		}
+		return 0, http.StatusInternalServerError, fmt.Errorf("lookup message: %w", err)
+	}
+	return msg.ID, 0, nil
 }
 
 func resolveReactionTarget(
@@ -81,7 +114,7 @@ func executeReactionMutation(
 		return nil, http.StatusBadRequest, err
 	}
 
-	_, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "write")
+	msg, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "write")
 	if err != nil {
 		return nil, status, err
 	}
@@ -123,6 +156,7 @@ func executeReactionMutation(
 			ChannelName: ch.Name,
 			ChannelType: ch.Type,
 			MessageID:   messageID,
+			MessageSeq:  msg.Seq,
 			Emoji:       emoji,
 			Username:    identity.Username,
 			IdentityID:  identity.ID,
@@ -142,6 +176,7 @@ func executeReactionMutation(
 
 	return &reactionResult{
 		MessageID:   messageID,
+		Seq:         msg.Seq,
 		Channel:     ch.Name,
 		ChannelUUID: ch.UUID,
 		Emoji:       emoji,
@@ -158,7 +193,7 @@ func executeReactionList(
 	identity *domain.Identity,
 	messageID int64,
 ) (*reactionListResult, int, error) {
-	_, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "read")
+	msg, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "read")
 	if err != nil {
 		return nil, status, err
 	}
@@ -171,6 +206,7 @@ func executeReactionList(
 	}
 	return &reactionListResult{
 		MessageID:   messageID,
+		Seq:         msg.Seq,
 		Channel:     ch.Name,
 		ChannelUUID: ch.UUID,
 		Reactions:   reactions,

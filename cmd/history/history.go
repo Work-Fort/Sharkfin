@@ -47,31 +47,36 @@ type options struct {
 	before          int64
 	after           int64
 	around          int64
+	byID            bool
 	out             io.Writer
 }
 
 // message keeps the raw server object so --format json passes it through.
 type message struct {
-	ID       int64
-	From     string
-	FromType string
-	Body     string
-	Attach   []media.TagInfo
-	raw      json.RawMessage
+	ID          int64
+	Seq         int64
+	ChannelType string
+	From        string
+	FromType    string
+	Body        string
+	Attach      []media.TagInfo
+	raw         json.RawMessage
 }
 
 func (m *message) UnmarshalJSON(b []byte) error {
 	var v struct {
-		ID       int64           `json:"id"`
-		From     string          `json:"from"`
-		FromType string          `json:"from_type"`
-		Body     string          `json:"body"`
-		Attach   []media.TagInfo `json:"attachments"`
+		ID          int64           `json:"id"`
+		Seq         int64           `json:"seq"`
+		ChannelType string          `json:"channel_type"`
+		From        string          `json:"from"`
+		FromType    string          `json:"from_type"`
+		Body        string          `json:"body"`
+		Attach      []media.TagInfo `json:"attachments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
-	*m = message{ID: v.ID, From: v.From, FromType: v.FromType, Body: v.Body, Attach: v.Attach, raw: append(json.RawMessage(nil), b...)}
+	*m = message{ID: v.ID, Seq: v.Seq, ChannelType: v.ChannelType, From: v.From, FromType: v.FromType, Body: v.Body, Attach: v.Attach, raw: append(json.RawMessage(nil), b...)}
 	return nil
 }
 
@@ -86,11 +91,16 @@ func NewHistoryCmd() *cobra.Command {
 whatever your watch level, and does not move your read or watch cursors.
 Public channels can be read without joining.
 
-To follow a "^" (the message above), pass the ID of the message containing it
-to --before.`,
+--before, --after and --around take the per-channel message number, the N in
+#channel#N. Use --by-id to page by global message ID instead (the id= shown by
+older servers and used by watch --since).
+
+To follow a "^" (the message above), pass the number of the message containing
+it to --before.`,
 		Example: `  sharkfin history general
-  sharkfin history general --before 3831 --limit 1
-  sharkfin history general --around 3831 --limit 5`,
+  sharkfin history general --before 42 --limit 1
+  sharkfin history general --around 42 --limit 5
+  sharkfin history general --by-id --before 3831 --limit 1`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.addr = viper.GetString("daemon")
@@ -105,7 +115,7 @@ to --before.`,
 			}
 			for name, v := range map[string]int64{"before": opts.before, "after": opts.after, "around": opts.around} {
 				if cmd.Flags().Changed(name) && v <= 0 {
-					return fmt.Errorf("--%s must be a positive message ID", name)
+					return fmt.Errorf("--%s must be a positive message number", name)
 				}
 			}
 			return runHistory(cmd.Context(), &opts, channel)
@@ -113,9 +123,10 @@ to --before.`,
 	}
 
 	flags := cmd.Flags()
-	flags.Int64Var(&opts.before, "before", 0, "Show messages before this message ID")
-	flags.Int64Var(&opts.after, "after", 0, "Show messages after this message ID")
-	flags.Int64Var(&opts.around, "around", 0, "Show messages around this message ID, including it")
+	flags.Int64Var(&opts.before, "before", 0, "Show messages before this message number (#channel#N)")
+	flags.Int64Var(&opts.after, "after", 0, "Show messages after this message number")
+	flags.Int64Var(&opts.around, "around", 0, "Show messages around this message number, including it")
+	flags.BoolVar(&opts.byID, "by-id", false, "Interpret --before/--after/--around as global message IDs")
 	flags.IntVar(&opts.limit, "limit", defaultLimit, "Maximum number of messages (1-200)")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
 	cmd.MarkFlagsMutuallyExclusive("before", "after", "around")
@@ -152,6 +163,9 @@ func runHistory(ctx context.Context, opts *options, channel string) error {
 		return err
 	}
 	fetch := func(cursor string, id int64) ([]message, error) {
+		if cursor != "" && !opts.byID {
+			cursor += "_seq"
+		}
 		return fetchPage(ctx, opts, httpClient, useTLS, authHeader, channel, cursor, id)
 	}
 
@@ -279,8 +293,16 @@ func write(opts *options, channel string, msgs []message) error {
 		return json.NewEncoder(opts.out).Encode(raw)
 	}
 	for _, m := range msgs {
-		if _, err := fmt.Fprintf(opts.out, "[id=%d] #%s %s (%s): %s\n",
-			m.ID, channel, m.From, firstNonEmpty(m.FromType, "user"), media.WithTags(lineCollapse.Replace(m.Body), m.Attach)); err != nil {
+		target := "#" + channel
+		if m.ChannelType == "dm" {
+			target = "dm:" + channel
+		}
+		ref := fmt.Sprintf("[id=%d] %s", m.ID, target)
+		if m.Seq > 0 {
+			ref = fmt.Sprintf("[%s#%d]", target, m.Seq)
+		}
+		if _, err := fmt.Fprintf(opts.out, "%s %s (%s): %s\n",
+			ref, m.From, firstNonEmpty(m.FromType, "user"), media.WithTags(lineCollapse.Replace(m.Body), m.Attach)); err != nil {
 			return err
 		}
 	}

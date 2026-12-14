@@ -387,7 +387,7 @@ func TestSendMessage(t *testing.T) {
 	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID}, "channel")
 
-	msgID, err := s.SendMessage(chID, aliceID, "hello world", nil, nil, nil)
+	msgID, _, err := s.SendMessage(chID, aliceID, "hello world", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("send message: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestGetMessagesBefore(t *testing.T) {
 
 	var ids []int64
 	for i := 0; i < 5; i++ {
-		id, _ := s.SendMessage(chID, aliceID, fmt.Sprintf("msg%d", i), nil, nil, nil)
+		id, _, _ := s.SendMessage(chID, aliceID, fmt.Sprintf("msg%d", i), nil, nil, nil)
 		ids = append(ids, id)
 	}
 
@@ -452,7 +452,7 @@ func TestGetMessagesAfter(t *testing.T) {
 
 	var ids []int64
 	for i := 0; i < 5; i++ {
-		id, _ := s.SendMessage(chID, aliceID, fmt.Sprintf("msg%d", i), nil, nil, nil)
+		id, _, _ := s.SendMessage(chID, aliceID, fmt.Sprintf("msg%d", i), nil, nil, nil)
 		ids = append(ids, id)
 	}
 
@@ -618,8 +618,8 @@ func TestSendMessageWithThread(t *testing.T) {
 	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID}, "channel")
 
-	parentID, _ := s.SendMessage(chID, aliceID, "parent message", nil, nil, nil)
-	replyID, err := s.SendMessage(chID, aliceID, "reply message", &parentID, nil, nil)
+	parentID, _, _ := s.SendMessage(chID, aliceID, "parent message", nil, nil, nil)
+	replyID, _, err := s.SendMessage(chID, aliceID, "reply message", &parentID, nil, nil)
 	if err != nil {
 		t.Fatalf("send reply: %v", err)
 	}
@@ -633,9 +633,9 @@ func TestSendMessageRejectNestedReply(t *testing.T) {
 	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID}, "channel")
 
-	parentID, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
-	replyID, _ := s.SendMessage(chID, aliceID, "reply", &parentID, nil, nil)
-	_, err := s.SendMessage(chID, aliceID, "nested reply", &replyID, nil, nil)
+	parentID, _, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
+	replyID, _, _ := s.SendMessage(chID, aliceID, "reply", &parentID, nil, nil)
+	_, _, err := s.SendMessage(chID, aliceID, "nested reply", &replyID, nil, nil)
 	if err == nil {
 		t.Error("expected error for nested reply")
 	}
@@ -647,8 +647,8 @@ func TestSendMessageRejectCrossChannelThread(t *testing.T) {
 	ch1, _ := s.CreateChannel("ch1", true, []string{aliceID}, "channel")
 	ch2, _ := s.CreateChannel("ch2", true, []string{aliceID}, "channel")
 
-	parentID, _ := s.SendMessage(ch1, aliceID, "parent in ch1", nil, nil, nil)
-	_, err := s.SendMessage(ch2, aliceID, "reply in ch2", &parentID, nil, nil)
+	parentID, _, _ := s.SendMessage(ch1, aliceID, "parent in ch1", nil, nil, nil)
+	_, _, err := s.SendMessage(ch2, aliceID, "reply in ch2", &parentID, nil, nil)
 	if err == nil {
 		t.Error("expected error for cross-channel thread")
 	}
@@ -659,7 +659,7 @@ func TestGetMessagesThreadFilter(t *testing.T) {
 	aliceID := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID}, "channel")
 
-	parentID, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
+	parentID, _, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
 	s.SendMessage(chID, aliceID, "reply1", &parentID, nil, nil)
 	s.SendMessage(chID, aliceID, "reply2", &parentID, nil, nil)
 	s.SendMessage(chID, aliceID, "unrelated", nil, nil, nil)
@@ -684,7 +684,7 @@ func TestSendMessageWithMentions(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
 
-	_, err := s.SendMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, nil)
+	_, _, err := s.SendMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, nil)
 	if err != nil {
 		t.Fatalf("send message with mention: %v", err)
 	}
@@ -725,7 +725,7 @@ func TestUnreadMessagesThreadFilter(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dm", false, []string{aliceID, bobID}, "channel")
 
-	parentID, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
+	parentID, _, _ := s.SendMessage(chID, aliceID, "parent", nil, nil, nil)
 	s.SendMessage(chID, aliceID, "reply", &parentID, nil, nil)
 	s.SendMessage(chID, aliceID, "top-level", nil, nil, nil)
 
@@ -802,7 +802,7 @@ func TestMarkRead(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
 
-	msg1, _ := s.SendMessage(chID, aliceID, "msg1", nil, nil, nil)
+	msg1, _, _ := s.SendMessage(chID, aliceID, "msg1", nil, nil, nil)
 	s.SendMessage(chID, aliceID, "msg2", nil, nil, nil)
 
 	// Mark read up to msg1
@@ -853,8 +853,8 @@ func TestMarkReadForwardOnly(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
 
-	msg1, _ := s.SendMessage(chID, aliceID, "msg1", nil, nil, nil)
-	msg2, _ := s.SendMessage(chID, aliceID, "msg2", nil, nil, nil)
+	msg1, _, _ := s.SendMessage(chID, aliceID, "msg1", nil, nil, nil)
+	msg2, _, _ := s.SendMessage(chID, aliceID, "msg2", nil, nil, nil)
 	s.SendMessage(chID, aliceID, "msg3", nil, nil, nil)
 
 	// Mark read to msg2
@@ -1220,7 +1220,7 @@ func TestImportMessage(t *testing.T) {
 	uid := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{uid}, "channel")
 	ts := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	msgID, err := s.ImportMessage(chID, uid, "old message", nil, nil, ts)
+	msgID, err := s.ImportMessage(chID, uid, "old message", nil, nil, ts, 0)
 	if err != nil {
 		t.Fatalf("import message: %v", err)
 	}
@@ -1242,7 +1242,7 @@ func TestImportMessageWithMentions(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
 	ts := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	msgID, err := s.ImportMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, ts)
+	msgID, err := s.ImportMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, ts, 0)
 	if err != nil {
 		t.Fatalf("import message: %v", err)
 	}
@@ -1405,7 +1405,7 @@ func TestSendMessageWithMetadata(t *testing.T) {
 	chID, _ := s.CreateChannel("meta-test-chan", false, []string{aliceID}, "channel")
 
 	meta := `{"event_type":"task_transitioned","event_payload":{"id":"TK-1","to":"review"}}`
-	msgID, err := s.SendMessage(chID, aliceID, "body", nil, nil, &meta)
+	msgID, _, err := s.SendMessage(chID, aliceID, "body", nil, nil, &meta)
 	if err != nil {
 		t.Fatalf("send message: %v", err)
 	}
@@ -1440,13 +1440,13 @@ func TestGetMessagesSince(t *testing.T) {
 	ch2, err := s.CreateChannel("ch-two", false, []string{bobID}, "channel") // alice is NOT a member
 	require.NoError(t, err)
 
-	m1, err := s.SendMessage(ch1, bobID, "msg 1", nil, nil, nil)
+	m1, _, err := s.SendMessage(ch1, bobID, "msg 1", nil, nil, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(ch1, aliceID, "from alice self", nil, nil, nil)
+	_, _, err = s.SendMessage(ch1, aliceID, "from alice self", nil, nil, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(ch2, bobID, "secret ch2", nil, nil, nil)
+	_, _, err = s.SendMessage(ch2, bobID, "secret ch2", nil, nil, nil)
 	require.NoError(t, err)
-	m4, err := s.SendMessage(ch1, bobID, "hey @alice", nil, []string{aliceID}, nil)
+	m4, _, err := s.SendMessage(ch1, bobID, "hey @alice", nil, []string{aliceID}, nil)
 	require.NoError(t, err)
 
 	got, err := s.GetMessagesSince(aliceID, m1, 50)
@@ -1558,15 +1558,15 @@ func TestChannelNotifyLevelsAndWatches(t *testing.T) {
 	require.Equal(t, "", levelByCh["general"])
 
 	// GetMessagesSince honors notify_level (all, mentions, none, dm)
-	_, err = s.SendMessage(chAll, bobID, "msg all", nil, nil, nil)
+	_, _, err = s.SendMessage(chAll, bobID, "msg all", nil, nil, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(chMentions, bobID, "noise", nil, nil, nil)
+	_, _, err = s.SendMessage(chMentions, bobID, "noise", nil, nil, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(chMentions, bobID, "ping @alice", nil, []string{aliceID}, nil)
+	_, _, err = s.SendMessage(chMentions, bobID, "ping @alice", nil, []string{aliceID}, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(chNone, bobID, "muted @alice", nil, []string{aliceID}, nil)
+	_, _, err = s.SendMessage(chNone, bobID, "muted @alice", nil, []string{aliceID}, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(dmCh.ID, bobID, "hi alice", nil, nil, nil)
+	_, _, err = s.SendMessage(dmCh.ID, bobID, "hi alice", nil, nil, nil)
 	require.NoError(t, err)
 
 	got, err := s.GetMessagesSince(aliceID, 0, 50)
@@ -1612,7 +1612,7 @@ func TestChannelUUIDsAndRename(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ch.ID, byRefName.ID)
 
-	_, err = s.SendMessage(ch.ID, bobID, "history survives", nil, nil, nil)
+	_, _, err = s.SendMessage(ch.ID, bobID, "history survives", nil, nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, s.SetChannelNotifyLevel(ch.ID, bobID, domain.NotifyMentions))
 	require.NoError(t, s.SetSetting(domain.SettingAutoJoinChannels, "agent-sharkfin:all,general:mentions"))
@@ -1679,9 +1679,9 @@ func TestReadCursorsUpdatedAtAndLatestMessage(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, rc)
 
-	m1, err := s.SendMessage(chID, aliceID, "one", nil, nil, nil)
+	m1, _, err := s.SendMessage(chID, aliceID, "one", nil, nil, nil)
 	require.NoError(t, err)
-	m2, err := s.SendMessage(chID, aliceID, "two", nil, nil, nil)
+	m2, _, err := s.SendMessage(chID, aliceID, "two", nil, nil, nil)
 	require.NoError(t, err)
 
 	latest, err = s.GetLatestMessageID(chID)
@@ -1720,11 +1720,11 @@ func TestPublicNonMemberMentionUnreadAndSince(t *testing.T) {
 	privID, err := s.CreateChannel("unjoined-priv", false, []string{bobID}, "channel")
 	require.NoError(t, err)
 
-	_, err = s.SendMessage(pubID, bobID, "chatter", nil, nil, nil)
+	_, _, err = s.SendMessage(pubID, bobID, "chatter", nil, nil, nil)
 	require.NoError(t, err)
-	mentionID, err := s.SendMessage(pubID, bobID, "hey @alice", nil, []string{aliceID}, nil)
+	mentionID, _, err := s.SendMessage(pubID, bobID, "hey @alice", nil, []string{aliceID}, nil)
 	require.NoError(t, err)
-	_, err = s.SendMessage(privID, bobID, "secret @alice", nil, []string{aliceID}, nil)
+	_, _, err = s.SendMessage(privID, bobID, "secret @alice", nil, []string{aliceID}, nil)
 	require.NoError(t, err)
 
 	counts, err := s.GetUnreadCounts(aliceID)
@@ -1784,7 +1784,7 @@ func TestMessageReactions(t *testing.T) {
 	chID, err := s.CreateChannel("react-test", true, []string{aliceID, bobID}, "channel")
 	require.NoError(t, err)
 
-	msgID, err := s.SendMessage(chID, aliceID, "hello reactions", nil, nil, nil)
+	msgID, _, err := s.SendMessage(chID, aliceID, "hello reactions", nil, nil, nil)
 	require.NoError(t, err)
 
 	// Not found check
@@ -1972,7 +1972,7 @@ func TestTemporaryChannelWatches(t *testing.T) {
 	}
 	future := time.Now().Add(time.Hour).Truncate(time.Second)
 	past := time.Now().Add(-time.Second)
-	_, err = s.SendMessage(chID, bobID, "noise", nil, nil, nil)
+	_, _, err = s.SendMessage(chID, bobID, "noise", nil, nil, nil)
 	require.NoError(t, err)
 	replayed := func() int {
 		t.Helper()

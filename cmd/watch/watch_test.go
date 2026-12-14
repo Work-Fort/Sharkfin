@@ -156,6 +156,19 @@ func TestFormatNotification(t *testing.T) {
 	if gotID != wantID {
 		t.Fatalf("got %q, want %q", gotID, wantID)
 	}
+
+	withSeq := withID
+	withSeq.Seq = 7
+	if got, want := formatNotification(withSeq, nil, &watchOptions{format: "line", prefix: "inbox"}),
+		"inbox [#general#7] alice (agent): line1 line2 indent line3"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	dmSeq := dmMsg
+	dmSeq.ID, dmSeq.Seq = 99, 3
+	if got, want := formatNotification(dmSeq, nil, &watchOptions{format: "line"}),
+		"[dm:dm-alice-bob#3] bob (user): ping"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
 }
 
 func TestCursorLoadSave(t *testing.T) {

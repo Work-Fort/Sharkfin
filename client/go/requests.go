@@ -80,6 +80,16 @@ func (c *Client) RenameChannel(ctx context.Context, channel, newName string) err
 
 // SendMessage sends a message to a channel. Returns the message ID.
 func (c *Client) SendMessage(ctx context.Context, channel, body string, opts *SendOpts) (int64, error) {
+	sent, err := c.SendMessageResult(ctx, channel, body, opts)
+	if err != nil {
+		return 0, err
+	}
+	return sent.ID, nil
+}
+
+// SendMessageResult sends a message and returns its global id and
+// per-channel seq.
+func (c *Client) SendMessageResult(ctx context.Context, channel, body string, opts *SendOpts) (*SentMessage, error) {
 	d := map[string]any{
 		"channel": channel,
 		"body":    body,
@@ -95,15 +105,16 @@ func (c *Client) SendMessage(ctx context.Context, channel, body string, opts *Se
 	}
 	raw, err := c.request(ctx, "send_message", d)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var resp struct {
-		ID int64 `json:"id"`
-	}
+	var resp SentMessage
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return 0, err
+		return nil, err
 	}
-	return resp.ID, nil
+	if resp.Channel == "" {
+		resp.Channel = channel
+	}
+	return &resp, nil
 }
 
 // History retrieves message history for a channel.
@@ -115,6 +126,12 @@ func (c *Client) History(ctx context.Context, channel string, opts *HistoryOpts)
 		}
 		if opts.After != nil {
 			d["after"] = *opts.After
+		}
+		if opts.BeforeSeq != nil {
+			d["before_seq"] = *opts.BeforeSeq
+		}
+		if opts.AfterSeq != nil {
+			d["after_seq"] = *opts.AfterSeq
 		}
 		if opts.Limit != nil {
 			d["limit"] = *opts.Limit

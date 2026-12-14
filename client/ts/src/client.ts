@@ -25,6 +25,8 @@ import type {
   Handle,
   HandleChange,
   SendOptions,
+  SendMessageResult,
+  MessageTarget,
   Attachment,
   AttachmentUrl,
   AttachmentDisposition,
@@ -374,18 +376,28 @@ export class SharkfinClient extends Emitter {
 
   // --- Messages ---
 
+  /** Send a message and return its global id. See sendMessageResult for the per-channel seq. */
   async sendMessage(channel: string, body: string, opts?: SendOptions): Promise<number> {
+    return (await this.sendMessageResult(channel, body, opts)).id;
+  }
+
+  /** Send a message and return both its global id and per-channel seq (seq is undefined on older servers). */
+  async sendMessageResult(channel: string, body: string, opts?: SendOptions): Promise<SendMessageResult> {
     const d: Record<string, unknown> = { channel, body };
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     if (opts?.attachmentIds?.length) d.attachment_ids = opts.attachmentIds;
-    const data = (await this.request("send_message", d)) as { id: number };
-    return data.id;
+    const data = (await this.request("send_message", d)) as { id: number; seq?: number };
+    const result: SendMessageResult = { id: data.id };
+    if (typeof data.seq === "number" && data.seq > 0) result.seq = data.seq;
+    return result;
   }
 
   async history(channel: string, opts?: HistoryOptions): Promise<Message[]> {
     const d: Record<string, unknown> = { channel };
     if (opts?.before != null) d.before = opts.before;
     if (opts?.after != null) d.after = opts.after;
+    if (opts?.beforeSeq != null) d.before_seq = opts.beforeSeq;
+    if (opts?.afterSeq != null) d.after_seq = opts.afterSeq;
     if (opts?.limit != null) d.limit = opts.limit;
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     const data = (await this.request("history", d)) as { messages: unknown[] };
@@ -399,6 +411,20 @@ export class SharkfinClient extends Emitter {
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     const data = (await this.request("unread_messages", d)) as { messages: unknown[] };
     return (Array.isArray(data.messages) ? data.messages : []).map((m) => this.toMessage<Message>(m));
+  }
+
+  /**
+   * Fetch a single message by its per-channel sequence number
+   * (HTTP GET /api/v1/channels/{channel}/messages/{seq}). Rejects with
+   * SharkfinError (status 404) when no such message exists.
+   */
+  async getMessageBySeq(channel: string, seq: number): Promise<Message> {
+    const raw = await this.http(
+      `/api/v1/channels/${encodeURIComponent(channel)}/messages/${encodeURIComponent(String(seq))}`,
+    );
+    const m = this.toMessage<Message>(raw);
+    if (m.channel == null) m.channel = channel;
+    return m;
   }
 
   // --- Attachments ---
@@ -591,26 +617,35 @@ export class SharkfinClient extends Emitter {
   }
 
   // --- Reactions ---
+  //
+  // Each method accepts either a global message id or a { channel, seq }
+  // target. Seq targets are sent as `channel` + `seq` instead of `message_id`.
 
-  async addReaction(messageId: number, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_add", { message_id: messageId, emoji })) as unknown;
+  async addReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_add", { ...reactionTarget(target), emoji })) as unknown;
     return toCamel<ReactionResult>(data);
   }
 
-  async removeReaction(messageId: number, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_remove", { message_id: messageId, emoji })) as unknown;
+  async removeReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_remove", { ...reactionTarget(target), emoji })) as unknown;
     return toCamel<ReactionResult>(data);
   }
 
-  async toggleReaction(messageId: number, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_toggle", { message_id: messageId, emoji })) as unknown;
+  async toggleReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
+    const data = (await this.request("reaction_toggle", { ...reactionTarget(target), emoji })) as unknown;
     return toCamel<ReactionResult>(data);
   }
 
-  async listReactions(messageId: number): Promise<ReactionGroup[]> {
-    const data = (await this.request("reaction_list", { message_id: messageId })) as {
+  async listReactions(target: MessageTarget): Promise<ReactionGroup[]> {
+    const data = (await this.request("reaction_list", reactionTarget(target))) as {
       reactions?: ReactionGroup[];
     };
     return data.reactions ?? [];
   }
+}
+
+/** Wire fields identifying a reaction target message. */
+function reactionTarget(target: MessageTarget): Record<string, unknown> {
+  if (typeof target === "number") return { message_id: target };
+  return { channel: target.channel, seq: target.seq };
 }

@@ -107,12 +107,16 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 			served := cacheControl(fileServer)
 			mux.Handle("GET /{$}", served)
 			mux.Handle("GET /assets/", served)
-			mux.HandleFunc("GET /channels/{channel}", func(w http.ResponseWriter, r *http.Request) {
+			spa := func(w http.ResponseWriter, r *http.Request) {
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = "/"
 				r2.URL.RawPath = "/"
 				served.ServeHTTP(w, r2)
-			})
+			}
+			mux.HandleFunc("GET /channels/{channel}", spa)
+			// Short permalinks: /c/<channel> and /c/<channel>/<seq>.
+			mux.HandleFunc("GET /c/{channel}", spa)
+			mux.HandleFunc("GET /c/{channel}/{seq}", spa)
 		}
 	}
 }

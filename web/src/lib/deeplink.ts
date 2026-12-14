@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
+/**
+ * A deep-link target. `seq` is the per-channel message number (canonical);
+ * `messageId` is the legacy global message id, kept for old links. When both
+ * are present consumers prefer `seq`.
+ */
 export interface DeepLinkTarget {
   channel?: string;
+  seq?: number;
   messageId?: number;
+}
+
+/** Message identity used to build references: per-channel `seq`, falling back to global `id`. */
+export interface MessageRefSource {
+  seq?: number;
+  id?: number;
 }
 
 export interface DeepLinkDetail {
@@ -12,6 +24,7 @@ export interface DeepLinkDetail {
   search?: string;
   hash?: string;
   channel?: string;
+  seq?: number | string;
   messageId?: number | string;
   message_id?: number | string;
 }
@@ -48,6 +61,13 @@ function parseRouteString(route: string): DeepLinkTarget | null {
     const normalized = trimmed.startsWith('?') ? `/${trimmed}` : trimmed;
     const url = new URL(normalized, 'http://sharkfin.local');
     let channel = cleanChannel(url.searchParams.get('channel'));
+    let seq = parseMessageId(url.searchParams.get('seq'));
+    // /c/<channel>/<seq> (also under Scope's /forts/<fort>/chat mount).
+    const seqPathMatch = SEQ_PATH_RE.exec(url.pathname);
+    if (seqPathMatch) {
+      channel ??= cleanChannel(safeDecode(seqPathMatch[1]));
+      seq ??= parseMessageId(seqPathMatch[2]);
+    }
     if (!channel) {
       const channelPathMatch = /(?:^|\/)channels\/([^/]+)/.exec(url.pathname);
       if (channelPathMatch) {
@@ -64,21 +84,45 @@ function parseRouteString(route: string): DeepLinkTarget | null {
       parseMessageId(url.searchParams.get('message_id') ?? url.searchParams.get('messageId')) ??
       parseHashMessageId(url.hash);
 
-    if (!channel && messageId == null) return null;
-    return {
-      ...(channel ? { channel } : {}),
-      ...(messageId != null ? { messageId } : {}),
-    };
+    return compactTarget({ channel, seq, messageId });
   } catch {
     return null;
   }
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** `/c/<channel>[/<seq>]` at the end of a path, optionally under `/forts/<fort>/chat` or `/ui`. */
+const SEQ_PATH_RE = /(?:^|\/)c\/([^/?#]+)(?:\/(\d+))?\/?$/;
+
+function hasMessageRef(target: DeepLinkTarget): boolean {
+  return target.seq != null || target.messageId != null;
+}
+
+function compactTarget(target: DeepLinkTarget): DeepLinkTarget | null {
+  if (!target.channel && !hasMessageRef(target)) return null;
+  return {
+    ...(target.channel ? { channel: target.channel } : {}),
+    ...(target.seq != null ? { seq: target.seq } : {}),
+    ...(target.messageId != null ? { messageId: target.messageId } : {}),
+  };
+}
+
 function mergeTarget(base: DeepLinkTarget, extra: DeepLinkTarget | null): DeepLinkTarget {
   if (!extra) return base;
+  // The message reference (seq and/or legacy id) is taken as a unit from the
+  // first source that has one, so two sources cannot mix into a bogus target.
+  const ref = hasMessageRef(base) ? base : extra;
   return {
     channel: base.channel ?? extra.channel,
-    messageId: base.messageId ?? extra.messageId,
+    seq: ref.seq,
+    messageId: ref.messageId,
   };
 }
 
@@ -90,6 +134,7 @@ export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkT
 
   let target: DeepLinkTarget = {
     channel: cleanChannel(input.channel),
+    seq: parseMessageId(input.seq),
     messageId: parseMessageId(input.messageId ?? input.message_id),
   };
 
@@ -105,18 +150,14 @@ export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkT
   if (input.rawRoute) {
     target = mergeTarget(target, parseRouteString(input.rawRoute));
   }
-  if (input.hash && target.messageId == null) {
+  if (input.hash && !hasMessageRef(target)) {
     const hashMsgId = parseHashMessageId(input.hash);
     if (hashMsgId != null) {
       target.messageId = hashMsgId;
     }
   }
 
-  if (!target.channel && target.messageId == null) return null;
-  return {
-    ...(target.channel ? { channel: target.channel } : {}),
-    ...(target.messageId != null ? { messageId: target.messageId } : {}),
-  };
+  return compactTarget(target);
 }
 
 function normalizePermalinkBasePath(pathname?: string): string {
@@ -124,8 +165,27 @@ function normalizePermalinkBasePath(pathname?: string): string {
   if (basePath.startsWith('/channels/')) {
     basePath = '/';
   }
+  basePath = basePath.replace(/\/chat\/c\/[^/?#]+(?:\/\d+)?\/?$/, '/chat');
   basePath = basePath.replace(/\/chat\/[^/?#]+$/, '/chat');
+  if (/^\/c\/[^/?#]+(?:\/\d+)?\/?$/.test(basePath)) {
+    basePath = '/';
+  }
   return basePath;
+}
+
+function setMessageRefParams(params: URLSearchParams, target: DeepLinkTarget): void {
+  if (target.seq != null) {
+    params.set('seq', String(target.seq));
+  } else if (target.messageId != null) {
+    params.set('message_id', String(target.messageId));
+  }
+}
+
+/** Resolves the number used in a `#channel#N` reference: seq when known, else the global id. */
+function referenceNumber(message: MessageRefSource): number | undefined {
+  if (message.seq != null && message.seq > 0) return message.seq;
+  if (message.id != null && message.id > 0) return message.id;
+  return undefined;
 }
 
 /** Builds a canonical relative URL preserving Scope's /forts/<fort>/chat mount when present. */
@@ -133,16 +193,14 @@ export function buildCanonicalHistoryUrl(
   target: DeepLinkTarget,
   loc?: Pick<Location, 'pathname'>,
 ): string | null {
-  if (!target.channel && target.messageId == null) return null;
+  if (!target.channel && !hasMessageRef(target)) return null;
   const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
   const basePath = normalizePermalinkBasePath(locationObj?.pathname);
   const params = new URLSearchParams();
   if (target.channel) {
     params.set('channel', target.channel);
   }
-  if (target.messageId != null) {
-    params.set('message_id', String(target.messageId));
-  }
+  setMessageRefParams(params, target);
   return `${basePath}?${params.toString()}`;
 }
 
@@ -176,10 +234,12 @@ export function parseInAppPermalink(
 
     const hasParam =
       parsed.searchParams.has('channel') ||
+      parsed.searchParams.has('seq') ||
       parsed.searchParams.has('message_id') ||
       parsed.searchParams.has('messageId');
     const hasChannelPath =
       /(?:^|\/)channels\/[^/]+/.test(parsed.pathname) ||
+      /^(?:\/forts\/[^/]+\/chat)?\/c\/[^/?#]+(?:\/\d+)?\/?$/.test(parsed.pathname) ||
       /^(?:\/forts\/[^/]+)?\/chat(?:\/[^/?#]+)?\/?$/.test(parsed.pathname);
     const hasMsgHash = /^#(?:msg-|message-)\d+$/i.test(parsed.hash);
 
@@ -190,21 +250,27 @@ export function parseInAppPermalink(
   }
 }
 
-/** Formats a canonical in-chat message reference (`#channel#id`). */
-export function formatMessageReference(channel: string, messageId: number): string {
-  return `#${channel}#${messageId}`;
+/**
+ * Formats a canonical in-chat message reference (`#channel#seq`). Falls back to
+ * the global id when the server did not supply a seq (older servers).
+ */
+export function formatMessageReference(channel: string, message: MessageRefSource): string {
+  const n = referenceNumber(message);
+  return n != null ? `#${channel}#${n}` : `#${channel}`;
 }
 
-/** Formats a reply insert snippet (`@author #channel#id`) for the composer. */
-export function formatReplyReference(from: string, channel: string, messageId: number): string {
-  const ref = formatMessageReference(channel, messageId);
+/** Formats a reply insert snippet (`@author #channel#seq`) for the composer. */
+export function formatReplyReference(from: string, channel: string, message: MessageRefSource): string {
+  const ref = formatMessageReference(channel, message);
   const author = from.trim().replace(/^@+/, '');
   return author ? `@${author} ${ref}` : ref;
 }
 
 /**
  * Converts a standalone same-origin or relative Sharkfin/Scope message permalink
- * into its compact `#channel#id` (or `#channel`) form for pasting into chat.
+ * into its compact `#channel#seq` (or `#channel`) form for pasting into chat.
+ * Legacy `message_id` permalinks carry a global id, which is not a valid
+ * `#channel#N` reference, so they are left as links.
  */
 export function formatPastedPermalink(
   pasted: string,
@@ -214,25 +280,29 @@ export function formatPastedPermalink(
   if (!trimmed || /\s/.test(trimmed)) return null;
   const target = parseInAppPermalink(trimmed, loc);
   if (!target?.channel) return null;
-  if (target.messageId != null) {
-    return formatMessageReference(target.channel, target.messageId);
+  if (target.seq != null) {
+    return formatMessageReference(target.channel, { seq: target.seq });
   }
+  if (target.messageId != null) return null;
   return `#${target.channel}`;
 }
 
-/** Builds a shareable permalink for a message using the current host/path context. */
+/**
+ * Builds a shareable permalink for a message using the current host/path
+ * context: `?channel=<ch>&seq=<seq>`, or `?channel=<ch>&message_id=<id>` when
+ * the message has no seq (older servers).
+ */
 export function buildMessagePermalink(
   channel: string,
-  messageId: number,
+  message: MessageRefSource,
   loc?: Pick<Location, 'origin' | 'pathname'>,
 ): string {
   const locationObj = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
   const origin = locationObj?.origin && locationObj.origin !== 'null' ? locationObj.origin : '';
   const basePath = normalizePermalinkBasePath(locationObj?.pathname);
-  const params = new URLSearchParams({
-    channel,
-    message_id: String(messageId),
-  });
+  const params = new URLSearchParams({ channel });
+  const seq = message.seq != null && message.seq > 0 ? message.seq : undefined;
+  setMessageRefParams(params, { seq, messageId: seq == null ? message.id : undefined });
   return `${origin}${basePath}?${params.toString()}`;
 }
 

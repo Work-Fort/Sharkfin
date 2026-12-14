@@ -185,9 +185,9 @@ describe('parseMessageSegments', () => {
 
     expect(segs).toEqual([
       { type: 'text', value: 'See ' },
-      { type: 'message-ref', channel: 'sharkfin', messageId: 1442, label: '#sharkfin#1442', navigable: true },
+      { type: 'message-ref', channel: 'sharkfin', seq: 1442, label: '#sharkfin#1442', navigable: true },
       { type: 'text', value: ', ' },
-      { type: 'message-ref', channel: 'human-needed', messageId: 99, label: '#human-needed/99', navigable: true },
+      { type: 'message-ref', channel: 'human-needed', seq: 99, label: '#human-needed/99', navigable: true },
       { type: 'text', value: ', ' },
       { type: 'channel', value: 'sharkfin', navigable: true },
       { type: 'text', value: ', and #unknown#12' },

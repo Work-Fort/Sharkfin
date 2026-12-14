@@ -128,10 +128,57 @@ func TestReact_ValidationErrors(t *testing.T) {
 		{"42", "--remove", "--toggle"},
 		{"42", "👍", "--list"},
 		{"42", "--format", "xml"},
+		{"sharkfin#0"},
+		{"sharkfin#x"},
+		{"a#b#3"},
+		{"-c", "sharkfin", "sharkfin#3"},
 	}
 	for _, args := range cases {
 		cmd := NewReactCmd()
 		cmd.SetArgs(args)
 		require.Error(t, cmd.Execute(), "args=%v", args)
 	}
+}
+
+func TestReact_ChannelSeqTargets(t *testing.T) {
+	var gotMethod, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		_, _ = w.Write([]byte(`{"message_id":900,"seq":42,"channel":"sharkfin","emoji":"👍","added":true,"changed":true,"reactions":[]}`))
+	}))
+	defer srv.Close()
+	setupReactCreds(t, srv.URL)
+
+	for _, args := range [][]string{
+		{"sharkfin#42"},
+		{"#sharkfin#42"},
+		{"sharkfin/42"},
+		{"-c", "sharkfin", "42"},
+		{"--channel", "#sharkfin", "42"},
+	} {
+		cmd := NewReactCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs(args)
+		require.NoError(t, cmd.Execute(), "%v", args)
+		require.Equal(t, http.MethodPost, gotMethod, "%v", args)
+		require.Equal(t, "/api/v1/channels/sharkfin/messages/42/reactions", gotPath, "%v", args)
+		require.Equal(t, "reacted #sharkfin#42 emoji=👍 action=added channel=sharkfin\n", out.String(), "%v", args)
+	}
+
+	cmd := NewReactCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"sharkfin#42", "--list"})
+	require.NoError(t, cmd.Execute())
+	require.Equal(t, http.MethodGet, gotMethod)
+	require.Equal(t, "#sharkfin#42 (no reactions)\n", out.String())
+
+	cmd = NewReactCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"sharkfin#42", "--remove"})
+	require.NoError(t, cmd.Execute())
+	require.Equal(t, http.MethodDelete, gotMethod)
+	require.Equal(t, "/api/v1/channels/sharkfin/messages/42/reactions/👍", gotPath)
 }

@@ -57,6 +57,8 @@ export interface ReactionGroup {
 /** Result of reaction_add / reaction_remove / reaction_toggle RPC. */
 export interface ReactionResult {
   messageId: number;
+  /** Per-channel sequence number of the reacted message (newer servers). */
+  seq?: number;
   channel: string;
   channelUuid?: string;
   emoji: string;
@@ -71,6 +73,8 @@ export interface ReactionEvent {
   channelUuid?: string;
   channelType: string;
   messageId: number;
+  /** Per-channel sequence number of the reacted message (newer servers). */
+  seq?: number;
   emoji: string;
   username: string;
   reactions: ReactionGroup[];
@@ -79,6 +83,11 @@ export interface ReactionEvent {
 /** Message from history or unread_messages response. Wire format uses snake_case. */
 export interface Message {
   id?: number;
+  /**
+   * Per-channel sequential message number (1..N within the channel or DM).
+   * Older servers omit it; treat missing/0 as unknown and fall back to `id`.
+   */
+  seq?: number;
   channel?: string;
   from: string;
   fromType?: string;
@@ -94,6 +103,8 @@ export interface Message {
 /** Payload of a message.new broadcast. */
 export interface BroadcastMessage {
   id: number;
+  /** Per-channel sequential message number. Missing/0 on older servers. */
+  seq?: number;
   channel: string;
   channelUuid?: string;
   channelType: string;
@@ -282,10 +293,29 @@ export interface SendOptions {
   attachmentIds?: string[];
 }
 
-/** Options for history. */
+/** Result of sendMessageResult. */
+export interface SendMessageResult {
+  /** Global message id. */
+  id: number;
+  /** Per-channel sequential message number. Undefined on older servers. */
+  seq?: number;
+}
+
+/**
+ * Identifies a message either by global id or by channel + per-channel seq.
+ */
+export type MessageTarget = number | { channel: string; seq: number };
+
+/**
+ * Options for history. `before`/`after` are global message ids;
+ * `beforeSeq`/`afterSeq` are per-channel sequence numbers. The two
+ * families are mutually exclusive (the server rejects mixing them).
+ */
 export interface HistoryOptions {
   before?: number;
   after?: number;
+  beforeSeq?: number;
+  afterSeq?: number;
   limit?: number;
   threadId?: number;
 }

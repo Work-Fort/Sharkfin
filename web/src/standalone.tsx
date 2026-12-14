@@ -165,10 +165,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           channels.setActiveChannel(resolved);
         }
       }
-      if (target.messageId != null) {
+      if (target.seq != null || target.messageId != null) {
         window.dispatchEvent(
           new CustomEvent('workfort:deep-link', {
-            detail: { rawRoute: window.location.href, channel: target.channel, messageId: target.messageId },
+            detail: {
+              rawRoute: window.location.href,
+              channel: target.channel,
+              ...(target.seq != null ? { seq: target.seq } : { messageId: target.messageId }),
+            },
           }),
         );
       }
@@ -196,7 +200,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         window.focus();
         window.dispatchEvent(
           new CustomEvent('workfort:deep-link', {
-            detail: { channel: msg.channel, messageId: msg.id },
+            detail: msg.seq ? { channel: msg.channel, seq: msg.seq } : { channel: msg.channel, messageId: msg.id },
           }),
         );
         n.close();
@@ -263,9 +267,13 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     const currentTarget = parseDeepLink(window.location.href);
     const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';
     const keepMsgId =
-      currentTarget?.channel === active && currentTarget.messageId != null
-        ? `&message_id=${currentTarget.messageId}`
-        : '';
+      currentTarget?.channel !== active
+        ? ''
+        : currentTarget.seq != null
+          ? `&seq=${currentTarget.seq}`
+          : currentTarget.messageId != null
+            ? `&message_id=${currentTarget.messageId}`
+            : '';
     const nextUrl = `${basePath}?channel=${encodeURIComponent(active)}${keepMsgId}`;
     const currentRelative = `${window.location.pathname}${window.location.search}`;
     if (currentRelative === nextUrl) {
@@ -279,7 +287,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       (chList.some((c) => c.name === prevRef || c.uuid === prevRef) ||
         dmList.some((d) => d.channel === prevRef));
     const shouldReplace =
-      fromPopstate || !prevRef || !prevStillExists || window.location.pathname.startsWith('/channels/');
+      fromPopstate ||
+      !prevRef ||
+      !prevStillExists ||
+      window.location.pathname.startsWith('/channels/') ||
+      window.location.pathname.startsWith('/c/');
     fromPopstate = false;
     if (shouldReplace) {
       window.history.replaceState(null, '', nextUrl);

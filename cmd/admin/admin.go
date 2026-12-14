@@ -19,6 +19,8 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/infra"
 )
 
+var lineCollapser = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
+
 func openStore() (domain.Store, error) {
 	dsn := viper.GetString("db")
 	if dsn == "" {
@@ -51,6 +53,9 @@ func NewAdminCmd() *cobra.Command {
 		newPolicyCmd(),
 		newUserCmd(),
 		newChannelCmd(),
+		newSeqMapCmd(),
+		newRewriteRefsCmd(),
+		newRewriteTextCmd(),
 	)
 
 	return cmd

@@ -119,7 +119,7 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 	// Offline @all sent before bob connects: replay ?since=0 should deliver active mention to bob,
 	// nothing to muted, nothing to outsider, and nothing to sender alice.
 	mentionIDs, mentionNames := resolveMentions(store, chID, alice.ID, "@all release check")
-	msgID, err := store.SendMessage(chID, alice.ID, "@all release check", nil, mentionIDs, nil)
+	msgID, _, err := store.SendMessage(chID, alice.ID, "@all release check", nil, mentionIDs, nil)
 	require.NoError(t, err)
 
 	// Check unread MentionCount increments for bob, NOT alice or outsider.
@@ -184,7 +184,7 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 	liveMentionIDs, liveMentionNames := resolveMentions(store, chID, alice.ID, "live ping @all")
 	require.Equal(t, mentionIDs, liveMentionIDs)
 	require.Equal(t, mentionNames, liveMentionNames)
-	liveID, err := store.SendMessage(chID, alice.ID, "live ping @all", nil, liveMentionIDs, nil)
+	liveID, _, err := store.SendMessage(chID, alice.ID, "live ping @all", nil, liveMentionIDs, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{
 		ID: liveID, ChannelID: ch.ID, IdentityID: alice.ID, From: "alice", FromType: "user", Body: "live ping @all", CreatedAt: time.Now(),

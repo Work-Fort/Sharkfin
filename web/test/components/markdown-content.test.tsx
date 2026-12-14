@@ -118,4 +118,20 @@ describe('MarkdownContent', () => {
     expect(evRel.defaultPrevented).toBe(true);
     expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'general', messageId: 9 });
   });
+
+  it('intercepts seq permalinks (?seq= and /c/<channel>/<seq>) as in-app deep links', () => {
+    const onNavigateDeepLink = vi.fn();
+    const el = renderInto(() => (
+      <MarkdownContent
+        content={`See [q](?channel=sharkfin&seq=42) and [path](/c/general/9)`}
+        onNavigateDeepLink={onNavigateDeepLink}
+      />
+    ));
+    const links = Array.from(el.querySelectorAll('void-prose a')) as HTMLAnchorElement[];
+    expect(links).toHaveLength(2);
+    links[0].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'sharkfin', seq: 42 });
+    links[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'general', seq: 9 });
+  });
 });

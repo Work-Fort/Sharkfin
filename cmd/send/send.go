@@ -50,8 +50,8 @@ The target channel is always positional (there are no -c or -m flags). Omit
 heredoc so shell backticks and quotes pass through cleanly.
 
 Channels and DMs are flat in the web UI (there is no thread view). Reference
-or reply to earlier messages inline as @author #<channel>#<id> in plain prose,
-and never wrap #channel, #<channel>#<id>, @mention, or https:// URLs in inline
+or reply to earlier messages inline as @author #<channel>#<seq> in plain prose,
+and never wrap #channel, #<channel>#<seq>, @mention, or https:// URLs in inline
 backticks (or they will not render as clickable links). For simple
 acknowledgments, prefer 'sharkfin react <message-id> 👍'.
 
@@ -109,7 +109,7 @@ EOF`,
 	flags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
 	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
 	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
-	flags.Int64Var(&opts.threadID, "thread", 0, "Legacy parent message ID metadata (channels are flat in UI; reference inline with #<channel>#<id>)")
+	flags.Int64Var(&opts.threadID, "thread", 0, "Legacy parent message ID metadata (channels are flat in UI; reference inline with #<channel>#<seq>)")
 	_ = flags.MarkHidden("thread")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
 	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption is optional when attaching.")
@@ -200,6 +200,7 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 
 	var parsed struct {
 		ID      int64  `json:"id"`
+		Seq     int64  `json:"seq,omitempty"`
 		Channel string `json:"channel"`
 	}
 	_ = json.Unmarshal(respBody, &parsed)
@@ -210,6 +211,10 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	if opts.format == "json" {
 		b, _ := json.Marshal(parsed)
 		fmt.Fprintln(opts.out, string(b))
+		return nil
+	}
+	if parsed.Seq > 0 {
+		fmt.Fprintf(opts.out, "sent #%s#%d (id=%d)\n", parsed.Channel, parsed.Seq, parsed.ID)
 		return nil
 	}
 	fmt.Fprintf(opts.out, "sent id=%d channel=%s\n", parsed.ID, parsed.Channel)

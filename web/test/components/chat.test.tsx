@@ -265,7 +265,7 @@ describe('SharkfinChat', () => {
       { uuid: 'uuid-gen', name: 'general', public: true, member: true },
       { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
     ]);
-    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+    mocks.loadAroundMessage.mockImplementationOnce(async ({ messageId: id }: { messageId: number }) => {
       mocks.setMessages([
         { id, channel: 'sharkfin', from: 'kazw', body: 'deep linked msg', sentAt: '2026-12-12T00:00:00Z' },
       ]);
@@ -276,7 +276,7 @@ describe('SharkfinChat', () => {
     await new Promise(r => setTimeout(r, 100));
 
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
-    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(42);
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith({ messageId: 42 });
     expect(el.querySelector('[data-message-id="42"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
   });
 
@@ -285,7 +285,7 @@ describe('SharkfinChat', () => {
       { uuid: 'uuid-gen', name: 'general', public: true, member: true },
       { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
     ]);
-    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+    mocks.loadAroundMessage.mockImplementationOnce(async ({ messageId: id }: { messageId: number }) => {
       mocks.setMessages([
         { id, channel: 'sharkfin', from: 'alice', body: 'linked msg', sentAt: '2026-12-12T00:00:00Z' },
       ]);
@@ -306,7 +306,7 @@ describe('SharkfinChat', () => {
     await new Promise(r => setTimeout(r, 50));
 
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
-    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(77);
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith({ messageId: 77 });
     expect(el.querySelector('[data-message-id="77"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
   });
 
@@ -323,10 +323,10 @@ describe('SharkfinChat', () => {
     await new Promise(r => setTimeout(r, 50));
 
     let channelAtLoadTime = '';
-    mocks.loadAroundMessage.mockImplementationOnce(async (id: number) => {
+    mocks.loadAroundMessage.mockImplementationOnce(async ({ seq }: { seq: number }) => {
       channelAtLoadTime = mocks.getActiveChannel();
       mocks.setMessages([
-        { id, channel: 'sharkfin', from: 'alice', body: 'target message', sentAt: '2026-12-13T08:00:00Z' },
+        { id: 90001, seq, channel: 'sharkfin', from: 'alice', body: 'target message', sentAt: '2026-12-13T08:00:00Z' },
       ]);
       return true;
     });
@@ -337,8 +337,32 @@ describe('SharkfinChat', () => {
     await new Promise(r => setTimeout(r, 50));
 
     expect(channelAtLoadTime).toBe('sharkfin');
-    expect(mocks.loadAroundMessage).toHaveBeenCalledWith(3027);
-    expect(el.querySelector('[data-message-id="3027"]')?.classList.contains('sf-msg--highlighted')).toBe(true);
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith({ seq: 3027 });
+    const target = el.querySelector('[data-message-seq="3027"]');
+    expect(target?.getAttribute('data-message-id')).toBe('90001');
+    expect(target?.classList.contains('sf-msg--highlighted')).toBe(true);
+  });
+
+  it('opens an initial /c/<channel>/<seq> route and highlights the message with that seq', async () => {
+    mocks.setChannels([
+      { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+      { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    ]);
+    mocks.loadAroundMessage.mockImplementationOnce(async ({ seq }: { seq: number }) => {
+      mocks.setMessages([
+        { id: 500, seq: seq - 1, channel: 'sharkfin', from: 'kazw', body: 'before', sentAt: '2026-12-12T00:00:00Z' },
+        { id: 512, seq, channel: 'sharkfin', from: 'kazw', body: 'deep linked msg', sentAt: '2026-12-12T00:00:01Z' },
+      ]);
+    });
+    const el = renderInto(() => (
+      <SharkfinChat connected={true} route="/forts/default/chat/c/sharkfin/12" />
+    ));
+    await new Promise(r => setTimeout(r, 100));
+
+    expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+    expect(mocks.loadAroundMessage).toHaveBeenCalledWith({ seq: 12 });
+    expect(el.querySelector('.sf-msg--highlighted')?.getAttribute('data-message-seq')).toBe('12');
+    expect(el.querySelector('.sf-msg--highlighted')?.getAttribute('data-message-id')).toBe('512');
   });
 
   it('re-renders @handle mention pills live with holder tooltip on handle.changed without reload', async () => {
