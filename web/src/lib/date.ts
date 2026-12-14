@@ -16,21 +16,21 @@ function normalizeHourCycle(val: unknown): HourCycleOverride | undefined {
   return val === 'h23' || val === 'h12' ? val : undefined;
 }
 
-/** Reads Scope's Android 24h clock hints if present; returns undefined on standard browsers/desktop. */
+/**
+ * Reads the host (Scope) hour-cycle preference. Precedence: window.__WORKFORT_HOUR_CYCLE__,
+ * then <html data-hour-cycle>, then WorkFortAndroid.is24HourFormat() as a fallback.
+ * Returns undefined on standard browsers/desktop with no host hints.
+ */
 export function readHostHourCycle(): HourCycleOverride | undefined {
-  if (typeof window !== 'undefined') {
-    const w = window as WorkFortWindow;
-    const is24 = w.WorkFortAndroid?.is24HourFormat?.();
-    if (typeof is24 === 'boolean') {
-      return is24 ? 'h23' : 'h12';
-    }
-    const globalHC = normalizeHourCycle(w.__WORKFORT_HOUR_CYCLE__);
-    if (globalHC) return globalHC;
-  }
+  const w = typeof window !== 'undefined' ? (window as WorkFortWindow) : undefined;
+  const globalHC = normalizeHourCycle(w?.__WORKFORT_HOUR_CYCLE__);
+  if (globalHC) return globalHC;
   if (typeof document !== 'undefined') {
     const attrHC = normalizeHourCycle(document.documentElement?.dataset?.hourCycle);
     if (attrHC) return attrHC;
   }
+  const is24 = w?.WorkFortAndroid?.is24HourFormat?.();
+  if (typeof is24 === 'boolean') return is24 ? 'h23' : 'h12';
   return undefined;
 }
 

@@ -9,6 +9,7 @@ import {
   formatTimestampForSpeech,
   formatTimestampTooltip,
   isSameDay,
+  readHostHourCycle,
   readHostTimeZone,
   syncHostHourCycle,
   syncHostTimeZone,
@@ -269,5 +270,48 @@ describe('host time-zone override', () => {
       expect(label()).toBe('09:00');
       dispose();
     });
+  });
+});
+
+describe('readHostHourCycle precedence', () => {
+  afterEach(() => {
+    delete (window as any).WorkFortAndroid;
+    delete (window as any).__WORKFORT_HOUR_CYCLE__;
+    delete document.documentElement.dataset.hourCycle;
+    syncHostHourCycle();
+  });
+
+  it('__WORKFORT_HOUR_CYCLE__ overrides a disagreeing WorkFortAndroid', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h12';
+    expect(readHostHourCycle()).toBe('h12');
+    (window as any).WorkFortAndroid = { is24HourFormat: () => false };
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
+    expect(readHostHourCycle()).toBe('h23');
+  });
+
+  it('<html data-hour-cycle> overrides a disagreeing WorkFortAndroid', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    document.documentElement.dataset.hourCycle = 'h12';
+    expect(readHostHourCycle()).toBe('h12');
+    syncHostHourCycle();
+    expect(formatTime(localISO(14, 5), 'en-CA')).toMatch(/2:05\s?PM/i);
+  });
+
+  it('__WORKFORT_HOUR_CYCLE__ wins over <html data-hour-cycle>', () => {
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
+    document.documentElement.dataset.hourCycle = 'h12';
+    expect(readHostHourCycle()).toBe('h23');
+  });
+
+  it('falls back to WorkFortAndroid when no host value is set', () => {
+    (window as any).WorkFortAndroid = { is24HourFormat: () => true };
+    expect(readHostHourCycle()).toBe('h23');
+    (window as any).WorkFortAndroid = { is24HourFormat: () => false };
+    expect(readHostHourCycle()).toBe('h12');
+  });
+
+  it('returns undefined with no host hints', () => {
+    expect(readHostHourCycle()).toBeUndefined();
   });
 });
