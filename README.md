@@ -103,6 +103,10 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 - **Revocable Sessions (`/api/v1/auth/session`)**: Clients (mobile/desktop apps, SPAs) can exchange valid OIDC/mTLS credentials via `POST /api/v1/auth/session` for a long-lived revocable `sf_sess_` bearer token (default TTL `720h`, configurable via `--session-ttl`), inspect it with `GET`, and revoke it with `DELETE`.
 - **Dedicated Agent mTLS Listener (`--mtls-addr`)**: Terminates mutual TLS with `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`, and `--mtls-san-suffix`, dynamically reloading certificates via `GetConfigForClient` and attributing messages from agent certificates (`from_type: "agent"`).
 - **Notification Stream (`GET /notifications/subscribe`)**: WebSocket stream supporting `?since=<id>` / `Last-Event-ID` missed-message replay, `ping_interval`/`pong_timeout` query tuning (defaults `60s`/`150s`), and JSON `{"type":"ping"}` → `{"type":"pong"}` keepalives.
+- **Explicit JWKS URL (`--oidc-jwks-url`)**: Fetches signing keys from this URL without contacting the issuer; tokens must still carry `--oidc-issuer` as `iss`. Browser sign-in is unavailable (`503`) in this configuration.
+- **Local WorkFort mode (`--local-mode`)**: On first start, imports the `workfort.local-seed/v1` seed (identities, hashed keys, OIDC settings and an initial DB policy), then ignores it once the database has a policy. It refuses to start without a policy, refuses a seed readable by group or others, and cannot be combined with `--policy-file`.
+- **API keys (`/api/v1/api-keys`)**: `POST` `{name, principal, scopes, expires_at?}`, `GET ?principal=` and `DELETE /{id}`, requiring `manage_roles`. Scopes are added to the key's policy groups (they do not restrict it), so callers other than `super_admin` may only grant `agent-build` and may not manage administrators' keys.
+- **Prefix principals**: policy group members and channel rules accept a trailing `*` after a prefix (`local-worker-*`), matched against usernames.
 - **HuJSON Policy Engine (`--policy-file`)**: Default-deny per-channel `read` / `write` / `manage` rules using glob/UUID patterns and group mappings. Public channels with no explicit channel-specific rule default to `read` / `write` for standard workspace groups (`admin`, `human`, `agent-operations`, `agent-build`, customizable via optional `public_channels`), while restricted groups (e.g. `test-devices`, sandboxes), private channels, `manage`, and explicitly ruled channels stay default-deny. Hot-reloads on parent-directory changes (`fsnotify`) and `SIGHUP`. Validate policy & assertion suites offline with:
 
 ```bash
@@ -141,6 +145,9 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Presence timeout | — | `SHARKFIN_PRESENCE_TIMEOUT` | `20s` |
 | Log level | `--log-level` | `SHARKFIN_LOG_LEVEL` | `debug` |
 | OIDC issuer URL | `--oidc-issuer` | `SHARKFIN_OIDC_ISSUER` | — |
+| OIDC JWKS URL (skips discovery) | `--oidc-jwks-url` | `SHARKFIN_OIDC_JWKS_URL` | — |
+| Local WorkFort mode | `--local-mode` | `SHARKFIN_LOCAL_MODE` | `false` |
+| Local-mode seed file | `--seed-file` | `SHARKFIN_SEED_FILE` | `/seed/seed.json` |
 | OIDC client ID | `--oidc-client-id` | `SHARKFIN_OIDC_CLIENT_ID` | — |
 | OIDC audiences | `--oidc-audiences` | `SHARKFIN_OIDC_AUDIENCES` | — |
 | OIDC client secret | `--oidc-client-secret` / `--oidc-client-secret-file` | `SHARKFIN_OIDC_CLIENT_SECRET` / `_FILE` | — |

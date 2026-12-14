@@ -40,6 +40,8 @@ type ServerConfig struct {
 	AlertmanagerChannel       string
 	SeedChannels              []string
 	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
+	// RequirePolicy refuses to start when no policy is loaded.
+	RequirePolicy bool
 }
 
 type Server struct {
@@ -135,6 +137,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 	}
 
+	if cfg.RequirePolicy && polReloader.Current() == nil {
+		cleanupOnErr()
+		return nil, errors.New("no policy is loaded: refusing to start without one")
+	}
+
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
 
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
@@ -216,6 +223,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("PUT /api/v1/admin/policy", mw(http.HandlerFunc(rest.handleAdminSetPolicy)))
 		mux.Handle("POST /api/v1/admin/policy/import", mw(http.HandlerFunc(rest.handleAdminImportPolicy)))
 		mux.Handle("GET /api/v1/admin/policy/revisions", mw(http.HandlerFunc(rest.handleAdminListPolicyRevisions)))
+		mux.Handle("POST /api/v1/api-keys", mw(http.HandlerFunc(rest.handleCreateAPIKey)))
+		mux.Handle("GET /api/v1/api-keys", mw(http.HandlerFunc(rest.handleListAPIKeys)))
+		mux.Handle("DELETE /api/v1/api-keys/{id}", mw(http.HandlerFunc(rest.handleRevokeAPIKey)))
 		mux.Handle("GET /api/v1/handles", mw(http.HandlerFunc(rest.handleListHandles)))
 		mux.Handle("GET /api/v1/handles/{slug}", mw(http.HandlerFunc(rest.handleGetHandle)))
 		mux.Handle("POST /api/v1/handles/{slug}/claim", mw(http.HandlerFunc(rest.handleClaimHandle)))
