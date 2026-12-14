@@ -87,6 +87,8 @@ export interface Message {
   threadId?: number;
   mentions?: string[];
   reactions?: ReactionGroup[];
+  /** Media attached to the message, in order. */
+  attachments?: Attachment[];
 }
 
 /** Payload of a message.new broadcast. */
@@ -101,6 +103,70 @@ export interface BroadcastMessage {
   sentAt: string;
   threadId?: number;
   mentions?: string[];
+  /** Media attached to the message, in order. */
+  attachments?: Attachment[];
+}
+
+/**
+ * An uploaded media file: pending (returned by uploadAttachment, not yet
+ * sent) or attached to a message.
+ *
+ * `url` is a short-lived signed URL. Relative server URLs ("/media/...")
+ * are resolved against the client's HTTP base URL, so `url` is absolute
+ * when set. Refresh it with attachmentUrls() once `urlExpiresAt` passes.
+ */
+export interface Attachment {
+  id: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  /** Whether the content type may be rendered inline. */
+  inline: boolean;
+  url?: string;
+  /** URL expiry, ISO 8601 UTC. */
+  urlExpiresAt?: string;
+}
+
+/** One entry of an attachmentUrls() result. */
+export interface AttachmentUrl {
+  url: string;
+  /** URL expiry, ISO 8601 UTC. */
+  urlExpiresAt: string;
+}
+
+/** Disposition for attachmentUrls(); "inline" is downgraded server-side for non-inline types. */
+export type AttachmentDisposition = "inline" | "attachment";
+
+/** Upload body accepted by uploadAttachment. Blobs/Files and streams are not buffered. */
+export type AttachmentBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
+
+/** Options for uploadAttachment. */
+export interface UploadOptions {
+  /** File name. Defaults to File.name when uploading a File. */
+  filename?: string;
+  /** Declared MIME type (the server sniffs and may override). Defaults to Blob.type or application/octet-stream. */
+  contentType?: string;
+  /** Client-side hints, used only when the server cannot read them from the file. */
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  signal?: AbortSignal;
+}
+
+/** Server media settings from GET /api/v1/media/config. Only `enabled` is set when media is disabled. */
+export interface MediaConfig {
+  enabled: boolean;
+  maxUploadBytes?: number;
+  maxAttachments?: number;
+  inlineTypes?: string[];
+  pendingTtlSeconds?: number;
+  imageUrlTtlSeconds?: number;
+  avUrlTtlSeconds?: number;
+  uploadRatePerMinute?: number;
+  supportsRangeRequests?: boolean;
 }
 
 /** Payload of a channel.renamed broadcast. */
@@ -212,6 +278,8 @@ export interface HandleChange {
 /** Options for sendMessage. */
 export interface SendOptions {
   threadId?: number;
+  /** Pending upload ids (from uploadAttachment) to attach, in order. Body may be empty when set. */
+  attachmentIds?: string[];
 }
 
 /** Options for history. */
@@ -235,6 +303,14 @@ export interface ClientOptions {
   reconnect?: boolean | ((attempt: number) => number);
   logger?: Pick<Console, "log" | "warn" | "error">;
   WebSocket?: typeof WebSocket;
+  /**
+   * HTTP base URL for REST calls (uploads) and for resolving relative media
+   * URLs. Defaults to the WebSocket URL with ws(s) → http(s) and a trailing
+   * "/ws" removed.
+   */
+  baseUrl?: string;
+  /** fetch implementation for REST calls. Defaults to globalThis.fetch. */
+  fetch?: typeof fetch;
 }
 
 /** Wire envelope (internal). */

@@ -124,6 +124,28 @@ type MentionGroupStore interface {
 	ExpandMentionGroups(slugs []string) (map[string][]string, error)
 }
 
+// AttachmentStore persists media attachment metadata. Blobs live in a
+// separate media backend.
+type AttachmentStore interface {
+	CreateAttachment(a *Attachment) error
+	GetAttachment(id string) (*Attachment, error)
+	// GetAttachments returns the rows for ids that exist (missing ids are omitted).
+	GetAttachments(ids []string) ([]Attachment, error)
+	// DeletePendingAttachment deletes a pending row owned by uploaderID in
+	// channelID. It reports whether a row was deleted and returns it.
+	DeletePendingAttachment(id, uploaderID string, channelID int64) (*Attachment, error)
+	// SendMessageWithAttachments inserts a message and atomically binds the
+	// given pending attachments (same uploader and channel) to it. Any id that
+	// cannot be bound fails the whole send with ErrAttachmentUnavailable.
+	SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, error)
+	// ListStalePendingAttachments returns pending rows created before cutoff.
+	ListStalePendingAttachments(cutoff time.Time, limit int) ([]Attachment, error)
+	// DeleteAttachmentRow removes a pending row by id (used by the sweeper,
+	// which deletes the row before its blob). It never removes attached rows
+	// and returns ErrAttachmentUnavailable when no pending row was removed.
+	DeleteAttachmentRow(id string) error
+}
+
 type SettingsStore interface {
 	GetSetting(key string) (string, error)
 	SetSetting(key, value string) error
@@ -152,6 +174,7 @@ type Store interface {
 	RoleStore
 	MentionGroupStore
 	SettingsStore
+	AttachmentStore
 	WebhookStore
 	SessionStore
 	PolicyStore

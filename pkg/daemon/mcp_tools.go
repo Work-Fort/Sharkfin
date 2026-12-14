@@ -70,9 +70,10 @@ func newSendMessageTool() mcp.Tool {
 	return mcp.NewTool("send_message",
 		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<id> in plain prose (do not wrap #channel, #<channel>#<id>, @mention, or URLs in backticks)."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
-		mcp.WithString("message", mcp.Required(), mcp.Description("Message text (UTF-8)")),
+		mcp.WithString("message", mcp.Description("Message text (UTF-8). Required unless attachment_ids is given.")),
 		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<id>)")),
 		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...})")),
+		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 	)
 }
 

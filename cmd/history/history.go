@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/Work-Fort/sharkfin/pkg/config"
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
 const (
@@ -55,20 +56,22 @@ type message struct {
 	From     string
 	FromType string
 	Body     string
+	Attach   []media.TagInfo
 	raw      json.RawMessage
 }
 
 func (m *message) UnmarshalJSON(b []byte) error {
 	var v struct {
-		ID       int64  `json:"id"`
-		From     string `json:"from"`
-		FromType string `json:"from_type"`
-		Body     string `json:"body"`
+		ID       int64           `json:"id"`
+		From     string          `json:"from"`
+		FromType string          `json:"from_type"`
+		Body     string          `json:"body"`
+		Attach   []media.TagInfo `json:"attachments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
-	*m = message{ID: v.ID, From: v.From, FromType: v.FromType, Body: v.Body, raw: append(json.RawMessage(nil), b...)}
+	*m = message{ID: v.ID, From: v.From, FromType: v.FromType, Body: v.Body, Attach: v.Attach, raw: append(json.RawMessage(nil), b...)}
 	return nil
 }
 
@@ -277,7 +280,7 @@ func write(opts *options, channel string, msgs []message) error {
 	}
 	for _, m := range msgs {
 		if _, err := fmt.Fprintf(opts.out, "[id=%d] #%s %s (%s): %s\n",
-			m.ID, channel, m.From, firstNonEmpty(m.FromType, "user"), lineCollapse.Replace(m.Body)); err != nil {
+			m.ID, channel, m.From, firstNonEmpty(m.FromType, "user"), media.WithTags(lineCollapse.Replace(m.Body), m.Attach)); err != nil {
 			return err
 		}
 	}

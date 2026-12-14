@@ -25,6 +25,12 @@ import type {
   Handle,
   HandleChange,
   SendOptions,
+  Attachment,
+  AttachmentUrl,
+  AttachmentDisposition,
+  AttachmentBody,
+  UploadOptions,
+  MediaConfig,
   HistoryOptions,
   UnreadOptions,
   ClientOptions,
@@ -55,6 +61,26 @@ function toCamelArray<T>(arr: unknown): T[] {
   // Older daemons send null for an empty list.
   if (!Array.isArray(arr)) return [];
   return arr.map((item) => toCamel<T>(item));
+}
+
+/**
+ * Join a root-relative server URL (e.g. "/media/...") onto an HTTP base URL,
+ * preserving any base path prefix (reverse proxies). Absolute and
+ * protocol-relative URLs are returned unchanged.
+ */
+export function resolveUrl(baseUrl: string, url: string): string {
+  if (url.startsWith("/") && !url.startsWith("//")) {
+    return baseUrl.replace(/\/+$/, "") + url;
+  }
+  return url;
+}
+
+/** Derive the HTTP base URL from a WebSocket URL (ws→http, wss→https, trailing /ws removed). */
+function deriveBaseUrl(wsUrl: string): string {
+  let base = wsUrl.replace(/\/+$/, "").replace(/\/ws$/, "").replace(/\/+$/, "");
+  if (base.startsWith("ws://")) base = "http://" + base.slice("ws://".length);
+  else if (base.startsWith("wss://")) base = "https://" + base.slice("wss://".length);
+  return base;
 }
 
 export class SharkfinClient extends Emitter {
@@ -145,7 +171,7 @@ export class SharkfinClient extends Emitter {
         // Server push.
         switch (env.type) {
           case "message.new":
-            this.emit("message", toCamel<BroadcastMessage>(env.d));
+            this.emit("message", this.toMessage<BroadcastMessage>(env.d));
             break;
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
@@ -214,6 +240,51 @@ export class SharkfinClient extends Emitter {
 
   private nextRef(): string {
     return `ref_${++this.refSeq}`;
+  }
+
+  /** HTTP base URL used for REST calls and media URL resolution. */
+  get baseUrl(): string {
+    return this.opts.baseUrl?.replace(/\/+$/, "") ?? deriveBaseUrl(this.url);
+  }
+
+  /** Make a server-issued URL absolute (root-relative "/media/..." paths are joined onto baseUrl). */
+  resolveUrl(url: string): string {
+    return resolveUrl(this.baseUrl, url);
+  }
+
+  /** Convert a wire attachment (snake_case, relative URL) to the public shape. */
+  private toAttachment(raw: unknown): Attachment {
+    const a = toCamel<Attachment>(raw);
+    if (a.url) a.url = this.resolveUrl(a.url);
+    return a;
+  }
+
+  /** Camel-case a wire message, including nested attachments. */
+  private toMessage<T extends { attachments?: Attachment[] }>(raw: unknown): T {
+    const m = toCamel<T>(raw);
+    if (m && Array.isArray(m.attachments)) {
+      m.attachments = m.attachments.map((a) => this.toAttachment(a));
+    }
+    return m;
+  }
+
+  /**
+   * Perform an authenticated HTTP request against baseUrl. Throws
+   * SharkfinError (with status) on non-2xx. Returns parsed JSON, or
+   * undefined for empty responses.
+   */
+  private async http(path: string, init: RequestInit & { duplex?: "half" } = {}): Promise<unknown> {
+    const fetchImpl = this.opts.fetch ?? globalThis.fetch;
+    if (!fetchImpl) throw new Error("client: fetch is not available; pass opts.fetch");
+    const headers = new Headers(init.headers);
+    const token = this.opts.token ?? this.opts.apiKey;
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const res = await fetchImpl(this.baseUrl + path, { credentials: "same-origin", ...init, headers });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new SharkfinError(`HTTP ${res.status}: ${text.trim()}`, res.status);
+    }
+    return text ? JSON.parse(text) : undefined;
   }
 
   private async request(type: string, d?: unknown): Promise<unknown> {
@@ -306,6 +377,7 @@ export class SharkfinClient extends Emitter {
   async sendMessage(channel: string, body: string, opts?: SendOptions): Promise<number> {
     const d: Record<string, unknown> = { channel, body };
     if (opts?.threadId != null) d.thread_id = opts.threadId;
+    if (opts?.attachmentIds?.length) d.attachment_ids = opts.attachmentIds;
     const data = (await this.request("send_message", d)) as { id: number };
     return data.id;
   }
@@ -317,7 +389,7 @@ export class SharkfinClient extends Emitter {
     if (opts?.limit != null) d.limit = opts.limit;
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     const data = (await this.request("history", d)) as { messages: unknown[] };
-    return toCamelArray<Message>(data.messages);
+    return (Array.isArray(data.messages) ? data.messages : []).map((m) => this.toMessage<Message>(m));
   }
 
   async unreadMessages(channel?: string, opts?: UnreadOptions): Promise<Message[]> {
@@ -326,7 +398,67 @@ export class SharkfinClient extends Emitter {
     if (opts?.mentionsOnly) d.mentions_only = true;
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     const data = (await this.request("unread_messages", d)) as { messages: unknown[] };
-    return toCamelArray<Message>(data.messages);
+    return (Array.isArray(data.messages) ? data.messages : []).map((m) => this.toMessage<Message>(m));
+  }
+
+  // --- Attachments ---
+
+  /**
+   * Upload a file to a channel as a pending attachment (HTTP POST
+   * /api/v1/channels/{channel}/attachments). Blobs/Files and ReadableStreams
+   * are streamed by fetch rather than buffered. Pass the returned id in
+   * SendOptions.attachmentIds to attach it to a message.
+   */
+  async uploadAttachment(channel: string, data: AttachmentBody, opts: UploadOptions = {}): Promise<Attachment> {
+    const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
+    const filename = opts.filename ?? (blob as { name?: string } | undefined)?.name ?? "";
+    const q = new URLSearchParams({ filename });
+    if (opts.width != null) q.set("width", String(opts.width));
+    if (opts.height != null) q.set("height", String(opts.height));
+    if (opts.durationMs != null) q.set("duration_ms", String(opts.durationMs));
+    const contentType = opts.contentType || blob?.type || "application/octet-stream";
+    const init: RequestInit & { duplex?: "half" } = {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: data as BodyInit,
+      signal: opts.signal,
+    };
+    // Streaming request bodies require half-duplex mode.
+    if (typeof ReadableStream !== "undefined" && data instanceof ReadableStream) init.duplex = "half";
+    const res = (await this.http(
+      `/api/v1/channels/${encodeURIComponent(channel)}/attachments?${q.toString()}`,
+      init,
+    )) as { attachment: unknown };
+    return this.toAttachment(res.attachment);
+  }
+
+  /** Delete one of the caller's pending (not yet sent) uploads. Rejects with status 404 if unavailable. */
+  async deletePendingAttachment(channel: string, id: string): Promise<void> {
+    await this.http(
+      `/api/v1/channels/${encodeURIComponent(channel)}/attachments/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  /**
+   * Issue fresh signed URLs for attachment ids (attachment_urls over the
+   * WebSocket), keyed by id. Ids the caller may not read are omitted.
+   */
+  async attachmentUrls(ids: string[], disposition?: AttachmentDisposition): Promise<Record<string, AttachmentUrl>> {
+    const d: Record<string, unknown> = { ids };
+    if (disposition) d.disposition = disposition;
+    const data = (await this.request("attachment_urls", d)) as { urls?: Record<string, unknown> | null };
+    const out: Record<string, AttachmentUrl> = {};
+    for (const [id, raw] of Object.entries(data?.urls ?? {})) {
+      const u = toCamel<AttachmentUrl>(raw);
+      out[id] = { url: this.resolveUrl(u.url), urlExpiresAt: u.urlExpiresAt };
+    }
+    return out;
+  }
+
+  /** Server media settings (HTTP GET /api/v1/media/config). */
+  async mediaConfig(): Promise<MediaConfig> {
+    return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
   }
 
   async unreadCounts(): Promise<UnreadCount[]> {

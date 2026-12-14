@@ -53,7 +53,11 @@ type RESTHandler struct {
 	sessions  *auth.SessionManager
 	bootstrap *auth.BootstrapSuperAdmins
 	presence  listenChecker
+	media     *MediaService
 }
+
+// SetMedia enables attachment endpoints and URL issuance on payloads.
+func (h *RESTHandler) SetMedia(m *MediaService) { h.media = m }
 
 // SetPresence configures the presence tracker used for handle holder status.
 func (h *RESTHandler) SetPresence(p *PresenceHandler) {
@@ -551,12 +555,21 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req struct {
-		Body     string         `json:"body"`
-		Metadata map[string]any `json:"metadata"`
-		ThreadID *int64         `json:"thread_id"`
+		Body          string         `json:"body"`
+		Metadata      map[string]any `json:"metadata"`
+		ThreadID      *int64         `json:"thread_id"`
+		AttachmentIDs []string       `json:"attachment_ids"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Body == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
+		return
+	}
+	if err := validateAttachmentIDs(req.AttachmentIDs); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(req.AttachmentIDs) > 0 && h.media == nil {
+		http.Error(w, "media uploads are disabled", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -569,23 +582,29 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 	sentAt := time.Now()
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identity.ID, req.Body)
-	msgID, err := h.store.SendMessage(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr)
+	msgID, err := h.store.SendMessageWithAttachments(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr, req.AttachmentIDs)
 	if err != nil {
+		if errors.Is(err, domain.ErrAttachmentUnavailable) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		log.Error("rest: send message", "err", err)
 		http.Error(w, "send message failed", http.StatusInternalServerError)
 		return
 	}
+	attachments := orderedAttachments(h.store, req.AttachmentIDs)
 
 	if h.hub != nil {
 		msg := domain.Message{
-			ID:         msgID,
-			ChannelID:  ch.ID,
-			IdentityID: identity.ID,
-			Body:       req.Body,
-			CreatedAt:  sentAt,
-			From:       identity.Username,
-			FromType:   identity.Type,
-			Metadata:   metadataStr,
+			ID:          msgID,
+			ChannelID:   ch.ID,
+			IdentityID:  identity.ID,
+			Body:        req.Body,
+			CreatedAt:   sentAt,
+			From:        identity.Username,
+			FromType:    identity.Type,
+			Metadata:    metadataStr,
+			Attachments: attachments,
 		}
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
 		h.handles().WarnUnattended(ch, identity.Username, req.Body)
@@ -606,16 +625,21 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				MentionIdentityIDs: mentionIDs,
 				ThreadID:           req.ThreadID,
 				Metadata:           metadataStr,
+				Attachments:        attachments,
 			},
 		})
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
+	resp := map[string]any{
 		"id":       msgID,
 		"body":     req.Body,
 		"metadata": req.Metadata,
 		"sent_at":  sentAt.UTC().Format(time.RFC3339),
-	})
+	}
+	if len(attachments) > 0 {
+		resp["attachments"] = h.media.attachmentViews(r.Context(), attachments)
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // --- GET /api/v1/channels/{channel}/messages ---
@@ -678,14 +702,15 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 	}
 
 	type msgResp struct {
-		ID        int64                  `json:"id"`
-		From      string                 `json:"from"`
-		FromType  string                 `json:"from_type"`
-		Body      string                 `json:"body"`
-		Metadata  *string                `json:"metadata,omitempty"`
-		ThreadID  *int64                 `json:"thread_id,omitempty"`
-		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
-		SentAt    string                 `json:"sent_at"`
+		ID          int64                  `json:"id"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		Metadata    *string                `json:"metadata,omitempty"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		SentAt      string                 `json:"sent_at"`
 	}
 	out := make([]msgResp, 0, len(msgs))
 	for _, m := range msgs {
@@ -694,14 +719,15 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 			ft = "user"
 		}
 		out = append(out, msgResp{
-			ID:        m.ID,
-			From:      m.From,
-			FromType:  ft,
-			Body:      m.Body,
-			Metadata:  m.Metadata,
-			ThreadID:  m.ThreadID,
-			Reactions: m.Reactions,
-			SentAt:    m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			ID:          m.ID,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			Metadata:    m.Metadata,
+			ThreadID:    m.ThreadID,
+			Reactions:   m.Reactions,
+			Attachments: h.media.attachmentViews(r.Context(), m.Attachments),
+			SentAt:      m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -896,6 +922,11 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 	}
 	if settings == nil {
 		settings = map[string]string{}
+	}
+	for k := range settings {
+		if domain.IsSecretSetting(k) {
+			delete(settings, k)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": settings})
 }

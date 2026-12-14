@@ -14,6 +14,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/cmd/admin"
 	"github.com/Work-Fort/sharkfin/cmd/agent"
+	"github.com/Work-Fort/sharkfin/cmd/attachment"
 	"github.com/Work-Fort/sharkfin/cmd/backup"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
@@ -128,6 +129,7 @@ func init() {
 	rootCmd.AddCommand(react.NewReactCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())
+	rootCmd.AddCommand(attachment.NewAttachmentCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())

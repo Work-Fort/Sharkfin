@@ -97,6 +97,9 @@ func (c *RESTClient) SendMessage(ctx context.Context, channel, body string, opts
 			}
 			reqBody["metadata"] = m
 		}
+		if len(opts.AttachmentIDs) > 0 {
+			reqBody["attachment_ids"] = opts.AttachmentIDs
+		}
 	}
 	var out struct {
 		ID int64 `json:"id"`
@@ -131,6 +134,7 @@ func (c *RESTClient) ListMessages(ctx context.Context, channel string, opts *His
 	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
+	resolveMessages(c.transport.baseURL, out)
 	return out, nil
 }
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // ImportData inserts backup data into the store in dependency order.
@@ -184,6 +186,9 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 
 	// 7. Settings
 	for key, value := range b.Settings {
+		if domain.IsSecretSetting(key) {
+			continue
+		}
 		if err := s.SetSetting(key, value); err != nil {
 			return fmt.Errorf("set setting %q: %w", key, err)
 		}

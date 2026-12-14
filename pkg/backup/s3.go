@@ -9,55 +9,25 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
 )
 
 const backupPrefix = "sharkfin-backup-"
 
 // S3Config holds the configuration for connecting to an S3-compatible store.
-type S3Config struct {
-	Bucket    string
-	Region    string
-	Endpoint  string
-	AccessKey string
-	SecretKey string
-}
+// It shares its layout with s3util.Config (a defined type rather than an alias
+// so that the backup-specific methods below can hang off it).
+type S3Config s3util.Config
 
 // Validate checks that all required fields are set.
-func (c *S3Config) Validate() error {
-	if c.Bucket == "" {
-		return fmt.Errorf("S3Config: Bucket is required")
-	}
-	if c.Region == "" {
-		return fmt.Errorf("S3Config: Region is required")
-	}
-	if c.AccessKey == "" {
-		return fmt.Errorf("S3Config: AccessKey is required")
-	}
-	if c.SecretKey == "" {
-		return fmt.Errorf("S3Config: SecretKey is required")
-	}
-	return nil
-}
+func (c *S3Config) Validate() error { return (*s3util.Config)(c).Validate() }
 
 // client creates an s3.Client using explicit static credentials.
-func (c *S3Config) client(ctx context.Context) *s3.Client {
-	_ = ctx // reserved for future use (e.g., STS assume-role)
-
-	opts := func(o *s3.Options) {
-		o.Region = c.Region
-		o.Credentials = credentials.NewStaticCredentialsProvider(
-			c.AccessKey, c.SecretKey, "",
-		)
-		if c.Endpoint != "" {
-			o.BaseEndpoint = aws.String(c.Endpoint)
-			o.UsePathStyle = true
-		}
-	}
-
-	return s3.New(s3.Options{}, opts)
+func (c *S3Config) client(_ context.Context) *s3.Client {
+	return s3util.NewClient(s3util.Config(*c))
 }
 
 // Upload writes data to the given key in the configured bucket.

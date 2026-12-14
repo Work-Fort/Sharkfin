@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
+	"github.com/Work-Fort/sharkfin/pkg/media"
+)
+
+type mediaFixture struct {
+	store domain.Store
+	media *MediaService
+	rest  *RESTHandler
+	mux   *http.ServeMux
+	ids   map[string]int64
+}
+
+func newMediaFixture(t *testing.T, blobs media.Store, cfg MediaConfig) *mediaFixture {
+	t.Helper()
+	store, hub, _ := notifTestSetup(t)
+	ids := membershipFixture(t, store)
+	if blobs == nil {
+		fs, err := media.NewFSStore(t.TempDir())
+		require.NoError(t, err)
+		blobs = fs
+	}
+	cfg.Store = blobs
+	cfg.TempDir = t.TempDir()
+	m, err := NewMediaService(store, cfg)
+	require.NoError(t, err)
+	hub.SetMedia(m)
+
+	rest := NewRESTHandler(store, hub, nil)
+	rest.SetMedia(m)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/channels/{channel}/attachments", rest.handleUploadAttachment)
+	mux.HandleFunc("DELETE /api/v1/channels/{channel}/attachments/{id}", rest.handleDeletePendingAttachment)
+	mux.HandleFunc("POST /api/v1/attachments/urls", rest.handleAttachmentURLs)
+	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
+	mux.HandleFunc("GET /api/v1/channels/{channel}/messages", rest.handleListMessages)
+	mux.HandleFunc("GET /api/v1/media/config", rest.handleMediaConfig)
+	mux.HandleFunc("GET /media/{id}", m.handleServe)
+	return &mediaFixture{store: store, media: m, rest: rest, mux: mux, ids: ids}
+}
+
+func (f *mediaFixture) do(user, method, target string, body io.Reader, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, body)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if user != "" {
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{
+			ID: "uuid-" + user, Username: user, DisplayName: user, Type: "user",
+		}))
+	}
+	rec := httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func (f *mediaFixture) upload(t *testing.T, user, channel, filename, contentType string, data []byte) (int, attachmentView) {
+	t.Helper()
+	rec := f.do(user, http.MethodPost, "/api/v1/channels/"+channel+"/attachments?filename="+url.QueryEscape(filename),
+		bytes.NewReader(data), map[string]string{"Content-Type": contentType})
+	var resp struct {
+		Attachment attachmentView `json:"attachment"`
+	}
+	if rec.Code == http.StatusCreated {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	}
+	return rec.Code, resp.Attachment
+}
+
+func testPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img.Set(0, 0, color.RGBA{R: 255, A: 255})
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
+func TestMediaUploadServeAndSend(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	pngBytes := testPNG(t, 64, 32)
+
+	code, att := f.upload(t, "alice", "open", "../../shot.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusCreated, code)
+	require.True(t, media.ValidAttachmentID(att.ID))
+	require.Equal(t, "shot.png", att.Filename)
+	require.Equal(t, "image/png", att.ContentType)
+	require.True(t, att.Inline)
+	require.Equal(t, 64, *att.Width)
+	require.Equal(t, 32, *att.Height)
+	require.True(t, strings.HasPrefix(att.URL, "/media/"+att.ID+"?"), att.URL)
+	exp, err := time.Parse(time.RFC3339, att.URLExpiresAt)
+	require.NoError(t, err)
+	require.Greater(t, time.Until(exp), DefaultMediaImageTTL-time.Minute)
+
+	// Serving: signed URL, no session, safe headers, Range support.
+	rec := f.do("", http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, pngBytes, rec.Body.Bytes())
+	require.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	require.Contains(t, rec.Header().Get("Content-Security-Policy"), "sandbox")
+	require.True(t, strings.HasPrefix(rec.Header().Get("Content-Disposition"), "inline"))
+	require.Contains(t, rec.Header().Get("Cache-Control"), "private")
+	etag := rec.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+
+	rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"Range": "bytes=0-3"})
+	require.Equal(t, http.StatusPartialContent, rec.Code)
+	require.Equal(t, pngBytes[:4], rec.Body.Bytes())
+	require.Equal(t, fmt.Sprintf("bytes 0-3/%d", len(pngBytes)), rec.Header().Get("Content-Range"))
+
+	rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"If-None-Match": etag})
+	require.Equal(t, http.StatusNotModified, rec.Code)
+
+	// Tampered signature, swapped id and forged disposition are rejected.
+	require.Equal(t, http.StatusForbidden, f.do("", http.MethodGet, att.URL+"x", nil, nil).Code)
+	require.Equal(t, http.StatusForbidden, f.do("", http.MethodGet, strings.Replace(att.URL, "disp=inline", "disp=attachment", 1), nil, nil).Code)
+
+	// Expired URLs are rejected.
+	f.media.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	require.Equal(t, http.StatusForbidden, f.do("", http.MethodGet, att.URL, nil, nil).Code)
+	f.media.now = time.Now
+
+	// Attachment-only message; the same upload can't be sent twice.
+	send := func(user, body string, ids ...string) int {
+		payload, _ := json.Marshal(map[string]any{"body": body, "attachment_ids": ids})
+		return f.do(user, http.MethodPost, "/api/v1/channels/open/messages", bytes.NewReader(payload), nil).Code
+	}
+	require.Equal(t, http.StatusBadRequest, send("bob", "", att.ID), "someone else's upload")
+	require.Equal(t, http.StatusBadRequest, send("alice", "", "not-an-id"))
+	require.Equal(t, http.StatusBadRequest, send("alice", ""), "empty body and no attachments")
+	require.Equal(t, http.StatusCreated, send("alice", "", att.ID))
+	require.Equal(t, http.StatusBadRequest, send("alice", "again", att.ID))
+
+	rec = f.do("bob", http.MethodGet, "/api/v1/channels/open/messages", nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var msgs []struct {
+		Body        string           `json:"body"`
+		Attachments []attachmentView `json:"attachments"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msgs))
+	require.Len(t, msgs, 1)
+	require.Empty(t, msgs[0].Body)
+	require.Len(t, msgs[0].Attachments, 1)
+	require.Equal(t, att.ID, msgs[0].Attachments[0].ID)
+	require.NotEmpty(t, msgs[0].Attachments[0].URL)
+
+	// Stable URLs within the expiry window keep browser caches warm.
+	rec2 := f.do("bob", http.MethodGet, "/api/v1/channels/open/messages", nil, nil)
+	var msgs2 []struct {
+		Attachments []attachmentView `json:"attachments"`
+	}
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &msgs2))
+	require.Equal(t, msgs[0].Attachments[0].URL, msgs2[0].Attachments[0].URL)
+}
+
+func TestMediaActiveContentIsForcedDownload(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	code, att := f.upload(t, "alice", "open", "evil.png", "image/png", []byte("<html><script>alert(1)</script></html>"))
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, media.OctetStream, att.ContentType)
+	require.False(t, att.Inline)
+	require.Contains(t, att.URL, "disp=attachment")
+
+	rec := f.do("", http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, media.OctetStream, rec.Header().Get("Content-Type"))
+	require.True(t, strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment"))
+
+	// Even a URL signed for inline can't inline a non-allowlisted type.
+	exp := time.Now().Add(time.Minute)
+	rec = f.do("", http.MethodGet, f.media.signer.Path(att.ID, exp, "inline"), nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.True(t, strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment"))
+
+	code, svg := f.upload(t, "alice", "open", "x.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	require.Equal(t, http.StatusCreated, code)
+	require.False(t, svg.Inline)
+}
+
+func TestMediaUploadAccessAndLimits(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{MaxUpload: 1024})
+	pngBytes := testPNG(t, 4, 4)
+
+	// Same guards as sending: eve is outside the DM and the private channel.
+	for _, ch := range []string{"secret", "dm-alice-bob"} {
+		code, _ := f.upload(t, "eve", ch, "a.png", "image/png", pngBytes)
+		require.Equal(t, http.StatusForbidden, code, ch)
+	}
+	code, _ := f.upload(t, "alice", "nope", "a.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusNotFound, code)
+
+	_, err := f.store.SetChannelArchived(f.ids["open"], true, "uuid-alice")
+	require.NoError(t, err)
+	code, _ = f.upload(t, "alice", "open", "a.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusConflict, code)
+
+	code, _ = f.upload(t, "alice", "secret", "big.bin", "application/octet-stream", bytes.Repeat([]byte{1}, 2048))
+	require.Equal(t, http.StatusRequestEntityTooLarge, code)
+	code, _ = f.upload(t, "alice", "secret", "empty.bin", "application/octet-stream", nil)
+	require.Equal(t, http.StatusBadRequest, code)
+
+	// Upload permission is enforced.
+	err = f.store.CreateRole("noupload")
+	require.NoError(t, err)
+	require.NoError(t, f.store.SetUserRole("bob", "noupload"))
+	code, _ = f.upload(t, "bob", "secret", "a.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusForbidden, code)
+
+	// Rate limit.
+	f.media.limiter = newUploadLimiter(2, time.Minute)
+	for i := 0; i < 2; i++ {
+		code, _ = f.upload(t, "alice", "secret", "a.png", "image/png", pngBytes)
+		require.Equal(t, http.StatusCreated, code)
+	}
+	code, _ = f.upload(t, "alice", "secret", "a.png", "image/png", pngBytes)
+	require.Equal(t, http.StatusTooManyRequests, code)
+}
+
+func TestMediaRefreshURLsAndPendingDelete(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	pngBytes := testPNG(t, 4, 4)
+	_, inDM := f.upload(t, "alice", "dm-alice-bob", "dm.png", "image/png", pngBytes)
+	_, pending := f.upload(t, "alice", "open", "pending.png", "image/png", pngBytes)
+
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{inDM.ID}})
+	rec := f.do("alice", http.MethodPost, "/api/v1/channels/dm-alice-bob/messages", bytes.NewReader(payload), nil)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	refresh := func(user string, ids ...string) map[string]attachmentURL {
+		body, _ := json.Marshal(map[string]any{"ids": ids})
+		rec := f.do(user, http.MethodPost, "/api/v1/attachments/urls", bytes.NewReader(body), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			URLs map[string]attachmentURL `json:"urls"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.URLs
+	}
+	all := []string{inDM.ID, pending.ID, "att_00000000000000000000000000000000", "garbage"}
+	require.Len(t, refresh("alice", all...), 2)
+	bobs := refresh("bob", all...)
+	require.Len(t, bobs, 1, "bob reads the DM but not alice's pending upload")
+	require.Contains(t, bobs, inDM.ID)
+	_, err := time.Parse(time.RFC3339, bobs[inDM.ID].URLExpiresAt)
+	require.NoError(t, err)
+	require.Empty(t, refresh("eve", all...), "eve is outside the DM")
+	require.Empty(t, refresh("root", all...), "super_admin can't read a DM")
+
+	body, _ := json.Marshal(map[string]any{"ids": make([]string, maxURLRefreshIDs+1)})
+	require.Equal(t, http.StatusBadRequest, f.do("alice", http.MethodPost, "/api/v1/attachments/urls", bytes.NewReader(body), nil).Code)
+
+	// Pending delete: uploader only, pending only.
+	del := func(user, ch, id string) int {
+		return f.do(user, http.MethodDelete, "/api/v1/channels/"+ch+"/attachments/"+id, nil, nil).Code
+	}
+	require.Equal(t, http.StatusNotFound, del("bob", "open", pending.ID))
+	require.Equal(t, http.StatusNotFound, del("alice", "dm-alice-bob", inDM.ID), "already sent")
+	require.Equal(t, http.StatusNoContent, del("alice", "open", pending.ID))
+	require.Equal(t, http.StatusNotFound, f.do("", http.MethodGet, pending.URL, nil, nil).Code)
+}
+
+func TestMediaSweepRemovesStalePending(t *testing.T) {
+	blobs, err := media.NewFSStore(t.TempDir())
+	require.NoError(t, err)
+	f := newMediaFixture(t, blobs, MediaConfig{PendingTTL: time.Hour})
+	_, fresh := f.upload(t, "alice", "open", "fresh.png", "image/png", testPNG(t, 2, 2))
+	_, old := f.upload(t, "alice", "open", "old.png", "image/png", testPNG(t, 2, 2))
+	oldRow, err := f.store.GetAttachment(old.ID)
+	require.NoError(t, err)
+
+	f.media.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	_, err = f.store.GetAttachment(fresh.ID)
+	require.NoError(t, err)
+	// Both are older than the TTL from the shifted clock's view.
+	require.Equal(t, 2, f.media.sweepPending(context.Background()))
+	_, err = f.store.GetAttachment(old.ID)
+	require.ErrorIs(t, err, domain.ErrAttachmentUnavailable)
+	_, err = blobs.Open(oldRow.ObjectKey)
+	require.Error(t, err)
+}
+
+// bindOnListStore binds the stale rows to a message right after the sweeper
+// lists them, simulating a send that races with the sweep.
+type bindOnListStore struct {
+	domain.Store
+	bind func([]domain.Attachment)
+}
+
+func (s bindOnListStore) ListStalePendingAttachments(cutoff time.Time, limit int) ([]domain.Attachment, error) {
+	rows, err := s.Store.ListStalePendingAttachments(cutoff, limit)
+	if err == nil && len(rows) > 0 && s.bind != nil {
+		s.bind(rows)
+	}
+	return rows, err
+}
+
+func TestMediaSweepSkipsRowBoundConcurrently(t *testing.T) {
+	blobs, err := media.NewFSStore(t.TempDir())
+	require.NoError(t, err)
+	f := newMediaFixture(t, blobs, MediaConfig{PendingTTL: time.Hour})
+	_, att := f.upload(t, "alice", "open", "race.png", "image/png", testPNG(t, 2, 2))
+	row, err := f.store.GetAttachment(att.ID)
+	require.NoError(t, err)
+
+	bound := false
+	f.media.store = bindOnListStore{Store: f.store, bind: func(rows []domain.Attachment) {
+		if bound {
+			return
+		}
+		bound = true
+		_, err := f.store.SendMessageWithAttachments(row.ChannelID, row.UploaderIdentityID, "", nil, nil, nil, []string{row.ID})
+		require.NoError(t, err)
+	}}
+	f.media.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+
+	require.Equal(t, 0, f.media.sweepPending(context.Background()))
+	require.True(t, bound)
+	got, err := f.store.GetAttachment(att.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.MessageID, "row stays bound to the message")
+	rc, err := blobs.Open(row.ObjectKey)
+	require.NoError(t, err, "blob of a bound attachment must survive the sweep")
+	_ = rc.Close()
+}
+
+func TestMediaServeCacheControlUsesInjectedClock(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	_, att := f.upload(t, "alice", "open", "c.png", "image/png", testPNG(t, 2, 2))
+	// Serving with a clock 10 minutes behind wall time leaves ~TTL+10m.
+	f.media.now = func() time.Time { return time.Now().Add(-10 * time.Minute) }
+	rec := f.do("", http.MethodGet, att.URL, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var maxAge int
+	_, err := fmt.Sscanf(rec.Header().Get("Cache-Control"), "private, max-age=%d", &maxAge)
+	require.NoError(t, err)
+	require.Greater(t, maxAge, int((DefaultMediaImageTTL + 5*time.Minute).Seconds()))
+}
+
+func TestMediaSigningKeyIsSecret(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	key, err := f.store.GetSetting(domain.SettingMediaSigningKey)
+	require.NoError(t, err)
+	require.Len(t, key, 64)
+
+	// Reloading reuses the stored key, so issued URLs survive restarts.
+	_, att := f.upload(t, "alice", "open", "a.png", "image/png", testPNG(t, 2, 2))
+	m2, err := NewMediaService(f.store, f.media.cfg)
+	require.NoError(t, err)
+	exp, err := time.Parse(time.RFC3339, att.URLExpiresAt)
+	require.NoError(t, err)
+	u, err := url.Parse(att.URL)
+	require.NoError(t, err)
+	require.NoError(t, m2.signer.Verify(att.ID, exp.Unix(), u.Query().Get("disp"), u.Query().Get("sig"), time.Now()))
+
+	// Rotation: the previous key still verifies.
+	require.NoError(t, f.store.SetSetting(domain.SettingMediaSigningKeyPrevious, key))
+	require.NoError(t, f.store.SetSetting(domain.SettingMediaSigningKey, strings.Repeat("ab", 32)))
+	m3, err := NewMediaService(f.store, f.media.cfg)
+	require.NoError(t, err)
+	require.NoError(t, m3.signer.Verify(att.ID, exp.Unix(), u.Query().Get("disp"), u.Query().Get("sig"), time.Now()))
+
+	_, err = validateAndNormalizeSetting(domain.SettingMediaSigningKey, "00")
+	require.Error(t, err)
+	_, err = validateAndNormalizeSetting(domain.SettingMediaSigningKeyPrevious, "00")
+	require.Error(t, err)
+
+	require.NoError(t, f.store.SetUserRole("alice", "admin"))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/admin/settings", f.rest.handleAdminGetSettings)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+	req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: "uuid-alice", Username: "alice", Type: "user"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, rec.Body.String(), "media_signing_key")
+}
+
+func TestMediaConfigEndpoint(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{MaxUpload: 4096})
+	rec := f.do("alice", http.MethodGet, "/api/v1/media/config", nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var cfg struct {
+		Enabled        bool  `json:"enabled"`
+		MaxUploadBytes int64 `json:"max_upload_bytes"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &cfg))
+	require.True(t, cfg.Enabled)
+	require.EqualValues(t, 4096, cfg.MaxUploadBytes)
+}
+
+func TestMediaS3ProxyServesRanges(t *testing.T) {
+	backend := s3mem.New()
+	require.NoError(t, backend.CreateBucket("media"))
+	srv := httptest.NewServer(gofakes3.New(backend).Server())
+	t.Cleanup(srv.Close)
+	s3store, err := media.NewS3Store(media.S3Config{Config: s3util.Config{
+		Bucket: "media", Region: "us-east-1", Endpoint: srv.URL, AccessKey: "AKIATEST", SecretKey: "secret",
+	}})
+	require.NoError(t, err)
+
+	t.Run("proxy", func(t *testing.T) {
+		f := newMediaFixture(t, s3store, MediaConfig{S3Proxy: true})
+		data := testPNG(t, 8, 8)
+		code, att := f.upload(t, "alice", "open", "s3.png", "image/png", data)
+		require.Equal(t, http.StatusCreated, code)
+		require.True(t, strings.HasPrefix(att.URL, "/media/"), "proxied URLs stay relative")
+
+		rec := f.do("", http.MethodGet, att.URL, nil, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, data, rec.Body.Bytes())
+		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+		etag := rec.Header().Get("ETag")
+
+		rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"Range": "bytes=2-5"})
+		require.Equal(t, http.StatusPartialContent, rec.Code)
+		require.Equal(t, data[2:6], rec.Body.Bytes())
+		require.NotEmpty(t, rec.Header().Get("Content-Range"))
+
+		if etag != "" {
+			rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"If-None-Match": etag})
+			require.Equal(t, http.StatusNotModified, rec.Code)
+		}
+		rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"Range": "bytes=999999-"})
+		require.Equal(t, http.StatusRequestedRangeNotSatisfiable, rec.Code)
+	})
+
+	t.Run("presigned", func(t *testing.T) {
+		f := newMediaFixture(t, s3store, MediaConfig{})
+		code, att := f.upload(t, "alice", "open", "s3.png", "image/png", testPNG(t, 8, 8))
+		require.Equal(t, http.StatusCreated, code)
+		require.True(t, strings.HasPrefix(att.URL, srv.URL), att.URL)
+		require.Contains(t, att.URL, "X-Amz-Expires")
+	})
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-export { SharkfinClient } from "./client.js";
+export { SharkfinClient, resolveUrl } from "./client.js";
 export { SharkfinError } from "./errors.js";
 export type {
   User,
@@ -24,6 +24,12 @@ export type {
   Handle,
   HandleChange,
   SendOptions,
+  Attachment,
+  AttachmentUrl,
+  AttachmentDisposition,
+  AttachmentBody,
+  UploadOptions,
+  MediaConfig,
   HistoryOptions,
   UnreadOptions,
   ClientOptions,

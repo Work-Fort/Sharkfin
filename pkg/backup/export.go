@@ -163,6 +163,11 @@ func ExportData(s domain.Store) (*Backup, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list settings: %w", err)
 	}
+	for k := range settings {
+		if domain.IsSecretSetting(k) {
+			delete(settings, k)
+		}
+	}
 	b.Settings = settings
 
 	return b, nil

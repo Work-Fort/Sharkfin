@@ -31,6 +31,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
 type notificationMsg struct {
@@ -45,6 +46,8 @@ type notificationMsg struct {
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
 	Type        string `json:"type,omitempty"`
+	// Attachments carry metadata only; fetch with `sharkfin attachment get`.
+	Attachments []media.TagInfo `json:"attachments,omitempty"`
 }
 
 type watchOptions struct {
@@ -846,7 +849,7 @@ func formatNotification(n notificationMsg, raw []byte, opts *watchOptions) strin
 	if fromType == "" {
 		fromType = "user"
 	}
-	body := lineCollapse.Replace(n.Body)
+	body := media.WithTags(lineCollapse.Replace(n.Body), n.Attachments)
 	prefix := ""
 	if opts.prefix != "" {
 		prefix = opts.prefix + " "

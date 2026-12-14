@@ -67,7 +67,11 @@ type SharkfinMCP struct {
 	presence  *PresenceHandler
 	policy    *policy.Reloader
 	bootstrap *auth.BootstrapSuperAdmins
+	media     *MediaService
 }
+
+// SetMedia enables attachment URL issuance on MCP payloads.
+func (s *SharkfinMCP) SetMedia(m *MediaService) { s.media = m }
 
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (s *SharkfinMCP) SetPolicy(pol *policy.Reloader) {
@@ -377,6 +381,16 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	channel := req.GetString("channel", "")
 	message := req.GetString("message", "")
 	threadID := optionalInt64(req, "thread_id")
+	attachmentIDs := req.GetStringSlice("attachment_ids", nil)
+	if message == "" && len(attachmentIDs) == 0 {
+		return mcp.NewToolResultError("message is required"), nil
+	}
+	if err := validateAttachmentIDs(attachmentIDs); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	if len(attachmentIDs) > 0 && s.media == nil {
+		return mcp.NewToolResultError("media uploads are disabled"), nil
+	}
 
 	sender, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
@@ -405,21 +419,26 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 	metadata := optionalString(req, "metadata")
 
-	msgID, err := s.store.SendMessage(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata)
+	msgID, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
 	if err != nil {
+		if errors.Is(err, domain.ErrAttachmentUnavailable) {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
 		return nil, fmt.Errorf("send message: %w", err)
 	}
+	attachments := orderedAttachments(s.store, attachmentIDs)
 
 	// Broadcast to WebSocket clients.
 	msg := domain.Message{
-		ID:         msgID,
-		ChannelID:  ch.ID,
-		IdentityID: sender.ID,
-		Body:       message,
-		CreatedAt:  time.Now(),
-		From:       usernameFromCtx(ctx),
-		FromType:   sender.Type,
-		Metadata:   metadata,
+		ID:          msgID,
+		ChannelID:   ch.ID,
+		IdentityID:  sender.ID,
+		Body:        message,
+		CreatedAt:   time.Now(),
+		From:        usernameFromCtx(ctx),
+		FromType:    sender.Type,
+		Metadata:    metadata,
+		Attachments: attachments,
 	}
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
 	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), message)
@@ -477,15 +496,16 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel   string                 `json:"channel"`
-		From      string                 `json:"from"`
-		FromType  string                 `json:"from_type"`
-		Body      string                 `json:"body"`
-		SentAt    string                 `json:"sent_at"`
-		ThreadID  *int64                 `json:"thread_id,omitempty"`
-		Mentions  []string               `json:"mentions,omitempty"`
-		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
-		Metadata  *string                `json:"metadata,omitempty"`
+		Channel     string                 `json:"channel"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		SentAt      string                 `json:"sent_at"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Mentions    []string               `json:"mentions,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		Metadata    *string                `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -504,15 +524,16 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:   cr.name,
-			From:      m.From,
-			FromType:  ft,
-			Body:      m.Body,
-			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:  m.ThreadID,
-			Mentions:  m.Mentions,
-			Reactions: m.Reactions,
-			Metadata:  m.Metadata,
+			Channel:     cr.name,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:    m.ThreadID,
+			Mentions:    m.Mentions,
+			Reactions:   m.Reactions,
+			Attachments: s.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:    m.Metadata,
 		})
 	}
 
@@ -655,16 +676,17 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	type msgInfo struct {
-		Channel   string                 `json:"channel"`
-		ID        int64                  `json:"id"`
-		From      string                 `json:"from"`
-		FromType  string                 `json:"from_type"`
-		Body      string                 `json:"body"`
-		SentAt    string                 `json:"sent_at"`
-		ThreadID  *int64                 `json:"thread_id,omitempty"`
-		Mentions  []string               `json:"mentions,omitempty"`
-		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
-		Metadata  *string                `json:"metadata,omitempty"`
+		Channel     string                 `json:"channel"`
+		ID          int64                  `json:"id"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		SentAt      string                 `json:"sent_at"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Mentions    []string               `json:"mentions,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		Metadata    *string                `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -673,16 +695,17 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:   channel,
-			ID:        m.ID,
-			From:      m.From,
-			FromType:  ft,
-			Body:      m.Body,
-			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:  m.ThreadID,
-			Mentions:  m.Mentions,
-			Reactions: m.Reactions,
-			Metadata:  m.Metadata,
+			Channel:     channel,
+			ID:          m.ID,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:    m.ThreadID,
+			Mentions:    m.Mentions,
+			Reactions:   m.Reactions,
+			Attachments: s.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:    m.Metadata,
 		})
 	}
 
