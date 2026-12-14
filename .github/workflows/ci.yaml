@@ -86,8 +86,14 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --dir web exec playwright install --with-deps chromium
+      - run: pnpm --dir web exec playwright install --with-deps chromium webkit
       - run: pnpm --filter @workfort/sharkfin-ui test:e2e
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-results
+          path: web/test-results/
+          if-no-files-found: ignore
 
   e2e-sqlite:
     runs-on: ubuntu-latest

@@ -193,6 +193,26 @@ describe('Message', () => {
     expect(otherEl.querySelector('.sf-mention--self')).toBeFalsy();
   });
 
+  it('updates @self highlighting when currentUsername resolves after render', () => {
+    const [me, setMe] = createSignal('');
+    const el = renderInto(() => (
+      <Message
+        from="alice"
+        body="Hey @kazw check with @bob"
+        sentAt="2026-03-15T09:14:00Z"
+        mentions={['kazw', 'bob']}
+        currentUsername={me()}
+        knownUsers={new Set(['kazw', 'bob'])}
+      />
+    ));
+    expect(el.querySelector('.sf-mention--self')).toBeFalsy();
+    expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
+
+    setMe('kazw');
+    expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
+    expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
+  });
+
   it('renders @all as self-highlighted mention pill while leaving inline `@all` literal', () => {
     const el = renderInto(() => (
       <Message

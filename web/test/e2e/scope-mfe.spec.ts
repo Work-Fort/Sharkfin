@@ -1,0 +1,196 @@
+// Sharkfin mounted as a Scope module-federation remote.
+//
+// The host page imitates Scope's shell: it loads the Voidable theme, registers
+// @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton (as
+// Scope does), and mounts the chat and sidebar from the real remoteEntry.js
+// under /forts/<fort>/. Requests to /forts/<fort>/api/sharkfin/** are forwarded
+// (and the WebSocket to /ws) the way Scope's BFF does, so the remote's own
+// base-URL handling is exercised end to end.
+import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+
+interface Config {
+  daemonAddr: string;
+  aliceToken: string;
+}
+
+const FORT = 'home';
+const BFF = `/forts/${FORT}/api/sharkfin`;
+const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
+
+function getConfig(): Config {
+  const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
+  return JSON.parse(readFileSync(path, 'utf-8'));
+}
+
+/** The chunk the remote falls back to for @voidable/ui; Scope registers the same package eagerly. */
+function voidableChunk(): string {
+  const entry = readFileSync(join(WEB_ROOT, 'dist', 'remoteEntry.js'), 'utf-8');
+  const match = entry.match(/"@voidable\/ui":async\(\)=>await \w+\(\(\)=>import\("\.\/(assets\/[^"]+\.js)"\)/);
+  if (!match) throw new Error('could not find the @voidable/ui chunk in remoteEntry.js');
+  return match[1];
+}
+
+function hostHtml(): string {
+  return `<!doctype html>
+<html lang="en" data-theme="dark" data-void-theme="aurora">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/host-assets/void.css">
+  <link rel="stylesheet" href="/host-assets/aurora.css">
+  <style>
+    @layer base {
+      html, body, #app { height: 100%; margin: 0; overflow: hidden;
+        font-family: var(--void-font-sans); font-size: var(--void-text-base);
+        background: var(--void-color-bg); color: var(--void-color-text); }
+    }
+    #app { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+    #sidebar { overflow: auto; border-right: 1px solid var(--void-color-border); }
+    main { display: flex; flex-direction: column; min-height: 0; }
+  </style>
+</head>
+<body>
+  <div id="app"><aside id="sidebar"></aside><main><div id="chat" style="display:contents"></div></main></div>
+  <script type="module">
+    // Scope's BFF proxies ${BFF}/ws to the daemon's /ws.
+    const NativeWebSocket = window.WebSocket;
+    window.WebSocket = class extends NativeWebSocket {
+      constructor(url, protocols) {
+        super(String(url).replace('${BFF}/ws', '/ws'), protocols);
+      }
+    };
+    // Scope shares @workfort/auth but never calls init(), so getUser() is null.
+    const auth = {
+      getAuthClient: () => ({
+        getUser: () => null, getSession: () => null, isAuthenticated: false,
+        on() {}, off() {}, init: async () => {}, refresh: async () => {}, logout: async () => {},
+      }),
+    };
+    await import('${BFF}/ui/${voidableChunk()}');
+    const container = await import('${BFF}/ui/remoteEntry.js');
+    await container.init({
+      '@workfort/auth': {
+        '0.1.1': {
+          version: '0.1.1', from: 'scope', loaded: true, scope: ['default'],
+          get: () => Promise.resolve(() => auth),
+          shareConfig: { singleton: true, requiredVersion: '^0.1.1' },
+        },
+      },
+    });
+    const remote = (await container.get('./index'))();
+    remote.mount(document.getElementById('chat'), { connected: true, route: '/chat' });
+    remote.mountSidebar(document.getElementById('sidebar'));
+  </script>
+</body>
+</html>`;
+}
+
+async function openScopeHost(page: Page) {
+  const { daemonAddr, aliceToken } = getConfig();
+  const origin = `http://${daemonAddr}`;
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
+  await page.route(`${origin}/host-assets/*.css`, (route) => {
+    const name = new URL(route.request().url()).pathname.endsWith('aurora.css') ? 'themes/aurora.css' : 'void.css';
+    return route.fulfill({ contentType: 'text/css', body: readFileSync(join(THEME_DIR, name), 'utf-8') });
+  });
+  // Scope's BFF: strip the fort prefix and forward to the daemon.
+  await page.route(`${origin}${BFF}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    url.pathname = url.pathname.slice(BFF.length);
+    const response = await route.fetch({ url: url.toString() });
+    await route.fulfill({ response });
+  });
+  await page.route(`${origin}/forts/${FORT}/chat**`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: hostHtml() }),
+  );
+
+  await page.goto(`${origin}/forts/${FORT}/chat?channel=lounge`);
+  await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
+  return errors;
+}
+
+test.describe('Scope module-federation mount', () => {
+  test('highlights mentions of the signed-in user', async ({ page }) => {
+    const errors = await openScopeHost(page);
+
+    // admin's "Welcome @alice" mentions the viewer; alice's "Thanks @admin" does not.
+    const selfChip = page.locator('.sf-mention--self');
+    await expect(selfChip).toHaveCount(1);
+    await expect(selfChip).toHaveText('@alice');
+    await expect(page.locator('.sf-msg--mentioned')).toHaveCount(1);
+    await expect(page.locator('.sf-msg--mentioned')).toContainText('Welcome');
+    // The orange comes from the remote's own stylesheet, so this also proves it loaded.
+    const bg = await selfChip.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(bg).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('sidebar and DM dialog know who the user is', async ({ page }) => {
+    await openScopeHost(page);
+    const sidebar = page.locator('#sidebar');
+
+    await sidebar.getByText('DMs', { exact: true }).click();
+    const dm = sidebar.locator('.sf-dm-item');
+    await expect(dm).toHaveCount(1);
+    await expect(dm).toContainText('admin');
+    await expect(dm).not.toContainText('alice');
+
+    await sidebar.getByRole('button', { name: 'New DM' }).click();
+    const dialog = page.locator('void-dialog[open]').last();
+    await expect(dialog).toContainText('admin');
+    await expect(dialog).not.toContainText('alice');
+  });
+
+  test('compose box metrics (focused, two lines)', async ({ page, browserName }, testInfo) => {
+    await openScopeHost(page);
+    const textarea = page.locator('void-compose-input textarea').first();
+    await textarea.fill('line one\nline two');
+    await textarea.focus();
+
+    const metrics = await page.evaluate(() => {
+      const pick = (el: Element | null, props: string[]) =>
+        el ? Object.fromEntries(props.map((p) => [p, getComputedStyle(el).getPropertyValue(p)])) : null;
+      const compose = document.querySelector('void-compose-input');
+      const ta = compose?.querySelector('textarea') as HTMLTextAreaElement | null;
+      return {
+        compose: pick(compose, ['border-top-width', 'border-top-color', 'box-shadow', 'outline-style', 'outline-width']),
+        textarea: pick(ta, [
+          'border-top-width', 'border-top-style', 'appearance', 'overflow-y', 'height', 'field-sizing',
+          'outline-style', 'outline-width', 'box-shadow',
+        ]),
+        textareaScroll: ta ? { scrollHeight: ta.scrollHeight, clientHeight: ta.clientHeight, offsetWidth: ta.offsetWidth, clientWidth: ta.clientWidth } : null,
+        fieldSizing: CSS.supports('field-sizing', 'content'),
+        userAgent: navigator.userAgent,
+      };
+    });
+    await report(testInfo, browserName, metrics, await page.locator('.sf-input').first().screenshot());
+
+    // WebKit (Scope Desktop on Linux runs WebKitGTK) is report-only until the
+    // compose-bar fix lands; the other engines must stay clean.
+    if (browserName === 'webkit') return;
+    expect(metrics.textarea?.['border-top-width']).toBe('0px');
+    expect(metrics.textareaScroll!.scrollHeight).toBeLessThanOrEqual(metrics.textareaScroll!.clientHeight + 1);
+    expect(metrics.textareaScroll!.offsetWidth - metrics.textareaScroll!.clientWidth).toBe(0);
+  });
+});
+
+async function report(testInfo: TestInfo, browserName: string, metrics: unknown, screenshot: Buffer) {
+  const json = JSON.stringify(metrics);
+  // Kept for passing runs too; CI uploads web/test-results/ as an artifact.
+  const dir = join(WEB_ROOT, 'test-results', 'scope-mfe');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `compose-${browserName}.json`), json);
+  writeFileSync(join(dir, `compose-${browserName}.png`), screenshot);
+  await testInfo.attach(`compose-${browserName}.json`, { body: json, contentType: 'application/json' });
+  await testInfo.attach(`compose-${browserName}.png`, { body: screenshot, contentType: 'image/png' });
+  // Surfaces as a check-run annotation on GitHub, readable without log access.
+  if (process.env.GITHUB_ACTIONS) console.log(`::notice title=compose metrics (${browserName})::${json}`);
+}

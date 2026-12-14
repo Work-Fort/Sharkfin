@@ -317,7 +317,8 @@ export function Message(props: MessageProps) {
       {(seg) => {
         if (seg.type === 'mention') {
           const handle = props.handlesBySlug?.get(seg.value);
-          const isSelf =
+          // Reactive: in Scope the username resolves after the first render.
+          const isSelf = () =>
             seg.value.toLowerCase() === 'all' ||
             props.currentUsername === seg.value ||
             Boolean(props.currentUsername && handle?.holder === props.currentUsername);
@@ -328,7 +329,7 @@ export function Message(props: MessageProps) {
             : undefined;
           return (
             <span
-              class={isSelf ? 'sf-mention sf-mention--self' : 'sf-mention'}
+              class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
               title={handleTitle}
             >
               @{seg.value}
