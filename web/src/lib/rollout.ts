@@ -189,3 +189,84 @@ export function startRolloutMonitor(
     }
   };
 }
+
+const BUSY_ATTR = 'data-wf-busy';
+const BUSY_FALLBACK_MS = 1_000;
+
+/**
+ * Mirrors `isUnsafeToReload()` onto `el` as `data-wf-busy="true"` (removed when safe), so a
+ * host shell such as Scope can defer auto-reload while the user has unsent text, an open
+ * dialog/drawer, or active dictation. Re-evaluates on input/focus/submit events, on dialog
+ * `open` and DOM mutations anywhere in the document (sidebar dialogs included), on voice
+ * status changes, and on a slow fallback timer for state the events can't see (programmatic
+ * composer clears, a voice bridge that appears after mount). Returns a cleanup function that
+ * removes every listener/observer/timer and the attribute.
+ */
+export function syncMfeBusyAttribute(
+  el: HTMLElement,
+  opts?: { fallbackMs?: number },
+): () => void {
+  let disposed = false;
+  let scheduled = false;
+  let voiceUnsub: (() => void) | null = null;
+
+  const apply = () => {
+    scheduled = false;
+    if (disposed) return;
+    if (isUnsafeToReload()) {
+      if (el.getAttribute(BUSY_ATTR) !== 'true') el.setAttribute(BUSY_ATTR, 'true');
+    } else if (el.hasAttribute(BUSY_ATTR)) {
+      el.removeAttribute(BUSY_ATTR);
+    }
+  };
+
+  const schedule = () => {
+    if (disposed || scheduled) return;
+    scheduled = true;
+    queueMicrotask(apply);
+  };
+
+  const subscribeVoice = () => {
+    if (voiceUnsub) return;
+    const voice = getWorkFortVoice();
+    if (!voice || typeof voice.subscribe !== 'function') return;
+    try {
+      voiceUnsub = voice.subscribe(() => schedule());
+    } catch {
+      voiceUnsub = null;
+    }
+  };
+
+  const events = ['input', 'change', 'submit', 'keyup', 'focusin', 'focusout', 'close', 'cancel'];
+  const doc = typeof document !== 'undefined' ? document : null;
+  for (const name of events) doc?.addEventListener(name, schedule, true);
+
+  let observer: MutationObserver | null = null;
+  if (doc && typeof MutationObserver !== 'undefined') {
+    observer = new MutationObserver(schedule);
+    observer.observe(doc.body ?? doc.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['open', 'value'],
+    });
+  }
+
+  subscribeVoice();
+  const timer = setInterval(() => {
+    subscribeVoice();
+    schedule();
+  }, opts?.fallbackMs ?? BUSY_FALLBACK_MS);
+
+  apply();
+
+  return () => {
+    disposed = true;
+    clearInterval(timer);
+    observer?.disconnect();
+    for (const name of events) doc?.removeEventListener(name, schedule, true);
+    voiceUnsub?.();
+    voiceUnsub = null;
+    el.removeAttribute(BUSY_ATTR);
+  };
+}
