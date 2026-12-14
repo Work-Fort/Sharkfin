@@ -9,12 +9,22 @@ export function createUserStore(client: SharkfinClient) {
 
   const handler = (raw: unknown) => {
     const update = raw as PresenceUpdate;
+    const lastSeen = new Date().toISOString();
     setUsers((prev) =>
-      prev.map((u) =>
-        u.username === update.username
-          ? { ...u, online: update.status === 'online', state: update.state ?? u.state }
-          : u,
-      ),
+      prev.map((u) => {
+        if (u.username !== update.username) return u;
+        const online = update.status === 'online';
+        // Offline events carry no state except "waking"; a state change
+        // replaces the work item (absent work_item clears it).
+        const changed = !online || update.state !== undefined;
+        return {
+          ...u,
+          online,
+          state: changed ? update.state : u.state,
+          workItem: changed ? update.workItem : u.workItem,
+          lastSeen,
+        };
+      }),
     );
   };
   client.on('presence', handler);

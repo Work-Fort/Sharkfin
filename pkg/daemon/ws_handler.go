@@ -102,14 +102,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, send: make(chan []byte, 256), hub: h.hub}
 	h.hub.Register(client)
-	h.hub.SetState(username, "idle")
-	h.hub.BroadcastPresence(username, true, "idle")
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
 	defer func() {
-		if lastConn := h.hub.Unregister(client); lastConn {
-			h.hub.ClearState(username)
-			h.hub.BroadcastPresence(username, false, "")
+		if lastConn := h.hub.Unregister(client); lastConn && !h.hub.Connected(username) && !presenceIsOnline(h.presence, username) {
+			st := h.hub.GetPresenceState(username)
+			h.hub.BroadcastPresence(username, false, st.State, st.WorkItem)
 		}
 		log.Info("ws: disconnect", "user", username, "clients", h.hub.ClientCount())
 	}()
@@ -177,15 +175,17 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sendReply(sendCh, req.Ref, true, map[string]interface{}{"permissions": perms})
 		case "set_state":
 			var d struct {
-				State string `json:"state"`
+				State    string `json:"state"`
+				WorkItem string `json:"work_item"`
 			}
 			json.Unmarshal(req.D, &d)
-			if d.State != "active" && d.State != "idle" {
-				sendError(sendCh, req.Ref, "state must be 'active' or 'idle'")
+			state, workItem, err := ValidatePresenceState(d.State, d.WorkItem)
+			if err != nil {
+				sendError(sendCh, req.Ref, err.Error())
 				break
 			}
-			h.hub.SetState(username, d.State)
-			h.hub.BroadcastPresence(username, true, d.State)
+			h.hub.SetPresenceState(username, state, workItem)
+			h.hub.BroadcastPresence(username, true, state, workItem)
 			sendReply(sendCh, req.Ref, true, nil)
 
 		// All remaining actions are blocked in notifications_only mode
@@ -413,29 +413,7 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	type userInfo struct {
-		Username string `json:"username"`
-		Online   bool   `json:"online"`
-		Type     string `json:"type"`
-		State    string `json:"state,omitempty"`
-	}
-	list := []userInfo{}
-	for _, i := range identities {
-		if i.IsDeactivated() {
-			continue
-		}
-		online := h.presence.IsOnline(i.Username)
-		info := userInfo{
-			Username: i.Username,
-			Online:   online,
-			Type:     i.Type,
-		}
-		if online {
-			info.State = h.hub.GetState(i.Username)
-		}
-		list = append(list, info)
-	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"users": list})
+	sendReply(sendCh, ref, true, map[string]interface{}{"users": buildUserList(h.hub, h.presence, identities)})
 }
 
 func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {

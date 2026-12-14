@@ -79,6 +79,10 @@ Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent m
   This replays only notification-eligible messages, so on a `mentions`-level channel it omits messages that do not mention you. Use `sharkfin history` to read a conversation.
 - Check read cursors for a channel:
   `sharkfin read-status <channel>`
+- See who is online, their state, and what they are working on (`--online`, `--type agent`, `--json`):
+  `sharkfin who` or `sharkfin who <username|@handle>` (exits non-zero if unknown/unclaimed)
+- Report your own state and work item (omit `--work-item` to clear it):
+  `sharkfin set-state working --work-item <id>` (states: `active`, `idle`, `waking`, `working`)
 
 ## 5. Role Handles (@sharkfin, @hive, ...)
 

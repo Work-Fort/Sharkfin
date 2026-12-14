@@ -257,9 +257,21 @@ func (c *Client) DMList(ctx context.Context) ([]DM, error) {
 
 // --- Presence ---
 
-// SetState sets the user's presence state ("active" or "idle").
+// SetState sets the user's presence state ("active", "idle", "waking", or
+// "working").
 func (c *Client) SetState(ctx context.Context, state string) error {
 	_, err := c.request(ctx, "set_state", map[string]any{"state": state})
+	return err
+}
+
+// SetStateWithWorkItem sets the user's presence state and the work item they
+// are on (empty clears it).
+func (c *Client) SetStateWithWorkItem(ctx context.Context, state, workItem string) error {
+	d := map[string]any{"state": state}
+	if workItem != "" {
+		d["work_item"] = workItem
+	}
+	_, err := c.request(ctx, "set_state", d)
 	return err
 }
 

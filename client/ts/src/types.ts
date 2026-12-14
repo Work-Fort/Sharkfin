@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
+/** Presence state reported via set_state. */
+export type PresenceState = "active" | "idle" | "waking" | "working" | (string & {});
+
 /** User from user_list response. */
 export interface User {
   username: string;
   online: boolean;
   type: string;
-  state?: string;
+  state?: PresenceState;
+  /** Work item the user reported via set_state (`work_item`). */
+  workItem?: string;
+  /** Last connect/disconnect/state change, RFC 3339 UTC (`last_seen`). */
+  lastSeen?: string;
 }
 
 export type NotifyLevel = "all" | "mentions" | "none";
@@ -229,8 +236,14 @@ export interface ReadCursorUpdated {
 export interface PresenceUpdate {
   username: string;
   status: "online" | "offline";
-  state?: "active" | "idle";
+  /** Present when online; on offline events only "waking" is sent. */
+  state?: PresenceState;
+  /** Work item the user reported via set_state (`work_item`). */
+  workItem?: string;
 }
+
+/** Alias of PresenceUpdate. */
+export type PresenceEvent = PresenceUpdate;
 
 /** One entry in unread_counts response. */
 export interface UnreadCount {

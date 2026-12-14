@@ -197,6 +197,54 @@ describe("SharkfinClient", () => {
     expect(users[0].online).toBe(true);
   });
 
+  it("setState sends state and optional work_item; users and presence carry workItem/lastSeen", async () => {
+    const seen: unknown[] = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        const reply = (d: unknown) => ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d }));
+        if (req.type === "set_state") {
+          seen.push(req.d);
+          reply(null);
+          ws.send(
+            JSON.stringify({
+              type: "presence",
+              d: { username: "bob", status: "online", state: req.d.state, work_item: req.d.work_item },
+            }),
+          );
+        } else if (req.type === "user_list") {
+          reply({
+            users: [
+              {
+                username: "bob",
+                online: true,
+                type: "agent",
+                state: "working",
+                work_item: "wi_e15decb7",
+                last_seen: "2026-12-14T05:00:00Z",
+              },
+            ],
+          });
+        }
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const presence = new Promise<any>((resolve) => client.on("presence", resolve));
+    await client.setState("working", "wi_e15decb7");
+    await client.setState("idle");
+    expect(seen).toEqual([{ state: "working", work_item: "wi_e15decb7" }, { state: "idle" }]);
+    const p = await presence;
+    expect(p.workItem).toBe("wi_e15decb7");
+    expect(p.state).toBe("working");
+
+    const users = await client.users();
+    expect(users[0].workItem).toBe("wi_e15decb7");
+    expect(users[0].lastSeen).toBe("2026-12-14T05:00:00Z");
+  });
+
   it("sendMessage returns id", async () => {
     const url = await startServer((ws) => {
       readReqAndReply(ws, { id: 42 });

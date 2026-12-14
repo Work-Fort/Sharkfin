@@ -61,4 +61,54 @@ describe('createUserStore', () => {
     const alice = store.users().find((u) => u.username === 'alice');
     expect(alice?.state).toBe('idle');
   });
+
+  it('preserves workItem and lastSeen from user_list and live presence events', async () => {
+    const client = createMockClient();
+    client.users.mockResolvedValue([
+      {
+        username: 'agent',
+        online: true,
+        type: 'agent',
+        state: 'working',
+        workItem: 'wi_1',
+        lastSeen: '2026-12-14T05:00:00Z',
+      },
+    ]);
+
+    let store!: ReturnType<typeof createUserStore>;
+    createRoot(() => {
+      store = createUserStore(client);
+    });
+    await flushPromises();
+
+    const agent = () => store.users().find((u) => u.username === 'agent');
+    expect(agent()?.workItem).toBe('wi_1');
+    expect(agent()?.lastSeen).toBe('2026-12-14T05:00:00Z');
+
+    // A presence event without state (status only) keeps state and work item.
+    client._emit('presence', { username: 'agent', status: 'online' } as PresenceUpdate);
+    expect(agent()?.state).toBe('working');
+    expect(agent()?.workItem).toBe('wi_1');
+    expect(agent()?.lastSeen).not.toBe('2026-12-14T05:00:00Z');
+
+    // New state with a new work item.
+    client._emit('presence', { username: 'agent', status: 'online', state: 'working', workItem: 'wi_2' } as PresenceUpdate);
+    expect(agent()?.workItem).toBe('wi_2');
+
+    // State change without work_item clears it.
+    client._emit('presence', { username: 'agent', status: 'online', state: 'idle' } as PresenceUpdate);
+    expect(agent()?.state).toBe('idle');
+    expect(agent()?.workItem).toBeUndefined();
+
+    // Offline clears state and work item, except "waking".
+    client._emit('presence', { username: 'agent', status: 'online', state: 'working', workItem: 'wi_3' } as PresenceUpdate);
+    client._emit('presence', { username: 'agent', status: 'offline' } as PresenceUpdate);
+    expect(agent()?.online).toBe(false);
+    expect(agent()?.state).toBeUndefined();
+    expect(agent()?.workItem).toBeUndefined();
+
+    client._emit('presence', { username: 'agent', status: 'offline', state: 'waking', workItem: 'wi_4' } as PresenceUpdate);
+    expect(agent()?.state).toBe('waking');
+    expect(agent()?.workItem).toBe('wi_4');
+  });
 });

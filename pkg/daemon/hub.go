@@ -18,7 +18,14 @@ import (
 type Hub struct {
 	mu      sync.RWMutex
 	clients map[string]map[*WSClient]struct{} // username → set of active clients
-	states  map[string]string                 // username → "active" or "idle"
+	states  map[string]PresenceState          // username → structured presence state
+
+	// lastSeen is the last time each username connected, disconnected, or
+	// changed state on any surface (/ws, /notifications/subscribe, /presence).
+	lastSeen map[string]time.Time
+	// presenceConns counts open /presence connections per username (wired by
+	// PresenceHandler.SetHub).
+	presenceConns map[string]int
 
 	// Notification watchers (sharkfin watch / agent runners) per username and
 	// the last time each username had one connected; used to tell whether a
@@ -45,8 +52,11 @@ type WSClient struct {
 func NewHub(bus domain.EventBus) *Hub {
 	return &Hub{
 		clients: make(map[string]map[*WSClient]struct{}),
-		states:  make(map[string]string),
+		states:  make(map[string]PresenceState),
 		bus:     bus,
+
+		lastSeen:      make(map[string]time.Time),
+		presenceConns: make(map[string]int),
 
 		watchers:    make(map[string]int),
 		lastWatcher: make(map[string]time.Time),
@@ -72,16 +82,21 @@ func (h *Hub) ClientCount() int {
 	return total
 }
 
-// Register adds a client connection to the hub.
+// Register adds a client connection to the hub. When it brings the user
+// online (or resets a pending "waking" state) a presence event is broadcast.
 func (h *Hub) Register(client *WSClient) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	conns := h.clients[client.username]
 	if conns == nil {
 		conns = make(map[*WSClient]struct{})
 		h.clients[client.username] = conns
 	}
 	conns[client] = struct{}{}
+	changed, st := h.connectedLocked(client.username)
+	h.mu.Unlock()
+	if changed {
+		h.BroadcastPresence(client.username, true, st.State, st.WorkItem)
+	}
 }
 
 // Unregister removes a client connection from the hub and reports whether that
@@ -99,23 +114,145 @@ func (h *Hub) Unregister(client *WSClient) bool {
 	}
 	if len(conns) == 0 {
 		delete(h.clients, client.username)
+		h.disconnectedLocked(client.username)
 		return true
 	}
+	h.lastSeen[client.username] = time.Now()
 	return false
 }
 
-// SetState sets the active/idle state for a user.
+// SetState sets the presence state for a user, clearing any work item. Kept
+// for backward compatibility; see SetPresenceState.
 func (h *Hub) SetState(username, state string) {
+	h.SetPresenceState(username, state, "")
+}
+
+// SetPresenceState records a user's structured presence state. Callers should
+// validate the inputs with ValidatePresenceState first.
+func (h *Hub) SetPresenceState(username, state, workItem string) {
+	now := time.Now()
 	h.mu.Lock()
-	h.states[username] = state
+	h.states[username] = PresenceState{State: state, WorkItem: workItem, UpdatedAt: now}
+	h.lastSeen[username] = now
 	h.mu.Unlock()
 }
 
-// GetState returns the active/idle state for a user.
+// GetState returns the presence state name for a user ("" when unset).
 func (h *Hub) GetState(username string) string {
+	return h.GetPresenceState(username).State
+}
+
+// GetPresenceState returns the structured presence state for a user.
+func (h *Hub) GetPresenceState(username string) PresenceState {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.states[username]
+}
+
+// TouchLastSeen records activity for username now.
+func (h *Hub) TouchLastSeen(username string) {
+	h.mu.Lock()
+	h.lastSeen[username] = time.Now()
+	h.mu.Unlock()
+}
+
+// Connected reports whether username has any live /ws, watcher, or tracked
+// /presence connection.
+func (h *Hub) Connected(username string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.connectionCountLocked(username) > 0
+}
+
+// PresenceSnapshot returns the live presence view for username. presenceOnline
+// is the caller's /presence status (PresenceHandler.IsOnline).
+func (h *Hub) PresenceSnapshot(username string, presenceOnline bool) PresenceSnapshot {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	conns := PresenceConnections{
+		WS:       len(h.clients[username]),
+		Watch:    h.watchers[username],
+		Presence: presenceOnline || h.presenceConns[username] > 0,
+	}
+	snap := PresenceSnapshot{
+		Online:      conns.Presence || conns.WS > 0 || conns.Watch > 0,
+		Connections: conns,
+	}
+	st := h.states[username]
+	// "waking" is meaningful while offline (a wake is in flight); every
+	// other state is only reported for online users.
+	if snap.Online || st.State == PresenceStateWaking {
+		snap.State = st.State
+		snap.WorkItem = st.WorkItem
+	}
+	if ts, ok := h.lastSeen[username]; ok {
+		t := ts.UTC()
+		snap.LastSeen = &t
+	}
+	return snap
+}
+
+func (h *Hub) connectionCountLocked(username string) int {
+	return len(h.clients[username]) + h.watchers[username] + h.presenceConns[username]
+}
+
+// connectedLocked updates state after a new connection was counted for
+// username. It reports whether presence changed (the user just came online or
+// a "waking" state was reset to "idle") and the resulting state.
+func (h *Hub) connectedLocked(username string) (bool, PresenceState) {
+	now := time.Now()
+	h.lastSeen[username] = now
+	st := h.states[username]
+	changed := h.connectionCountLocked(username) == 1
+	if st.State == "" || st.State == PresenceStateWaking {
+		st = PresenceState{State: PresenceStateIdle, UpdatedAt: now}
+		h.states[username] = st
+		changed = true
+	}
+	return changed, st
+}
+
+// disconnectedLocked updates state after a connection for username closed and
+// reports whether the user went offline. Non-"waking" states are cleared once
+// the last connection closes.
+func (h *Hub) disconnectedLocked(username string) bool {
+	h.lastSeen[username] = time.Now()
+	if h.connectionCountLocked(username) > 0 {
+		return false
+	}
+	if h.states[username].State != PresenceStateWaking {
+		delete(h.states, username)
+	}
+	return true
+}
+
+// TrackPresence records an open /presence connection for username and returns
+// a func that must be called when it closes.
+func (h *Hub) TrackPresence(username string) func() {
+	h.mu.Lock()
+	h.presenceConns[username]++
+	changed, st := h.connectedLocked(username)
+	h.mu.Unlock()
+	if changed {
+		h.BroadcastPresence(username, true, st.State, st.WorkItem)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mu.Lock()
+			if h.presenceConns[username] <= 1 {
+				delete(h.presenceConns, username)
+			} else {
+				h.presenceConns[username]--
+			}
+			offline := h.disconnectedLocked(username)
+			st := h.states[username]
+			h.mu.Unlock()
+			if offline {
+				h.BroadcastPresence(username, false, st.State, st.WorkItem)
+			}
+		})
+	}
 }
 
 // ClearState removes the state entry for a user.
@@ -376,16 +513,31 @@ func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
 	}
 }
 
-// BroadcastPresence sends a presence event to all connected clients.
-func (h *Hub) BroadcastPresence(username string, online bool, state string) {
+// BroadcastPresence sends a presence event to all connected clients. An
+// optional work item is included when non-empty. Offline events carry no
+// state, except "waking" (a wake is in flight for an offline user).
+func (h *Hub) BroadcastPresence(username string, online bool, state string, workItem ...string) {
 	d := map[string]interface{}{
 		"username": username,
+	}
+	wi := ""
+	if len(workItem) > 0 {
+		wi = workItem[0]
 	}
 	if online {
 		d["status"] = "online"
 		d["state"] = state
+		if wi != "" {
+			d["work_item"] = wi
+		}
 	} else {
 		d["status"] = "offline"
+		if state == PresenceStateWaking {
+			d["state"] = state
+			if wi != "" {
+				d["work_item"] = wi
+			}
+		}
 	}
 	event := wsEnvelope{Type: "presence", D: d}
 	data, _ := json.Marshal(event)
@@ -624,17 +776,26 @@ func (h *Hub) TrackWatcher(username string) func() {
 	h.mu.Lock()
 	h.watchers[username]++
 	h.lastWatcher[username] = time.Now()
+	changed, st := h.connectedLocked(username)
 	h.mu.Unlock()
+	if changed {
+		h.BroadcastPresence(username, true, st.State, st.WorkItem)
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			h.mu.Lock()
-			defer h.mu.Unlock()
 			h.lastWatcher[username] = time.Now()
 			if h.watchers[username] <= 1 {
 				delete(h.watchers, username)
 			} else {
 				h.watchers[username]--
+			}
+			offline := h.disconnectedLocked(username)
+			st := h.states[username]
+			h.mu.Unlock()
+			if offline {
+				h.BroadcastPresence(username, false, st.State, st.WorkItem)
 			}
 		})
 	}

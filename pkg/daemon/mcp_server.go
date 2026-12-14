@@ -200,30 +200,7 @@ func (s *SharkfinMCP) handleUserList(_ context.Context, _ mcp.CallToolRequest) (
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
 
-	type userInfo struct {
-		Username string `json:"username"`
-		Online   bool   `json:"online"`
-		Type     string `json:"type"`
-		State    string `json:"state,omitempty"`
-	}
-	list := []userInfo{}
-	for _, id := range identities {
-		if id.IsDeactivated() {
-			continue
-		}
-		online := s.presence.IsOnline(id.Username)
-		info := userInfo{
-			Username: id.Username,
-			Online:   online,
-			Type:     id.Type,
-		}
-		if online {
-			info.State = s.hub.GetState(id.Username)
-		}
-		list = append(list, info)
-	}
-
-	data, _ := json.Marshal(list)
+	data, _ := json.Marshal(buildUserList(s.hub, s.presence, identities))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -892,13 +869,16 @@ func (s *SharkfinMCP) handleListRoles(_ context.Context, _ mcp.CallToolRequest) 
 }
 
 func (s *SharkfinMCP) handleSetState(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	state := req.GetString("state", "")
-	if state != "active" && state != "idle" {
-		return mcp.NewToolResultError("state must be 'active' or 'idle'"), nil
+	state, workItem, err := ValidatePresenceState(req.GetString("state", ""), req.GetString("work_item", ""))
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 	username := usernameFromCtx(ctx)
-	s.hub.SetState(username, state)
-	s.hub.BroadcastPresence(username, true, state)
+	s.hub.SetPresenceState(username, state, workItem)
+	s.hub.BroadcastPresence(username, true, state, workItem)
+	if workItem != "" {
+		return mcp.NewToolResultText(fmt.Sprintf("state set to %s (work item %s)", state, workItem)), nil
+	}
 	return mcp.NewToolResultText(fmt.Sprintf("state set to %s", state)), nil
 }
 

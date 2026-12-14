@@ -17,6 +17,8 @@ export type {
   Message,
   BroadcastMessage,
   PresenceUpdate,
+  PresenceEvent,
+  PresenceState,
   UnreadCount,
   DM,
   DMOpenResult,
