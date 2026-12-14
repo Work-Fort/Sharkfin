@@ -22,6 +22,10 @@ type IdentityStore interface {
 	GetIdentityByUsername(username string) (*Identity, error)
 	ListIdentities() ([]Identity, error)
 	SetIdentityDeactivated(username string, deactivated bool) (*Identity, error)
+	// CreateIdentityIfAbsent inserts an identity with exactly the given role
+	// (no first-user promotion). An existing identity with that username is
+	// returned unchanged.
+	CreateIdentityIfAbsent(authID, username, displayName, identityType, role string) (*Identity, error)
 }
 
 type ChannelStore interface {
@@ -74,6 +78,22 @@ type SessionStore interface {
 	RevokeSession(tokenHash string) error
 	RevokeSessionsForIdentity(identityID string) error
 	PruneExpiredSessions(now time.Time) error
+	// TouchSession records that a session or key was used at now.
+	TouchSession(tokenHash string, now time.Time) error
+	CreateAPIKey(key APIKey) error
+	// ListAPIKeys returns keys oldest first, for one principal or all when "".
+	ListAPIKeys(principal string) ([]APIKey, error)
+	// GetAPIKey returns ErrAPIKeyNotFound for an unknown ID.
+	GetAPIKey(id string) (*APIKey, error)
+	// RevokeAPIKey is a no-op for an already revoked key.
+	RevokeAPIKey(id string) error
+}
+
+// SeedStore imports a local-mode bootstrap seed.
+type SeedStore interface {
+	// ImportSeed applies the whole seed in one transaction. It returns
+	// ErrSeedAlreadyInitialized, writing nothing, if a policy revision exists.
+	ImportSeed(seed SeedImport) error
 }
 
 type RoleStore interface {
@@ -135,6 +155,7 @@ type Store interface {
 	WebhookStore
 	SessionStore
 	PolicyStore
+	SeedStore
 	Close() error
 }
 

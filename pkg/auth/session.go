@@ -10,6 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/log"
+	"github.com/google/uuid"
+
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -54,6 +57,42 @@ func (m *SessionManager) TTL() time.Duration {
 func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
+}
+
+const (
+	// sessionTouchInterval limits how often last_used_at is rewritten.
+	sessionTouchInterval = time.Minute
+	keyDisplayChars      = 12
+)
+
+// NewAPIKey generates an addressable "sfk_" key for an identity. The caller
+// stores the returned record; the raw key is not recoverable from it.
+func NewAPIKey(identityID, name string, scopes []string, expiresAt time.Time) (string, domain.APIKey, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", domain.APIKey{}, fmt.Errorf("generate api key: %w", err)
+	}
+	raw := KeyTokenPrefix + hex.EncodeToString(buf)
+	return raw, APIKeyRecord(raw, identityID, name, scopes, expiresAt), nil
+}
+
+// APIKeyRecord builds the stored form of a raw key. A zero expiresAt means the
+// key never expires.
+func APIKeyRecord(raw, identityID, name string, scopes []string, expiresAt time.Time) domain.APIKey {
+	if expiresAt.IsZero() {
+		expiresAt = domain.NoExpiry
+	}
+	return domain.APIKey{
+		ID:         uuid.NewString(),
+		TokenHash:  HashToken(raw),
+		IdentityID: identityID,
+		Name:       name,
+		KeyPrefix:  raw[:min(len(raw), keyDisplayChars)],
+		Scopes:     scopes,
+		CreatedAt:  time.Now().UTC().Truncate(time.Second),
+		ExpiresAt:  expiresAt.UTC(),
+		LastUsedAt: domain.KeyNeverUsed,
+	}
 }
 
 // Create mints a new session token and stores its hash in the database.
@@ -104,6 +143,11 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 	ident, err := m.store.GetIdentityByID(sess.IdentityID)
 	if err != nil || ident.IsDeactivated() {
 		return Identity{}, nil, ErrInvalidSession
+	}
+	if now := time.Now().UTC(); now.Sub(sess.LastUsedAt) >= sessionTouchInterval {
+		if err := m.store.TouchSession(sess.TokenHash, now); err != nil {
+			log.Warn("session: record last use failed", "err", err)
+		}
 	}
 	groups := make([]string, 0, len(sess.Groups)+1)
 	hasSuper := false

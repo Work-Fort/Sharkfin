@@ -109,6 +109,11 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 // validateAndNormalizeSetting validates and normalizes known server settings.
 // Empty string clears runtime overrides so server startup flags act as fallback.
 func validateAndNormalizeSetting(key, raw string) (string, error) {
+	// Seeded OIDC settings decide which keys sign tokens, so only the seed
+	// importer may write them.
+	if strings.HasPrefix(key, domain.LocalOIDCSettingPrefix) {
+		return "", fmt.Errorf("setting %q is reserved", key)
+	}
 	switch key {
 	case domain.SettingAutoJoinChannels:
 		return validateAndNormalizeAutoJoinSetting(raw)
