@@ -112,26 +112,31 @@ void-list-item.sf-channel-item--parent {
 void-list-item.sf-channel-item--child {
   padding-left: 2rem;
 }
-.sf-channel__add-sub {
-  display: none;
+/* Hover actions stay in layout (visibility, not display) at the chevron's
+   compact size, so revealing them never moves the row, its name or its
+   badges (#sharkfin#759). :has(:focus-visible) rather than :focus-within so a
+   mouse click does not leave them pinned after the pointer leaves. */
+.sf-channel__add-sub,
+.sf-channel__star {
+  visibility: hidden;
   flex-shrink: 0;
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
 }
 .sf-channel-item:hover .sf-channel__add-sub,
-.sf-channel-item:focus-within .sf-channel__add-sub,
-.sf-channel__add-sub:focus-visible {
-  display: inline-flex;
-}
-.sf-channel__star {
-  display: none;
-  flex-shrink: 0;
-}
+.sf-channel-item:focus-visible .sf-channel__add-sub,
+.sf-channel-item:has(:focus-visible) .sf-channel__add-sub,
 .sf-channel-item:hover .sf-channel__star,
-.sf-channel-item:focus-within .sf-channel__star,
+.sf-channel-item:focus-visible .sf-channel__star,
+.sf-channel-item:has(:focus-visible) .sf-channel__star,
 .sf-dm-item:hover .sf-channel__star,
-.sf-dm-item:focus-within .sf-channel__star,
-.sf-channel__star:focus-visible,
+.sf-dm-item:focus-visible .sf-channel__star,
+.sf-dm-item:has(:focus-visible) .sf-channel__star,
 .sf-channel__star.sf-star--on {
-  display: inline-flex;
+  visibility: visible;
 }
 .sf-star--on {
   color: var(--void-color-warning);
