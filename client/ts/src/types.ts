@@ -339,6 +339,28 @@ export interface UnreadOptions {
   threadId?: number;
 }
 
+/** Options for feed (the cross-channel Latest feed). */
+export interface FeedOptions {
+  /** Return messages with global id < beforeId (older page). */
+  beforeId?: number;
+  /** Page size (server default 50, clamped to [1, 200]). */
+  limit?: number;
+  /** Only messages mentioning the caller. */
+  mentionsOnly?: boolean;
+}
+
+/** A Latest feed message; `channel` is always set to the source channel. */
+export interface FeedMessage extends Message {
+  id: number;
+  channel: string;
+}
+
+/** Result of feed: chronological (oldest first) page plus pagination flag. */
+export interface FeedResult {
+  messages: FeedMessage[];
+  hasMore: boolean;
+}
+
 /** Client constructor options. */
 export interface ClientOptions {
   token?: string;

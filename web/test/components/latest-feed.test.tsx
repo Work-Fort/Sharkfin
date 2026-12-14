@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, it, expect, vi } from 'vitest';
+import { render } from 'solid-js/web';
+import type { Channel, DM, Message as Msg } from '@workfort/sharkfin-client';
+import { ChannelSidebar } from '../../src/components/sidebar';
+import { MessageArea } from '../../src/components/message-area';
+
+const isSelected = (el: Element) => Boolean((el as any).selected) || el.hasAttribute('selected');
+const selectedChannelRows = (root: Element) => [...root.querySelectorAll('.sf-channel-item, .sf-dm-item')].filter(isSelected);
+
+function renderInto(component: () => any) {
+  const container = document.createElement('div');
+  render(component, container);
+  return container;
+}
+
+describe('Latest feed sidebar entry', () => {
+  const channels: Channel[] = [
+    { name: 'general', public: true, member: true },
+    { name: 'random', public: true, member: true },
+  ];
+  const dms: DM[] = [{ channel: 'dm-1', participants: ['alice', 'me'] }];
+
+  for (const hideTitle of [true, false]) {
+    it(`sits between the search bar and the tabs (hideTitle=${hideTitle})`, () => {
+      const el = renderInto(() => (
+        <ChannelSidebar
+          channels={channels} dms={dms} unreads={[]} users={[]}
+          activeChannel="general" onSelectChannel={() => {}}
+          currentUsername="me" hideTitle={hideTitle}
+          onOpenLatestFeed={() => {}}
+        />
+      ));
+      const search = el.querySelector('void-input[type="search"]')!;
+      const feed = el.querySelector('.sf-sidebar__feed-item')!;
+      const tabs = el.querySelector('void-tabs')!;
+      expect(feed.textContent).toContain('Latest feed');
+      expect(search.compareDocumentPosition(feed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(feed.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  }
+
+  it('is hidden without onOpenLatestFeed', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={[]} users={[]}
+        activeChannel="general" onSelectChannel={() => {}} currentUsername="me"
+      />
+    ));
+    expect(el.querySelector('.sf-sidebar__feed-item')).toBeNull();
+  });
+
+  it('opens the feed on click and highlights only itself while active', () => {
+    const onOpen = vi.fn();
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={[]} users={[]}
+        activeChannel="general" onSelectChannel={() => {}} currentUsername="me"
+        latestFeedActive onOpenLatestFeed={onOpen}
+      />
+    ));
+    const feed = el.querySelector('.sf-sidebar__feed-item')!;
+    expect(isSelected(feed)).toBe(true);
+    expect(feed.getAttribute('aria-current')).toBe('page');
+    expect(selectedChannelRows(el).length).toBe(0);
+    expect(el.querySelectorAll('[aria-current="page"]').length).toBe(1);
+
+    feed.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('highlights the active channel, not the feed, in channel view', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={[]} users={[]}
+        activeChannel="general" onSelectChannel={() => {}} currentUsername="me"
+        onOpenLatestFeed={() => {}}
+      />
+    ));
+    expect(isSelected(el.querySelector('.sf-sidebar__feed-item')!)).toBe(false);
+    expect(selectedChannelRows(el).length).toBe(1);
+  });
+});
+
+describe('MessageArea feed mode', () => {
+  const msgs: Msg[] = [
+    { id: 1, seq: 4, channel: 'dev', from: 'alice', body: 'one', sentAt: '2026-03-15T09:00:00Z' },
+    { id: 2, seq: 9, channel: 'ops', from: 'alice', body: 'two', sentAt: '2026-03-15T09:00:30Z' },
+    { id: 3, seq: 5, channel: 'dev', from: 'alice', body: 'three', sentAt: '2026-03-15T09:00:40Z' },
+    { id: 4, seq: 6, channel: 'dev', from: 'alice', body: 'four', sentAt: '2026-03-15T09:00:50Z' },
+  ];
+
+  it('never groups consecutive messages across channels', () => {
+    const el = renderInto(() => <MessageArea feedMode channel="latest-feed:all" messages={msgs} />);
+    const rows = [...el.querySelectorAll('.sf-msg')];
+    expect(rows.map((r) => r.classList.contains('sf-msg--cont'))).toEqual([false, false, false, true]);
+  });
+
+  it('shows a channel tag that jumps to the source message', () => {
+    const onNav = vi.fn();
+    const el = renderInto(() => (
+      <MessageArea feedMode channel="latest-feed:all" messages={msgs} onNavigateDeepLink={onNav} />
+    ));
+    const tags = [...el.querySelectorAll<HTMLButtonElement>('.sf-msg__channel-tag')];
+    expect(tags.map((t) => t.textContent)).toEqual(['#dev#4', '#ops#9', '#dev#5']);
+    tags[1].click();
+    expect(onNav).toHaveBeenCalledWith({ channel: 'ops', seq: 9, messageId: undefined });
+  });
+
+  it('shows no channel tag outside feed mode', () => {
+    const el = renderInto(() => <MessageArea channel="dev" messages={msgs} />);
+    expect(el.querySelector('.sf-msg__channel-tag')).toBeNull();
+  });
+});

@@ -79,6 +79,11 @@ type MessageStore interface {
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)
+	// GetFeedMessages returns the newest `limit` messages (id < *beforeID when
+	// set) across joined, non-archived, non-DM channels of identityID, in
+	// ascending id order. mentionsOnly restricts to messages mentioning
+	// identityID. Read-only: never touches read cursors.
+	GetFeedMessages(identityID string, beforeID *int64, limit int, mentionsOnly bool) ([]FeedMessage, error)
 	GetUnreadCounts(identityID string) ([]UnreadCount, error)
 	MarkRead(identityID string, channelID int64, messageID *int64) error
 	GetReadCursor(identityID string, channelID int64) (*ReadCursor, error)

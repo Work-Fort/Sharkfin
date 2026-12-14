@@ -749,3 +749,66 @@ func (s *Store) GetLatestMessageID(channelID int64) (int64, error) {
 	}
 	return maxID, nil
 }
+
+// GetFeedMessages implements domain.MessageStore.GetFeedMessages.
+func (s *Store) GetFeedMessages(identityID string, beforeID *int64, limit int, mentionsOnly bool) ([]domain.FeedMessage, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 201 {
+		limit = 201
+	}
+	args := []interface{}{identityID}
+	filter := ""
+	if mentionsOnly {
+		filter += " AND EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = ?)"
+		args = append(args, identityID)
+	}
+	if beforeID != nil {
+		filter += " AND m.id < ?"
+		args = append(args, *beforeID)
+	}
+	args = append(args, limit)
+	rows, err := s.db.Query(`
+		SELECT * FROM (
+			SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.name
+			FROM messages m
+			JOIN channels c ON m.channel_id = c.id
+			JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = ?
+			JOIN identities i ON m.identity_id = i.id
+			WHERE c.type = 'channel' AND c.archived_at IS NULL`+filter+`
+			ORDER BY m.id DESC
+			LIMIT ?
+		) sub ORDER BY sub.id ASC`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("get feed messages: %w", err)
+	}
+	defer rows.Close()
+
+	var out []domain.FeedMessage
+	var msgs []domain.Message
+	for rows.Next() {
+		var fm domain.FeedMessage
+		if err := rows.Scan(&fm.ID, &fm.Seq, &fm.ChannelID, &fm.IdentityID, &fm.Body, &fm.CreatedAt, &fm.From, &fm.FromType, &fm.ThreadID, &fm.Metadata, &fm.ChannelName); err != nil {
+			return nil, fmt.Errorf("scan feed message: %w", err)
+		}
+		out = append(out, fm)
+		msgs = append(msgs, fm.Message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.loadMentions(msgs); err != nil {
+		return nil, err
+	}
+	if err := s.loadReactions(msgs); err != nil {
+		return nil, err
+	}
+	if err := s.loadAttachments(msgs); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Message = msgs[i]
+	}
+	return out, nil
+}

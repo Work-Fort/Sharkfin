@@ -8,6 +8,7 @@ import { createHandleStore } from './handles';
 import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
+import { createFeedStore } from './feed';
 import { resetSessionIdentity } from '../lib/session-identity';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
@@ -38,9 +39,14 @@ function createStores() {
   const messages = createMessageStore(client, channels.activeChannel);
   const users = createUserStore(client);
   const handles = createHandleStore(client);
+  const feed = createFeedStore(client, {
+    active: () => channels.activeView() === 'feed',
+    isFeedChannel: (name) => Boolean(channels.channels().find((c) => c.name === name && c.member && !c.archived)),
+    currentUsername,
+  });
   const unread = createUnreadStore(
     client,
-    channels.activeChannel,
+    channels.readableChannel,
     (ch) => {
       const found = channels.channels().find((c) => c.name === ch);
       return found ? found.member || found.public : true;
@@ -48,7 +54,7 @@ function createStores() {
     currentUsername,
   );
   const readCursors = createReadCursorStore(client, channels.activeChannel);
-  return { channels, messages, users, handles, unread, readCursors, permissions: _permissions! };
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions: _permissions! };
 }
 
 function refreshAll(): void {
@@ -56,7 +62,7 @@ function refreshAll(): void {
   _lastRefreshAt = Date.now();
   const stores = _stores;
   const client = getClient();
-  const activeCh = stores.channels.activeChannel();
+  const activeCh = stores.channels.readableChannel();
 
   client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
   client.dmList().then((dms) => stores.channels.setDms?.(dms)).catch(() => {});
@@ -65,7 +71,7 @@ function refreshAll(): void {
   client
     .unreadCounts()
     .then((counts) => {
-      const currentCh = stores.channels.activeChannel();
+      const currentCh = stores.channels.readableChannel();
       stores.unread.setUnreads?.(
         currentCh
           ? counts.map((u) =>
@@ -78,6 +84,7 @@ function refreshAll(): void {
   client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
   stores.messages.refresh({ preserveDetached: true }).catch(() => {});
   stores.readCursors.refresh().catch(() => {});
+  if (stores.channels.activeView() === 'feed') void stores.feed.refresh();
 
   const visible = typeof document === 'undefined' || !document.hidden;
   if (activeCh && visible) {

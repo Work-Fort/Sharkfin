@@ -36,5 +36,8 @@ export type {
   MediaConfig,
   HistoryOptions,
   UnreadOptions,
+  FeedOptions,
+  FeedMessage,
+  FeedResult,
   ClientOptions,
 } from "./types.js";
