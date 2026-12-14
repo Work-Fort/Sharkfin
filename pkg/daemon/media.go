@@ -229,14 +229,11 @@ func attachmentBriefs(atts []domain.Attachment) []attachmentBrief {
 
 // attachmentPreview is a one-line summary for attachment-only messages.
 func attachmentPreview(atts []domain.Attachment) string {
-	if len(atts) == 0 {
-		return ""
-	}
 	names := make([]string, len(atts))
 	for i, a := range atts {
 		names[i] = a.Filename
 	}
-	return "📎 " + strings.Join(names, ", ")
+	return media.Preview(names)
 }
 
 // orderedAttachments loads ids and returns them in the given order.

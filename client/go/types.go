@@ -27,6 +27,8 @@ type Message struct {
 	SentAt   string   `json:"sent_at"`
 	ThreadID *int64   `json:"thread_id,omitempty"`
 	Mentions []string `json:"mentions,omitempty"`
+	// Attachments lists media attached to the message, in order.
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // BroadcastMessage is the payload of a message.new server push.
@@ -41,6 +43,53 @@ type BroadcastMessage struct {
 	SentAt      string   `json:"sent_at"`
 	ThreadID    *int64   `json:"thread_id,omitempty"`
 	Mentions    []string `json:"mentions,omitempty"`
+	// Attachments lists media attached to the message, in order.
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// Attachment is an uploaded media file, either pending (returned by
+// UploadAttachment, not yet sent) or attached to a message.
+//
+// URL is a short-lived signed URL. Relative server URLs ("/media/...")
+// are resolved against the client's base URL before being returned, so
+// URL is always absolute when set. Use AttachmentURLs to refresh it
+// once URLExpiresAt passes. URL and URLExpiresAt are empty on payloads
+// where the server omits them (e.g. when media is disabled).
+type Attachment struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	Width       *int   `json:"width,omitempty"`
+	Height      *int   `json:"height,omitempty"`
+	DurationMS  *int64 `json:"duration_ms,omitempty"`
+	// Inline reports whether the content type may be rendered inline.
+	Inline bool   `json:"inline"`
+	URL    string `json:"url,omitempty"`
+	// URLExpiresAt is the URL expiry as ISO 8601 UTC (RFC 3339).
+	URLExpiresAt string `json:"url_expires_at,omitempty"`
+}
+
+// AttachmentURL is one entry of an AttachmentURLs response.
+type AttachmentURL struct {
+	URL string `json:"url"`
+	// URLExpiresAt is the URL expiry as ISO 8601 UTC (RFC 3339).
+	URLExpiresAt string `json:"url_expires_at"`
+}
+
+// MediaConfig describes the server's media/attachment settings, as
+// returned by GET /api/v1/media/config. When Enabled is false the
+// remaining fields are zero.
+type MediaConfig struct {
+	Enabled               bool     `json:"enabled"`
+	MaxUploadBytes        int64    `json:"max_upload_bytes,omitempty"`
+	MaxAttachments        int      `json:"max_attachments,omitempty"`
+	InlineTypes           []string `json:"inline_types,omitempty"`
+	PendingTTLSeconds     int64    `json:"pending_ttl_seconds,omitempty"`
+	ImageURLTTLSeconds    int64    `json:"image_url_ttl_seconds,omitempty"`
+	AVURLTTLSeconds       int64    `json:"av_url_ttl_seconds,omitempty"`
+	UploadRatePerMinute   int      `json:"upload_rate_per_minute,omitempty"`
+	SupportsRangeRequests bool     `json:"supports_range_requests,omitempty"`
 }
 
 // ChannelRenamedEvent is the payload of a channel.renamed server push.
@@ -127,6 +176,25 @@ type Webhook struct {
 type SendOpts struct {
 	ThreadID *int64
 	Metadata *string // JSON string
+	// AttachmentIDs attaches pending uploads (from UploadAttachment) to
+	// the message, in order. Body may be empty when attachments are set.
+	AttachmentIDs []string
+}
+
+// UploadOpts are optional parameters for UploadAttachment.
+type UploadOpts struct {
+	// ContentType is the declared MIME type. The server sniffs the
+	// content and may override it. Defaults to application/octet-stream.
+	ContentType string
+	// Size is the exact body length in bytes, sent as Content-Length so
+	// the server can reject oversize uploads early. Zero or negative
+	// means unknown (chunked transfer encoding).
+	Size int64
+	// Width, Height and DurationMS are client-side hints, used only when
+	// the server cannot read them from the file itself.
+	Width      *int
+	Height     *int
+	DurationMS *int64
 }
 
 // HistoryOpts are optional parameters for History.

@@ -29,6 +29,7 @@ type sendOptions struct {
 	clientKey       string
 	caCert          string
 	threadID        int64
+	attach          []string
 	format          string
 	clientVersion   string
 	stdin           io.Reader
@@ -61,6 +62,7 @@ SHARKFIN_CREDENTIALS_FILE, SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/cre
 (mode 0600), or via mTLS client certificates (--client-cert / --client-key).
 Keys are never passed as command-line arguments.`,
 		Example: `  sharkfin send general "Hello team"
+  sharkfin send general "Build log and screenshot" --attach build.log --attach shot.png
   sharkfin send general <<'EOF'
 @alice #general#42 Fixed the build.
 EOF`,
@@ -83,7 +85,9 @@ EOF`,
 			}
 
 			var body string
-			if len(args) == 1 || (len(args) == 2 && args[1] == "-") {
+			if len(args) == 1 && len(opts.attach) > 0 {
+				// Attachment-only message: don't block on stdin.
+			} else if len(args) == 1 || (len(args) == 2 && args[1] == "-") {
 				raw, err := io.ReadAll(opts.stdin)
 				if err != nil {
 					return fmt.Errorf("read stdin: %w", err)
@@ -92,7 +96,7 @@ EOF`,
 			} else {
 				body = strings.Join(args[1:], " ")
 			}
-			if strings.TrimSpace(body) == "" {
+			if strings.TrimSpace(body) == "" && len(opts.attach) == 0 {
 				return errors.New("message body is empty")
 			}
 
@@ -108,6 +112,7 @@ EOF`,
 	flags.Int64Var(&opts.threadID, "thread", 0, "Legacy parent message ID metadata (channels are flat in UI; reference inline with #<channel>#<id>)")
 	_ = flags.MarkHidden("thread")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
+	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption is optional when attaching.")
 
 	return cmd
 }
@@ -151,9 +156,21 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		return err
 	}
 
+	var attachmentIDs []string
+	if len(opts.attach) > 0 {
+		ids, err := uploadAttachments(ctx, opts, useTLS, token, channel)
+		if err != nil {
+			return err
+		}
+		attachmentIDs = ids
+	}
+
 	payload := map[string]any{"body": body}
 	if opts.threadID > 0 {
 		payload["thread_id"] = opts.threadID
+	}
+	if len(attachmentIDs) > 0 {
+		payload["attachment_ids"] = attachmentIDs
 	}
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -233,6 +250,10 @@ func buildHTTPClient(opts *sendOptions) (*http.Client, bool, error) {
 }
 
 func buildSendURL(addr string, useTLS bool, channel string) (string, error) {
+	return buildAPIURL(addr, useTLS, "/api/v1/channels/"+url.PathEscape(channel)+"/messages")
+}
+
+func buildAPIURL(addr string, useTLS bool, path string) (string, error) {
 	raw := strings.TrimSpace(addr)
 	if raw == "" {
 		return "", errors.New("daemon address is empty")
@@ -257,7 +278,7 @@ func buildSendURL(addr string, useTLS bool, channel string) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported daemon URL scheme %q", u.Scheme)
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/channels/" + url.PathEscape(channel) + "/messages"
+	u.Path = strings.TrimRight(u.Path, "/") + path
 	return u.String(), nil
 }
 

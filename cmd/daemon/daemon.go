@@ -169,6 +169,10 @@ func NewDaemonCmd(version string) *cobra.Command {
 			if oidcCfg != nil && bootSuper.HasBareUsernames() {
 				log.Warn("bootstrap-super-admin contains bare usernames alongside OIDC; prefer immutable IdP sub UUIDs")
 			}
+			mediaCfg, err := buildMediaConfig(viper.GetViper(), config.GlobalPaths.StateDir)
+			if err != nil {
+				return err
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -189,6 +193,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				SeedChannels:              seedChannels,
 				BootstrapSuperAdmins:      bootSuper,
 				RequirePolicy:             localMode,
+				Media:                     mediaCfg,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -279,6 +284,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"seed-channels", "", "Comma-separated list of public channels to ensure exist on startup"},
 		{"bootstrap-super-admin", "", "Comma-separated IdP sub UUIDs, sub:<id>, mtls:<name>, or usernames guaranteed super_admin"},
 	}
+	flags = append(flags, mediaFlags...)
 	for _, f := range flags {
 		cmd.Flags().String(f.name, f.def, f.desc)
 		_ = viper.BindPFlag(f.name, cmd.Flags().Lookup(f.name))

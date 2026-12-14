@@ -817,7 +817,7 @@ func TestChannelInvite(t *testing.T) {
 	// Charlie can send a message
 	r, err = charlie.ToolCall("send_message", map[string]any{
 		"channel": "team",
-		"text":    "hello from charlie",
+		"message": "hello from charlie",
 	})
 	if err != nil {
 		t.Fatal(err)

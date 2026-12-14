@@ -232,8 +232,13 @@ func (c *Client) readPump() {
 				ch <- env
 			}
 		default:
-			// Server push (broadcast).
-			c.emitEvent(Event{Type: env.Type, Data: env.D})
+			// Server push (broadcast). Attachment URLs on new messages
+			// are made absolute so consumers can fetch them directly.
+			data := env.D
+			if env.Type == "message.new" {
+				data = resolveBroadcastAttachments(c.baseURL, data)
+			}
+			c.emitEvent(Event{Type: env.Type, Data: data})
 		}
 	}
 }
@@ -305,12 +310,18 @@ func (c *Client) reconnectLoop() {
 // response into out. Pass out=nil to discard the body (e.g. for 204
 // responses). Delegates to the shared restTransport.
 func (c *Client) httpDo(ctx context.Context, method, path string, reqBody, out any) (int, error) {
-	t := restTransport{
+	t := c.rest()
+	return t.do(ctx, method, path, reqBody, out)
+}
+
+// rest returns an HTTP transport sharing the client's base URL, HTTP
+// client, and credentials.
+func (c *Client) rest() restTransport {
+	return restTransport{
 		baseURL:    c.baseURL,
 		httpClient: c.httpClient,
 		apiKey:     c.opts.apiKey,
 	}
-	return t.do(ctx, method, path, reqBody, out)
 }
 
 // nextRef generates a unique reference string for request tracking.

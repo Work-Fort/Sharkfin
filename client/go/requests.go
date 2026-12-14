@@ -90,6 +90,9 @@ func (c *Client) SendMessage(ctx context.Context, channel, body string, opts *Se
 	if opts != nil && opts.Metadata != nil {
 		d["metadata"] = *opts.Metadata
 	}
+	if opts != nil && len(opts.AttachmentIDs) > 0 {
+		d["attachment_ids"] = opts.AttachmentIDs
+	}
 	raw, err := c.request(ctx, "send_message", d)
 	if err != nil {
 		return 0, err
@@ -130,6 +133,7 @@ func (c *Client) History(ctx context.Context, channel string, opts *HistoryOpts)
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, err
 	}
+	resolveMessages(c.baseURL, resp.Messages)
 	return resp.Messages, nil
 }
 
@@ -157,6 +161,7 @@ func (c *Client) UnreadMessages(ctx context.Context, channel string, opts *Unrea
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, err
 	}
+	resolveMessages(c.baseURL, resp.Messages)
 	return resp.Messages, nil
 }
 
