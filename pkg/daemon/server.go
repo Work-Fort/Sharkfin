@@ -40,6 +40,8 @@ type ServerConfig struct {
 	AlertmanagerChannel       string
 	SeedChannels              []string
 	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
+	// RequirePolicy refuses to start when no policy is loaded.
+	RequirePolicy bool
 }
 
 type Server struct {
@@ -133,6 +135,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			}
 			polReloader.SetPolicy(pol, []byte(rev.PolicyJSON))
 		}
+	}
+
+	if cfg.RequirePolicy && polReloader.Current() == nil {
+		cleanupOnErr()
+		return nil, errors.New("no policy is loaded: refusing to start without one")
 	}
 
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))

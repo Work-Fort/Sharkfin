@@ -21,6 +21,7 @@ import (
 	pkgdaemon "github.com/Work-Fort/sharkfin/pkg/daemon"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
+	"github.com/Work-Fort/sharkfin/pkg/localseed"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -57,6 +58,41 @@ func NewDaemonCmd(version string) *cobra.Command {
 
 			passportURL := viper.GetString("passport-url")
 			oidcIssuer := viper.GetString("oidc-issuer")
+			oidcJWKSURL := viper.GetString("oidc-jwks-url")
+			oidcAudiences := viper.GetString("oidc-audiences")
+			localMode := viper.GetBool("local-mode")
+			if localMode {
+				// A policy file would replace the policy the seed stores.
+				if viper.GetString("policy-file") != "" {
+					return fmt.Errorf("--local-mode cannot be combined with --policy-file")
+				}
+				seedFile := viper.GetString("seed-file")
+				if seedFile == "" {
+					seedFile = localseed.DefaultPath
+				}
+				if err := localseed.Apply(store, seedFile); err != nil {
+					return fmt.Errorf("local mode: %w", err)
+				}
+				// Flags win; the seeded values survive removal of the seed volume.
+				for _, fallback := range []struct {
+					value *string
+					key   string
+				}{
+					{&oidcIssuer, domain.SettingLocalOIDCIssuer},
+					{&oidcJWKSURL, domain.SettingLocalOIDCJWKSURL},
+					{&oidcAudiences, domain.SettingLocalOIDCAudience},
+				} {
+					if *fallback.value == "" {
+						// A missing setting leaves the value empty, which is rejected below.
+						*fallback.value, _ = store.GetSetting(fallback.key)
+					}
+				}
+				if oidcIssuer == "" || oidcJWKSURL == "" || oidcAudiences == "" {
+					return fmt.Errorf("local mode requires an OIDC issuer, JWKS URL and audience (from flags or the seed)")
+				}
+			} else if viper.GetString("seed-file") != "" {
+				return fmt.Errorf("--seed-file requires --local-mode")
+			}
 			mtlsAddr := viper.GetString("mtls-addr")
 			mtlsClientCA := viper.GetString("mtls-client-ca")
 
@@ -81,8 +117,8 @@ func NewDaemonCmd(version string) *cobra.Command {
 					cacheFile = filepath.Join(config.GlobalPaths.StateDir, "oidc-cache.json")
 				}
 				var audiences []string
-				if rawAud := viper.GetString("oidc-audiences"); rawAud != "" {
-					for _, part := range strings.Split(rawAud, ",") {
+				if oidcAudiences != "" {
+					for _, part := range strings.Split(oidcAudiences, ",") {
 						if p := strings.TrimSpace(part); p != "" {
 							audiences = append(audiences, p)
 						}
@@ -90,7 +126,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				}
 				oidcCfg = &auth.OIDCConfig{
 					Issuer:       oidcIssuer,
-					JWKSURL:      viper.GetString("oidc-jwks-url"),
+					JWKSURL:      oidcJWKSURL,
 					ClientID:     viper.GetString("oidc-client-id"),
 					ClientSecret: secret,
 					Audiences:    audiences,
@@ -152,6 +188,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				AlertmanagerChannel:       viper.GetString("alertmanager-channel"),
 				SeedChannels:              seedChannels,
 				BootstrapSuperAdmins:      bootSuper,
+				RequirePolicy:             localMode,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -221,6 +258,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"tts-model-dir", "", "Directory containing self-hosted Kokoro TTS model files (defaults to /opt/sharkfin/tts-models if present)"},
 		{"oidc-issuer", "", "OIDC issuer URL for discovery and JWT validation"},
 		{"oidc-jwks-url", "", "Fetch JWKS from this URL without OIDC discovery (tokens must still match --oidc-issuer)"},
+		{"seed-file", "", "Local-mode seed to import on first start (default /seed/seed.json)"},
 		{"oidc-client-id", "", "OIDC client ID for web sign-in"},
 		{"oidc-client-secret", "", "OIDC client secret (prefer --oidc-client-secret-file)"},
 		{"oidc-client-secret-file", "", "Path to file containing OIDC client secret"},
@@ -245,6 +283,9 @@ func NewDaemonCmd(version string) *cobra.Command {
 		cmd.Flags().String(f.name, f.def, f.desc)
 		_ = viper.BindPFlag(f.name, cmd.Flags().Lookup(f.name))
 	}
+
+	cmd.Flags().Bool("local-mode", false, "Local WorkFort mode: import the seed on first start and refuse to run without a policy")
+	_ = viper.BindPFlag("local-mode", cmd.Flags().Lookup("local-mode"))
 
 	return cmd
 }
