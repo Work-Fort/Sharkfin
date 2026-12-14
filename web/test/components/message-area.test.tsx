@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { MessageArea } from '../../src/components/message-area';
 import type { Message as Msg } from '@workfort/sharkfin-client';
+import { ensureSessionIdentity, resetSessionIdentity, sessionUsername } from '../../src/lib/session-identity';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -109,6 +110,46 @@ describe('MessageArea', () => {
     expect(Array.from(receipts).map((r) => r.textContent)).toContain('Seen by kazw');
     const seenKazw = Array.from(receipts).filter((r) => r.textContent?.includes('kazw'));
     expect(seenKazw).toHaveLength(1);
+  });
+
+  describe('Seen by with Sharkfin session identity (MFE mode)', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      resetSessionIdentity();
+    });
+
+    it('hides own username from Seen by when currentUsername comes from the session', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ identity: { username: 'kazw' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      );
+      await ensureSessionIdentity();
+      expect(sessionUsername()).toBe('kazw');
+
+      const msgs: Msg[] = [
+        { id: 1, from: 'alice', body: 'first', sentAt: '2026-12-12T00:00:00Z' },
+        { id: 2, from: 'alice', body: 'second', sentAt: '2026-12-12T00:01:00Z' },
+      ];
+      const el = renderInto(() => (
+        <MessageArea
+          messages={msgs}
+          currentUsername={sessionUsername()}
+          readCursors={[
+            { username: 'kazw', type: 'user', lastReadMessageId: 2 },
+            { username: 'bob', type: 'user', lastReadMessageId: 2 },
+          ]}
+        />
+      ));
+
+      const texts = Array.from(el.querySelectorAll('.sf-read-receipts')).map((r) => r.textContent ?? '');
+      expect(texts).toContain('Seen by bob');
+      expect(texts.some((t) => t.includes('kazw'))).toBe(false);
+    });
   });
 
   it('scrolls to bottom on equal-length channel switch and preserves user scroll-up', async () => {

@@ -12,6 +12,7 @@ import { Show, createEffect, createSignal, onMount } from 'solid-js';
 import { useAuth } from './lib/hooks';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
+import { syncMfeBusyAttribute } from './lib/rollout';
 
 /**
  * The signed-in username in module-federation mode. Sharkfin's own session is
@@ -39,8 +40,12 @@ function SharkfinApp(props: { connected: boolean; route?: string }) {
 const roots = new WeakMap<HTMLElement, () => void>();
 
 export function mount(el: HTMLElement, props: { connected: boolean; route?: string }) {
-  const dispose = render(() => <SharkfinApp connected={props.connected} route={props.route} />, el);
-  roots.set(el, dispose);
+  const disposeRender = render(() => <SharkfinApp connected={props.connected} route={props.route} />, el);
+  const stopBusySync = syncMfeBusyAttribute(el);
+  roots.set(el, () => {
+    stopBusySync();
+    disposeRender();
+  });
 }
 
 export function unmount(el: HTMLElement) {
