@@ -3,10 +3,13 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -582,7 +585,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 	sentAt := time.Now()
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identity.ID, req.Body)
-	msgID, err := h.store.SendMessageWithAttachments(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr, req.AttachmentIDs)
+	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr, req.AttachmentIDs)
 	if err != nil {
 		if errors.Is(err, domain.ErrAttachmentUnavailable) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -597,6 +600,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	if h.hub != nil {
 		msg := domain.Message{
 			ID:          msgID,
+			Seq:         msgSeq,
 			ChannelID:   ch.ID,
 			IdentityID:  identity.ID,
 			Body:        req.Body,
@@ -620,6 +624,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				FromType:           identity.Type,
 				Body:               req.Body,
 				MessageID:          msgID,
+				MessageSeq:         msgSeq,
 				SentAt:             sentAt,
 				Mentions:           mentionUsernames,
 				MentionIdentityIDs: mentionIDs,
@@ -632,6 +637,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 	resp := map[string]any{
 		"id":       msgID,
+		"seq":      msgSeq,
+		"channel":  ch.Name,
 		"body":     req.Body,
 		"metadata": req.Metadata,
 		"sent_at":  sentAt.UTC().Format(time.RFC3339),
@@ -644,22 +651,61 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 // --- GET /api/v1/channels/{channel}/messages ---
 
-func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
+// restMessage is the REST wire shape of a message. Seq is the per-channel
+// sequential number; ID is the global id (read cursors, watch --since).
+type restMessage struct {
+	ID          int64                  `json:"id"`
+	Seq         int64                  `json:"seq"`
+	Channel     string                 `json:"channel,omitempty"`
+	ChannelType string                 `json:"channel_type,omitempty"`
+	From        string                 `json:"from"`
+	FromType    string                 `json:"from_type"`
+	Body        string                 `json:"body"`
+	Metadata    *string                `json:"metadata,omitempty"`
+	ThreadID    *int64                 `json:"thread_id,omitempty"`
+	Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+	Attachments []attachmentView       `json:"attachments,omitempty"`
+	SentAt      string                 `json:"sent_at"`
+}
+
+func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m domain.Message) restMessage {
+	ft := m.FromType
+	if ft == "" {
+		ft = "user"
+	}
+	return restMessage{
+		ID:          m.ID,
+		Seq:         m.Seq,
+		Channel:     ch.Name,
+		ChannelType: ch.Type,
+		From:        m.From,
+		FromType:    ft,
+		Body:        m.Body,
+		Metadata:    m.Metadata,
+		ThreadID:    m.ThreadID,
+		Reactions:   m.Reactions,
+		Attachments: h.media.attachmentViews(ctx, m.Attachments),
+		SentAt:      m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+}
+
+// readableChannel resolves {channel} and applies the message read checks
+// (policy, then membership for DMs and policy-less private channels). It
+// writes the error response and returns nil when access is denied.
+func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) *domain.Channel {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
-		return
+		return nil
 	}
-	channelName := r.PathValue("channel")
-	ch, err := h.store.GetChannelByRef(channelName)
+	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
-		return
+		return nil
 	}
 	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
-		return
+		return nil
 	}
-
 	// DMs always require membership. Private channels do too unless a policy is
 	// active, in which case its rules (checked above) decide.
 	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
@@ -667,12 +713,32 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			log.Error("rest: check membership", "err", err)
 			http.Error(w, "list messages failed", http.StatusInternalServerError)
-			return
+			return nil
 		}
 		if !isMember {
 			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-			return
+			return nil
 		}
+	}
+	return ch
+}
+
+func parseInt64Param(q url.Values, key string) (*int64, error) {
+	v := q.Get(key)
+	if v == "" {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s", key)
+	}
+	return &n, nil
+}
+
+func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
+	ch := h.readableChannel(w, r)
+	if ch == nil {
+		return
 	}
 
 	q := r.URL.Query()
@@ -688,49 +754,69 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 			after = &n
 		}
 	}
+	beforeSeq, err := parseInt64Param(q, "before_seq")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	afterSeq, err := parseInt64Param(q, "after_seq")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	bySeq := beforeSeq != nil || afterSeq != nil
+	if bySeq && (before != nil || after != nil) {
+		http.Error(w, "before_seq/after_seq cannot be combined with before/after", http.StatusBadRequest)
+		return
+	}
 	if v := q.Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
 			limit = n
 		}
 	}
 
-	msgs, err := h.store.GetMessages(ch.ID, before, after, limit, nil)
+	var msgs []domain.Message
+	if bySeq {
+		msgs, err = h.store.GetMessagesBySeq(ch.ID, beforeSeq, afterSeq, limit, nil)
+	} else {
+		msgs, err = h.store.GetMessages(ch.ID, before, after, limit, nil)
+	}
 	if err != nil {
 		log.Error("rest: list messages", "err", err)
 		http.Error(w, "list messages failed", http.StatusInternalServerError)
 		return
 	}
 
-	type msgResp struct {
-		ID          int64                  `json:"id"`
-		From        string                 `json:"from"`
-		FromType    string                 `json:"from_type"`
-		Body        string                 `json:"body"`
-		Metadata    *string                `json:"metadata,omitempty"`
-		ThreadID    *int64                 `json:"thread_id,omitempty"`
-		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
-		Attachments []attachmentView       `json:"attachments,omitempty"`
-		SentAt      string                 `json:"sent_at"`
-	}
-	out := make([]msgResp, 0, len(msgs))
+	out := make([]restMessage, 0, len(msgs))
 	for _, m := range msgs {
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		out = append(out, msgResp{
-			ID:          m.ID,
-			From:        m.From,
-			FromType:    ft,
-			Body:        m.Body,
-			Metadata:    m.Metadata,
-			ThreadID:    m.ThreadID,
-			Reactions:   m.Reactions,
-			Attachments: h.media.attachmentViews(r.Context(), m.Attachments),
-			SentAt:      m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		})
+		out = append(out, h.toRESTMessage(r.Context(), ch, m))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// --- GET /api/v1/channels/{channel}/messages/{seq} ---
+
+func (h *RESTHandler) handleGetMessageBySeq(w http.ResponseWriter, r *http.Request) {
+	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	if err != nil || seq <= 0 {
+		http.Error(w, "invalid seq", http.StatusBadRequest)
+		return
+	}
+	ch := h.readableChannel(w, r)
+	if ch == nil {
+		return
+	}
+	m, err := h.store.GetMessageBySeq(ch.ID, seq)
+	if errors.Is(err, domain.ErrMessageNotFound) {
+		http.Error(w, "message not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Error("rest: get message by seq", "err", err)
+		http.Error(w, "get message failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.toRESTMessage(r.Context(), ch, *m))
 }
 
 // --- GET /api/v1/channels/{channel}/read-cursors ---
@@ -1201,7 +1287,26 @@ func (h *RESTHandler) handleAdminReactivateIdentity(w http.ResponseWriter, r *ht
 	h.handleAdminSetIdentityDeactivated(w, r, false)
 }
 
-func parseReactionMessageID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+// parseReactionMessageID resolves the target message of a reaction route:
+// /api/v1/messages/{id}/... (global id) or
+// /api/v1/channels/{channel}/messages/{seq}/... (per-channel seq).
+func (h *RESTHandler) parseReactionMessageID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	if channel := r.PathValue("channel"); channel != "" {
+		seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+		if err != nil || seq <= 0 {
+			http.Error(w, "invalid seq", http.StatusBadRequest)
+			return 0, false
+		}
+		msgID, status, err := resolveMessageRef(h.store, 0, channel, seq)
+		if err != nil {
+			if status >= 500 {
+				log.Error("rest: resolve message seq", "channel", channel, "seq", seq, "err", err)
+			}
+			http.Error(w, err.Error(), status)
+			return 0, false
+		}
+		return msgID, true
+	}
 	msgID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || msgID <= 0 {
 		http.Error(w, "invalid message id", http.StatusBadRequest)
@@ -1215,7 +1320,7 @@ func (h *RESTHandler) handleListReactions(w http.ResponseWriter, r *http.Request
 	if identity == nil {
 		return
 	}
-	msgID, ok := parseReactionMessageID(w, r)
+	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
 	}
@@ -1236,7 +1341,7 @@ func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request)
 	if identity == nil {
 		return
 	}
-	msgID, ok := parseReactionMessageID(w, r)
+	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
 	}
@@ -1268,7 +1373,7 @@ func (h *RESTHandler) handleAddReaction(w http.ResponseWriter, r *http.Request) 
 	if identity == nil {
 		return
 	}
-	msgID, ok := parseReactionMessageID(w, r)
+	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
 	}
@@ -1288,7 +1393,7 @@ func (h *RESTHandler) handleRemoveReaction(w http.ResponseWriter, r *http.Reques
 	if identity == nil {
 		return
 	}
-	msgID, ok := parseReactionMessageID(w, r)
+	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
 	}

@@ -76,6 +76,8 @@ function InlineTimestamp(props: { value: string }) {
 interface MessageProps {
   channel?: string;
   messageId?: number;
+  /** Per-channel message seq; used for references and permalinks (falls back to messageId). */
+  messageSeq?: number;
   highlighted?: boolean;
   from: string;
   fromType?: string;
@@ -173,6 +175,7 @@ export function Message(props: MessageProps) {
     });
   });
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const messageRef = () => ({ seq: props.messageSeq, id: props.messageId });
   const fallbackKey = `msg-${++nextTtsFallbackId}`;
   const ttsKey = createMemo(() =>
     props.messageId != null ? `${props.channel ?? ''}:${props.messageId}` : fallbackKey,
@@ -359,7 +362,7 @@ export function Message(props: MessageProps) {
               <button
                 type="button"
                 class="sf-channel-ref sf-channel-ref--link"
-                on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, messageId: seg.messageId })}
+                on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, seq: seg.seq })}
               >
                 {seg.label}
               </button>
@@ -385,6 +388,7 @@ export function Message(props: MessageProps) {
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
+      data-message-seq={props.messageSeq}
       data-actions-pos={actionsPos()}
       on:mouseenter={() => setHovered(true)}
       on:mouseleave={() => setHovered(false)}
@@ -569,9 +573,9 @@ export function Message(props: MessageProps) {
                     on:void-select={(e: CustomEvent<{ value: string }>) => {
                       const action = e.detail?.value;
                       if (action === 'insert' && props.onInsertReference) {
-                        props.onInsertReference(formatReplyReference(props.from, props.channel!, props.messageId!));
+                        props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
                       } else if (action === 'copy') {
-                        copyWithFeedback('link', buildMessagePermalink(props.channel!, props.messageId!));
+                        copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
                       } else if (action === 'info') {
                         props.onShowInfo?.(props.messageId!);
                       }

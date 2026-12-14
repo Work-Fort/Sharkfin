@@ -27,7 +27,7 @@ func TestChannelArchiveLifecycleAndGuards(t *testing.T) {
 	require.NoError(t, err)
 
 	// Post an unread message from adminuser to ops-legacy so bob has an unread count.
-	_, err = store.SendMessage(opsID, adminIdent.ID, "before archive", nil, nil, nil)
+	_, _, err = store.SendMessage(opsID, adminIdent.ID, "before archive", nil, nil, nil)
 	require.NoError(t, err)
 	counts, err := store.GetUnreadCounts(bobIdent.ID)
 	require.NoError(t, err)

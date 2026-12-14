@@ -39,7 +39,7 @@ func TestRESTListMessagesMembership(t *testing.T) {
 	} {
 		id, err := store.CreateChannel(c.name, c.public, []string{alice.ID, bob.ID}, c.typ)
 		require.NoError(t, err)
-		_, err = store.SendMessage(id, alice.ID, "hello "+c.name, nil, nil, nil)
+		_, _, err = store.SendMessage(id, alice.ID, "hello "+c.name, nil, nil, nil)
 		require.NoError(t, err)
 	}
 

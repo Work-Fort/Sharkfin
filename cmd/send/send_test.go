@@ -27,6 +27,10 @@ func TestSendFromCredentialsFileAndStdin(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/messages"), "/")
 		ch := parts[len(parts)-1]
+		if ch == "alerts" { // seq-aware server
+			_, _ = w.Write([]byte(`{"id":42,"seq":5,"channel":"` + ch + `"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":42,"channel":"` + ch + `"}`))
 	}))
 	defer srv.Close()
@@ -71,7 +75,14 @@ func TestSendFromCredentialsFileAndStdin(t *testing.T) {
 	require.Equal(t, "/api/v1/channels/alerts/messages", gotPath)
 	require.Equal(t, "stdin payload line", gotBody["body"])
 	require.Equal(t, float64(7), gotBody["thread_id"])
-	require.JSONEq(t, `{"id":42,"channel":"alerts"}`, stdout2.String())
+	require.JSONEq(t, `{"id":42,"seq":5,"channel":"alerts"}`, stdout2.String())
+
+	cmd3 := NewSendCmd()
+	var stdout3 bytes.Buffer
+	cmd3.SetOut(&stdout3)
+	cmd3.SetArgs([]string{"alerts", "hi", "--credentials-file", customFile})
+	require.NoError(t, cmd3.Execute())
+	require.Equal(t, "sent #alerts#5 (id=42)\n", stdout3.String())
 }
 
 func TestSendReturnsErrorWhenCredentialsMissingOrRejected(t *testing.T) {
@@ -156,7 +167,7 @@ func TestSendHelpHidesThreadAndDocumentsConventions(t *testing.T) {
 
 	help := helpBuf.String()
 	require.NotContains(t, help, "--thread")
-	require.Contains(t, help, "@author #<channel>#<id>")
+	require.Contains(t, help, "@author #<channel>#<seq>")
 	require.Contains(t, help, "sharkfin send general <<'EOF'")
 	require.Contains(t, help, "sharkfin skills show sharkfin-agent-quickstart")
 }

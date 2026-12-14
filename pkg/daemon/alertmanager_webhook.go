@@ -126,7 +126,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	metaStr := string(metaBytes)
 
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, ident.ID, body)
-	msgID, err := h.store.SendMessage(ch.ID, ident.ID, body, nil, mentionIDs, &metaStr)
+	msgID, msgSeq, err := h.store.SendMessage(ch.ID, ident.ID, body, nil, mentionIDs, &metaStr)
 	if err != nil {
 		log.Error("alertmanager webhook: send message", "channel", ch.Name, "err", err)
 		http.Error(w, "send message failed", http.StatusInternalServerError)
@@ -136,6 +136,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	if h.hub != nil {
 		msg := domain.Message{
 			ID:         msgID,
+			Seq:        msgSeq,
 			ChannelID:  ch.ID,
 			IdentityID: ident.ID,
 			Body:       body,
@@ -149,6 +150,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":      msgID,
+		"seq":     msgSeq,
 		"channel": ch.Name,
 		"alerts":  len(payload.Alerts),
 	})

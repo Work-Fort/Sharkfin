@@ -27,7 +27,7 @@ func TestIdentityDeactivationHidesRosterAndBlocksAuthPreservingHistory(t *testin
 
 	chID, err := store.CreateChannel("ops", true, []string{owner.ID, adminIdent.ID, claudeIdent.ID}, "channel")
 	require.NoError(t, err)
-	msgID, err := store.SendMessage(chID, claudeIdent.ID, "historical message", nil, nil, nil)
+	msgID, _, err := store.SendMessage(chID, claudeIdent.ID, "historical message", nil, nil, nil)
 	require.NoError(t, err)
 	require.Positive(t, msgID)
 

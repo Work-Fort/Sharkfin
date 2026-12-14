@@ -39,18 +39,18 @@ func TestAttachmentsBindAndHydrate(t *testing.T) {
 	// Someone else's upload, another channel's upload, unknown ids and
 	// duplicates all fail the whole send without inserting the message.
 	for _, ids := range [][]string{{"att_b1"}, {"att_o1"}, {"att_nope"}, {"att_a1", "att_a1"}} {
-		_, err := s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, ids)
+		_, _, err := s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, ids)
 		require.ErrorIs(t, err, domain.ErrAttachmentUnavailable, ids)
 	}
 	msgs, err := s.GetMessages(chID, nil, nil, 50, nil)
 	require.NoError(t, err)
 	require.Empty(t, msgs)
 
-	msgID, err := s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, []string{"att_a2", "att_a1"})
+	msgID, _, err := s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, []string{"att_a2", "att_a1"})
 	require.NoError(t, err)
 
 	// Already attached: cannot be claimed again.
-	_, err = s.SendMessageWithAttachments(chID, alice, "again", nil, nil, nil, []string{"att_a1"})
+	_, _, err = s.SendMessageWithAttachments(chID, alice, "again", nil, nil, nil, []string{"att_a1"})
 	require.ErrorIs(t, err, domain.ErrAttachmentUnavailable)
 
 	m, err := s.GetMessageByID(msgID)
@@ -98,7 +98,7 @@ func TestAttachmentsBindAndHydrate(t *testing.T) {
 	_, err = s.GetAttachment("att_b1")
 	require.ErrorIs(t, err, domain.ErrAttachmentUnavailable)
 
-	_, err = s.SendMessageWithAttachments(chID, alice, "x", nil, nil, nil, make([]string, domain.MaxAttachmentsPerMessage+1))
+	_, _, err = s.SendMessageWithAttachments(chID, alice, "x", nil, nil, nil, make([]string, domain.MaxAttachmentsPerMessage+1))
 	require.Error(t, err)
 }
 
@@ -116,7 +116,7 @@ func TestAttachmentsConcurrentBind(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := s.SendMessageWithAttachments(chID, alice, "go", nil, nil, nil, []string{"att_r1"}); err == nil {
+			if _, _, err := s.SendMessageWithAttachments(chID, alice, "go", nil, nil, nil, []string{"att_r1"}); err == nil {
 				mu.Lock()
 				okCount++
 				mu.Unlock()
@@ -139,7 +139,7 @@ func TestAttachmentsStaleSweep(t *testing.T) {
 	newPendingAttachment(t, s, "att_old", alice, chID, old)
 	newPendingAttachment(t, s, "att_old_sent", alice, chID, old)
 	newPendingAttachment(t, s, "att_new", alice, chID, time.Now())
-	_, err = s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, []string{"att_old_sent"})
+	_, _, err = s.SendMessageWithAttachments(chID, alice, "", nil, nil, nil, []string{"att_old_sent"})
 	require.NoError(t, err)
 
 	stale, err := s.ListStalePendingAttachments(time.Now().Add(-24*time.Hour), 10)

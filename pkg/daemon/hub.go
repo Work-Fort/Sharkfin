@@ -145,6 +145,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 	d := map[string]interface{}{
 		"id":           msg.ID,
+		"seq":          msg.Seq,
 		"channel":      channelName,
 		"channel_type": channelType,
 		"from":         msg.From,
@@ -234,6 +235,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 				FromType:           fromType,
 				Body:               msg.Body,
 				MessageID:          msg.ID,
+				MessageSeq:         msg.Seq,
 				SentAt:             msg.CreatedAt,
 				Mentions:           mentions,
 				MentionIdentityIDs: resolvedMentionIDs,
@@ -534,6 +536,7 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 		"channel":      ev.ChannelName,
 		"channel_type": ev.ChannelType,
 		"message_id":   ev.MessageID,
+		"seq":          ev.MessageSeq,
 		"emoji":        ev.Emoji,
 		"username":     ev.Username,
 		"reactions":    ev.Reactions,

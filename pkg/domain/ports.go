@@ -11,7 +11,9 @@ import "time"
 // it implements Store plus the three methods below.
 type BackupStore interface {
 	Store
-	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time) (int64, error)
+	// ImportMessage preserves seq when > 0 (advancing channels.last_seq) and
+	// allocates the next seq for legacy backups that carry none (seq == 0).
+	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64) (int64, error)
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -57,8 +59,20 @@ type ChannelStore interface {
 }
 
 type MessageStore interface {
-	SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, error)
+	// SendMessage returns the new message's global id and its per-channel seq.
+	SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (id int64, seq int64, err error)
 	GetMessageByID(messageID int64) (*Message, error)
+	// GetMessageBySeq returns the message with the given per-channel seq.
+	GetMessageBySeq(channelID int64, seq int64) (*Message, error)
+	// GetMessagesBySeq is GetMessages paginated by per-channel seq.
+	GetMessagesBySeq(channelID int64, beforeSeq *int64, afterSeq *int64, limit int, threadID *int64) ([]Message, error)
+	// ExportSeqMap returns (channel, id, seq) for every message, limited to
+	// id <= *maxID when maxID is set, ordered by id.
+	ExportSeqMap(maxID *int64) ([]SeqMapEntry, error)
+	// ListMessagesUpToID returns (id, body) for every message with id <= maxID.
+	ListMessagesUpToID(maxID int64) ([]MessageBody, error)
+	// UpdateMessageBodies rewrites message bodies by id in one transaction.
+	UpdateMessageBodies(bodies map[int64]string) error
 	AddReaction(messageID int64, identityID string, emoji string) (bool, error)
 	RemoveReaction(messageID int64, identityID string, emoji string) (bool, error)
 	ListReactions(messageID int64) ([]ReactionGroup, error)
@@ -137,7 +151,7 @@ type AttachmentStore interface {
 	// SendMessageWithAttachments inserts a message and atomically binds the
 	// given pending attachments (same uploader and channel) to it. Any id that
 	// cannot be bound fails the whole send with ErrAttachmentUnavailable.
-	SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, error)
+	SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (id int64, seq int64, err error)
 	// ListStalePendingAttachments returns pending rows created before cutoff.
 	ListStalePendingAttachments(cutoff time.Time, limit int) ([]Attachment, error)
 	// DeleteAttachmentRow removes a pending row by id (used by the sweeper,

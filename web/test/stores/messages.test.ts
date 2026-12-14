@@ -628,3 +628,79 @@ describe('createMessageStore deep-link fallbacks (#sharkfin#4072)', () => {
     expect(store.messages()).toEqual([]);
   });
 });
+
+describe('createMessageStore per-channel seq', () => {
+  function setup(client: ReturnType<typeof createMockClient>) {
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active] = createSignal('general');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    return store;
+  }
+
+  it('loadAroundMessage({ seq }) queries beforeSeq/afterSeq and matches by seq', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([]);
+    const store = setup(client);
+    await flushPromises();
+
+    const target = { id: 9010, seq: 10, channel: 'general', from: 'alice', body: 'target', sentAt: '2026-12-12T00:00:00Z' };
+    const next = { id: 9011, seq: 11, channel: 'general', from: 'bob', body: 'next', sentAt: '2026-12-12T00:01:00Z' };
+    client.history.mockResolvedValueOnce([target]).mockResolvedValueOnce([next]);
+
+    await expect(store.loadAroundMessage({ seq: 10 })).resolves.toBe(true);
+    expect(client.history).toHaveBeenCalledWith('general', { beforeSeq: 11, limit: 25 });
+    expect(client.history).toHaveBeenCalledWith('general', { afterSeq: 10, limit: 25 });
+    expect(store.messages().map((m) => m.seq)).toEqual([10, 11]);
+
+    // Already loaded: no further fetches.
+    const calls = client.history.mock.calls.length;
+    await expect(store.loadAroundMessage({ seq: 11 })).resolves.toBe(true);
+    expect(client.history.mock.calls.length).toBe(calls);
+  });
+
+  it('loadAroundMessage({ messageId }) keeps legacy global-id before/after queries', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([]);
+    const store = setup(client);
+    await flushPromises();
+
+    client.history
+      .mockResolvedValueOnce([{ id: 77, seq: 3, channel: 'general', from: 'a', body: 'x', sentAt: '2026-12-12T00:00:00Z' }])
+      .mockResolvedValueOnce([]);
+    await expect(store.loadAroundMessage({ messageId: 77 })).resolves.toBe(true);
+    expect(client.history).toHaveBeenCalledWith('general', { before: 78, limit: 25 });
+    expect(client.history).toHaveBeenCalledWith('general', { after: 77, limit: 25 });
+  });
+
+  it('rejects invalid targets without fetching', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValueOnce([]);
+    const store = setup(client);
+    await flushPromises();
+    const calls = client.history.mock.calls.length;
+    await expect(store.loadAroundMessage({})).resolves.toBe(false);
+    await expect(store.loadAroundMessage({ seq: 0 })).resolves.toBe(false);
+    expect(client.history.mock.calls.length).toBe(calls);
+  });
+
+  it('keeps seq on live broadcast messages', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([]);
+    const store = setup(client);
+    await flushPromises();
+    client._emit('message', {
+      id: 300,
+      seq: 42,
+      channel: 'general',
+      channelType: 'channel',
+      from: 'bob',
+      body: 'live',
+      sentAt: '2026-12-12T03:01:00Z',
+    } as BroadcastMessage);
+    expect(store.messages()).toEqual([
+      expect.objectContaining({ id: 300, seq: 42, body: 'live' }),
+    ]);
+  });
+});

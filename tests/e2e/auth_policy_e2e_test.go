@@ -700,8 +700,8 @@ func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 lines from watch burst, got %d:\n%s", len(lines), outBuf.String())
 	}
-	firstRe := regexp.MustCompile(`^inbox \[id=[0-9]+\] #general agent-example \(agent\): `)
-	secondRe := regexp.MustCompile(`^inbox \[id=[0-9]+\] #general agent-example \(agent\): burst followup$`)
+	firstRe := regexp.MustCompile(`^inbox \[#general#[0-9]+\] agent-example \(agent\): `)
+	secondRe := regexp.MustCompile(`^inbox \[#general#[0-9]+\] agent-example \(agent\): burst followup$`)
 	if !firstRe.MatchString(lines[0]) || !strings.Contains(lines[0], "second line") {
 		t.Fatalf("unexpected first line (want untruncated multiline collapse): %q", lines[0])
 	}

@@ -263,7 +263,10 @@ type ReactionGroup struct {
 }
 
 type Message struct {
-	ID         int64
+	ID int64
+	// Seq is the per-channel sequential number (1..N, DMs included). Global
+	// ID remains the key for FKs, read cursors and watch resume cursors.
+	Seq        int64
 	ChannelID  int64
 	IdentityID string // was UserID int64
 	From       string
@@ -433,6 +436,7 @@ type ReactionEvent struct {
 	ChannelName string
 	ChannelType string
 	MessageID   int64
+	MessageSeq  int64
 	Emoji       string
 	Username    string
 	IdentityID  string
@@ -450,10 +454,24 @@ type MessageEvent struct {
 	FromType           string // "user", "agent", or "service"
 	Body               string
 	MessageID          int64
+	MessageSeq         int64
 	SentAt             time.Time
 	Mentions           []string
 	MentionIdentityIDs []string
 	ThreadID           *int64
 	Metadata           *string // JSON string, opaque
 	Attachments        []Attachment
+}
+
+// SeqMapEntry maps a message's global id to its per-channel seq.
+type SeqMapEntry struct {
+	Channel string
+	ID      int64
+	Seq     int64
+}
+
+// MessageBody is a (global id, body) pair used by the seq cutover rewrite.
+type MessageBody struct {
+	ID   int64
+	Body string
 }

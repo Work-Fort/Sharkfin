@@ -28,7 +28,7 @@ func TestSkillsListAndShow(t *testing.T) {
 	md := showOut.String()
 	require.Contains(t, md, "# Sharkfin Agent Quickstart")
 	require.Contains(t, md, "sharkfin send general <<'EOF'")
-	require.Contains(t, md, "@author #<channel>#<id>")
+	require.Contains(t, md, "@author #<channel>#<N>")
 	require.Contains(t, md, "sharkfin watch --once --burst 3s")
 
 	errCmd := NewSkillsCmd()

@@ -297,7 +297,7 @@ func (s *handleService) post(ch *domain.Channel, body string) {
 	}
 	mentionIDs, mentionUsernames := resolveMentions(s.store, ch.ID, bot.ID, body)
 	sentAt := time.Now()
-	msgID, err := s.store.SendMessage(ch.ID, bot.ID, body, nil, mentionIDs, nil)
+	msgID, msgSeq, err := s.store.SendMessage(ch.ID, bot.ID, body, nil, mentionIDs, nil)
 	if err != nil {
 		log.Warn("handles: post notice", "channel", ch.Name, "err", err)
 		return
@@ -305,6 +305,7 @@ func (s *handleService) post(ch *domain.Channel, body string) {
 	if s.hub != nil {
 		s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{
 			ID:         msgID,
+			Seq:        msgSeq,
 			ChannelID:  ch.ID,
 			IdentityID: bot.ID,
 			Body:       body,

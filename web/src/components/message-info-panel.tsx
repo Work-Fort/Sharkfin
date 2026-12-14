@@ -40,8 +40,9 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
     clearTimeout(copiedTimer);
   });
 
+  const messageRef = () => ({ seq: props.message?.seq || undefined, id: props.message?.id });
   const permalink = () =>
-    props.message?.id != null ? buildMessagePermalink(props.channel, props.message.id) : '';
+    props.message?.id != null ? buildMessagePermalink(props.channel, messageRef()) : '';
   const totalReactors = () => new Set((props.message?.reactions ?? []).flatMap((g) => g.users)).size;
 
   function copy(kind: 'link' | 'ref', value: string) {
@@ -98,8 +99,13 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
               <section class="sf-msg-info__section" aria-label="Reference">
                 <h3 class="sf-msg-info__label">Reference</h3>
                 <div class="sf-msg-info__mono">
-                  #{props.channel}#{msg().id}
+                  {formatMessageReference(props.channel, messageRef())}
                 </div>
+                <Show when={msg().seq}>
+                  <div class="sf-msg-info__mono sf-muted" aria-label="Global message id">
+                    id {msg().id}
+                  </div>
+                </Show>
                 <div class="sf-msg-info__actions">
                   <void-button size="sm" variant="outline" on:void-click={() => copy('link', permalink())}>
                     {copied() === 'link' ? 'Copied' : 'Copy link'}
@@ -107,7 +113,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
                   <void-button
                     size="sm"
                     variant="ghost"
-                    on:void-click={() => copy('ref', formatMessageReference(props.channel, msg().id!))}
+                    on:void-click={() => copy('ref', formatMessageReference(props.channel, messageRef()))}
                   >
                     {copied() === 'ref' ? 'Copied' : 'Copy reference'}
                   </void-button>

@@ -205,7 +205,7 @@ func seedMessages(t *testing.T, store domain.Store, ids map[string]int64) {
 	alice, err := store.GetIdentityByUsername("alice")
 	require.NoError(t, err)
 	for name, id := range ids {
-		_, err := store.SendMessage(id, alice.ID, "hello "+name, nil, nil, nil)
+		_, _, err := store.SendMessage(id, alice.ID, "hello "+name, nil, nil, nil)
 		require.NoError(t, err)
 	}
 }

@@ -1,4 +1,4 @@
-// Cross-channel #channel#id navigation in a real browser (#sharkfin#4072).
+// Cross-channel #channel#seq navigation in a real browser (#sharkfin#4072).
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -22,8 +22,8 @@ const TAIL = `dl-tail-${run}`;
 const OLD = `dl-old-${run}`;
 const EMPTY = `dl-empty-${run}`;
 
-let tailId: number;
-let oldId: number;
+let tailSeq: number;
+let oldSeq: number;
 
 /** Seeds one channel per case, plus a source channel holding the links. */
 test.beforeAll(async () => {
@@ -47,8 +47,9 @@ test.beforeAll(async () => {
       ws.on('message', onMessage);
       ws.send(JSON.stringify({ type, d, ref: id }));
     });
+  // Resolves to the message's per-channel seq.
   const send = async (channel: string, body: string): Promise<number> =>
-    (await request('send_message', { channel, body })).id;
+    (await request('send_message', { channel, body })).seq;
   const fill = async (channel: string, prefix: string, count: number) => {
     for (let i = 1; i <= count; i++) await send(channel, `${prefix} ${i}`);
   };
@@ -57,11 +58,11 @@ test.beforeAll(async () => {
     await request('channel_create', { name, public: true });
   }
   await fill(TAIL, 'earlier', 40);
-  tailId = await send(TAIL, 'the newest message');
+  tailSeq = await send(TAIL, 'the newest message');
   await fill(OLD, 'before', 40);
-  oldId = await send(OLD, 'the older message');
+  oldSeq = await send(OLD, 'the older message');
   await fill(OLD, 'after', 40);
-  await send(SOURCE, `tail #${TAIL}#${tailId} old #${OLD}#${oldId} empty #${EMPTY}`);
+  await send(SOURCE, `tail #${TAIL}#${tailSeq} old #${OLD}#${oldSeq} empty #${EMPTY}`);
   ws.close();
 });
 
@@ -85,13 +86,13 @@ test.afterEach(() => {
 
 const link = (page: Page, text: string) => page.locator('.sf-channel-ref--link', { hasText: text });
 
-async function expectTarget(page: Page, channel: string, id: number, body: string) {
-  await link(page, `#${channel}#${id}`).click();
-  const target = page.locator(`.sf-msg[data-message-id="${id}"]`);
+async function expectTarget(page: Page, channel: string, seq: number, body: string) {
+  await link(page, `#${channel}#${seq}`).click();
+  const target = page.locator(`.sf-msg[data-message-seq="${seq}"]`);
   await expect(target).toHaveClass(/sf-msg--highlighted/);
   await expect(target).toContainText(body);
   await expect(target).toBeInViewport();
-  await expect(page).toHaveURL(new RegExp(`[?&]channel=${channel}&message_id=${id}`));
+  await expect(page).toHaveURL(new RegExp(`[?&]channel=${channel}&seq=${seq}`));
   // Still there once late history responses and layout have settled.
   await page.waitForTimeout(1000);
   await expect(target).toBeInViewport();
@@ -103,11 +104,11 @@ test('lists channels and loads messages', async ({ page }) => {
 });
 
 test('link to the newest message in another channel shows and highlights it', async ({ page }) => {
-  await expectTarget(page, TAIL, tailId, 'the newest message');
+  await expectTarget(page, TAIL, tailSeq, 'the newest message');
 });
 
 test('link to an older message in another channel loads around it', async ({ page }) => {
-  await expectTarget(page, OLD, oldId, 'the older message');
+  await expectTarget(page, OLD, oldSeq, 'the older message');
 });
 
 test('link to an empty channel renders cleanly', async ({ page }) => {

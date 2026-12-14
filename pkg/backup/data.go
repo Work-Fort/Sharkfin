@@ -45,7 +45,10 @@ type BackupChannel struct {
 
 // BackupMessage represents a message in the backup.
 type BackupMessage struct {
-	ID        int       `json:"id"`
+	ID int `json:"id"`
+	// Seq is the per-channel sequential number. Omitted by legacy backups;
+	// import then allocates the next seq for the channel.
+	Seq       int64     `json:"seq,omitempty"`
 	Channel   string    `json:"channel"`
 	From      string    `json:"from"`
 	Body      string    `json:"body"`

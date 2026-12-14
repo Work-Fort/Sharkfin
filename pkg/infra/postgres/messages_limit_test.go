@@ -14,7 +14,7 @@ func TestGetMessagesPageCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 205; i++ {
-		if _, err := s.SendMessage(ch, u.ID, "m", nil, nil, nil); err != nil {
+		if _, _, err := s.SendMessage(ch, u.ID, "m", nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

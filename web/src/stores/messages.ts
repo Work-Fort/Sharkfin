@@ -36,6 +36,7 @@ function reactionsEqual(a?: ReactionGroup[], b?: ReactionGroup[]): boolean {
 function messageEqual(a: Message, b: Message): boolean {
   return (
     a.id === b.id &&
+    a.seq === b.seq &&
     a.channel === b.channel &&
     a.from === b.from &&
     a.fromType === b.fromType &&
@@ -99,6 +100,26 @@ function mergeMessages(existing: Message[], fetched: Message[], channel: string)
   return combined;
 }
 
+/**
+ * Message to jump to: `seq` is the per-channel message number (canonical);
+ * `messageId` is a legacy global id. A bare number is treated as a global id.
+ */
+export type MessageJumpTarget = number | { seq?: number; messageId?: number };
+
+function normalizeJumpTarget(target: MessageJumpTarget): { seq?: number; messageId?: number } | null {
+  const t = typeof target === 'number' ? { messageId: target } : target;
+  const valid = (n?: number) => n != null && Number.isSafeInteger(n) && n > 0;
+  if (valid(t?.seq)) return { seq: t.seq };
+  if (valid(t?.messageId)) return { messageId: t.messageId };
+  return null;
+}
+
+/** Whether a message is the given jump target (seq targets match `seq`, legacy targets match `id`). */
+export function matchesJumpTarget(m: Message, target: { seq?: number; messageId?: number }): boolean {
+  if (target.seq != null) return m.seq === target.seq;
+  return target.messageId != null && m.id === target.messageId;
+}
+
 const SEND_BROADCAST_FALLBACK_MS = 150;
 const PAGE_SIZE = 50;
 
@@ -149,6 +170,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
           ...prev,
           {
             id: msg.id,
+            ...(msg.seq ? { seq: msg.seq } : {}),
             channel: msg.channel,
             from: msg.from,
             fromType: msg.fromType,
@@ -280,17 +302,27 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  async function loadAroundMessage(messageId: number): Promise<boolean> {
+  async function loadAroundMessage(rawTarget: MessageJumpTarget): Promise<boolean> {
     const ch = activeChannel();
-    if (!ch || !Number.isFinite(messageId) || messageId <= 0) return false;
-    if (messages().some((m) => m.id === messageId)) return true;
+    const target = normalizeJumpTarget(rawTarget);
+    if (!ch || !target) return false;
+    const isTarget = (m: Message) => matchesJumpTarget(m, target);
+    if (messages().some(isTarget)) return true;
     const seq = ++fetchSeq;
     // An older-page load superseded by this jump will not clear its own flag.
     setLoadingOlder(false);
     try {
       const [beforeAndAt, after] = await Promise.all([
-        client.history(ch, { before: messageId + 1, limit: 25 }),
-        client.history(ch, { after: messageId, limit: 25 }),
+        client.history(
+          ch,
+          target.seq != null
+            ? { beforeSeq: target.seq + 1, limit: 25 }
+            : { before: target.messageId! + 1, limit: 25 },
+        ),
+        client.history(
+          ch,
+          target.seq != null ? { afterSeq: target.seq, limit: 25 } : { after: target.messageId!, limit: 25 },
+        ),
       ]);
       if (activeChannel() !== ch || seq !== fetchSeq) return false;
       const byId = new Map<number, Message>();
@@ -307,14 +339,14 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
         setMessages(merged);
         setHasMore(beforeAndAt.length >= 25);
         setDetachedFromTail(after.length >= 25);
-        return merged.some((m) => m.id === messageId);
+        return merged.some(isTarget);
       }
       const fallback = await client.history(ch, { limit: PAGE_SIZE });
       if (activeChannel() !== ch || seq !== fetchSeq) return false;
       setMessages(fallback);
       setHasMore(fallback.length >= PAGE_SIZE);
       setDetachedFromTail(false);
-      return fallback.some((m) => m.id === messageId);
+      return fallback.some(isTarget);
     } catch {
       // This jump superseded the normal channel load, so an empty view here
       // would stay blank. Load the tail instead.
@@ -325,7 +357,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
         setMessages(tail);
         setHasMore(tail.length >= PAGE_SIZE);
         setDetachedFromTail(false);
-        return tail.some((m) => m.id === messageId);
+        return tail.some(isTarget);
       } catch {
         return false;
       }

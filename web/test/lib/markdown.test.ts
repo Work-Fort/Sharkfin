@@ -175,4 +175,13 @@ describe('parseMarkdown', () => {
       },
     ]);
   });
+
+  it('allows seq permalinks (?seq=, /c/<channel>/<seq>, Scope /chat/c/...) as safe relative URLs', () => {
+    expect(sanitizeUrl('?channel=sharkfin&seq=42')).toBe('?channel=sharkfin&seq=42');
+    expect(sanitizeUrl('/c/sharkfin/42')).toBe('/c/sharkfin/42');
+    expect(sanitizeUrl('/c/sharkfin')).toBe('/c/sharkfin');
+    expect(sanitizeUrl('/forts/main/chat/c/sharkfin/42')).toBe('/forts/main/chat/c/sharkfin/42');
+    expect(sanitizeUrl('/c/sharkfin/42/extra')).toBeNull();
+    expect(sanitizeUrl('/cats')).toBeNull();
+  });
 });

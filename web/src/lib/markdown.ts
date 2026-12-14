@@ -28,7 +28,7 @@ export type BlockNode =
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 const SAFE_RELATIVE_PERMALINK_RE =
-  /^(?:\?(?:channel|message_id|messageId)=|(?:\/forts\/[^/]+)?\/chat(?:\/[^/?#]+)?(?:[?#]|$)|\/channels\/[^/?#]+(?:[?#]|$))/;
+  /^(?:\?(?:channel|seq|message_id|messageId)=|(?:\/forts\/[^/]+)?\/chat(?:\/[^/?#]+)?(?:[?#]|$)|(?:\/forts\/[^/]+\/chat)?\/c\/[^/?#]+(?:\/\d+)?\/?(?:[?#]|$)|\/channels\/[^/?#]+(?:[?#]|$))/;
 const ASCII_PUNCT_RE = /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/;
 const WORD_CHAR_RE = /^[a-zA-Z0-9_]$/;
 const HR_RE = /^[ ]{0,3}(?:(\*[ \t]*){3,}|(-[ \t]*){3,}|(_[ \t]*){3,})$/;

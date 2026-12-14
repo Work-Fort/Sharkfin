@@ -17,7 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeServer serves message IDs 1..10 with the store's cursor semantics.
+// fakeServer serves messages with seq 1..10 (global id 100+seq) with the
+// store's cursor semantics for both seq and id cursors.
 func fakeServer(t *testing.T, queries *[]string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -26,21 +27,31 @@ func fakeServer(t *testing.T, queries *[]string) *httptest.Server {
 		}
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
+		// cursor returns the seq-space value of a seq or id cursor.
+		cursor := func(name string) (int, bool) {
+			if v := q.Get(name + "_seq"); v != "" {
+				n, _ := strconv.Atoi(v)
+				return n, true
+			}
+			if v := q.Get(name); v != "" {
+				n, _ := strconv.Atoi(v)
+				return n - 100, true
+			}
+			return 0, false
+		}
 		lo, hi := 1, 10
-		if v := q.Get("after"); v != "" {
-			after, _ := strconv.Atoi(v)
+		if after, ok := cursor("after"); ok {
 			lo = after + 1
 			hi = min(hi, lo+limit-1)
 		} else {
-			if v := q.Get("before"); v != "" {
-				before, _ := strconv.Atoi(v)
+			if before, ok := cursor("before"); ok {
 				hi = min(hi, before-1)
 			}
 			lo = max(lo, hi-limit+1)
 		}
 		out := []map[string]any{}
 		for i := lo; i <= hi; i++ {
-			out = append(out, map[string]any{"id": i, "from": "alice", "from_type": "agent", "body": fmt.Sprintf("line\n%d", i)})
+			out = append(out, map[string]any{"id": 100 + i, "seq": i, "channel_type": "channel", "from": "alice", "from_type": "agent", "body": fmt.Sprintf("line\n%d", i)})
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	}))
@@ -66,7 +77,7 @@ func run(t *testing.T, addr string, args ...string) (string, error) {
 func ids(out string) []string {
 	var got []string
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if id, _, ok := strings.Cut(strings.TrimPrefix(line, "[id="), "]"); ok {
+		if id, _, ok := strings.Cut(strings.TrimPrefix(line, "[#ops#"), "]"); ok {
 			got = append(got, id)
 		}
 	}
@@ -98,6 +109,38 @@ func TestHistoryCursors(t *testing.T) {
 	_, err := run(t, srv.URL, "ops")
 	require.NoError(t, err)
 	require.Equal(t, []string{"limit=20"}, queries)
+
+	queries = nil
+	_, err = run(t, srv.URL, "ops", "--before", "5")
+	require.NoError(t, err)
+	require.Equal(t, []string{"before_seq=5&limit=20"}, queries)
+
+	// --by-id pages by global id.
+	queries = nil
+	out, err := run(t, srv.URL, "ops", "--by-id", "--before", "105", "--limit", "2")
+	require.NoError(t, err)
+	require.Equal(t, []string{"before=105&limit=2"}, queries)
+	require.Equal(t, []string{"3", "4"}, ids(out))
+	out, err = run(t, srv.URL, "ops", "--by-id", "--around", "105", "--limit", "3")
+	require.NoError(t, err)
+	require.Equal(t, []string{"4", "5", "6"}, ids(out))
+}
+
+func TestHistoryOutputLegacyAndDM(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "dm-a-b") {
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 7, "seq": 2, "channel_type": "dm", "from": "bob", "body": "hi"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 7, "from": "bob", "body": "hi"}})
+	}))
+	t.Cleanup(srv.Close)
+	out, err := run(t, srv.URL, "old")
+	require.NoError(t, err)
+	require.Equal(t, "[id=7] #old bob (user): hi\n", out)
+	out, err = run(t, srv.URL, "dm-a-b")
+	require.NoError(t, err)
+	require.Equal(t, "[dm:dm-a-b#2] bob (user): hi\n", out)
 }
 
 func TestHistoryOutput(t *testing.T) {
@@ -105,7 +148,7 @@ func TestHistoryOutput(t *testing.T) {
 
 	out, err := run(t, srv.URL, "#ops", "--before", "3", "--limit", "1")
 	require.NoError(t, err)
-	require.Equal(t, "[id=2] #ops alice (agent): line 2\n", out)
+	require.Equal(t, "[#ops#2] alice (agent): line 2\n", out)
 
 	out, err = run(t, srv.URL, "ops", "--before", "3", "--format", "json")
 	require.NoError(t, err)

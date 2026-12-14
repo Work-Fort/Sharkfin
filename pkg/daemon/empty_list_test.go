@@ -61,7 +61,7 @@ func TestWSEmptyListsMarshalAsArrays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get identity: %v", err)
 	}
-	msgID, err := env.store.SendMessage(channelID, sender.ID, "only", nil, nil, nil)
+	msgID, _, err := env.store.SendMessage(channelID, sender.ID, "only", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}

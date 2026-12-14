@@ -762,18 +762,19 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
-	msgID, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata, d.AttachmentIDs)
+	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata, d.AttachmentIDs)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
-	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID})
+	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name})
 
 	// Broadcast to other WS clients
 	msg := domain.Message{
 		ID:          msgID,
+		Seq:         msgSeq,
 		ChannelID:   ch.ID,
 		IdentityID:  identityID,
 		Body:        d.Body,
@@ -820,14 +821,21 @@ func (h *WSHandler) handles() *handleService {
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
-		Channel  string `json:"channel"`
-		Before   *int64 `json:"before"`
-		After    *int64 `json:"after"`
-		Limit    int    `json:"limit"`
-		ThreadID *int64 `json:"thread_id"`
+		Channel   string `json:"channel"`
+		Before    *int64 `json:"before"`
+		After     *int64 `json:"after"`
+		BeforeSeq *int64 `json:"before_seq"`
+		AfterSeq  *int64 `json:"after_seq"`
+		Limit     int    `json:"limit"`
+		ThreadID  *int64 `json:"thread_id"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	bySeq := d.BeforeSeq != nil || d.AfterSeq != nil
+	if bySeq && (d.Before != nil || d.After != nil) {
+		sendError(sendCh, ref, "before_seq/after_seq cannot be combined with before/after")
 		return
 	}
 
@@ -855,7 +863,12 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		d.Limit = 50
 	}
 
-	messages, err := h.store.GetMessages(ch.ID, d.Before, d.After, d.Limit, d.ThreadID)
+	var messages []domain.Message
+	if bySeq {
+		messages, err = h.store.GetMessagesBySeq(ch.ID, d.BeforeSeq, d.AfterSeq, d.Limit, d.ThreadID)
+	} else {
+		messages, err = h.store.GetMessages(ch.ID, d.Before, d.After, d.Limit, d.ThreadID)
+	}
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -863,6 +876,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 
 	type msgInfo struct {
 		ID          int64                  `json:"id"`
+		Seq         int64                  `json:"seq"`
 		From        string                 `json:"from"`
 		FromType    string                 `json:"from_type"`
 		Body        string                 `json:"body"`
@@ -881,6 +895,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		}
 		list = append(list, msgInfo{
 			ID:          m.ID,
+			Seq:         m.Seq,
 			From:        m.From,
 			FromType:    ft,
 			Body:        m.Body,
@@ -942,6 +957,8 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
 		Channel     string                 `json:"channel"`
+		ID          int64                  `json:"id"`
+		Seq         int64                  `json:"seq"`
 		From        string                 `json:"from"`
 		FromType    string                 `json:"from_type"`
 		Body        string                 `json:"body"`
@@ -970,6 +987,8 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		}
 		list = append(list, msgInfo{
 			Channel:     cr.name,
+			ID:          m.ID,
+			Seq:         m.Seq,
 			From:        m.From,
 			FromType:    ft,
 			Body:        m.Body,
@@ -1372,6 +1391,8 @@ func writeWSJSON(conn *websocket.Conn, v interface{}) error {
 func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, mode string) {
 	var d struct {
 		MessageID int64  `json:"message_id"`
+		Channel   string `json:"channel"`
+		Seq       int64  `json:"seq"`
 		Emoji     string `json:"emoji"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
@@ -1387,7 +1408,12 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 	if h.hub != nil {
 		bus = h.hub.bus
 	}
-	res, _, err := executeReactionMutation(h.store, h.hub, bus, h.policy, caller, identity, d.MessageID, d.Emoji, mode)
+	msgID, _, err := resolveMessageRef(h.store, d.MessageID, d.Channel, d.Seq)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	res, _, err := executeReactionMutation(h.store, h.hub, bus, h.policy, caller, identity, msgID, d.Emoji, mode)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1397,7 +1423,9 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 
 func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d struct {
-		MessageID int64 `json:"message_id"`
+		MessageID int64  `json:"message_id"`
+		Channel   string `json:"channel"`
+		Seq       int64  `json:"seq"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -1408,7 +1436,12 @@ func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD 
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, _, err := executeReactionList(h.store, h.policy, caller, identity, d.MessageID)
+	msgID, _, err := resolveMessageRef(h.store, d.MessageID, d.Channel, d.Seq)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	res, _, err := executeReactionList(h.store, h.policy, caller, identity, msgID)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

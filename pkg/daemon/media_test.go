@@ -334,7 +334,7 @@ func TestMediaSweepSkipsRowBoundConcurrently(t *testing.T) {
 			return
 		}
 		bound = true
-		_, err := f.store.SendMessageWithAttachments(row.ChannelID, row.UploaderIdentityID, "", nil, nil, nil, []string{row.ID})
+		_, _, err := f.store.SendMessageWithAttachments(row.ChannelID, row.UploaderIdentityID, "", nil, nil, nil, []string{row.ID})
 		require.NoError(t, err)
 	}}
 	f.media.now = func() time.Time { return time.Now().Add(2 * time.Hour) }

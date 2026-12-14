@@ -285,6 +285,38 @@ describe('Message', () => {
     }
   });
 
+  it('uses the per-channel seq for reply references, permalinks, and data-message-seq', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const onInsertReference = vi.fn();
+    const origClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const el = renderInto(() => (
+        <Message
+          channel="sharkfin"
+          messageId={9042}
+          messageSeq={42}
+          from="alice"
+          body="seq me"
+          sentAt="2026-03-15T09:14:00Z"
+          onInsertReference={onInsertReference}
+        />
+      ));
+      const row = el.querySelector('.sf-msg') as HTMLElement;
+      expect(row.getAttribute('data-message-id')).toBe('9042');
+      expect(row.getAttribute('data-message-seq')).toBe('42');
+      const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+      replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+      const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+      menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'insert' } }));
+      expect(onInsertReference).toHaveBeenCalledWith('@alice #sharkfin#42');
+      menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'copy' } }));
+      expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('channel=sharkfin&seq=42'));
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
+    }
+  });
+
   it('omits TTS button when speechSynthesis is unavailable and toggles Listen/Stop beside time when available', () => {
     const unsupportedEl = renderInto(() => (
       <Message channel="sharkfin" messageId={99} from="alice" body="Hello listener" sentAt="2026-03-15T09:14:00Z" />
@@ -395,7 +427,7 @@ describe('Message', () => {
     expect(refBtn).toBeTruthy();
     expect(refBtn.textContent).toBe('#sharkfin#1442');
     refBtn.click();
-    expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', messageId: 1442 });
+    expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: 1442 });
   });
 
   it('renders reaction pills with reactor tooltips and handles cancelable void-change toggle', () => {

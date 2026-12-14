@@ -21,6 +21,7 @@ type WebhookPayload struct {
 	From        string  `json:"from"`
 	FromType    string  `json:"from_type"`
 	MessageID   int64   `json:"message_id"`
+	MessageSeq  int64   `json:"seq,omitempty"`
 	Body        string  `json:"body"`
 	Metadata    *string `json:"metadata"`
 	SentAt      string  `json:"sent_at"`
@@ -213,6 +214,7 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 		From:        msg.From,
 		FromType:    fromType,
 		MessageID:   msg.MessageID,
+		MessageSeq:  msg.MessageSeq,
 		Body:        msg.Body,
 		Metadata:    msg.Metadata,
 		SentAt:      msg.SentAt.UTC().Format(time.RFC3339),

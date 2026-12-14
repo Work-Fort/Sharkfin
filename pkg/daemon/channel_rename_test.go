@@ -39,7 +39,7 @@ func TestRESTChannelRenameAndUUIDPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, ch.UUID)
 
-	_, err = store.SendMessage(ch.ID, bob.ID, "before rename", nil, nil, nil)
+	_, _, err = store.SendMessage(ch.ID, bob.ID, "before rename", nil, nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, store.SetChannelNotifyLevel(ch.ID, bob.ID, domain.NotifyMentions))
 

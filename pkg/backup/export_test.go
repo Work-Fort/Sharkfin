@@ -35,7 +35,7 @@ func TestExportData(t *testing.T) {
 	secretID, _ := s.CreateChannel("secret", false, []string{alice.ID}, "channel")
 
 	// --- Seed messages ---
-	parentID, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
+	parentID, _, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
 	s.SendMessage(devID, bob.ID, "reply", &parentID, nil, nil)
 	s.SendMessage(secretID, alice.ID, "secret msg", nil, nil, nil)
 

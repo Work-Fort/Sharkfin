@@ -19,7 +19,10 @@ type Channel struct {
 
 // Message represents a message in history or unread_messages responses.
 type Message struct {
-	ID       int64    `json:"id,omitempty"`
+	ID int64 `json:"id,omitempty"`
+	// Seq is the per-channel sequential number (the N in #channel#N).
+	// Zero when the server predates per-channel seqs.
+	Seq      int64    `json:"seq,omitempty"`
 	Channel  string   `json:"channel,omitempty"`
 	From     string   `json:"from"`
 	FromType string   `json:"from_type,omitempty"`
@@ -27,6 +30,8 @@ type Message struct {
 	SentAt   string   `json:"sent_at"`
 	ThreadID *int64   `json:"thread_id,omitempty"`
 	Mentions []string `json:"mentions,omitempty"`
+	// Reactions are grouped by emoji (history and single-message reads).
+	Reactions []ReactionGroup `json:"reactions,omitempty"`
 	// Attachments lists media attached to the message, in order.
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
@@ -34,6 +39,7 @@ type Message struct {
 // BroadcastMessage is the payload of a message.new server push.
 type BroadcastMessage struct {
 	ID          int64    `json:"id"`
+	Seq         int64    `json:"seq,omitempty"`
 	Channel     string   `json:"channel"`
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	ChannelType string   `json:"channel_type"`
@@ -198,15 +204,45 @@ type UploadOpts struct {
 }
 
 // HistoryOpts are optional parameters for History.
+//
+// Before/After page by global message id; BeforeSeq/AfterSeq page by
+// per-channel seq. The two pairs cannot be combined.
 type HistoryOpts struct {
-	Before   *int64
-	After    *int64
-	Limit    *int
-	ThreadID *int64
+	Before    *int64
+	After     *int64
+	BeforeSeq *int64
+	AfterSeq  *int64
+	Limit     *int
+	ThreadID  *int64
 }
 
 // UnreadOpts are optional parameters for UnreadMessages.
 type UnreadOpts struct {
 	MentionsOnly bool
 	ThreadID     *int64
+}
+
+// SentMessage identifies a message just sent.
+type SentMessage struct {
+	ID      int64  `json:"id"`
+	Seq     int64  `json:"seq,omitempty"`
+	Channel string `json:"channel,omitempty"`
+}
+
+// ReactionGroup is one emoji's reactions on a message.
+type ReactionGroup struct {
+	Emoji string   `json:"emoji"`
+	Count int      `json:"count"`
+	Users []string `json:"users"`
+}
+
+// ReactionResult is the response of a reaction mutation or list.
+type ReactionResult struct {
+	MessageID int64           `json:"message_id"`
+	Seq       int64           `json:"seq,omitempty"`
+	Channel   string          `json:"channel"`
+	Emoji     string          `json:"emoji,omitempty"`
+	Added     bool            `json:"added,omitempty"`
+	Changed   bool            `json:"changed,omitempty"`
+	Reactions []ReactionGroup `json:"reactions"`
 }
