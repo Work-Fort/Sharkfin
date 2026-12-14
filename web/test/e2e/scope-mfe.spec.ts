@@ -152,48 +152,61 @@ test.describe('Scope module-federation mount', () => {
     await expect(dialog).not.toContainText('alice');
   });
 
-  test('compose box metrics (focused, two lines)', async ({ page, browserName }, testInfo) => {
-    await openScopeHost(page);
-    const textarea = page.locator('void-compose-input textarea').first();
-    await textarea.fill('line one\nline two');
-    await textarea.focus();
+  const composeStates = [
+    { state: 'empty', text: '' },
+    { state: '1-line', text: 'line one' },
+    { state: '2-lines', text: 'line one\nline two' },
+  ];
+  for (const { state, text } of composeStates) {
+    test(`compose box metrics (focused, ${state})`, async ({ page, browserName }, testInfo) => {
+      await openScopeHost(page);
+      const textarea = page.locator('void-compose-input textarea').first();
+      await textarea.fill(text);
+      await textarea.focus();
 
-    const metrics = await page.evaluate(() => {
-      const pick = (el: Element | null, props: string[]) =>
-        el ? Object.fromEntries(props.map((p) => [p, getComputedStyle(el).getPropertyValue(p)])) : null;
-      const compose = document.querySelector('void-compose-input');
-      const ta = compose?.querySelector('textarea') as HTMLTextAreaElement | null;
-      return {
-        compose: pick(compose, ['border-top-width', 'border-top-color', 'box-shadow', 'outline-style', 'outline-width']),
-        textarea: pick(ta, [
-          'border-top-width', 'border-top-style', 'appearance', 'overflow-y', 'height', 'field-sizing',
-          'outline-style', 'outline-width', 'box-shadow',
-        ]),
-        textareaScroll: ta ? { scrollHeight: ta.scrollHeight, clientHeight: ta.clientHeight, offsetWidth: ta.offsetWidth, clientWidth: ta.clientWidth } : null,
-        fieldSizing: CSS.supports('field-sizing', 'content'),
-        userAgent: navigator.userAgent,
-      };
+      const metrics = await page.evaluate(() => {
+        const pick = (el: Element | null, props: string[]) =>
+          el ? Object.fromEntries(props.map((p) => [p, getComputedStyle(el).getPropertyValue(p)])) : null;
+        const compose = document.querySelector('void-compose-input');
+        const ta = compose?.querySelector('textarea') as HTMLTextAreaElement | null;
+        return {
+          compose: pick(compose, ['border-top-width', 'border-top-color', 'box-shadow', 'outline-style', 'outline-width']),
+          textarea: pick(ta, [
+            'border-top-width', 'border-top-style', 'appearance', 'overflow-x', 'overflow-y', 'height', 'min-block-size',
+            'field-sizing', 'outline-style', 'outline-width', 'box-shadow',
+          ]),
+          textareaScroll: ta
+            ? {
+                scrollWidth: ta.scrollWidth, clientWidth: ta.clientWidth, offsetWidth: ta.offsetWidth,
+                scrollHeight: ta.scrollHeight, clientHeight: ta.clientHeight, offsetHeight: ta.offsetHeight,
+              }
+            : null,
+          fieldSizing: CSS.supports('field-sizing', 'content'),
+          userAgent: navigator.userAgent,
+        };
+      });
+      await report(testInfo, `${state}-${browserName}`, metrics, await page.locator('.sf-input').first().screenshot());
+
+      // No scrollbars in any engine (Scope Desktop on Linux runs WebKitGTK).
+      const s = metrics.textareaScroll!;
+      expect(metrics.textarea?.['border-top-width']).toBe('0px');
+      expect(s.scrollWidth).toBeLessThanOrEqual(s.clientWidth);
+      expect(s.scrollHeight).toBeLessThanOrEqual(s.clientHeight);
+      expect(s.offsetHeight - s.clientHeight).toBe(0);
+      expect(s.offsetWidth - s.clientWidth).toBe(0);
     });
-    await report(testInfo, browserName, metrics, await page.locator('.sf-input').first().screenshot());
-
-    // WebKit (Scope Desktop on Linux runs WebKitGTK) is report-only until the
-    // compose-bar fix lands; the other engines must stay clean.
-    if (browserName === 'webkit') return;
-    expect(metrics.textarea?.['border-top-width']).toBe('0px');
-    expect(metrics.textareaScroll!.scrollHeight).toBeLessThanOrEqual(metrics.textareaScroll!.clientHeight + 1);
-    expect(metrics.textareaScroll!.offsetWidth - metrics.textareaScroll!.clientWidth).toBe(0);
-  });
+  }
 });
 
-async function report(testInfo: TestInfo, browserName: string, metrics: unknown, screenshot: Buffer) {
+async function report(testInfo: TestInfo, slug: string, metrics: unknown, screenshot: Buffer) {
   const json = JSON.stringify(metrics);
   // Kept for passing runs too; CI uploads web/test-results/ as an artifact.
   const dir = join(WEB_ROOT, 'test-results', 'scope-mfe');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `compose-${browserName}.json`), json);
-  writeFileSync(join(dir, `compose-${browserName}.png`), screenshot);
-  await testInfo.attach(`compose-${browserName}.json`, { body: json, contentType: 'application/json' });
-  await testInfo.attach(`compose-${browserName}.png`, { body: screenshot, contentType: 'image/png' });
+  writeFileSync(join(dir, `compose-${slug}.json`), json);
+  writeFileSync(join(dir, `compose-${slug}.png`), screenshot);
+  await testInfo.attach(`compose-${slug}.json`, { body: json, contentType: 'application/json' });
+  await testInfo.attach(`compose-${slug}.png`, { body: screenshot, contentType: 'image/png' });
   // Surfaces as a check-run annotation on GitHub, readable without log access.
-  if (process.env.GITHUB_ACTIONS) console.log(`::notice title=compose metrics (${browserName})::${json}`);
+  if (process.env.GITHUB_ACTIONS) console.log(`::notice title=compose metrics (${slug})::${json}`);
 }
