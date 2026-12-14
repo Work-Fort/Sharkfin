@@ -236,7 +236,7 @@ describe('sound synthesizer & classifier', () => {
     );
 
     expect(playNotificationSound('mention', { force: true })).toBe(true);
-    expect(ctx.resume).toHaveBeenCalled();
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
     // Nothing is scheduled into the frozen timeline before the resume settles.
     expect(oscillators).toHaveLength(playedWhileRunning);
     await flushMicrotasks();
@@ -258,8 +258,35 @@ describe('sound synthesizer & classifier', () => {
 
     playNotificationSound('mention', { force: true });
     await flushMicrotasks();
-    expect(ctx.resume).toHaveBeenCalled();
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(oscillators).toHaveLength(before);
+  });
+
+  it('does not burn the cooldown when a paused context cannot be resumed', () => {
+    const { FakeAudioContext, oscillators, instances } = createFakeAudioContext();
+    (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+      FakeAudioContext as unknown as typeof AudioContext;
+
+    expect(playNotificationSound('message', { force: true })).toBe(true);
+    const ctx = instances[0];
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.now() + 10_000);
+      ctx.state = 'suspended';
+      ctx.resume.mockImplementation(() => {
+        throw new Error('not allowed');
+      });
+      expect(playNotificationSound('message')).toBe(false);
+      expect(ctx.resume).toHaveBeenCalledTimes(1);
+
+      // Context recovers right away: the next chime must not be throttled.
+      ctx.state = 'running';
+      const before = oscillators.length;
+      expect(playNotificationSound('message')).toBe(true);
+      expect(oscillators.length).toBeGreaterThan(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps gesture unlock listeners until cleanup so later suspensions recover', () => {

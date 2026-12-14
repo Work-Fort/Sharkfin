@@ -43,7 +43,7 @@ function start(): () => void {
     const chObj = channelsSnapshot().find((c) => c.name === msg.channel);
     const kind = shouldPlayMessageSound(msg, {
       currentUsername: resolveUsername(),
-      member: chObj?.member ?? msg.channelType === 'dm',
+      member: chObj?.member ?? (msg.channelType === 'dm'),
       notifyLevel: chObj?.notifyLevel,
     });
     if (kind) playNotificationSound(kind);

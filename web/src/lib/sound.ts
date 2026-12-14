@@ -91,14 +91,13 @@ function resumeContext(ctx: AudioContext): Promise<void> | null {
   }
 }
 
-function ensureAudioContext(): AudioContext | null {
+function getOrCreateAudioContext(): AudioContext | null {
   const Ctor = getAudioContextCtor();
   if (!Ctor) return null;
   if (!sharedCtx || sharedCtx.state === 'closed') {
     sharedCtx = new Ctor();
     sharedPulseWave = null;
   }
-  void resumeContext(sharedCtx);
   return sharedCtx;
 }
 
@@ -113,7 +112,8 @@ export function initSoundUnlock(): () => void {
     return () => {};
   }
   const unlock = () => {
-    ensureAudioContext();
+    const ctx = getOrCreateAudioContext();
+    if (ctx) void resumeContext(ctx);
   };
   window.addEventListener('pointerdown', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
@@ -196,13 +196,12 @@ export function playNotificationSound(
     }
   }
 
-  const ctx = ensureAudioContext();
+  const ctx = getOrCreateAudioContext();
   if (!ctx) return false;
 
-  lastPlayedAt = nowMs;
-  lastPlayedKind = kind;
-
   if (ctx.state === 'running') {
+    lastPlayedAt = nowMs;
+    lastPlayedKind = kind;
     scheduleChime(ctx, kind);
     return true;
   }
@@ -212,6 +211,8 @@ export function playNotificationSound(
   // if the resume succeeds promptly; otherwise drop this chime.
   const pending = resumeContext(ctx);
   if (!pending) return false;
+  lastPlayedAt = nowMs;
+  lastPlayedKind = kind;
   void pending.then(() => {
     if (ctx.state === 'running' && Date.now() - nowMs <= RESUME_GRACE_MS) {
       scheduleChime(ctx, kind);
