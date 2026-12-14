@@ -42,6 +42,8 @@ type ServerConfig struct {
 	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
 	// RequirePolicy refuses to start when no policy is loaded.
 	RequirePolicy bool
+	// Media enables attachments; nil disables upload endpoints.
+	Media *MediaConfig
 }
 
 type Server struct {
@@ -167,7 +169,22 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mcpserver.WithStateful(true),
 	)
 
+	var mediaSvc *MediaService
+	if cfg.Media != nil {
+		m, err := NewMediaService(cfg.Store, *cfg.Media)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init media: %w", err)
+		}
+		mediaSvc = m
+		closers = append(closers, newMediaSweeper(mediaSvc, mediaSweepInterval))
+		hub.SetMedia(mediaSvc)
+		wsHandler.SetMedia(mediaSvc)
+		sharkfinMCP.SetMedia(mediaSvc)
+	}
+
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
+	rest.SetMedia(mediaSvc)
 	rest.SetPolicy(polReloader)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
@@ -230,6 +247,15 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("GET /api/v1/handles/{slug}", mw(http.HandlerFunc(rest.handleGetHandle)))
 		mux.Handle("POST /api/v1/handles/{slug}/claim", mw(http.HandlerFunc(rest.handleClaimHandle)))
 		mux.Handle("POST /api/v1/handles/{slug}/release", mw(http.HandlerFunc(rest.handleReleaseHandle)))
+		mux.Handle("GET /api/v1/media/config", mw(http.HandlerFunc(rest.handleMediaConfig)))
+		mux.Handle("POST /api/v1/channels/{channel}/attachments", mw(http.HandlerFunc(rest.handleUploadAttachment)))
+		mux.Handle("DELETE /api/v1/channels/{channel}/attachments/{id}", mw(http.HandlerFunc(rest.handleDeletePendingAttachment)))
+		mux.Handle("POST /api/v1/attachments/urls", mw(http.HandlerFunc(rest.handleAttachmentURLs)))
+		if mediaSvc != nil {
+			// Authorized by the URL signature, not a session: <img>/<video>
+			// requests carry no Authorization header.
+			mux.HandleFunc("GET /media/{id}", mediaSvc.handleServe)
+		}
 	}
 
 	primaryMW := auth.NewMiddleware(auth.MiddlewareOptions{

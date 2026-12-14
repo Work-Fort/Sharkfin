@@ -12,6 +12,12 @@ import (
 
 // SendMessage inserts a message into a channel with optional thread, mentions, and metadata.
 func (s *Store) SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (int64, error) {
+	return s.SendMessageWithAttachments(channelID, identityID, body, threadID, mentionIdentityIDs, metadata, nil)
+}
+
+// SendMessageWithAttachments inserts a message and binds pending attachments
+// to it in one transaction.
+func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin tx: %w", err)
@@ -57,6 +63,10 @@ func (s *Store) SendMessage(channelID int64, identityID string, body string, thr
 		}
 	}
 
+	if err := bindAttachments(tx, msgID, identityID, channelID, attachmentIDs); err != nil {
+		return 0, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit: %w", err)
 	}
@@ -83,6 +93,9 @@ func (s *Store) GetMessageByID(messageID int64) (*domain.Message, error) {
 		return nil, err
 	}
 	if err := s.loadReactions(msgs); err != nil {
+		return nil, err
+	}
+	if err := s.loadAttachments(msgs); err != nil {
 		return nil, err
 	}
 	return &msgs[0], nil
@@ -247,6 +260,9 @@ func (s *Store) GetMessages(channelID int64, before *int64, after *int64, limit 
 	if err := s.loadReactions(messages); err != nil {
 		return nil, err
 	}
+	if err := s.loadAttachments(messages); err != nil {
+		return nil, err
+	}
 	return messages, nil
 }
 
@@ -312,8 +328,12 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 	if err := s.loadMentions(msgs); err != nil {
 		return nil, err
 	}
+	if err := s.loadAttachments(msgs); err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].Mentions = msgs[i].Mentions
+		out[i].Attachments = msgs[i].Attachments
 	}
 	return out, nil
 }
@@ -348,6 +368,9 @@ func (s *Store) GetUnreadMessages(identityID string, channelID *int64, mentionsO
 		return nil, err
 	}
 	if err := s.loadReactions(messages); err != nil {
+		return nil, err
+	}
+	if err := s.loadAttachments(messages); err != nil {
 		return nil, err
 	}
 	return messages, nil

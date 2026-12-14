@@ -24,6 +24,8 @@ type WebhookPayload struct {
 	Body        string  `json:"body"`
 	Metadata    *string `json:"metadata"`
 	SentAt      string  `json:"sent_at"`
+	// Attachments are metadata only; fetch URLs via POST /api/v1/attachments/urls.
+	Attachments []attachmentBrief `json:"attachments,omitempty"`
 
 	// Legacy fields — kept for global webhook_url backwards compatibility.
 	Recipient string `json:"recipient,omitempty"`
@@ -214,6 +216,7 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 		Body:        msg.Body,
 		Metadata:    msg.Metadata,
 		SentAt:      msg.SentAt.UTC().Format(time.RFC3339),
+		Attachments: attachmentBriefs(msg.Attachments),
 	}
 
 	for _, hook := range hooks {

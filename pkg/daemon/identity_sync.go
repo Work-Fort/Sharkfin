@@ -110,8 +110,9 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 // Empty string clears runtime overrides so server startup flags act as fallback.
 func validateAndNormalizeSetting(key, raw string) (string, error) {
 	// Seeded OIDC settings decide which keys sign tokens, so only the seed
-	// importer may write them.
-	if strings.HasPrefix(key, domain.LocalOIDCSettingPrefix) {
+	// importer may write them. Media signing keys authorize every media URL;
+	// only the daemon writes them.
+	if strings.HasPrefix(key, domain.LocalOIDCSettingPrefix) || domain.IsSecretSetting(key) {
 		return "", fmt.Errorf("setting %q is reserved", key)
 	}
 	switch key {

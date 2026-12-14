@@ -35,6 +35,9 @@ type notificationPayload struct {
 	Urgency     string `json:"urgency"` // "passive" or "active"
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
+	// Attachments are metadata only (no URLs) to keep watch output lean;
+	// clients fetch URLs on demand.
+	Attachments []attachmentBrief `json:"attachments,omitempty"`
 }
 
 // dismissPayload tells mobile/client subscribers to clear already-delivered
@@ -217,6 +220,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					MentionIdentityIDs: mentionIDs,
 					ThreadID:           nm.ThreadID,
 					Metadata:           nm.Metadata,
+					Attachments:        nm.Attachments,
 				}
 				n, chID := h.classifyNotificationWithChannel(evt, username, identityID, fullBody)
 				if n == nil {
@@ -426,6 +430,10 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, username, identityID string, fullBody ...bool) (*notificationPayload, int64) {
 	wantFull := len(fullBody) > 0 && fullBody[0]
 	body := msg.Body
+	if body == "" {
+		// Attachment-only messages still need a readable notification preview.
+		body = attachmentPreview(msg.Attachments)
+	}
 	if !wantFull {
 		body = truncate(msg.Body, maxNotifBodyRunes)
 	}
@@ -461,6 +469,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
+				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
 		}
 		return nil, 0
@@ -482,6 +491,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			Urgency:     "active",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
+			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID
 	}
 
@@ -503,6 +513,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			Urgency:     "active",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
+			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID
 	default: // domain.NotifyAll
 		if mentioned {
@@ -517,6 +528,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
+				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
 		}
 		if isAlertmanagerMessage(msg.Metadata) {
@@ -531,6 +543,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				Urgency:     "active",
 				Route:       "/chat",
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
+				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
 		}
 		return &notificationPayload{
@@ -544,6 +557,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			Urgency:     "passive",
 			Route:       "/chat",
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
+			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID
 	}
 }

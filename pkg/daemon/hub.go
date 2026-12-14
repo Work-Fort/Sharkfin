@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type Hub struct {
 	startedAt   time.Time
 	bus         domain.EventBus
 	policy      *policy.Reloader
+
+	media *MediaService
 }
 
 // WSClient represents a connected WebSocket client.
@@ -124,6 +127,13 @@ func (h *Hub) ClearState(username string) {
 
 // BroadcastMessage sends a message.new event to all connected members of a channel
 // and to non-member users explicitly @mentioned in a public channel.
+// SetMedia enables attachment URL issuance on message.new payloads.
+func (h *Hub) SetMedia(m *MediaService) {
+	h.mu.Lock()
+	h.media = m
+	h.mu.Unlock()
+}
+
 func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store, mentionIDs ...[]string) {
 	var resolvedMentionIDs []string
 	if len(mentionIDs) > 0 {
@@ -153,6 +163,12 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 	if msg.Metadata != nil {
 		d["metadata"] = *msg.Metadata
+	}
+	if len(msg.Attachments) > 0 {
+		h.mu.RLock()
+		m := h.media
+		h.mu.RUnlock()
+		d["attachments"] = m.attachmentViews(context.Background(), msg.Attachments)
 	}
 	event := wsEnvelope{
 		Type: "message.new",
@@ -223,6 +239,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 				MentionIdentityIDs: resolvedMentionIDs,
 				ThreadID:           threadID,
 				Metadata:           msg.Metadata,
+				Attachments:        msg.Attachments,
 			},
 		})
 	}

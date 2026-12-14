@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,7 +42,11 @@ type WSHandler struct {
 	version     string
 	policy      *policy.Reloader
 	bootstrap   *auth.BootstrapSuperAdmins
+	media       *MediaService
 }
+
+// SetMedia enables attachment URL issuance on WS payloads.
+func (h *WSHandler) SetMedia(m *MediaService) { h.media = m }
 
 // NewWSHandler creates a new WebSocket handler.
 func NewWSHandler(store domain.Store, hub *Hub, presence *PresenceHandler, pongTimeout time.Duration, version string) *WSHandler {
@@ -250,6 +255,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "send_message") {
 				h.handleWSSendMessage(sendCh, req.Ref, req.D, caller, username, senderType, identityID)
+			}
+		case "attachment_urls":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
+				h.handleWSAttachmentURLs(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "history":
 			if notificationsOnly {
@@ -700,13 +711,22 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {
 	var d struct {
-		Channel  string  `json:"channel"`
-		Body     string  `json:"body"`
-		ThreadID *int64  `json:"thread_id"`
-		Metadata *string `json:"metadata"` // JSON string
+		Channel       string   `json:"channel"`
+		Body          string   `json:"body"`
+		ThreadID      *int64   `json:"thread_id"`
+		Metadata      *string  `json:"metadata"` // JSON string
+		AttachmentIDs []string `json:"attachment_ids"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	if err := validateAttachmentIDs(d.AttachmentIDs); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if len(d.AttachmentIDs) > 0 && h.media == nil {
+		sendError(sendCh, ref, "media uploads are disabled")
 		return
 	}
 
@@ -738,27 +758,52 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
-	msgID, err := h.store.SendMessage(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata)
+	msgID, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata, d.AttachmentIDs)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
 	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID})
 
 	// Broadcast to other WS clients
 	msg := domain.Message{
-		ID:         msgID,
-		ChannelID:  ch.ID,
-		IdentityID: identityID,
-		Body:       d.Body,
-		CreatedAt:  time.Now(),
-		From:       username,
-		FromType:   senderType,
-		Metadata:   d.Metadata,
+		ID:          msgID,
+		ChannelID:   ch.ID,
+		IdentityID:  identityID,
+		Body:        d.Body,
+		CreatedAt:   time.Now(),
+		From:        username,
+		FromType:    senderType,
+		Metadata:    d.Metadata,
+		Attachments: attachments,
 	}
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
 	h.handles().WarnUnattended(ch, username, d.Body)
+}
+
+// handleWSAttachmentURLs refreshes signed media URLs (same rules as
+// POST /api/v1/attachments/urls).
+func (h *WSHandler) handleWSAttachmentURLs(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	if h.media == nil {
+		sendError(sendCh, ref, "media is disabled")
+		return
+	}
+	var d struct {
+		IDs         []string `json:"ids"`
+		Disposition string   `json:"disposition"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	urls, err := h.media.RefreshURLs(context.Background(), h.policy, caller, identityID, d.IDs, d.Disposition)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, map[string]any{"urls": urls})
 }
 
 func (h *WSHandler) handles() *handleService {
@@ -813,15 +858,16 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	}
 
 	type msgInfo struct {
-		ID        int64                  `json:"id"`
-		From      string                 `json:"from"`
-		FromType  string                 `json:"from_type"`
-		Body      string                 `json:"body"`
-		SentAt    string                 `json:"sent_at"`
-		ThreadID  *int64                 `json:"thread_id,omitempty"`
-		Mentions  []string               `json:"mentions,omitempty"`
-		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
-		Metadata  *string                `json:"metadata,omitempty"`
+		ID          int64                  `json:"id"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		SentAt      string                 `json:"sent_at"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Mentions    []string               `json:"mentions,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		Metadata    *string                `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -830,15 +876,16 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			ID:        m.ID,
-			From:      m.From,
-			FromType:  ft,
-			Body:      m.Body,
-			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:  m.ThreadID,
-			Mentions:  m.Mentions,
-			Reactions: m.Reactions,
-			Metadata:  m.Metadata,
+			ID:          m.ID,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:    m.ThreadID,
+			Mentions:    m.Mentions,
+			Reactions:   m.Reactions,
+			Attachments: h.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:    m.Metadata,
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"channel": d.Channel, "messages": list})
@@ -890,15 +937,16 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel   string                 `json:"channel"`
-		From      string                 `json:"from"`
-		FromType  string                 `json:"from_type"`
-		Body      string                 `json:"body"`
-		SentAt    string                 `json:"sent_at"`
-		ThreadID  *int64                 `json:"thread_id,omitempty"`
-		Mentions  []string               `json:"mentions,omitempty"`
-		Reactions []domain.ReactionGroup `json:"reactions,omitempty"`
-		Metadata  *string                `json:"metadata,omitempty"`
+		Channel     string                 `json:"channel"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		SentAt      string                 `json:"sent_at"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Mentions    []string               `json:"mentions,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		Metadata    *string                `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -917,15 +965,16 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:   cr.name,
-			From:      m.From,
-			FromType:  ft,
-			Body:      m.Body,
-			SentAt:    m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:  m.ThreadID,
-			Mentions:  m.Mentions,
-			Reactions: m.Reactions,
-			Metadata:  m.Metadata,
+			Channel:     cr.name,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:    m.ThreadID,
+			Mentions:    m.Mentions,
+			Reactions:   m.Reactions,
+			Attachments: h.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:    m.Metadata,
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list})

@@ -1,0 +1,834 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/gif"  // register GIF for DecodeConfig
+	_ "image/jpeg" // register JPEG for DecodeConfig
+	_ "image/png"  // register PNG for DecodeConfig
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/charmbracelet/log"
+	_ "golang.org/x/image/webp" // register WebP for DecodeConfig
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/media"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
+)
+
+// Media defaults (approved in #sharkfin#4439).
+const (
+	DefaultMediaMaxUpload  int64 = 50 << 20
+	DefaultMediaImageTTL         = 15 * time.Minute
+	DefaultMediaAVTTL            = time.Hour
+	DefaultMediaPendingTTL       = 24 * time.Hour
+	maxURLRefreshIDs             = 100
+	mediaSweepInterval           = 10 * time.Minute
+	mediaUploadsPerMinute        = 30
+	maxMediaHintDimension        = 100_000
+	maxMediaHintDurationMS       = 7 * 24 * 3600 * 1000
+	mediaSniffBytes              = 3072
+	mediaUploadDeadline          = 15 * time.Minute
+	mediaServeDeadline           = time.Hour
+)
+
+// MediaConfig configures attachment storage and URL signing.
+type MediaConfig struct {
+	Store      media.Store
+	MaxUpload  int64
+	ImageTTL   time.Duration
+	AVTTL      time.Duration
+	PendingTTL time.Duration
+	// S3Proxy streams S3 objects through sharkfind's signed /media route
+	// instead of handing browsers presigned S3 URLs.
+	S3Proxy bool
+	// TempDir holds uploads while they are hashed and sniffed ("" = os.TempDir()).
+	TempDir string
+}
+
+// MediaService owns attachment upload, signed URL issuance and serving.
+type MediaService struct {
+	cfg     MediaConfig
+	store   domain.Store
+	signer  *media.Signer
+	limiter *uploadLimiter
+	now     func() time.Time
+}
+
+// NewMediaService loads (or generates on first boot) the URL signing key.
+func NewMediaService(store domain.Store, cfg MediaConfig) (*MediaService, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("media: store is required")
+	}
+	if cfg.MaxUpload <= 0 {
+		cfg.MaxUpload = DefaultMediaMaxUpload
+	}
+	if cfg.ImageTTL <= 0 {
+		cfg.ImageTTL = DefaultMediaImageTTL
+	}
+	if cfg.AVTTL <= 0 {
+		cfg.AVTTL = DefaultMediaAVTTL
+	}
+	if cfg.PendingTTL <= 0 {
+		cfg.PendingTTL = DefaultMediaPendingTTL
+	}
+	signer, err := loadMediaSigner(store)
+	if err != nil {
+		return nil, err
+	}
+	return &MediaService{
+		cfg:     cfg,
+		store:   store,
+		signer:  signer,
+		limiter: newUploadLimiter(mediaUploadsPerMinute, time.Minute),
+		now:     time.Now,
+	}, nil
+}
+
+func loadMediaSigner(store domain.Store) (*media.Signer, error) {
+	raw, _ := store.GetSetting(domain.SettingMediaSigningKey)
+	key, err := hex.DecodeString(strings.TrimSpace(raw))
+	if err != nil || len(key) < 32 {
+		key, err = media.GenerateKey()
+		if err != nil {
+			return nil, fmt.Errorf("media: generate signing key: %w", err)
+		}
+		if err := store.SetSetting(domain.SettingMediaSigningKey, hex.EncodeToString(key)); err != nil {
+			return nil, fmt.Errorf("media: store signing key: %w", err)
+		}
+	}
+	var previous [][]byte
+	if rawPrev, _ := store.GetSetting(domain.SettingMediaSigningKeyPrevious); strings.TrimSpace(rawPrev) != "" {
+		if prev, err := hex.DecodeString(strings.TrimSpace(rawPrev)); err == nil && len(prev) >= 32 {
+			previous = append(previous, prev)
+		}
+	}
+	return media.NewSigner(key, previous...)
+}
+
+// MaxUpload reports the configured upload cap in bytes.
+func (m *MediaService) MaxUpload() int64 { return m.cfg.MaxUpload }
+
+func (m *MediaService) ttlFor(contentType string) time.Duration {
+	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/") {
+		return m.cfg.AVTTL
+	}
+	return m.cfg.ImageTTL
+}
+
+// expiryFor returns an expiry that stays constant within half-TTL windows so
+// repeated history loads produce identical URLs (browser cache hits), while
+// every issued URL remains valid for at least one full TTL.
+func expiryFor(now time.Time, ttl time.Duration) time.Time {
+	window := ttl / 2
+	if window < time.Second {
+		window = time.Second
+	}
+	return now.Truncate(window).Add(ttl + window)
+}
+
+func normalizeDisposition(contentType, requested string) string {
+	if requested == "attachment" || !media.InlineTypes[contentType] {
+		return "attachment"
+	}
+	return "inline"
+}
+
+// URL issues a URL for a. Relative ("/media/...") unless the S3 backend hands
+// out presigned URLs directly.
+func (m *MediaService) URL(ctx context.Context, a domain.Attachment, disp string) (string, time.Time, error) {
+	disp = normalizeDisposition(a.ContentType, disp)
+	now := m.now()
+	exp := expiryFor(now, m.ttlFor(a.ContentType))
+	if s3, ok := m.cfg.Store.(*media.S3Store); ok && !m.cfg.S3Proxy {
+		u, err := s3.Presign(ctx, a.ObjectKey, exp.Sub(now), a.ContentType, media.ContentDisposition(disp, a.Filename))
+		if err != nil {
+			return "", time.Time{}, err
+		}
+		return u, exp, nil
+	}
+	return m.signer.Path(a.ID, exp, disp), exp, nil
+}
+
+// attachmentView is the wire shape for an attachment on message payloads.
+type attachmentView struct {
+	ID           string `json:"id"`
+	Filename     string `json:"filename"`
+	ContentType  string `json:"content_type"`
+	SizeBytes    int64  `json:"size_bytes"`
+	Width        *int   `json:"width,omitempty"`
+	Height       *int   `json:"height,omitempty"`
+	DurationMS   *int64 `json:"duration_ms,omitempty"`
+	Inline       bool   `json:"inline"`
+	URL          string `json:"url,omitempty"`
+	URLExpiresAt string `json:"url_expires_at,omitempty"`
+}
+
+// attachmentViews renders attachments for a payload. A nil service (media
+// disabled) still returns metadata, just without URLs.
+func (m *MediaService) attachmentViews(ctx context.Context, atts []domain.Attachment) []attachmentView {
+	if len(atts) == 0 {
+		return nil
+	}
+	out := make([]attachmentView, 0, len(atts))
+	for _, a := range atts {
+		v := attachmentView{
+			ID:          a.ID,
+			Filename:    a.Filename,
+			ContentType: a.ContentType,
+			SizeBytes:   a.SizeBytes,
+			Width:       a.Width,
+			Height:      a.Height,
+			DurationMS:  a.DurationMS,
+			Inline:      media.InlineTypes[a.ContentType],
+		}
+		if m != nil {
+			if u, exp, err := m.URL(ctx, a, "inline"); err == nil {
+				v.URL = u
+				v.URLExpiresAt = exp.UTC().Format(time.RFC3339)
+			} else {
+				log.Warn("media: issue url", "attachment", a.ID, "err", err)
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// attachmentBrief is the token-lean shape used on notification/watch payloads.
+type attachmentBrief struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+}
+
+func attachmentBriefs(atts []domain.Attachment) []attachmentBrief {
+	if len(atts) == 0 {
+		return nil
+	}
+	out := make([]attachmentBrief, len(atts))
+	for i, a := range atts {
+		out[i] = attachmentBrief{ID: a.ID, Filename: a.Filename, ContentType: a.ContentType, SizeBytes: a.SizeBytes}
+	}
+	return out
+}
+
+// attachmentPreview is a one-line summary for attachment-only messages.
+func attachmentPreview(atts []domain.Attachment) string {
+	if len(atts) == 0 {
+		return ""
+	}
+	names := make([]string, len(atts))
+	for i, a := range atts {
+		names[i] = a.Filename
+	}
+	return "📎 " + strings.Join(names, ", ")
+}
+
+// orderedAttachments loads ids and returns them in the given order.
+func orderedAttachments(store domain.Store, ids []string) []domain.Attachment {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := store.GetAttachments(ids)
+	if err != nil {
+		log.Warn("media: load attachments", "err", err)
+		return nil
+	}
+	byID := make(map[string]domain.Attachment, len(rows))
+	for _, a := range rows {
+		byID[a.ID] = a
+	}
+	out := make([]domain.Attachment, 0, len(ids))
+	for _, id := range ids {
+		if a, ok := byID[id]; ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// validateAttachmentIDs checks shape and count before touching the store.
+func validateAttachmentIDs(ids []string) error {
+	if len(ids) > domain.MaxAttachmentsPerMessage {
+		return fmt.Errorf("too many attachments (max %d)", domain.MaxAttachmentsPerMessage)
+	}
+	for _, id := range ids {
+		if !media.ValidAttachmentID(id) {
+			return fmt.Errorf("invalid attachment id %q", id)
+		}
+	}
+	return nil
+}
+
+// canReadChannel mirrors the history handlers: policy read access, and
+// membership for DMs (always) and private channels (when no policy is active).
+func canReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) bool {
+	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+		return false
+	}
+	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil)) {
+		ok, err := store.IsChannelMember(ch.ID, identityID)
+		return err == nil && ok
+	}
+	return true
+}
+
+// canWriteChannel mirrors the send_message guards (policy write, membership,
+// archived channels).
+func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (int, error) {
+	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "write") {
+		return http.StatusForbidden, errors.New("forbidden by policy")
+	}
+	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil)) {
+		ok, err := store.IsChannelMember(ch.ID, identityID)
+		if err != nil {
+			return http.StatusInternalServerError, errors.New("check membership failed")
+		}
+		if !ok {
+			return http.StatusForbidden, errJoinNotParticipant
+		}
+	}
+	if ch.IsArchived() {
+		return http.StatusConflict, domain.ErrChannelArchived
+	}
+	return 0, nil
+}
+
+// attachmentURL is one entry in a URL refresh response.
+type attachmentURL struct {
+	URL          string `json:"url"`
+	URLExpiresAt string `json:"url_expires_at"`
+}
+
+// RefreshURLs issues fresh URLs for ids the caller may read: attached rows in
+// readable channels, or the caller's own pending uploads. Others are omitted.
+func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader, caller auth.Identity, identityID string, ids []string, disp string) (map[string]attachmentURL, error) {
+	if len(ids) > maxURLRefreshIDs {
+		return nil, fmt.Errorf("too many ids (max %d)", maxURLRefreshIDs)
+	}
+	valid := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if media.ValidAttachmentID(id) {
+			valid = append(valid, id)
+		}
+	}
+	out := make(map[string]attachmentURL, len(valid))
+	if len(valid) == 0 {
+		return out, nil
+	}
+	rows, err := m.store.GetAttachments(valid)
+	if err != nil {
+		return nil, err
+	}
+	readable := make(map[int64]bool)
+	for _, a := range rows {
+		switch a.Status {
+		case domain.AttachmentPending:
+			if a.UploaderIdentityID != identityID {
+				continue
+			}
+		case domain.AttachmentAttached:
+			ok, seen := readable[a.ChannelID]
+			if !seen {
+				ch, err := m.store.GetChannelByID(a.ChannelID)
+				ok = err == nil && canReadChannel(m.store, polRel, caller, ch, identityID)
+				readable[a.ChannelID] = ok
+			}
+			if !ok {
+				continue
+			}
+		default:
+			continue
+		}
+		u, exp, err := m.URL(ctx, a, disp)
+		if err != nil {
+			log.Warn("media: issue url", "attachment", a.ID, "err", err)
+			continue
+		}
+		out[a.ID] = attachmentURL{URL: u, URLExpiresAt: exp.UTC().Format(time.RFC3339)}
+	}
+	return out, nil
+}
+
+// --- POST /api/v1/channels/{channel}/attachments ---
+//
+// Raw request body; query: filename (required), width, height, duration_ms
+// (optional client hints, used when the server cannot read them itself).
+
+func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
+	m := h.media
+	if m == nil {
+		http.Error(w, "media uploads are disabled", http.StatusServiceUnavailable)
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(mediaUploadDeadline))
+	_ = rc.SetWriteDeadline(time.Now().Add(mediaUploadDeadline))
+
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	if ok, err := h.store.HasPermission(identity.Username, "upload_media"); err != nil || !ok {
+		http.Error(w, "permission denied: upload_media", http.StatusForbidden)
+		return
+	}
+	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
+	if err != nil {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	if status, err := canWriteChannel(h.store, h.policy, caller, ch, identity.ID); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	if !m.limiter.allow(identity.ID, m.now()) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "upload rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	if r.ContentLength > m.cfg.MaxUpload {
+		http.Error(w, fmt.Sprintf("file exceeds max upload size (%d bytes)", m.cfg.MaxUpload), http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	q := r.URL.Query()
+	filename := media.SanitizeFilename(q.Get("filename"))
+	hints, err := parseMediaHints(q.Get("width"), q.Get("height"), q.Get("duration_ms"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	a, status, err := m.ingest(r.Context(), http.MaxBytesReader(w, r.Body, m.cfg.MaxUpload), r.Header.Get("Content-Type"), filename, hints)
+	if err != nil {
+		if status >= 500 {
+			log.Error("media: upload", "err", err)
+			http.Error(w, "upload failed", status)
+			return
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	a.UploaderIdentityID = identity.ID
+	a.ChannelID = ch.ID
+	if err := h.store.CreateAttachment(a); err != nil {
+		log.Error("media: create attachment row", "err", err)
+		_ = m.cfg.Store.Delete(context.Background(), a.ObjectKey)
+		http.Error(w, "upload failed", http.StatusInternalServerError)
+		return
+	}
+	views := m.attachmentViews(r.Context(), []domain.Attachment{*a})
+	writeJSON(w, http.StatusCreated, map[string]any{"attachment": views[0]})
+}
+
+type mediaHints struct {
+	width, height *int
+	durationMS    *int64
+}
+
+func parseMediaHints(width, height, duration string) (mediaHints, error) {
+	var h mediaHints
+	parseDim := func(name, raw string) (*int, error) {
+		if raw == "" {
+			return nil, nil
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 || v > maxMediaHintDimension {
+			return nil, fmt.Errorf("invalid %s", name)
+		}
+		return &v, nil
+	}
+	var err error
+	if h.width, err = parseDim("width", width); err != nil {
+		return h, err
+	}
+	if h.height, err = parseDim("height", height); err != nil {
+		return h, err
+	}
+	if duration != "" {
+		v, err := strconv.ParseInt(duration, 10, 64)
+		if err != nil || v <= 0 || v > maxMediaHintDurationMS {
+			return h, errors.New("invalid duration_ms")
+		}
+		h.durationMS = &v
+	}
+	return h, nil
+}
+
+// ingest streams body to a temp file (hashing as it goes), sniffs the type,
+// reads image dimensions, and stores the blob. It returns an unsaved row.
+func (m *MediaService) ingest(ctx context.Context, body io.Reader, declared, filename string, hints mediaHints) (*domain.Attachment, int, error) {
+	tmp, err := os.CreateTemp(m.cfg.TempDir, "sharkfin-upload-*")
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("create temp file: %w", err)
+	}
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}()
+
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(tmp, hash), body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("file exceeds max upload size (%d bytes)", m.cfg.MaxUpload)
+		}
+		return nil, http.StatusBadRequest, errors.New("upload interrupted")
+	}
+	if size == 0 {
+		return nil, http.StatusBadRequest, errors.New("empty upload")
+	}
+
+	head := make([]byte, mediaSniffBytes)
+	n, err := tmp.ReadAt(head, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, http.StatusInternalServerError, fmt.Errorf("read upload: %w", err)
+	}
+	contentType, _ := media.Sniff(head[:n], declared)
+
+	a := &domain.Attachment{
+		ID:          media.NewAttachmentID(),
+		Backend:     m.cfg.Store.Backend(),
+		Filename:    filename,
+		ContentType: contentType,
+		SizeBytes:   size,
+		SHA256:      hex.EncodeToString(hash.Sum(nil)),
+	}
+	switch contentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+		if cfg, _, err := image.DecodeConfig(tmp); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+			w, h := cfg.Width, cfg.Height
+			a.Width, a.Height = &w, &h
+		}
+	default:
+		// Server can't read these cheaply: keep the client's hints as untrusted
+		// layout metadata only.
+		if strings.HasPrefix(contentType, "image/") || strings.HasPrefix(contentType, "video/") {
+			a.Width, a.Height = hints.width, hints.height
+		}
+		if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/") {
+			a.DurationMS = hints.durationMS
+		}
+	}
+
+	now := m.now().UTC()
+	a.ObjectKey = fmt.Sprintf("media/%04d/%02d/%s", now.Year(), int(now.Month()), a.ID)
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	if err := m.cfg.Store.Put(ctx, a.ObjectKey, tmp, size, contentType); err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("store blob: %w", err)
+	}
+	return a, 0, nil
+}
+
+// --- DELETE /api/v1/channels/{channel}/attachments/{id} ---
+
+func (h *RESTHandler) handleDeletePendingAttachment(w http.ResponseWriter, r *http.Request) {
+	if h.media == nil {
+		http.Error(w, "media uploads are disabled", http.StatusServiceUnavailable)
+		return
+	}
+	_, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
+	if err != nil {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	a, err := h.store.DeletePendingAttachment(r.PathValue("id"), identity.ID, ch.ID)
+	if err != nil {
+		if errors.Is(err, domain.ErrAttachmentUnavailable) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		log.Error("media: delete pending", "err", err)
+		http.Error(w, "delete failed", http.StatusInternalServerError)
+		return
+	}
+	if err := h.media.cfg.Store.Delete(r.Context(), a.ObjectKey); err != nil {
+		log.Warn("media: delete blob", "key", a.ObjectKey, "err", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- POST /api/v1/attachments/urls ---
+
+func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Request) {
+	if h.media == nil {
+		http.Error(w, "media is disabled", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	var req struct {
+		IDs         []string `json:"ids"`
+		Disposition string   `json:"disposition"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.IDs, req.Disposition)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"urls": urls})
+}
+
+// --- GET /api/v1/media/config ---
+
+func (h *RESTHandler) handleMediaConfig(w http.ResponseWriter, r *http.Request) {
+	if _, identity := h.callerIdentity(w, r); identity == nil {
+		return
+	}
+	if h.media == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
+		return
+	}
+	types := make([]string, 0, len(media.InlineTypes))
+	for t := range media.InlineTypes {
+		types = append(types, t)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":                 true,
+		"max_upload_bytes":        h.media.cfg.MaxUpload,
+		"max_attachments":         domain.MaxAttachmentsPerMessage,
+		"inline_types":            types,
+		"pending_ttl_seconds":     int64(h.media.cfg.PendingTTL / time.Second),
+		"image_url_ttl_seconds":   int64(h.media.cfg.ImageTTL / time.Second),
+		"av_url_ttl_seconds":      int64(h.media.cfg.AVTTL / time.Second),
+		"upload_rate_per_minute":  mediaUploadsPerMinute,
+		"supports_range_requests": true,
+	})
+}
+
+// --- GET /media/{id} (signature-authorized; no session) ---
+
+func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	q := r.URL.Query()
+	exp, err := strconv.ParseInt(q.Get("exp"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid media url", http.StatusForbidden)
+		return
+	}
+	disp := q.Get("disp")
+	if err := m.signer.Verify(id, exp, disp, q.Get("sig"), m.now()); err != nil {
+		http.Error(w, "invalid or expired media url", http.StatusForbidden)
+		return
+	}
+	a, err := m.store.GetAttachment(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mediaServeDeadline))
+
+	// The signed disposition can only make serving stricter, never inline a
+	// type outside the allowlist.
+	disp = normalizeDisposition(a.ContentType, disp)
+	remaining := time.Until(time.Unix(exp, 0))
+	if remaining < 0 {
+		remaining = 0
+	}
+	hdr := w.Header()
+	hdr.Set("Content-Type", a.ContentType)
+	hdr.Set("Content-Disposition", media.ContentDisposition(disp, a.Filename))
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	hdr.Set("Referrer-Policy", "no-referrer")
+	hdr.Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(remaining/time.Second)))
+	hdr.Set("Accept-Ranges", "bytes")
+
+	switch s := m.cfg.Store.(type) {
+	case *media.FSStore:
+		f, err := s.Open(a.ObjectKey)
+		if err != nil {
+			log.Warn("media: open blob", "key", a.ObjectKey, "err", err)
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		hdr.Set("ETag", `"`+a.SHA256+`"`)
+		http.ServeContent(w, r, "", a.CreatedAt, f)
+	case *media.S3Store:
+		m.serveS3(w, r, s, a)
+	default:
+		http.Error(w, "unsupported media backend", http.StatusInternalServerError)
+	}
+}
+
+func (m *MediaService) serveS3(w http.ResponseWriter, r *http.Request, s *media.S3Store, a *domain.Attachment) {
+	obj, err := s.Get(r.Context(), a.ObjectKey, r.Header.Get("Range"), r.Header.Get("If-None-Match"))
+	if err != nil {
+		if errors.Is(err, media.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		log.Warn("media: s3 get", "key", a.ObjectKey, "err", err)
+		http.Error(w, "media unavailable", http.StatusBadGateway)
+		return
+	}
+	if obj.Body != nil {
+		defer obj.Body.Close()
+	}
+	hdr := w.Header()
+	if obj.ETag != "" {
+		hdr.Set("ETag", obj.ETag)
+	}
+	if obj.ContentRange != "" {
+		hdr.Set("Content-Range", obj.ContentRange)
+	}
+	switch obj.Status {
+	case http.StatusNotModified, http.StatusRequestedRangeNotSatisfiable:
+		hdr.Del("Content-Type")
+		hdr.Del("Content-Disposition")
+		w.WriteHeader(obj.Status)
+		return
+	}
+	if obj.ContentLength >= 0 {
+		hdr.Set("Content-Length", strconv.FormatInt(obj.ContentLength, 10))
+	}
+	status := obj.Status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
+	if r.Method == http.MethodHead || obj.Body == nil {
+		return
+	}
+	if _, err := io.Copy(w, obj.Body); err != nil {
+		log.Debug("media: s3 stream interrupted", "key", a.ObjectKey, "err", err)
+	}
+}
+
+// --- pending attachment sweeper ---
+
+type mediaSweeper struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (s *mediaSweeper) Close() {
+	s.cancel()
+	<-s.done
+}
+
+func newMediaSweeper(m *MediaService, interval time.Duration) *mediaSweeper {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &mediaSweeper{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(s.done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		m.sweepPending(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.sweepPending(ctx)
+			}
+		}
+	}()
+	return s
+}
+
+// sweepPending deletes pending uploads older than PendingTTL, blob first so a
+// failed blob delete is retried on the next sweep.
+func (m *MediaService) sweepPending(ctx context.Context) int {
+	cutoff := m.now().Add(-m.cfg.PendingTTL)
+	removed := 0
+	for ctx.Err() == nil {
+		stale, err := m.store.ListStalePendingAttachments(cutoff, 100)
+		if err != nil {
+			log.Warn("media: list stale uploads", "err", err)
+			return removed
+		}
+		if len(stale) == 0 {
+			return removed
+		}
+		progressed := false
+		for _, a := range stale {
+			if err := m.cfg.Store.Delete(ctx, a.ObjectKey); err != nil {
+				log.Warn("media: delete stale blob", "key", a.ObjectKey, "err", err)
+				continue
+			}
+			if err := m.store.DeleteAttachmentRow(a.ID); err != nil {
+				log.Warn("media: delete stale row", "id", a.ID, "err", err)
+				continue
+			}
+			removed++
+			progressed = true
+		}
+		if !progressed {
+			return removed
+		}
+	}
+	return removed
+}
+
+// --- per-identity upload rate limit ---
+
+type uploadLimiter struct {
+	mu     sync.Mutex
+	limit  int
+	window time.Duration
+	hits   map[string][]time.Time
+}
+
+func newUploadLimiter(limit int, window time.Duration) *uploadLimiter {
+	return &uploadLimiter{limit: limit, window: window, hits: make(map[string][]time.Time)}
+}
+
+func (l *uploadLimiter) allow(identityID string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := now.Add(-l.window)
+	kept := l.hits[identityID][:0]
+	for _, t := range l.hits[identityID] {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= l.limit {
+		l.hits[identityID] = kept
+		return false
+	}
+	l.hits[identityID] = append(kept, now)
+	if len(l.hits) > 10_000 {
+		for k, v := range l.hits {
+			if len(v) == 0 || !v[len(v)-1].After(cutoff) {
+				delete(l.hits, k)
+			}
+		}
+	}
+	return true
+}
