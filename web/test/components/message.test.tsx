@@ -539,6 +539,34 @@ describe('Message', () => {
     expect(pills[1].getAttribute('title')).toBe('@hive (unheld)');
   });
 
+  it('updates @handle self highlight and tooltip when handlesBySlug loads or changes after render', () => {
+    type H = { slug: string; mode: 'exclusive'; holder?: string; holderOnline?: boolean };
+    const [handles, setHandles] = createSignal<ReadonlyMap<string, H> | undefined>(undefined);
+    const el = renderInto(() => (
+      <Message
+        from="kazw"
+        body="cc @sharkfin"
+        sentAt="2026-12-13T10:00:00Z"
+        currentUsername="agent-sharkfin-claude"
+        knownUsers={new Set(['sharkfin', 'kazw'])}
+        handlesBySlug={handles()}
+      />
+    ));
+    const pill = () => el.querySelector('.sf-mention') as HTMLElement;
+    expect(pill().classList.contains('sf-mention--self')).toBe(false);
+    expect(pill().hasAttribute('title')).toBe(false);
+
+    // Late load: handle held by the current user.
+    setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: true }]]));
+    expect(pill().classList.contains('sf-mention--self')).toBe(true);
+    expect(pill().getAttribute('title')).toBe('@sharkfin → agent-sharkfin-claude (online)');
+
+    // Live handle.changed: holder moves to someone else.
+    setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-antigravity', holderOnline: false }]]));
+    expect(pill().classList.contains('sf-mention--self')).toBe(false);
+    expect(pill().getAttribute('title')).toBe('@sharkfin → agent-sharkfin-antigravity (offline)');
+  });
+
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {
     const onToggleReaction = vi.fn();
     const el = renderInto(() => (

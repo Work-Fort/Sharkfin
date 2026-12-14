@@ -29,8 +29,9 @@ function useMfUsername() {
 function SharkfinApp(props: { connected: boolean; route?: string }) {
   const username = useMfUsername();
   createEffect(() => {
-    const name = username();
-    if (name) setCurrentUsername(name);
+    // Unconditional: a fort switch resets the session username to '', which
+    // must clear the store's copy rather than keep the previous fort's user.
+    setCurrentUsername(username());
   });
   return <SharkfinChat connected={props.connected} route={props.route} username={username() || undefined} />;
 }

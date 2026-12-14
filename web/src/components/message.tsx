@@ -316,21 +316,24 @@ export function Message(props: MessageProps) {
     <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
       {(seg) => {
         if (seg.type === 'mention') {
-          const handle = props.handlesBySlug?.get(seg.value);
-          // Reactive: in Scope the username resolves after the first render.
+          // Reactive: in Scope the username and handles resolve after the
+          // first render, and handle holders change live (handle.changed).
+          const handle = () => props.handlesBySlug?.get(seg.value);
           const isSelf = () =>
             seg.value.toLowerCase() === 'all' ||
             props.currentUsername === seg.value ||
-            Boolean(props.currentUsername && handle?.holder === props.currentUsername);
-          const handleTitle = handle
-            ? handle.holder
-              ? `@${handle.slug} → ${handle.holder} (${handle.holderOnline ? 'online' : 'offline'})`
-              : `@${handle.slug} (unheld)`
-            : undefined;
+            Boolean(props.currentUsername && handle()?.holder === props.currentUsername);
+          const handleTitle = () => {
+            const h = handle();
+            if (!h) return undefined;
+            return h.holder
+              ? `@${h.slug} → ${h.holder} (${h.holderOnline ? 'online' : 'offline'})`
+              : `@${h.slug} (unheld)`;
+          };
           return (
             <span
               class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
-              title={handleTitle}
+              title={handleTitle()}
             >
               @{seg.value}
             </span>

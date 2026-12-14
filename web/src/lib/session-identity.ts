@@ -42,7 +42,11 @@ export function ensureSessionIdentity(): Promise<string> {
       if (!res.ok) throw new Error(`session ${res.status}`);
       const data = (await res.json()) as SessionResponse;
       const username = data.identity?.username ?? '';
-      if (gen === generation && username) setSessionUsername(username);
+      if (gen === generation) {
+        if (username) setSessionUsername(username);
+        // Don't cache an empty answer: let the next caller retry.
+        else inflight = null;
+      }
       return username;
     } catch {
       // Let the next caller retry, but keep any username we already resolved.

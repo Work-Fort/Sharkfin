@@ -60,7 +60,10 @@ function hostHtml(): string {
     const NativeWebSocket = window.WebSocket;
     window.WebSocket = class extends NativeWebSocket {
       constructor(url, protocols) {
-        super(String(url).replace('${BFF}/ws', '/ws'), protocols);
+        const rewritten = String(url).replace('${BFF}/ws', '/ws');
+        // WebKit rejects an explicit undefined protocols argument.
+        if (protocols !== undefined) super(rewritten, protocols);
+        else super(rewritten);
       }
     };
     // Scope shares @workfort/auth but never calls init(), so getUser() is null.

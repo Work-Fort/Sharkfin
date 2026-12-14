@@ -39,6 +39,20 @@ describe('session identity (module-federation mode)', () => {
     expect(sessionUsername()).toBe('alice');
   });
 
+  it('retries after a 200 response with an empty username instead of caching it', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse(''))
+      .mockResolvedValueOnce(sessionResponse('alice'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await ensureSessionIdentity()).toBe('');
+    expect(sessionUsername()).toBe('');
+    expect(await ensureSessionIdentity()).toBe('alice');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sessionUsername()).toBe('alice');
+  });
+
   it('goes through the Scope BFF prefix when mounted under /forts/<fort>', async () => {
     history.replaceState(null, '', '/forts/home/chat');
     const fetchMock = vi.fn().mockResolvedValue(sessionResponse('alice'));
