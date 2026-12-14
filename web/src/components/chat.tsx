@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { BroadcastMessage, Handle, NotifyLevel } from '@workfort/sharkfin-client';
+import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
-import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '../lib/sound';
+import { acquireSoundListener } from '../lib/sound-listener';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -296,30 +296,15 @@ function ChatContent(props: { route?: string; username?: string }) {
     window.addEventListener('workfort:deep-link', onDeepLink);
     window.addEventListener('keydown', onKeyDown, true);
 
-    const stopSoundUnlock = initSoundUnlock();
+    const releaseSound = acquireSoundListener();
     const stopRollout = startRolloutMonitor(getClient());
-    const client = getClient();
-    const onSoundMessage = (raw: unknown) => {
-      const msg = raw as BroadcastMessage;
-      const chObj = channels.channels().find((c) => c.name === msg.channel);
-      const kind = shouldPlayMessageSound(msg, {
-        currentUsername: activeUsername(),
-        member: chObj?.member ?? (msg.channelType === 'dm'),
-        notifyLevel: chObj?.notifyLevel,
-      });
-      if (kind) {
-        playNotificationSound(kind);
-      }
-    };
-    client.on?.('message', onSoundMessage);
 
     onCleanup(() => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown, true);
-      stopSoundUnlock();
+      releaseSound();
       stopRollout();
-      client.off?.('message', onSoundMessage);
     });
   });
 

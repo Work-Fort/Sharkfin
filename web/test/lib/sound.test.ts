@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  initSoundUnlock,
   isAndroidShell,
   playNotificationSound,
   resetSoundStateForTests,
@@ -33,8 +34,13 @@ function createFakeAudioContext() {
     connect: ReturnType<typeof vi.fn>;
   }> = [];
 
+  const instances: FakeAudioContext[] = [];
+
   class FakeAudioContext {
-    state: AudioContextState = 'running';
+    constructor() {
+      instances.push(this);
+    }
+    state: AudioContextState | 'interrupted' = 'running';
     currentTime = 1.0;
     destination = {};
     resume = vi.fn().mockResolvedValue(undefined);
@@ -74,7 +80,11 @@ function createFakeAudioContext() {
     });
   }
 
-  return { FakeAudioContext, oscillators, gains };
+  return { FakeAudioContext, oscillators, gains, instances };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 describe('sound synthesizer & classifier', () => {
@@ -207,5 +217,76 @@ describe('sound synthesizer & classifier', () => {
     expect(isAndroidShell()).toBe(true);
     expect(playNotificationSound('mention', { force: true })).toBe(false);
     expect(oscillators).toHaveLength(countBeforeAndroid);
+  });
+
+  it('resumes an interrupted (WebKit) context and plays once it is running', async () => {
+    const { FakeAudioContext, oscillators, instances } = createFakeAudioContext();
+    (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+      FakeAudioContext as unknown as typeof AudioContext;
+
+    // Create the shared context, then simulate WebKitGTK interrupting it.
+    expect(playNotificationSound('message', { force: true })).toBe(true);
+    const ctx = instances[0];
+    const playedWhileRunning = oscillators.length;
+    ctx.state = 'interrupted';
+    ctx.resume.mockImplementation(() =>
+      Promise.resolve().then(() => {
+        ctx.state = 'running';
+      }),
+    );
+
+    expect(playNotificationSound('mention', { force: true })).toBe(true);
+    expect(ctx.resume).toHaveBeenCalled();
+    // Nothing is scheduled into the frozen timeline before the resume settles.
+    expect(oscillators).toHaveLength(playedWhileRunning);
+    await flushMicrotasks();
+    expect(oscillators.length).toBeGreaterThan(playedWhileRunning);
+    expect(instances).toHaveLength(1);
+  });
+
+  it('drops the chime when a suspended context cannot resume (no gesture yet)', async () => {
+    const { FakeAudioContext, oscillators, instances } = createFakeAudioContext();
+    (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+      FakeAudioContext as unknown as typeof AudioContext;
+
+    expect(playNotificationSound('message', { force: true })).toBe(true);
+    const ctx = instances[0];
+    const before = oscillators.length;
+    ctx.state = 'suspended';
+    // Autoplay policy: resume() resolves but the context stays suspended.
+    ctx.resume.mockResolvedValue(undefined);
+
+    playNotificationSound('mention', { force: true });
+    await flushMicrotasks();
+    expect(ctx.resume).toHaveBeenCalled();
+    expect(oscillators).toHaveLength(before);
+  });
+
+  it('keeps gesture unlock listeners until cleanup so later suspensions recover', () => {
+    const { FakeAudioContext, instances } = createFakeAudioContext();
+    (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+      FakeAudioContext as unknown as typeof AudioContext;
+
+    const cleanup = initSoundUnlock();
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(instances).toHaveLength(1);
+    const ctx = instances[0];
+
+    // Running context: a gesture is a no-op.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(ctx.resume).not.toHaveBeenCalled();
+
+    ctx.state = 'interrupted';
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+
+    ctx.state = 'suspended';
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+
+    cleanup();
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(instances).toHaveLength(1);
   });
 });
