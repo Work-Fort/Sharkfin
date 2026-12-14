@@ -35,7 +35,7 @@ func writeSeed(t *testing.T, body string) string {
 	return path
 }
 
-func openStore(t *testing.T) *sqlite.Store {
+func openStore(t *testing.T) domain.Store {
 	t.Helper()
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
 	require.NoError(t, err)
