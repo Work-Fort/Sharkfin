@@ -8,6 +8,7 @@ import { createHandleStore } from './handles';
 import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
+import { resetSessionIdentity } from '../lib/session-identity';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
 const [loading, setLoading] = createSignal(true);
@@ -197,4 +198,5 @@ export function resetStores(): void {
   setDisconnected(false);
   setLoading(true);
   setCurrentUsername('');
+  resetSessionIdentity();
 }

@@ -8,16 +8,32 @@ import { SettingsDialog } from './components/settings-dialog';
 import { getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
-import { Show, createEffect, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal, onMount } from 'solid-js';
 import { useAuth } from './lib/hooks';
+import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 
-function SharkfinApp(props: { connected: boolean; route?: string }) {
+/**
+ * The signed-in username in module-federation mode. Sharkfin's own session is
+ * authoritative; the host's `@workfort/auth` user only fills the gap until it
+ * resolves (Scope never initialises that singleton, so it is usually null).
+ */
+function useMfUsername() {
   const { user } = useAuth();
-  createEffect(() => {
-    setCurrentUsername(user()?.username ?? '');
+  onMount(() => {
+    void ensureSessionIdentity();
   });
-  return <SharkfinChat connected={props.connected} route={props.route} username={user()?.username} />;
+  return () => sessionUsername() || user()?.username || '';
+}
+
+function SharkfinApp(props: { connected: boolean; route?: string }) {
+  const username = useMfUsername();
+  createEffect(() => {
+    // Unconditional: a fort switch resets the session username to '', which
+    // must clear the store's copy rather than keep the previous fort's user.
+    setCurrentUsername(username());
+  });
+  return <SharkfinChat connected={props.connected} route={props.route} username={username() || undefined} />;
 }
 
 const roots = new WeakMap<HTMLElement, () => void>();
@@ -76,7 +92,7 @@ export function unmountSidebar(el: HTMLElement) {
 
 function SidebarLoaded() {
   const { channels, users, unread, permissions } = getStores();
-  const { user } = useAuth();
+  const username = useMfUsername();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
@@ -117,7 +133,7 @@ function SidebarLoaded() {
         users={users.users()}
         activeChannel={channels.activeChannel()}
         onSelectChannel={channels.setActiveChannel}
-        currentUsername={user()?.name ?? ''}
+        currentUsername={username()}
         onNewDM={() => setDmDialogOpen(true)}
         onNewChannel={() => {
           setCreateChannelParent(null);
@@ -145,7 +161,7 @@ function SidebarLoaded() {
       />
       <DMDialog
         users={users.users()}
-        currentUsername={user()?.name ?? ''}
+        currentUsername={username()}
         open={dmDialogOpen()}
         onSelect={handleDMSelect}
         onClose={() => setDmDialogOpen(false)}

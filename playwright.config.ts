@@ -16,8 +16,19 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         // Set to use an installed Chromium instead of Playwright's download.
-        launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined },
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
+          // Pages served through page.route (the Scope host in scope-mfe.spec.ts) count as
+          // public, so Local Network Access would block their WebSocket to the 127.0.0.1 daemon.
+          args: ['--disable-features=LocalNetworkAccessChecks'],
+        },
       },
+    },
+    {
+      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount there.
+      name: 'webkit',
+      testMatch: /scope-mfe\.spec\.ts/,
+      use: { ...devices['Desktop Safari'] },
     },
   ],
   globalSetup: './web/test/e2e/setup.ts',
