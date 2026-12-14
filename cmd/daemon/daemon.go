@@ -90,6 +90,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				}
 				oidcCfg = &auth.OIDCConfig{
 					Issuer:       oidcIssuer,
+					JWKSURL:      viper.GetString("oidc-jwks-url"),
 					ClientID:     viper.GetString("oidc-client-id"),
 					ClientSecret: secret,
 					Audiences:    audiences,
@@ -219,6 +220,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"ui-dir", "", "Directory containing built web UI assets (optional)"},
 		{"tts-model-dir", "", "Directory containing self-hosted Kokoro TTS model files (defaults to /opt/sharkfin/tts-models if present)"},
 		{"oidc-issuer", "", "OIDC issuer URL for discovery and JWT validation"},
+		{"oidc-jwks-url", "", "Fetch JWKS from this URL without OIDC discovery (tokens must still match --oidc-issuer)"},
 		{"oidc-client-id", "", "OIDC client ID for web sign-in"},
 		{"oidc-client-secret", "", "OIDC client secret (prefer --oidc-client-secret-file)"},
 		{"oidc-client-secret-file", "", "Path to file containing OIDC client secret"},

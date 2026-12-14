@@ -42,10 +42,16 @@ var supportedJWSAlgs = []jose.SignatureAlgorithm{
 	jose.EdDSA,
 }
 
+const browserSignInUnavailable = "browser sign-in is not available with an explicit JWKS URL; use a bearer token"
+
 // OIDCConfig configures generic OpenID Connect discovery, JWKS validation, and
 // browser Authorization Code + PKCE sign-in.
 type OIDCConfig struct {
-	Issuer          string
+	Issuer string
+	// JWKSURL, when set, is fetched directly and discovery is never performed.
+	// The issuer is still matched against each token's "iss". Browser sign-in
+	// is unavailable in this mode because no authorization endpoint is known.
+	JWKSURL         string
 	ClientID        string
 	ClientSecret    string
 	Audiences       []string
@@ -279,28 +285,9 @@ func (p *OIDCProvider) refresh(ctx context.Context) error {
 		p.lastRefreshAttempt = time.Now()
 		p.mu.Unlock()
 
-		clientCtx := oidc.ClientContext(ctx, p.httpClient)
-		prov, err := oidc.NewProvider(clientCtx, p.cfg.Issuer)
+		doc, err := p.discover(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("oidc discovery %s: %w", p.cfg.Issuer, err)
-		}
-
-		var doc DiscoveryDoc
-		if err := prov.Claims(&doc); err != nil {
-			return nil, fmt.Errorf("decode discovery claims: %w", err)
-		}
-		if doc.JWKSURI == "" {
-			return nil, errors.New("discovery document missing jwks_uri")
-		}
-		ep := prov.Endpoint()
-		if doc.AuthorizationEndpoint == "" {
-			doc.AuthorizationEndpoint = ep.AuthURL
-		}
-		if doc.TokenEndpoint == "" {
-			doc.TokenEndpoint = ep.TokenURL
-		}
-		if doc.Issuer == "" {
-			doc.Issuer = p.cfg.Issuer
+			return nil, err
 		}
 
 		jwksReq, err := http.NewRequestWithContext(ctx, http.MethodGet, doc.JWKSURI, nil)
@@ -338,6 +325,37 @@ func (p *OIDCProvider) refresh(ctx context.Context) error {
 	return err
 }
 
+// discover returns the provider metadata: the explicit JWKS URL when one is
+// configured, otherwise the issuer's discovery document.
+func (p *OIDCProvider) discover(ctx context.Context) (DiscoveryDoc, error) {
+	if p.cfg.JWKSURL != "" {
+		return DiscoveryDoc{Issuer: p.cfg.Issuer, JWKSURI: p.cfg.JWKSURL}, nil
+	}
+
+	prov, err := oidc.NewProvider(oidc.ClientContext(ctx, p.httpClient), p.cfg.Issuer)
+	if err != nil {
+		return DiscoveryDoc{}, fmt.Errorf("oidc discovery %s: %w", p.cfg.Issuer, err)
+	}
+	var doc DiscoveryDoc
+	if err := prov.Claims(&doc); err != nil {
+		return DiscoveryDoc{}, fmt.Errorf("decode discovery claims: %w", err)
+	}
+	if doc.JWKSURI == "" {
+		return DiscoveryDoc{}, errors.New("discovery document missing jwks_uri")
+	}
+	ep := prov.Endpoint()
+	if doc.AuthorizationEndpoint == "" {
+		doc.AuthorizationEndpoint = ep.AuthURL
+	}
+	if doc.TokenEndpoint == "" {
+		doc.TokenEndpoint = ep.TokenURL
+	}
+	if doc.Issuer == "" {
+		doc.Issuer = p.cfg.Issuer
+	}
+	return doc, nil
+}
+
 func (p *OIDCProvider) loadCache() error {
 	if p.cfg.CacheFile == "" {
 		return nil
@@ -359,6 +377,15 @@ func (p *OIDCProvider) loadCache() error {
 	var set jose.JSONWebKeySet
 	if err := json.Unmarshal(cached.JWKS, &set); err != nil {
 		return err
+	}
+
+	// With an explicit JWKS URL, only trust keys cached for that same issuer
+	// and URL, and never reuse endpoints from an earlier discovery.
+	if p.cfg.JWKSURL != "" {
+		if cached.Discovery.Issuer != p.cfg.Issuer || cached.Discovery.JWKSURI != p.cfg.JWKSURL {
+			return nil
+		}
+		cached.Discovery = DiscoveryDoc{Issuer: p.cfg.Issuer, JWKSURI: p.cfg.JWKSURL}
 	}
 
 	p.mu.Lock()
@@ -507,6 +534,10 @@ func (p *OIDCProvider) oauth2Config(disc *DiscoveryDoc, redirectURI string) *oau
 
 // HandleLogin initiates an OIDC Authorization Code + PKCE flow.
 func (p *OIDCProvider) HandleLogin(w http.ResponseWriter, r *http.Request) {
+	if p.cfg.JWKSURL != "" {
+		http.Error(w, browserSignInUnavailable, http.StatusServiceUnavailable)
+		return
+	}
 	if p.cfg.ClientID == "" {
 		http.Error(w, "OIDC client not configured", http.StatusServiceUnavailable)
 		return
@@ -564,6 +595,10 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 		boot = bootstrap[0]
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		if p.cfg.JWKSURL != "" {
+			http.Error(w, browserSignInUnavailable, http.StatusServiceUnavailable)
+			return
+		}
 		if errCode := r.URL.Query().Get("error"); errCode != "" {
 			log.Warn("oidc callback error", "error", errCode)
 			http.Error(w, "authentication failed", http.StatusUnauthorized)
