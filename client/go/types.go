@@ -7,6 +7,35 @@ type User struct {
 	Online   bool   `json:"online"`
 	Type     string `json:"type"`
 	State    string `json:"state,omitempty"`
+	// WorkItem is the optional work item the user reported via set_state.
+	WorkItem string `json:"work_item,omitempty"`
+	// LastSeen is the last connect/disconnect/state change (RFC3339 UTC).
+	LastSeen string `json:"last_seen,omitempty"`
+}
+
+// PresenceConnections counts a user's live connections per surface.
+type PresenceConnections struct {
+	WS       int  `json:"ws"`
+	Watch    int  `json:"watch"`
+	Presence bool `json:"presence"`
+}
+
+// PresenceEntry is one user's live presence from GET /api/v1/presence.
+type PresenceEntry struct {
+	Username       string              `json:"username"`
+	Type           string              `json:"type"`
+	Online         bool                `json:"online"`
+	State          string              `json:"state,omitempty"`
+	WorkItem       string              `json:"work_item,omitempty"`
+	LastSeen       string              `json:"last_seen,omitempty"`
+	Connections    PresenceConnections `json:"connections"`
+	ResolvedHandle string              `json:"resolved_handle,omitempty"`
+}
+
+// PresenceListOptions filters ListPresence. Nil/empty fields are unfiltered.
+type PresenceListOptions struct {
+	Online *bool
+	Type   string // "agent", "user", or "service"
 }
 
 // Channel represents a channel returned by channel_list.

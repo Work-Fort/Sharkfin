@@ -18,6 +18,7 @@ import type {
   Message,
   BroadcastMessage,
   PresenceUpdate,
+  PresenceState,
   UnreadCount,
   DM,
   DMOpenResult,
@@ -536,8 +537,14 @@ export class SharkfinClient extends Emitter {
 
   // --- Presence ---
 
-  async setState(state: string): Promise<void> {
-    await this.request("set_state", { state });
+  /**
+   * Set the caller's presence state ("active", "idle", "waking", "working")
+   * and optional work item (omitted clears it).
+   */
+  async setState(state: PresenceState, workItem?: string): Promise<void> {
+    const d: Record<string, string> = { state };
+    if (workItem) d.work_item = workItem;
+    await this.request("set_state", d);
   }
 
   // --- Info ---

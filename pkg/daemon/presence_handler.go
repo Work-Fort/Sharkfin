@@ -16,6 +16,7 @@ type PresenceHandler struct {
 	pongTimeout  time.Duration
 	pingInterval time.Duration
 	store        domain.Store
+	hub          *Hub
 
 	mu    sync.RWMutex
 	conns map[string]*presenceConn // username → connection
@@ -39,6 +40,17 @@ func (h *PresenceHandler) SetStore(store domain.Store) {
 	h.store = store
 }
 
+// SetHub wires the hub so /presence connections count toward unified online
+// status and last-seen tracking. Optional (nil-safe for unit tests).
+func (h *PresenceHandler) SetHub(hub *Hub) {
+	h.hub = hub
+}
+
+// presenceIsOnline is a nil-safe listenChecker.IsOnline.
+func presenceIsOnline(p listenChecker, username string) bool {
+	return p != nil && p.IsOnline(username)
+}
+
 func (h *PresenceHandler) effectivePongTimeout() time.Duration {
 	return resolveDurationSetting(h.store, domain.SettingPresenceTimeout, h.pongTimeout, 5*time.Second)
 }
@@ -57,6 +69,9 @@ func (h *PresenceHandler) SendNotification(username string, data []byte) error {
 }
 
 func (h *PresenceHandler) IsOnline(username string) bool {
+	if h == nil {
+		return false
+	}
 	h.mu.RLock()
 	_, ok := h.conns[username]
 	h.mu.RUnlock()
@@ -86,12 +101,19 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.conns[username] = pc
 	h.mu.Unlock()
+	var untrack func()
+	if h.hub != nil {
+		untrack = h.hub.TrackPresence(username)
+	}
 	defer func() {
 		h.mu.Lock()
 		if h.conns[username] == pc {
 			delete(h.conns, username)
 		}
 		h.mu.Unlock()
+		if untrack != nil {
+			untrack()
+		}
 	}()
 
 	pongTimeout := h.effectivePongTimeout()

@@ -25,8 +25,10 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/react"
 	"github.com/Work-Fort/sharkfin/cmd/readstatus"
 	"github.com/Work-Fort/sharkfin/cmd/send"
+	"github.com/Work-Fort/sharkfin/cmd/setstate"
 	"github.com/Work-Fort/sharkfin/cmd/skills"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
+	"github.com/Work-Fort/sharkfin/cmd/who"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
 
@@ -132,8 +134,10 @@ func init() {
 	rootCmd.AddCommand(attachment.NewAttachmentCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
+	rootCmd.AddCommand(setstate.NewSetStateCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())
+	rootCmd.AddCommand(who.NewWhoCmd())
 
 	rootCmd.Version = Version
 	rootCmd.SilenceUsage = true

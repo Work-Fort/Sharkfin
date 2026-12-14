@@ -185,8 +185,9 @@ func newListRolesTool() mcp.Tool {
 
 func newSetStateTool() mcp.Tool {
 	return mcp.NewTool("set_state",
-		mcp.WithDescription("Set your active/idle state."),
-		mcp.WithString("state", mcp.Required(), mcp.Description("State: active or idle")),
+		mcp.WithDescription("Set your presence state (active, idle, waking, working) and optionally the work item you are on."),
+		mcp.WithString("state", mcp.Required(), mcp.Description("State: active, idle, waking, or working")),
+		mcp.WithString("work_item", mcp.Description("Optional work item reference (max 128 bytes, no control characters)")),
 	)
 }
 
