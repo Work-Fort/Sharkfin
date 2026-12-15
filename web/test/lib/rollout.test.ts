@@ -89,4 +89,72 @@ describe('rollout monitor', () => {
       stop();
     }
   });
+
+  describe('across remounts', () => {
+    const oldBuild = { version: 'v0.27.0', ui_hash: 'hash-1' };
+    const newBuild = { version: 'v0.28.0', ui_hash: 'hash-2' };
+    let served: Record<string, typeof oldBuild>;
+    let events: unknown[];
+    const listener = (e: Event) => events.push((e as CustomEvent).detail);
+
+    beforeEach(() => {
+      served = { '/ui/health': oldBuild };
+      events = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => ({ ok: true, json: async () => served[url] })),
+      );
+      window.addEventListener('workfort:update-available', listener);
+    });
+
+    afterEach(() => {
+      window.removeEventListener('workfort:update-available', listener);
+    });
+
+    async function mountOnce(healthUrl = '/ui/health') {
+      const stop = startRolloutMonitor(createMockClient(), { healthUrl });
+      await flushPromises();
+      stop();
+    }
+
+    it('fires once when a new build was deployed while unmounted', async () => {
+      await mountOnce();
+      expect(updateAvailable()).toBeNull();
+      expect(events).toHaveLength(0);
+
+      served['/ui/health'] = newBuild;
+      await mountOnce();
+      const detail = { service: 'sharkfin', ...newBuild };
+      expect(updateAvailable()).toEqual(detail);
+      expect(events).toEqual([detail]);
+
+      await mountOnce();
+      expect(events).toHaveLength(1);
+    });
+
+    it('probes again on remount but does not fire for an unchanged build', async () => {
+      await mountOnce();
+      await mountOnce();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(updateAvailable()).toBeNull();
+      expect(events).toHaveLength(0);
+    });
+
+    it('keeps the baseline from a first probe that resolves after unmount', async () => {
+      startRolloutMonitor(createMockClient(), { healthUrl: '/ui/health' })();
+      await flushPromises();
+
+      served['/ui/health'] = newBuild;
+      await mountOnce();
+      expect(events).toHaveLength(1);
+    });
+
+    it('does not compare builds across forts', async () => {
+      served['/forts/b/api/sharkfin/ui/health'] = newBuild;
+      await mountOnce();
+      await mountOnce('/forts/b/api/sharkfin/ui/health');
+      expect(updateAvailable()).toBeNull();
+      expect(events).toHaveLength(0);
+    });
+  });
 });
