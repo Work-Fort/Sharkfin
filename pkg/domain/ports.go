@@ -24,6 +24,8 @@ type IdentityStore interface {
 	GetIdentityByUsername(username string) (*Identity, error)
 	ListIdentities() ([]Identity, error)
 	SetIdentityDeactivated(username string, deactivated bool) (*Identity, error)
+	// SetIdentityMetadata stores already validated metadata JSON; nil clears it.
+	SetIdentityMetadata(id string, metadata *string) error
 	// CreateIdentityIfAbsent inserts an identity with exactly the given role
 	// (no first-user promotion). An existing identity with that username is
 	// returned unchanged.

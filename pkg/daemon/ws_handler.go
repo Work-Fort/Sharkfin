@@ -744,14 +744,22 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		}
 	}
 
+	// Read the sender again: its type and metadata may have changed since this
+	// connection opened.
+	sender, err := h.store.GetIdentityByID(identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	senderType = sender.Type
+	metadata, err := domain.StampSenderMetadata(d.Metadata, sender.Metadata)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
-	// An admin may have changed the type since this connection opened.
-	if ident, err := h.store.GetIdentityByID(identityID); err == nil {
-		senderType = ident.Type
-	}
-
-	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata, d.AttachmentIDs)
+	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, metadata, d.AttachmentIDs)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -770,7 +778,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		CreatedAt:   time.Now(),
 		From:        username,
 		FromType:    senderType,
-		Metadata:    d.Metadata,
+		Metadata:    metadata,
 		Attachments: attachments,
 	}
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)

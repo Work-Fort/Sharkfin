@@ -393,8 +393,11 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
+	metadata, err := domain.StampSenderMetadata(optionalString(req, "metadata"), sender.Metadata)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
-	metadata := optionalString(req, "metadata")
 
 	msgID, msgSeq, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
 	if err != nil {

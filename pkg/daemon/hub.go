@@ -589,6 +589,27 @@ func (h *Hub) BroadcastHandleChanged(change HandleChange) {
 	}
 }
 
+// BroadcastUserUpdated tells every connected client, including the user's own
+// connections, that a user's metadata changed. nil (cleared) is sent as null.
+func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
+	d := map[string]any{"username": username, "metadata": nil}
+	if metadata != nil {
+		d["metadata"] = json.RawMessage(*metadata)
+	}
+	data, _ := json.Marshal(wsEnvelope{Type: "user.updated", D: d})
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, conns := range h.clients {
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+}
+
 // BroadcastChannelStarred tells the identity's own connections that it starred
 // or unstarred a channel. Stars are private: nobody else receives the event.
 func (h *Hub) BroadcastChannelStarred(identityID string, star channelStar) {

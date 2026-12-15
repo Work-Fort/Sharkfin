@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, it, expect, afterEach } from "vitest";
+import { createServer, type Server } from "node:http";
+import { WebSocketServer, type WebSocket as WSType } from "ws";
+import { SharkfinClient } from "../src/client.js";
+
+let wss: WebSocketServer | undefined;
+let httpServer: Server | undefined;
+let client: SharkfinClient | undefined;
+
+const WS = async () => (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket;
+
+type WireReq = { type: string; ref: string; d?: Record<string, unknown> };
+
+function startServer(
+  onReq: (req: WireReq, ws: WSType) => unknown,
+  onHTTP: (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void = (_req, res) => {
+    res.statusCode = 404;
+    res.end();
+  },
+): Promise<string> {
+  return new Promise((resolve) => {
+    httpServer = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => onHTTP(req, res));
+    });
+    wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+    wss.on("connection", (ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString()) as WireReq;
+        const d = onReq(req, ws);
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d }));
+      });
+    });
+    httpServer.listen(0, () => {
+      const port = (httpServer!.address() as { port: number }).port;
+      resolve(`ws://localhost:${port}/ws`);
+    });
+  });
+}
+
+async function connect(url: string): Promise<SharkfinClient> {
+  client = new SharkfinClient(url, { WebSocket: await WS() });
+  await client.connect();
+  return client;
+}
+
+afterEach(async () => {
+  client?.close();
+  client = undefined;
+  wss?.close();
+  wss = undefined;
+  await new Promise<void>((r) => (httpServer ? httpServer.close(() => r()) : r()));
+  httpServer = undefined;
+});
+
+const SNAPSHOT = { sender_metadata: { model: "m1", harness_version: "2" }, other: 1 };
+
+describe("metadata", () => {
+  it("decodes message metadata on every read and drops non-objects", async () => {
+    const messages = [JSON.stringify(SNAPSHOT), "not json", "[1]", "null", undefined].map((metadata, i) => ({
+      id: i + 1, channel: "dev", from: "a", body: "x", sent_at: "2026-12-14T10:00:00Z", metadata,
+    }));
+    const url = await startServer(() => ({ messages, has_more: false }));
+    const c = await connect(url);
+    const results = [await c.history("dev"), await c.unreadMessages("dev"), (await c.feed()).messages];
+    for (const got of results) {
+      expect(got.map((m) => m.metadata)).toEqual([SNAPSHOT, undefined, undefined, undefined, undefined]);
+    }
+  });
+
+  it("exposes metadata on message.new, user_list and user.updated", async () => {
+    const url = await startServer((req, ws) => {
+      const push = (type: string, d: unknown) => ws.send(JSON.stringify({ type, d }));
+      push("message.new", { id: 1, channel: "dev", from: "a", body: "x", metadata: JSON.stringify(SNAPSHOT) });
+      push("user.updated", { username: "a", metadata: { harness_version: "3" } });
+      push("user.updated", { username: "a", metadata: null });
+      return { users: [{ username: "a", online: true, type: "agent", metadata: { harness_version: "2" } }] };
+    });
+    const c = await connect(url);
+    const messages: any[] = [];
+    const updates: any[] = [];
+    c.on("message", (m) => messages.push(m));
+    c.on("user.updated", (u) => updates.push(u));
+    expect((await c.users())[0]?.metadata).toEqual({ harness_version: "2" });
+    expect(messages[0].metadata).toEqual(SNAPSHOT);
+    expect(updates).toEqual([
+      { username: "a", metadata: { harness_version: "3" } },
+      { username: "a", metadata: null },
+    ]);
+  });
+});

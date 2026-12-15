@@ -457,7 +457,7 @@ func (s *Store) ChannelMemberUsernames(channelID int64) ([]string, error) {
 // ChannelMemberIdentities returns the identities of all members of a channel.
 func (s *Store) ChannelMemberIdentities(channelID int64) ([]domain.Identity, error) {
 	rows, err := s.db.Query(`
-		SELECT i.id, i.auth_id, i.username, i.display_name, i.type, i.role, i.created_at, i.deactivated_at
+		SELECT i.id, i.auth_id, i.username, i.display_name, i.type, i.role, i.created_at, i.deactivated_at, i.metadata
 		FROM channel_members cm
 		JOIN identities i ON cm.identity_id = i.id
 		WHERE cm.channel_id = $1

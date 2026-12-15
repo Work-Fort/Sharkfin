@@ -3,6 +3,28 @@
 /** Presence state reported via set_state. */
 export type PresenceState = "active" | "idle" | "waking" | "working" | (string & {});
 
+/**
+ * Metadata an identity publishes about itself. Keys keep their wire names.
+ * The server accepts only the named keys; readers should tolerate others.
+ */
+export interface UserMetadata {
+  model?: string;
+  provider?: string;
+  harness?: string;
+  harness_version?: string;
+  runtime?: string;
+  adjutant_version?: string;
+  label?: string;
+  [key: string]: unknown;
+}
+
+/** Message metadata, decoded from its JSON string. Keys keep their wire names. */
+export interface MessageMetadata {
+  /** The sender's metadata as it was when the message was sent. */
+  sender_metadata?: UserMetadata;
+  [key: string]: unknown;
+}
+
 /** User from user_list response. */
 export interface User {
   username: string;
@@ -13,6 +35,8 @@ export interface User {
   workItem?: string;
   /** Last connect/disconnect/state change, RFC 3339 UTC (`last_seen`). */
   lastSeen?: string;
+  /** Current self-published metadata; unset when the user has none. */
+  metadata?: UserMetadata;
 }
 
 export type NotifyLevel = "all" | "mentions" | "none";
@@ -105,6 +129,7 @@ export interface Message {
   reactions?: ReactionGroup[];
   /** Media attached to the message, in order. */
   attachments?: Attachment[];
+  metadata?: MessageMetadata;
 }
 
 /** Payload of a message.new broadcast. */
@@ -123,6 +148,7 @@ export interface BroadcastMessage {
   mentions?: string[];
   /** Media attached to the message, in order. */
   attachments?: Attachment[];
+  metadata?: MessageMetadata;
 }
 
 /**
@@ -242,6 +268,13 @@ export interface PresenceUpdate {
   workItem?: string;
   /** New identity type, sent only when an admin changed it. */
   type?: string;
+}
+
+/** Payload of a user.updated broadcast. */
+export interface UserUpdated {
+  username: string;
+  /** Null when the user cleared their metadata. */
+  metadata: UserMetadata | null;
 }
 
 /** Alias of PresenceUpdate. */

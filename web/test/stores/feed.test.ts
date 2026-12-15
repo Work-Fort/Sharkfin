@@ -218,4 +218,15 @@ describe('Latest feed view state and unread safety', () => {
     client._emit('message', { id: 2, seq: 1, channel: 'ops', channelType: 'channel', from: 'alice', body: 'x', sentAt: '2026-12-14T10:00:00Z' });
     expect(client.markRead).not.toHaveBeenCalled();
   });
+
+  it('keeps message metadata on loaded and live messages', async () => {
+    const { client, store, setActive } = setup();
+    const metadata = { sender_metadata: { model: 'm1' } };
+    client.feed.mockResolvedValueOnce({ messages: [fm(5, 'dev', 'a', { metadata })], hasMore: false });
+    setActive(true);
+    await flushPromises();
+    client._emit('message', bm(7, 'ops', 'b', { metadata }));
+    client._emit('message', bm(8, 'ops'));
+    expect(store.messages().map((m) => m.metadata)).toEqual([metadata, metadata, undefined]);
+  });
 });

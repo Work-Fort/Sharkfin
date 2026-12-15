@@ -20,6 +20,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
+	"github.com/Work-Fort/sharkfin/cmd/metadata"
 	"github.com/Work-Fort/sharkfin/cmd/policy"
 	"github.com/Work-Fort/sharkfin/cmd/presence"
 	"github.com/Work-Fort/sharkfin/cmd/react"
@@ -126,6 +127,7 @@ func init() {
 	}
 	rootCmd.AddCommand(daemon.NewDaemonCmd(version))
 	rootCmd.AddCommand(mcpbridge.NewMCPBridgeCmd())
+	rootCmd.AddCommand(metadata.NewMetadataCmd())
 	rootCmd.AddCommand(policy.NewPolicyCmd())
 	rootCmd.AddCommand(presence.NewPresenceCmd())
 	rootCmd.AddCommand(react.NewReactCmd())
