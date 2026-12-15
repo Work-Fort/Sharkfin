@@ -8,6 +8,8 @@ import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
 import { acquireSoundListener } from '../lib/sound-listener';
+import { restoreDraft } from '../lib/drafts';
+import { SendBlockedError } from '../stores/uploads';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -119,7 +121,7 @@ function matchesRef(m: { id?: number; seq?: number }, ref: MessageRef): boolean 
 
 function ChatContent(props: { route?: string; username?: string }) {
   const stores = getStores();
-  const { channels, messages, users, permissions } = stores;
+  const { channels, messages, users, permissions, uploads } = stores;
   const unreadStore = (stores as {
     unread?: {
       unreads?: () => import('@workfort/sharkfin-client').UnreadCount[];
@@ -594,11 +596,18 @@ function ChatContent(props: { route?: string; username?: string }) {
     setSendError('');
     clearHighlight();
     setSendScrollSeq((n) => n + 1);
+    // Fixed now: the user may switch channel while this is in flight.
+    const channel = channels.activeChannel();
     try {
-      await messages.sendMessage(body);
+      await uploads.send(channel, body);
       setSendScrollSeq((n) => n + 1);
-    } catch {
-      setSendError('Message could not be sent. Please check your connection and try again.');
+    } catch (err) {
+      restoreDraft(channel, body);
+      setSendError(
+        err instanceof SendBlockedError
+          ? err.message
+          : 'Message could not be sent. Please check your connection and try again.',
+      );
     }
   }
 

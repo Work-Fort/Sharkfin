@@ -243,6 +243,22 @@ function calendarDay(date: Date): CalendarDay {
   return { year: get('year'), month: get('month'), day: get('day') };
 }
 
+/** Local date and time in the host zone as `2026-12-15-140322`, safe to use in a file name. */
+export function formatFileTimestamp(date: Date): string {
+  const opts: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  };
+  const parts = inHostZone(date, DAY_LOCALE, opts, (formatter, d) => formatter.formatToParts(d));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}-${get('hour')}${get('minute')}${get('second')}`;
+}
+
 function sameDay(a: CalendarDay, b: CalendarDay): boolean {
   return a.year === b.year && a.month === b.month && a.day === b.day;
 }

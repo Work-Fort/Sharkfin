@@ -32,6 +32,10 @@ export function createMockClient() {
     removeReaction: vi.fn().mockResolvedValue({ messageId: 0, channel: '', emoji: '', added: false, changed: true, reactions: [] }),
     toggleReaction: vi.fn().mockResolvedValue({ messageId: 0, channel: '', emoji: '', added: true, changed: true, reactions: [] }),
     listReactions: vi.fn().mockResolvedValue([]),
+    mediaConfig: vi.fn().mockResolvedValue({ enabled: false }),
+    uploadAttachment: vi.fn(),
+    deletePendingAttachment: vi.fn().mockResolvedValue(undefined),
+    attachmentUrls: vi.fn().mockResolvedValue({}),
     connect: vi.fn().mockResolvedValue(undefined),
     close: vi.fn(),
     /** Emit an event to all registered listeners (test-only). */

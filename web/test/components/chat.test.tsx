@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   const _markRead = vi.fn().mockResolvedValue(undefined);
   const _markAllRead = vi.fn().mockResolvedValue(undefined);
   const _loadAroundMessage = vi.fn().mockResolvedValue(true);
+  const _send = vi.fn().mockResolvedValue(undefined);
   const _listHandles = vi.fn().mockResolvedValue([]);
   const _listeners = new Map<string, Set<(...args: unknown[]) => void>>();
   let _setChannels: ((chs: Array<{ uuid?: string; name: string; public: boolean; member: boolean }>) => void) | null = null;
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => {
     markRead: _markRead,
     markAllRead: _markAllRead,
     loadAroundMessage: _loadAroundMessage,
+    send: _send,
     listHandles: _listHandles,
     on: vi.fn((ev: string, fn: (...args: unknown[]) => void) => {
       if (!_listeners.has(ev)) _listeners.set(ev, new Set());
@@ -95,7 +97,8 @@ vi.mock('../../src/stores', async () => {
     initApp: async () => {},
     getStores: () => ({
       channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
-      messages: { messages, sendMessage: vi.fn().mockResolvedValue(undefined), loadAroundMessage: mocks.loadAroundMessage },
+      messages: { messages, loadAroundMessage: mocks.loadAroundMessage },
+      uploads: { send: mocks.send },
       users: { users, setUsers: () => {} },
       unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead, markAllRead: mocks.markAllRead },
       permissions: { can: mocks.can, permissions: () => [] },
@@ -113,6 +116,7 @@ vi.mock('../../src/stores', async () => {
 });
 
 import { SharkfinChat } from '../../src/components/chat';
+import { resetDrafts } from '../../src/lib/drafts';
 
 const disposers: Array<() => void> = [];
 
@@ -506,5 +510,36 @@ describe('SharkfinChat keyboard navigation', () => {
     expect(mocks.getActiveChannel()).toBe('zulu');
     dispose();
     el.remove();
+  });
+});
+
+describe('SharkfinChat sending', () => {
+  it('puts the text back in the composer of the channel it was sent from when sending fails', async () => {
+    resetDrafts();
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    mocks.setCanFn(() => true);
+    mocks.setChannels(['general', 'random'].map((name) => ({ name, public: true, member: true })));
+    mocks.setActiveChannel('general');
+    await new Promise((r) => setTimeout(r, 0));
+    const composer = () => el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    const submit = (value: string) => composer().dispatchEvent(new CustomEvent('void-submit', { detail: { value }, bubbles: true }));
+
+    mocks.send.mockRejectedValueOnce(new Error('client: disconnected'));
+    submit('unsent text');
+    await vi.waitFor(() => expect(composer().value).toBe('unsent text'));
+    expect(el.textContent).toContain('Message could not be sent');
+
+    let fail!: (err: Error) => void;
+    mocks.send.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    submit('second');
+    mocks.setActiveChannel('random');
+    await new Promise((r) => setTimeout(r, 0));
+    fail(new Error('client: disconnected'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mocks.send).toHaveBeenLastCalledWith('general', 'second');
+    expect(composer().value ?? '').toBe('');
+    mocks.setActiveChannel('general');
+    await vi.waitFor(() => expect(composer().value).toBe('second'));
+    resetDrafts();
   });
 });
