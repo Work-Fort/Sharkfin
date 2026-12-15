@@ -41,8 +41,7 @@ const (
 	maxMediaHintDimension        = 100_000
 	maxMediaHintDurationMS       = 7 * 24 * 3600 * 1000
 	mediaSniffBytes              = 3072
-	mediaUploadDeadline          = 15 * time.Minute
-	mediaServeDeadline           = time.Hour
+	mediaMinServeTimeout         = time.Hour
 )
 
 // MediaConfig configures attachment storage and URL signing.
@@ -121,6 +120,20 @@ func loadMediaSigner(store domain.Store) (*media.Signer, error) {
 
 // MaxUpload reports the configured upload cap in bytes.
 func (m *MediaService) MaxUpload() int64 { return m.cfg.MaxUpload }
+
+// uploadTimeout is the time allowed to receive and store an upload. An unknown
+// length (-1) is treated as the largest allowed upload.
+func (m *MediaService) uploadTimeout(contentLength int64) time.Duration {
+	if contentLength < 0 || contentLength > m.cfg.MaxUpload {
+		contentLength = m.cfg.MaxUpload
+	}
+	return media.TransferTimeout(contentLength)
+}
+
+// serveTimeout is the time allowed to send a file of the given size.
+func serveTimeout(size int64) time.Duration {
+	return max(mediaMinServeTimeout, media.TransferTimeout(size))
+}
 
 func (m *MediaService) ttlFor(contentType string) time.Duration {
 	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/") {
@@ -374,8 +387,12 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Now().Add(mediaUploadDeadline))
-	_ = rc.SetWriteDeadline(time.Now().Add(mediaUploadDeadline))
+	// Both deadlines cover receiving and storing the file: net/http keeps
+	// reading the connection after the body ends, and an expired read deadline
+	// would cancel the request context in the middle of the store.
+	deadline := time.Now().Add(m.uploadTimeout(r.ContentLength))
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline.Add(media.ResponseGrace))
 
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
@@ -646,7 +663,7 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mediaServeDeadline))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serveTimeout(a.SizeBytes)))
 
 	// The signed disposition can only make serving stricter, never inline a
 	// type outside the allowlist.

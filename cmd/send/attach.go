@@ -13,12 +13,18 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
-const (
-	maxAttachments      = 10
-	attachUploadTimeout = 15 * time.Minute
-)
+const maxAttachments = 10
+
+// attachUploadTimeout is the time allowed to upload a file of the given size.
+// It is longer than the server's own limit, so the server gives up first and
+// its answer still arrives.
+func attachUploadTimeout(size int64) time.Duration {
+	return media.TransferTimeout(size) + 2*media.ResponseGrace
+}
 
 // uploadAttachments uploads each --attach file as a pending attachment and
 // returns their ids in order.
@@ -30,7 +36,7 @@ func uploadAttachments(ctx context.Context, opts *sendOptions, useTLS bool, toke
 	if err != nil {
 		return nil, err
 	}
-	client.Timeout = attachUploadTimeout
+	client.Timeout = 0 // uploadOne sets a limit per file
 
 	ids := make([]string, 0, len(opts.attach))
 	for _, path := range opts.attach {
@@ -66,6 +72,8 @@ func uploadOne(ctx context.Context, client *http.Client, opts *sendOptions, useT
 	}
 	endpoint += "?filename=" + url.QueryEscape(filepath.Base(path))
 
+	ctx, cancel := context.WithTimeout(ctx, attachUploadTimeout(st.Size()))
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, f)
 	if err != nil {
 		return "", err
