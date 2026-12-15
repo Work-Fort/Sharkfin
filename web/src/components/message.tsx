@@ -101,6 +101,8 @@ interface MessageProps {
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   onInsertReference?: (ref: string) => void;
+  /** Latest feed: show a clickable source-channel tag in the header. */
+  showChannelTag?: boolean;
 }
 
 export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
@@ -118,6 +120,7 @@ export function computeCompactActionsPlacement(
 }
 
 export function Message(props: MessageProps) {
+  const channelTagLabel = () => `#${props.channel ?? ''}${props.messageSeq ? `#${props.messageSeq}` : ''}`;
   let msgEl!: HTMLDivElement;
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
@@ -427,6 +430,27 @@ export function Message(props: MessageProps) {
             <span class="sf-msg__author">{props.from}</span>
             <Show when={props.fromType && BADGED_TYPES.has(props.fromType)}>
               <void-badge size="sm" variant="outline" color="info">{props.fromType}</void-badge>
+            </Show>
+            <Show when={props.showChannelTag && props.channel}>
+              <Show
+                when={props.onNavigateDeepLink}
+                fallback={<span class="sf-channel-ref sf-msg__channel-tag">{channelTagLabel()}</span>}
+              >
+                <button
+                  type="button"
+                  class="sf-channel-ref sf-channel-ref--link sf-msg__channel-tag"
+                  title={`Open in #${props.channel}`}
+                  on:click={() =>
+                    props.onNavigateDeepLink!({
+                      channel: props.channel,
+                      seq: props.messageSeq,
+                      messageId: props.messageSeq ? undefined : props.messageId,
+                    })
+                  }
+                >
+                  {channelTagLabel()}
+                </button>
+              </Show>
             </Show>
             {renderTimestamp()}
             {renderTtsControl()}

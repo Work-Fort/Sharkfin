@@ -97,6 +97,7 @@ export function unmountSidebar(el: HTMLElement) {
 
 function SidebarLoaded() {
   const { channels, users, unread, permissions } = getStores();
+  const canHistory = () => permissions.can('history');
   const username = useMfUsername();
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
@@ -138,6 +139,8 @@ function SidebarLoaded() {
         users={users.users()}
         activeChannel={channels.activeChannel()}
         onSelectChannel={channels.setActiveChannel}
+        latestFeedActive={channels.activeView?.() === 'feed'}
+        onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
         currentUsername={username()}
         onNewDM={() => setDmDialogOpen(true)}
         onNewChannel={() => {

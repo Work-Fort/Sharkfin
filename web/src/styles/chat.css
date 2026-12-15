@@ -55,6 +55,22 @@
   color: var(--void-color-text-muted);
 }
 
+/* Latest feed entry (between search and the Channels / DMs tabs) */
+.sf-sidebar__feed-item {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+.sf-sidebar__feed-icon {
+  font-size: var(--void-text-md);
+  color: var(--void-color-text-muted);
+}
+.sf-sidebar__feed-label {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  color: var(--void-color-text);
+}
+
 /* Channel & DM items */
 .sf-channel__hash {
   font-size: var(--void-text-md);
@@ -429,6 +445,9 @@ void-list-item.sf-channel-item--child {
   flex-wrap: wrap;
   gap: var(--void-space-sm);
   margin-bottom: 2px;
+}
+.sf-msg__header .sf-msg__channel-tag {
+  font-size: var(--void-text-xs);
 }
 .sf-msg__author {
   font-size: var(--void-text-sm);

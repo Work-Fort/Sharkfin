@@ -340,6 +340,13 @@ type Attachment struct {
 }
 
 // NotificationMessage is a message with channel metadata for notification replay.
+// FeedMessage is a Message with its source channel name, returned by the
+// cross-channel Latest feed.
+type FeedMessage struct {
+	Message
+	ChannelName string
+}
+
 type NotificationMessage struct {
 	Message
 	ChannelUUID   string

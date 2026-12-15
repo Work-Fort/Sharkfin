@@ -36,6 +36,9 @@ import type {
   MediaConfig,
   HistoryOptions,
   UnreadOptions,
+  FeedOptions,
+  FeedMessage,
+  FeedResult,
   ClientOptions,
   Envelope,
 } from "./types.js";
@@ -412,6 +415,20 @@ export class SharkfinClient extends Emitter {
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     const data = (await this.request("unread_messages", d)) as { messages: unknown[] };
     return (Array.isArray(data.messages) ? data.messages : []).map((m) => this.toMessage<Message>(m));
+  }
+
+  /**
+   * Read-only Latest feed across the caller's joined, non-archived channels
+   * (DMs excluded), in chronological order. Never advances read cursors.
+   */
+  async feed(opts?: FeedOptions): Promise<FeedResult> {
+    const d: Record<string, unknown> = {};
+    if (opts?.beforeId != null) d.before_id = opts.beforeId;
+    if (opts?.limit != null) d.limit = opts.limit;
+    if (opts?.mentionsOnly) d.mentions_only = true;
+    const data = (await this.request("feed", d)) as { messages?: unknown[]; has_more?: boolean };
+    const messages = (Array.isArray(data?.messages) ? data.messages : []).map((m) => this.toMessage<FeedMessage>(m));
+    return { messages, hasMore: !!data?.has_more };
   }
 
   /**

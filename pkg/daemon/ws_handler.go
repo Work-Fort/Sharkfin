@@ -268,6 +268,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
 				h.handleWSHistory(sendCh, req.Ref, req.D, caller, identityID)
 			}
+		case "feed":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, "history") {
+				h.handleWSFeed(sendCh, req.Ref, req.D, caller, identityID)
+			}
 		case "unread_messages":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -983,6 +989,114 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list})
+}
+
+// handleWSFeed serves the read-only Latest feed: messages across the caller's
+// joined, non-archived channels (no DMs), newest page first, returned in
+// ascending order. It never touches read cursors.
+func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	var d struct {
+		BeforeID     *int64 `json:"before_id"`
+		Limit        int    `json:"limit"`
+		MentionsOnly bool   `json:"mentions_only"`
+	}
+	if len(rawD) > 0 {
+		if err := json.Unmarshal(rawD, &d); err != nil {
+			sendError(sendCh, ref, "invalid arguments")
+			return
+		}
+	}
+	if d.Limit <= 0 {
+		d.Limit = 50
+	}
+	if d.Limit > 200 {
+		d.Limit = 200
+	}
+
+	type channelRef struct {
+		ok   bool
+		name string
+	}
+	allowed := make(map[int64]channelRef)
+	channelAllowed := func(id int64) channelRef {
+		if cr, ok := allowed[id]; ok {
+			return cr
+		}
+		var cr channelRef
+		if ch, err := h.store.GetChannelByID(id); err == nil {
+			cr = channelRef{name: ch.Name, ok: checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read")}
+		}
+		allowed[id] = cr
+		return cr
+	}
+
+	// Fetch limit+1 to compute has_more; drop policy-denied channels and
+	// keep paging (bounded) so a page stays full.
+	var kept []domain.FeedMessage
+	before := d.BeforeID
+	hasMore := false
+	for attempt := 0; attempt < 5 && len(kept) <= d.Limit; attempt++ {
+		batch, err := h.store.GetFeedMessages(identityID, before, d.Limit+1, d.MentionsOnly)
+		if err != nil {
+			sendError(sendCh, ref, err.Error())
+			return
+		}
+		var page []domain.FeedMessage
+		for _, m := range batch {
+			if cr := channelAllowed(m.ChannelID); cr.ok {
+				page = append(page, m)
+			}
+		}
+		kept = append(page, kept...)
+		if len(batch) <= d.Limit {
+			hasMore = false
+			break
+		}
+		hasMore = true
+		oldest := batch[0].ID
+		before = &oldest
+	}
+	if len(kept) > d.Limit {
+		kept = kept[len(kept)-d.Limit:]
+		hasMore = true
+	}
+
+	type msgInfo struct {
+		Channel     string                 `json:"channel"`
+		ID          int64                  `json:"id"`
+		Seq         int64                  `json:"seq"`
+		From        string                 `json:"from"`
+		FromType    string                 `json:"from_type"`
+		Body        string                 `json:"body"`
+		SentAt      string                 `json:"sent_at"`
+		ThreadID    *int64                 `json:"thread_id,omitempty"`
+		Mentions    []string               `json:"mentions,omitempty"`
+		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments []attachmentView       `json:"attachments,omitempty"`
+		Metadata    *string                `json:"metadata,omitempty"`
+	}
+	list := []msgInfo{}
+	for _, m := range kept {
+		ft := m.FromType
+		if ft == "" {
+			ft = "user"
+		}
+		list = append(list, msgInfo{
+			Channel:     m.ChannelName,
+			ID:          m.ID,
+			Seq:         m.Seq,
+			From:        m.From,
+			FromType:    ft,
+			Body:        m.Body,
+			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:    m.ThreadID,
+			Mentions:    m.Mentions,
+			Reactions:   m.Reactions,
+			Attachments: h.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:    m.Metadata,
+		})
+	}
+	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list, "has_more": hasMore})
 }
 
 func (h *WSHandler) handleWSUnreadCounts(sendCh chan<- []byte, ref string, identityID string) {
