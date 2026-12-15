@@ -29,6 +29,11 @@ interface MessageAreaProps {
   unreadCountOnEntry?: number;
   onJumpToLatest?: () => void;
   scrollToBottomTrigger?: number;
+  /**
+   * Latest feed: messages come from many channels (each carries `channel`).
+   * Shows a channel tag per message and never groups across channels.
+   */
+  feedMode?: boolean;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
@@ -502,6 +507,7 @@ export function MessageArea(props: MessageAreaProps) {
               const isContinuation = () => {
                 const p = prev();
                 if (!p || p.from !== msg.from || p.sentAt == null) return false;
+                if (props.feedMode && p.channel !== msg.channel) return false;
                 if (!isSameDay(p.sentAt, msg.sentAt)) return false;
                 if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
                 const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
@@ -520,7 +526,8 @@ export function MessageArea(props: MessageAreaProps) {
                     <void-divider class="sf-unread-divider" label="New" />
                   </Show>
                   <Message
-                    channel={props.channel}
+                    channel={props.feedMode ? msg.channel : props.channel}
+                    showChannelTag={props.feedMode}
                     messageId={msg.id}
                     messageSeq={msg.seq || undefined}
                     highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}

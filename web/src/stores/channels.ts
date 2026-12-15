@@ -8,8 +8,22 @@ export function createChannelStore(client: SharkfinClient) {
   const [activeChannelUUID, setActiveChannelUUID] = createSignal('');
   const [archivedPreview, setArchivedPreview] = createSignal<Channel | null>(null);
   const [dms, setDms] = createSignal<DM[]>([]);
+  // Main view: a single conversation, or the cross-channel Latest feed.
+  const [activeView, setActiveView] = createSignal<'channel' | 'feed'>('channel');
+
+  /** Show the Latest feed. The last conversation stays remembered but inactive. */
+  function openLatestFeed() {
+    setActiveView('feed');
+  }
+
+  /**
+   * The conversation whose read cursor may advance: none while the Latest feed
+   * is shown, so browsing the feed never marks anything read.
+   */
+  const readableChannel = () => (activeView() === 'feed' ? '' : activeChannel());
 
   function setActiveChannel(name: string) {
+    setActiveView('channel');
     setRawActiveChannel(name);
     if (!name) {
       setActiveChannelUUID('');
@@ -25,6 +39,7 @@ export function createChannelStore(client: SharkfinClient) {
   }
 
   function openArchivedChannel(ch: Channel) {
+    setActiveView('channel');
     setArchivedPreview({ ...ch, archived: true });
     setRawActiveChannel(ch.name);
     setActiveChannelUUID(ch.uuid ?? '');
@@ -155,6 +170,9 @@ export function createChannelStore(client: SharkfinClient) {
     channels,
     activeChannel,
     setActiveChannel,
+    activeView,
+    openLatestFeed,
+    readableChannel,
     dms,
     setChannels,
     setDms,

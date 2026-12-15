@@ -19,6 +19,9 @@ import { RenameChannelDialog } from './rename-channel-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { buildChannelTree } from '../lib/channel-tree';
 import { rankChannelTree, rankChildren, rankDms, unreadLookup } from '../lib/channel-rank';
+import type { createFeedStore, FeedFilter } from '../stores/feed';
+
+type FeedStore = ReturnType<typeof createFeedStore>;
 
 interface SharkfinChatProps {
   connected: boolean;
@@ -122,6 +125,8 @@ function ChatContent(props: { route?: string; username?: string }) {
   createEffect(() => {
     if (props.username) setCurrentUsername?.(props.username);
   });
+  const feed = (stores as { feed?: FeedStore }).feed;
+  const feedActive = () => Boolean(feed) && channels.activeView?.() === 'feed';
   const readCursors = () =>
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
@@ -157,7 +162,9 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [infoMessageId, setInfoMessageId] = createSignal<number | null>(null);
   const infoMessage = () => {
     const id = infoMessageId();
-    return id == null ? undefined : messages.messages().find((m) => m.id === id);
+    if (id == null) return undefined;
+    const list = feedActive() ? feed!.messages() : messages.messages();
+    return list.find((m) => m.id === id);
   };
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
   let deepLinkLoadSeq = 0;
@@ -180,8 +187,8 @@ function ChatContent(props: { route?: string; username?: string }) {
   }
 
   createEffect(on(
-    () => channels.activeChannel(),
-    (ch) => {
+    () => [channels.activeChannel(), feedActive()] as const,
+    ([ch]) => {
       setInfoMessageId(null);
       const h = highlight();
       if (h && h.channel !== ch) {
@@ -297,7 +304,8 @@ function ChatContent(props: { route?: string; username?: string }) {
         if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
           return;
         }
-        const active = channels.activeChannel();
+        // The Latest feed is read-only: Escape there must not mark a hidden channel read.
+        const active = feedActive() ? '' : channels.activeChannel();
         if (active) {
           unreadStore?.markChannelRead?.(active);
           setFocusComposerSeq((n) => n + 1);
@@ -354,7 +362,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         return;
       }
     }
-    if (chs.length > 0 && !channels.activeChannel()) {
+    if (chs.length > 0 && !channels.activeChannel() && !feedActive()) {
       const joined = chs.find(c => c.member);
       channels.setActiveChannel((joined ?? chs[0]).name);
     }
@@ -572,8 +580,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     }
   }
 
+  const feedMessages = () => feed?.messages() ?? [];
+
   return (
     <>
+      <Show when={feedActive()} fallback={
       <Show
         when={channels.activeChannel()}
         fallback={
@@ -771,6 +782,80 @@ function ChatContent(props: { route?: string; username?: string }) {
             </void-button>
           </void-dialog-actions>
         </void-dialog>
+      </Show>
+      }>
+        <div class="sf-main__header sf-feed__header">
+          <span class="sf-main__channel-name">Latest feed</span>
+          <void-spacer />
+          <void-select
+            size="sm"
+            class="sf-main__notify"
+            aria-label="Feed filter"
+            value={feed!.filter()}
+            on:void-change={(e: CustomEvent<{ value: string }>) => {
+              const next = e.detail.value;
+              if (next === 'all' || next === 'mentions') feed!.setFilter(next as FeedFilter);
+            }}
+          >
+            <select value={feed!.filter()}>
+              <option value="all">All messages</option>
+              <option value="mentions">Mentions only</option>
+            </select>
+          </void-select>
+        </div>
+        <void-divider />
+        <div class="sf-chat-body">
+          <div class="sf-chat-col">
+            <Show
+              when={canHistory()}
+              fallback={
+                <div class="sf-messages sf-messages--center sf-muted">
+                  You don't have permission to view message history.
+                </div>
+              }
+            >
+              <Show
+                when={feedMessages().length > 0 || feed!.loading()}
+                fallback={
+                  <div class="sf-messages sf-messages--center">
+                    <void-empty>
+                      <h3>{feed!.filter() === 'mentions' ? 'No mentions yet' : 'No messages yet'}</h3>
+                      <p>Messages from channels you have joined show up here.</p>
+                    </void-empty>
+                  </div>
+                }
+              >
+                <MessageArea
+                  feedMode
+                  channel={`latest-feed:${feed!.filter()}`}
+                  messages={feedMessages()}
+                  knownUsers={knownUsers()}
+                  handlesBySlug={handlesBySlug()}
+                  knownChannels={knownChannels()}
+                  onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+                  onNavigateDeepLink={navigateToDeepLink}
+                  onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
+                  infoMessageId={infoMessageId()}
+                  canReact={canSend()}
+                  onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
+                  currentUsername={activeUsername()}
+                  hasMore={feed!.hasMore()}
+                  loadingOlder={feed!.loadingOlder()}
+                  onLoadOlder={feed!.loadOlder}
+                />
+              </Show>
+            </Show>
+          </div>
+          <Show when={infoMessageId() != null}>
+            <MessageInfoPanel
+              channel={infoMessage()?.channel ?? ''}
+              message={infoMessage()}
+              currentUsername={activeUsername()}
+              onClose={() => setInfoMessageId(null)}
+            />
+          </Show>
+        </div>
+      </Show>
         <QuickSwitcher
           open={switcherOpen()}
           channels={channels.channels()}
@@ -782,7 +867,6 @@ function ChatContent(props: { route?: string; username?: string }) {
           onSelect={(ch) => channels.setActiveChannel(ch)}
           onClose={() => setSwitcherOpen(false)}
         />
-      </Show>
     </>
   );
 }
