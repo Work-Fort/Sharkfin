@@ -114,6 +114,7 @@ export default async function globalSetup() {
 
   const adminToken = await signJWT('admin-id', 'admin', 'Admin', 'user');
   const aliceToken = await signJWT('alice-id', 'alice', 'Alice', 'user');
+  const agentToken = await signJWT('helper-id', 'helper', 'Helper', 'agent');
 
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
@@ -172,7 +173,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
