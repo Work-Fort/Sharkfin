@@ -8,6 +8,7 @@ import type {
   ReactionEvent,
   ReactionGroup,
 } from '@workfort/sharkfin-client';
+import { hasExplicitMentions } from '../lib/mentions';
 import { isMentioningUser } from './unread';
 
 export type FeedFilter = 'all' | 'mentions';
@@ -113,6 +114,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
           sentAt: msg.sentAt,
           threadId: msg.threadId,
           mentions: msg.mentions,
+          ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
           attachments: msg.attachments,
         },
       ];

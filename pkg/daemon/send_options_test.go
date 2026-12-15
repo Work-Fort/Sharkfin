@@ -276,11 +276,17 @@ func TestExplicitMentionsFlagOnWSWire(t *testing.T) {
 	for _, r := range []struct {
 		conn *websocket.Conn
 		typ  string
-	}{{aliceConn, "history"}, {bobConn, "unread_messages"}} {
+	}{{aliceConn, "history"}, {bobConn, "unread_messages"}, {bobConn, "feed"}} {
 		resp := wsReq(t, r.conn, r.typ, map[string]any{"channel": "eng"}, r.typ)
 		require.True(t, *resp.OK, "%v", resp.D)
 		msgs := resp.D.(map[string]any)["messages"].([]any)
 		require.Len(t, msgs, 2)
 		check(msgs[0].(map[string]any), msgs[1].(map[string]any))
 	}
+	// "Mentions only" keeps the parsed mention and drops the literal one.
+	resp := wsReq(t, bobConn, "feed", map[string]any{"mentions_only": true}, "feed-mentions")
+	require.True(t, *resp.OK, "%v", resp.D)
+	msgs := resp.D.(map[string]any)["messages"].([]any)
+	require.Len(t, msgs, 1)
+	require.NotContains(t, msgs[0], "mentions_explicit")
 }

@@ -1062,18 +1062,19 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 	}
 
 	type msgInfo struct {
-		Channel     string                 `json:"channel"`
-		ID          int64                  `json:"id"`
-		Seq         int64                  `json:"seq"`
-		From        string                 `json:"from"`
-		FromType    string                 `json:"from_type"`
-		Body        string                 `json:"body"`
-		SentAt      string                 `json:"sent_at"`
-		ThreadID    *int64                 `json:"thread_id,omitempty"`
-		Mentions    []string               `json:"mentions,omitempty"`
-		Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
-		Attachments []attachmentView       `json:"attachments,omitempty"`
-		Metadata    *string                `json:"metadata,omitempty"`
+		Channel          string                 `json:"channel"`
+		ID               int64                  `json:"id"`
+		Seq              int64                  `json:"seq"`
+		From             string                 `json:"from"`
+		FromType         string                 `json:"from_type"`
+		Body             string                 `json:"body"`
+		SentAt           string                 `json:"sent_at"`
+		ThreadID         *int64                 `json:"thread_id,omitempty"`
+		Mentions         []string               `json:"mentions,omitempty"`
+		MentionsExplicit bool                   `json:"mentions_explicit,omitempty"`
+		Reactions        []domain.ReactionGroup `json:"reactions,omitempty"`
+		Attachments      []attachmentView       `json:"attachments,omitempty"`
+		Metadata         *string                `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range kept {
@@ -1082,18 +1083,19 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 			ft = "user"
 		}
 		list = append(list, msgInfo{
-			Channel:     m.ChannelName,
-			ID:          m.ID,
-			Seq:         m.Seq,
-			From:        m.From,
-			FromType:    ft,
-			Body:        m.Body,
-			SentAt:      m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:    m.ThreadID,
-			Mentions:    m.Mentions,
-			Reactions:   m.Reactions,
-			Attachments: h.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:    m.Metadata,
+			Channel:          m.ChannelName,
+			ID:               m.ID,
+			Seq:              m.Seq,
+			From:             m.From,
+			FromType:         ft,
+			Body:             m.Body,
+			SentAt:           m.CreatedAt.UTC().Format(time.RFC3339),
+			ThreadID:         m.ThreadID,
+			Mentions:         m.Mentions,
+			MentionsExplicit: m.MentionsExplicit,
+			Reactions:        m.Reactions,
+			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
+			Metadata:         m.Metadata,
 		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list, "has_more": hasMore})

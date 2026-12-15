@@ -117,4 +117,30 @@ describe('Latest feed view', () => {
     expect(channels.activeChannel()).toBe('dev');
     expect(h.client.markRead).toHaveBeenCalledWith('dev');
   });
+
+  it('does not highlight body text outside an explicit mention list, loaded or live', async () => {
+    const base = { channel: 'dev', channelType: 'channel', from: 'alice', sentAt: '2026-12-14T11:00:00Z' };
+    h.client.feed.mockResolvedValue({
+      messages: [
+        { ...base, id: 20, seq: 20, body: 'loaded literal @bob', mentionsExplicit: true },
+        { ...base, id: 21, seq: 21, body: 'loaded parsed @bob', mentions: ['bob'] },
+      ],
+      hasMore: false,
+    });
+    const container = document.createElement('div');
+    dispose = render(() => <SharkfinChat connected={true} username="bob" />, container);
+    h.stores.feed.setFilter('all');
+    h.stores.channels.openLatestFeed();
+    await wait();
+    h.client._emit('message', { ...base, id: 22, seq: 22, body: 'live literal @bob', mentionsExplicit: true });
+    h.client._emit('message', { ...base, id: 23, seq: 23, body: 'live parsed @bob', mentions: ['bob'] });
+    await wait(10);
+
+    expect(container.querySelectorAll('.sf-msg').length).toBe(4);
+    const highlighted = [...container.querySelectorAll('.sf-msg--mentioned')].map((e) => e.textContent);
+    expect(highlighted.length).toBe(2);
+    expect(highlighted[0]).toContain('loaded parsed');
+    expect(highlighted[1]).toContain('live parsed');
+    expect(container.querySelectorAll('.sf-mention--self').length).toBe(2);
+  });
 });

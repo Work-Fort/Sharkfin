@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRoot, createSignal } from 'solid-js';
 import type { BroadcastMessage, FeedMessage } from '@workfort/sharkfin-client';
+import { hasExplicitMentions } from '../../src/lib/mentions';
 import { createFeedStore } from '../../src/stores/feed';
 import { createChannelStore } from '../../src/stores/channels';
 import { createUnreadStore } from '../../src/stores/unread';
@@ -96,6 +97,32 @@ describe('createFeedStore', () => {
     client._emit('message', bm(11, 'dev', 'hey @bob'));
     client._emit('message', bm(12, 'ops', 'structured', { mentions: ['bob'] }));
     expect(store.messages().map((m) => m.id)).toEqual([11, 12]);
+  });
+
+  it('carries the explicit-mentions flag on loaded and live messages', async () => {
+    const { client, store, setActive } = setup();
+    const explicit = { mentionsExplicit: true };
+    client.feed.mockResolvedValueOnce({ messages: [fm(5, 'dev', 'loaded @bob', explicit)], hasMore: false });
+    setActive(true);
+    await flushPromises();
+
+    client._emit('message', bm(6, 'dev', 'live @bob', explicit));
+    client._emit('message', bm(7, 'dev', 'parsed @bob', { mentions: ['bob'] }));
+    expect(store.messages().map(hasExplicitMentions)).toEqual([true, true, false]);
+  });
+
+  it('keeps body text outside an explicit mention list out of Mentions only', async () => {
+    const { client, store, setActive } = setup();
+    client.feed.mockResolvedValue({ messages: [], hasMore: false });
+    setActive(true);
+    store.setFilter('mentions');
+    await flushPromises();
+
+    const explicit = { mentionsExplicit: true };
+    client._emit('message', bm(10, 'dev', 'literal @bob', explicit));
+    client._emit('message', bm(11, 'dev', 'literal @bob', { mentions: ['carol'], ...explicit }));
+    client._emit('message', bm(12, 'dev', 'listed', { mentions: ['bob'], ...explicit }));
+    expect(store.messages().map((m) => m.id)).toEqual([12]);
   });
 
   it('keeps reactions and channel renames in sync', async () => {

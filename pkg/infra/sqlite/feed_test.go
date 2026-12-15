@@ -3,6 +3,10 @@ package sqlite
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 func TestGetFeedMessages(t *testing.T) {
@@ -88,4 +92,37 @@ func TestGetFeedMessages(t *testing.T) {
 	if rc, _ := s.GetReadCursor(alice, joined); rc != nil && rc.LastReadMessageID != 0 {
 		t.Errorf("feed advanced read cursor: %+v", rc)
 	}
+}
+
+func TestGetFeedMessages_ExplicitMentions(t *testing.T) {
+	s := newTestStore(t)
+	alice := upsertIdentity(t, s, "uuid-alice", "alice")
+	bob := upsertIdentity(t, s, "uuid-bob", "bob")
+	dev, err := s.CreateChannel("dev", true, []string{alice, bob}, "channel")
+	require.NoError(t, err)
+
+	send := func(m domain.NewMessage) {
+		t.Helper()
+		m.ChannelID, m.IdentityID = dev, bob
+		_, err := s.SendMessageOnce(m)
+		require.NoError(t, err)
+	}
+	send(domain.NewMessage{Body: "literal @alice", MentionsExplicit: true})
+	send(domain.NewMessage{Body: "listed", MentionIdentityIDs: []string{alice}, MentionsExplicit: true})
+	send(domain.NewMessage{Body: "parsed @alice", MentionIdentityIDs: []string{alice}})
+
+	msgs, err := s.GetFeedMessages(alice, nil, 50, false)
+	require.NoError(t, err)
+	require.Len(t, msgs, 3)
+	require.True(t, msgs[0].MentionsExplicit)
+	require.Empty(t, msgs[0].Mentions)
+	require.True(t, msgs[1].MentionsExplicit)
+	require.Equal(t, []string{"alice"}, msgs[1].Mentions)
+	require.False(t, msgs[2].MentionsExplicit)
+
+	mentions, err := s.GetFeedMessages(alice, nil, 50, true)
+	require.NoError(t, err)
+	require.Len(t, mentions, 2)
+	require.Equal(t, "listed", mentions[0].Body)
+	require.Equal(t, "parsed @alice", mentions[1].Body)
 }
