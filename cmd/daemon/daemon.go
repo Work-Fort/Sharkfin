@@ -23,6 +23,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/infra"
 	"github.com/Work-Fort/sharkfin/pkg/localseed"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 // NewDaemonCmd creates the daemon subcommand.
@@ -173,6 +174,15 @@ func NewDaemonCmd(version string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var hiveCfg *teams.Config
+			if hiveURL := viper.GetString("hive-url"); hiveURL != "" {
+				hiveCfg = &teams.Config{
+					URL:      hiveURL,
+					CAFile:   viper.GetString("hive-ca-cert"),
+					CertFile: viper.GetString("hive-client-cert"),
+					KeyFile:  viper.GetString("hive-client-key"),
+				}
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -194,6 +204,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				BootstrapSuperAdmins:      bootSuper,
 				RequirePolicy:             localMode,
 				Media:                     mediaCfg,
+				Hive:                      hiveCfg,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -273,6 +284,10 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"jwks-cache-file", "", "Path to disk-cached OIDC discovery and JWKS JSON"},
 		{"session-ttl", "720h", "Persistent session token lifetime (e.g. 720h for 30 days)"},
 		{"policy-file", "", "Path to HuJSON policy file for groups and channel ACLs"},
+		{"hive-url", "", "Hive base URL (https) to read teams from; teams are off when empty"},
+		{"hive-ca-cert", "", "Path to PEM CA bundle for Hive (defaults to the system roots)"},
+		{"hive-client-cert", "", "Client certificate PEM path for Hive (required with --hive-url)"},
+		{"hive-client-key", "", "Client private key PEM path for Hive (required with --hive-url)"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
 		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},

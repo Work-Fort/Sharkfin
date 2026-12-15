@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,11 +22,58 @@ type Policy struct {
 	Channels       []ChannelRule       `json:"channels"`
 	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
 	Handles        []HandleRule        `json:"handles,omitempty"`
+
+	teams TeamMatcher
+}
+
+// TeamMatcher resolves "team:<slug>" principals against Hive teams.
+type TeamMatcher interface {
+	InTeam(slug, subject, username string) bool
+}
+
+// WithTeams returns a copy of p that resolves "team:<slug>" principals with m.
+// Without a matcher they grant nothing.
+func (p *Policy) WithTeams(m TeamMatcher) *Policy {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.teams = m
+	return &cp
+}
+
+const teamPrefix = "team:"
+
+// TeamRefs returns the sorted, distinct team slugs referenced by the policy.
+func (p *Policy) TeamRefs() []string {
+	if p == nil {
+		return nil
+	}
+	var lists [][]string
+	for _, r := range p.Channels {
+		lists = append(lists, r.Read, r.Write, r.Manage)
+	}
+	if p.PublicChannels != nil {
+		lists = append(lists, p.PublicChannels.Read, p.PublicChannels.Write)
+	}
+	for _, r := range p.Handles {
+		lists = append(lists, r.Claim)
+	}
+	var out []string
+	for _, list := range lists {
+		for _, entry := range list {
+			if slug, ok := strings.CutPrefix(entry, teamPrefix); ok {
+				out = append(out, slug)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // HandleRule controls who may claim exclusive role handles (for example
 // @sharkfin) whose slug matches the Handle glob. Claim entries are principals
-// as elsewhere ("*", "group:<name>", subject, or username); username entries
+// as elsewhere ("*", "group:<name>", "team:<slug>", subject, or username); username entries
 // may also be globs such as "agent-sharkfin-*".
 type HandleRule struct {
 	Handle string   `json:"handle"`
@@ -47,7 +95,8 @@ var defaultPublicChannelGroups = []string{
 }
 
 // Principals in group members and in channel / public_channels rules are exact
-// subjects or usernames, "group:<name>" references (rules only), or a trailing-"*"
+// subjects or usernames, "group:<name>" or "team:<slug>" (a Hive team) references
+// (rules only, so a team can never confer a group or role), or a trailing-"*"
 // prefix such as "local-worker-*" matched against the username only. A bare "*"
 // means everyone and is valid in channel and public_channels rules only.
 
@@ -130,7 +179,7 @@ func Parse(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("handle rule %d (%q): invalid glob pattern: %w", i, rule.Handle, err)
 		}
 		for _, entry := range rule.Claim {
-			if strings.HasPrefix(entry, "group:") || entry == "*" {
+			if strings.HasPrefix(entry, "group:") || strings.HasPrefix(entry, teamPrefix) || entry == "*" {
 				continue
 			}
 			if _, err := path.Match(entry, "probe"); err != nil {
@@ -162,6 +211,9 @@ func (p *Policy) validatePrincipals() error {
 	sort.Strings(groupNames)
 	for _, name := range groupNames {
 		for _, m := range p.Groups[name] {
+			if strings.HasPrefix(m, teamPrefix) {
+				return fmt.Errorf("group %q: %q is not allowed: teams cannot be members of groups", name, m)
+			}
 			if !strings.Contains(m, "*") {
 				continue
 			}
@@ -176,6 +228,9 @@ func (p *Policy) validatePrincipals() error {
 
 	check := func(where string, principals []string) error {
 		for _, entry := range principals {
+			if err := checkTeamEntry(where, entry); err != nil {
+				return err
+			}
 			if entry == "*" || !strings.Contains(entry, "*") {
 				continue
 			}
@@ -193,12 +248,28 @@ func (p *Policy) validatePrincipals() error {
 			}
 		}
 	}
+	for i, rule := range p.Handles {
+		for _, entry := range rule.Claim {
+			if err := checkTeamEntry(fmt.Sprintf("handle rule %d (%q)", i, rule.Handle), entry); err != nil {
+				return err
+			}
+		}
+	}
 	if p.PublicChannels != nil {
 		for _, list := range [][]string{p.PublicChannels.Read, p.PublicChannels.Write} {
 			if err := check("public_channels", list); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkTeamEntry rejects "team:" principals that name no single team.
+func checkTeamEntry(where, entry string) error {
+	slug, ok := strings.CutPrefix(entry, teamPrefix)
+	if ok && (slug == "" || strings.ContainsAny(slug, "*?[ \t\r\n")) {
+		return fmt.Errorf("%s: invalid principal %q: want team:<slug> without wildcards", where, entry)
 	}
 	return nil
 }
@@ -310,7 +381,7 @@ func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, c
 		default:
 			return false
 		}
-		if matchesPrincipal(principals, subject, username, groupSet) {
+		if p.matchesPrincipal(principals, subject, username, groupSet) {
 			return true
 		}
 	}
@@ -363,7 +434,7 @@ func (p *Policy) CanChannelAccess(subject, username string, tokenGroups []string
 			principals = p.PublicChannels.Write
 		}
 	}
-	return matchesPrincipal(principals, subject, username, groupSet)
+	return p.matchesPrincipal(principals, subject, username, groupSet)
 }
 
 func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
@@ -380,13 +451,22 @@ func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
 	return err == nil && matched
 }
 
-func matchesPrincipal(principals []string, subject, username string, groupSet map[string]struct{}) bool {
+// matchesPrincipal reports whether any entry names the caller, one of the
+// groups in groupSet, or a Hive team the caller belongs to. Teams are never
+// looked up in groupSet, which may contain groups asserted by login tokens.
+func (p *Policy) matchesPrincipal(principals []string, subject, username string, groupSet map[string]struct{}) bool {
 	for _, entry := range principals {
 		if entry == "*" {
 			return true
 		}
 		if strings.HasPrefix(entry, "group:") {
 			if _, ok := groupSet[strings.TrimPrefix(entry, "group:")]; ok {
+				return true
+			}
+			continue
+		}
+		if slug, ok := strings.CutPrefix(entry, teamPrefix); ok {
+			if p.teams != nil && p.teams.InTeam(slug, subject, username) {
 				return true
 			}
 			continue
@@ -448,7 +528,8 @@ func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, id
 }
 
 // HasAnyAccess reports whether the caller has at least one group membership or
-// is directly named (or wildcarded) in any channel rule.
+// is directly named (or wildcarded, or named through a team) in any channel
+// rule, or belongs to a team listed in public_channels.
 func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bool {
 	if p == nil {
 		return false
@@ -459,10 +540,17 @@ func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bo
 	}
 	emptyGroups := map[string]struct{}{}
 	for _, rule := range p.Channels {
-		if matchesPrincipal(rule.Read, subject, username, emptyGroups) ||
-			matchesPrincipal(rule.Write, subject, username, emptyGroups) ||
-			matchesPrincipal(rule.Manage, subject, username, emptyGroups) {
+		if p.matchesPrincipal(rule.Read, subject, username, emptyGroups) ||
+			p.matchesPrincipal(rule.Write, subject, username, emptyGroups) ||
+			p.matchesPrincipal(rule.Manage, subject, username, emptyGroups) {
 			return true
+		}
+	}
+	if p.PublicChannels != nil && p.teams != nil {
+		for _, entry := range slices.Concat(p.PublicChannels.Read, p.PublicChannels.Write) {
+			if slug, ok := strings.CutPrefix(entry, teamPrefix); ok && p.teams.InTeam(slug, subject, username) {
+				return true
+			}
 		}
 	}
 	return false
@@ -489,11 +577,11 @@ func (p *Policy) CanClaimHandle(subject, username string, tokenGroups []string, 
 			for _, g := range p.EffectiveGroups(subject, username, tokenGroups) {
 				groupSet[g] = struct{}{}
 			}
-			if matchesPrincipal(rule.Claim, subject, username, groupSet) {
+			if p.matchesPrincipal(rule.Claim, subject, username, groupSet) {
 				return true
 			}
 			for _, entry := range rule.Claim {
-				if strings.HasPrefix(entry, "group:") || !strings.ContainsAny(entry, "*?[") {
+				if strings.HasPrefix(entry, "group:") || strings.HasPrefix(entry, teamPrefix) || !strings.ContainsAny(entry, "*?[") {
 					continue
 				}
 				if ok, err := path.Match(entry, username); err == nil && ok {

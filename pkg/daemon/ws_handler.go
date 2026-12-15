@@ -17,6 +17,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 var upgrader = websocket.Upgrader{
@@ -41,6 +42,7 @@ type WSHandler struct {
 	pongTimeout time.Duration
 	version     string
 	policy      *policy.Reloader
+	teams       *teams.Directory
 	bootstrap   *auth.BootstrapSuperAdmins
 	media       *MediaService
 }
@@ -56,6 +58,11 @@ func NewWSHandler(store domain.Store, hub *Hub, presence *PresenceHandler, pongT
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (h *WSHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
+}
+
+// SetTeams enables Hive teams.
+func (h *WSHandler) SetTeams(dir *teams.Directory) {
+	h.teams = dir
 }
 
 // SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
@@ -809,7 +816,7 @@ func (h *WSHandler) handleWSAttachmentURLs(sendCh chan<- []byte, ref string, raw
 }
 
 func (h *WSHandler) handles() *handleService {
-	svc := &handleService{store: h.store, hub: h.hub, policy: h.policy}
+	svc := &handleService{store: h.store, hub: h.hub, policy: h.policy, teams: h.teams}
 	if h.presence != nil {
 		svc.presence = h.presence
 	}

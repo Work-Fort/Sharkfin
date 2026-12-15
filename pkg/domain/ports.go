@@ -143,6 +143,10 @@ type MentionGroupStore interface {
 	CreateMentionGroupWithMode(slug, createdByID, mode string) (int64, error)
 	ClaimHandle(slug, identityID string) (previousHolder string, changed bool, err error)
 	ReleaseHandle(slug string) (previousHolder string, err error)
+	// ReassignHandle makes identityID the holder of an exclusive handle, or
+	// releases it when identityID is "". It changes nothing and returns false
+	// if the handle was claimed, released or reassigned since claimSeq was read.
+	ReassignHandle(groupID, claimSeq int64, identityID string) (bool, error)
 	DeleteMentionGroup(id int64) error
 	GetMentionGroup(slug string) (*MentionGroup, error)
 	ListMentionGroups() ([]MentionGroup, error)
@@ -194,6 +198,13 @@ type PolicyStore interface {
 	ListPolicyRevisions(limit int) ([]PolicyRevision, error)
 }
 
+// TeamDirectoryStore keeps the latest team snapshot received from Hive.
+type TeamDirectoryStore interface {
+	SaveTeamSnapshot(snap TeamSnapshot) error
+	// GetTeamSnapshot returns nil, nil when none was saved.
+	GetTeamSnapshot() (*TeamSnapshot, error)
+}
+
 // Store is the composite interface for convenient wiring.
 type Store interface {
 	IdentityStore
@@ -207,6 +218,7 @@ type Store interface {
 	SessionStore
 	PolicyStore
 	SeedStore
+	TeamDirectoryStore
 	Close() error
 }
 

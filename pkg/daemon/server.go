@@ -18,6 +18,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 	"github.com/Work-Fort/sharkfin/web"
 )
 
@@ -42,6 +43,8 @@ type ServerConfig struct {
 	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
 	// RequirePolicy refuses to start when no policy is loaded.
 	RequirePolicy bool
+	// Hive enables teams from Hive's directory; nil disables them.
+	Hive *teams.Config
 	// Media enables attachments; nil disables upload endpoints.
 	Media *MediaConfig
 }
@@ -144,6 +147,17 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		return nil, errors.New("no policy is loaded: refusing to start without one")
 	}
 
+	var teamDir *teams.Directory
+	if cfg.Hive != nil {
+		dir, err := teams.New(cfg.Store, *cfg.Hive)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init Hive teams: %w", err)
+		}
+		teamDir = dir
+		polReloader.SetTeams(dir)
+	}
+
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
 
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
@@ -161,10 +175,12 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	wsHandler := NewWSHandler(cfg.Store, hub, presenceHandler, cfg.PongTimeout, cfg.Version)
 	wsHandler.SetPolicy(polReloader)
+	wsHandler.SetTeams(teamDir)
 	wsHandler.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 
 	sharkfinMCP := NewSharkfinMCP(cfg.Store, hub, presenceHandler, cfg.Version)
 	sharkfinMCP.SetPolicy(polReloader)
+	sharkfinMCP.SetTeams(teamDir)
 	sharkfinMCP.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 	mcpTransport := mcpserver.NewStreamableHTTPServer(sharkfinMCP.Server(),
 		mcpserver.WithStateful(true),
@@ -187,6 +203,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
 	rest.SetMedia(mediaSvc)
 	rest.SetPolicy(polReloader)
+	rest.SetTeams(teamDir)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 	rest.SetPresence(presenceHandler)
@@ -345,6 +362,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 	}
 
+	if teamDir != nil {
+		teamDir.Start(newTeamHandles(rest.handles()).run)
+		srv.closers = append(srv.closers, teamDir)
+	}
 	return srv, nil
 }
 

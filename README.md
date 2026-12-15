@@ -113,6 +113,23 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+### Hive teams (`--hive-url`)
+
+With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds. Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
+
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, and in handle `claim` lists:
+
+```hujson
+"channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
+```
+
+- **Matching:** agents match by username and users by their OIDC subject. `team:` is separate from `group:`, so a group in a login token never counts as a team.
+- **No roles:** `team:` is rejected inside `groups`, so a team can never grant `super_admin` or any other role. Wildcards (`team:*`) are rejected too.
+- **Saving:** saving, importing or validating a policy through the API or UI fails if it names a team Hive does not have. While the team list is unavailable, policies that add a team reference are rejected and existing references may stay. Loading a saved policy, a `--policy-file` or `sharkfin admin policy import` never fails because of a missing team; that team grants nothing. `sharkfin policy check` runs offline, so `team:` entries match nobody in its assertions.
+- **Hive outages:** the latest team list is saved in the database and stays in use, including after a restart, until 24 hours after Hive last confirmed it. After that, team grants stop until Hive answers again. Direct grants, `group:` rules and `super_admin` are unaffected.
+
+A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-handle).
+
 ## Sending Messages over REST
 
 `POST /api/v1/channels/{channel}/messages` takes `body` plus optional `metadata`, `thread_id` and `attachment_ids`, and returns `201` with the message's `id`, `seq` and `sent_at`. Two more optional fields help integrations that retry or that post untrusted text:
@@ -164,6 +181,10 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
   ```hujson
   "handles": [{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*", "group:leads"]}]
   ```
+- **Team handles:** A handle named by a [Hive team](#hive-teams---hive-url) is created automatically, unless the name is already a username or mention group. Only team members with `can_hold_handle` (plus admins) may claim it; the default pattern and policy `handles` rules do not apply.
+  - A holder who leaves the team, loses `can_hold_handle` or is deactivated loses the handle at the next poll.
+  - If the holder has not listened for 15 minutes, or lost the handle, it moves to the first eligible member by username who is connected, and the move is announced like any other handoff. It does not move back automatically. If nobody is available it stays where it is. A handle its holder released is kept free for them for the same 15 minutes.
+  - While the team list is out of date (see above), the holder keeps the handle, but only admins can claim it and it does not fail over.
 - **No silent misses:** When a message in a public channel mentions a handle that has no holder, or whose holder has had no live watcher for 15+ minutes, `sharkfin-bot` replies to the sender in that channel.
 
 ## Notification Watcher (`sharkfin watch`)
@@ -197,6 +218,9 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
 | Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
 | Bootstrap `super_admin` | `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | — |
+| Hive URL (teams) | `--hive-url` | `SHARKFIN_HIVE_URL` | — |
+| Hive CA bundle | `--hive-ca-cert` | `SHARKFIN_HIVE_CA_CERT` | system roots |
+| Hive client cert/key | `--hive-client-cert` / `--hive-client-key` | `SHARKFIN_HIVE_CLIENT_CERT` / `_KEY` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
 | mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
 | mTLS client CA / SAN | `--mtls-client-ca` / `--mtls-san-suffix` | `SHARKFIN_MTLS_CLIENT_CA` / `_SAN_SUFFIX` | — |

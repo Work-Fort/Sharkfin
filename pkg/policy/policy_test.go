@@ -435,3 +435,63 @@ func TestWildcardPrincipalValidation(t *testing.T) {
 		}
 	}
 }
+
+type fakeTeams map[string]string // team slug → member username
+
+func (f fakeTeams) InTeam(slug, _, username string) bool {
+	member, ok := f[slug]
+	return ok && member == username
+}
+
+func TestTeamPrincipals(t *testing.T) {
+	raw := `{
+		"channels": [{"channel": "dev", "read": ["team:core"], "write": ["team:core"], "manage": ["team:leads"]}],
+		"public_channels": {"read": ["team:guests"], "write": []},
+		"handles": [{"handle": "ops", "claim": ["team:core"]}]
+	}`
+	pol, err := Parse([]byte(raw))
+	require.NoError(t, err)
+	require.Equal(t, []string{"core", "guests", "leads"}, pol.TeamRefs())
+	require.False(t, pol.CanChannel("", "ann", nil, "dev", "read"), "no matcher: grants nothing")
+
+	pol = pol.WithTeams(fakeTeams{"core": "ann", "guests": "gus"})
+	require.True(t, pol.CanChannel("", "ann", nil, "dev", "read"))
+	require.True(t, pol.CanChannel("", "ann", nil, "dev", "write"))
+	require.False(t, pol.CanChannel("", "ann", nil, "dev", "manage"), "unknown team grants nothing")
+	require.True(t, pol.CanClaimHandle("", "ann", nil, "ops"))
+	require.True(t, pol.HasAnyAccess("", "ann", nil))
+	require.True(t, pol.HasAnyAccess("", "gus", nil))
+	require.True(t, pol.CanChannelAccess("", "gus", nil, "", "lobby", true, "read"))
+	require.False(t, pol.CanChannelAccess("", "gus", nil, "", "lobby", true, "write"))
+	require.False(t, pol.HasAnyAccess("", "bob", nil))
+
+	// Groups asserted by a login token never count as teams, and a name that
+	// looks like a team principal does not either.
+	tokenGroups := []string{"core", "team:core"}
+	require.False(t, pol.CanChannel("", "bob", tokenGroups, "dev", "read"))
+	require.False(t, pol.CanClaimHandle("", "bob", tokenGroups, "ops"))
+	require.False(t, pol.CanChannel("team:core", "team:core", nil, "dev", "read"))
+
+	for _, bad := range []string{
+		`{"groups": {"super_admin": ["team:core"]}}`,
+		`{"groups": {"human": ["ann", "team:core"]}}`,
+		`{"channels": [{"channel": "x", "read": ["team:"]}]}`,
+		`{"channels": [{"channel": "x", "write": ["team:co*"]}]}`,
+		`{"public_channels": {"read": ["team:*"]}}`,
+		`{"handles": [{"handle": "x", "claim": ["team:c?"]}]}`,
+	} {
+		_, err := Parse([]byte(bad))
+		require.Error(t, err, bad)
+	}
+}
+
+func TestReloader_BindsTeams(t *testing.T) {
+	raw := []byte(`{"channels": [{"channel": "dev", "read": ["team:core"]}]}`)
+	pol, err := Parse(raw)
+	require.NoError(t, err)
+	rel := NewDynamicReloader(pol, raw)
+	rel.SetTeams(fakeTeams{"core": "ann"})
+	require.True(t, rel.Current().CanChannel("", "ann", nil, "dev", "read"), "already active policy")
+	rel.SetPolicy(pol, raw)
+	require.True(t, rel.Current().CanChannel("", "ann", nil, "dev", "read"), "later policy")
+}

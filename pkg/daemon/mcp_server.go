@@ -17,6 +17,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 var slugRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -66,6 +67,7 @@ type SharkfinMCP struct {
 	hub       *Hub
 	presence  *PresenceHandler
 	policy    *policy.Reloader
+	teams     *teams.Directory
 	bootstrap *auth.BootstrapSuperAdmins
 	media     *MediaService
 }
@@ -76,6 +78,11 @@ func (s *SharkfinMCP) SetMedia(m *MediaService) { s.media = m }
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (s *SharkfinMCP) SetPolicy(pol *policy.Reloader) {
 	s.policy = pol
+}
+
+// SetTeams enables Hive teams.
+func (s *SharkfinMCP) SetTeams(dir *teams.Directory) {
+	s.teams = dir
 }
 
 // SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
@@ -428,7 +435,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 }
 
 func (s *SharkfinMCP) handles() *handleService {
-	svc := &handleService{store: s.store, hub: s.hub, policy: s.policy}
+	svc := &handleService{store: s.store, hub: s.hub, policy: s.policy, teams: s.teams}
 	if s.presence != nil {
 		svc.presence = s.presence
 	}

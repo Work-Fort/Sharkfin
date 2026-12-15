@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package teams keeps a local copy of Hive's team directory.
+package teams
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/charmbracelet/log"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+const (
+	// PollInterval is how often Hive is asked for changes.
+	PollInterval = 30 * time.Second
+	// MaxAge is how long a snapshot stays usable after Hive last confirmed it.
+	MaxAge = 24 * time.Hour
+)
+
+// Reasons why teams cannot be used right now.
+var (
+	ErrDisabled   = errors.New("Hive teams are not configured (--hive-url)")
+	ErrNoSnapshot = errors.New("no team list has been received from Hive yet")
+	ErrExpired    = errors.New("the team list from Hive is out of date")
+)
+
+// Directory answers team questions from the latest snapshot, which it saves in
+// the store so it survives restarts and Hive outages. A nil Directory is a
+// disabled one.
+type Directory struct {
+	store   domain.TeamDirectoryStore
+	client  *client
+	now     func() time.Time
+	current atomic.Pointer[index]
+
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+type index struct {
+	snap     domain.TeamSnapshot
+	bySlug   map[string]*domain.Team
+	byHandle map[string]*domain.Team
+}
+
+func newIndex(snap domain.TeamSnapshot) *index {
+	idx := &index{snap: snap, bySlug: make(map[string]*domain.Team), byHandle: make(map[string]*domain.Team)}
+	for i := range snap.Teams {
+		t := &snap.Teams[i]
+		idx.bySlug[t.Slug] = t
+		if t.SharkfinHandle != "" {
+			idx.byHandle[t.SharkfinHandle] = t
+		}
+	}
+	return idx
+}
+
+// New loads the saved snapshot. It does not contact Hive; call Start for that.
+func New(store domain.TeamDirectoryStore, cfg Config) (*Directory, error) {
+	c, err := newClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	d := &Directory{store: store, client: c, now: time.Now}
+	snap, err := store.GetTeamSnapshot()
+	if err != nil {
+		log.Warn("teams: cannot load the saved team list; waiting for Hive", "err", err)
+	} else if snap != nil {
+		d.current.Store(newIndex(*snap))
+	}
+	return d, nil
+}
+
+// Start polls Hive in the background until Close, calling afterPoll (which may
+// be nil) after every attempt, successful or not.
+func (d *Directory) Start(afterPoll func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	d.done = make(chan struct{})
+	go func() {
+		defer close(d.done)
+		ticker := time.NewTicker(PollInterval)
+		defer ticker.Stop()
+		for {
+			if err := d.Poll(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("teams: cannot refresh the team list from Hive", "err", err, "using_saved", d.Usable() == nil)
+			}
+			if ctx.Err() == nil && afterPoll != nil {
+				afterPoll()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+}
+
+// Close stops polling and waits for an attempt in flight.
+func (d *Directory) Close() {
+	if d == nil || d.cancel == nil {
+		return
+	}
+	d.once.Do(d.cancel)
+	<-d.done
+}
+
+// Poll asks Hive for the directory once. On failure the current snapshot is
+// left untouched. Poll must not be called concurrently.
+func (d *Directory) Poll(ctx context.Context) error {
+	cur := d.current.Load()
+	etag := ""
+	if cur != nil {
+		etag = cur.snap.ETag
+	}
+	snap, err := d.client.fetch(ctx, etag)
+	if err != nil {
+		return err
+	}
+	if snap == nil { // not modified
+		same := cur.snap
+		snap = &same
+	}
+	snap.CheckedAt = d.now().UTC()
+	d.current.Store(newIndex(*snap))
+	if err := d.store.SaveTeamSnapshot(*snap); err != nil {
+		return fmt.Errorf("the team list is up to date but could not be saved: %w", err)
+	}
+	return nil
+}
+
+// Usable returns nil when team membership can be relied on, or the reason why
+// not.
+func (d *Directory) Usable() error {
+	if d == nil {
+		return ErrDisabled
+	}
+	_, err := d.fresh()
+	return err
+}
+
+func (d *Directory) fresh() (*index, error) {
+	cur := d.current.Load()
+	if cur == nil {
+		return nil, ErrNoSnapshot
+	}
+	if d.now().Sub(cur.snap.CheckedAt) >= MaxAge {
+		return nil, ErrExpired
+	}
+	return cur, nil
+}
+
+// InTeam reports whether the caller is in the team. It is false for unknown
+// teams and whenever the snapshot is not usable.
+func (d *Directory) InTeam(slug, subject, username string) bool {
+	if d == nil {
+		return false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return false
+	}
+	t := cur.bySlug[slug]
+	return t != nil && t.HasMember(subject, username)
+}
+
+// Exists reports whether a usable snapshot contains the team.
+func (d *Directory) Exists(slug string) bool {
+	if d == nil {
+		return false
+	}
+	cur, err := d.fresh()
+	return err == nil && cur.bySlug[slug] != nil
+}
+
+// HandleTeam returns the team that owns the handle, or nil. Unlike the other
+// lookups it also consults an expired snapshot, so an outage does not turn a
+// team handle back into an ordinary one; check Usable before trusting members.
+func (d *Directory) HandleTeam(handle string) *domain.Team {
+	if d == nil {
+		return nil
+	}
+	cur := d.current.Load()
+	if cur == nil {
+		return nil
+	}
+	return cur.byHandle[handle]
+}
+
+// HandleTeams returns the teams that have a handle, or nil when the snapshot is
+// not usable.
+func (d *Directory) HandleTeams() []*domain.Team {
+	if d == nil {
+		return nil
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil
+	}
+	var out []*domain.Team
+	for i := range cur.snap.Teams {
+		if t := &cur.snap.Teams[i]; t.SharkfinHandle != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}

@@ -479,6 +479,12 @@ type MentionGroup struct {
 	CreatedBy string    `json:"created_by,omitempty"`
 	Members   []string  `json:"members,omitempty"`
 	CreatedAt time.Time `json:"created_at,omitempty"`
+
+	// LastHolder is who held an exclusive handle before its last release.
+	// ClaimSeq changes on every claim, release and reassignment, and guards
+	// ReassignHandle. Only GetMentionGroup sets them.
+	LastHolder string `json:"-"`
+	ClaimSeq   int64  `json:"-"`
 }
 
 // Event type constants.

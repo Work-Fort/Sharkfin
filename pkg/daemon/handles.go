@@ -12,6 +12,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 // Claimable role handles (#sharkfin#3076, #sharkfin#3109, #adjutant#3149).
@@ -23,7 +24,8 @@ import (
 // project channel (the public channel named like the handle, when it exists);
 // releases and same-holder re-claims are silent. Mentions of
 // an unheld or unattended handle get an immediate notice instead of failing
-// silently.
+// silently. Handles that belong to a Hive team follow the rules in
+// team_handles.go instead of the policy's.
 
 const (
 	handlesBotIdentityID  = "service:sharkfin-handles"
@@ -52,6 +54,7 @@ type handleService struct {
 	hub      *Hub
 	presence listenChecker
 	policy   *policy.Reloader
+	teams    *teams.Directory // nil when Hive teams are not configured
 }
 
 // HandleView is the API shape for a handle (an exclusive or broadcast mention group).
@@ -117,11 +120,12 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 	if other, err := s.store.GetIdentityByUsername(slug); err == nil && other != nil {
 		return nil, fmt.Errorf("handle conflicts with existing username: %s", slug)
 	}
-	if g, err := s.store.GetMentionGroup(slug); err == nil && g.Mode != domain.MentionGroupModeExclusive {
+	g, err := s.store.GetMentionGroup(slug)
+	if err == nil && g.Mode != domain.MentionGroupModeExclusive {
 		return nil, domain.ErrMentionGroupNotExclusive
 	}
-	if !s.currentPolicy().CanClaimHandle(caller.ID, ident.Username, caller.Groups, slug) && !s.isAdmin(caller, ident.Username) {
-		return nil, errHandleClaimDenied
+	if err := s.checkClaim(caller, ident, slug, g); err != nil {
+		return nil, err
 	}
 	prev, changed, err := s.store.ClaimHandle(slug, ident.ID)
 	if err != nil {
@@ -284,8 +288,12 @@ func (s *handleService) announce(slug, text string) {
 	s.post(ch, text)
 }
 
+func (s *handleService) botIdentity() (*domain.Identity, error) {
+	return s.store.UpsertIdentity(handlesBotIdentityID, handlesBotUsername, handlesBotDisplayName, "service", "service")
+}
+
 func (s *handleService) post(ch *domain.Channel, body string) {
-	bot, err := s.store.UpsertIdentity(handlesBotIdentityID, handlesBotUsername, handlesBotDisplayName, "service", "service")
+	bot, err := s.botIdentity()
 	if err != nil {
 		log.Warn("handles: upsert bot identity", "err", err)
 		return
