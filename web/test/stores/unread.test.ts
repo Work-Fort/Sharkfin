@@ -274,4 +274,97 @@ describe('createUnreadStore', () => {
     client._emit('message', { ...base, id: 2, body: 'hey', mentions: ['kazw'] });
     expect(store.unreads()[0]).toMatchObject({ unreadCount: 2, mentionCount: 1 });
   });
+
+  describe('markAllRead', () => {
+    it('zeroes unread member channels and marks only those read', async () => {
+      const client = createMockClient();
+      client.unreadCounts.mockResolvedValue([
+        { channel: 'general', type: 'public', unreadCount: 4, mentionCount: 1 },
+        { channel: 'random', type: 'public', unreadCount: 0, mentionCount: 0 },
+        { channel: 'dm-1', type: 'dm', unreadCount: 2, mentionCount: 0 },
+        { channel: 'lurk', type: 'public', unreadCount: 3, mentionCount: 0 },
+      ]);
+      let store!: ReturnType<typeof createUnreadStore>;
+      const [active] = createSignal('');
+      createRoot(() => {
+        store = createUnreadStore(client, active, (ch) => ch !== 'lurk');
+      });
+      await flushPromises();
+
+      await store.markAllRead();
+
+      expect(client.markRead.mock.calls.map((c) => c[0]).sort()).toEqual(['dm-1', 'general']);
+      expect(store.unreads().find((u) => u.channel === 'general')?.unreadCount).toBe(0);
+      expect(store.unreads().find((u) => u.channel === 'dm-1')?.unreadCount).toBe(0);
+      expect(store.unreads().find((u) => u.channel === 'lurk')?.unreadCount).toBe(3);
+      expect(store.totalMentions()).toBe(0);
+    });
+
+    it('sends mark_read in batches of 8', async () => {
+      const client = createMockClient();
+      const counts = Array.from({ length: 20 }, (_, i) => ({
+        channel: `ch-${i}`, type: 'public', unreadCount: 1, mentionCount: 0,
+      }));
+      client.unreadCounts.mockResolvedValue(counts);
+      let inFlight = 0;
+      let peak = 0;
+      client.markRead.mockImplementation(async () => {
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise((r) => setTimeout(r, 1));
+        inFlight--;
+      });
+      let store!: ReturnType<typeof createUnreadStore>;
+      const [active] = createSignal('');
+      createRoot(() => {
+        store = createUnreadStore(client, active);
+      });
+      await flushPromises();
+      client.markRead.mockClear();
+
+      await store.markAllRead();
+
+      expect(client.markRead).toHaveBeenCalledTimes(20);
+      expect(peak).toBeLessThanOrEqual(8);
+      expect(store.totalUnread()).toBe(0);
+    });
+
+    it('survives a rejected mark_read and keeps going', async () => {
+      const client = createMockClient();
+      client.unreadCounts.mockResolvedValue([
+        { channel: 'a', type: 'public', unreadCount: 1, mentionCount: 0 },
+        { channel: 'b', type: 'public', unreadCount: 1, mentionCount: 0 },
+      ]);
+      client.markRead.mockImplementation(async (ch: string) => {
+        if (ch === 'a') throw new Error('boom');
+      });
+      let store!: ReturnType<typeof createUnreadStore>;
+      const [active] = createSignal('');
+      createRoot(() => {
+        store = createUnreadStore(client, active);
+      });
+      await flushPromises();
+
+      await expect(store.markAllRead()).resolves.toBeUndefined();
+      expect(client.markRead).toHaveBeenCalledWith('b');
+      expect(store.totalUnread()).toBe(0);
+    });
+
+    it('does nothing when nothing is unread', async () => {
+      const client = createMockClient();
+      client.unreadCounts.mockResolvedValue([
+        { channel: 'a', type: 'public', unreadCount: 0, mentionCount: 0 },
+      ]);
+      let store!: ReturnType<typeof createUnreadStore>;
+      const [active] = createSignal('');
+      createRoot(() => {
+        store = createUnreadStore(client, active);
+      });
+      await flushPromises();
+      client.markRead.mockClear();
+
+      await store.markAllRead();
+      expect(client.markRead).not.toHaveBeenCalled();
+    });
+  });
 });

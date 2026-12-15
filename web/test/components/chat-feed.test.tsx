@@ -170,4 +170,28 @@ describe('Latest feed view', () => {
     expect(ops.mentionCount).toBe(1);
     expect(h.client.markRead).not.toHaveBeenCalled();
   });
+
+  it('Shift+Escape marks everything read from the feed, including the remembered channel', async () => {
+    const container = document.createElement('div');
+    dispose = render(() => <SharkfinChat connected={true} username="bob" />, container);
+    h.stores.channels.setActiveChannel('dev');
+    h.stores.channels.openLatestFeed();
+    await wait();
+    const base = { channelType: 'channel', from: 'alice', sentAt: '2026-12-14T13:00:00Z' };
+    h.stores.unread.setUnreads([]);
+    h.client._emit('message', { ...base, id: 40, channel: 'dev', body: 'one' });
+    h.client._emit('message', { ...base, id: 41, channel: 'ops', body: 'two', mentions: ['bob'] });
+    h.client.markRead.mockClear();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(h.client.markRead).not.toHaveBeenCalled();
+    expect(h.stores.unread.totalUnread()).toBe(2);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey: true }));
+    await wait(10);
+    expect(h.client.markRead.mock.calls).toEqual([['dev'], ['ops']]);
+    expect(h.stores.unread.totalUnread()).toBe(0);
+    expect(h.stores.unread.totalMentions()).toBe(0);
+    expect(h.stores.channels.activeView()).toBe('feed');
+  });
 });
