@@ -5,10 +5,12 @@ export class SharkfinError extends Error {
   /**
    * @param serverMessage error text from the server
    * @param status HTTP status code, set for errors from REST calls
+   * @param retryAfter seconds to wait before retrying, when the server sent Retry-After
    */
   constructor(
     public readonly serverMessage: string,
     public readonly status?: number,
+    public readonly retryAfter?: number,
   ) {
     super(`sharkfin: ${serverMessage}`);
     this.name = "SharkfinError";

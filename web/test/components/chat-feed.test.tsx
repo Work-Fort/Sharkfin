@@ -49,7 +49,8 @@ vi.mock('../../src/stores', async () => {
       channels,
       feed,
       unread,
-      messages: { messages, sendMessage: vi.fn(), loadAroundMessage: vi.fn().mockResolvedValue(true) },
+      messages: { messages, loadAroundMessage: vi.fn().mockResolvedValue(true) },
+      uploads: { send: vi.fn() },
       users: { users, setUsers: () => {} },
       permissions: { can: () => true, permissions: () => [] },
     };

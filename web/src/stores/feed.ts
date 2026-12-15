@@ -10,6 +10,7 @@ import type {
   ReactionGroup,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
+import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { isMentioningUser } from './unread';
 
 export type FeedFilter = 'all' | 'mentions';
@@ -133,6 +134,11 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     });
   }
 
+  /** Swaps in fresh signed links; messages without those attachments keep their identity. */
+  function applyAttachmentUrls(urls: AttachmentUrls): void {
+    setMessages((prev) => withAttachmentUrls(prev, urls));
+  }
+
   const onReaction = (raw: unknown) => {
     const ev = raw as ReactionEvent;
     applyReactions(ev.messageId, ev.reactions ?? []);
@@ -198,5 +204,6 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     loadOlder,
     refresh,
     toggleReaction,
+    applyAttachmentUrls,
   };
 }

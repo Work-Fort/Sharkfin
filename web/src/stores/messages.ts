@@ -10,6 +10,7 @@ import type {
   ReactionGroup,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
+import { sameAttachments, withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 
 function stringArraysEqual(a?: string[], b?: string[]): boolean {
   if (a === b) return true;
@@ -47,7 +48,8 @@ function messageEqual(a: Message, b: Message): boolean {
     a.threadId === b.threadId &&
     stringArraysEqual(a.mentions, b.mentions) &&
     hasExplicitMentions(a) === hasExplicitMentions(b) &&
-    reactionsEqual(a.reactions, b.reactions)
+    reactionsEqual(a.reactions, b.reactions) &&
+    sameAttachments(a.attachments, b.attachments)
   );
 }
 
@@ -123,6 +125,13 @@ export function matchesJumpTarget(m: Message, target: { seq?: number; messageId?
   return target.messageId != null && m.id === target.messageId;
 }
 
+export interface SendMessageOptions {
+  /** Where to send; defaults to the active channel. */
+  channel?: string;
+  /** Finished uploads to attach, in order. */
+  attachmentIds?: string[];
+}
+
 const SEND_BROADCAST_FALLBACK_MS = 150;
 const PAGE_SIZE = 50;
 
@@ -182,6 +191,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
             threadId: msg.threadId,
             mentions: msg.mentions,
             ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
+            ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
             ...(msg.metadata ? { metadata: msg.metadata } : {}),
           },
         ];
@@ -220,6 +230,11 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       next[idx] = { ...prev[idx], reactions };
       return next;
     });
+  }
+
+  /** Swaps in fresh signed links; messages without those attachments keep their identity. */
+  function applyAttachmentUrls(urls: AttachmentUrls): void {
+    setMessages((prev) => withAttachmentUrls(prev, urls));
   }
 
   const onReaction = (raw: unknown) => {
@@ -304,10 +319,15 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  async function sendMessage(body: string): Promise<void> {
-    const ch = activeChannel();
+  /** Sends to `opts.channel`, or else the active channel. The body may be empty only with attachments. */
+  async function sendMessage(body: string, opts?: SendMessageOptions): Promise<void> {
+    const ch = opts?.channel ?? activeChannel();
     if (!ch) return;
-    const msgId = await client.sendMessage(ch, body);
+    const attachmentIds = opts?.attachmentIds ?? [];
+    if (!body.trim() && attachmentIds.length === 0) throw new Error('A message needs text or an attachment.');
+    const msgId = await (attachmentIds.length > 0
+      ? client.sendMessage(ch, body, { attachmentIds })
+      : client.sendMessage(ch, body));
     if (typeof msgId === 'number' && !messages().some((m) => m.id === msgId)) {
       const timer = setTimeout(() => {
         pendingFallbackTimers.delete(timer);
@@ -411,5 +431,6 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     loadOlder,
     loadAroundMessage,
     toggleReaction,
+    applyAttachmentUrls,
   };
 }

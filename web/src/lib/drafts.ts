@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createSignal } from 'solid-js';
 
 const DRAFTS_STORAGE_KEY = 'sharkfin:drafts';
 const MAX_DRAFTS = 50;
@@ -70,6 +71,19 @@ export function clearDraft(channel: string): void {
   if (memoryDrafts.delete(channel)) {
     writeStorage();
   }
+}
+
+const [restoredDraft, setRestoredDraft] = createSignal<{ channel: string } | null>(null);
+
+/** The channel whose draft was last put back by restoreDraft, so an open composer can show it. */
+export { restoredDraft };
+
+/** Puts unsent text back in a channel's draft, ahead of anything typed since. */
+export function restoreDraft(channel: string, body: string): void {
+  if (!channel || !body) return;
+  const typed = loadDraft(channel);
+  saveDraft(channel, typed ? `${body}\n${typed}` : body);
+  setRestoredDraft({ channel });
 }
 
 export function resetDrafts(): void {

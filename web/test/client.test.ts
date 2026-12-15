@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getWebSocketUrl } from '../src/client';
+import { getClient, getWebSocketUrl, resetClient } from '../src/client';
 
 describe('getWebSocketUrl', () => {
   beforeEach(() => {
@@ -25,5 +25,12 @@ describe('getWebSocketUrl', () => {
   it('handles nested chat routes', () => {
     (window.location as any).pathname = '/forts/myfort/chat/dm/alice';
     expect(getWebSocketUrl()).toBe('wss://app.example.com/forts/myfort/api/sharkfin/ws');
+  });
+
+  it('sends uploads and media links through the Scope path', () => {
+    const client = getClient();
+    expect(client.baseUrl).toBe('https://app.example.com/forts/myfort/api/sharkfin');
+    expect(client.resolveUrl('/media/a1?sig=x')).toBe('https://app.example.com/forts/myfort/api/sharkfin/media/a1?sig=x');
+    resetClient();
   });
 });

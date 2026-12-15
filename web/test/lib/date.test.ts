@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createMemo, createRoot } from 'solid-js';
 import {
   formatDateLabel,
+  formatFileTimestamp,
   formatFullTimestamp,
   formatLocalizedTimestamp,
   formatTime,
@@ -487,5 +488,18 @@ describe('readHostHourCycle precedence', () => {
 
   it('returns undefined with no host hints', () => {
     expect(readHostHourCycle()).toBeUndefined();
+  });
+});
+
+describe('formatFileTimestamp', () => {
+  it('uses the host time zone and is safe in file names', () => {
+    (window as any).__WORKFORT_TIME_ZONE__ = 'Etc/GMT+6';
+    syncHostTimeZone();
+    try {
+      expect(formatFileTimestamp(new Date('2026-12-15T06:03:02Z'))).toBe('2026-12-15-000302');
+    } finally {
+      delete (window as any).__WORKFORT_TIME_ZONE__;
+      syncHostTimeZone();
+    }
   });
 });

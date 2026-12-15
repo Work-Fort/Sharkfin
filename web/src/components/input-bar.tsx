@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
-import { clearDraft, loadDraft, saveDraft } from '../lib/drafts';
+import { clearDraft, loadDraft, restoredDraft, saveDraft } from '../lib/drafts';
 import {
   formatElapsed,
   getWorkFortVoice,
@@ -200,6 +200,20 @@ export function InputBar(props: InputBarProps) {
       }
     });
   });
+
+  // A failed send puts its text back in the saved draft: show it if that channel is open.
+  createEffect(
+    on(
+      restoredDraft,
+      (restored) => {
+        if (!restored || restored.channel !== props.channel) return;
+        lastSelection = null;
+        setTrigger(null);
+        applyComposeValue(loadDraft(props.channel));
+      },
+      { defer: true },
+    ),
+  );
 
   createEffect(() => {
     const seq = props.focusTrigger;
