@@ -5,14 +5,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -456,5 +459,150 @@ func TestMediaS3ProxyServesRanges(t *testing.T) {
 		require.Equal(t, http.StatusCreated, code)
 		require.True(t, strings.HasPrefix(att.URL, srv.URL), att.URL)
 		require.Contains(t, att.URL, "X-Amz-Expires")
+	})
+}
+
+func TestMediaUploadTimeout(t *testing.T) {
+	m := &MediaService{cfg: MediaConfig{MaxUpload: 500 << 20}}
+	require.Equal(t, media.TransferTimeout(1024), m.uploadTimeout(1024))
+	require.Equal(t, media.TransferTimeout(500<<20), m.uploadTimeout(-1), "unknown length uses the configured maximum")
+	require.Equal(t, media.TransferTimeout(500<<20), m.uploadTimeout(1<<40), "a declared length can't exceed the maximum")
+	m.cfg.MaxUpload = 10 << 30
+	require.Equal(t, 2*time.Hour, m.uploadTimeout(-1))
+}
+
+func TestMediaServeTimeout(t *testing.T) {
+	require.Equal(t, time.Hour, serveTimeout(1024))
+	require.Greater(t, serveTimeout(500<<20), 70*time.Minute)
+	require.Equal(t, 2*time.Hour, serveTimeout(10<<30))
+}
+
+// deadlineRecorder captures the deadlines handlers set on the connection.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (d *deadlineRecorder) SetReadDeadline(t time.Time) error  { d.read = t; return nil }
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error { d.write = t; return nil }
+
+func TestMediaHandlersSetDeadlines(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{MaxUpload: 500 << 20})
+	upload := func(body io.Reader) *deadlineRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/open/attachments?filename=a.bin", body)
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: "uuid-alice", Username: "alice", Type: "user"}))
+		rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		f.mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		return rec
+	}
+	check := func(rec *deadlineRecorder, want time.Duration) {
+		t.Helper()
+		require.WithinDuration(t, time.Now().Add(want), rec.read, 30*time.Second)
+		require.Equal(t, media.ResponseGrace, rec.write.Sub(rec.read), "the response must fit after the read deadline")
+	}
+	check(upload(strings.NewReader("known length")), 15*time.Minute)
+	rec := upload(io.MultiReader(strings.NewReader("unknown length")))
+	check(rec, media.TransferTimeout(500<<20))
+
+	var resp struct {
+		Attachment attachmentView `json:"attachment"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	// Pretend the stored file is large: only the row's size matters here.
+	f.media.store = sizedStore{Store: f.store, size: 500 << 20}
+	get := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	f.mux.ServeHTTP(get, httptest.NewRequest(http.MethodGet, resp.Attachment.URL, nil))
+	require.Equal(t, http.StatusOK, get.Code)
+	require.WithinDuration(t, time.Now().Add(media.TransferTimeout(500<<20)), get.write, 30*time.Second)
+}
+
+type sizedStore struct {
+	domain.Store
+	size int64
+}
+
+func (s sizedStore) GetAttachment(id string) (*domain.Attachment, error) {
+	a, err := s.Store.GetAttachment(id)
+	if err == nil {
+		a.SizeBytes = s.size
+	}
+	return a, err
+}
+
+// putHookStore runs hook before each Put; an error from hook fails the Put.
+type putHookStore struct {
+	*media.FSStore
+	hook func() error
+}
+
+func (s putHookStore) Put(ctx context.Context, key string, r io.Reader, size int64, ct string) error {
+	if err := s.hook(); err != nil {
+		return err
+	}
+	return s.FSStore.Put(ctx, key, r, size, ct)
+}
+
+func TestMediaUploadRemovesTempFile(t *testing.T) {
+	blobs, err := media.NewFSStore(t.TempDir())
+	require.NoError(t, err)
+	var f *mediaFixture
+	var putErr error
+	puts := 0
+	tempFiles := func() int {
+		entries, err := os.ReadDir(f.media.cfg.TempDir)
+		require.NoError(t, err)
+		return len(entries)
+	}
+	f = newMediaFixture(t, putHookStore{FSStore: blobs, hook: func() error {
+		puts++
+		if n := tempFiles(); n != 1 {
+			return fmt.Errorf("want 1 temp file while storing, got %d", n)
+		}
+		return putErr
+	}}, MediaConfig{MaxUpload: 1 << 20})
+	const target = "/api/v1/channels/open/attachments?filename=a.bin"
+
+	t.Run("success", func(t *testing.T) {
+		rec := f.do("alice", http.MethodPost, target, strings.NewReader("data"), nil)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		require.Equal(t, 1, puts)
+		require.Zero(t, tempFiles())
+	})
+	t.Run("storage failure", func(t *testing.T) {
+		putErr = errors.New("storage down")
+		defer func() { putErr = nil }()
+		rec := f.do("alice", http.MethodPost, target, strings.NewReader("data"), nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, 2, puts)
+		require.Zero(t, tempFiles())
+	})
+	t.Run("oversized with unknown length", func(t *testing.T) {
+		body := io.MultiReader(bytes.NewReader(make([]byte, 1<<20+1)))
+		rec := f.do("alice", http.MethodPost, target, body, nil)
+		require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		require.Equal(t, 2, puts)
+		require.Zero(t, tempFiles())
+	})
+	t.Run("aborted connection", func(t *testing.T) {
+		done := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer close(done)
+			f.mux.ServeHTTP(w, r.WithContext(auth.ContextWithIdentity(r.Context(), auth.Identity{ID: "uuid-alice", Username: "alice", Type: "user"})))
+		}))
+		defer srv.Close()
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		require.NoError(t, err)
+		_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n\r\npartial", target)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return tempFiles() == 1 }, 10*time.Second, 5*time.Millisecond)
+		require.NoError(t, conn.Close())
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("handler did not return after the client disconnected")
+		}
+		require.Equal(t, 2, puts)
+		require.Zero(t, tempFiles())
 	})
 }

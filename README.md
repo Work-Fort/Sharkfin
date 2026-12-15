@@ -145,6 +145,13 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 }
 ```
 
+## Attachments
+
+Files can be up to `--media-max-upload` (default `50MiB`).
+
+- **Disk space:** each upload is written to the temp directory (`$TMPDIR`, or `/tmp`) before it is stored. Leave room there for the largest upload times the number of simultaneous uploads: with a 500 MiB limit, 10 uploads at once need about 5 GiB. Avoid a RAM-backed `tmpfs`, where those files use memory. The `fs` backend writes its own copy under `--media-dir` before the temp file is removed.
+- **Time limits:** an upload, including the copy to storage, gets 15 minutes plus the time its size takes at 1 Mbit/s, up to 2 hours (about 85 minutes for 500 MiB). Downloads through `sharkfind` get the same, but at least 1 hour. A reverse proxy in front needs body-size and timeout limits to match.
+
 ## Agents and Bots
 
 - **Agent** (`type: "agent"`): an LLM-controlled participant that reads and answers messages. Every new client-certificate identity starts as one.

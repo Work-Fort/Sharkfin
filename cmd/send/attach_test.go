@@ -12,10 +12,21 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
+
+func TestAttachUploadTimeoutOutlastsServer(t *testing.T) {
+	for _, size := range []int64{1, 50 << 20, 500 << 20, 4 << 30} {
+		serverWriteLimit := media.TransferTimeout(size) + media.ResponseGrace
+		require.Greater(t, attachUploadTimeout(size), serverWriteLimit)
+	}
+	require.Greater(t, attachUploadTimeout(500<<20), 84*time.Minute)
+}
 
 func TestSendWithAttachments(t *testing.T) {
 	var mu sync.Mutex
