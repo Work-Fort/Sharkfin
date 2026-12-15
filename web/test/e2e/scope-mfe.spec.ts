@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { checkSidebarHoverStable } from './sidebar-metrics';
+import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 
 interface Config {
   daemonAddr: string;
@@ -256,6 +257,17 @@ test.describe('Scope module-federation mount', () => {
     const sidebar = page.locator('#sidebar');
     await expect(sidebar.locator('void-list-item[selected]').first()).toBeVisible();
     await checkSidebarHoverStable(page, sidebar, 'random', { expectAddSub: false });
+  });
+
+  test('arrow keys keep the selected quick switcher row in view', async ({ page }) => {
+    const { daemonAddr, adminToken } = getConfig();
+    const cleanup = await seedManyChannels(daemonAddr, adminToken);
+    try {
+      await openScopeHost(page);
+      await checkSwitcherKeepsSelectionInView(page);
+    } finally {
+      await cleanup();
+    }
   });
 
   const composeStates = [

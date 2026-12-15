@@ -138,6 +138,49 @@ describe('QuickSwitcher', () => {
     expect(selected()).toEqual(['sharkfin']);
   });
 
+  it('scrolls the selected row into view for arrow keys only', () => {
+    const scrolled: Array<[string | null | undefined, unknown]> = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled.push([this.querySelector('.sf-picker__name')?.textContent, options]);
+    };
+    try {
+      const el = renderInto(() => (
+        <QuickSwitcher
+          open={true}
+          channels={channels}
+          dms={[]}
+          unreads={[]}
+          users={[]}
+          activeChannel="general"
+          currentUsername="kazw"
+          onSelect={() => {}}
+          onClose={() => {}}
+        />
+      ));
+      const row = el.querySelectorAll('void-list-item')[1];
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      expect(scrolled).toEqual([]);
+
+      const stack = el.querySelector('void-stack') as HTMLElement;
+      const press = (key: string) => stack.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      press('ArrowDown');
+      press('ArrowUp');
+      press('ArrowUp');
+      press('ArrowDown');
+      const nearest = { block: 'nearest' };
+      expect(scrolled).toEqual([
+        ['infrastructure', nearest],
+        ['general', nearest],
+        ['sharkfin', nearest],
+        ['general', nearest],
+      ]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   describe('dialog chrome', () => {
     let cleanup: (() => void) | undefined;
 
