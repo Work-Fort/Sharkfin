@@ -8,7 +8,7 @@ interface IdentityBadgeProps {
   showUsers?: boolean;
 }
 
-/** Sender type pill: filled for bots, outlined for agents, none for people. */
+/** Sender type pill: orange for bots, blue for agents, none for people. */
 export function IdentityBadge(props: IdentityBadgeProps) {
   const label = () => identityTypeLabel(props.type);
   return (
@@ -16,8 +16,8 @@ export function IdentityBadge(props: IdentityBadgeProps) {
       {(text) => (
         <void-badge
           size="sm"
-          variant={isBotType(props.type) ? 'filled' : 'outline'}
-          color={label() ? 'info' : undefined}
+          variant="outline"
+          color={isBotType(props.type) ? 'warning' : label() ? 'info' : undefined}
         >
           {text()}
         </void-badge>

@@ -64,14 +64,15 @@ describe('Message', () => {
     expect(userEl.querySelector('void-badge')).toBeFalsy();
   });
 
-  it('shows service and bot senders as a filled bot pill with the bot style', () => {
+  it('shows service and bot senders as an orange outlined bot pill with the bot style', () => {
     for (const fromType of ['service', 'bot']) {
       const el = renderInto(() => (
         <Message from="service-flow" fromType={fromType} body="done" sentAt="2026-03-15T09:14:00Z" />
       ));
       const badge = el.querySelector('void-badge') as any;
       expect(badge?.textContent).toBe('bot');
-      expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('filled');
+      expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('outline');
+      expect(badge?.color ?? badge?.getAttribute('color')).toBe('warning');
       expect(el.querySelector('.sf-msg--bot')).toBeTruthy();
     }
     for (const fromType of ['agent', 'user']) {
@@ -79,7 +80,10 @@ describe('Message', () => {
         <Message from="helper" fromType={fromType} body="done" sentAt="2026-03-15T09:14:00Z" />
       ));
       const badge = el.querySelector('void-badge') as any;
-      if (fromType === 'agent') expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('outline');
+      if (fromType === 'agent') {
+        expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('outline');
+        expect(badge?.color ?? badge?.getAttribute('color')).toBe('info');
+      }
       expect(el.querySelector('.sf-msg--bot')).toBeFalsy();
     }
   });
