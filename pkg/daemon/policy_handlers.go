@@ -126,6 +126,16 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 		})
 		return
 	}
+	if err := checkTeamRefs(h.teams, pol, h.policy.Current()); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"valid": false,
+			"error": err.Error(),
+		})
+		return
+	}
+	if h.teams != nil {
+		pol = pol.WithTeams(h.teams)
+	}
 
 	resp := map[string]any{
 		"valid":  true,
@@ -196,6 +206,10 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := checkTeamRefs(h.teams, newPol, h.policy.Current()); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	if actor.Role != domain.RoleSuperAdmin {
 		var currentPol *policy.Policy
@@ -259,6 +273,16 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 
 	newPol, err := policy.Parse([]byte(rawPolicy))
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	bases := []*policy.Policy{h.policy.Current()}
+	if saved, savedErr := h.store.GetLatestPolicyRevision(); savedErr == nil && saved != nil {
+		if savedPol, parseErr := policy.Parse([]byte(saved.PolicyJSON)); parseErr == nil {
+			bases = append(bases, savedPol)
+		}
+	}
+	if err := checkTeamRefs(h.teams, newPol, bases...); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

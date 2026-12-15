@@ -211,6 +211,7 @@ func (s *Store) WipeAll() error {
 		"channel_members",
 		"channels",
 		"settings",
+		"hive_team_snapshot",
 		"identity_webhooks",
 		"sessions",
 		"identities",

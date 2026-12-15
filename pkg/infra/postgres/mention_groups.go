@@ -40,9 +40,13 @@ func (s *Store) DeleteMentionGroup(id int64) error {
 func (s *Store) GetMentionGroup(slug string) (*domain.MentionGroup, error) {
 	var g domain.MentionGroup
 	err := s.db.QueryRow(
-		"SELECT mg.id, mg.slug, mg.mode, i.username, mg.created_at FROM mention_groups mg JOIN identities i ON mg.created_by = i.id WHERE mg.slug = $1",
+		`SELECT mg.id, mg.slug, mg.mode, i.username, mg.created_at, COALESCE(lh.username, ''), mg.claim_seq
+		 FROM mention_groups mg
+		 JOIN identities i ON mg.created_by = i.id
+		 LEFT JOIN identities lh ON mg.last_holder_id = lh.id
+		 WHERE mg.slug = $1`,
 		slug,
-	).Scan(&g.ID, &g.Slug, &g.Mode, &g.CreatedBy, &g.CreatedAt)
+	).Scan(&g.ID, &g.Slug, &g.Mode, &g.CreatedBy, &g.CreatedAt, &g.LastHolder, &g.ClaimSeq)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("mention group not found: %s", slug)
 	}
@@ -197,6 +201,11 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 		return "", false, domain.ErrMentionGroupNotExclusive
 	}
 
+	// Also on a same-holder re-claim, so that it beats a concurrent failover.
+	if _, err := tx.Exec("UPDATE mention_groups SET claim_seq = claim_seq + 1 WHERE id = $1", groupID); err != nil {
+		return "", false, fmt.Errorf("claim handle: %w", err)
+	}
+
 	var prevID, prevName string
 	err = tx.QueryRow(
 		"SELECT i.id, i.username FROM mention_group_members mgm JOIN identities i ON mgm.identity_id = i.id WHERE mgm.group_id = $1 ORDER BY i.username LIMIT 1",
@@ -217,6 +226,9 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 	case err != nil:
 		return "", false, fmt.Errorf("claim handle: %w", err)
 	case prevID == identityID:
+		if err := tx.Commit(); err != nil {
+			return "", false, fmt.Errorf("claim handle: %w", err)
+		}
 		return prevName, false, nil
 	}
 	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = $1", groupID); err != nil {
@@ -252,6 +264,9 @@ func (s *Store) ReleaseHandle(slug string) (string, error) {
 	if mode != domain.MentionGroupModeExclusive {
 		return "", domain.ErrMentionGroupNotExclusive
 	}
+	if _, err := tx.Exec("UPDATE mention_groups SET claim_seq = claim_seq + 1 WHERE id = $1", groupID); err != nil {
+		return "", fmt.Errorf("release handle: %w", err)
+	}
 	var prevName string
 	err = tx.QueryRow(
 		"SELECT i.username FROM mention_group_members mgm JOIN identities i ON mgm.identity_id = i.id WHERE mgm.group_id = $1 ORDER BY i.username LIMIT 1",
@@ -275,4 +290,45 @@ func (s *Store) ReleaseHandle(slug string) (string, error) {
 		return "", fmt.Errorf("release handle: %w", err)
 	}
 	return prevName, nil
+}
+
+// ReassignHandle makes identityID the holder of an exclusive handle, or
+// releases it when identityID is "". It changes nothing and returns false if
+// the handle was claimed, released or reassigned since claimSeq was read.
+func (s *Store) ReassignHandle(groupID, claimSeq int64, identityID string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("reassign handle: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec(
+		`UPDATE mention_groups SET
+			claim_seq = claim_seq + 1,
+			last_holder_id = COALESCE((SELECT identity_id FROM mention_group_members WHERE group_id = $1 LIMIT 1), last_holder_id)
+		 WHERE id = $1 AND claim_seq = $2 AND mode = $3`,
+		groupID, claimSeq, domain.MentionGroupModeExclusive,
+	)
+	if err != nil {
+		return false, fmt.Errorf("reassign handle: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("reassign handle: %w", err)
+	}
+	if n == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec("DELETE FROM mention_group_members WHERE group_id = $1", groupID); err != nil {
+		return false, fmt.Errorf("reassign handle: %w", err)
+	}
+	if identityID != "" {
+		if _, err := tx.Exec("INSERT INTO mention_group_members (group_id, identity_id) VALUES ($1, $2)", groupID, identityID); err != nil {
+			return false, fmt.Errorf("reassign handle: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("reassign handle: %w", err)
+	}
+	return true, nil
 }

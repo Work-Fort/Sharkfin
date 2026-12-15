@@ -27,6 +27,7 @@ type Reloader struct {
 	mu       sync.Mutex
 	lastHash [32]byte
 	raw      []byte
+	teams    TeamMatcher
 	watcher  *fsnotify.Watcher
 	debounce time.Duration
 	stopCh   chan struct{}
@@ -101,9 +102,29 @@ func (r *Reloader) SetPolicy(pol *Policy, raw []byte) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.current.Store(pol)
+	r.storeLocked(pol)
 	r.raw = copied
 	r.lastHash = sum
+}
+
+// SetTeams makes the active and all later policies resolve "team:<slug>"
+// principals with m.
+func (r *Reloader) SetTeams(m TeamMatcher) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.teams = m
+	r.storeLocked(r.current.Load())
+}
+
+// storeLocked publishes pol bound to the configured team matcher.
+func (r *Reloader) storeLocked(pol *Policy) {
+	if r.teams != nil {
+		pol = pol.WithTeams(r.teams)
+	}
+	r.current.Store(pol)
 }
 
 // Path returns the watched file path for file-backed reloaders, or "" in DB mode.
@@ -167,7 +188,7 @@ func (r *Reloader) Reload() error {
 	}
 	copied := make([]byte, len(data))
 	copy(copied, data)
-	r.current.Store(pol)
+	r.storeLocked(pol)
 	r.raw = copied
 	r.lastHash = sum
 	return nil

@@ -20,6 +20,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 // restIdentity auto-provisions and returns the calling identity.
@@ -54,6 +55,7 @@ type RESTHandler struct {
 	hub       *Hub
 	bus       domain.EventBus
 	policy    *policy.Reloader
+	teams     *teams.Directory
 	sessions  *auth.SessionManager
 	bootstrap *auth.BootstrapSuperAdmins
 	presence  listenChecker
@@ -73,7 +75,7 @@ func (h *RESTHandler) SetPresence(p *PresenceHandler) {
 }
 
 func (h *RESTHandler) handles() *handleService {
-	return &handleService{store: h.store, hub: h.hub, presence: h.presence, policy: h.policy}
+	return &handleService{store: h.store, hub: h.hub, presence: h.presence, policy: h.policy, teams: h.teams}
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
@@ -83,6 +85,11 @@ func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHand
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
 func (h *RESTHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
+}
+
+// SetTeams enables Hive teams.
+func (h *RESTHandler) SetTeams(dir *teams.Directory) {
+	h.teams = dir
 }
 
 // SetSessions configures the session manager for session exchange endpoints.
