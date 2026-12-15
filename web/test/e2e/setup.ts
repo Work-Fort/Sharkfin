@@ -87,11 +87,16 @@ export default async function globalSetup() {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(jwks));
     } else if (req.url === '/v1/verify-api-key' && req.method === 'POST') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        valid: true,
-        key: { userId: 'bridge-id', metadata: { username: 'bridge', name: 'Bridge', display_name: 'Bridge', type: 'service' } },
-      }));
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        const [username, name, type] = body.includes('agent-key') ? ['helper', 'Helper', 'agent'] : ['bridge', 'Bridge', 'service'];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          valid: true,
+          key: { userId: `${username}-id`, metadata: { username, name, display_name: name, type } },
+        }));
+      });
     } else {
       res.writeHead(404);
       res.end();

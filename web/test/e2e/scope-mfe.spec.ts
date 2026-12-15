@@ -232,6 +232,25 @@ test.describe('Scope module-federation mount', () => {
     await expect(dialog).not.toContainText('alice');
   });
 
+  test('sender card opens on avatar hover and keyboard focus', async ({ page }) => {
+    const errors = await openScopeHost(page);
+    const row = page.locator('.sf-msg', { hasText: 'Welcome' });
+    const card = page.locator('.sf-user-card');
+
+    await row.locator('.sf-msg__avatar').hover();
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('admin');
+    await expect(card.locator('.sf-user-card__status')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(card).toHaveCount(0);
+
+    await row.locator('.sf-msg__avatar').focus();
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test('hovering sidebar channels and DMs does not shift rows', async ({ page }) => {
     await openScopeHost(page);
     const sidebar = page.locator('#sidebar');

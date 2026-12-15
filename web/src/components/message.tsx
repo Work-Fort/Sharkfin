@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
-import type { Handle, ReactionGroup } from '@workfort/sharkfin-client';
+import type { Handle, ReactionGroup, User, UserMetadata } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import {
   formatFullTimestamp,
@@ -24,6 +24,7 @@ import {
 import { isBotType } from '../lib/identity-type';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
+import { UserHoverCard } from './user-card';
 
 let nextTtsFallbackId = 0;
 
@@ -82,6 +83,10 @@ interface MessageProps {
   highlighted?: boolean;
   from: string;
   fromType?: string;
+  /** The sender's live record (presence and current metadata). */
+  sender?: User;
+  /** The sender's metadata as recorded on this message. */
+  senderMetadata?: UserMetadata;
   body: string;
   sentAt: string;
   continuation?: boolean;
@@ -416,11 +421,21 @@ export function Message(props: MessageProps) {
         <Show
           when={props.continuation}
           fallback={
-            <void-avatar
-              class="sf-msg__avatar"
-              initials={initialsFor(props.from)}
-              alt={props.from}
-              size="md"
+            <UserHoverCard
+              username={props.from}
+              type={props.fromType}
+              user={props.sender}
+              recordedMetadata={props.senderMetadata}
+              trigger={(describedBy) => (
+                <void-avatar
+                  class="sf-msg__avatar"
+                  initials={initialsFor(props.from)}
+                  alt={props.from}
+                  size="md"
+                  tabIndex={0}
+                  attr:aria-describedby={describedBy()}
+                />
+              )}
             />
           }
         >
@@ -430,7 +445,14 @@ export function Message(props: MessageProps) {
       <div class="sf-msg__body">
         <Show when={!props.continuation}>
           <div class="sf-msg__header">
-            <span class="sf-msg__author">{props.from}</span>
+            {/* Hover only: the avatar beside it is the keyboard stop. */}
+            <UserHoverCard
+              username={props.from}
+              type={props.fromType}
+              user={props.sender}
+              recordedMetadata={props.senderMetadata}
+              trigger={() => <span class="sf-msg__author">{props.from}</span>}
+            />
             <IdentityBadge type={props.fromType} />
             <Show when={props.showChannelTag && props.channel}>
               <Show
