@@ -39,6 +39,12 @@ describe('MessageInfoPanel', () => {
     expect(el.querySelector('time.sf-msg-info__time')?.textContent).toBe(formatFullTimestamp(baseMessage.sentAt));
     expect(el.querySelector('section[aria-label="Reference"] .sf-msg-info__mono')?.textContent).toBe('#sharkfin#3027');
 
+    const { el: botEl, dispose: disposeBot } = renderInto(() => (
+      <MessageInfoPanel channel="sharkfin" message={{ ...baseMessage, fromType: 'service' }} onClose={() => {}} />
+    ));
+    expect(botEl.querySelector('.sf-msg-info__sender void-badge')?.textContent).toBe('bot');
+    disposeBot();
+
     const label = el.querySelector('section[aria-label="Reactions"] .sf-msg-info__label')?.textContent;
     expect(label).toContain('7 people');
     const groups = Array.from(el.querySelectorAll('.sf-msg-info__reaction'));

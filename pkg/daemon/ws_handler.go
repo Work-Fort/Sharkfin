@@ -746,6 +746,11 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
+	// An admin may have changed the type since this connection opened.
+	if ident, err := h.store.GetIdentityByID(identityID); err == nil {
+		senderType = ident.Type
+	}
+
 	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, d.Metadata, d.AttachmentIDs)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())

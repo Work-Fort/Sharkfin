@@ -64,6 +64,42 @@ describe('Message', () => {
     expect(userEl.querySelector('void-badge')).toBeFalsy();
   });
 
+  it('shows service and bot senders as a filled bot pill with the bot style', () => {
+    for (const fromType of ['service', 'bot']) {
+      const el = renderInto(() => (
+        <Message from="service-flow" fromType={fromType} body="done" sentAt="2026-03-15T09:14:00Z" />
+      ));
+      const badge = el.querySelector('void-badge') as any;
+      expect(badge?.textContent).toBe('bot');
+      expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('filled');
+      expect(el.querySelector('.sf-msg--bot')).toBeTruthy();
+    }
+    for (const fromType of ['agent', 'user']) {
+      const el = renderInto(() => (
+        <Message from="helper" fromType={fromType} body="done" sentAt="2026-03-15T09:14:00Z" />
+      ));
+      const badge = el.querySelector('void-badge') as any;
+      if (fromType === 'agent') expect(badge?.variant ?? badge?.getAttribute('variant')).toBe('outline');
+      expect(el.querySelector('.sf-msg--bot')).toBeFalsy();
+    }
+  });
+
+  it('keeps the mention style and the bot pill when a bot mentions you', () => {
+    const el = renderInto(() => (
+      <Message
+        from="service-flow"
+        fromType="service"
+        body="@kazw review this"
+        sentAt="2026-03-15T09:14:00Z"
+        mentions={['kazw']}
+        currentUsername="kazw"
+      />
+    ));
+    expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
+    expect(el.querySelector('.sf-msg--bot')).toBeFalsy();
+    expect(el.querySelector('void-badge')?.textContent).toBe('bot');
+  });
+
   it('renders FIRING and RESOLVED badges for alertmanager messages', () => {
     const firingEl = renderInto(() => (
       <Message

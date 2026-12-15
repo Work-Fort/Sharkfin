@@ -5,6 +5,7 @@ import type {
   BroadcastMessage,
   ChannelRenamed,
   FeedMessage,
+  PresenceUpdate,
   ReactionEvent,
   ReactionGroup,
 } from '@workfort/sharkfin-client';
@@ -144,6 +145,18 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
         : prev,
     );
   };
+
+  const onPresence = (raw: unknown) => {
+    const { username, type } = raw as PresenceUpdate;
+    if (!type) return;
+    setMessages((prev) =>
+      prev.some((m) => m.from === username && m.fromType !== type)
+        ? prev.map((m) => (m.from === username ? { ...m, fromType: type } : m))
+        : prev,
+    );
+  };
+  client.on?.('presence', onPresence);
+  onCleanup(() => client.off?.('presence', onPresence));
 
   client.on('message', onMessage);
   client.on?.('reaction.added', onReaction);

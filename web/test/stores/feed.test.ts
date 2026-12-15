@@ -45,6 +45,14 @@ describe('createFeedStore', () => {
     expect(store.loading()).toBe(false);
   });
 
+  it('restyles loaded messages when an admin changes the sender type', async () => {
+    const { client, store, setActive } = setup();
+    setActive(true);
+    await flushPromises();
+    client._emit('presence', { username: 'alice', status: 'offline', type: 'service' });
+    expect(store.messages().map((m) => m.fromType)).toEqual(['service', 'service']);
+  });
+
   it('reloads with mentionsOnly when the filter changes', async () => {
     const { client, store, setActive } = setup();
     setActive(true);

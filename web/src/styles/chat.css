@@ -408,6 +408,11 @@ void-list-item.sf-channel-item--child {
   opacity: 1;
   pointer-events: auto;
 }
+.sf-msg--bot {
+  background-color: color-mix(in srgb, var(--void-color-info) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--void-color-info);
+  padding-left: var(--void-space-xs);
+}
 .sf-msg--mentioned {
   background-color: color-mix(in srgb, var(--void-color-warning, var(--void-color-highlight)) 12%, transparent);
   box-shadow: inset 3px 0 0 var(--void-color-warning, var(--void-color-highlight));
@@ -1078,6 +1083,9 @@ void-compose-input-suggestions > void-option[active] {
   .sf-quick-switcher__list void-list-item[selected],
   void-compose-input-suggestions > void-option[active] {
     border-color: Highlight;
+  }
+  .sf-msg--bot {
+    border-left: 3px solid CanvasText;
   }
 }
 

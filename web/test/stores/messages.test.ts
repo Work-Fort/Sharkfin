@@ -67,6 +67,23 @@ describe('createMessageStore', () => {
     expect(store.messages()[0].body).toBe('hey');
   });
 
+  it('restyles loaded messages when an admin changes the sender type', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([
+      { id: 1, from: 'flow', fromType: 'agent', body: 'a', sentAt: '2026-03-15T09:00:00Z' },
+      { id: 2, from: 'bob', fromType: 'agent', body: 'b', sentAt: '2026-03-15T09:00:00Z' },
+    ]);
+    let store!: ReturnType<typeof createMessageStore>;
+    createRoot(() => {
+      store = createMessageStore(client, () => 'general');
+    });
+    await flushPromises();
+
+    client._emit('presence', { username: 'bob', status: 'online', state: 'idle' });
+    client._emit('presence', { username: 'flow', status: 'offline', type: 'service' });
+    expect(store.messages().map((m) => m.fromType)).toEqual(['service', 'agent']);
+  });
+
   it('does not append messages for other channels', async () => {
     const client = createMockClient();
     client.history.mockResolvedValue([]);

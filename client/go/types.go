@@ -167,6 +167,8 @@ type PresenceUpdate struct {
 	Username string `json:"username"`
 	Status   string `json:"status"`
 	State    string `json:"state,omitempty"`
+	// Type is the new identity type, set only when an admin changed it.
+	Type string `json:"type,omitempty"`
 }
 
 // UnreadCount is one entry in the unread_counts response.

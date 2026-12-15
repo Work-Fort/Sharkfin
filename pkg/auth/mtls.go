@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// AuthMethodMTLS marks identities extracted from a client certificate.
+// Certificates carry no identity type, so Type is only a default (TypeAgent).
+const AuthMethodMTLS = "mtls"
+
 // MTLSConfig configures the dedicated agent mutual-TLS listener.
 type MTLSConfig struct {
 	Addr         string
@@ -164,6 +168,6 @@ func ExtractMTLSIdentity(state *tls.ConnectionState, sanSuffix string) (Identity
 		Username:    name,
 		DisplayName: name,
 		Type:        TypeAgent,
-		AuthMethod:  "mtls",
+		AuthMethod:  AuthMethodMTLS,
 	}, nil
 }

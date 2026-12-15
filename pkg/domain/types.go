@@ -158,6 +158,23 @@ func (i *Identity) IsDeactivated() bool {
 	return i != nil && i.DeactivatedAt != nil
 }
 
+// Identity types an admin may assign. "service" marks a bot: an integration
+// that posts on its own, as opposed to an LLM-controlled agent.
+const (
+	IdentityTypeUser    = "user"
+	IdentityTypeAgent   = "agent"
+	IdentityTypeService = "service"
+)
+
+// ValidateIdentityType rejects types an admin may not assign.
+func ValidateIdentityType(t string) error {
+	switch t {
+	case IdentityTypeUser, IdentityTypeAgent, IdentityTypeService:
+		return nil
+	}
+	return fmt.Errorf("invalid type %q (want user, agent, or service)", t)
+}
+
 // Built-in RBAC role names.
 const (
 	RoleSuperAdmin = "super_admin"

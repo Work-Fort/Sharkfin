@@ -3,6 +3,7 @@ import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 's
 import type { Message } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, initialsFor } from '../lib/date';
 import { buildMessagePermalink, formatMessageReference } from '../lib/deeplink';
+import { IdentityBadge } from './identity-badge';
 
 interface MessageInfoPanelProps {
   channel: string;
@@ -81,9 +82,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
               <div class="sf-msg-info__sender">
                 <void-avatar size="sm" initials={initialsFor(msg().from)} alt={msg().from} />
                 <span class="sf-msg-info__sender-name">{msg().from}</span>
-                <Show when={msg().fromType}>
-                  <void-badge size="sm" variant="outline">{msg().fromType}</void-badge>
-                </Show>
+                <IdentityBadge type={msg().fromType} showUsers />
               </div>
             </section>
 

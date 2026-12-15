@@ -2,6 +2,8 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { Channel } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
+import { identityTypeLabel } from '../lib/identity-type';
+import { IdentityBadge } from './identity-badge';
 
 export type NotifyLevel = 'all' | 'mentions' | 'none';
 
@@ -132,7 +134,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const query = userFilter().trim().toLowerCase();
     if (!query) return identities();
     return identities().filter((ident) =>
-      [ident.username, ident.display_name ?? '', roleOf(ident), ident.type].some((field) =>
+      [ident.username, ident.display_name ?? '', roleOf(ident), ident.type, identityTypeLabel(ident.type) ?? ''].some((field) =>
         field.toLowerCase().includes(query),
       ),
     );
@@ -872,7 +874,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           <span class="sf-muted"> {ident.display_name}</span>
                         </Show>
                       </span>
-                      <void-badge size="sm" variant="outline">{ident.type}</void-badge>
+                      <IdentityBadge type={ident.type} showUsers />
                       <Show
                         when={roles().length > 0}
                         fallback={<void-badge size="sm" variant="outline">{roleOf(ident)}</void-badge>}

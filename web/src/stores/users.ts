@@ -22,7 +22,8 @@ export function createUserStore(client: SharkfinClient) {
           online,
           state: changed ? update.state : u.state,
           workItem: changed ? update.workItem : u.workItem,
-          lastSeen,
+          // An event carrying a type only reports an admin's type change.
+          ...(update.type ? { type: update.type } : { lastSeen }),
         };
       }),
     );

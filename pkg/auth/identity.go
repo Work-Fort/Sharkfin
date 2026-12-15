@@ -4,13 +4,15 @@ package auth
 import (
 	"context"
 	"strings"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // Identity types.
 const (
-	TypeUser    = "user"
-	TypeAgent   = "agent"
-	TypeService = "service"
+	TypeUser    = domain.IdentityTypeUser
+	TypeAgent   = domain.IdentityTypeAgent
+	TypeService = domain.IdentityTypeService
 )
 
 // Auth schemes and session constants.

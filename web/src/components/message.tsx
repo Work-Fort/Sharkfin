@@ -21,11 +21,12 @@ import {
   ttsError,
   ttsLoadingMessageKey,
 } from '../lib/tts';
+import { isBotType } from '../lib/identity-type';
+import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 
 let nextTtsFallbackId = 0;
 
-const BADGED_TYPES = new Set(['agent', 'service', 'bot']);
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
 const QUICK_REACTIONS = ['👍', '👀', '🎉', '❤️', '🚀', '✅'];
 
@@ -395,7 +396,9 @@ export function Message(props: MessageProps) {
       ref={msgEl}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
-      }${props.infoActive ? ' sf-msg--info-active' : ''}${isSelfMentioned() ? ' sf-msg--mentioned' : ''}${
+      }${props.infoActive ? ' sf-msg--info-active' : ''}${
+        isSelfMentioned() ? ' sf-msg--mentioned' : isBotType(props.fromType) ? ' sf-msg--bot' : ''
+      }${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
@@ -428,9 +431,7 @@ export function Message(props: MessageProps) {
         <Show when={!props.continuation}>
           <div class="sf-msg__header">
             <span class="sf-msg__author">{props.from}</span>
-            <Show when={props.fromType && BADGED_TYPES.has(props.fromType)}>
-              <void-badge size="sm" variant="outline" color="info">{props.fromType}</void-badge>
-            </Show>
+            <IdentityBadge type={props.fromType} />
             <Show when={props.showChannelTag && props.channel}>
               <Show
                 when={props.onNavigateDeepLink}

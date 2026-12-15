@@ -43,8 +43,14 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		return auth.Identity{}, nil, errForbidden
 	}
 
-	if existing, lookupErr := store.GetIdentityByUsername(caller.Username); lookupErr == nil && existing.IsDeactivated() {
-		return auth.Identity{}, nil, errForbidden
+	if existing, lookupErr := store.GetIdentityByUsername(caller.Username); lookupErr == nil {
+		if existing.IsDeactivated() {
+			return auth.Identity{}, nil, errForbidden
+		}
+		// A certificate's type is only a default, so keep an admin-set service type.
+		if caller.AuthMethod == auth.AuthMethodMTLS && existing.Type == domain.IdentityTypeService {
+			caller.Type = existing.Type
+		}
 	}
 
 	role := caller.Type
