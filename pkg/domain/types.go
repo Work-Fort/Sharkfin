@@ -411,6 +411,17 @@ type ReadCursor struct {
 	UpdatedAt         time.Time
 }
 
+// IdentityReadCursor is one of an identity's read cursors joined with the
+// channel details needed to route notification dismiss frames.
+type IdentityReadCursor struct {
+	ChannelID         int64
+	ChannelUUID       string
+	ChannelName       string
+	ChannelPublic     bool
+	ChannelType       string
+	LastReadMessageID int64
+}
+
 // ReadCursorEvent is the EventBus payload emitted when an identity advances its read cursor.
 type ReadCursorEvent struct {
 	ChannelID         int64

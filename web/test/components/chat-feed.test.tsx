@@ -62,6 +62,8 @@ vi.mock('../../src/stores', async () => {
     currentUsername: () => 'bob',
     setCurrentUsername: () => {},
     resetStores: () => {},
+    enterChatView: () => {},
+    leaveChatView: () => {},
   };
 });
 

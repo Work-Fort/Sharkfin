@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -29,6 +30,7 @@ type notificationPayload struct {
 	// Seq is the per-channel message number (0 from pre-seq servers).
 	Seq         int64  `json:"seq,omitempty"`
 	Channel     string `json:"channel"`
+	ChannelUUID string `json:"channel_uuid,omitempty"`
 	ChannelType string `json:"channel_type"`
 	From        string `json:"from"`
 	FromType    string `json:"from_type"`
@@ -45,9 +47,45 @@ type notificationPayload struct {
 // dismissPayload tells mobile/client subscribers to clear already-delivered
 // notifications for a channel once the user reads them elsewhere.
 type dismissPayload struct {
-	Type    string `json:"type"`
-	Channel string `json:"channel"`
-	UpToID  int64  `json:"up_to_id"`
+	Type        string `json:"type"`
+	Channel     string `json:"channel"`
+	ChannelUUID string `json:"channel_uuid,omitempty"`
+	UpToID      int64  `json:"up_to_id"`
+}
+
+// dismissKey identifies a channel for dismiss de-duplication in a way that
+// survives mid-connection renames.
+func dismissKey(channelID int64, channelUUID, channelName string) string {
+	if channelID > 0 {
+		return "id:" + strconv.FormatInt(channelID, 10)
+	}
+	if channelUUID != "" {
+		return "uuid:" + channelUUID
+	}
+	return "name:" + channelName
+}
+
+// notifRoute builds the deep-link route for a notification. Normal channels
+// are addressed by UUID (survives renames); DMs, or channels without a UUID,
+// fall back to the channel name. The message is addressed by its
+// per-channel seq when known, falling back to the global message_id
+// (matching web/src/lib/deeplink.ts).
+func notifRoute(ch *domain.Channel, msg domain.MessageEvent) string {
+	target := ch.Name
+	if ch.Type != "dm" && ch.UUID != "" {
+		target = ch.UUID
+	}
+	if target == "" {
+		target = msg.ChannelName
+	}
+	v := url.Values{}
+	v.Set("channel", target)
+	if msg.MessageSeq > 0 {
+		v.Set("seq", strconv.FormatInt(msg.MessageSeq, 10))
+	} else if msg.MessageID > 0 {
+		v.Set("message_id", strconv.FormatInt(msg.MessageID, 10))
+	}
+	return "/chat?" + v.Encode()
 }
 
 type pendingNotif struct {
@@ -191,6 +229,28 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		pending[msgID] = &pendingNotif{channelID: chID, payload: n, timer: t}
 	}
 
+	writeDismiss := func(channelID int64, channelUUID, channelName string, upTo int64) bool {
+		key := dismissKey(channelID, channelUUID, channelName)
+		if channelName == "" || upTo <= lastDismissed[key] {
+			return true
+		}
+		dFrame, err := json.Marshal(dismissPayload{
+			Type:        "dismiss",
+			Channel:     channelName,
+			ChannelUUID: channelUUID,
+			UpToID:      upTo,
+		})
+		if err != nil {
+			return true
+		}
+		conn.SetWriteDeadline(time.Now().Add(pingInterval))
+		if err := conn.WriteMessage(websocket.TextMessage, dFrame); err != nil {
+			return false
+		}
+		lastDismissed[key] = upTo
+		return true
+	}
+
 	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
 	if hasSince {
 		missed, err := h.store.GetMessagesSince(identityID, sinceID, 200)
@@ -229,13 +289,13 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				if n == nil {
 					continue
 				}
-				if delay > 0 {
-					if isAlreadyRead(chID, nm.ID) {
-						if nm.ID > lastSentID {
-							lastSentID = nm.ID
-						}
-						continue
+				if wantDismiss && isAlreadyRead(chID, nm.ID) {
+					if nm.ID > lastSentID {
+						lastSentID = nm.ID
 					}
+					continue
+				}
+				if delay > 0 {
 					if !nm.CreatedAt.IsZero() {
 						created := nm.CreatedAt
 						if created.Nanosecond() == 0 {
@@ -256,6 +316,23 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				if !writeNotif(n) {
 					return
 				}
+			}
+		}
+	}
+
+	// Catch-up dismiss frames: notifications a client already holds (including
+	// ones older than ?since=) may have been read while it was disconnected.
+	if wantDismiss {
+		cursors, err := h.store.ListReadCursorsByIdentity(identityID)
+		if err != nil {
+			log.Warn("notifications: catch-up dismiss failed", "user", username, "err", err)
+		}
+		for _, rc := range cursors {
+			if !checkPolicyChannelAccess(h.policy, caller, rc.ChannelUUID, rc.ChannelName, rc.ChannelPublic, "read") {
+				continue
+			}
+			if !writeDismiss(rc.ChannelID, rc.ChannelUUID, rc.ChannelName, rc.LastReadMessageID) {
+				return
 			}
 		}
 	}
@@ -331,19 +408,8 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					delete(pending, id)
 				}
 			}
-			if wantDismiss && rcEvt.ChannelName != "" && rcEvt.LastReadMessageID > lastDismissed[rcEvt.ChannelName] {
-				dFrame, err := json.Marshal(dismissPayload{
-					Type:    "dismiss",
-					Channel: rcEvt.ChannelName,
-					UpToID:  rcEvt.LastReadMessageID,
-				})
-				if err == nil {
-					conn.SetWriteDeadline(time.Now().Add(pingInterval))
-					if err := conn.WriteMessage(websocket.TextMessage, dFrame); err != nil {
-						return
-					}
-					lastDismissed[rcEvt.ChannelName] = rcEvt.LastReadMessageID
-				}
+			if wantDismiss && !writeDismiss(rcEvt.ChannelID, rcEvt.ChannelUUID, rcEvt.ChannelName, rcEvt.LastReadMessageID) {
+				return
 			}
 
 		case <-jsonPongCh:
@@ -465,13 +531,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				ID:          msg.MessageID,
 				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
+				ChannelUUID: ch.UUID,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
 				FromType:    fromType,
 				Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
 				Body:        body,
 				Urgency:     "active",
-				Route:       "/chat",
+				Route:       notifRoute(ch, msg),
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
 				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
@@ -488,13 +555,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			ID:          msg.MessageID,
 			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
+			ChannelUUID: ch.UUID,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
 			FromType:    fromType,
 			Title:       fmt.Sprintf("DM from %s", msg.From),
 			Body:        body,
 			Urgency:     "active",
-			Route:       "/chat",
+			Route:       notifRoute(ch, msg),
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
 			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID
@@ -511,13 +579,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			ID:          msg.MessageID,
 			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
+			ChannelUUID: ch.UUID,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
 			FromType:    fromType,
 			Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
 			Body:        body,
 			Urgency:     "active",
-			Route:       "/chat",
+			Route:       notifRoute(ch, msg),
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
 			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID
@@ -527,13 +596,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				ID:          msg.MessageID,
 				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
+				ChannelUUID: ch.UUID,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
 				FromType:    fromType,
 				Title:       fmt.Sprintf("Mention in #%s", msg.ChannelName),
 				Body:        body,
 				Urgency:     "active",
-				Route:       "/chat",
+				Route:       notifRoute(ch, msg),
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
 				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
@@ -543,13 +613,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				ID:          msg.MessageID,
 				Seq:         msg.MessageSeq,
 				Channel:     msg.ChannelName,
+				ChannelUUID: ch.UUID,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
 				FromType:    fromType,
 				Title:       fmt.Sprintf("Alert in #%s", msg.ChannelName),
 				Body:        body,
 				Urgency:     "active",
-				Route:       "/chat",
+				Route:       notifRoute(ch, msg),
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
 				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
@@ -558,13 +629,14 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 			ID:          msg.MessageID,
 			Seq:         msg.MessageSeq,
 			Channel:     msg.ChannelName,
+			ChannelUUID: ch.UUID,
 			ChannelType: msg.ChannelType,
 			From:        msg.From,
 			FromType:    fromType,
 			Title:       fmt.Sprintf("New message in #%s", msg.ChannelName),
 			Body:        body,
 			Urgency:     "passive",
-			Route:       "/chat",
+			Route:       notifRoute(ch, msg),
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
 			Attachments: attachmentBriefs(msg.Attachments),
 		}, ch.ID

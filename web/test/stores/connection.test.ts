@@ -9,7 +9,7 @@ vi.mock('../../src/client', () => ({
 }));
 
 // Import after mock setup.
-import { initApp, getStores, connectionState, loading, resetStores } from '../../src/stores';
+import { initApp, getStores, connectionState, loading, resetStores, enterChatView, leaveChatView } from '../../src/stores';
 
 describe('connection lifecycle', () => {
   beforeEach(() => {
@@ -115,14 +115,28 @@ describe('connection lifecycle', () => {
       { channel: 'dm-alice-bob', participants: ['alice', 'bob'] },
     ]);
 
+    // No Chat view mounted: reconnect refreshes but must not mark read.
     mockClient._emit('reconnect');
     await flushPromises();
+    expect(mockClient.markRead).not.toHaveBeenCalled();
 
-    expect(mockClient.history).toHaveBeenCalledWith('general', { limit: 50 });
-    expect(mockClient.dmList).toHaveBeenCalledOnce();
-    expect(mockClient.markRead).toHaveBeenCalledWith('general');
-    expect(stores.messages.messages().map((m) => m.id)).toEqual([1, 2]);
-    expect(stores.channels.dms()).toHaveLength(1);
+    mockClient.history.mockClear();
+    mockClient.dmList.mockClear();
+    enterChatView();
+    try {
+      await flushPromises();
+      mockClient.markRead.mockClear();
+      mockClient._emit('reconnect');
+      await flushPromises();
+
+      expect(mockClient.history).toHaveBeenCalledWith('general', { limit: 50 });
+      expect(mockClient.dmList).toHaveBeenCalledOnce();
+      expect(mockClient.markRead).toHaveBeenCalledWith('general');
+      expect(stores.messages.messages().map((m) => m.id)).toEqual([1, 2]);
+      expect(stores.channels.dms()).toHaveLength(1);
+    } finally {
+      leaveChatView();
+    }
   });
 
   it('refreshes active channel messages on visibilitychange when connected, not when disconnected', async () => {

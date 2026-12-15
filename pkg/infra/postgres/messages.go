@@ -897,6 +897,32 @@ func (s *Store) GetChannelReadCursors(channelID int64) ([]domain.ReadCursor, err
 	return cursors, rows.Err()
 }
 
+// ListReadCursorsByIdentity returns identityID's read cursors with
+// last_read_message_id > 0, joined with channel UUID/name/public/type.
+func (s *Store) ListReadCursorsByIdentity(identityID string) ([]domain.IdentityReadCursor, error) {
+	rows, err := s.db.Query(`
+		SELECT rc.channel_id, c.uuid, c.name, c.public, c.type, rc.last_read_message_id
+		FROM read_cursors rc
+		JOIN channels c ON c.id = rc.channel_id
+		WHERE rc.identity_id = $1 AND rc.last_read_message_id > 0
+		ORDER BY rc.channel_id ASC
+	`, identityID)
+	if err != nil {
+		return nil, fmt.Errorf("list identity read cursors: %w", err)
+	}
+	defer rows.Close()
+
+	var cursors []domain.IdentityReadCursor
+	for rows.Next() {
+		var rc domain.IdentityReadCursor
+		if err := rows.Scan(&rc.ChannelID, &rc.ChannelUUID, &rc.ChannelName, &rc.ChannelPublic, &rc.ChannelType, &rc.LastReadMessageID); err != nil {
+			return nil, fmt.Errorf("scan identity read cursor: %w", err)
+		}
+		cursors = append(cursors, rc)
+	}
+	return cursors, rows.Err()
+}
+
 // GetLatestMessageID returns the highest message ID in channelID, or 0 if empty.
 func (s *Store) GetLatestMessageID(channelID int64) (int64, error) {
 	var maxID int64

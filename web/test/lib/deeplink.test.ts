@@ -12,6 +12,27 @@ import {
 } from '../../src/lib/deeplink';
 
 describe('parseDeepLink', () => {
+  it('parses the notification route /chat?channel=<uuid>&message_id=<id>', () => {
+    expect(
+      parseDeepLink('/chat?channel=7c1e2a9b-0d4f-4a8e-9b1c-2f3e4d5a6b7c&message_id=4669'),
+    ).toEqual({ channel: '7c1e2a9b-0d4f-4a8e-9b1c-2f3e4d5a6b7c', messageId: 4669 });
+    expect(parseDeepLink({ serviceRoute: '/chat?channel=dm-alice-bob&message_id=12' })).toEqual({
+      channel: 'dm-alice-bob',
+      messageId: 12,
+    });
+  });
+
+  it('parses the notification route /chat?channel=<uuid>&seq=<seq>', () => {
+    expect(parseDeepLink('/chat?channel=7c1e2a9b-0d4f-4a8e-9b1c-2f3e4d5a6b7c&seq=17')).toEqual({
+      channel: '7c1e2a9b-0d4f-4a8e-9b1c-2f3e4d5a6b7c',
+      seq: 17,
+    });
+    expect(parseDeepLink({ serviceRoute: '/chat?channel=dm-alice-bob&seq=3' })).toEqual({
+      channel: 'dm-alice-bob',
+      seq: 3,
+    });
+  });
+
   it('parses /forts/<fort>/chat route with channel and message_id', () => {
     expect(parseDeepLink('/forts/default/chat?channel=%23devops&message_id=42')).toEqual({
       channel: 'devops',
