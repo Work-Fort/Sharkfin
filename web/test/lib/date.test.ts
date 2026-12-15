@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createMemo, createRoot } from 'solid-js';
 import {
   formatDateLabel,
@@ -11,6 +11,7 @@ import {
   isSameDay,
   readHostHourCycle,
   readHostTimeZone,
+  readHostTimeZoneOffsets,
   syncHostHourCycle,
   syncHostTimeZone,
 } from '../../src/lib/date';
@@ -270,6 +271,179 @@ describe('host time-zone override', () => {
       expect(label()).toBe('09:00');
       dispose();
     });
+  });
+});
+
+describe('host time-zone offsets over time', () => {
+  // America/Edmonton: UTC-7 until the 2026-03-08 change, then UTC-6.
+  const CHANGE = Date.parse('2026-03-08T09:00:00Z');
+  const EDMONTON = [
+    { fromUtcMs: Date.parse('2025-11-02T08:00:00Z'), offsetMinutes: -420 },
+    { fromUtcMs: CHANGE, offsetMinutes: -360 },
+  ];
+  const send = (detail: unknown) => window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail }));
+  const setGlobals = (offsets: unknown, timeZone = 'Etc/GMT+6') => {
+    (window as any).__WORKFORT_TIME_ZONE__ = timeZone;
+    (window as any).__WORKFORT_TIME_ZONE_OFFSETS__ = offsets;
+  };
+  const clearGlobals = () => {
+    delete (window as any).__WORKFORT_TIME_ZONE__;
+    delete (window as any).__WORKFORT_TIME_ZONE_OFFSETS__;
+  };
+  const time = (iso: string) => formatTime(iso, 'en-US', 'h23');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearGlobals();
+    syncHostTimeZone();
+  });
+
+  it('reads the list when the module loads', async () => {
+    setGlobals(EDMONTON);
+    vi.resetModules();
+    const fresh = await import('../../src/lib/date');
+    expect(fresh.formatTime('2026-01-15T18:00:00Z', 'en-US', 'h23')).toBe('11:00');
+    expect(fresh.formatTime('2026-07-15T18:00:00Z', 'en-US', 'h23')).toBe('12:00');
+  });
+
+  it('uses the offset of each date in every format', () => {
+    setGlobals(EDMONTON);
+    syncHostTimeZone();
+    const now = new Date('2026-12-15T18:00:00Z');
+    expect(time('2026-01-15T18:00:00Z')).toBe('11:00');
+    expect(time('2026-07-15T18:00:00Z')).toBe('12:00');
+    expect(formatFullTimestamp('2026-01-15T18:00:07Z', 'en-US', 'h23')).toMatch(/Jan 15, 2026,? 11:00:07/);
+    expect(formatTimestampTooltip('2026-01-15T18:00Z', 'en-US', 'h23')).toMatch(/11:00:00 GMT-7 \(/);
+    expect(formatTimestampTooltip('2026-07-15T18:00Z', 'en-US', 'h23')).toMatch(/12:00:00 GMT-6 \(/);
+    expect(formatLocalizedTimestamp('2026-01-15T18:00Z', 'en-US', 'h23', now)).toMatch(/^Jan 15,? (at )?11:00$/);
+    expect(formatTimestampForSpeech('2026-01-15T18:00Z', 'en-US', 'h23', now)).toMatch(/^January 15,? (at )?11:00$/);
+  });
+
+  it('puts a message near midnight under the day of its own offset', () => {
+    setGlobals(EDMONTON);
+    syncHostTimeZone();
+    // 23:30 on Jan 14 at UTC-7, but 00:30 on Jan 15 at today's UTC-6.
+    const late = '2026-01-15T06:30:00Z';
+    expect(formatDateLabel(late, 'en-US', new Date('2026-07-15T18:00:00Z'))).toBe('January 14');
+    expect(isSameDay(late, '2026-01-14T18:00:00Z')).toBe(true);
+    expect(isSameDay(late, '2026-01-15T18:00:00Z')).toBe(false);
+    // "now" is after the change and the message before it: 23:30 on Mar 7, seen on Mar 8.
+    const now = new Date('2026-03-08T18:00:00Z');
+    expect(formatDateLabel('2026-03-08T06:30:00Z', 'en-US', now)).toBe('Yesterday');
+    expect(formatLocalizedTimestamp('2026-03-08T06:30Z', 'en-US', 'h23', now)).toMatch(/^Mar 7,? (at )?23:30$/);
+  });
+
+  it('switches at the exact transition instant', () => {
+    setGlobals(EDMONTON);
+    syncHostTimeZone();
+    expect(time(new Date(CHANGE - 1).toISOString())).toBe('01:59');
+    expect(time(new Date(CHANGE).toISOString())).toBe('03:00');
+  });
+
+  it('extends the first and last entries to all earlier and later times', () => {
+    setGlobals(EDMONTON);
+    syncHostTimeZone();
+    expect(time('2001-07-15T18:00:00Z')).toBe('11:00');
+    expect(time('2040-01-15T18:00:00Z')).toBe('12:00');
+  });
+
+  it('handles half-hour offsets', () => {
+    setGlobals(
+      [
+        { fromUtcMs: 0, offsetMinutes: 570 },
+        { fromUtcMs: CHANGE, offsetMinutes: -210 },
+      ],
+      '-03:30',
+    );
+    syncHostTimeZone();
+    expect(time('2026-01-15T18:00:00Z')).toBe('03:30');
+    expect(time('2026-07-15T18:00:00Z')).toBe('14:30');
+    expect(formatTimestampTooltip('2026-07-15T18:00Z', 'en-US', 'h23')).toMatch(/14:30:00 GMT-3:30 \(/);
+  });
+
+  it('handles offsets that are not whole minutes', () => {
+    setGlobals([{ fromUtcMs: 0, offsetMinutes: -453.5 }]);
+    syncHostTimeZone();
+    expect(formatFullTimestamp('2026-01-15T18:00:00Z', 'en-US', 'h23')).toMatch(/10:26:30$/);
+  });
+
+  it('works on engines without offset time zones', async () => {
+    const Real = Intl.DateTimeFormat;
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale: any, opts: any) {
+      if (/^[+-]/.test(opts?.timeZone ?? '')) throw new RangeError('Invalid time zone specified');
+      return new Real(locale, opts);
+    } as any);
+    setGlobals([
+      { fromUtcMs: 0, offsetMinutes: -420 },
+      { fromUtcMs: CHANGE, offsetMinutes: 330 },
+    ]);
+    vi.resetModules();
+    const fresh = await import('../../src/lib/date');
+    expect(fresh.formatTimestampTooltip('2026-01-15T06:30Z', 'en-US', 'h23')).toMatch(
+      /Jan 14, 2026,? (at )?23:30:00 GMT-7 \(/,
+    );
+    expect(fresh.formatTimestampTooltip('2026-07-15T19:00Z', 'en-US', 'h23')).toMatch(
+      /Jul 16, 2026,? (at )?00:30:00 GMT\+5:30 \(/,
+    );
+    expect(fresh.isSameDay('2026-01-15T06:30:00Z', '2026-01-14T18:00:00Z')).toBe(true);
+  });
+
+  it.each([
+    ['not an array', { fromUtcMs: 0, offsetMinutes: -420 }],
+    ['an empty list', []],
+    ['a null entry', [EDMONTON[0], null]],
+    ['a missing field', [EDMONTON[0], { fromUtcMs: CHANGE }]],
+    ['a numeric string', [{ fromUtcMs: 0, offsetMinutes: '-420' }]],
+    ['a NaN offset', [{ fromUtcMs: 0, offsetMinutes: NaN }]],
+    ['an infinite start', [{ fromUtcMs: -Infinity, offsetMinutes: -420 }]],
+    ['an unsorted list', [EDMONTON[1], EDMONTON[0]]],
+    ['an offset below -1080', [EDMONTON[0], { fromUtcMs: CHANGE, offsetMinutes: -1081 }]],
+    ['an offset above 1080', [EDMONTON[0], { fromUtcMs: CHANGE, offsetMinutes: 1081 }]],
+  ])('ignores the whole list and uses the single value for %s', (_, offsets) => {
+    setGlobals(offsets);
+    syncHostTimeZone();
+    expect(readHostTimeZoneOffsets()).toBeUndefined();
+    expect(time('2026-01-15T18:00:00Z')).toBe('12:00');
+
+    setGlobals(EDMONTON);
+    send({ timeZone: 'Etc/GMT+6', offsets });
+    expect(time('2026-01-15T18:00:00Z')).toBe('12:00');
+  });
+
+  it('accepts offsets at the limits', () => {
+    setGlobals([
+      { fromUtcMs: 0, offsetMinutes: -1080 },
+      { fromUtcMs: CHANGE, offsetMinutes: 1080 },
+    ]);
+    syncHostTimeZone();
+    expect(time('2026-01-15T18:00:00Z')).toBe('00:00');
+    expect(time('2026-07-15T18:00:00Z')).toBe('12:00');
+  });
+
+  it('updates live when only the list changes, then clears', () => {
+    const iso = '2026-01-15T18:00:00Z';
+    createRoot((dispose) => {
+      const label = createMemo(() => time(iso));
+      const before = label();
+      send({ timeZone: 'Etc/GMT+6' });
+      expect(label()).toBe('12:00');
+      send({ timeZone: 'Etc/GMT+6', offsets: EDMONTON });
+      expect(label()).toBe('11:00');
+      send({ timeZone: 'Etc/GMT+6', offsets: [{ fromUtcMs: 0, offsetMinutes: -480 }] });
+      expect(label()).toBe('10:00');
+      send({});
+      expect(label()).toBe(before);
+      dispose();
+    });
+  });
+
+  it('re-reads the global list when the event carries none', () => {
+    setGlobals(EDMONTON);
+    send({ timeZone: 'Etc/GMT+6' });
+    expect(time('2026-01-15T18:00:00Z')).toBe('11:00');
+    clearGlobals();
+    send({ timeZone: 'Etc/GMT+6' }); // An older Scope sends only the single value.
+    expect(time('2026-01-15T18:00:00Z')).toBe('12:00');
   });
 });
 

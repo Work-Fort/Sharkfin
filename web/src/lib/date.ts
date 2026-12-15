@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal } from 'solid-js';
+import { batch, createSignal } from 'solid-js';
 import { parseTimestamp } from './timestamps';
 
 export type HourCycleOverride = 'h23' | 'h12';
@@ -10,6 +10,7 @@ interface WorkFortWindow extends Window {
   };
   __WORKFORT_HOUR_CYCLE__?: string;
   __WORKFORT_TIME_ZONE__?: string;
+  __WORKFORT_TIME_ZONE_OFFSETS__?: unknown;
 }
 
 function normalizeHourCycle(val: unknown): HourCycleOverride | undefined {
@@ -91,34 +92,143 @@ export function readHostTimeZone(): string | undefined {
   return undefined;
 }
 
-const [hostTimeZone, setHostTimeZone] = createSignal<string | undefined>(readHostTimeZone());
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('workfort:time-zone', (ev: Event) => {
-    const detail = (ev as CustomEvent<{ timeZone?: string } | null>).detail;
-    setHostTimeZone(normalizeTimeZone(detail?.timeZone) ?? readHostTimeZone());
-  });
+/** `offsetMinutes` is local time minus UTC (the opposite sign to `Date.getTimezoneOffset()`), from `fromUtcMs` on. */
+export interface TimeZoneOffset {
+  fromUtcMs: number;
+  offsetMinutes: number;
 }
 
-/** Synchronizes the reactive time-zone signal from host globals (primarily for tests). */
-export function syncHostTimeZone(): void {
-  setHostTimeZone(readHostTimeZone());
+const MAX_OFFSET_MINUTES = 1080;
+
+/** Returns a copy of Scope's offset list, or undefined if it is absent, empty or has any invalid entry. */
+function normalizeTimeZoneOffsets(val: unknown): TimeZoneOffset[] | undefined {
+  if (!Array.isArray(val) || val.length === 0) return undefined;
+  const offsets: TimeZoneOffset[] = [];
+  let previous = -Infinity;
+  for (const entry of val) {
+    const { fromUtcMs, offsetMinutes } = (entry ?? {}) as Partial<TimeZoneOffset>;
+    if (typeof fromUtcMs !== 'number' || !Number.isFinite(fromUtcMs) || fromUtcMs < previous) return undefined;
+    if (typeof offsetMinutes !== 'number' || !(Math.abs(offsetMinutes) <= MAX_OFFSET_MINUTES)) return undefined;
+    offsets.push({ fromUtcMs, offsetMinutes });
+    previous = fromUtcMs;
+  }
+  return offsets;
 }
 
 /**
- * Formats with the host time zone applied. If the engine rejects the zone with a RangeError,
- * formats again in the default zone rather than breaking rendering.
+ * Reads the system's UTC offsets over time from Scope (`window.__WORKFORT_TIME_ZONE_OFFSETS__`).
+ * When present, they take the place of the single time-zone override, which is only right for today.
  */
-function formatInHostZone(date: Date, locale: string | string[] | undefined, opts: Intl.DateTimeFormatOptions): string {
+export function readHostTimeZoneOffsets(): TimeZoneOffset[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return normalizeTimeZoneOffsets((window as WorkFortWindow).__WORKFORT_TIME_ZONE_OFFSETS__);
+}
+
+const [hostTimeZone, setHostTimeZone] = createSignal<string | undefined>(readHostTimeZone());
+const [hostOffsets, setHostOffsets] = createSignal<TimeZoneOffset[] | undefined>(readHostTimeZoneOffsets());
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('workfort:time-zone', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ timeZone?: string; offsets?: unknown } | null>).detail;
+    batch(() => {
+      setHostTimeZone(normalizeTimeZone(detail?.timeZone) ?? readHostTimeZone());
+      // An invalid list in the event means "use the single value", not "use an older list".
+      setHostOffsets(
+        detail?.offsets === undefined ? readHostTimeZoneOffsets() : normalizeTimeZoneOffsets(detail.offsets),
+      );
+    });
+  });
+}
+
+/** Synchronizes the reactive time-zone signals from host globals (primarily for tests). */
+export function syncHostTimeZone(): void {
+  batch(() => {
+    setHostTimeZone(readHostTimeZone());
+    setHostOffsets(readHostTimeZoneOffsets());
+  });
+}
+
+/** The offset in force at a moment. The first entry also covers all earlier times. */
+function offsetAt(offsets: TimeZoneOffset[], date: Date): number {
+  const ms = date.getTime();
+  let current = offsets[0];
+  for (const entry of offsets) {
+    if (entry.fromUtcMs > ms) break;
+    current = entry;
+  }
+  return current.offsetMinutes;
+}
+
+/** Splits an offset into a sign, whole hours and two-digit minutes. */
+function offsetFields(offsetMinutes: number): { sign: string; hours: number; minutes: string } {
+  const total = Math.round(Math.abs(offsetMinutes));
+  return {
+    sign: offsetMinutes < 0 ? '-' : '+',
+    hours: Math.floor(total / 60),
+    minutes: String(total % 60).padStart(2, '0'),
+  };
+}
+
+/** The offset as a time zone such as `+05:30`, or undefined if this engine cannot format in it. */
+function offsetZone(offsetMinutes: number): string | undefined {
+  if (!Number.isInteger(offsetMinutes)) return undefined;
+  const { sign, hours, minutes } = offsetFields(offsetMinutes);
+  const timeZone = `${sign}${String(hours).padStart(2, '0')}:${minutes}`;
+  return isSupportedTimeZone(timeZone) ? timeZone : undefined;
+}
+
+type Formatted<T> = (formatter: Intl.DateTimeFormat, date: Date) => T;
+
+/**
+ * Runs `use` at a fixed UTC offset. Engines without offset time zones, and offsets that are not whole minutes,
+ * get a UTC formatter and a moment shifted so that its UTC fields read as local time.
+ */
+function atOffset<T>(
+  date: Date,
+  locale: string | string[] | undefined,
+  opts: Intl.DateTimeFormatOptions,
+  offsetMinutes: number,
+  use: Formatted<T>,
+): T {
+  const timeZone = offsetZone(offsetMinutes);
+  if (timeZone) return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone }), date);
+  const shifted = new Date(date.getTime() + offsetMinutes * 60_000);
+  return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }), shifted);
+}
+
+/**
+ * Runs `use` with the host's offset for that date, or else its single time zone. If the engine rejects either
+ * with a RangeError, runs it again in the default zone rather than breaking rendering.
+ */
+function inHostZone<T>(
+  date: Date,
+  locale: string | string[] | undefined,
+  opts: Intl.DateTimeFormatOptions,
+  use: Formatted<T>,
+): T {
+  const offsets = hostOffsets();
   const timeZone = hostTimeZone();
-  if (timeZone) {
-    try {
-      return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(date);
-    } catch (err) {
-      if (!(err instanceof RangeError)) throw err;
+  try {
+    if (offsets) return atOffset(date, locale, opts, offsetAt(offsets, date), use);
+    if (timeZone) return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone }), date);
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+  }
+  return use(new Intl.DateTimeFormat(locale, opts), date);
+}
+
+function formatInHostZone(date: Date, locale: string | string[] | undefined, opts: Intl.DateTimeFormatOptions): string {
+  const offsets = hostOffsets();
+  if (opts.timeZoneName && offsets) {
+    const offsetMinutes = offsetAt(offsets, date);
+    if (!offsetZone(offsetMinutes)) {
+      // The shifted moment is formatted in UTC, so name the real offset instead.
+      const { sign, hours, minutes } = offsetFields(offsetMinutes);
+      const name = `GMT${sign}${hours}${minutes === '00' ? '' : `:${minutes}`}`;
+      return `${formatInHostZone(date, locale, { ...opts, timeZoneName: undefined })} ${name}`;
     }
   }
-  return new Intl.DateTimeFormat(locale, opts).format(date);
+  return inHostZone(date, locale, opts, (formatter, d) => formatter.format(d));
 }
 
 const DAY_PARTS: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
@@ -126,22 +236,11 @@ const DAY_LOCALE = 'en-US-u-ca-gregory-nu-latn';
 
 type CalendarDay = { year: number; month: number; day: number };
 
-function partsToDay(parts: Intl.DateTimeFormatPart[]): CalendarDay {
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  return { year: get('year'), month: get('month'), day: get('day') };
-}
-
 /** The (year, month, day) a moment falls on in the host time zone, not the WebView's local zone. */
 function calendarDay(date: Date): CalendarDay {
-  const timeZone = hostTimeZone();
-  if (timeZone) {
-    try {
-      return partsToDay(new Intl.DateTimeFormat(DAY_LOCALE, { ...DAY_PARTS, timeZone }).formatToParts(date));
-    } catch (err) {
-      if (!(err instanceof RangeError)) throw err;
-    }
-  }
-  return partsToDay(new Intl.DateTimeFormat(DAY_LOCALE, DAY_PARTS).formatToParts(date));
+  const parts = inHostZone(date, DAY_LOCALE, DAY_PARTS, (formatter, d) => formatter.formatToParts(d));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return { year: get('year'), month: get('month'), day: get('day') };
 }
 
 function sameDay(a: CalendarDay, b: CalendarDay): boolean {
