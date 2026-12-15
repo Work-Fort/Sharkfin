@@ -1082,6 +1082,10 @@ void-compose-input-suggestions > void-option[active] {
   .sf-sidebar void-list-item[selected],
   .sf-quick-switcher__list void-list-item[selected],
   void-compose-input-suggestions > void-option[active] {
+    /* Not Voidable's Highlight fill: the row's own text keeps a Canvas
+       backplate, which leaves the name unreadable on it. */
+    background: Canvas;
+    color: CanvasText;
     border-color: Highlight;
   }
   .sf-msg--bot {
