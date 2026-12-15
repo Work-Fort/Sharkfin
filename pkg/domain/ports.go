@@ -96,6 +96,7 @@ type MessageStore interface {
 	MarkRead(identityID string, channelID int64, messageID *int64) error
 	GetReadCursor(identityID string, channelID int64) (*ReadCursor, error)
 	GetChannelReadCursors(channelID int64) ([]ReadCursor, error)
+	ListReadCursorsByIdentity(identityID string) ([]IdentityReadCursor, error)
 	GetLatestMessageID(channelID int64) (int64, error)
 }
 

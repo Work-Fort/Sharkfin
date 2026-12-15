@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { BroadcastMessage, Handle, NotifyLevel } from '@workfort/sharkfin-client';
+import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
+import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
-import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername } from '../stores';
+import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
-import { initSoundUnlock, playNotificationSound, shouldPlayMessageSound } from '../lib/sound';
+import { acquireSoundListener } from '../lib/sound-listener';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -43,6 +43,12 @@ export function SharkfinChat(props: SharkfinChatProps) {
   }
 
   onCleanup(() => stopIdle?.());
+
+  // Mark this view as mounted so the unread store reads the active channel
+  // only while Chat is on screen. onMount runs after ChatContent has applied
+  // any initial deep-link, so a remount never marks a stale channel read.
+  onMount(() => enterChatView());
+  onCleanup(() => leaveChatView());
 
   onMount(async () => {
     try {
@@ -119,6 +125,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       unreads?: () => import('@workfort/sharkfin-client').UnreadCount[];
       entryUnread?: () => { channel: string; count: number } | null;
       markChannelRead?: (ch: string) => void;
+      markAllRead?: () => Promise<void>;
     };
   }).unread;
   const activeUsername = () => props.username || storeCurrentUsername?.() || '';
@@ -208,6 +215,23 @@ function ChatContent(props: { route?: string; username?: string }) {
     return dm ? dm.channel : null;
   };
 
+  // Apply the initial deep-link synchronously during setup, before the chat
+  // view is marked active (SharkfinChat's onMount), so remounting with a
+  // route for channel B never marks the previously active channel A read.
+  if (initialTarget?.channel) {
+    const target = initialTarget.channel;
+    untrack(() => {
+      const resolved = resolveChannelRef(target);
+      if (resolved) {
+        batch(() => {
+          setPendingChannelRef('');
+          setPendingMessageTarget(pendingFor(initialTarget, resolved));
+          channels.setActiveChannel(resolved);
+        });
+      }
+    });
+  }
+
   function applyDeepLink(target: DeepLinkTarget | null) {
     if (!target) return;
     if (target.channel) {
@@ -295,6 +319,18 @@ function ChatContent(props: { route?: string; username?: string }) {
         return;
       }
 
+      if (e.key === 'Escape' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Slack-style Shift+Escape: mark all channels and DMs read.
+        if (e.repeat || e.isComposing) return;
+        if (infoMessageId() != null) return;
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
+          return;
+        }
+        e.preventDefault();
+        void unreadStore?.markAllRead?.();
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (infoMessageId() != null) {
           e.preventDefault();
@@ -316,30 +352,15 @@ function ChatContent(props: { route?: string; username?: string }) {
     window.addEventListener('workfort:deep-link', onDeepLink);
     window.addEventListener('keydown', onKeyDown, true);
 
-    const stopSoundUnlock = initSoundUnlock();
+    const releaseSound = acquireSoundListener();
     const stopRollout = startRolloutMonitor(getClient());
-    const client = getClient();
-    const onSoundMessage = (raw: unknown) => {
-      const msg = raw as BroadcastMessage;
-      const chObj = channels.channels().find((c) => c.name === msg.channel);
-      const kind = shouldPlayMessageSound(msg, {
-        currentUsername: activeUsername(),
-        member: chObj?.member ?? (msg.channelType === 'dm'),
-        notifyLevel: chObj?.notifyLevel,
-      });
-      if (kind) {
-        playNotificationSound(kind);
-      }
-    };
-    client.on?.('message', onSoundMessage);
 
     onCleanup(() => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown, true);
-      stopSoundUnlock();
+      releaseSound();
       stopRollout();
-      client.off?.('message', onSoundMessage);
     });
   });
 

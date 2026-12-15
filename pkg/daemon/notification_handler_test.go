@@ -48,7 +48,11 @@ func TestClassifyNotification_Mention(t *testing.T) {
 	require.Equal(t, "active", n.Urgency)
 	require.Equal(t, "Mention in #testchan", n.Title)
 	require.Equal(t, "hey @alice check this out", n.Body)
-	require.Equal(t, "/chat", n.Route)
+	ch, err := store.GetChannelByName("testchan")
+	require.NoError(t, err)
+	require.NotEmpty(t, ch.UUID)
+	require.Equal(t, ch.UUID, n.ChannelUUID)
+	require.Equal(t, "/chat?channel="+ch.UUID+"&message_id=42", n.Route)
 	require.NotEmpty(t, n.SentAt)
 }
 
@@ -711,6 +715,15 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	conn1, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	require.NoError(t, err)
 
+	// Catch-up dismiss for the already-read message arrives on connect.
+	conn1.SetReadDeadline(time.Now().Add(1 * time.Second))
+	var catchUp1 dismissPayload
+	require.NoError(t, conn1.ReadJSON(&catchUp1))
+	require.Equal(t, "dismiss", catchUp1.Type)
+	require.Equal(t, "general", catchUp1.Channel)
+	require.Equal(t, chGen.UUID, catchUp1.ChannelUUID)
+	require.Equal(t, mRead, catchUp1.UpToID)
+
 	// 1. Live message read BEFORE delay expires: notification suppressed, dismiss emitted.
 	mSuppressed, _, err := store.SendMessage(chGen.ID, bob.ID, "read quickly", nil, nil, nil)
 	require.NoError(t, err)
@@ -746,6 +759,12 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, err)
 	defer conn2.Close()
 
+	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
+	var catchUp2 dismissPayload
+	require.NoError(t, conn2.ReadJSON(&catchUp2))
+	require.Equal(t, "dismiss", catchUp2.Type)
+	require.Equal(t, mSuppressed, catchUp2.UpToID)
+
 	mUnread, _, err := store.SendMessage(chGen.ID, bob.ID, "stays unread", nil, nil, nil)
 	require.NoError(t, err)
 	hub.BroadcastMessage(chGen.ID, chGen.UUID, chGen.Name, "channel", domain.Message{
@@ -764,5 +783,154 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, conn2.ReadJSON(&frame2))
 	require.Equal(t, "dismiss", frame2.Type)
 	require.Equal(t, "general", frame2.Channel)
+	require.Equal(t, chGen.UUID, frame2.ChannelUUID)
 	require.Equal(t, mUnread, frame2.UpToID)
+}
+
+func TestNotifRoute_AllBranches(t *testing.T) {
+	store, _, wh := notifTestSetup(t)
+	alice, _ := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	bob, _ := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+
+	pubID, err := store.CreateChannel("pubchan", true, []string{bob.ID}, "channel")
+	require.NoError(t, err)
+	memID, err := store.CreateChannel("memchan", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("dm-alice-bob", false, []string{alice.ID, bob.ID}, "dm")
+	require.NoError(t, err)
+	pub, _ := store.GetChannelByName("pubchan")
+	mem, _ := store.GetChannelByName("memchan")
+	alert := `{"source":"alertmanager"}`
+
+	ev := func(ch, typ, body string, id int64, mentions []string, meta *string) domain.MessageEvent {
+		return domain.MessageEvent{ChannelName: ch, ChannelType: typ, From: "bob", FromType: "user", Body: body, MessageID: id, SentAt: time.Now(), Mentions: mentions, Metadata: meta}
+	}
+	uuidRoute := func(u string, id int64) string { return "/chat?channel=" + u + "&message_id=" + jsonNumber(id) }
+
+	// 1. public non-member mention
+	n := wh.classifyNotification(ev("pubchan", "channel", "@alice", 11, []string{"alice"}, nil), "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, uuidRoute(pub.UUID, 11), n.Route)
+	require.Equal(t, pub.UUID, n.ChannelUUID)
+
+	// 2. DM uses the channel name.
+	n = wh.classifyNotification(ev("dm-alice-bob", "dm", "hi", 12, nil, nil), "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, "/chat?channel=dm-alice-bob&message_id=12", n.Route)
+
+	// 3. NotifyAll mention, 4. alertmanager, 5. plain message.
+	n = wh.classifyNotification(ev("memchan", "channel", "@alice", 13, []string{"alice"}, nil), "alice", alice.ID)
+	require.Equal(t, uuidRoute(mem.UUID, 13), n.Route)
+	n = wh.classifyNotification(ev("memchan", "channel", "fire", 14, nil, &alert), "alice", alice.ID)
+	require.Equal(t, "Alert in #memchan", n.Title)
+	require.Equal(t, uuidRoute(mem.UUID, 14), n.Route)
+	n = wh.classifyNotification(ev("memchan", "channel", "plain", 15, nil, nil), "alice", alice.ID)
+	require.Equal(t, uuidRoute(mem.UUID, 15), n.Route)
+	require.Equal(t, mem.UUID, n.ChannelUUID)
+
+	// 6. NotifyMentions mention.
+	require.NoError(t, store.SetChannelNotifyLevel(memID, alice.ID, domain.NotifyMentions))
+	n = wh.classifyNotification(ev("memchan", "channel", "@alice", 16, []string{"alice"}, nil), "alice", alice.ID)
+	require.NotNil(t, n)
+	require.Equal(t, uuidRoute(mem.UUID, 16), n.Route)
+	_ = pubID
+}
+
+func TestNotifRoute_EscapesAndFallsBack(t *testing.T) {
+	r := notifRoute(&domain.Channel{Name: "a b&c", Type: "channel"}, domain.MessageEvent{MessageID: 5})
+	require.Equal(t, "/chat?channel=a+b%26c&message_id=5", r)
+	r = notifRoute(&domain.Channel{Name: "dm-x", UUID: "u-1", Type: "dm"}, domain.MessageEvent{MessageID: 6})
+	require.Equal(t, "/chat?channel=dm-x&message_id=6", r)
+}
+
+func TestNotifRoute_PrefersSeq(t *testing.T) {
+	r := notifRoute(&domain.Channel{Name: "room", UUID: "u-9", Type: "channel"}, domain.MessageEvent{MessageID: 500, MessageSeq: 7})
+	require.Equal(t, "/chat?channel=u-9&seq=7", r)
+	r = notifRoute(&domain.Channel{Name: "dm-x", UUID: "u-1", Type: "dm"}, domain.MessageEvent{MessageID: 6, MessageSeq: 3})
+	require.Equal(t, "/chat?channel=dm-x&seq=3", r)
+	r = notifRoute(&domain.Channel{Name: "room", UUID: "u-9", Type: "channel"}, domain.MessageEvent{MessageID: 501})
+	require.Equal(t, "/chat?channel=u-9&message_id=501", r)
+	r = notifRoute(&domain.Channel{Name: "room", UUID: "u-9", Type: "channel"}, domain.MessageEvent{})
+	require.Equal(t, "/chat?channel=u-9", r)
+}
+
+func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
+	store, hub, wh := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+	chID, err := store.CreateChannel("room", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	ch, _ := store.GetChannelByName("room")
+
+	m1, _, err := store.SendMessage(chID, bob.ID, "old", nil, nil, nil)
+	require.NoError(t, err)
+	m2, _, err := store.SendMessage(chID, bob.ID, "read while offline", nil, nil, nil)
+	require.NoError(t, err)
+	m3, _, err := store.SendMessage(chID, bob.ID, "still unread", nil, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, store.MarkRead(alice.ID, chID, &m2))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"})
+		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
+	}))
+	defer srv.Close()
+	base := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	// Without dismiss: replay is unchanged (sharkfin watch behavior).
+	plain, _, err := websocket.DefaultDialer.Dial(base+"?since="+jsonNumber(m1-1), nil)
+	require.NoError(t, err)
+	var ids []int64
+	for i := 0; i < 3; i++ {
+		plain.SetReadDeadline(time.Now().Add(time.Second))
+		var n notificationPayload
+		require.NoError(t, plain.ReadJSON(&n))
+		ids = append(ids, n.ID)
+	}
+	require.Equal(t, []int64{m1, m2, m3}, ids)
+	plain.Close()
+
+	// dismiss=true&delay=0: already-read messages are skipped on replay, then a
+	// catch-up dismiss frame is sent for the channel's read cursor.
+	conn, _, err := websocket.DefaultDialer.Dial(base+"?since="+jsonNumber(m1-1)+"&dismiss=true", nil)
+	require.NoError(t, err)
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(time.Second))
+	var n notificationPayload
+	require.NoError(t, conn.ReadJSON(&n))
+	require.Equal(t, m3, n.ID)
+	require.Equal(t, ch.UUID, n.ChannelUUID)
+	conn.SetReadDeadline(time.Now().Add(time.Second))
+	var d dismissPayload
+	require.NoError(t, conn.ReadJSON(&d))
+	require.Equal(t, "dismiss", d.Type)
+	require.Equal(t, "room", d.Channel)
+	require.Equal(t, ch.UUID, d.ChannelUUID)
+	require.Equal(t, m2, d.UpToID)
+
+	// Catch-up dismiss is sent even when the cursor is older than ?since=.
+	conn2, _, err := websocket.DefaultDialer.Dial(base+"?since="+jsonNumber(m3)+"&dismiss=1", nil)
+	require.NoError(t, err)
+	defer conn2.Close()
+	conn2.SetReadDeadline(time.Now().Add(time.Second))
+	var d2 dismissPayload
+	require.NoError(t, conn2.ReadJSON(&d2))
+	require.Equal(t, "dismiss", d2.Type)
+	require.Equal(t, m2, d2.UpToID)
+
+	// After a mid-connection rename, dismiss de-duplication is keyed by channel
+	// ID: re-marking m2 sends nothing, advancing to m3 sends one frame.
+	require.NoError(t, store.RenameChannel(chID, "room-renamed"))
+	renamed, err := store.GetChannelByID(chID)
+	require.NoError(t, err)
+	require.NoError(t, markReadAndBroadcast(store, hub, renamed, alice.ID, "alice", "user", &m2))
+	require.NoError(t, markReadAndBroadcast(store, hub, renamed, alice.ID, "alice", "user", &m3))
+	conn2.SetReadDeadline(time.Now().Add(time.Second))
+	var d3 dismissPayload
+	require.NoError(t, conn2.ReadJSON(&d3))
+	require.Equal(t, m3, d3.UpToID)
+	require.Equal(t, "room-renamed", d3.Channel)
+	require.Equal(t, ch.UUID, d3.ChannelUUID)
 }

@@ -15,6 +15,7 @@ import { checkSidebarHoverStable } from './sidebar-metrics';
 
 interface Config {
   daemonAddr: string;
+  adminToken: string;
   aliceToken: string;
 }
 
@@ -86,6 +87,7 @@ function hostHtml(): string {
       },
     });
     const remote = (await container.get('./index'))();
+    window.__sharkfinRemote = remote;
     remote.mount(document.getElementById('chat'), { connected: true, route: '/chat' });
     remote.mountSidebar(document.getElementById('sidebar'));
   </script>
@@ -120,7 +122,84 @@ async function openScopeHost(page: Page) {
   return errors;
 }
 
+/**
+ * Replaces Web Audio with a silent fake that counts chimes: every chime builds
+ * exactly one lowpass filter, so `window.__chimes` is the number played.
+ */
+async function installChimeCounter(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __chimes: number; AudioContext: unknown; webkitAudioContext: unknown };
+    w.__chimes = 0;
+    const param = () => ({
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    });
+    const node = () => ({ connect() {} });
+    class FakeAudioContext {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      resume() {
+        return Promise.resolve();
+      }
+      createPeriodicWave() {
+        return {};
+      }
+      createBiquadFilter() {
+        w.__chimes++;
+        return { ...node(), type: 'lowpass', frequency: param(), Q: param() };
+      }
+      createGain() {
+        return { ...node(), gain: param() };
+      }
+      createOscillator() {
+        return { ...node(), type: 'sine', frequency: param(), setPeriodicWave() {}, start() {}, stop() {} };
+      }
+    }
+    w.AudioContext = FakeAudioContext;
+    w.webkitAudioContext = FakeAudioContext;
+  });
+}
+
+async function postAsAdmin(channel: string, body: string) {
+  const { daemonAddr, adminToken } = getConfig();
+  const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body }),
+  });
+  expect(res.ok).toBe(true);
+}
+
 test.describe('Scope module-federation mount', () => {
+  test('chimes once with chat + sidebar, and keeps chiming after the chat unmounts', async ({ page }) => {
+    await installChimeCounter(page);
+    await openScopeHost(page);
+    const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
+    expect(await chimes()).toBe(0);
+
+    // Not the lounge: other tests count its mentions. random is joined, notify all.
+    const stamp = Date.now();
+    await postAsAdmin('random', `chime check ${stamp} (both mounted)`);
+    await expect.poll(chimes).toBe(1);
+
+    // Kaz switches to another Scope app: the chat root unmounts, the sidebar stays.
+    await page.evaluate(() => {
+      const w = window as unknown as { __sharkfinRemote: { unmount(el: HTMLElement): void } };
+      w.__sharkfinRemote.unmount(document.getElementById('chat')!);
+    });
+    await expect(page.locator('#chat').getByText('Welcome', { exact: false })).toHaveCount(0);
+    // Past the chime cooldown.
+    await page.waitForTimeout(1300);
+
+    await postAsAdmin('random', `chime check ${stamp} (sidebar only)`);
+    await expect.poll(chimes).toBe(2);
+    // No late duplicate from a leaked chat listener.
+    await page.waitForTimeout(300);
+    expect(await chimes()).toBe(2);
+  });
+
   test('highlights mentions of the signed-in user', async ({ page }) => {
     const errors = await openScopeHost(page);
 

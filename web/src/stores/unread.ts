@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createSignal, createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
 
@@ -21,7 +21,13 @@ export function createUnreadStore(
   activeChannel: Accessor<string>,
   isMember?: (channel: string) => boolean,
   currentUsername?: Accessor<string>,
+  viewActive?: Accessor<boolean>,
 ) {
+  // The active channel is only "being read" while a Chat view is mounted and
+  // the document is visible. Memoized so ref-count changes (1 -> 2) don't
+  // retrigger the mark-read effect.
+  const viewing = createMemo(() => (viewActive ? viewActive() : true));
+  const isReading = () => viewing() && isDocumentVisible();
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
   const [entryUnread, setEntryUnread] = createSignal<{ channel: string; count: number } | null>(null);
 
@@ -38,16 +44,37 @@ export function createUnreadStore(
     setEntryUnread((cur) => (cur?.channel === ch ? null : cur));
   }
 
+  const MARK_ALL_BATCH = 8;
+
+  // Shift+Escape: clear every unread member channel/DM and advance server cursors.
+  async function markAllRead(): Promise<void> {
+    const targets = unreads()
+      .filter((u) => (u.unreadCount > 0 || u.mentionCount > 0) && (!isMember || isMember(u.channel)))
+      .map((u) => u.channel);
+    if (targets.length === 0) return;
+    const set = new Set(targets);
+    setUnreads((prev) =>
+      prev.map((u) => (set.has(u.channel) ? { ...u, unreadCount: 0, mentionCount: 0 } : u)),
+    );
+    setEntryUnread(null);
+    for (let i = 0; i < targets.length; i += MARK_ALL_BATCH) {
+      await Promise.all(
+        targets.slice(i, i + MARK_ALL_BATCH).map((ch) => client.markRead(ch).catch(() => {})),
+      );
+    }
+  }
+
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
-    if (ch && isDocumentVisible()) {
+    const reading = isReading();
+    if (ch && reading) {
       const activeEntry = counts.find((u) => u.channel === ch);
       if (activeEntry && activeEntry.unreadCount > 0) {
         setEntryUnread({ channel: ch, count: activeEntry.unreadCount });
       }
     }
     setUnreads(
-      ch && isDocumentVisible()
+      ch && reading
         ? counts.map((u) =>
             u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
           )
@@ -61,7 +88,7 @@ export function createUnreadStore(
     const ch = activeChannel();
     const me = currentUsername?.() ?? '';
     if (me && msg.from === me) return;
-    if (msg.channel === ch && isDocumentVisible()) {
+    if (msg.channel === ch && isReading()) {
       if (!isMember || isMember(ch)) {
         client.markRead(ch, msg.id).catch(() => {});
       }
@@ -107,14 +134,16 @@ export function createUnreadStore(
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
-  // Mark read and reset counts when switching channels while visible.
+  // Mark read and reset counts when switching channels, or when a Chat view
+  // (re)mounts, while visible.
   createEffect(() => {
     const ch = activeChannel();
+    const active = viewing();
     if (!ch) {
       setEntryUnread(null);
       return;
     }
-    if (!isDocumentVisible()) return;
+    if (!active || !isDocumentVisible()) return;
     const prevCount = untrack(() => unreads()).find((u) => u.channel === ch)?.unreadCount ?? 0;
     setEntryUnread(prevCount > 0 ? { channel: ch, count: prevCount } : null);
     if (!isMember || isMember(ch)) {
@@ -130,5 +159,5 @@ export function createUnreadStore(
   const totalUnread = () => unreads().reduce((sum, u) => sum + u.unreadCount, 0);
   const totalMentions = () => unreads().reduce((sum, u) => sum + u.mentionCount, 0);
 
-  return { unreads, totalUnread, totalMentions, setUnreads, entryUnread, markChannelRead };
+  return { unreads, totalUnread, totalMentions, setUnreads, entryUnread, markChannelRead, markAllRead };
 }
