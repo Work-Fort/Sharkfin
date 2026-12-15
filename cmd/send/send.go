@@ -49,6 +49,12 @@ The target channel is always positional (there are no -c or -m flags). Omit
 [message...] or pass '-' to read the body from stdin — prefer a single-quoted
 heredoc so shell backticks and quotes pass through cleanly.
 
+With --attach the body is an optional caption, and text piped or redirected
+into stdin is used the same way. Without a caption argument, the files are sent
+on their own if stdin is a terminal, /dev/null, empty, or an open pipe that
+stays silent for 2 seconds; pass '-' to wait for slower input. Inside a
+'while read' loop, add </dev/null so the loop's input is not sent as the caption.
+
 Channels and DMs are flat in the web UI (there is no thread view). Reference
 or reply to earlier messages inline as @author #<channel>#<seq> in plain prose,
 and never wrap #channel, #<channel>#<seq>, @mention, or https:// URLs in inline
@@ -63,6 +69,9 @@ SHARKFIN_CREDENTIALS_FILE, SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/cre
 Keys are never passed as command-line arguments.`,
 		Example: `  sharkfin send general "Hello team"
   sharkfin send general "Build log and screenshot" --attach build.log --attach shot.png
+  sharkfin send general --attach shot.png <<'EOF'
+@alice #general#42 Screenshot of the fixed page.
+EOF
   sharkfin send general <<'EOF'
 @alice #general#42 Fixed the build.
 EOF`,
@@ -85,16 +94,17 @@ EOF`,
 			}
 
 			var body string
-			if len(args) == 1 && len(opts.attach) > 0 {
-				// Attachment-only message: don't block on stdin.
-			} else if len(args) == 1 || (len(args) == 2 && args[1] == "-") {
-				raw, err := io.ReadAll(opts.stdin)
-				if err != nil {
-					return fmt.Errorf("read stdin: %w", err)
-				}
-				body = strings.TrimRight(string(raw), "\r\n")
-			} else {
+			var err error
+			switch {
+			case len(args) == 1 && len(opts.attach) > 0:
+				body, err = readCaption(opts.stdin, captionWait, cmd.ErrOrStderr())
+			case len(args) == 1 || (len(args) == 2 && args[1] == "-"):
+				body, err = readBody(opts.stdin)
+			default:
 				body = strings.Join(args[1:], " ")
+			}
+			if err != nil {
+				return err
 			}
 			if strings.TrimSpace(body) == "" && len(opts.attach) == 0 {
 				return errors.New("message body is empty")
@@ -112,7 +122,7 @@ EOF`,
 	flags.Int64Var(&opts.threadID, "thread", 0, "Legacy parent message ID metadata (channels are flat in UI; reference inline with #<channel>#<seq>)")
 	_ = flags.MarkHidden("thread")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
-	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption is optional when attaching.")
+	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption (argument or stdin) is optional when attaching.")
 
 	return cmd
 }
