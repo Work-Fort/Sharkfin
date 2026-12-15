@@ -116,6 +116,7 @@ function isHumanUser(u: User): boolean {
 /**
  * Filters, deduplicates, and ranks @-mention candidates (role handles, users, and @all).
  * - Deduplicates handle/username collisions (real usernames win, matching server resolution).
+ * - Leaves out users the policy hides (`autocompleteHidden`); their handles stay.
  * - Merges live user presence into handle holder status dots.
  * - On bare `@`: prioritizes the active channel's handle (if any), then online humans,
  *   then held online handles, then online agents, so many project handles never drown out humans.
@@ -155,6 +156,8 @@ export function filterMentionCandidates(opts: {
     if (seen.has(nameLower)) continue;
     if (q && !nameLower.includes(q)) continue;
     seen.add(nameLower);
+    // Hidden by policy. Still in userByLower (handle presence) and seen (slug collisions).
+    if (user.autocompleteHidden) continue;
 
     const status = userStatus(user);
     const online = user.online;

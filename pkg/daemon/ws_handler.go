@@ -426,7 +426,38 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"users": buildUserList(h.hub, h.presence, identities)})
+	users := buildUserList(h.hub, h.presence, identities)
+	h.markAutocompleteHidden(users, identities)
+	sendReply(sendCh, ref, true, map[string]interface{}{"users": users})
+}
+
+// markAutocompleteHidden flags the users that the policy's autocomplete section
+// keeps out of @-mention suggestions. Mention resolution is not affected.
+func (h *WSHandler) markAutocompleteHidden(users []userListEntry, identities []domain.Identity) {
+	pol := h.policy.Current()
+	if pol == nil || pol.Autocomplete == nil {
+		return
+	}
+	hidden := make(map[string]bool)
+	for _, i := range identities {
+		if pol.IsAutocompleteHidden(i.AuthID, i.Username, i.Type) {
+			hidden[i.Username] = true
+		}
+	}
+	if pol.HideHandleHolders() {
+		handles, err := h.handles().List(true)
+		if err != nil {
+			log.Warn("ws: list handles for autocomplete", "err", err)
+		}
+		for _, v := range handles {
+			if v.Holder != "" {
+				hidden[v.Holder] = true
+			}
+		}
+	}
+	for i := range users {
+		users[i].AutocompleteHidden = hidden[users[i].Username]
+	}
 }
 
 func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {

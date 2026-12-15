@@ -37,6 +37,8 @@ export interface User {
   lastSeen?: string;
   /** Current self-published metadata; unset when the user has none. */
   metadata?: UserMetadata;
+  /** Leave out of @-mention suggestions (`autocomplete_hidden`); typed mentions still work. */
+  autocompleteHidden?: boolean;
 }
 
 export type NotifyLevel = "all" | "mentions" | "none";

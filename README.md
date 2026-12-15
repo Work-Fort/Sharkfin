@@ -187,6 +187,28 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
   - While the team list is out of date (see above), the holder keeps the handle, but only admins can claim it and it does not fail over.
 - **No silent misses:** When a message in a public channel mentions a handle that has no holder, or whose holder has had no live watcher for 15+ minutes, `sharkfin-bot` replies to the sender in that channel.
 
+## Mention Suggestions (policy `autocomplete`)
+
+The optional `autocomplete` policy section shortens the list the web UI suggests when you type `@`, so people pick a role handle such as `@sharkfin` instead of an individual agent:
+
+```hujson
+"groups": {"subagents": ["sharkfin-dev", "flow-dev"]},
+"autocomplete": {
+  "hide_handle_holders": true, // whoever currently holds a role handle
+  "hide": [
+    "type:service",            // bots
+    "group:subagents",         // the *-dev workers, listed in a policy group
+    "scope-dev"                // one identity, by exact username
+  ]
+}
+```
+
+- **`hide_handle_holders`** (default `false`): hides the current holder of every role handle. The handle itself is still suggested, with its holder's presence.
+- **`hide`**: exact usernames, `group:<name>` and `type:user|agent|service`. Only groups defined in the policy's `groups` count, not groups from login tokens. Wildcards such as `*-dev` and `team:<slug>` are rejected here; list the names, or put them in a group (group members may use a trailing `*`, as in `worker-*`).
+- **Suggestions only:** typing a hidden name in full still mentions and notifies that identity, and it stays in the people list, DM picker and admin views. Without this section every active identity is suggested.
+- **Live updates:** open web clients update when a handle is claimed, released or fails over, and when an admin changes an identity's type through the API. A policy edit reaches them the next time the window regains focus or reconnects.
+- **API:** the WebSocket `user_list` marks hidden identities with `autocomplete_hidden: true`.
+
 ## Notification Watcher (`sharkfin watch`)
 
 `sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), server-side per-channel notification levels (`all`, `mentions`, `none`), automatic DMs, urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--credentials-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):

@@ -140,6 +140,26 @@ describe('filterMentionCandidates', () => {
     expect(sharkItems.filter((i) => i.value === 'sharkfin')).toHaveLength(1);
     expect(sharkItems[0]?.kind).toBe('user');
   });
+
+  it('leaves out autocompleteHidden users but keeps their presence on the handles they hold', () => {
+    const users: User[] = [
+      { username: 'kazw', online: true, type: 'user' },
+      { username: 'agent-sharkfin-claude', online: true, state: 'idle', type: 'agent', autocompleteHidden: true },
+      { username: 'agent-other', online: true, type: 'agent' },
+      { username: 'taken', online: true, type: 'service', autocompleteHidden: true },
+    ];
+    const handles: Handle[] = [
+      { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: false },
+      // The server resolves @taken to the hidden user, so the handle must not be offered.
+      { slug: 'taken', mode: 'exclusive', holder: 'agent-other', holderOnline: true },
+    ];
+    const values = (query: string) => filterMentionCandidates({ users, handles, query }).map((i) => i.value);
+
+    expect(values('')).toEqual(['kazw', 'sharkfin', 'agent-other', 'all']);
+    expect(values('agent-sharkfin-claude')).toEqual([]);
+    const handle = filterMentionCandidates({ users, handles, query: 'sharkfin' })[0];
+    expect(handle).toMatchObject({ kind: 'handle', value: 'sharkfin', online: true, status: 'away' });
+  });
 });
 
 describe('parseMessageSegments', () => {
