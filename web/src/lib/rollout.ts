@@ -30,7 +30,16 @@ const [updateAvailable, setUpdateAvailable] = createSignal<RolloutUpdateDetail |
 
 export { updateAvailable };
 
+/**
+ * Build each daemon was serving when this page load first reached it, keyed by health URL (Scope
+ * can switch forts without a reload, and forts may run different builds). Module-scoped because
+ * Scope keeps the federated module loaded while Chat is unmounted: a remount must compare against
+ * the build this code came from, not whatever is deployed by then.
+ */
+const baselines = new Map<string, BuildFingerprint>();
+
 export function resetRolloutForTests(): void {
+  baselines.clear();
   setUpdateAvailable(null);
 }
 
@@ -110,6 +119,7 @@ export function isUnsafeToReload(): boolean {
 /**
  * Monitors daemon /ui/health (and WS version fallback) on WS reconnect and throttled window focus.
  * Emits `workfort:update-available` on `window` and updates `updateAvailable()` when a new build lands.
+ * The baseline build outlives the monitor, so a deploy that happens while unmounted is caught on remount.
  */
 export function startRolloutMonitor(
   client: Pick<SharkfinClient, 'on' | 'off'> & Partial<Pick<SharkfinClient, 'version'>>,
@@ -119,7 +129,6 @@ export function startRolloutMonitor(
   const throttleMs = opts?.throttleMs ?? CHECK_THROTTLE_MS;
 
   let disposed = false;
-  let baseline: BuildFingerprint | null = null;
   let checking = false;
   let lastCheckedAt = 0;
 
@@ -139,11 +148,14 @@ export function startRolloutMonitor(
           // Ignore transient version RPC errors.
         }
       }
-      if (disposed || !current) return;
+      if (!current) return;
+      const baseline = baselines.get(healthUrl);
       if (!baseline) {
-        baseline = current;
+        // Recorded even if unmounted mid-probe, so the next mount has the original build.
+        baselines.set(healthUrl, current);
         return;
       }
+      if (disposed || updateAvailable() !== null) return;
       if (hasFingerprintChanged(baseline, current)) {
         const detail: RolloutUpdateDetail = {
           service: 'sharkfin',
