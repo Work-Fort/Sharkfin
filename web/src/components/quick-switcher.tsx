@@ -30,6 +30,7 @@ export interface SwitcherItem {
 
 export function QuickSwitcher(props: QuickSwitcherProps) {
   let inputEl: (HTMLElement & { focus?: () => void; shadowRoot?: ShadowRoot | null }) | undefined;
+  let listEl: HTMLElement | undefined;
   const [query, setQuery] = createSignal('');
   const [selectedIndex, setSelectedIndex] = createSignal(0);
 
@@ -144,14 +145,24 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
     props.onClose();
   }
 
+  function moveSelection(index: number) {
+    setSelectedIndex(index);
+    listEl?.children[index]?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  // Typing and reopening select the first row, but the list keeps its scroll position.
+  function scrollToTop() {
+    if (listEl) listEl.scrollTop = 0;
+  }
+
   function handleKeyDown(e: KeyboardEvent) {
     const list = items();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (list.length > 0) setSelectedIndex((i) => (i + 1) % list.length);
+      if (list.length > 0) moveSelection((selectedIndex() + 1) % list.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (list.length > 0) setSelectedIndex((i) => (i - 1 + list.length) % list.length);
+      if (list.length > 0) moveSelection((selectedIndex() - 1 + list.length) % list.length);
     } else if (e.key === 'Enter' && list.length > 0) {
       e.preventDefault();
       choose(list[selectedIndex()] ?? list[0]);
@@ -159,7 +170,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-open={focusInput} on:void-close={props.onClose}>
+    <void-dialog size="sm" open={props.open || undefined} on:void-open={() => { focusInput(); scrollToTop(); }} on:void-close={props.onClose}>
       <void-dialog-title>Jump to Conversation</void-dialog-title>
       <void-dialog-body>
         <void-stack gap="inside" on:keydown={handleKeyDown}>
@@ -173,6 +184,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
             on:void-input={(e: CustomEvent<{ value: string }>) => {
               setQuery(e.detail.value ?? '');
               setSelectedIndex(0);
+              scrollToTop();
             }}
           />
           <Show
@@ -184,7 +196,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
               </void-empty>
             }
           >
-            <void-list class="sf-quick-switcher__list">
+            <void-list ref={(el: HTMLElement) => { listEl = el; }} class="sf-quick-switcher__list">
               <For each={items()}>
                 {(item, idx) => (
                   <void-list-item
