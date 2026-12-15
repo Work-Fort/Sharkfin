@@ -75,14 +75,16 @@ describe("metadata", () => {
       push("message.new", { id: 1, channel: "dev", from: "a", body: "x", metadata: JSON.stringify(SNAPSHOT) });
       push("user.updated", { username: "a", metadata: { harness_version: "3" } });
       push("user.updated", { username: "a", metadata: null });
-      return { users: [{ username: "a", online: true, type: "agent", metadata: { harness_version: "2" } }] };
+      return { users: [{ username: "a", online: true, type: "agent", metadata: { harness_version: "2" }, autocomplete_hidden: true }] };
     });
     const c = await connect(url);
     const messages: any[] = [];
     const updates: any[] = [];
     c.on("message", (m) => messages.push(m));
     c.on("user.updated", (u) => updates.push(u));
-    expect((await c.users())[0]?.metadata).toEqual({ harness_version: "2" });
+    const [user] = await c.users();
+    expect(user?.metadata).toEqual({ harness_version: "2" });
+    expect(user?.autocompleteHidden).toBe(true);
     expect(messages[0].metadata).toEqual(SNAPSHOT);
     expect(updates).toEqual([
       { username: "a", metadata: { harness_version: "3" } },

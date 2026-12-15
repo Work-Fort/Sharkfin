@@ -22,6 +22,7 @@ type Policy struct {
 	Channels       []ChannelRule       `json:"channels"`
 	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
 	Handles        []HandleRule        `json:"handles,omitempty"`
+	Autocomplete   *AutocompleteRule   `json:"autocomplete,omitempty"`
 
 	teams TeamMatcher
 }
@@ -166,6 +167,19 @@ func Parse(data []byte) (*Policy, error) {
 		if err := hDec.Decode(&p.Handles); err != nil {
 			return nil, fmt.Errorf("decode policy handles: %w", err)
 		}
+	}
+
+	if rawAuto, ok := top["autocomplete"]; ok && !bytes.Equal(bytes.TrimSpace(rawAuto), []byte("null")) {
+		aDec := json.NewDecoder(bytes.NewReader(rawAuto))
+		aDec.DisallowUnknownFields()
+		var rule AutocompleteRule
+		if err := aDec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy autocomplete: %w", err)
+		}
+		if err := rule.validate(); err != nil {
+			return nil, err
+		}
+		p.Autocomplete = &rule
 	}
 	if err := p.validatePrincipals(); err != nil {
 		return nil, err

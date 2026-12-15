@@ -58,6 +58,48 @@ describe('createUserStore', () => {
     expect(store.users()[0]).toMatchObject({ type: 'service', online: false, lastSeen: '2026-03-15T09:00:00Z' });
   });
 
+  it('refreshes autocompleteHidden on handle and identity type changes, not on plain presence', async () => {
+    const client = createMockClient();
+    const bob = (extra: Partial<User> = {}): User[] => [{ username: 'bob', online: true, type: 'agent', ...extra }];
+    client.users.mockResolvedValue(bob());
+    let store!: ReturnType<typeof createUserStore>;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      store = createUserStore(client);
+    });
+    await flushPromises();
+    expect(store.users()[0]?.autocompleteHidden).toBeUndefined();
+
+    client.users.mockResolvedValue(bob({ autocompleteHidden: true }));
+    client._emit('presence', { username: 'bob', status: 'online', state: 'idle' } as PresenceUpdate);
+    await flushPromises();
+    expect(client.users).toHaveBeenCalledTimes(1);
+
+    client._emit('handle.changed', { slug: 'x', holder: 'bob', changed: true });
+    await flushPromises();
+    expect(store.users()[0]?.autocompleteHidden).toBe(true);
+
+    client.users.mockResolvedValue(bob());
+    client._emit('handle.changed', { slug: 'x', previousHolder: 'bob', changed: true });
+    await flushPromises();
+    expect(store.users()[0]?.autocompleteHidden).toBeUndefined();
+
+    client.users.mockResolvedValue(bob({ type: 'service', autocompleteHidden: true }));
+    client._emit('presence', { username: 'bob', status: 'online', type: 'service' } as PresenceUpdate);
+    await flushPromises();
+    expect(store.users()[0]).toMatchObject({ type: 'service', autocompleteHidden: true });
+
+    // A failed refresh keeps the current list.
+    client.users.mockRejectedValue(new Error('offline'));
+    client._emit('handle.changed', { slug: 'x', changed: true });
+    await flushPromises();
+    expect(store.users()).toHaveLength(1);
+
+    dispose();
+    expect(client.off).toHaveBeenCalledWith('handle.changed', expect.any(Function));
+  });
+
   it('updates user state on presence event', async () => {
     const client = createMockClient();
     client.users.mockResolvedValue([

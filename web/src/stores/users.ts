@@ -5,7 +5,10 @@ import type { SharkfinClient, User, PresenceUpdate, UserUpdated } from '@workfor
 export function createUserStore(client: SharkfinClient) {
   const [users, setUsers] = createSignal<User[]>([]);
 
-  client.users().then(setUsers).catch(() => {});
+  const refresh = () => {
+    client.users().then(setUsers).catch(() => {});
+  };
+  refresh();
 
   const handler = (raw: unknown) => {
     const update = raw as PresenceUpdate;
@@ -27,6 +30,8 @@ export function createUserStore(client: SharkfinClient) {
         };
       }),
     );
+    // The server decides autocompleteHidden, which may depend on the type.
+    if (update.type) refresh();
   };
   client.on('presence', handler);
   onCleanup(() => client.off('presence', handler));
@@ -38,6 +43,11 @@ export function createUserStore(client: SharkfinClient) {
   };
   client.on('user.updated', onUserUpdated);
   onCleanup(() => client.off('user.updated', onUserUpdated));
+
+  // autocompleteHidden may also depend on who holds a role handle. Fired for
+  // claims, releases and team failover alike.
+  client.on('handle.changed', refresh);
+  onCleanup(() => client.off('handle.changed', refresh));
 
   return { users, setUsers };
 }

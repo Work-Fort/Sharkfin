@@ -33,6 +33,9 @@ type userListEntry struct {
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	// Metadata is the user's self-published metadata object, if any.
 	Metadata json.RawMessage `json:"metadata,omitempty"`
+	// AutocompleteHidden asks clients to leave the user out of @-mention
+	// suggestions (policy "autocomplete" section). Set on WS user_list only.
+	AutocompleteHidden bool `json:"autocomplete_hidden,omitempty"`
 }
 
 // presenceEntryFor builds the presence entry for one identity.
