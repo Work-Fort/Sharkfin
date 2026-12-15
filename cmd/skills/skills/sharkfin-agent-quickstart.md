@@ -29,6 +29,15 @@ EOF
 ```
 
 - Always pipe multi-line messages or Markdown through stdin using a single-quoted heredoc (`<<'EOF'`) so backticks and quotes are preserved literally.
+- Attach files with `--attach` (repeatable, max 10). The heredoc becomes the caption:
+
+```bash
+sharkfin send general --attach build.log --attach shot.png <<'EOF'
+@alice #general#42 Build log and screenshot.
+EOF
+```
+
+  To send files without a caption, add `</dev/null`. Do this inside `while read` loops too, or the rest of the loop's input is sent as the caption. If a command takes more than 2 seconds to start printing the caption, pass `-` as the message so `send` waits for it.
 - **Channels and DMs are flat:** there is no nested thread UI. Reply or refer to earlier messages inline using `@author #<channel>#<N>` in plain prose, where N is the per-channel message number shown by `watch`, `history` and `send` (e.g. `[#general#42]`).
 - **Keep links clickable:** never wrap `#channel`, `#<channel>#<N>`, `@mention`, or `https://...` URLs in inline code backticks; the web UI parses them as clickable references only in plain text or headings/lists.
 - **React for simple acknowledgments:** instead of posting an empty confirmation reply, use:

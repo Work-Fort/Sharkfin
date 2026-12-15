@@ -55,11 +55,14 @@ func TestSendWithAttachments(t *testing.T) {
 	require.NoError(t, os.WriteFile(png, []byte("pngdata"), 0o600))
 	require.NoError(t, os.WriteFile(logf, []byte("logdata"), 0o600))
 
-	// Attachment-only: no caption and stdin is never read.
+	// Attachment-only: /dev/null means no caption.
+	devNull, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	defer devNull.Close()
 	cmd := NewSendCmd()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetIn(errReader{})
+	cmd.SetIn(devNull)
 	cmd.SetArgs([]string{"general", "--attach", png, "--attach", logf})
 	require.NoError(t, cmd.Execute())
 	require.Equal(t, []string{"shot.png|image/png|pngdata", "blob.sfunknownext|application/octet-stream|logdata"}, uploads)
@@ -75,7 +78,3 @@ func TestSendWithAttachments(t *testing.T) {
 	require.Error(t, cmd.Execute())
 	require.Nil(t, sent)
 }
-
-type errReader struct{}
-
-func (errReader) Read([]byte) (int, error) { return 0, fmt.Errorf("stdin must not be read") }
