@@ -214,6 +214,16 @@ type SendOpts struct {
 	// AttachmentIDs attaches pending uploads (from UploadAttachment) to
 	// the message, in order. Body may be empty when attachments are set.
 	AttachmentIDs []string
+	// IdempotencyKey makes retries safe: repeating a key (1-255 bytes, unique
+	// per sender) in the same channel returns the original message instead of
+	// sending again. Reuse in another channel fails with ErrConflict.
+	// RESTClient only; Client returns ErrUnsupported.
+	IdempotencyKey string
+	// Mentions, when non-nil, lists the only usernames, role handles or
+	// mention groups to notify; the body is not parsed for mentions. An empty
+	// non-nil slice notifies nobody. RESTClient only; Client returns
+	// ErrUnsupported.
+	Mentions []string
 }
 
 // UploadOpts are optional parameters for UploadAttachment.
@@ -256,6 +266,8 @@ type SentMessage struct {
 	ID      int64  `json:"id"`
 	Seq     int64  `json:"seq,omitempty"`
 	Channel string `json:"channel,omitempty"`
+	// UnresolvedMentions lists SendOpts.Mentions names that matched nobody.
+	UnresolvedMentions []string `json:"unresolved_mentions,omitempty"`
 }
 
 // ReactionGroup is one emoji's reactions on a message.

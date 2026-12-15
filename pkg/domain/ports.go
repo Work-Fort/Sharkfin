@@ -13,7 +13,7 @@ type BackupStore interface {
 	Store
 	// ImportMessage preserves seq when > 0 (advancing channels.last_seq) and
 	// allocates the next seq for legacy backups that carry none (seq == 0).
-	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64) (int64, error)
+	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64, mentionsExplicit bool) (int64, error)
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -61,6 +61,12 @@ type ChannelStore interface {
 type MessageStore interface {
 	// SendMessage returns the new message's global id and its per-channel seq.
 	SendMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string) (id int64, seq int64, err error)
+	// SendMessageOnce is SendMessageWithAttachments with an optional
+	// idempotency key. When the sender already used the key in the same
+	// channel, nothing is stored and the earlier message is returned with
+	// Duplicate set; in another channel it fails with ErrIdempotencyKeyConflict.
+	// Concurrent sends with one key store exactly one message.
+	SendMessageOnce(m NewMessage) (SendResult, error)
 	GetMessageByID(messageID int64) (*Message, error)
 	// GetMessageBySeq returns the message with the given per-channel seq.
 	GetMessageBySeq(channelID int64, seq int64) (*Message, error)

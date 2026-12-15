@@ -208,4 +208,11 @@ describe('sound synthesizer & classifier', () => {
     expect(playNotificationSound('mention', { force: true })).toBe(false);
     expect(oscillators).toHaveLength(countBeforeAndroid);
   });
+
+  it('ignores body mentions when the sender supplied an explicit list', () => {
+    const msg = { from: 'flow', channelType: 'channel', body: 'hey @kazw', mentionsExplicit: true };
+    const ctx = { currentUsername: 'kazw', member: true, notifyLevel: 'mentions' as const };
+    expect(shouldPlayMessageSound(msg, ctx)).toBeNull();
+    expect(shouldPlayMessageSound({ ...msg, mentions: ['kazw'] }, ctx)).toBe('mention');
+  });
 });

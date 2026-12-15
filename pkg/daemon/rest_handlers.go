@@ -522,6 +522,9 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 
 // --- POST /api/v1/channels/{channel}/messages ---
 
+// maxIdempotencyKeyBytes caps idempotency_key on message sends.
+const maxIdempotencyKeyBytes = 255
+
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
@@ -562,6 +565,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		Metadata      map[string]any `json:"metadata"`
 		ThreadID      *int64         `json:"thread_id"`
 		AttachmentIDs []string       `json:"attachment_ids"`
+		// IdempotencyKey makes retries safe; see domain.NewMessage.
+		IdempotencyKey *string `json:"idempotency_key"`
+		// Mentions, when present, replaces parsing mentions from Body. Raw so
+		// that null is rejected instead of silently re-enabling body parsing.
+		Mentions json.RawMessage `json:"mentions"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
@@ -576,6 +584,24 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if k := req.IdempotencyKey; k != nil && (*k == "" || len(*k) > maxIdempotencyKeyBytes || strings.ContainsRune(*k, 0)) {
+		http.Error(w, fmt.Sprintf("idempotency_key must be 1 to %d bytes without NUL", maxIdempotencyKeyBytes), http.StatusBadRequest)
+		return
+	}
+	explicitMentions := req.Mentions != nil
+	var mentionNames []string
+	if explicitMentions {
+		var list []string
+		if err := json.Unmarshal(req.Mentions, &list); err != nil || list == nil {
+			http.Error(w, "mentions must be an array of strings", http.StatusBadRequest)
+			return
+		}
+		if mentionNames, err = normalizeMentionList(list); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
 	var metadataStr *string
 	if req.Metadata != nil {
 		b, _ := json.Marshal(req.Metadata)
@@ -584,9 +610,34 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	sentAt := time.Now()
-	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identity.ID, req.Body)
-	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identity.ID, req.Body, req.ThreadID, mentionIDs, metadataStr, req.AttachmentIDs)
+	var mentionIDs, mentionUsernames, unresolved []string
+	if explicitMentions {
+		mentionIDs, mentionUsernames, unresolved, err = resolveMentionList(h.store, mentionNames)
+		if err != nil {
+			log.Error("rest: resolve mentions", "err", err)
+			http.Error(w, "send message failed", http.StatusInternalServerError)
+			return
+		}
+	} else {
+		mentionIDs, mentionUsernames = resolveMentions(h.store, ch.ID, identity.ID, req.Body)
+		mentionNames = mentionCandidates(req.Body)
+	}
+	sent, err := h.store.SendMessageOnce(domain.NewMessage{
+		ChannelID:          ch.ID,
+		IdentityID:         identity.ID,
+		Body:               req.Body,
+		ThreadID:           req.ThreadID,
+		MentionIdentityIDs: mentionIDs,
+		MentionsExplicit:   explicitMentions,
+		Metadata:           metadataStr,
+		AttachmentIDs:      req.AttachmentIDs,
+		IdempotencyKey:     req.IdempotencyKey,
+	})
 	if err != nil {
+		if errors.Is(err, domain.ErrIdempotencyKeyConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if errors.Is(err, domain.ErrAttachmentUnavailable) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -594,6 +645,25 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		log.Error("rest: send message", "err", err)
 		http.Error(w, "send message failed", http.StatusInternalServerError)
 		return
+	}
+	msgID, msgSeq := sent.ID, sent.Seq
+	if req.IdempotencyKey != nil {
+		// Answer from the stored row so the first response and every repeat
+		// agree, including on sent_at.
+		stored, err := h.store.GetMessageByID(msgID)
+		if err != nil {
+			log.Error("rest: load sent message", "err", err)
+			if sent.Duplicate {
+				http.Error(w, "send message failed", http.StatusInternalServerError)
+				return
+			}
+		} else {
+			sentAt = stored.CreatedAt
+		}
+		if sent.Duplicate {
+			h.writeSentMessage(w, r, http.StatusOK, ch, stored, unresolved)
+			return
+		}
 	}
 	attachments := orderedAttachments(h.store, req.AttachmentIDs)
 
@@ -609,9 +679,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			FromType:    identity.Type,
 			Metadata:    metadataStr,
 			Attachments: attachments,
+
+			MentionsExplicit: explicitMentions,
 		}
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
-		h.handles().WarnUnattended(ch, identity.Username, req.Body)
+		h.handles().WarnUnattended(ch, identity.Username, mentionNames)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
@@ -635,18 +707,37 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 
+	h.writeSentMessage(w, r, http.StatusCreated, ch, &domain.Message{
+		ID:          msgID,
+		Seq:         msgSeq,
+		Body:        req.Body,
+		Metadata:    metadataStr,
+		Attachments: attachments,
+		CreatedAt:   sentAt,
+	}, unresolved)
+}
+
+// writeSentMessage writes the send-message response for m.
+func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, unresolved []string) {
+	var metadata json.RawMessage
+	if m.Metadata != nil {
+		metadata = json.RawMessage(*m.Metadata)
+	}
 	resp := map[string]any{
-		"id":       msgID,
-		"seq":      msgSeq,
+		"id":       m.ID,
+		"seq":      m.Seq,
 		"channel":  ch.Name,
-		"body":     req.Body,
-		"metadata": req.Metadata,
-		"sent_at":  sentAt.UTC().Format(time.RFC3339),
+		"body":     m.Body,
+		"metadata": metadata,
+		"sent_at":  m.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if len(attachments) > 0 {
-		resp["attachments"] = h.media.attachmentViews(r.Context(), attachments)
+	if len(m.Attachments) > 0 {
+		resp["attachments"] = h.media.attachmentViews(r.Context(), m.Attachments)
 	}
-	writeJSON(w, http.StatusCreated, resp)
+	if len(unresolved) > 0 {
+		resp["unresolved_mentions"] = unresolved
+	}
+	writeJSON(w, status, resp)
 }
 
 // --- GET /api/v1/channels/{channel}/messages ---

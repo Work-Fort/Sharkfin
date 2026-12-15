@@ -182,7 +182,7 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	notices = botMessages(sfID)
 	require.Len(t, notices, 4)
 	require.Contains(t, notices[3], "@kazw `@sharkfin` has no holder, so nobody was notified.")
-	rest.handles().WarnUnattended(&domain.Channel{ID: sfID, Name: "sharkfin", Public: true, Type: "channel"}, handlesBotUsername, "@sharkfin")
+	rest.handles().WarnUnattended(&domain.Channel{ID: sfID, Name: "sharkfin", Public: true, Type: "channel"}, handlesBotUsername, []string{"sharkfin"})
 	require.Len(t, botMessages(sfID), 4)
 
 	// Runner restart: release on shutdown then re-claim on boot is silent.

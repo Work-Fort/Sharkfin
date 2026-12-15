@@ -537,3 +537,48 @@ func TestRESTClientReadCursorsAndMarkRead(t *testing.T) {
 		t.Fatalf("unexpected ReadCursors: %+v", res)
 	}
 }
+
+func TestSendOptsIdempotencyAndMentions(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = nil
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("server decode: %v", err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":7,"seq":3,"unresolved_mentions":["ghost"]}`))
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	ctx := context.Background()
+
+	sent, err := c.SendMessageResult(ctx, "general", "hi", &SendOpts{IdempotencyKey: "k1", Mentions: []string{}})
+	if err != nil {
+		t.Fatalf("SendMessageResult: %v", err)
+	}
+	if len(sent.UnresolvedMentions) != 1 || sent.UnresolvedMentions[0] != "ghost" {
+		t.Errorf("UnresolvedMentions = %v", sent.UnresolvedMentions)
+	}
+	if got["idempotency_key"] != "k1" {
+		t.Errorf("idempotency_key = %v", got["idempotency_key"])
+	}
+	if m, ok := got["mentions"].([]any); !ok || len(m) != 0 {
+		t.Errorf("mentions = %#v, want an empty array on the wire", got["mentions"])
+	}
+
+	if _, err := c.SendMessage(ctx, "general", "hi", &SendOpts{}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	for _, k := range []string{"idempotency_key", "mentions"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("%s sent although unset", k)
+		}
+	}
+
+	// The WS client refuses instead of silently dropping the options.
+	for _, opts := range []*SendOpts{{IdempotencyKey: "k1"}, {Mentions: []string{}}} {
+		if _, err := (&Client{}).SendMessage(ctx, "general", "hi", opts); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("ws send with %+v: err = %v, want ErrUnsupported", opts, err)
+		}
+	}
+}

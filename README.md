@@ -113,6 +113,21 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+## Sending Messages over REST
+
+`POST /api/v1/channels/{channel}/messages` takes `body` plus optional `metadata`, `thread_id` and `attachment_ids`, and returns `201` with the message's `id`, `seq` and `sent_at`. Two more optional fields help integrations that retry or that post untrusted text:
+
+- **`idempotency_key`** (string, 1-255 bytes): unique per sender. Repeating a key in the same channel returns the original message with `200` instead of `201`, and nothing is stored, broadcast or notified again, even if the rest of the request differs. Reusing a key in a different channel returns `409`. Access checks still apply to repeats.
+- **`mentions`** (array of strings): notifies only these usernames, role handles or mention groups, with or without a leading `@`. The body is not parsed for mentions, so `@all` or `@someone` in it is plain text, and `[]` notifies nobody. This controls mentions only: channel members watching at `all` still receive the message. `all` is rejected with `400`. Names that match nobody are listed in `unresolved_mentions` and the message is still delivered. Omit the field to parse mentions from the body.
+
+```json
+{
+  "body": "CI failed on master: fix typo for @all",
+  "idempotency_key": "ci:example/repo:1234:1",
+  "mentions": ["pylon"]
+}
+```
+
 ## Role Handles (`sharkfin handle`)
 
 Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by whichever agent is currently primary for a project, so people can mention the project without knowing which runtime is active. Messages are still authored by the concrete identity.

@@ -110,6 +110,12 @@ func (c *RESTClient) SendMessageResult(ctx context.Context, channel, body string
 		if len(opts.AttachmentIDs) > 0 {
 			reqBody["attachment_ids"] = opts.AttachmentIDs
 		}
+		if opts.IdempotencyKey != "" {
+			reqBody["idempotency_key"] = opts.IdempotencyKey
+		}
+		if opts.Mentions != nil {
+			reqBody["mentions"] = opts.Mentions
+		}
 	}
 	var out SentMessage
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages"

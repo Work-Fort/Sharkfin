@@ -85,6 +85,8 @@ interface MessageProps {
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
+  /** The sender supplied `mentions`; mention-like body text does not count. */
+  mentionsExplicit?: boolean;
   reactions?: ReactionGroup[];
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
@@ -314,6 +316,7 @@ export function Message(props: MessageProps) {
     const me = props.currentUsername;
     if (!me || props.from === me) return false;
     if (props.mentions?.includes(me)) return true;
+    if (props.mentionsExplicit) return false;
     const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(props.body);
   });
@@ -325,10 +328,15 @@ export function Message(props: MessageProps) {
           // Reactive: in Scope the username and handles resolve after the
           // first render, and handle holders change live (handle.changed).
           const handle = () => props.handlesBySlug?.get(seg.value);
-          const isSelf = () =>
-            seg.value.toLowerCase() === 'all' ||
-            props.currentUsername === seg.value ||
-            Boolean(props.currentUsername && handle()?.holder === props.currentUsername);
+          const isSelf = () => {
+            const me = props.currentUsername;
+            const self = props.currentUsername === seg.value || Boolean(me && handle()?.holder === me);
+            if (props.mentionsExplicit) {
+              // Live messages list the handle itself; history lists its holder.
+              return self && Boolean(props.mentions?.some((m) => m === seg.value || m === me));
+            }
+            return self || seg.value.toLowerCase() === 'all';
+          };
           const handleTitle = () => {
             const h = handle();
             if (!h) return undefined;

@@ -25,6 +25,7 @@ func populateSource(t *testing.T, s domain.Store) {
 
 	parentID, _, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
 	s.SendMessage(devID, bob.ID, "reply to alice", &parentID, nil, nil)
+	s.SendMessageOnce(domain.NewMessage{ChannelID: devID, IdentityID: alice.ID, Body: "literal @all", MentionsExplicit: true})
 
 	s.OpenDM(alice.ID, bob.ID, "bob")
 	dm, _ := s.GetChannelByName("dm-alice-bob")
@@ -146,6 +147,9 @@ func TestImportDataRoundtrip(t *testing.T) {
 		}
 
 		// Mentions
+		if dstMsg.MentionsExplicit != srcMsg.MentionsExplicit {
+			t.Errorf("msg[%d] mentions_explicit = %v, want %v", i, dstMsg.MentionsExplicit, srcMsg.MentionsExplicit)
+		}
 		if len(dstMsg.Mentions) != len(srcMsg.Mentions) {
 			t.Errorf("msg[%d] mentions: got %v, want %v", i, dstMsg.Mentions, srcMsg.Mentions)
 		}

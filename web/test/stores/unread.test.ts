@@ -255,4 +255,23 @@ describe('createUnreadStore', () => {
     expect(client.markRead).toHaveBeenCalledWith('sharkfin');
     expect(store.entryUnread()).toBeNull();
   });
+
+  it('ignores body mentions when the sender supplied an explicit list', async () => {
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue([]);
+    let store!: ReturnType<typeof createUnreadStore>;
+    createRoot(() => {
+      store = createUnreadStore(client, () => 'general', undefined, () => 'kazw');
+    });
+    await flushPromises();
+
+    const base = {
+      channel: 'random', channelType: 'channel', from: 'flow',
+      sentAt: '2026-12-15T09:00:00Z', mentionsExplicit: true,
+    };
+    client._emit('message', { ...base, id: 1, body: 'hey @kazw' });
+    expect(store.unreads()[0]).toMatchObject({ unreadCount: 1, mentionCount: 0 });
+    client._emit('message', { ...base, id: 2, body: 'hey', mentions: ['kazw'] });
+    expect(store.unreads()[0]).toMatchObject({ unreadCount: 2, mentionCount: 1 });
+  });
 });

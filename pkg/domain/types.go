@@ -34,6 +34,9 @@ var (
 	ErrMaxChannelDepth = errors.New("sub-channels cannot be nested more than 2 levels deep")
 	// ErrInvalidParentChannel is returned when creating a sub-channel under a DM or non-channel.
 	ErrInvalidParentChannel = errors.New("parent must be a top-level non-DM channel")
+	// ErrIdempotencyKeyConflict is returned when a sender reuses an idempotency
+	// key in a different channel.
+	ErrIdempotencyKeyConflict = errors.New("idempotency key already used in another channel")
 	// ErrMessageNotFound is returned when a requested message does not exist.
 	ErrMessageNotFound = errors.New("message not found")
 	// ErrInvalidReactionEmoji is returned when a reaction emoji is empty or invalid.
@@ -274,11 +277,35 @@ type Message struct {
 	Body       string
 	ThreadID   *int64
 	Mentions   []string
-	Reactions  []ReactionGroup
-	Metadata   *string // JSON string, nullable
+	// MentionsExplicit means the sender supplied the mention list, so text in
+	// Body that looks like a mention is not one.
+	MentionsExplicit bool
+	Reactions        []ReactionGroup
+	Metadata         *string // JSON string, nullable
 	// Attachments are hydrated by the store on read paths (ordered by position).
 	Attachments []Attachment
 	CreatedAt   time.Time
+}
+
+// NewMessage is a message to store with SendMessageOnce.
+type NewMessage struct {
+	ChannelID          int64
+	IdentityID         string
+	Body               string
+	ThreadID           *int64
+	MentionIdentityIDs []string
+	MentionsExplicit   bool
+	Metadata           *string
+	AttachmentIDs      []string
+	// IdempotencyKey is unique per IdentityID; nil disables deduplication.
+	IdempotencyKey *string
+}
+
+// SendResult identifies the stored message. Duplicate means it already existed.
+type SendResult struct {
+	ID        int64
+	Seq       int64
+	Duplicate bool
 }
 
 // Attachment statuses.

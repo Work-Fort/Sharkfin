@@ -26,6 +26,14 @@ const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
 const MAX_SUGGESTIONS = 10;
 
+/**
+ * Whether the sender supplied the mention list (`mentions_explicit` on the wire).
+ * Body text that looks like a mention must then not count as one.
+ */
+export function hasExplicitMentions(msg: object): boolean {
+  return (msg as { mentionsExplicit?: boolean }).mentionsExplicit === true;
+}
+
 export const BROADCAST_MENTIONS: ReadonlySet<string> = new Set(['all']);
 
 /**
