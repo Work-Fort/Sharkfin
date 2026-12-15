@@ -184,7 +184,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
               </void-empty>
             }
           >
-            <void-list class="sf-quick-switcher__list" dividers>
+            <void-list class="sf-quick-switcher__list">
               <For each={items()}>
                 {(item, idx) => (
                   <void-list-item
@@ -225,9 +225,6 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
           </Show>
         </void-stack>
       </void-dialog-body>
-      <void-dialog-actions>
-        <void-button variant="ghost" on:void-click={props.onClose}>Close</void-button>
-      </void-dialog-actions>
     </void-dialog>
   );
 }

@@ -1035,15 +1035,22 @@ body,
   --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 15%, var(--void-color-bg));
   --void-list-item-ink-selected: var(--void-color-text);
 }
-.sf-sidebar void-list-item {
+.sf-quick-switcher__list {
+  --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
+  --void-list-item-ink-selected: var(--void-color-text);
+}
+.sf-sidebar void-list-item,
+.sf-quick-switcher__list void-list-item {
   border: 1px solid transparent;
 }
-.sf-sidebar void-list-item[selected] {
+.sf-sidebar void-list-item[selected],
+.sf-quick-switcher__list void-list-item[selected] {
   border-color: var(--void-color-accent);
   box-shadow: inset 3px 0 0 var(--void-color-accent);
   font-weight: var(--void-weight-semibold, 600);
 }
-.sf-sidebar void-list-item[selected] .sf-channel__hash {
+.sf-sidebar void-list-item[selected] .sf-channel__hash,
+.sf-quick-switcher__list void-list-item[selected] .sf-channel__hash {
   color: var(--void-color-text);
 }
 
@@ -1060,30 +1067,17 @@ void-compose-input-suggestions > void-option[active] {
   font-weight: var(--void-weight-semibold, 600);
 }
 
-/* The quick switcher list draws dividers with borders, so use an outline. */
-.sf-quick-switcher__list {
-  --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
-  --void-list-item-ink-selected: var(--void-color-text);
-}
-.sf-quick-switcher__list void-list-item[selected] {
-  outline: 1px solid var(--void-color-accent);
-  outline-offset: -1px;
-  box-shadow: inset 3px 0 0 var(--void-color-accent);
-  font-weight: var(--void-weight-semibold, 600);
-}
-
 /* Forced colors paints transparent borders and drops shadows. */
 @media (forced-colors: active) {
   .sf-sidebar void-list-item,
+  .sf-quick-switcher__list void-list-item,
   void-compose-input-suggestions > void-option {
     border-color: Canvas;
   }
   .sf-sidebar void-list-item[selected],
+  .sf-quick-switcher__list void-list-item[selected],
   void-compose-input-suggestions > void-option[active] {
     border-color: Highlight;
-  }
-  .sf-quick-switcher__list void-list-item[selected] {
-    outline-color: Highlight;
   }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render } from 'solid-js/web';
+import '@voidable/ui';
 import { QuickSwitcher } from '../../src/components/quick-switcher';
 
 function renderInto(component: () => any) {
@@ -105,5 +106,99 @@ describe('QuickSwitcher', () => {
     const names = Array.from(el.querySelectorAll('.sf-picker__name')).map((n) => n.textContent);
     expect(names).toEqual(['e-mention', 'd-starred', 'c-unread', 'b-joined', 'a-unjoined']);
     expect(el.querySelectorAll('[aria-label="Starred"]')).toHaveLength(1);
+  });
+
+  it('moves the selected row with the arrow keys and wraps', () => {
+    const el = renderInto(() => (
+      <QuickSwitcher
+        open={true}
+        channels={channels}
+        dms={[]}
+        unreads={[]}
+        users={[]}
+        activeChannel="general"
+        currentUsername="kazw"
+        onSelect={() => {}}
+        onClose={() => {}}
+      />
+    ));
+    const stack = el.querySelector('void-stack') as HTMLElement;
+    const press = (key: string) => stack.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    // `selected` may be set as a property (upgraded element) or an attribute.
+    const selected = () =>
+      Array.from(el.querySelectorAll<HTMLElement & { selected?: boolean }>('void-list-item'))
+        .filter((row) => row.selected ?? row.hasAttribute('selected'))
+        .map((row) => row.querySelector('.sf-picker__name')?.textContent);
+
+    expect(selected()).toEqual(['general']);
+    press('ArrowDown');
+    expect(selected()).toEqual(['infrastructure']);
+    press('ArrowUp');
+    press('ArrowUp');
+    expect(selected()).toEqual(['sharkfin']);
+  });
+
+  describe('dialog chrome', () => {
+    let cleanup: (() => void) | undefined;
+
+    beforeAll(() => {
+      // jsdom has no modal dialog support.
+      HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+      HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+    });
+
+    afterEach(() => {
+      cleanup?.();
+      cleanup = undefined;
+    });
+
+    async function mountOpen(onClose: () => void) {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const dispose = render(() => (
+        <QuickSwitcher
+          open={true}
+          channels={channels}
+          dms={dms}
+          unreads={unreads}
+          users={users}
+          activeChannel="general"
+          currentUsername="kazw"
+          onSelect={() => {}}
+          onClose={onClose}
+        />
+      ), container);
+      cleanup = () => { dispose(); container.remove(); };
+      const dialog = container.querySelector('void-dialog') as HTMLElement & { updateComplete: Promise<unknown> };
+      await dialog.updateComplete;
+      return dialog;
+    }
+
+    it('has no list dividers and no redundant Close button', async () => {
+      const dialog = await mountOpen(() => {});
+      const list = dialog.querySelector('.sf-quick-switcher__list') as HTMLElement;
+      expect(list).toBeTruthy();
+      expect(list.hasAttribute('dividers')).toBe(false);
+      expect(dialog.querySelector('void-dialog-actions')).toBeNull();
+      expect(dialog.querySelector('void-button')).toBeNull();
+    });
+
+    it('closes from the × button', async () => {
+      const onClose = vi.fn();
+      const dialog = await mountOpen(onClose);
+      (dialog.shadowRoot!.querySelector('button[part="close"]') as HTMLButtonElement).click();
+      await dialog.updateComplete;
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('closes on Escape', async () => {
+      const onClose = vi.fn();
+      const dialog = await mountOpen(onClose);
+      dialog.querySelector('void-input')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true }),
+      );
+      await dialog.updateComplete;
+      expect(onClose).toHaveBeenCalledOnce();
+    });
   });
 });
