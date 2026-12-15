@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { SharkfinClient } from "../src/client.js";
+import { SharkfinError } from "../src/errors.js";
+
+/** Scriptable XMLHttpRequest; the browser's real one is covered by the web e2e tests. */
+class FakeXHR {
+  static last: FakeXHR;
+  static created = 0;
+  method = "";
+  url = "";
+  headers: Record<string, string> = {};
+  body: unknown;
+  status = 0;
+  responseText = "";
+  replyHeaders: Record<string, string> = {};
+  withCredentials = false;
+  aborted = false;
+  upload: { onprogress?: (e: unknown) => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  onloadend?: () => void;
+  constructor() {
+    FakeXHR.last = this;
+    FakeXHR.created++;
+  }
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name.toLowerCase()] = value;
+  }
+  getResponseHeader(name: string) {
+    return this.replyHeaders[name] ?? null;
+  }
+  send(body: unknown) {
+    this.body = body;
+  }
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
+    this.onloadend?.();
+  }
+  reply(status: number, text: string, headers: Record<string, string> = {}) {
+    this.status = status;
+    this.responseText = text;
+    this.replyHeaders = headers;
+    this.onload?.();
+    this.onloadend?.();
+  }
+}
+
+const wire = { id: "a1", filename: "a.png", content_type: "image/png", size_bytes: 4, inline: true, url: "/media/a1?sig=x" };
+const ok = JSON.stringify({ attachment: wire });
+
+function setup(fetchImpl = vi.fn(async () => new Response(ok, { status: 201 }))) {
+  FakeXHR.created = 0;
+  vi.stubGlobal("XMLHttpRequest", FakeXHR);
+  const client = new SharkfinClient("wss://h/forts/x/api/sharkfin/ws", { token: "t", fetch: fetchImpl as typeof fetch });
+  return { client, fetchImpl };
+}
+
+const file = () => new File([new Uint8Array(4)], "a.png", { type: "image/png" });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("uploadAttachment with onProgress", () => {
+  it("sends the same request as fetch and reports progress", async () => {
+    const { client, fetchImpl } = setup();
+    const onProgress = vi.fn();
+    const body = file();
+    const viaXHR = client.uploadAttachment("dm/x", body, { width: 2, onProgress });
+    const xhr = FakeXHR.last;
+    xhr.upload.onprogress!({ loaded: 1, total: 4, lengthComputable: true });
+    xhr.upload.onprogress!({ loaded: 4, total: 0, lengthComputable: false });
+    xhr.reply(201, ok);
+    const a = await viaXHR;
+    expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 4 }], [{ loaded: 4, total: 4 }]]);
+    expect(a.url).toBe("https://h/forts/x/api/sharkfin/media/a1?sig=x");
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    expect(await client.uploadAttachment("dm/x", body, { width: 2 })).toEqual(a);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(xhr.method).toBe(init.method);
+    expect(xhr.url).toBe(url);
+    expect(url.startsWith("https://h/forts/x/api/sharkfin/api/v1/channels/dm%2Fx/attachments?")).toBe(true);
+    expect(xhr.headers).toEqual(Object.fromEntries(init.headers as Headers));
+    expect(xhr.headers).toEqual({ authorization: "Bearer t", "content-type": "image/png" });
+    expect(xhr.body).toBe(body);
+    expect(xhr.withCredentials).toBe(false);
+    expect(init.credentials).toBe("same-origin");
+  });
+
+  it("keeps using fetch without onProgress, for other bodies, or without XMLHttpRequest", async () => {
+    const { client, fetchImpl } = setup();
+    const onProgress = vi.fn();
+    await client.uploadAttachment("general", file());
+    await client.uploadAttachment("general", new Uint8Array(4), { filename: "a", onProgress });
+    vi.stubGlobal("XMLHttpRequest", undefined);
+    await client.uploadAttachment("general", file(), { onProgress });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(FakeXHR.created).toBe(0);
+  });
+
+  it("gives the same errors as fetch, with Retry-After", async () => {
+    const headers = { "Retry-After": "60" };
+    const { client } = setup(vi.fn(async () => new Response("slow down\n", { status: 429, headers })));
+    const viaFetch = await client.uploadAttachment("general", file()).catch((e) => e);
+    const p = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    FakeXHR.last.reply(429, "slow down\n", headers);
+    const viaXHR = await p;
+    for (const err of [viaFetch, viaXHR]) {
+      expect(err).toBeInstanceOf(SharkfinError);
+      expect(err).toMatchObject({ status: 429, retryAfter: 60, serverMessage: "HTTP 429: slow down" });
+    }
+
+    const date = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    FakeXHR.last.reply(503, "", { "Retry-After": new Date(Date.now() + 30_000).toUTCString() });
+    const { retryAfter } = await date;
+    expect(retryAfter).toBeGreaterThanOrEqual(28);
+    expect(retryAfter).toBeLessThanOrEqual(30);
+  });
+
+  it("rejects with a TypeError on network failure and on bad JSON rejects instead of hanging", async () => {
+    const { client } = setup();
+    const p = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    FakeXHR.last.onerror!();
+    expect(await p).toBeInstanceOf(TypeError);
+    const bad = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    FakeXHR.last.reply(200, "<html>");
+    expect(await bad).toBeInstanceOf(SyntaxError);
+  });
+
+  it("aborts through the signal", async () => {
+    const { client } = setup();
+    const ctl = new AbortController();
+    const p = client.uploadAttachment("general", file(), { onProgress: () => {}, signal: ctl.signal }).catch((e) => e);
+    ctl.abort();
+    expect((await p).name).toBe("AbortError");
+    expect(FakeXHR.last.aborted).toBe(true);
+
+    const before = FakeXHR.created;
+    const early = client.uploadAttachment("general", file(), { onProgress: () => {}, signal: ctl.signal });
+    expect((await early.catch((e) => e)).name).toBe("AbortError");
+    expect(FakeXHR.created).toBe(before);
+  });
+});

@@ -189,6 +189,12 @@ export type AttachmentDisposition = "inline" | "attachment";
 /** Upload body accepted by uploadAttachment. Blobs/Files and streams are not buffered. */
 export type AttachmentBody = Blob | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array>;
 
+/** Bytes sent so far by an upload. */
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+}
+
 /** Options for uploadAttachment. */
 export interface UploadOptions {
   /** File name. Defaults to File.name when uploading a File. */
@@ -200,6 +206,12 @@ export interface UploadOptions {
   height?: number;
   durationMs?: number;
   signal?: AbortSignal;
+  /**
+   * Called as bytes are sent. Needs a Blob/File body and XMLHttpRequest
+   * (browsers); otherwise the upload uses fetch and this is never called.
+   * Uploads with progress use XMLHttpRequest even when ClientOptions.fetch is set.
+   */
+  onProgress?: (progress: UploadProgress) => void;
 }
 
 /** Server media settings from GET /api/v1/media/config. Only `enabled` is set when media is disabled. */

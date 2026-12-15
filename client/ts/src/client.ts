@@ -35,6 +35,7 @@ import type {
   AttachmentDisposition,
   AttachmentBody,
   UploadOptions,
+  UploadProgress,
   MediaConfig,
   HistoryOptions,
   UnreadOptions,
@@ -96,6 +97,23 @@ export function resolveUrl(baseUrl: string, url: string): string {
     return baseUrl.replace(/\/+$/, "") + url;
   }
   return url;
+}
+
+/** Parse a Retry-After header (delay in seconds, or an HTTP date) into seconds from now. */
+function parseRetryAfter(value: string | null): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** Turn an HTTP reply into parsed JSON (undefined when empty), or throw SharkfinError on non-2xx. */
+function parseHttpReply(status: number, text: string, retryAfter: string | null): unknown {
+  if (status < 200 || status > 299) {
+    throw new SharkfinError(`HTTP ${status}: ${text.trim()}`, status, parseRetryAfter(retryAfter));
+  }
+  return text ? JSON.parse(text) : undefined;
 }
 
 /** Derive the HTTP base URL from a WebSocket URL (ws→http, wss→https, trailing /ws removed). */
@@ -307,15 +325,57 @@ export class SharkfinClient extends Emitter {
   private async http(path: string, init: RequestInit & { duplex?: "half" } = {}): Promise<unknown> {
     const fetchImpl = this.opts.fetch ?? globalThis.fetch;
     if (!fetchImpl) throw new Error("client: fetch is not available; pass opts.fetch");
-    const headers = new Headers(init.headers);
+    const headers = this.httpHeaders(init.headers);
+    const res = await fetchImpl(this.baseUrl + path, { credentials: "same-origin", ...init, headers });
+    return parseHttpReply(res.status, await res.text(), res.headers.get("Retry-After"));
+  }
+
+  private httpHeaders(init?: HeadersInit): Headers {
+    const headers = new Headers(init);
     const token = this.opts.token ?? this.opts.apiKey;
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    const res = await fetchImpl(this.baseUrl + path, { credentials: "same-origin", ...init, headers });
-    const text = await res.text();
-    if (!res.ok) {
-      throw new SharkfinError(`HTTP ${res.status}: ${text.trim()}`, res.status);
-    }
-    return text ? JSON.parse(text) : undefined;
+    return headers;
+  }
+
+  /**
+   * POST a Blob with XMLHttpRequest, which unlike fetch reports upload
+   * progress. Auth, errors and aborts behave as in http(): XHR sends cookies to
+   * the same origin only, as fetch does with credentials "same-origin".
+   */
+  private xhrUpload(
+    path: string,
+    body: Blob,
+    contentType: string,
+    onProgress: (progress: UploadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const abortError = () => signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+      if (signal?.aborted) {
+        reject(abortError());
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      const onAbort = () => xhr.abort();
+      xhr.open("POST", this.baseUrl + path);
+      this.httpHeaders({ "Content-Type": contentType }).forEach((value, name) => xhr.setRequestHeader(name, value));
+      xhr.upload.onprogress = (e) => {
+        onProgress({ loaded: e.loaded, total: e.lengthComputable ? e.total : body.size });
+      };
+      xhr.onload = () => {
+        try {
+          resolve(parseHttpReply(xhr.status, xhr.responseText, xhr.getResponseHeader("Retry-After")));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      // Same error type as a failed fetch.
+      xhr.onerror = () => reject(new TypeError("Failed to upload: network error"));
+      xhr.onabort = () => reject(abortError());
+      xhr.onloadend = () => signal?.removeEventListener("abort", onAbort);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      xhr.send(body);
+    });
   }
 
   private async request(type: string, d?: unknown): Promise<unknown> {
@@ -476,7 +536,8 @@ export class SharkfinClient extends Emitter {
    * Upload a file to a channel as a pending attachment (HTTP POST
    * /api/v1/channels/{channel}/attachments). Blobs/Files and ReadableStreams
    * are streamed by fetch rather than buffered. Pass the returned id in
-   * SendOptions.attachmentIds to attach it to a message.
+   * SendOptions.attachmentIds to attach it to a message. Set
+   * UploadOptions.onProgress to follow a Blob/File upload in browsers.
    */
   async uploadAttachment(channel: string, data: AttachmentBody, opts: UploadOptions = {}): Promise<Attachment> {
     const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
@@ -486,6 +547,11 @@ export class SharkfinClient extends Emitter {
     if (opts.height != null) q.set("height", String(opts.height));
     if (opts.durationMs != null) q.set("duration_ms", String(opts.durationMs));
     const contentType = opts.contentType || blob?.type || "application/octet-stream";
+    const path = `/api/v1/channels/${encodeURIComponent(channel)}/attachments?${q.toString()}`;
+    if (opts.onProgress && blob && typeof XMLHttpRequest !== "undefined") {
+      const res = (await this.xhrUpload(path, blob, contentType, opts.onProgress, opts.signal)) as { attachment: unknown };
+      return this.toAttachment(res.attachment);
+    }
     const init: RequestInit & { duplex?: "half" } = {
       method: "POST",
       headers: { "Content-Type": contentType },
@@ -494,10 +560,7 @@ export class SharkfinClient extends Emitter {
     };
     // Streaming request bodies require half-duplex mode.
     if (typeof ReadableStream !== "undefined" && data instanceof ReadableStream) init.duplex = "half";
-    const res = (await this.http(
-      `/api/v1/channels/${encodeURIComponent(channel)}/attachments?${q.toString()}`,
-      init,
-    )) as { attachment: unknown };
+    const res = (await this.http(path, init)) as { attachment: unknown };
     return this.toAttachment(res.attachment);
   }
 

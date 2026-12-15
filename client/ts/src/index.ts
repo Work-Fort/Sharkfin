@@ -36,6 +36,7 @@ export type {
   AttachmentDisposition,
   AttachmentBody,
   UploadOptions,
+  UploadProgress,
   MediaConfig,
   HistoryOptions,
   UnreadOptions,
