@@ -4,6 +4,7 @@ import type { Handle, Message as Msg, ReadCursor } from '@workfort/sharkfin-clie
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
+import { isBotType } from '../lib/identity-type';
 import { Message } from './message';
 
 interface MessageAreaProps {
@@ -45,7 +46,7 @@ const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
 
 function isStructuredMessage(msg: Msg): boolean {
   return (
-    msg.fromType === 'service' ||
+    isBotType(msg.fromType) ||
     msg.from === 'alertmanager' ||
     ALERT_LINE_RE.test(msg.body)
   );

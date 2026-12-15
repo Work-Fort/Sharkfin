@@ -8,15 +8,18 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 func newUserCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "user",
-		Short: "Inspect, deactivate, or reactivate user and agent identities",
+		Short: "Inspect, retype, deactivate, or reactivate user and agent identities",
 	}
 	cmd.AddCommand(
 		newUserListCmd(),
+		newUserSetTypeCmd(),
 		newUserDeactivateCmd(),
 		newUserReactivateCmd(),
 	)
@@ -52,6 +55,34 @@ func newUserListCmd() *cobra.Command {
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", ident.Username, ident.Type, ident.Role, status, deactivatedAt)
 			}
 			return w.Flush()
+		},
+	}
+}
+
+func newUserSetTypeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "set-type <username> <user|agent|service>",
+		Short: "Set an identity's type (service marks an integration, shown as a bot)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			username, identType := strings.TrimSpace(args[0]), strings.TrimSpace(args[1])
+			if username == "" {
+				return fmt.Errorf("username is required")
+			}
+			if err := domain.ValidateIdentityType(identType); err != nil {
+				return err
+			}
+			s, err := openStore()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+
+			if err := s.SetUserType(username, identType); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Set type of %q to %s\n", username, identType)
+			return nil
 		},
 	}
 }

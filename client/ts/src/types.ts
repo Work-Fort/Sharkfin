@@ -240,6 +240,8 @@ export interface PresenceUpdate {
   state?: PresenceState;
   /** Work item the user reported via set_state (`work_item`). */
   workItem?: string;
+  /** New identity type, sent only when an admin changed it. */
+  type?: string;
 }
 
 /** Alias of PresenceUpdate. */

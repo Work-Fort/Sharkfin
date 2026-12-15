@@ -17,6 +17,7 @@ import {
   type AutocompleteTrigger,
   type MentionPresenceStatus,
 } from '../lib/mentions';
+import { IdentityBadge } from './identity-badge';
 
 interface InputBarProps {
   channel: string;
@@ -549,9 +550,7 @@ export function InputBar(props: InputBarProps) {
                         <>
                           <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
                           <span class="sf-autocomplete__name">{uItem().user.username}</span>
-                          <Show when={uItem().user.type && uItem().user.type !== 'user'}>
-                            <void-badge size="sm" variant="outline" color="info">{uItem().user.type}</void-badge>
-                          </Show>
+                          <IdentityBadge type={uItem().user.type} />
                           <void-spacer />
                           <void-status-dot status={uItem().status} />
                         </>

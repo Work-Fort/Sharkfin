@@ -283,6 +283,19 @@ func TestAdminUserDeactivationAndChannelArchiveCommands(t *testing.T) {
 	require.NoError(t, reactCmd.Execute())
 	require.Contains(t, reactOut.String(), "Reactivated identity \"alice\"")
 
+	// Mark an identity as a bot; unknown types are rejected.
+	typeCmd := NewAdminCmd()
+	var typeOut bytes.Buffer
+	typeCmd.SetOut(&typeOut)
+	typeCmd.SetArgs([]string{"user", "set-type", "alice", "service", "--db", dbPath})
+	require.NoError(t, typeCmd.Execute())
+	require.Contains(t, typeOut.String(), "Set type of \"alice\" to service")
+	badTypeCmd := NewAdminCmd()
+	badTypeCmd.SetOut(&bytes.Buffer{})
+	badTypeCmd.SetErr(&bytes.Buffer{})
+	badTypeCmd.SetArgs([]string{"user", "set-type", "alice", "bot", "--db", dbPath})
+	require.ErrorContains(t, badTypeCmd.Execute(), "want user, agent, or service")
+
 	// Archive and unarchive channel.
 	archCmd := NewAdminCmd()
 	var archOut bytes.Buffer

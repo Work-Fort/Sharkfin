@@ -1253,14 +1253,18 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	req.Type = strings.TrimSpace(req.Type)
-	if req.Type == "" {
-		http.Error(w, "type is required", http.StatusBadRequest)
+	if err := domain.ValidateIdentityType(req.Type); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if err := h.store.SetUserType(targetUsername, req.Type); err != nil {
 		log.Error("rest: set user type", "user", targetUsername, "type", req.Type, "err", err)
 		http.Error(w, "set user type failed", http.StatusInternalServerError)
 		return
+	}
+	if h.hub != nil && req.Type != target.Type {
+		target.Type = req.Type
+		h.hub.BroadcastIdentityType(presenceEntryFor(h.hub, h.presence, *target))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"username": targetUsername,

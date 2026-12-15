@@ -43,6 +43,21 @@ describe('createUserStore', () => {
     expect(bob?.online).toBe(true);
   });
 
+  it('applies an identity type change without touching lastSeen', async () => {
+    const client = createMockClient();
+    client.users.mockResolvedValue([
+      { username: 'bob', online: false, type: 'agent', lastSeen: '2026-03-15T09:00:00Z' },
+    ]);
+    let store!: ReturnType<typeof createUserStore>;
+    createRoot(() => {
+      store = createUserStore(client);
+    });
+    await flushPromises();
+
+    client._emit('presence', { username: 'bob', status: 'offline', type: 'service' } as PresenceUpdate);
+    expect(store.users()[0]).toMatchObject({ type: 'service', online: false, lastSeen: '2026-03-15T09:00:00Z' });
+  });
+
   it('updates user state on presence event', async () => {
     const client = createMockClient();
     client.users.mockResolvedValue([

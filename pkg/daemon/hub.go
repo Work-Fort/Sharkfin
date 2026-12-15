@@ -520,30 +520,40 @@ func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
 // optional work item is included when non-empty. Offline events carry no
 // state, except "waking" (a wake is in flight for an offline user).
 func (h *Hub) BroadcastPresence(username string, online bool, state string, workItem ...string) {
-	d := map[string]interface{}{
-		"username": username,
-	}
 	wi := ""
 	if len(workItem) > 0 {
 		wi = workItem[0]
 	}
+	h.sendPresence(username, presencePayload(username, online, state, wi))
+}
+
+// BroadcastIdentityType announces an admin's identity type change as a presence
+// event with the user's unchanged presence plus the new type.
+func (h *Hub) BroadcastIdentityType(e PresenceEntry) {
+	d := presencePayload(e.Username, e.Online, e.State, e.WorkItem)
+	d["type"] = e.Type
+	h.sendPresence(e.Username, d)
+}
+
+func presencePayload(username string, online bool, state, workItem string) map[string]interface{} {
+	d := map[string]interface{}{
+		"username": username,
+		"status":   "offline",
+	}
 	if online {
 		d["status"] = "online"
+	}
+	if online || state == PresenceStateWaking {
 		d["state"] = state
-		if wi != "" {
-			d["work_item"] = wi
-		}
-	} else {
-		d["status"] = "offline"
-		if state == PresenceStateWaking {
-			d["state"] = state
-			if wi != "" {
-				d["work_item"] = wi
-			}
+		if workItem != "" {
+			d["work_item"] = workItem
 		}
 	}
-	event := wsEnvelope{Type: "presence", D: d}
-	data, _ := json.Marshal(event)
+	return d
+}
+
+func (h *Hub) sendPresence(username string, d map[string]interface{}) {
+	data, _ := json.Marshal(wsEnvelope{Type: "presence", D: d})
 
 	h.mu.RLock()
 	defer h.mu.RUnlock()

@@ -2,6 +2,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import type { User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { IdentityBadge } from './identity-badge';
 
 interface UserPickerDialogProps {
   title: string;
@@ -74,9 +75,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                       alt={u.username}
                     />
                     <span class="sf-picker__name">{u.username}</span>
-                    <Show when={u.type && u.type !== 'user'}>
-                      <void-badge size="sm" variant="outline" color="info">{u.type}</void-badge>
-                    </Show>
+                    <IdentityBadge type={u.type} />
                     <void-status-dot status={presenceStatus(u)} />
                   </void-list-item>
                 )}

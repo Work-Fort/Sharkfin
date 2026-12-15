@@ -101,7 +101,7 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 
 - **OpenID Connect (`--oidc-issuer`)**: Validates OIDC JWTs (with multi-audience support via `--oidc-client-id` + `--oidc-audiences` and optional custom CA bundle via `--oidc-ca-cert`) using a disk-cached JWKS (`--jwks-cache-file`) so the daemon remains operational across IdP outages. Browser Authorization Code + PKCE flows are exposed at `/auth/login`, `/auth/callback`, `/auth/logout`, and `/auth/logout/callback`.
 - **Revocable Sessions (`/api/v1/auth/session`)**: Clients (mobile/desktop apps, SPAs) can exchange valid OIDC/mTLS credentials via `POST /api/v1/auth/session` for a long-lived revocable `sf_sess_` bearer token (default TTL `720h`, configurable via `--session-ttl`), inspect it with `GET`, and revoke it with `DELETE`.
-- **Dedicated Agent mTLS Listener (`--mtls-addr`)**: Terminates mutual TLS with `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`, and `--mtls-san-suffix`, dynamically reloading certificates via `GetConfigForClient` and attributing messages from agent certificates (`from_type: "agent"`).
+- **Dedicated Agent mTLS Listener (`--mtls-addr`)**: Terminates mutual TLS with `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`, and `--mtls-san-suffix`, dynamically reloading certificates via `GetConfigForClient` and attributing messages from agent certificates (`from_type: "agent"`, or `"service"` once an admin marks the identity as a bot).
 - **Notification Stream (`GET /notifications/subscribe`)**: WebSocket stream supporting `?since=<id>` / `Last-Event-ID` missed-message replay, `ping_interval`/`pong_timeout` query tuning (defaults `60s`/`150s`), and JSON `{"type":"ping"}` → `{"type":"pong"}` keepalives.
 - **Explicit JWKS URL (`--oidc-jwks-url`)**: Fetches signing keys from this URL without contacting the issuer; tokens must still carry `--oidc-issuer` as `iss`. Browser sign-in is unavailable (`503`) in this configuration.
 - **Local WorkFort mode (`--local-mode`)**: On first start, imports the `workfort.local-seed/v1` seed (identities, hashed keys, OIDC settings and an initial DB policy), then ignores it once the database has a policy. It refuses to start without a policy, refuses a seed readable by group or others, and cannot be combined with `--policy-file`.
@@ -127,6 +127,21 @@ sharkfin policy check policy.hujson [policy-tests.hujson]
   "mentions": ["pylon"]
 }
 ```
+
+## Agents and Bots
+
+- **Agent** (`type: "agent"`): an LLM-controlled participant that reads and answers messages. Every new client-certificate identity starts as one.
+- **Bot** (`type: "service"`): an integration that posts on its own, such as a CI or workflow service, `alertmanager`, or `sharkfin-bot`. The web UI gives its messages a filled `bot` pill and a light blue background with a blue border; messages that mention you keep the mention style.
+
+An admin marks an identity as a bot on the server host:
+
+```bash
+sharkfin admin user set-type <username> service
+```
+
+or remotely with `PUT /api/v1/admin/identities/{username}/type` and `{"type": "service"}` (requires `manage_roles`), which also updates open web clients. Use `agent` to undo it. Accepted types are `user`, `agent` and `service`.
+
+The mark applies to past messages and survives certificate logins. Types asserted by an identity provider (OIDC or Passport) are still taken from each login. Permissions follow the identity's role, not its type: policy groups decide the role, and a bot in none of the groups that map to a role gets the built-in `bot` role, which unlike `agent` lacks `invite_channel` but has `create_channel`.
 
 ## Role Handles (`sharkfin handle`)
 

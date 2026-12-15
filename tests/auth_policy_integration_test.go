@@ -420,6 +420,46 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 	require.Equal(t, "general", notif.Channel)
 	require.Equal(t, "agent status ok", notif.Body)
 	require.Equal(t, "passive", notif.Urgency)
+
+	// Once an admin marks it as a bot, the type survives later certificate
+	// logins and its messages still notify, mention, and count as unread.
+	require.NoError(t, store.SetUserType("agent-example", domain.IdentityTypeService))
+	for _, body := range []string{"build done", "@alice please review"} {
+		msgBody, _ := json.Marshal(map[string]string{"body": body})
+		postResp, err := agentClient.Post("https://"+mtlsAddr+"/api/v1/channels/general/messages", "application/json", bytes.NewReader(msgBody))
+		require.NoError(t, err)
+		postResp.Body.Close()
+		require.Equal(t, http.StatusCreated, postResp.StatusCode)
+
+		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, raw, err := conn.ReadMessage()
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, &notif))
+		require.Equal(t, "service", notif.FromType)
+		require.Equal(t, body, notif.Body)
+	}
+	require.Equal(t, "active", notif.Urgency)
+
+	ident, err := store.GetIdentityByUsername("agent-example")
+	require.NoError(t, err)
+	require.Equal(t, domain.IdentityTypeService, ident.Type)
+	require.Equal(t, domain.RoleAgent, ident.Role)
+
+	alice, err := store.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	general, err := store.GetChannelByName("general")
+	require.NoError(t, err)
+	counts, err := store.GetUnreadCounts(alice.ID)
+	require.NoError(t, err)
+	found := false
+	for _, c := range counts {
+		if c.Channel == general.Name {
+			found = true
+			require.Equal(t, 3, c.UnreadCount)
+			require.Equal(t, 1, c.MentionCount)
+		}
+	}
+	require.True(t, found)
 }
 
 func TestIntegration_WatchesAndNotifyEndpointsWithPolicy(t *testing.T) {

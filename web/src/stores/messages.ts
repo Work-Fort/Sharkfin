@@ -5,6 +5,7 @@ import type {
   Message,
   BroadcastMessage,
   ChannelRenamed,
+  PresenceUpdate,
   ReactionEvent,
   ReactionGroup,
 } from '@workfort/sharkfin-client';
@@ -195,6 +196,18 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       prev.map((m) => (m.channel === ev.oldName ? { ...m, channel: ev.newName } : m)),
     );
   };
+  const onPresence = (raw: unknown) => {
+    const { username, type } = raw as PresenceUpdate;
+    if (!type) return;
+    setMessages((prev) =>
+      prev.some((m) => m.from === username && m.fromType !== type)
+        ? prev.map((m) => (m.from === username ? { ...m, fromType: type } : m))
+        : prev,
+    );
+  };
+  client.on?.('presence', onPresence);
+  onCleanup(() => client.off?.('presence', onPresence));
+
   client.on?.('channel.renamed', onRenamed);
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
