@@ -18,6 +18,10 @@ var (
 	// ErrClosed is returned when operations are attempted on a closed client.
 	ErrClosed = errors.New("client: closed")
 
+	// ErrUnsupported is returned when an option is not available on the
+	// client's transport.
+	ErrUnsupported = errors.New("client: not supported by this transport")
+
 	// ErrBadRequest wraps HTTP 400 responses.
 	ErrBadRequest = errors.New("client: bad request")
 

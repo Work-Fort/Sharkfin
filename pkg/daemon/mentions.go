@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 
@@ -113,6 +114,64 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 	}
 
 	return identityIDs, usernames
+}
+
+// normalizeMentionList validates an explicit mention list, dropping an optional
+// leading "@" and duplicates. "all" is not supported in explicit lists.
+func normalizeMentionList(names []string) ([]string, error) {
+	seen := make(map[string]bool, len(names))
+	out := make([]string, 0, len(names))
+	for _, raw := range names {
+		name := strings.TrimPrefix(strings.TrimSpace(raw), "@")
+		if name == "" {
+			return nil, errors.New("mentions must not contain empty names")
+		}
+		if strings.EqualFold(name, "all") {
+			return nil, errors.New("mentions must not contain \"all\"")
+		}
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// resolveMentionList resolves names from normalizeMentionList to usernames,
+// role handles and mention groups. An unheld handle resolves to nobody; names
+// that match nothing, or only a deactivated user, are returned as unresolved.
+func resolveMentionList(store domain.Store, names []string) (identityIDs, usernames, unresolved []string, err error) {
+	seenIDs := make(map[string]bool)
+	add := func(id string) {
+		if !seenIDs[id] {
+			seenIDs[id] = true
+			identityIDs = append(identityIDs, id)
+		}
+	}
+	for _, name := range names {
+		if identity, err := store.GetIdentityByUsername(name); err == nil {
+			if identity.IsDeactivated() {
+				unresolved = append(unresolved, name)
+				continue
+			}
+			add(identity.ID)
+			usernames = append(usernames, identity.Username)
+			continue
+		}
+		if _, err := store.GetMentionGroup(name); err != nil {
+			unresolved = append(unresolved, name)
+			continue
+		}
+		expanded, err := store.ExpandMentionGroups([]string{name})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		usernames = append(usernames, name)
+		for _, id := range expanded[name] {
+			add(id)
+		}
+	}
+	return identityIDs, usernames, unresolved, nil
 }
 
 func isTargetMentioned(username, identityID string, mentions, mentionIdentityIDs []string) bool {

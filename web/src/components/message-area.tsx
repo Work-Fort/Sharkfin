@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import type { Handle, Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
+import { hasExplicitMentions } from '../lib/mentions';
 import { Message } from './message';
 
 interface MessageAreaProps {
@@ -530,6 +531,7 @@ export function MessageArea(props: MessageAreaProps) {
                     sentAt={msg.sentAt}
                     continuation={isContinuation()}
                     mentions={msg.mentions}
+                    mentionsExplicit={hasExplicitMentions(msg)}
                     reactions={msg.reactions}
                     canReact={props.canReact}
                     onToggleReaction={props.onToggleReaction}

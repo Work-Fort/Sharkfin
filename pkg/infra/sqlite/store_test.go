@@ -1220,7 +1220,7 @@ func TestImportMessage(t *testing.T) {
 	uid := upsertIdentity(t, s, "uuid-alice", "alice")
 	chID, _ := s.CreateChannel("dev", true, []string{uid}, "channel")
 	ts := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	msgID, err := s.ImportMessage(chID, uid, "old message", nil, nil, ts, 0)
+	msgID, err := s.ImportMessage(chID, uid, "old message", nil, nil, ts, 0, false)
 	if err != nil {
 		t.Fatalf("import message: %v", err)
 	}
@@ -1242,7 +1242,7 @@ func TestImportMessageWithMentions(t *testing.T) {
 	bobID := upsertIdentity(t, s, "uuid-bob", "bob")
 	chID, _ := s.CreateChannel("dev", true, []string{aliceID, bobID}, "channel")
 	ts := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	msgID, err := s.ImportMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, ts, 0)
+	msgID, err := s.ImportMessage(chID, aliceID, "hey @bob", nil, []string{bobID}, ts, 0, false)
 	if err != nil {
 		t.Fatalf("import message: %v", err)
 	}

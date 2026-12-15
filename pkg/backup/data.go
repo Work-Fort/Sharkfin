@@ -48,13 +48,15 @@ type BackupMessage struct {
 	ID int `json:"id"`
 	// Seq is the per-channel sequential number. Omitted by legacy backups;
 	// import then allocates the next seq for the channel.
-	Seq       int64     `json:"seq,omitempty"`
-	Channel   string    `json:"channel"`
-	From      string    `json:"from"`
-	Body      string    `json:"body"`
-	ThreadID  *int      `json:"thread_id"`
-	Mentions  []string  `json:"mentions"`
-	CreatedAt time.Time `json:"created_at"`
+	Seq      int64    `json:"seq,omitempty"`
+	Channel  string   `json:"channel"`
+	From     string   `json:"from"`
+	Body     string   `json:"body"`
+	ThreadID *int     `json:"thread_id"`
+	Mentions []string `json:"mentions"`
+	// MentionsExplicit means Mentions came from the sender, not the body.
+	MentionsExplicit bool      `json:"mentions_explicit,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // BackupRole represents a role in the backup.

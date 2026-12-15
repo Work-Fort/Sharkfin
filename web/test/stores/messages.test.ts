@@ -703,4 +703,21 @@ describe('createMessageStore per-channel seq', () => {
       expect.objectContaining({ id: 300, seq: 42, body: 'live' }),
     ]);
   });
+
+  it('keeps the explicit mention flag on live broadcast messages', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([]);
+    const store = setup(client);
+    await flushPromises();
+    client._emit('message', {
+      id: 301,
+      channel: 'general',
+      channelType: 'channel',
+      from: 'flow',
+      body: '@all',
+      sentAt: '2026-12-15T03:01:00Z',
+      mentionsExplicit: true,
+    });
+    expect(store.messages()[0]).toMatchObject({ id: 301, mentionsExplicit: true });
+  });
 });

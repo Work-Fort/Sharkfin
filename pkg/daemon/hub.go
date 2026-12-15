@@ -299,6 +299,9 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	if len(mentions) > 0 {
 		d["mentions"] = mentions
 	}
+	if msg.MentionsExplicit {
+		d["mentions_explicit"] = true
+	}
 	if msg.Metadata != nil {
 		d["metadata"] = *msg.Metadata
 	}

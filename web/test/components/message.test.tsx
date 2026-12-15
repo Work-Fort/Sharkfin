@@ -729,4 +729,31 @@ describe('Message inline timestamps', () => {
     el.querySelector('void-button[aria-label="Copy message text"]')!.dispatchEvent(new CustomEvent('void-click'));
     expect(writeText).toHaveBeenCalledWith(`at ${iso}`);
   });
+
+  it('does not self-highlight body text outside an explicit mention list', () => {
+    const handles = new Map([
+      ['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'kazw', holderOnline: true }],
+    ]);
+    const render = (mentions?: string[]) =>
+      renderInto(() => (
+        <Message
+          from="flow"
+          body="@all @kazw @sharkfin"
+          sentAt="2026-12-15T09:14:00Z"
+          mentions={mentions}
+          mentionsExplicit
+          currentUsername="kazw"
+          knownUsers={new Set(['kazw', 'bob', 'sharkfin'])}
+          handlesBySlug={handles}
+        />
+      ));
+    for (const mentions of [undefined, ['bob']]) {
+      const el = render(mentions);
+      expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
+      expect(el.querySelector('.sf-mention--self')).toBeFalsy();
+    }
+    const listed = render(['sharkfin']);
+    expect([...listed.querySelectorAll('.sf-mention--self')].map((e) => e.textContent)).toEqual(['@sharkfin']);
+    expect(render(['kazw']).querySelector('.sf-msg--mentioned')).toBeTruthy();
+  });
 });

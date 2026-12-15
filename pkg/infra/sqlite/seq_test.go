@@ -207,10 +207,10 @@ func TestImportMessageSeq(t *testing.T) {
 	ts := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	// Preserved seq (with a gap) advances last_seq.
-	_, err = s.ImportMessage(ch, alice, "a", nil, nil, ts, 3)
+	_, err = s.ImportMessage(ch, alice, "a", nil, nil, ts, 3, false)
 	require.NoError(t, err)
 	// Legacy (seq 0) allocates the next number.
-	_, err = s.ImportMessage(ch, alice, "b", nil, nil, ts, 0)
+	_, err = s.ImportMessage(ch, alice, "b", nil, nil, ts, 0, false)
 	require.NoError(t, err)
 	_, seq, err := s.SendMessage(ch, alice, "c", nil, nil, nil)
 	require.NoError(t, err)

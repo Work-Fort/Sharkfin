@@ -8,6 +8,7 @@ import type {
   ReactionEvent,
   ReactionGroup,
 } from '@workfort/sharkfin-client';
+import { hasExplicitMentions } from '../lib/mentions';
 
 function stringArraysEqual(a?: string[], b?: string[]): boolean {
   if (a === b) return true;
@@ -44,6 +45,7 @@ function messageEqual(a: Message, b: Message): boolean {
     a.sentAt === b.sentAt &&
     a.threadId === b.threadId &&
     stringArraysEqual(a.mentions, b.mentions) &&
+    hasExplicitMentions(a) === hasExplicitMentions(b) &&
     reactionsEqual(a.reactions, b.reactions)
   );
 }
@@ -178,6 +180,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
             sentAt: msg.sentAt,
             threadId: msg.threadId,
             mentions: msg.mentions,
+            ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
           },
         ];
       });

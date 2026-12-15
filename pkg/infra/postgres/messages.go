@@ -3,6 +3,7 @@ package postgres
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,22 +19,83 @@ func (s *Store) SendMessage(channelID int64, identityID string, body string, thr
 // SendMessageWithAttachments inserts a message and binds pending attachments
 // to it in one transaction.
 func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, metadata *string, attachmentIDs []string) (int64, int64, error) {
+	res, err := s.SendMessageOnce(domain.NewMessage{
+		ChannelID:          channelID,
+		IdentityID:         identityID,
+		Body:               body,
+		ThreadID:           threadID,
+		MentionIdentityIDs: mentionIdentityIDs,
+		Metadata:           metadata,
+		AttachmentIDs:      attachmentIDs,
+	})
+	return res.ID, res.Seq, err
+}
+
+// SendMessageOnce inserts a message. See domain.MessageStore.
+func (s *Store) SendMessageOnce(m domain.NewMessage) (domain.SendResult, error) {
+	if m.IdempotencyKey != nil {
+		if res, found, err := s.findByIdempotencyKey(m); err != nil || found {
+			return res, err
+		}
+	}
+	id, seq, err := s.insertMessage(m)
+	if errors.Is(err, errIdempotencyKeyTaken) {
+		// A concurrent send with this key won; its message is committed.
+		res, found, err := s.findByIdempotencyKey(m)
+		if err == nil && !found {
+			err = fmt.Errorf("send message: %w", errIdempotencyKeyTaken)
+		}
+		return res, err
+	}
+	if err != nil {
+		return domain.SendResult{}, err
+	}
+	return domain.SendResult{ID: id, Seq: seq}, nil
+}
+
+// errIdempotencyKeyTaken reports that the insert lost to an existing message
+// with the same sender and idempotency key.
+var errIdempotencyKeyTaken = errors.New("idempotency key already used")
+
+// findByIdempotencyKey looks up the sender's earlier message with m's key. It
+// returns ErrIdempotencyKeyConflict when that message is in another channel.
+func (s *Store) findByIdempotencyKey(m domain.NewMessage) (domain.SendResult, bool, error) {
+	var channelID int64
+	res := domain.SendResult{Duplicate: true}
+	err := s.db.QueryRow(
+		"SELECT id, seq, channel_id FROM messages WHERE identity_id = $1 AND idempotency_key = $2",
+		m.IdentityID, *m.IdempotencyKey,
+	).Scan(&res.ID, &res.Seq, &channelID)
+	if err == sql.ErrNoRows {
+		return domain.SendResult{}, false, nil
+	}
+	if err != nil {
+		return domain.SendResult{}, false, fmt.Errorf("find idempotency key: %w", err)
+	}
+	if channelID != m.ChannelID {
+		return domain.SendResult{}, false, domain.ErrIdempotencyKeyConflict
+	}
+	return res, true, nil
+}
+
+// insertMessage stores m, its mentions and attachments in one transaction.
+func (s *Store) insertMessage(m domain.NewMessage) (int64, int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, 0, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
-	if threadID != nil {
+	if m.ThreadID != nil {
 		var parentChannelID int64
 		var parentThreadID *int64
 		err := tx.QueryRow(
-			"SELECT channel_id, thread_id FROM messages WHERE id = $1", *threadID,
+			"SELECT channel_id, thread_id FROM messages WHERE id = $1", *m.ThreadID,
 		).Scan(&parentChannelID, &parentThreadID)
 		if err != nil {
-			return 0, 0, fmt.Errorf("parent message not found: %d", *threadID)
+			return 0, 0, fmt.Errorf("parent message not found: %d", *m.ThreadID)
 		}
-		if parentChannelID != channelID {
+		if parentChannelID != m.ChannelID {
 			return 0, 0, fmt.Errorf("parent message is in a different channel")
 		}
 		if parentThreadID != nil {
@@ -43,21 +105,27 @@ func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, b
 
 	// Allocate the per-channel seq atomically inside the insert tx. Never
 	// MAX(seq)+1: the counter row update serializes concurrent senders.
-	seq, err := allocSeq(tx, channelID)
+	seq, err := allocSeq(tx, m.ChannelID)
 	if err != nil {
 		return 0, 0, err
 	}
 
 	var msgID int64
 	err = tx.QueryRow(
-		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, metadata) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-		channelID, seq, identityID, body, threadID, metadata,
+		`INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, metadata, idempotency_key, mentions_explicit)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		 ON CONFLICT (identity_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+		 RETURNING id`,
+		m.ChannelID, seq, m.IdentityID, m.Body, m.ThreadID, m.Metadata, m.IdempotencyKey, m.MentionsExplicit,
 	).Scan(&msgID)
+	if err == sql.ErrNoRows {
+		return 0, 0, errIdempotencyKeyTaken
+	}
 	if err != nil {
 		return 0, 0, fmt.Errorf("send message: %w", err)
 	}
 
-	for _, id := range mentionIdentityIDs {
+	for _, id := range m.MentionIdentityIDs {
 		if _, err := tx.Exec(
 			"INSERT INTO message_mentions (message_id, identity_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
 			msgID, id,
@@ -66,7 +134,7 @@ func (s *Store) SendMessageWithAttachments(channelID int64, identityID string, b
 		}
 	}
 
-	if err := bindAttachments(tx, msgID, identityID, channelID, attachmentIDs); err != nil {
+	if err := bindAttachments(tx, msgID, m.IdentityID, m.ChannelID, m.AttachmentIDs); err != nil {
 		return 0, 0, err
 	}
 
@@ -149,7 +217,7 @@ func (s *Store) ListReactions(messageID int64) ([]domain.ReactionGroup, error) {
 
 // ImportMessage inserts a message with an explicit created_at timestamp.
 // Used by the backup import to preserve original message timestamps.
-func (s *Store) ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64) (int64, error) {
+func (s *Store) ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64, mentionsExplicit bool) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin tx: %w", err)
@@ -168,8 +236,8 @@ func (s *Store) ImportMessage(channelID int64, identityID string, body string, t
 
 	var msgID int64
 	err = tx.QueryRow(
-		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-		channelID, seq, identityID, body, threadID, createdAt,
+		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, created_at, mentions_explicit) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+		channelID, seq, identityID, body, threadID, createdAt, mentionsExplicit,
 	).Scan(&msgID)
 	if err != nil {
 		return 0, fmt.Errorf("import message: %w", err)
@@ -367,6 +435,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 	}
 	for i := range out {
 		out[i].Mentions = msgs[i].Mentions
+		out[i].MentionsExplicit = msgs[i].MentionsExplicit
 		out[i].Attachments = msgs[i].Attachments
 	}
 	return out, nil
@@ -554,10 +623,11 @@ func (s *Store) loadMentions(messages []domain.Message) error {
 	}
 
 	query := fmt.Sprintf(`
-		SELECT mm.message_id, i.username
-		FROM message_mentions mm
-		JOIN identities i ON mm.identity_id = i.id
-		WHERE mm.message_id IN (%s)
+		SELECT m.id, m.mentions_explicit, i.username
+		FROM messages m
+		LEFT JOIN message_mentions mm ON mm.message_id = m.id
+		LEFT JOIN identities i ON mm.identity_id = i.id
+		WHERE m.id IN (%s)
 	`, strings.Join(placeholders, ","))
 
 	rows, err := s.db.Query(query, ids...)
@@ -568,12 +638,16 @@ func (s *Store) loadMentions(messages []domain.Message) error {
 
 	for rows.Next() {
 		var msgID int64
-		var username string
-		if err := rows.Scan(&msgID, &username); err != nil {
+		var explicit bool
+		var username sql.NullString
+		if err := rows.Scan(&msgID, &explicit, &username); err != nil {
 			return fmt.Errorf("scan mention: %w", err)
 		}
 		if idx, ok := idxMap[msgID]; ok {
-			messages[idx].Mentions = append(messages[idx].Mentions, username)
+			messages[idx].MentionsExplicit = explicit
+			if username.Valid {
+				messages[idx].Mentions = append(messages[idx].Mentions, username.String)
+			}
 		}
 	}
 	return rows.Err()
@@ -596,10 +670,11 @@ func loadMentionsTx(tx *sql.Tx, messages []domain.Message) error {
 	}
 
 	query := fmt.Sprintf(`
-		SELECT mm.message_id, i.username
-		FROM message_mentions mm
-		JOIN identities i ON mm.identity_id = i.id
-		WHERE mm.message_id IN (%s)
+		SELECT m.id, m.mentions_explicit, i.username
+		FROM messages m
+		LEFT JOIN message_mentions mm ON mm.message_id = m.id
+		LEFT JOIN identities i ON mm.identity_id = i.id
+		WHERE m.id IN (%s)
 	`, strings.Join(placeholders, ","))
 
 	rows, err := tx.Query(query, ids...)
@@ -610,12 +685,16 @@ func loadMentionsTx(tx *sql.Tx, messages []domain.Message) error {
 
 	for rows.Next() {
 		var msgID int64
-		var username string
-		if err := rows.Scan(&msgID, &username); err != nil {
+		var explicit bool
+		var username sql.NullString
+		if err := rows.Scan(&msgID, &explicit, &username); err != nil {
 			return fmt.Errorf("scan mention: %w", err)
 		}
 		if idx, ok := idxMap[msgID]; ok {
-			messages[idx].Mentions = append(messages[idx].Mentions, username)
+			messages[idx].MentionsExplicit = explicit
+			if username.Valid {
+				messages[idx].Mentions = append(messages[idx].Mentions, username.String)
+			}
 		}
 	}
 	return rows.Err()

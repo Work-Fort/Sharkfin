@@ -419,7 +419,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		Attachments: attachments,
 	}
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
-	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), message)
+	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionCandidates(message))
 
 	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq)), nil
 }

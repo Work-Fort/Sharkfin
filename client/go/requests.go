@@ -4,6 +4,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 )
 
@@ -90,6 +91,9 @@ func (c *Client) SendMessage(ctx context.Context, channel, body string, opts *Se
 // SendMessageResult sends a message and returns its global id and
 // per-channel seq.
 func (c *Client) SendMessageResult(ctx context.Context, channel, body string, opts *SendOpts) (*SentMessage, error) {
+	if opts != nil && (opts.IdempotencyKey != "" || opts.Mentions != nil) {
+		return nil, fmt.Errorf("%w: SendOpts.IdempotencyKey and Mentions require RESTClient", ErrUnsupported)
+	}
 	d := map[string]any{
 		"channel": channel,
 		"body":    body,
