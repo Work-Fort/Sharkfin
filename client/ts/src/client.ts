@@ -3,6 +3,7 @@ import { Emitter } from "./emitter.js";
 import { SharkfinError } from "./errors.js";
 import type {
   User,
+  UserUpdated,
   Channel,
   NotifyLevel,
   ChannelRenamed,
@@ -16,6 +17,7 @@ import type {
   ReactionResult,
   ReactionEvent,
   Message,
+  MessageMetadata,
   BroadcastMessage,
   PresenceUpdate,
   PresenceState,
@@ -67,6 +69,21 @@ function toCamelArray<T>(arr: unknown): T[] {
   // Older daemons send null for an empty list.
   if (!Array.isArray(arr)) return [];
   return arr.map((item) => toCamel<T>(item));
+}
+
+/** Decode message metadata (a JSON string on the wire). Anything but an object yields undefined. */
+function parseMetadata(raw: unknown): MessageMetadata | undefined {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as MessageMetadata)
+    : undefined;
 }
 
 /**
@@ -194,6 +211,9 @@ export class SharkfinClient extends Emitter {
           case "presence":
             this.emit("presence", toCamel<PresenceUpdate>(env.d));
             break;
+          case "user.updated":
+            this.emit("user.updated", toCamel<UserUpdated>(env.d));
+            break;
           case "reaction.added":
           case "reaction.removed":
             this.emit(env.type, toCamel<ReactionEvent>(env.d));
@@ -265,11 +285,16 @@ export class SharkfinClient extends Emitter {
     return a;
   }
 
-  /** Camel-case a wire message, including nested attachments. */
-  private toMessage<T extends { attachments?: Attachment[] }>(raw: unknown): T {
+  /** Camel-case a wire message, including nested attachments and metadata. */
+  private toMessage<T extends { attachments?: Attachment[]; metadata?: MessageMetadata }>(raw: unknown): T {
     const m = toCamel<T>(raw);
     if (m && Array.isArray(m.attachments)) {
       m.attachments = m.attachments.map((a) => this.toAttachment(a));
+    }
+    if (m && "metadata" in m) {
+      const metadata = parseMetadata(m.metadata);
+      if (metadata) m.metadata = metadata;
+      else delete m.metadata;
     }
     return m;
   }

@@ -126,4 +126,38 @@ describe('createUserStore', () => {
     expect(agent()?.state).toBe('waking');
     expect(agent()?.workItem).toBe('wi_4');
   });
+
+  it('updates and clears user metadata on user.updated', async () => {
+    const client = createMockClient();
+    client.users.mockResolvedValue([
+      { username: 'alice', online: true, type: 'agent', state: 'working', metadata: { model: 'm1' } },
+      { username: 'bob', online: true, type: 'user' },
+    ]);
+    let store!: ReturnType<typeof createUserStore>;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      store = createUserStore(client);
+    });
+    await flushPromises();
+    const alice = () => store.users().find((u) => u.username === 'alice');
+
+    client._emit('user.updated', { username: 'alice', metadata: { model: 'm2', runtime: 'r' } });
+    expect(alice()).toEqual({
+      username: 'alice', online: true, type: 'agent', state: 'working', metadata: { model: 'm2', runtime: 'r' },
+    });
+    expect(store.users()[1]?.metadata).toBeUndefined();
+
+    // Presence changes keep it.
+    client._emit('presence', { username: 'alice', status: 'offline' } as PresenceUpdate);
+    expect(alice()?.metadata).toEqual({ model: 'm2', runtime: 'r' });
+
+    client._emit('user.updated', { username: 'alice', metadata: null });
+    expect(alice()?.metadata).toBeUndefined();
+    client._emit('user.updated', { username: 'alice', metadata: {} });
+    expect(alice()?.metadata).toBeUndefined();
+
+    dispose();
+    expect(client.off).toHaveBeenCalledWith('user.updated', expect.any(Function));
+  });
 });

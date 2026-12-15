@@ -151,6 +151,7 @@ type Identity struct {
 	Role          string
 	CreatedAt     time.Time
 	DeactivatedAt *time.Time
+	Metadata      *string // Self-published IdentityMetadata JSON, nil when unset
 }
 
 // IsDeactivated reports whether the identity has been deactivated by an admin.

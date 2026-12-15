@@ -11,6 +11,8 @@ type User struct {
 	WorkItem string `json:"work_item,omitempty"`
 	// LastSeen is the last connect/disconnect/state change (RFC3339 UTC).
 	LastSeen string `json:"last_seen,omitempty"`
+	// Metadata is the user's self-published metadata (model, runtime, ...).
+	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 // PresenceConnections counts a user's live connections per surface.
@@ -63,6 +65,9 @@ type Message struct {
 	Reactions []ReactionGroup `json:"reactions,omitempty"`
 	// Attachments lists media attached to the message, in order.
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Metadata is the message's metadata as a JSON string. Its
+	// "sender_metadata" key holds the sender's metadata at send time.
+	Metadata *string `json:"metadata,omitempty"`
 }
 
 // BroadcastMessage is the payload of a message.new server push.
@@ -80,6 +85,9 @@ type BroadcastMessage struct {
 	Mentions    []string `json:"mentions,omitempty"`
 	// Attachments lists media attached to the message, in order.
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Metadata is the message's metadata as a JSON string. Its
+	// "sender_metadata" key holds the sender's metadata at send time.
+	Metadata *string `json:"metadata,omitempty"`
 }
 
 // Attachment is an uploaded media file, either pending (returned by
@@ -169,6 +177,13 @@ type PresenceUpdate struct {
 	State    string `json:"state,omitempty"`
 	// Type is the new identity type, set only when an admin changed it.
 	Type string `json:"type,omitempty"`
+}
+
+// UserUpdate is the payload of a user.updated server push. Metadata is nil
+// when the user cleared it.
+type UserUpdate struct {
+	Username string         `json:"username"`
+	Metadata map[string]any `json:"metadata"`
 }
 
 // UnreadCount is one entry in the unread_counts response.

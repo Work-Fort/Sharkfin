@@ -3,6 +3,8 @@ export { SharkfinClient, resolveUrl } from "./client.js";
 export { SharkfinError } from "./errors.js";
 export type {
   User,
+  UserMetadata,
+  UserUpdated,
   Channel,
   NotifyLevel,
   ChannelRenamed,
@@ -15,6 +17,7 @@ export type {
   ReactionResult,
   ReactionEvent,
   Message,
+  MessageMetadata,
   BroadcastMessage,
   PresenceUpdate,
   PresenceEvent,

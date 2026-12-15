@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup } from 'solid-js';
-import type { SharkfinClient, User, PresenceUpdate } from '@workfort/sharkfin-client';
+import type { SharkfinClient, User, PresenceUpdate, UserUpdated } from '@workfort/sharkfin-client';
 
 export function createUserStore(client: SharkfinClient) {
   const [users, setUsers] = createSignal<User[]>([]);
@@ -30,6 +30,14 @@ export function createUserStore(client: SharkfinClient) {
   };
   client.on('presence', handler);
   onCleanup(() => client.off('presence', handler));
+
+  const onUserUpdated = (raw: unknown) => {
+    const { username, metadata } = raw as UserUpdated;
+    const next = metadata && Object.keys(metadata).length > 0 ? metadata : undefined;
+    setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, metadata: next } : u)));
+  };
+  client.on('user.updated', onUserUpdated);
+  onCleanup(() => client.off('user.updated', onUserUpdated));
 
   return { users, setUsers };
 }

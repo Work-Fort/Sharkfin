@@ -737,4 +737,20 @@ describe('createMessageStore per-channel seq', () => {
     });
     expect(store.messages()[0]).toMatchObject({ id: 301, mentionsExplicit: true });
   });
+
+  it('keeps message metadata on loaded and live messages', async () => {
+    const client = createMockClient();
+    const metadata = { sender_metadata: { model: 'm1' } };
+    client.history.mockResolvedValue([{ id: 1, from: 'a', body: 'x', sentAt: '2026-12-14T10:00:00Z', metadata }]);
+    const [active] = createSignal('general');
+    let store!: ReturnType<typeof createMessageStore>;
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+    client._emit('message', {
+      id: 2, channel: 'general', channelType: 'channel', from: 'a', body: 'y', sentAt: '2026-12-14T10:00:01Z', metadata,
+    } as BroadcastMessage);
+    expect(store.messages().map((m) => m.metadata)).toEqual([metadata, metadata]);
+  });
 });

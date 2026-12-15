@@ -182,6 +182,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
             threadId: msg.threadId,
             mentions: msg.mentions,
             ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
+            ...(msg.metadata ? { metadata: msg.metadata } : {}),
           },
         ];
       });

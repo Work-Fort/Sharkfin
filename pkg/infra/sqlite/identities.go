@@ -77,7 +77,7 @@ func (s *Store) UpsertIdentity(authID, username, displayName, identityType, role
 func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {
 	var i domain.Identity
 	var deactivatedAt sql.NullTime
-	if err := scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt, &deactivatedAt); err != nil {
+	if err := scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt, &deactivatedAt, &i.Metadata); err != nil {
 		return domain.Identity{}, err
 	}
 	if deactivatedAt.Valid {
@@ -89,7 +89,7 @@ func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {
 
 func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
 	row := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities WHERE id = ?", id,
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities WHERE id = ?", id,
 	)
 	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
@@ -103,7 +103,7 @@ func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
 
 func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error) {
 	row := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities WHERE username = ?", username,
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities WHERE username = ?", username,
 	)
 	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
@@ -117,7 +117,7 @@ func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error)
 
 func (s *Store) ListIdentities() ([]domain.Identity, error) {
 	rows, err := s.db.Query(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at FROM identities ORDER BY username",
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities ORDER BY username",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
@@ -169,6 +169,22 @@ func (s *Store) SetIdentityDeactivated(username string, deactivated bool) (*doma
 		return nil, fmt.Errorf("commit identity deactivation: %w", err)
 	}
 	return s.GetIdentityByID(identityID)
+}
+
+// SetIdentityMetadata stores an identity's metadata JSON; nil clears it.
+func (s *Store) SetIdentityMetadata(id string, metadata *string) error {
+	res, err := s.db.Exec("UPDATE identities SET metadata = ? WHERE id = ?", metadata, id)
+	if err != nil {
+		return fmt.Errorf("set identity metadata: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set identity metadata: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("identity not found: %s", id)
+	}
+	return nil
 }
 
 // IsEmpty reports whether the identities table has no rows.

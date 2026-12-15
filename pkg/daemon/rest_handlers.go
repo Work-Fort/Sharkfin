@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -57,6 +58,8 @@ type RESTHandler struct {
 	bootstrap *auth.BootstrapSuperAdmins
 	presence  listenChecker
 	media     *MediaService
+
+	metadataMu sync.Mutex // serializes identity metadata updates
 }
 
 // SetMedia enables attachment endpoints and URL issuance on payloads.
@@ -607,6 +610,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		b, _ := json.Marshal(req.Metadata)
 		s := string(b)
 		metadataStr = &s
+	}
+	if metadataStr, err = domain.StampSenderMetadata(metadataStr, identity.Metadata); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	sentAt := time.Now()

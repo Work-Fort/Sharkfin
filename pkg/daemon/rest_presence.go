@@ -31,6 +31,8 @@ type userListEntry struct {
 	State    string     `json:"state,omitempty"`
 	WorkItem string     `json:"work_item,omitempty"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// Metadata is the user's self-published metadata object, if any.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
 // presenceEntryFor builds the presence entry for one identity.
@@ -59,6 +61,10 @@ func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identit
 			continue
 		}
 		e := presenceEntryFor(hub, presence, ident)
+		var metadata json.RawMessage
+		if ident.Metadata != nil {
+			metadata = json.RawMessage(*ident.Metadata)
+		}
 		list = append(list, userListEntry{
 			Username: e.Username,
 			Online:   e.Online,
@@ -66,6 +72,7 @@ func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identit
 			State:    e.State,
 			WorkItem: e.WorkItem,
 			LastSeen: e.LastSeen,
+			Metadata: metadata,
 		})
 	}
 	return list

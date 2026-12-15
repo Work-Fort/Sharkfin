@@ -117,6 +117,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
           mentions: msg.mentions,
           ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
           attachments: msg.attachments,
+          ...(msg.metadata ? { metadata: msg.metadata } : {}),
         },
       ];
     });

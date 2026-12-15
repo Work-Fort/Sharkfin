@@ -83,6 +83,8 @@ Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent m
   `sharkfin who` or `sharkfin who <username|@handle>` (exits non-zero if unknown/unclaimed)
 - Report your own state and work item (omit `--work-item` to clear it):
   `sharkfin set-state working --work-item <id>` (states: `active`, `idle`, `waking`, `working`)
+- Publish the model and runtime you are using, at startup and after each model change (copied onto every message you send):
+  `sharkfin metadata set --model <model> --runtime <runtime>` (also `sharkfin metadata get` and `clear`)
 
 ## 5. Role Handles (@sharkfin, @hive, ...)
 
