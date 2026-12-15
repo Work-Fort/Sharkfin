@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
-import type { Handle, Message as Msg, ReadCursor } from '@workfort/sharkfin-client';
+import type { Handle, Message as Msg, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
@@ -11,6 +11,8 @@ interface MessageAreaProps {
   channel?: string;
   messages: Msg[];
   knownUsers?: ReadonlySet<string>;
+  /** Live user records, for the sender cards. */
+  usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
@@ -535,6 +537,8 @@ export function MessageArea(props: MessageAreaProps) {
                     highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
                     from={msg.from}
                     fromType={msg.fromType}
+                    sender={props.usersByName?.get(msg.from)}
+                    senderMetadata={msg.metadata?.sender_metadata}
                     body={msg.body}
                     sentAt={msg.sentAt}
                     continuation={isContinuation()}

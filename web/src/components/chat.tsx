@@ -337,7 +337,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           setInfoMessageId(null);
           return;
         }
-        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open], void-hover-card[open]')) {
           return;
         }
         // The Latest feed is read-only: Escape there must not mark a hidden channel read.
@@ -476,6 +476,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const knownUsers = createMemo(
     () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
   );
+  const usersByName = createMemo(() => new Map(users.users().map((u) => [u.username, u])));
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
@@ -651,6 +652,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 channel={channels.activeChannel()}
                 messages={messages.messages()}
                 knownUsers={knownUsers()}
+                usersByName={usersByName()}
                 handlesBySlug={handlesBySlug()}
                 knownChannels={knownChannels()}
                 onSelectChannel={(ch) => channels.setActiveChannel(ch)}
@@ -851,6 +853,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   channel={`latest-feed:${feed!.filter()}`}
                   messages={feedMessages()}
                   knownUsers={knownUsers()}
+                  usersByName={usersByName()}
                   handlesBySlug={handlesBySlug()}
                   knownChannels={knownChannels()}
                   onSelectChannel={(ch) => channels.setActiveChannel(ch)}
