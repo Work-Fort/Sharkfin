@@ -8,11 +8,12 @@ import { SettingsDialog } from './components/settings-dialog';
 import { getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
-import { Show, createEffect, createSignal, onMount } from 'solid-js';
+import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { useAuth } from './lib/hooks';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { syncMfeBusyAttribute } from './lib/rollout';
+import { acquireSoundListener } from './lib/sound-listener';
 
 /**
  * The signed-in username in module-federation mode. Sharkfin's own session is
@@ -27,13 +28,31 @@ function useMfUsername() {
   return () => sessionUsername() || user()?.username || '';
 }
 
-function SharkfinApp(props: { connected: boolean; route?: string }) {
-  const username = useMfUsername();
+/**
+ * Holds the shared notification-sound listener for the lifetime of an MFE
+ * root, so chimes keep playing while either the chat or the sidebar is
+ * mounted (and play once when both are).
+ */
+function useSoundListener() {
+  onMount(() => {
+    const release = acquireSoundListener();
+    onCleanup(release);
+  });
+}
+
+/** Keeps the store's username in step with the MFE session username. */
+function useSyncStoreUsername(username: () => string) {
   createEffect(() => {
     // Unconditional: a fort switch resets the session username to '', which
     // must clear the store's copy rather than keep the previous fort's user.
     setCurrentUsername(username());
   });
+}
+
+function SharkfinApp(props: { connected: boolean; route?: string }) {
+  const username = useMfUsername();
+  useSyncStoreUsername(username);
+  useSoundListener();
   return <SharkfinChat connected={props.connected} route={props.route} username={username() || undefined} />;
 }
 
@@ -64,6 +83,7 @@ export const manifest = {
 };
 
 function SidebarContent() {
+  useSoundListener();
   return (
     <Show
       when={!loading()}
@@ -99,6 +119,7 @@ function SidebarLoaded() {
   const { channels, users, unread, permissions } = getStores();
   const canHistory = () => permissions.can('history');
   const username = useMfUsername();
+  useSyncStoreUsername(username);
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
   const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);

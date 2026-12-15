@@ -10,6 +10,7 @@ import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
 import { createFeedStore } from './feed';
 import { resetSessionIdentity } from '../lib/session-identity';
+import { resetSoundListener } from '../lib/sound-listener';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
 const [loading, setLoading] = createSignal(true);
@@ -231,4 +232,5 @@ export function resetStores(): void {
   setLoading(true);
   setCurrentUsername('');
   resetSessionIdentity();
+  resetSoundListener();
 }

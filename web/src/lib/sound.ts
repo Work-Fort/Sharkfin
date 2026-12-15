@@ -8,6 +8,7 @@ export type NotificationSoundKind = 'message' | 'mention';
 const SOUND_STORAGE_KEY = 'sharkfin:sound';
 const COOLDOWN_MS = 1200;
 const MASTER_GAIN = 0.16;
+const RESUME_GRACE_MS = 1500;
 
 interface SoundChannelContext {
   currentUsername: string;
@@ -72,35 +73,55 @@ function getAudioContextCtor(): typeof AudioContext | null {
   return w.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
-function ensureAudioContext(): AudioContext | null {
+/**
+ * True when the context is paused and needs `resume()`. WebKit (Safari,
+ * WebKitGTK) also reports a non-standard `'interrupted'` state, e.g. after the
+ * window loses audio focus or the system sleeps.
+ */
+function needsResume(ctx: AudioContext): boolean {
+  const state = ctx.state as string;
+  return state === 'suspended' || state === 'interrupted';
+}
+
+function resumeContext(ctx: AudioContext): Promise<void> | null {
+  if (!needsResume(ctx) || typeof ctx.resume !== 'function') return null;
+  try {
+    return ctx.resume().catch(() => {});
+  } catch {
+    return null;
+  }
+}
+
+function getOrCreateAudioContext(): AudioContext | null {
   const Ctor = getAudioContextCtor();
   if (!Ctor) return null;
   if (!sharedCtx || sharedCtx.state === 'closed') {
     sharedCtx = new Ctor();
     sharedPulseWave = null;
   }
-  if (sharedCtx.state === 'suspended' && typeof sharedCtx.resume === 'function') {
-    void sharedCtx.resume().catch(() => {});
-  }
   return sharedCtx;
 }
 
-/** Lazily unlocks Web Audio on the first user gesture and tears down listeners automatically. */
+/**
+ * Unlocks Web Audio on user gestures. The listeners stay attached until the
+ * returned cleanup runs: WebKitGTK can move a running context back to
+ * `'suspended'` or `'interrupted'`, and only a later gesture can resume it.
+ * A gesture on an already-running context is a no-op.
+ */
 export function initSoundUnlock(): () => void {
   if (typeof window === 'undefined' || isAndroidShell()) {
     return () => {};
   }
   const unlock = () => {
-    ensureAudioContext();
-    cleanup();
-  };
-  const cleanup = () => {
-    window.removeEventListener('pointerdown', unlock);
-    window.removeEventListener('keydown', unlock);
+    const ctx = getOrCreateAudioContext();
+    if (ctx) void resumeContext(ctx);
   };
   window.addEventListener('pointerdown', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
-  return cleanup;
+  return () => {
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
 }
 
 function getPulseWave(ctx: AudioContext): PeriodicWave | null {
@@ -176,12 +197,32 @@ export function playNotificationSound(
     }
   }
 
-  const ctx = ensureAudioContext();
+  const ctx = getOrCreateAudioContext();
   if (!ctx) return false;
 
+  if (ctx.state === 'running') {
+    lastPlayedAt = nowMs;
+    lastPlayedKind = kind;
+    scheduleChime(ctx, kind);
+    return true;
+  }
+
+  // Suspended or interrupted: tones scheduled now would sit in a frozen
+  // timeline and burst out whenever the context next resumes. Schedule only
+  // if the resume succeeds promptly; otherwise drop this chime.
+  const pending = resumeContext(ctx);
+  if (!pending) return false;
   lastPlayedAt = nowMs;
   lastPlayedKind = kind;
+  void pending.then(() => {
+    if (ctx.state === 'running' && Date.now() - nowMs <= RESUME_GRACE_MS) {
+      scheduleChime(ctx, kind);
+    }
+  });
+  return true;
+}
 
+function scheduleChime(ctx: AudioContext, kind: NotificationSoundKind): void {
   const t0 = ctx.currentTime + 0.01;
   const master = ctx.createGain();
   master.gain.setValueAtTime(MASTER_GAIN, t0);
@@ -222,7 +263,7 @@ export function playNotificationSound(
       duration: 0.125,
       peakGain: 0.55,
     });
-    return true;
+    return;
   }
 
   // 'mention': upbeat Dm7 8-bit funk power-up (D5 + D4 bass -> F5 -> A5 -> B5->C6 shimmer + C5 tri).
@@ -270,7 +311,6 @@ export function playNotificationSound(
     duration: 0.15,
     peakGain: 0.6,
   });
-  return true;
 }
 
 /** Classifies whether an incoming broadcast should play a chime, respecting channel notify levels. */

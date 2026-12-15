@@ -2,9 +2,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from 'solid-js/web';
 
-const h = vi.hoisted(() => ({ client: null as any, stores: null as any }));
+const h = vi.hoisted(() => ({ client: null as any, stores: null as any, play: vi.fn(() => true) }));
 
 vi.mock('../../src/client', () => ({ getClient: () => h.client }));
+
+vi.mock('../../src/lib/sound', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/sound')>()),
+  playNotificationSound: h.play,
+}));
 
 vi.mock('../../src/stores', async () => {
   const { createRoot, createSignal } = await import('solid-js');
@@ -144,5 +149,25 @@ describe('Latest feed view', () => {
     expect(highlighted[0]).toContain('loaded parsed');
     expect(highlighted[1]).toContain('live parsed');
     expect(container.querySelectorAll('.sf-mention--self').length).toBe(2);
+  });
+
+  it('chimes once per live message while the feed is open, without marking anything read', async () => {
+    const container = document.createElement('div');
+    dispose = render(() => <SharkfinChat connected={true} username="bob" />, container);
+    h.stores.channels.setActiveChannel('dev');
+    h.stores.channels.openLatestFeed();
+    await wait();
+    h.client.markRead.mockClear();
+    h.play.mockClear();
+
+    const base = { channelType: 'channel', from: 'alice', sentAt: '2026-12-14T12:00:00Z' };
+    h.client._emit('message', { ...base, id: 30, channel: 'dev', body: 'remembered channel' });
+    h.client._emit('message', { ...base, id: 31, channel: 'ops', body: 'literal @bob', mentionsExplicit: true });
+    h.client._emit('message', { ...base, id: 32, channel: 'ops', body: 'hi', mentions: ['bob'], mentionsExplicit: true });
+    expect(h.play.mock.calls).toEqual([['message'], ['message'], ['mention']]);
+
+    const ops = h.stores.unread.unreads().find((u: any) => u.channel === 'ops');
+    expect(ops.mentionCount).toBe(1);
+    expect(h.client.markRead).not.toHaveBeenCalled();
   });
 });
