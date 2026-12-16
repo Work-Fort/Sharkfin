@@ -24,6 +24,7 @@ let channel: string;
 
 /** One message per kind of file, with enough text around them to scroll. Ten uploads: a user has 30 per minute, for retries too. */
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(150_000); // post() may wait out the upload limit.
   channel = `sizes-${test.info().project.name}-${Date.now().toString(36)}`;
   await request('channel_create', { name: channel, public: true }, getConfig().adminToken);
   await request('channel_join', { channel }, token());
@@ -102,7 +103,8 @@ const misfits = (page: Page) =>
 /** The largest image allowed, in pixels. */
 async function limits(page: Page, size: Size) {
   const { pane, rem } = await page.locator('.sf-messages').evaluate((el) => ({
-    pane: el.getBoundingClientRect().width,
+    // Without a scrollbar that takes room, which CI's browsers show and others lay over the content.
+    pane: el.clientWidth,
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
   }));
   const { share, least, tall } = SIZES[size];

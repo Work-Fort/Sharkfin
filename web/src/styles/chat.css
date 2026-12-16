@@ -379,7 +379,9 @@ void-list-item.sf-channel-item--child {
   z-index: 4;
 }
 .sf-msg__actions-col {
-  min-width: var(--sf-msg-actions);
+  /* Exactly this wide, whatever the font makes of the toolbar (which may stick out to the left): the width files may
+     have is worked out from it. */
+  width: var(--sf-msg-actions);
   /* Files can be below it; only the toolbar itself takes clicks. */
   pointer-events: none;
   flex-shrink: 0;

@@ -36,15 +36,23 @@ export async function post(channel: string, body: string, files: TestFile[], tok
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
   for (const f of files) {
-    const res = await fetch(
-      `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : ''}`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
-        body: new Uint8Array(f.buffer),
-      },
-    );
-    expect(res.ok).toBe(true);
+    const upload = () =>
+      fetch(
+        `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : ''}`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
+          body: new Uint8Array(f.buffer),
+        },
+      );
+    let res = await upload();
+    // A user may upload 30 files a minute. A spec's retries upload its files again, so after a failure the rest of
+    // the suite could hit the limit and fail too: wait for it once instead.
+    if (res.status === 429) {
+      await new Promise((r) => setTimeout(r, (Number(res.headers.get('Retry-After')) || 60) * 1000 + 500));
+      res = await upload();
+    }
+    expect(res.ok, `uploading ${f.name}: ${res.status} ${await res.clone().text()}`).toBe(true);
     ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
   }
   await request('send_message', { channel, body, attachment_ids: ids }, token);
