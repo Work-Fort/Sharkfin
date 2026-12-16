@@ -723,43 +723,22 @@ test.describe('commands from outside the page', () => {
   /**
    * Keeps the handlers the page registers, so a test can call them like the browser would.
    *
-   * Playwright's WebKit has the Media Session API built in but turned off ("Media Session API" is a runtime feature
-   * that its MiniBrowser leaves disabled), so it has no `navigator.mediaSession`. There the page gets a stand-in with
-   * the same `setActionHandler` and `playbackState`, so these tests still check Chat's own handling of the commands
-   * in WebKit; where the browser has the API, the page uses the browser's own.
+   * It wraps `MediaSession.prototype.setActionHandler`, not the method on the `navigator.mediaSession` object the init
+   * script sees: WebKit doesn't keep that JS object alive when only its own property points back to it, so after a
+   * garbage collection `navigator.mediaSession` hands the page a new object without the wrapper and the page's
+   * handlers would go to the browser unseen.
    */
   async function catchHandlers(page: Page): Promise<void> {
     await page.addInitScript(() => {
       const handlers: Record<string, ((d: object) => void) | null> = {};
       (window as any).__remote = handlers;
-      let session = navigator.mediaSession as MediaSession | undefined;
-      if (!session) {
-        const standIn = {
-          metadata: null,
-          playbackState: 'none' as MediaSessionPlaybackState,
-          setActionHandler: (_action: MediaSessionAction, _handler: MediaSessionActionHandler | null) => {},
-          setPositionState: () => {},
-        };
-        Object.defineProperty(Navigator.prototype, 'mediaSession', { configurable: true, get: () => standIn });
-        (window as any).__remoteStandIn = true;
-        session = standIn as unknown as MediaSession;
-      }
-      const original = session.setActionHandler.bind(session);
-      session.setActionHandler = (action, handler) => {
+      if (typeof MediaSession === 'undefined') return;
+      const original = MediaSession.prototype.setActionHandler;
+      MediaSession.prototype.setActionHandler = function (action, handler) {
         handlers[action] = handler as ((d: object) => void) | null;
-        original(action, handler);
+        original.call(this, action, handler);
       };
     });
-  }
-
-  /** Says in the report when the browser had no Media Session API and the page used the stand-in. */
-  async function noteStandIn(page: Page): Promise<void> {
-    if (await page.evaluate(() => !!(window as any).__remoteStandIn)) {
-      test.info().annotations.push({
-        type: 'media-session',
-        description: 'this browser has no navigator.mediaSession; the page used the test stand-in',
-      });
-    }
   }
 
   const handler = (page: Page, action: Action) =>
@@ -803,7 +782,6 @@ test.describe('commands from outside the page', () => {
       async function show(page: Page): Promise<Locator> {
         await catchHandlers(page);
         await open(page, other);
-        await noteStandIn(page);
         await switchTo(page, channel);
         const media = page.locator(`void-player > ${kind}`);
         await expect(media).toHaveCount(1);
