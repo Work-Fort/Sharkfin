@@ -61,7 +61,13 @@ function formatSeenBy(readers: string[]): string {
   return `Seen by ${readers.slice(0, 3).join(', ')} +${readers.length - 3}`;
 }
 
+const READER_INPUTS = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
+const MODIFIER_KEYS = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
+
 interface ScrollAnchor {
+  /** The row, by message ID so that it is still found after its element is replaced. */
+  id: number | null;
+  /** The row itself, for a message without an ID. */
   el: HTMLElement;
   topFraction: number;
   relTop: number;
@@ -82,6 +88,10 @@ export function MessageArea(props: MessageAreaProps) {
   let scrolledHighlightKey: string | null = null;
   let settleFrame: number | null = null;
   let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
+  // The jump whose target the reader moved away from while it was still highlighted.
+  let releasedKey: string | null = null;
+  // A jump whose target is loaded, but which waits for the pane to have a size.
+  let unplacedJump: { key: string; targetId: number } | null = null;
 
   function cancelSettle() {
     if (settleFrame !== null) cancelAnimationFrame(settleFrame);
@@ -94,6 +104,47 @@ export function MessageArea(props: MessageAreaProps) {
   const [newBelowCount, setNewBelowCount] = createSignal(0);
   const [newDividerId, setNewDividerId] = createSignal<number | null>(null);
 
+  function highlightKey(): string | null {
+    const id = props.highlightMessageId;
+    return id == null ? null : `${props.channel ?? ''}:${id}:${props.highlightSeq ?? 0}`;
+  }
+
+  /** A jump is loading its target or holding it in place, so nothing else may move the list. */
+  function jumpActive(): boolean {
+    const key = highlightKey();
+    return key !== null && key !== releasedKey;
+  }
+
+  /** The target has been scrolled to, and stays where it is until the reader moves or the highlight ends. */
+  function isHolding(): boolean {
+    return jumpActive() && scrolledHighlightKey === highlightKey();
+  }
+
+  function endJump() {
+    cancelSettle();
+    releasedKey = highlightKey();
+    unplacedJump = null;
+  }
+
+  function onReaderInput(ev: Event) {
+    // Alt+Tab back to the window is not the reader moving the list.
+    if (ev instanceof KeyboardEvent && MODIFIER_KEYS.has(ev.key)) return;
+    if (isHolding()) endJump();
+  }
+
+  function rowById(id: number): HTMLElement | null {
+    return messagesEl?.querySelector<HTMLElement>(`.sf-msg[data-message-id="${id}"]`) ?? null;
+  }
+
+  function anchorAt(row: HTMLElement, relTop: number, height: number): ScrollAnchor {
+    return {
+      id: Number(row.dataset.messageId) || null,
+      el: row,
+      topFraction: relTop < 0 ? Math.min(1, -relTop / height) : 0,
+      relTop: Math.max(0, relTop),
+    };
+  }
+
   function recordScrollMetrics(el: HTMLElement) {
     lastScrollTop = el.scrollTop;
     lastScrollHeight = el.scrollHeight;
@@ -102,7 +153,7 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   function captureScrollAnchor(scroller: HTMLElement) {
-    if (pinnedToBottom && props.highlightMessageId == null) {
+    if (pinnedToBottom && !jumpActive()) {
       scrollAnchor = null;
       return;
     }
@@ -113,12 +164,7 @@ export function MessageArea(props: MessageAreaProps) {
       const rect = row.getBoundingClientRect();
       if (rect.height <= 0) continue;
       if (rect.bottom > scrollerRect.top + 1) {
-        const relTop = rect.top - scrollerRect.top;
-        scrollAnchor = {
-          el: row,
-          topFraction: relTop < 0 ? Math.min(1, -relTop / rect.height) : 0,
-          relTop: relTop >= 0 ? relTop : 0,
-        };
+        scrollAnchor = anchorAt(row, rect.top - scrollerRect.top, rect.height);
         return;
       }
     }
@@ -126,9 +172,11 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   function restoreScrollAnchor(scroller: HTMLElement) {
-    if (!scrollAnchor || !scroller.contains(scrollAnchor.el)) return;
+    if (!scrollAnchor) return;
+    const row = scrollAnchor.id === null ? scrollAnchor.el : rowById(scrollAnchor.id);
+    if (!row || !scroller.contains(row)) return;
     const scrollerRect = scroller.getBoundingClientRect();
-    const rowRect = scrollAnchor.el.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
     if (scrollerRect.height <= 0 || rowRect.height <= 0) return;
     const targetRelTop =
       scrollAnchor.topFraction > 0
@@ -153,7 +201,7 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   function pinScrollBottom() {
-    if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
+    if (!messagesEl || !pinnedToBottom || jumpActive()) return;
     scrollAnchor = null;
     anchorAdjustTarget = null;
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -161,7 +209,7 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   function scheduleScrollBottom() {
-    if (!messagesEl || !pinnedToBottom || props.highlightMessageId != null) return;
+    if (!messagesEl || !pinnedToBottom || jumpActive()) return;
     pinScrollBottom();
     queueMicrotask(pinScrollBottom);
     if (typeof requestAnimationFrame === 'function') {
@@ -174,6 +222,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   function jumpToLatest() {
     if (!messagesEl) return;
+    endJump();
     jumpGeneration++;
     pinnedToBottom = true;
     setShowJumpLatest(false);
@@ -216,7 +265,9 @@ export function MessageArea(props: MessageAreaProps) {
   function keepPlaceAfterPrepend(prevTop: number, prevHeight: number, channelGen: number, jumpGen: number) {
     const restore = () => {
       if (!messagesEl || channelGen !== channelGeneration) return;
-      if (pinnedToBottom && props.highlightMessageId == null) {
+      if (isHolding()) {
+        positionDeepLinkTarget(props.highlightMessageId!);
+      } else if (pinnedToBottom && !jumpActive()) {
         pinScrollBottom();
       } else if (pinnedToBottom || jumpGen !== jumpGeneration) {
         // Moved while loading: hold the current anchor rather than recapturing it.
@@ -234,9 +285,17 @@ export function MessageArea(props: MessageAreaProps) {
   }
 
   onMount(() => {
+    for (const type of READER_INPUTS) messagesEl.addEventListener(type, onReaderInput, { passive: true });
+  });
+
+  onMount(() => {
     if (!messagesEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      if (pinnedToBottom && props.highlightMessageId == null) {
+      if (unplacedJump) {
+        placeJump(unplacedJump.key, unplacedJump.targetId);
+      } else if (isHolding()) {
+        positionDeepLinkTarget(props.highlightMessageId!);
+      } else if (pinnedToBottom && !jumpActive()) {
         pinScrollBottom();
       } else if (!loadingOlderInFlight) {
         restoreScrollAnchor(messagesEl);
@@ -280,18 +339,14 @@ export function MessageArea(props: MessageAreaProps) {
 
   // Centre the target (or top-align one taller than the viewport) by setting
   // scrollTop directly, and anchor on it so later layout shifts keep it in place.
+  // Returns false, having moved nothing, if the target or the pane has no size.
   function positionDeepLinkTarget(targetId: number): boolean {
-    const targetEl = messagesEl?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
+    const targetEl = rowById(targetId);
     if (!targetEl) return false;
-    pinnedToBottom = false;
-    jumpGeneration++;
     const scrollerRect = messagesEl.getBoundingClientRect();
     const targetRect = targetEl.getBoundingClientRect();
-    if (scrollerRect.height <= 0 || targetRect.height <= 0) {
-      // No layout yet (hidden container, jsdom): let the browser do what it can.
-      targetEl.scrollIntoView?.({ block: 'center', behavior: 'auto' });
-      return true;
-    }
+    if (scrollerRect.height <= 0 || targetRect.height <= 0) return false;
+    jumpGeneration++;
     const inset = Math.max(16, (scrollerRect.height - targetRect.height) / 2);
     const delta = targetRect.top - scrollerRect.top - inset;
     const maxScroll = Math.max(0, messagesEl.scrollHeight - messagesEl.clientHeight);
@@ -301,12 +356,7 @@ export function MessageArea(props: MessageAreaProps) {
       messagesEl.scrollTop = nextTop;
     }
     recordScrollMetrics(messagesEl);
-    const relTop = targetEl.getBoundingClientRect().top - scrollerRect.top;
-    scrollAnchor = {
-      el: targetEl,
-      topFraction: relTop < 0 ? Math.min(1, -relTop / targetRect.height) : 0,
-      relTop: Math.max(0, relTop),
-    };
+    scrollAnchor = anchorAt(targetEl, targetEl.getBoundingClientRect().top - scrollerRect.top, targetRect.height);
     // A target at the live tail keeps following new messages once the highlight ends.
     pinnedToBottom = !props.detachedFromTail && isNearBottom(messagesEl);
     if (pinnedToBottom) setNewBelowCount(0);
@@ -314,6 +364,23 @@ export function MessageArea(props: MessageAreaProps) {
       !pinnedToBottom && (distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0),
     );
     return true;
+  }
+
+  // Makes the jump, or leaves it to the ResizeObserver while the pane has no size.
+  function placeJump(key: string, targetId: number) {
+    const targetEl = rowById(targetId);
+    if (!targetEl) return;
+    cancelSettle();
+    if (!positionDeepLinkTarget(targetId)) {
+      unplacedJump = { key, targetId };
+      pinnedToBottom = false;
+      jumpGeneration++;
+      targetEl.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+      return;
+    }
+    unplacedJump = null;
+    scrolledHighlightKey = key;
+    settleDeepLink(targetId, 2);
   }
 
   // Re-position for a couple of frames while custom elements and receipts settle.
@@ -335,6 +402,8 @@ export function MessageArea(props: MessageAreaProps) {
       loadingOlderInFlight = false;
       scrolledHighlightKey = null;
       pendingHighlight = null;
+      releasedKey = null;
+      unplacedJump = null;
       pinnedToBottom = true;
       lastTailKey = undefined;
       lastScrollTop = 0;
@@ -356,6 +425,7 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
+      endJump();
       jumpGeneration++;
       pinnedToBottom = true;
       setShowJumpLatest(false);
@@ -415,7 +485,8 @@ export function MessageArea(props: MessageAreaProps) {
       if (targetId == null) {
         cancelSettle();
         const positioned = scrolledHighlightKey !== null;
-        const missed = pendingHighlight !== null && pendingHighlight.key !== scrolledHighlightKey;
+        const missed =
+          pendingHighlight !== null && pendingHighlight.key !== scrolledHighlightKey && unplacedJump === null;
         const replaced = missed && props.messages[0]?.id !== pendingHighlight!.firstId;
         scrolledHighlightKey = null;
         pendingHighlight = null;
@@ -431,16 +502,14 @@ export function MessageArea(props: MessageAreaProps) {
         return;
       }
       const key = `${channel ?? ''}:${targetId}:${seq ?? 0}`;
-      if (scrolledHighlightKey === key) return;
+      if (scrolledHighlightKey === key || releasedKey === key) return;
+      unplacedJump = null;
       if (pendingHighlight?.key !== key) {
         pendingHighlight = { key, firstId: props.messages[0]?.id };
       }
       queueMicrotask(() => {
-        if (props.highlightMessageId !== targetId || scrolledHighlightKey === key) return;
-        cancelSettle();
-        if (!positionDeepLinkTarget(targetId)) return;
-        scrolledHighlightKey = key;
-        settleDeepLink(targetId, 2);
+        if (!jumpActive() || highlightKey() !== key || scrolledHighlightKey === key) return;
+        placeJump(key, targetId);
       });
     },
   ));
@@ -458,7 +527,21 @@ export function MessageArea(props: MessageAreaProps) {
             return;
           }
           anchorAdjustTarget = null;
-          // The reader is scrolling: stop re-positioning on the deep-link target.
+          if (isHolding()) {
+            if (Math.abs(messagesEl.scrollTop - lastScrollTop) <= 1.5) return;
+            const resized =
+              messagesEl.scrollHeight !== lastScrollHeight ||
+              messagesEl.clientHeight !== lastClientHeight ||
+              messagesEl.clientWidth !== lastClientWidth;
+            if (resized) {
+              // The browser's own correction to a new size, which the reader has no part in.
+              positionDeepLinkTarget(props.highlightMessageId!);
+              return;
+            }
+            // Nothing changed size, so the reader scrolled, if only by a way that sends no input
+            // event to the list, such as the browser's own search or a screen reader.
+            endJump();
+          }
           cancelSettle();
           const nearBottom = isNearBottom(messagesEl);
           if (nearBottom) {
@@ -477,7 +560,7 @@ export function MessageArea(props: MessageAreaProps) {
               lastScrollHeight > 0 &&
               (messagesEl.scrollHeight > lastScrollHeight || messagesEl.clientHeight < lastClientHeight) &&
               messagesEl.scrollTop >= lastScrollTop - 1;
-            if ((widthResized || layoutGrew) && props.highlightMessageId == null) {
+            if ((widthResized || layoutGrew) && !jumpActive()) {
               pinScrollBottom();
             } else {
               pinnedToBottom = false;

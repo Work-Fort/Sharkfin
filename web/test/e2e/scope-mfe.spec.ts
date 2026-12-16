@@ -13,6 +13,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { crc32, deflateSync } from 'zlib';
+import WebSocket from 'ws';
 import { checkSidebarHoverStable } from './sidebar-metrics';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 
@@ -404,5 +406,258 @@ test('uses the desktop app\'s media address for uploads, deletes and links only'
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('s3cret');
   } finally {
     proxy.close();
+  }
+});
+
+// A linked message has to be on screen, not only highlighted: #infrastructure#1354 was a jump
+// that worked, after which a resized pane and the refresh on window focus moved the message away.
+test.describe('a linked message stays on screen', () => {
+  const run = Date.now().toString(36);
+  const TEXT = `link-text-${run}`;
+  const IMAGES = `link-images-${run}`;
+  let newest: Sent;
+
+  interface Sent {
+    id: number;
+    seq: number;
+  }
+
+  /** Runs requests one after another on one connection. */
+  async function withSession(token: string, use: (request: (type: string, d: object) => Promise<any>) => Promise<void>) {
+    const ws = new WebSocket(`ws://${getConfig().daemonAddr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    let ref = 0;
+    try {
+      await use(
+        (type, d) =>
+          new Promise((resolve, reject) => {
+            const id = `link-${++ref}`;
+            const onMessage = (raw: unknown) => {
+              const msg = JSON.parse(String(raw));
+              if (msg.ref !== id) return;
+              ws.off('message', onMessage);
+              if (msg.ok) resolve(msg.d);
+              else reject(new Error(`${type}: ${JSON.stringify(msg.d)}`));
+            };
+            ws.on('message', onMessage);
+            ws.send(JSON.stringify({ type, d, ref: id }));
+          }),
+      );
+    } finally {
+      ws.close();
+    }
+  }
+
+  const filler = (i: number) => `message ${i} ${'with enough words to wrap in a narrow pane '.repeat(2 + 2 * (i % 5))}`;
+
+  function grayPng(width: number, height: number): Buffer {
+    const chunk = (type: string, data: Buffer) => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const out = Buffer.alloc(body.length + 8);
+      out.writeUInt32BE(data.length, 0);
+      body.copy(out, 4);
+      out.writeUInt32BE(crc32(body), body.length + 4);
+      return out;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0);
+    header.writeUInt32BE(height, 4);
+    header[8] = 8; // bits per sample, grayscale
+    return Buffer.concat([
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(Buffer.alloc((width + 1) * height, 0x80))),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  }
+
+  async function uploadImage(channel: string): Promise<string> {
+    const { daemonAddr, adminToken } = getConfig();
+    const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=picture.png`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'image/png' },
+      body: new Uint8Array(grayPng(300, 700)),
+    });
+    expect(res.ok).toBe(true);
+    return ((await res.json()) as { attachment: { id: string } }).attachment.id;
+  }
+
+  test.beforeAll(async () => {
+    const { adminToken, aliceToken } = getConfig();
+    await withSession(adminToken, async (request) => {
+      for (const name of [TEXT, IMAGES]) await request('channel_create', { name, public: true });
+      for (let i = 1; i < 120; i++) await request('send_message', { channel: TEXT, body: filler(i) });
+      newest = await request('send_message', { channel: TEXT, body: 'the newest message' });
+    });
+    await withSession(aliceToken, async (request) => {
+      for (const channel of [TEXT, IMAGES]) await request('channel_join', { channel });
+    });
+  });
+
+  // Other tests measure the sidebar, which these channels would make longer.
+  test.afterAll(async () => {
+    await withSession(getConfig().adminToken, async (request) => {
+      for (const channel of [TEXT, IMAGES]) await request('channel_archive', { channel });
+    });
+  });
+
+  const row = (page: Page, message: Sent) => page.locator(`.sf-msg[data-message-id="${message.id}"]`);
+
+  /** Opens the link the way Scope's shell hands it to a mounted chat. */
+  async function followLink(page: Page, channel: string, message: Sent) {
+    await page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('workfort:deep-link', { detail })),
+      { channel, seq: message.seq },
+    );
+  }
+
+  async function openLink(page: Page, channel: string, message: Sent) {
+    await openScopeHost(page);
+    await followLink(page, channel, message);
+    await expect(row(page, message)).toHaveClass(/sf-msg--highlighted/);
+    await expectOnScreen(page, message);
+  }
+
+  /** How far the row sticks out of the visible part of the list, in pixels; 0 is fully on screen. */
+  const offScreenBy = (page: Page, message: Sent) =>
+    row(page, message).evaluate((el) => {
+      const pane = el.closest('.sf-messages')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      if (pane.height === 0 || box.height === 0) return Infinity;
+      return Math.round(Math.max(0, pane.top - box.top, box.bottom - pane.bottom));
+    });
+
+  async function expectOnScreen(page: Page, message: Sent) {
+    await expect.poll(() => offScreenBy(page, message), { timeout: 2000 }).toBe(0);
+  }
+
+  /** What Chat does when its window gets the focus back; resolves once the older messages are in. */
+  async function focusRefresh(page: Page) {
+    const rows = page.locator('.sf-msg');
+    const before = await rows.count();
+    expect(before).toBeLessThan(50);
+    // Refreshes less than 500 ms apart are skipped.
+    await expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      expect(await rows.count()).toBeGreaterThanOrEqual(50);
+    }).toPass({ intervals: [100], timeout: 3000 });
+  }
+
+  /** On screen while it is highlighted, and still there once the highlight is gone. */
+  async function expectStaysOnScreen(page: Page, message: Sent) {
+    await expect(row(page, message)).toHaveClass(/sf-msg--highlighted/);
+    await expectOnScreen(page, message);
+    await page.waitForTimeout(300);
+    expect(await offScreenBy(page, message)).toBe(0);
+    await expect(row(page, message)).not.toHaveClass(/sf-msg--highlighted/);
+    await page.waitForTimeout(200);
+    expect(await offScreenBy(page, message)).toBe(0);
+  }
+
+  for (const [name, from, to] of [
+    ['taller', { width: 1280, height: 900 }, { width: 1280, height: 1000 }],
+    ['wider', { width: 900, height: 900 }, { width: 1280, height: 900 }],
+  ] as const) {
+    test(`when the pane gets ${name} and the window focus refreshes the channel`, async ({ page }) => {
+      await page.setViewportSize(from);
+      await openLink(page, TEXT, newest);
+      await page.setViewportSize(to);
+      await focusRefresh(page);
+      await expectStaysOnScreen(page, newest);
+    });
+  }
+
+  test('when it gets a reaction before the refresh', async ({ page }) => {
+    await openLink(page, TEXT, newest);
+    await withSession(getConfig().adminToken, async (request) => {
+      await request('reaction_toggle', { message_id: newest.id, emoji: '👍' });
+    });
+    await expect(row(page, newest).locator('void-reaction')).toBeVisible();
+    await focusRefresh(page);
+    await expectStaysOnScreen(page, newest);
+  });
+
+  test('when the pane has no size until after the link', async ({ page }) => {
+    await openScopeHost(page);
+    const show = (display: string) =>
+      page.evaluate((d) => void (document.querySelector('main')!.style.display = d), display);
+    await show('none');
+    await followLink(page, TEXT, newest);
+    await expect(row(page, newest)).toHaveClass(/sf-msg--highlighted/);
+    await page.waitForTimeout(200);
+    await show('');
+    await expectOnScreen(page, newest);
+    await focusRefresh(page);
+    await expectStaysOnScreen(page, newest);
+  });
+
+  test('when images above and below it change height', async ({ page }) => {
+    let between!: Sent;
+    await withSession(getConfig().adminToken, async (request) => {
+      const post = (body: string, ids: string[] = []): Promise<Sent> =>
+        request('send_message', { channel: IMAGES, body, attachment_ids: ids });
+      for (let i = 1; i <= 60; i++) await post(filler(i));
+      const image = async () => [await uploadImage(IMAGES)];
+      for (let i = 0; i < 2; i++) await post('a picture above', await image());
+      between = await post('the message between pictures');
+      for (let i = 0; i < 2; i++) await post('a picture below', await image());
+    });
+    await openScopeHost(page);
+    // Loading leaves an image's frame as it is; failing to load swaps it for a shorter note.
+    let fail!: () => void;
+    const held = new Promise<void>((resolve) => (fail = resolve));
+    await page.route(/\/media\/(?!config)/, async (route) => {
+      await held;
+      await route.fulfill({ status: 404 });
+    });
+    await followLink(page, IMAGES, between);
+    await expect(row(page, between)).toHaveClass(/sf-msg--highlighted/);
+    await expect(page.locator('.sf-msg void-image')).toHaveCount(4);
+    await expectOnScreen(page, between);
+
+    const height = () => page.locator('.sf-messages').evaluate((el) => el.scrollHeight);
+    const before = await height();
+    fail();
+    await expect(page.locator('.sf-media-failed')).toHaveCount(4);
+    expect(await height()).toBeLessThan(before - 300);
+    await expectOnScreen(page, between);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await focusRefresh(page);
+    await expectStaysOnScreen(page, between);
+  });
+
+  // The browser's own search, for one, scrolls the list without any wheel, pointer or key event.
+  for (const how of ['wheel', 'no input event'] as const) {
+    test(`unless the reader scrolls away during the highlight (${how})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1000, height: 600 });
+      await openLink(page, TEXT, newest);
+      const list = page.locator('.sf-messages');
+      const top = await list.evaluate((el) => el.scrollTop);
+      if (how === 'wheel') {
+        await list.hover();
+        await page.mouse.wheel(0, -700);
+      } else {
+        await list.evaluate((el) => void (el.scrollTop -= 700));
+      }
+      await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeLessThan(top - 600);
+      await page.waitForTimeout(150);
+      expect(await offScreenBy(page, newest)).toBeGreaterThan(0);
+
+      // Whatever the reader is looking at now has to stay, also through a resize and a refresh.
+      const reading = await list.evaluate((el) => {
+        const pane = el.getBoundingClientRect();
+        const rows = [...el.querySelectorAll<HTMLElement>('.sf-msg')];
+        return Number(rows.find((r) => r.getBoundingClientRect().top >= pane.top)!.dataset.messageId);
+      });
+      await page.setViewportSize({ width: 1000, height: 680 });
+      await focusRefresh(page);
+      await page.waitForTimeout(200);
+      await expect(row(page, newest)).toHaveClass(/sf-msg--highlighted/);
+      expect(await offScreenBy(page, { id: reading, seq: 0 })).toBe(0);
+      expect(await offScreenBy(page, newest)).toBeGreaterThan(0);
+    });
   }
 });
