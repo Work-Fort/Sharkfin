@@ -9,6 +9,7 @@ import net from 'net';
 import WebSocket from 'ws';
 
 let daemon: ChildProcess;
+let hive: ChildProcess;
 let jwksServer: Server;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -183,6 +184,27 @@ export default async function globalSetup() {
 
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
+
+  // A fake Hive whose team "workfort" gives the @workfort-team group (team-group.spec.ts): alice and
+  // both typists, matched by their login subjects.
+  execSync('go build -o /tmp/sharkfin-e2e-hivestub ./hivestub', { cwd: join(PROJECT_ROOT, 'tests', 'e2e'), stdio: 'inherit' });
+  const hiveDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-hive-'));
+  const teamsPath = join(hiveDir, 'teams.json');
+  writeFileSync(teamsPath, JSON.stringify([{
+    id: 't-workfort',
+    slug: 'workfort',
+    members: ['alice-id', 'typist-1-id', 'typist-2-id'].map((principal) => ({ kind: 'user', principal })),
+  }]));
+  hive = spawn('/tmp/sharkfin-e2e-hivestub', [hiveDir, teamsPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const hiveFiles = await new Promise<{ url: string; ca: string; cert: string; key: string }>((resolve, reject) => {
+    let out = '';
+    hive.stdout!.on('data', (chunk) => {
+      out += String(chunk);
+      const line = out.split('\n')[0];
+      if (out.includes('\n')) resolve(JSON.parse(line!));
+    });
+    hive.once('exit', (code) => reject(new Error(`hivestub exited with ${code}`)));
+  });
   const daemonPort = await findFreePort();
   const daemonAddr = `127.0.0.1:${daemonPort}`;
   // A policy for one thing: the list of names shows a role handle instead of whoever holds it. Having
@@ -202,6 +224,11 @@ export default async function globalSetup() {
     '--log-level', 'disabled',
     '--policy-file', policyPath,
     '--ui-dir', join(PROJECT_ROOT, 'web', 'dist'),
+    '--hive-url', hiveFiles.url,
+    '--hive-ca-cert', hiveFiles.ca,
+    '--hive-client-cert', hiveFiles.cert,
+    '--hive-client-key', hiveFiles.key,
+    '--hive-poll-interval', '300ms',
   ], {
     env: {
       ...process.env,
@@ -255,6 +282,7 @@ export default async function globalSetup() {
   return async () => {
     alice.close();
     daemon?.kill();
+    hive?.kill();
     jwksServer?.close();
   };
 }

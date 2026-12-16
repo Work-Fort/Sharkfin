@@ -453,8 +453,8 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [fallbackHandles, setFallbackHandles] = createSignal<Handle[]>([]);
   if (!storeHandles) {
     const refreshFallbackHandles = () => {
-      const client = getClient() as { listHandles?: () => Promise<Handle[]> };
-      client.listHandles?.().then(setFallbackHandles).catch(() => {});
+      const client = getClient() as { listHandles?: (all?: boolean) => Promise<Handle[]> };
+      client.listHandles?.(true).then(setFallbackHandles).catch(() => {});
     };
     refreshFallbackHandles();
     const client = getClient() as {

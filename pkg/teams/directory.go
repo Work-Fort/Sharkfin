@@ -37,6 +37,7 @@ type Directory struct {
 	store   domain.TeamDirectoryStore
 	client  *client
 	now     func() time.Time
+	every   time.Duration
 	current atomic.Pointer[index]
 
 	cancel context.CancelFunc
@@ -68,7 +69,11 @@ func New(store domain.TeamDirectoryStore, cfg Config) (*Directory, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Directory{store: store, client: c, now: time.Now}
+	every := cfg.PollInterval
+	if every <= 0 {
+		every = PollInterval
+	}
+	d := &Directory{store: store, client: c, now: time.Now, every: every}
 	snap, err := store.GetTeamSnapshot()
 	if err != nil {
 		log.Warn("teams: cannot load the saved team list; waiting for Hive", "err", err)
@@ -86,7 +91,7 @@ func (d *Directory) Start(afterPoll func()) {
 	d.done = make(chan struct{})
 	go func() {
 		defer close(d.done)
-		ticker := time.NewTicker(PollInterval)
+		ticker := time.NewTicker(d.every)
 		defer ticker.Stop()
 		for {
 			if err := d.Poll(ctx); err != nil && ctx.Err() == nil {
@@ -212,4 +217,17 @@ func (d *Directory) HandleTeams() []*domain.Team {
 		}
 	}
 	return out
+}
+
+// Teams returns every team in the snapshot, and false when the snapshot is not
+// usable.
+func (d *Directory) Teams() ([]domain.Team, bool) {
+	if d == nil {
+		return nil, false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil, false
+	}
+	return cur.snap.Teams, true
 }

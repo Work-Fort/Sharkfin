@@ -6,10 +6,11 @@ export function createHandleStore(client: SharkfinClient) {
   const [handles, setHandles] = createSignal<Handle[]>([]);
 
   function refresh(): Promise<void> {
-    const fn = (client as { listHandles?: () => Promise<Handle[]> }).listHandles;
+    const fn = (client as { listHandles?: (all?: boolean) => Promise<Handle[]> }).listHandles;
     if (!fn) return Promise.resolve();
+    // All handles: broadcast groups such as @workfort-team are offered in @-autocomplete too.
     return fn
-      .call(client)
+      .call(client, true)
       .then((list) => {
         setHandles(list);
       })

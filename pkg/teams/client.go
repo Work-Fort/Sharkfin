@@ -33,6 +33,9 @@ type Config struct {
 	CAFile   string // PEM bundle trusted for Hive; system roots when empty
 	CertFile string
 	KeyFile  string
+	// PollInterval is how often Hive is asked for changes; PollInterval
+	// (the package constant) when zero.
+	PollInterval time.Duration
 }
 
 // client fetches the team directory over mTLS. It is used by one goroutine.

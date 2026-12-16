@@ -40,6 +40,7 @@ type teamEnv struct {
 	presence *fakePresence
 	svc      *handleService
 	handles  *teamHandles
+	groups   *teamGroups
 	idents   map[string]*domain.Identity
 	conn     *WSClient
 	channel  int64
@@ -84,6 +85,7 @@ func newTeamEnv(t *testing.T, list ...domain.Team) *teamEnv {
 	require.NoError(t, err)
 	e.svc = &handleService{store: store, hub: hub, presence: e.presence, teams: e.dir}
 	e.handles = newTeamHandles(e.svc)
+	e.groups = newTeamGroups(e.svc)
 	e.poll(list...)
 	return e
 }
@@ -94,6 +96,7 @@ func (e *teamEnv) poll(list ...domain.Team) {
 	e.hive.SetTeams(list...)
 	require.NoError(e.t, e.dir.Poll(e.t.Context()))
 	e.handles.run()
+	e.groups.run()
 }
 
 // expire makes the directory behave as if Hive had been down for too long.
