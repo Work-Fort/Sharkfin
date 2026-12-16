@@ -63,6 +63,8 @@ type Message struct {
 	Mentions []string `json:"mentions,omitempty"`
 	// Reactions are grouped by emoji (history and single-message reads).
 	Reactions []ReactionGroup `json:"reactions,omitempty"`
+	// PromptResponses are the answers to a question asked with Ask.
+	PromptResponses []PromptResponse `json:"prompt_responses,omitempty"`
 	// Attachments lists media attached to the message, in order.
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Metadata is the message's metadata as a JSON string. Its
@@ -303,4 +305,62 @@ type ReactionResult struct {
 	Added     bool            `json:"added,omitempty"`
 	Changed   bool            `json:"changed,omitempty"`
 	Reactions []ReactionGroup `json:"reactions"`
+}
+
+// PromptOption is one choice of a question asked with Ask.
+type PromptOption struct {
+	// ID is the option's letter or short name; empty assigns A, B, C...
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label"`
+	// Image is the ID of one of the question's AttachmentIDs.
+	Image string `json:"image,omitempty"`
+}
+
+// AskOpts is a question to post with Ask.
+type AskOpts struct {
+	Options       []PromptOption `json:"options"`
+	Multi         bool           `json:"multi,omitempty"`
+	Other         bool           `json:"other,omitempty"`
+	For           []string       `json:"for,omitempty"`
+	AttachmentIDs []string       `json:"attachment_ids,omitempty"`
+}
+
+// Prompt is a question as stored by the server (metadata key a2ui_prompt).
+type Prompt struct {
+	Kind     string         `json:"kind"`
+	Mode     string         `json:"mode"`
+	Question string         `json:"question"`
+	Options  []PromptOption `json:"options"`
+	For      []string       `json:"for,omitempty"`
+	Other    bool           `json:"other,omitempty"`
+}
+
+// AskResult is a posted question.
+type AskResult struct {
+	ID      int64  `json:"id"`
+	Seq     int64  `json:"seq"`
+	Channel string `json:"channel"`
+	Body    string `json:"body"`
+	Prompt  Prompt `json:"prompt"`
+}
+
+// PromptResponse is an answer to a question.
+type PromptResponse struct {
+	MessageID      int64    `json:"message_id"`
+	Responder      string   `json:"responder"`
+	Choices        []string `json:"choices"`
+	OtherText      *string  `json:"other_text,omitempty"`
+	ReplyMessageID *int64   `json:"reply_message_id,omitempty"`
+	ReplySeq       *int64   `json:"reply_seq,omitempty"`
+	RespondedAt    string   `json:"responded_at"`
+}
+
+// AnswerResult is the result of answering a question; it is also the
+// payload of the a2ui.responded server push.
+type AnswerResult struct {
+	MessageID int64          `json:"message_id"`
+	Seq       int64          `json:"seq"`
+	Channel   string         `json:"channel"`
+	Summary   string         `json:"summary,omitempty"`
+	Response  PromptResponse `json:"response"`
 }
