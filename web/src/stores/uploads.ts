@@ -78,8 +78,8 @@ export function tooLargeMessage(limit: number | undefined): string {
   return limit ? `This file is too large. The limit is ${formatLimit(limit)}.` : 'This file is too large.';
 }
 
-export function tooManyMessage(limit: number | undefined): string {
-  return `You can attach up to ${limit} file${limit === 1 ? '' : 's'} to a message.`;
+function tooManyMessage(limit: number | undefined): string {
+  return limit === 1 ? 'You can attach one file per message.' : `You can attach up to ${limit} files to a message.`;
 }
 
 function rateLimitMessage(waitMs: number): string {
@@ -322,7 +322,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     if (list.some((e) => e.state() === 'failed')) return 'Remove or retry the files that failed to upload.';
     if (list.some((e) => e.state() === 'uploading')) return 'Wait for your files to finish uploading.';
     const max = media.maxAttachments();
-    if (max != null && list.length > max) return `Remove some files. A message can have up to ${max}.`;
+    if (max != null && list.length > max) return `Remove some files. ${tooManyMessage(max)}`;
     return undefined;
   }
 
@@ -373,11 +373,6 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   return {
     /** The channel's files, in order. */
     items: (channel: string): readonly UploadItem[] => entries(channel),
-    /** How many more files the next message can take; undefined when there is no known limit. */
-    room: (channel: string): number | undefined => {
-      const max = media.maxAttachments();
-      return max == null ? undefined : Math.max(0, max - unsent(channel).length);
-    },
     add,
     remove,
     retry,

@@ -520,7 +520,6 @@ describe('InputBar', () => {
       const [ready, setReady] = createSignal(over.ready ?? false);
       const uploads = {
         items: () => [],
-        room: () => 10,
         add: vi.fn((_channel: string, files: File[]) => ({
           added: [],
           rejected: files.filter((f) => f.size === 0).map((file) => ({ file, message: 'This file is empty.' })),
@@ -530,7 +529,7 @@ describe('InputBar', () => {
         sendBlocker: blocker,
         canSend: (_: string, body: string) => !blocker() && (body.trim() !== '' || ready()),
       };
-      const media = { canUpload: () => over.canUpload ?? true, maxUploadBytes: () => 1024 * 1024, maxAttachments: () => 10 };
+      const media = { canUpload: () => over.canUpload ?? true, maxUploadBytes: () => 1024 * 1024 };
       const onSend = vi.fn();
       const el = renderInto(() => (
         <InputBar channel="general" onSend={onSend} uploads={uploads as never} media={media} />

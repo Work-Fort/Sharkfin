@@ -603,25 +603,45 @@ void-list-item.sf-channel-item--child {
 
 /* Files in a message */
 .sf-msg__files {
+  --sf-image-height: 15rem;
+  --sf-video-height: 17rem;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--void-space-sm);
-}
-.sf-msg__text + .sf-msg__files {
-  margin-top: var(--void-space-xs);
+  margin-block: var(--void-space-sm);
 }
 .sf-msg__files--several {
-  --void-image-height: 12rem;
+  --sf-image-height: 12rem;
+  --sf-video-height: 12rem;
 }
-/* As tall as Voidable lets an image be, so a portrait video doesn't fill the screen. */
+/* Voidable limits an image's height, and its width with it: a lower height for a wide one limits both. */
+void-image.sf-media {
+  --void-image-height: min(var(--sf-image-height), 22.5rem / var(--sf-media-ratio, 1));
+  /* The same while it loads and after, so that a very wide, tall or tiny image doesn't move anything. */
+  min-inline-size: var(--void-control-height-lg);
+  min-block-size: var(--void-control-height-lg);
+}
 void-player.sf-media:has(> video) {
-  max-inline-size: min(100%, 24rem * var(--sf-media-ratio, 100));
+  max-inline-size: min(100%, 30rem, var(--sf-video-height) * var(--sf-media-ratio, 100));
+}
+/* A video taller than wide gets more height, and at least the 204px width at which WebKit's controls have a seek bar.
+   One that is narrower still sits in the middle of that width (a video's default object-fit). */
+void-player.sf-media--portrait:has(> video) {
+  min-inline-size: min(100%, 13rem);
+  max-inline-size: min(100%, max(13rem, 24rem * var(--sf-media-ratio)));
+}
+.sf-media--portrait > video {
+  min-inline-size: 100%;
+  max-block-size: 24rem;
 }
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
+void-image.sf-media--unsized {
+  max-inline-size: 100%;
+}
 .sf-media--unsized > img,
 .sf-media--unsized > video {
-  inline-size: 20rem;
+  inline-size: calc(var(--sf-image-height) * 4 / 3);
   aspect-ratio: 4 / 3;
   object-fit: contain;
 }

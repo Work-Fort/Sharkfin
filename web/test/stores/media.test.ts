@@ -16,7 +16,8 @@ describe('createMediaStore', () => {
     await flushPromises();
     expect(media.enabled()).toBe(true);
     expect(media.maxUploadBytes()).toBe(100);
-    expect(media.maxAttachments()).toBe(3);
+    // The server takes more, from agents and the CLI; the message box offers one.
+    expect(media.maxAttachments()).toBe(1);
     expect(media.canUpload()).toBe(false);
     setAllowed(true);
     expect(media.canUpload()).toBe(true);
