@@ -375,7 +375,7 @@ describe('SharkfinChat', () => {
     expect(el.querySelector('.sf-msg--highlighted')?.getAttribute('data-message-id')).toBe('512');
   });
 
-  it('re-renders @handle mention pills live with holder tooltip on handle.changed without reload', async () => {
+  it('re-renders @handle mention pills live, with a card, on handle.changed without reload', async () => {
     mocks.setChannels([{ uuid: 'uuid-wf', name: 'workfort', public: true, member: true }]);
     mocks.setUsers([{ username: 'kazw', online: true, type: 'user' }]);
     mocks.listHandles
@@ -396,7 +396,8 @@ describe('SharkfinChat', () => {
 
     const pill = el.querySelector('.sf-mention') as HTMLElement | null;
     expect(pill?.textContent).toBe('@workfort');
-    expect(pill?.getAttribute('title')).toBe('@workfort → agent-workfort-antigravity (online)');
+    expect(pill?.hasAttribute('title')).toBe(false);
+    expect(pill?.closest('void-hover-card')).toBeTruthy();
   });
 
   it('closes Message info drawer on Escape without marking channel read', async () => {

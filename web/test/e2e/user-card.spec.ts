@@ -1,10 +1,11 @@
-// Sender card on message avatars and author names (#sharkfin#857).
+// User cards: on message avatars and author names (#sharkfin#857), and on @mentions (#sharkfin#1076).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import axe from 'axe-core';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { openScopeHost } from './scope-host';
 
 const CHANNEL = `cards-${Date.now().toString(36)}`;
 const AGENT = 'ApiKey-v1 agent-key';
@@ -18,7 +19,13 @@ const LIVE = {
 };
 let agentWs: WebSocket;
 
-function getConfig(): { daemonAddr: string; adminToken: string } {
+interface Config {
+  daemonAddr: string;
+  adminToken: string;
+  cardTokens: { viewer: string; one: string; two: string };
+}
+
+function getConfig(): Config {
   const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
   return JSON.parse(readFileSync(path, 'utf-8'));
 }
@@ -54,7 +61,11 @@ test.beforeAll(async () => {
   await api('POST', messages, AGENT, { body: 'sent with metadata' });
 });
 
-test.afterAll(() => agentWs?.close());
+test.afterAll(async () => {
+  agentWs?.close();
+  // Other specs measure the sidebar, which this channel would make longer.
+  await api('POST', `/api/v1/channels/${CHANNEL}/archive`, `Bearer ${getConfig().adminToken}`, {});
+});
 test.beforeEach(() => setLive(LIVE));
 
 async function open(page: Page, theme: 'dark' | 'light' = 'dark') {
@@ -164,4 +175,304 @@ test('works in the Latest feed on a narrow screen', async ({ page }) => {
   await row.locator('.sf-msg__avatar').click();
   await expect(page.locator('.sf-user-card dd').first()).toHaveText('model-a');
   await expectInViewport(page, page.locator('void-hover-card-content:popover-open'));
+});
+
+test.describe('mention cards', () => {
+  const ROOM = `mcards-${Date.now().toString(36)}`;
+  const ONE = 'agent-mcard-one';
+  const TWO = 'agent-mcard-two';
+  const PEOPLE = 'please ask @card-viewer, then (@agent-mcard-one)!';
+  const ROLES = 'over to @mcard and @mcard-idle';
+  const NO_CARD = 'hello @all and @nobody-here';
+  const RICH = [
+    '## Plan for @agent-mcard-one',
+    '',
+    `Ask @mcard, (@card-viewer), **@agent-mcard-two** or *@mcard-idle*. ${'Some words to fill the line, @mcard; '.repeat(8)}`,
+    '',
+    '- @mcard: first, then @card-viewer.',
+    '- second @all',
+    '',
+    '> quoted @mcard',
+    '',
+    '[link with @mcard](https://example.com/)',
+    '',
+    '| who | what |',
+    '| --- | --- |',
+    '| @mcard | @card-viewer, review |',
+  ].join('\n');
+  let dm: string;
+  let sockets: WebSocket[] = [];
+
+  const bearer = (who: 'viewer' | 'one' | 'two') => `Bearer ${getConfig().cardTokens[who]}`;
+  const claim = (who: 'one' | 'two') => api('POST', '/api/v1/handles/mcard/claim', bearer(who), {});
+
+  /** Connects a user, who stays online until the tests are done. */
+  async function connect(authorization: string) {
+    const ws = new WebSocket(`ws://${getConfig().daemonAddr}/ws`, { headers: { Authorization: authorization } });
+    sockets.push(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    let ref = 0;
+    return (type: string, d: object) =>
+      new Promise<any>((resolve, reject) => {
+        const id = `card-${++ref}`;
+        const onMessage = (raw: unknown) => {
+          const msg = JSON.parse(String(raw));
+          if (msg.ref !== id) return;
+          ws.off('message', onMessage);
+          if (msg.ok) resolve(msg.d);
+          else reject(new Error(`${type}: ${JSON.stringify(msg.d)}`));
+        };
+        ws.on('message', onMessage);
+        ws.send(JSON.stringify({ type, d, ref: id }));
+      });
+  }
+
+  let oneRequest: Awaited<ReturnType<typeof connect>>;
+
+  test.beforeAll(async () => {
+    const admin = `Bearer ${getConfig().adminToken}`;
+    const viewer = await connect(bearer('viewer'));
+    oneRequest = await connect(bearer('one'));
+    const two = await connect(bearer('two'));
+    await api('PUT', '/api/v1/me/metadata', bearer('one'), { model: 'model-one' });
+    await api('PUT', '/api/v1/me/metadata', bearer('two'), { model: 'model-two' });
+    await claim('one');
+    await api('POST', '/api/v1/handles/mcard-idle/claim', admin, {});
+    await api('POST', '/api/v1/handles/mcard-idle/release', admin, {});
+
+    await api('POST', '/api/v1/channels', admin, { name: ROOM, public: true });
+    for (const join of [viewer, two]) await join('channel_join', { channel: ROOM });
+    // Sent by an agent with recorded metadata, which must never show on these cards.
+    for (const body of [PEOPLE, ROLES, NO_CARD, RICH]) await two('send_message', { channel: ROOM, body });
+    dm = (await two('dm_open', { username: 'card-viewer' })).channel;
+    await two('send_message', { channel: dm, body: `${ROOM} just us, @mcard` });
+  });
+
+  // Other specs measure the sidebar, which this channel would make longer.
+  test.afterAll(async () => {
+    const admin = `Bearer ${getConfig().adminToken}`;
+    await (await connect(admin))('channel_archive', { channel: ROOM });
+    await api('POST', '/api/v1/handles/mcard/release', admin, {});
+    for (const ws of sockets) ws.close();
+    sockets = [];
+  });
+
+  test.beforeEach(async () => {
+    await claim('one');
+    await oneRequest('set_state', { state: 'working' });
+  });
+
+  const card = (page: Page) => page.locator('.sf-user-card');
+  const rowWith = (page: Page, text: string) => page.locator('.sf-msg', { hasText: text });
+  const mentionIn = (page: Page, row: string, name: string) =>
+    rowWith(page, row).locator('.sf-mention').getByText(`@${name}`, { exact: true });
+
+  const hosts = {
+    standalone: async (page: Page, channel: string) => {
+      const { daemonAddr, cardTokens } = getConfig();
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${cardTokens.viewer}` });
+      await page.goto(`http://${daemonAddr}/ui/?channel=${encodeURIComponent(channel)}`);
+    },
+    Scope: async (page: Page, channel: string) => {
+      await openScopeHost(page, { token: getConfig().cardTokens.viewer, channel });
+    },
+  };
+
+  async function openRoom(page: Page, host: keyof typeof hosts, theme: 'dark' | 'light' = 'dark') {
+    await hosts[host](page, ROOM);
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+      document.documentElement.dataset.voidTheme = 'aurora';
+    }, theme);
+    await expect(rowWith(page, 'please ask').locator('.sf-mention[tabindex]')).toHaveCount(2);
+    await expect(rowWith(page, 'over to').locator('.sf-mention[tabindex]')).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.move(0, 0);
+  }
+
+  for (const host of ['standalone', 'Scope'] as const) {
+    test(`hover opens the card of a person, an agent and a role (${host})`, async ({ page }) => {
+      // High enough for every message: hover() would scroll to one that is off screen.
+      await page.setViewportSize({ width: 1280, height: 1200 });
+      await openRoom(page, host);
+      const before = await layout(page);
+
+      await mentionIn(page, 'please ask', 'card-viewer').hover();
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText('card-viewer');
+      await expect(card(page).locator('void-badge')).toHaveText('user');
+      await expect(card(page).locator('dl')).toHaveCount(0);
+      expect(await layout(page)).toEqual(before);
+      await expectInViewport(page, page.locator('void-hover-card-content:popover-open'));
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+
+      await mentionIn(page, 'please ask', ONE).hover();
+      await expect(card(page).locator('.sf-user-card__runtime > .sf-muted')).toHaveText('Current');
+      await expect(card(page).locator('dd')).toHaveText(['model-one']);
+      await expect(card(page).locator('.sf-user-card__handle')).toHaveCount(0);
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+
+      await mentionIn(page, 'over to', 'mcard-idle').hover();
+      await expect(card(page)).toContainText('@mcard-idle');
+      await expect(card(page)).toContainText('Nobody holds this role right now');
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+
+      // The open card follows presence and the holder.
+      const role = mentionIn(page, 'over to', 'mcard');
+      await expect(role).not.toHaveAttribute('title');
+      await role.hover();
+      await expect(card(page).locator('.sf-user-card__handle')).toHaveText('Holds @mcard');
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+      await oneRequest('set_state', { state: 'idle' });
+      await expect(card(page).locator('.sf-user-card__status')).toContainText('Idle');
+      await claim('two');
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText(TWO);
+      await expect(card(page).locator('dd')).toHaveText(['model-two']);
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+    });
+
+    test(`the keyboard opens and closes mention cards (${host})`, async ({ page }) => {
+      await openRoom(page, host);
+      const first = mentionIn(page, 'please ask', 'card-viewer');
+      await first.focus();
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText('card-viewer');
+      await page.keyboard.press('Tab');
+      await expect(mentionIn(page, 'please ask', ONE)).toBeFocused();
+      await expect(card(page)).toHaveCount(1);
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+      await page.keyboard.press('Escape');
+      await expect(card(page)).toHaveCount(0);
+      await expect(mentionIn(page, 'please ask', ONE)).toBeFocused();
+    });
+
+    for (const width of [1280, 420]) {
+      test(`mentions look and copy like plain ones (${host}, ${width}px)`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 1400 });
+        await openRoom(page, host);
+        const text = rowWith(page, 'Plan for').locator('.sf-msg__text');
+        await expect(text.locator('void-hover-card')).toHaveCount(19);
+
+        /** Every line of text and every mention, placed within the message, with the mention's look. */
+        const snapshot = () =>
+          text.evaluate((el) => {
+            const origin = el.getBoundingClientRect();
+            const boxes: unknown[] = [[origin.width, origin.height, el.scrollWidth, el.scrollHeight]];
+            const place = (r: DOMRect) => [r.x - origin.x, r.y - origin.y, r.width, r.height].map((n) => Math.round(n * 100) / 100);
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              if (walker.currentNode.parentElement!.closest('void-hover-card-content')) continue;
+              const range = document.createRange();
+              range.selectNodeContents(walker.currentNode);
+              for (const r of range.getClientRects()) boxes.push([walker.currentNode.textContent, ...place(r)]);
+            }
+            for (const m of el.querySelectorAll('.sf-mention')) {
+              const s = getComputedStyle(m);
+              const look = [s.color, s.backgroundColor, s.borderTopColor, s.fontSize, s.fontWeight, s.fontStyle, s.cursor, s.userSelect];
+              boxes.push([...place(m.getBoundingClientRect()), ...look]);
+            }
+            getSelection()!.selectAllChildren(el);
+            const copied = getSelection()!.toString();
+            getSelection()!.removeAllRanges();
+            return { boxes, copied };
+          });
+
+        const closed = await snapshot();
+        await text.locator('.sf-mention', { hasText: '@card-viewer' }).first().hover();
+        await expect(card(page)).toBeVisible();
+        const opened = await snapshot();
+        await page.mouse.move(0, 0);
+        await expect(card(page)).toHaveCount(0);
+        // What a mention was before it had a card: the bare span.
+        await text.evaluate((el) => {
+          for (const wrapper of el.querySelectorAll('void-hover-card')) {
+            const span = wrapper.querySelector('.sf-mention')!.cloneNode(true) as HTMLElement;
+            span.removeAttribute('tabindex');
+            wrapper.replaceWith(span);
+          }
+        });
+        const plain = await snapshot();
+
+        expect(plain.copied).toContain('Ask @mcard, (@card-viewer), @agent-mcard-two or @mcard-idle.');
+        expect(closed).toEqual(plain);
+        expect(opened.boxes).toEqual(plain.boxes);
+        // The card's text is left out. Chromium still ends the line after a mention whose card is open.
+        const words = (copied: string) => copied.replace(/\s+/g, '');
+        expect(words(opened.copied)).toBe(words(plain.copied));
+      });
+    }
+  }
+
+  test('@all and unknown names have no card', async ({ page }) => {
+    await openRoom(page, 'standalone');
+    const row = rowWith(page, 'hello');
+    await expect(row.locator('.sf-mention')).toHaveText(['@all']);
+    await row.locator('.sf-mention').hover();
+    await page.waitForTimeout(600);
+    await expect(card(page)).toHaveCount(0);
+  });
+
+  test('a card in a heading, bold or italic text looks like any other', async ({ page }) => {
+    await openRoom(page, 'standalone');
+    const look = async (mention: Locator) => {
+      await mention.hover();
+      const value = card(page).locator('.sf-muted').first();
+      await expect(value).toBeVisible();
+      const style = await value.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.font, s.letterSpacing, s.color, s.textAlign];
+      });
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+      return style;
+    };
+    const rich = rowWith(page, 'Plan for');
+    const expected = await look(mentionIn(page, 'please ask', ONE));
+    for (const place of ['h2', 'strong', 'em', 'blockquote', 'a']) {
+      expect(await look(rich.locator(`${place} .sf-mention`).first()), place).toEqual(expected);
+    }
+  });
+
+  test('works in a DM and in the Latest feed', async ({ page }) => {
+    await hosts.standalone(page, dm);
+    await mentionIn(page, `${ROOM} just us`, 'mcard').hover();
+    await expect(card(page).locator('.sf-user-card__handle')).toHaveText('Holds @mcard');
+    await page.mouse.move(0, 0);
+    await expect(card(page)).toHaveCount(0);
+
+    await page.locator('.sf-sidebar__feed-item').first().click();
+    // The feed may also hold messages from another run of this file.
+    const row = rowWith(page, 'please ask').last();
+    await expect(row.locator('.sf-msg__channel-tag')).toBeVisible();
+    await row.locator('.sf-mention', { hasText: ONE }).hover();
+    await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+  });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`mention cards are accessible (${theme})`, async ({ page }, testInfo) => {
+      await openRoom(page, 'standalone', theme);
+      await page.evaluate(axe.source);
+      for (const [row, name] of [['please ask', 'card-viewer'], ['over to', 'mcard'], ['over to', 'mcard-idle']] as const) {
+        await mentionIn(page, row, name).hover();
+        await expect(card(page)).toBeVisible();
+        // Contrast counts once the card has faded in.
+        // WebKit may not have started the transition yet, so wait for the end value rather than for animations.
+        await expect(page.locator('void-hover-card-content:popover-open')).toHaveCSS('opacity', '1');
+        const violations = await page.evaluate(async () =>
+          (await (window as unknown as { axe: typeof axe }).axe.run('.sf-msg__text')).violations.map(
+            (v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.failureSummary}`).join('; ')}`,
+          ),
+        );
+        expect(violations).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`mention-${name}-${theme}.png`) });
+        await page.mouse.move(0, 0);
+        await expect(card(page)).toHaveCount(0);
+      }
+    });
+  }
 });

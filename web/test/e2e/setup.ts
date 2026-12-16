@@ -135,6 +135,13 @@ export default async function globalSetup() {
     'webkit-size': await signJWT('uploader-10-id', 'size-webkit', 'Size', 'user'),
   };
 
+  // The mention cards have users of their own. Both agents may claim @mcard.
+  const cardTokens = {
+    viewer: await signJWT('card-viewer-id', 'card-viewer', 'Card Viewer', 'user'),
+    one: await signJWT('card-one-id', 'agent-mcard-one', 'Card One', 'agent'),
+    two: await signJWT('card-two-id', 'agent-mcard-two', 'Card Two', 'agent'),
+  };
+
   // The sidebar tooltip spec opens a DM and joins channels, so it has users of its own.
   const tooltipTokens = {
     viewer: await signJWT('tooltip-1-id', 'tooltip-viewer', 'Viewer', 'user'),
@@ -232,7 +239,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

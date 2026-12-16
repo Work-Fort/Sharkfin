@@ -1,4 +1,4 @@
-// Sharkfin mounted as a Scope module-federation remote; see scope-host.ts for the host page.
+// Sharkfin mounted as a Scope module-federation remote, see scope-host.ts.
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { createServer, request as httpRequest } from 'http';
 import type { AddressInfo } from 'net';

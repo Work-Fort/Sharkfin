@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from 'solid-js';
-import type { User, UserMetadata } from '@workfort/sharkfin-client';
+import type { Handle, User, UserMetadata } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, initialsFor } from '../lib/date';
 import { userPresenceStatus } from '../lib/dm';
 import { presenceLabel, runtimeDetails } from '../lib/user-card';
@@ -13,6 +13,10 @@ interface UserCardProps {
   user?: User;
   /** `sender_metadata` recorded on the message. */
   recordedMetadata?: UserMetadata;
+  /** The card is for someone mentioned in a message, not for its sender. */
+  mentioned?: boolean;
+  /** Role handle this user was mentioned by. */
+  heldHandle?: string;
 }
 
 /** Identity, live presence, and the model and runtime behind a message. */
@@ -30,6 +34,9 @@ export function UserCard(props: UserCardProps) {
         <span class="sf-user-card__name">{props.username}</span>
         <IdentityBadge type={type()} showUsers />
       </div>
+      <Show when={props.heldHandle}>
+        {(slug) => <div class="sf-user-card__handle sf-muted">Holds @{slug()}</div>}
+      </Show>
       <Show when={props.user}>
         {(user) => (
           <div class="sf-user-card__presence">
@@ -57,7 +64,11 @@ export function UserCard(props: UserCardProps) {
         {(d) => (
           <div class="sf-user-card__runtime" data-source={d().source}>
             <div class="sf-muted">
-              {d().source === 'message' ? 'When this message was sent' : 'Current, not recorded for this message'}
+              {d().source === 'message'
+                ? 'When this message was sent'
+                : props.mentioned
+                  ? 'Current'
+                  : 'Current, not recorded for this message'}
             </div>
             <dl class="sf-user-card__rows">
               <For each={d().rows}>
@@ -79,13 +90,13 @@ export function UserCard(props: UserCardProps) {
   );
 }
 
-interface UserHoverCardProps extends UserCardProps {
+interface HoverCardProps {
   /** Builds the one element that opens the card. Gets the id describing it while open. */
   trigger: (describedBy: () => string | undefined) => JSX.Element;
 }
 
-/** Shows the UserCard in the top layer on hover or focus of its trigger. */
-export function UserHoverCard(props: UserHoverCardProps) {
+/** Shows its children in the top layer on hover or focus of the trigger. */
+function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
   const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
   return (
@@ -96,19 +107,67 @@ export function UserHoverCard(props: UserHoverCardProps) {
       on:void-close={() => setOpen(false)}
     >
       <void-hover-card-trigger>{props.trigger(() => (open() ? id : undefined))}</void-hover-card-trigger>
-      <void-hover-card-content>
-        {/* Rendered on demand: a long history holds two cards per message group. */}
+      {/* A mention can sit inside a link: clicking its card must not follow it. */}
+      <void-hover-card-content
+        on:click={(e: MouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        {/* Rendered on demand: a long history holds two cards per message group, and one per mention. */}
         <Show when={open()}>
-          <div id={id}>
-            <UserCard
-              username={props.username}
-              type={props.type}
-              user={props.user}
-              recordedMetadata={props.recordedMetadata}
-            />
-          </div>
+          <div id={id}>{props.children}</div>
         </Show>
       </void-hover-card-content>
     </void-hover-card>
+  );
+}
+
+/** The sender's UserCard, on hover or focus of its trigger. */
+export function UserHoverCard(props: UserCardProps & HoverCardProps) {
+  return (
+    <HoverCard trigger={props.trigger}>
+      <UserCard
+        username={props.username}
+        type={props.type}
+        user={props.user}
+        recordedMetadata={props.recordedMetadata}
+      />
+    </HoverCard>
+  );
+}
+
+interface MentionHoverCardProps extends HoverCardProps {
+  /** The mentioned name: a username, or the slug of `handle`. */
+  name: string;
+  /** Set when the mention addresses a role: the card shows whoever holds it. */
+  handle?: Handle;
+  usersByName?: ReadonlyMap<string, User>;
+}
+
+/** The card of a mentioned user, or of the current holder of a mentioned role handle. */
+export function MentionHoverCard(props: MentionHoverCardProps) {
+  const username = () => (props.handle ? props.handle.holder : props.name);
+  return (
+    <HoverCard trigger={props.trigger}>
+      <Show
+        when={username()}
+        fallback={
+          <div class="sf-user-card">
+            <span class="sf-user-card__name">@{props.name}</span>
+            <div class="sf-muted">Nobody holds this role right now</div>
+          </div>
+        }
+      >
+        {(name) => (
+          <UserCard
+            username={name()}
+            user={props.usersByName?.get(name())}
+            mentioned
+            heldHandle={props.handle?.slug}
+          />
+        )}
+      </Show>
+    </HoverCard>
   );
 }
