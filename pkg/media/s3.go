@@ -35,16 +35,11 @@ type S3Store struct {
 	prefix  string
 }
 
-var _ Store = (*S3Store)(nil)
-
-// Object is the result of a proxied S3 read. Body is nil for 304 and 416.
-type Object struct {
-	Body          io.ReadCloser
-	Status        int
-	ContentLength int64
-	ContentRange  string
-	ETag          string
-}
+var (
+	_ Store       = (*S3Store)(nil)
+	_ RangeGetter = (*S3Store)(nil)
+	_ Presigner   = (*S3Store)(nil)
+)
 
 // NewS3Store validates cfg and builds a client via s3util.
 func NewS3Store(cfg S3Config) (*S3Store, error) {

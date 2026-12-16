@@ -19,7 +19,10 @@ type FSStore struct {
 	root string
 }
 
-var _ Store = (*FSStore)(nil)
+var (
+	_ Store      = (*FSStore)(nil)
+	_ SeekOpener = (*FSStore)(nil)
+)
 
 // NewFSStore creates root (mode 0700) if needed and returns a store rooted
 // there.
@@ -113,7 +116,7 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, size int64, 
 
 // Open opens key for reading (e.g. for http.ServeContent). A missing object
 // returns an error wrapping ErrNotFound.
-func (s *FSStore) Open(key string) (*os.File, error) {
+func (s *FSStore) Open(_ context.Context, key string) (io.ReadSeekCloser, error) {
 	p, err := s.path(key)
 	if err != nil {
 		return nil, err
