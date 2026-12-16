@@ -38,8 +38,6 @@ export function SharkfinChat(props: SharkfinChatProps) {
 
   function startIdleDetection() {
     stopIdle?.();
-
-type AnswerFn = (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
     const client = getClient();
     stopIdle = useIdleDetection({
       onActive: () => client.setState('active').catch(() => {}),
