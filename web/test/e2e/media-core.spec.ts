@@ -66,36 +66,42 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
     canvas.height = 2;
     const png = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'));
     const big = new Uint8Array(20 * 1024 * 1024);
-    const { rejected } = uploads.add('random', [
-      new File([png], 'image.png', { type: 'image/png' }),
-      new File([big], 'big.bin'),
-      new File([new Uint8Array(media.maxUploadBytes()! + 1)], 'huge.bin'),
-    ]);
-    const [image, file] = uploads.items('random');
-    const seen = new Set<number>();
-    await until('uploads', () => {
-      seen.add(file!.progress());
-      return uploads.canSend('random', '');
-    });
-    const preview = image!.previewUrl!;
-
     // A removed upload is gone from the server too.
     uploads.add('random', [new File(['x'], 'removed.txt')]);
-    const removed = uploads.items('random')[2]!;
-    await until('third upload', () => removed.state() === 'ready');
+    const removed = uploads.items('random')[0]!;
+    await until('first upload', () => removed.state() === 'ready');
     const removedId = removed.attachment()!.id;
     uploads.remove('random', removed.id);
 
+    // One file per message, so the two files go in two messages.
+    const { rejected } = uploads.add('random', [
+      new File([new Uint8Array(media.maxUploadBytes()! + 1)], 'huge.bin'),
+      new File([png], 'image.png', { type: 'image/png' }),
+      new File([big], 'big.bin'),
+    ]);
+    const image = uploads.items('random')[0]!;
+    const preview = image.previewUrl!;
+    await until('image', () => uploads.canSend('random', ''));
     await uploads.send('random', '');
-    await until('own message', () => messages.messages().some((m) => m.attachments?.length === 2));
-    const live = messages.messages().at(-1)!;
+    uploads.add('random', [new File([big], 'big.bin')]);
+    const file = uploads.items('random')[0]!;
+    const seen = new Set<number>();
+    await until('big file', () => {
+      seen.add(file.progress());
+      return uploads.canSend('random', '');
+    });
+    await uploads.send('random', '');
+    const sentIds = [image, file].map((i) => i.attachment()!.id);
+    const sent = () => messages.messages().filter((m) => sentIds.includes(m.attachments?.[0]?.id ?? ''));
+    await until('own messages', () => sent().length === 2);
+    const live = sent();
 
     channels.setActiveChannel('lounge');
     channels.setActiveChannel('random');
-    await until('history', () => messages.messages().some((m) => m.id === live.id));
-    const loaded = messages.messages().find((m) => m.id === live.id)!;
+    await until('history', () => sent().length === 2 && sent()[0] !== live[0]);
+    const loaded = sent();
     const other = messages.messages()[0]!;
-    const [img, bin] = loaded.attachments!;
+    const [img, bin] = loaded.map((m) => m.attachments![0]!);
 
     // The server reissues the same link within a time window, so plant an expired one.
     const [path] = img!.url!.split('?');
@@ -107,15 +113,15 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
       attachmentLinks.refresh(bin!.id, 'attachment'),
       attachmentLinks.refresh(removedId),
     ]);
-    const refreshed = messages.messages().find((m) => m.id === live.id)!.attachments!;
+    const refreshed = sent().map((m) => m.attachments![0]!);
     const imgRes = await fetch(inline!.url);
     const binRes = await fetch(download!.url);
     return {
       rejected: rejected.map((r) => r.message),
       progress: [...seen],
-      body: live.body,
-      liveIds: live.attachments!.map((a) => a.id),
-      loadedIds: loaded.attachments!.map((a) => a.id),
+      bodies: live.map((m) => m.body),
+      liveIds: live.map((m) => m.attachments![0]!.id),
+      loadedIds: loaded.map((m) => m.attachments![0]!.id),
       name: img!.filename,
       size: [img!.width, img!.height],
       queue: uploads.items('random').length,
@@ -131,8 +137,8 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
   });
 
   expect(result).toMatchObject({
-    rejected: ['This file is too large. The limit is 50 MB.'],
-    body: '',
+    rejected: ['This file is too large. The limit is 50 MB.', 'You can attach one file per message.'],
+    bodies: ['', ''],
     size: [3, 2],
     queue: 0,
     previewRevoked: true,

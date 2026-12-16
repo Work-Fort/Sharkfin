@@ -101,6 +101,10 @@ describe('upload queue', () => {
     expect(calls).toHaveLength(2);
     expect(uploads.items('general')).toHaveLength(2);
 
+    const one = setup({ maxFiles: 1 }).uploads;
+    one.add('general', [txt('1')]);
+    expect(one.add('general', [txt('2')]).rejected[0]!.message).toBe('You can attach one file per message.');
+
     expect(setup({ enabled: false }).uploads.add('general', [txt()]).rejected[0]!.message).toMatch(/turned off/);
     expect(setup({ permission: false }).uploads.add('general', [txt()]).rejected[0]!.message).toMatch(/permission/);
   });

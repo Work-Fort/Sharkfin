@@ -201,6 +201,10 @@ function ImageAttachment(props: ImageProps) {
     const n = natural();
     return n && n.width > n.height !== width > height && n.width !== n.height ? n : { width, height };
   };
+  const ratio = () => {
+    const s = size();
+    return s && s.width / s.height;
+  };
   // Inside a hidden element an open lightbox would be invisible and still hold the page.
   const showFailed = () => state.failed() && !props.galleryOpen;
   // A picture that is showing doesn't need its link any more, except for the lightbox's download button.
@@ -210,7 +214,7 @@ function ImageAttachment(props: ImageProps) {
     <>
       <void-image
         class={size() ? 'sf-media' : 'sf-media sf-media--unsized'}
-        style={{ display: showFailed() ? 'none' : undefined }}
+        style={{ display: showFailed() ? 'none' : undefined, '--sf-media-ratio': ratio() }}
         lightbox-group={props.group}
         expires={expires()}
         on:void-expire={(e: CustomEvent<{ reason: string }>) =>
@@ -316,10 +320,9 @@ export function MessageAttachments(props: { attachments: Attachment[]; group: st
   const [galleryOpen, setGalleryOpen] = createSignal(false);
   // Keyed by ID: a fresh link gives a new object, and a new element would stop playback and close the lightbox.
   const byId = createMemo(() => new Map(props.attachments.map((a) => [a.id, a])));
-  const images = () => props.attachments.filter((a) => attachmentKind(a) === 'image').length;
 
   return (
-    <div class={images() > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}>
+    <div class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}>
       <For each={[...byId().keys()]}>
         {(id) => {
           const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? prev, byId().get(id)!);

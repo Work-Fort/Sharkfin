@@ -79,7 +79,7 @@ export function tooLargeMessage(limit: number | undefined): string {
 }
 
 export function tooManyMessage(limit: number | undefined): string {
-  return `You can attach up to ${limit} file${limit === 1 ? '' : 's'} to a message.`;
+  return limit === 1 ? 'You can attach one file per message.' : `You can attach up to ${limit} files to a message.`;
 }
 
 function rateLimitMessage(waitMs: number): string {
@@ -322,7 +322,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     if (list.some((e) => e.state() === 'failed')) return 'Remove or retry the files that failed to upload.';
     if (list.some((e) => e.state() === 'uploading')) return 'Wait for your files to finish uploading.';
     const max = media.maxAttachments();
-    if (max != null && list.length > max) return `Remove some files. A message can have up to ${max}.`;
+    if (max != null && list.length > max) return `Remove some files. ${tooManyMessage(max)}`;
     return undefined;
   }
 

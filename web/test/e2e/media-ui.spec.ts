@@ -27,6 +27,8 @@ const TONE: TestFile = { name: 'tone.mp3', mimeType: 'audio/mpeg', buffer: fixtu
 
 /** The user these tests run as. */
 const userToken = () => getConfig().uploaderTokens[test.info().project.name]!;
+/** Who posts the many files of the layout tests, so that they don't use up the other tests' uploads. */
+const layoutToken = () => getConfig().uploaderTokens[`${test.info().project.name}-layout`]!;
 
 async function request(type: string, d: object, token = userToken()): Promise<any> {
   const { daemonAddr } = getConfig();
@@ -48,7 +50,7 @@ async function request(type: string, d: object, token = userToken()): Promise<an
 }
 
 /** Posts a message with files through the API, without the size hints the web UI adds. */
-async function post(channel: string, body: string, files: TestFile[]): Promise<void> {
+async function post(channel: string, body: string, files: TestFile[], token = userToken()): Promise<void> {
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
   for (const f of files) {
@@ -56,14 +58,14 @@ async function post(channel: string, body: string, files: TestFile[]): Promise<v
       `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}`,
       {
         method: 'POST',
-        headers: { Authorization: `Bearer ${userToken()}`, 'Content-Type': f.mimeType },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
         body: new Uint8Array(f.buffer),
       },
     );
     expect(res.ok).toBe(true);
     ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
   }
-  await request('send_message', { channel, body, attachment_ids: ids });
+  await request('send_message', { channel, body, attachment_ids: ids }, token);
 }
 
 const created: string[] = [];
@@ -71,6 +73,7 @@ async function newChannel(): Promise<string> {
   const name = `files-${Date.now().toString(36)}-${created.length}`;
   await request('channel_create', { name, public: true }, getConfig().adminToken);
   await request('channel_join', { channel: name });
+  await request('channel_join', { channel: name }, layoutToken());
   created.push(name);
   return name;
 }
@@ -151,30 +154,202 @@ async function send(page: Page, text: string): Promise<void> {
 const imageLoaded = (img: Locator) =>
   expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
-test('picks, pastes and drops files, and shows them after a reload', async ({ page }) => {
-  const channel = await newChannel();
-  await open(page, channel);
-  await pick(page, [await png(page, 'wide.png', 1600, 400), await png(page, 'tall.png', 300, 2400)]);
+test('picks, pastes and drops a file, and shows each after a reload', async ({ page }) => {
+  await open(page, await newChannel());
+  await pick(page, [await png(page, 'wide.png', 1600, 400)]);
+  await send(page, 'picked');
   await transfer(page, 'paste', [await png(page, 'image.png', 800, 500)]);
+  await expect(tray(page)).toContainText(/image-\d{4}-\d{2}-\d{2}/);
+  await send(page, 'pasted');
   await transfer(page, 'drop', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }]);
-  await expect(tray(page)).toHaveCount(4);
-  await expect(tray(page).nth(2)).toContainText(/image-\d{4}-\d{2}-\d{2}/);
-  await send(page, 'four files');
+  await send(page, 'dropped');
 
   for (const reload of [false, true]) {
     if (reload) await page.reload();
-    const msg = lastMessage(page);
-    await expect(msg).toContainText('four files');
-    const images = msg.locator('void-image > img');
-    await expect(images).toHaveCount(3);
+    const images = page.locator('.sf-msg void-image > img');
+    await expect(images).toHaveCount(2);
     for (const img of await images.all()) await imageLoaded(img);
     await expect(images.first()).toHaveAttribute('alt', 'wide.png');
-    await expect(msg.getByRole('link', { name: 'Download notes.txt' })).toBeVisible();
-    for (const box of await msg.locator('void-image').all()) {
-      expect((await box.boundingBox())!.height).toBeLessThanOrEqual(24 * 16 + 2);
-    }
-    // The newest message stays in view while its pictures load.
-    await expect(msg.locator('void-file-chip')).toBeInViewport();
+    // The newest message stays in view while the pictures load.
+    await expect(lastMessage(page).getByRole('link', { name: 'Download notes.txt' })).toBeInViewport();
+  }
+});
+
+test('takes one file per message, however it comes', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel);
+  const note = (name: string): TestFile => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  const alert = page.locator('.sf-upload-error');
+  const ways = {
+    pick: (files: TestFile[]) => pick(page, files),
+    paste: (files: TestFile[]) => transfer(page, 'paste', files),
+    drop: (files: TestFile[]) => transfer(page, 'drop', files),
+  };
+  for (const [way, attach] of Object.entries(ways)) {
+    await attach([note(`${way}-1.txt`), note(`${way}-2.txt`), note(`${way}-3.txt`)]);
+    await expect(alert).toHaveText(new RegExp(`${way}-2.txt, ${way}-3.txt: You can attach one file per message\\.`));
+    await expect(tray(page)).toHaveCount(1);
+    await alert.getByRole('button', { name: 'Dismiss' }).click();
+
+    await attach([note(`${way}-4.txt`)]);
+    await expect(alert).toHaveText(new RegExp(`${way}-4.txt: You can attach one file per message\\.`));
+    await expect(tray(page)).toHaveCount(1);
+    await expect(tray(page)).toContainText(`${way}-1.txt`);
+
+    // The next message has room again, and the reason goes with the one it was about.
+    await send(page, `by ${way}`);
+    await expect(alert).toHaveCount(0);
+  }
+  const { messages } = await request('history', { channel, limit: 5 });
+  expect(messages.map((m: any) => m.attachments.length)).toEqual([1, 1, 1]);
+});
+
+const REM = 16;
+const BORDER = 2;
+/** The size of a file's frame, and of the picture or video in it. */
+async function sizes(file: Locator) {
+  const frame = (await file.boundingBox())!;
+  const media = (await file.locator('> :is(img, video)').boundingBox())!;
+  return { frame, media };
+}
+
+test('keeps a preview small, in its own shape and easy to click', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel);
+  const cases = [
+    { name: 'screenshot.png', size: [1600, 1000], shown: [360, 225] },
+    { name: 'square.png', size: [900, 900], shown: [240, 240] },
+    { name: 'wide.png', size: [3000, 100], shown: [360, 12] },
+    { name: 'tall.png', size: [100, 2400], shown: [10, 240] },
+    { name: 'tiny.png', size: [8, 8], shown: [8, 8] },
+    { name: 'small.png', size: [200, 120], shown: [200, 120] },
+  ] as const;
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/media\/(?!config)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const imageOf = (name: string) => page.locator('void-image', { has: page.locator(`img[alt="${name}"]`) });
+  const reserved = new Map<string, object>();
+  for (const c of cases) {
+    await post(channel, '', [await png(page, c.name, c.size[0], c.size[1])], layoutToken());
+    const { width, height } = (await imageOf(c.name).boundingBox())!;
+    reserved.set(c.name, { width, height });
+  }
+  release();
+  for (const c of cases) {
+    const image = imageOf(c.name);
+    await image.scrollIntoViewIfNeeded();
+    await imageLoaded(image.locator('> img'));
+    await expect(image).not.toHaveAttribute('aria-busy');
+    const { frame, media } = await sizes(image);
+    expect({ width: frame.width, height: frame.height }, c.name).toEqual(reserved.get(c.name));
+    expect(frame.width, c.name).toBeLessThanOrEqual(22.5 * REM + BORDER);
+    expect(frame.height, c.name).toBeLessThanOrEqual(15 * REM + BORDER);
+    expect(Math.min(frame.width, frame.height), c.name).toBeGreaterThanOrEqual(32);
+    // The picture is drawn whole in the box of its element.
+    const scale = Math.min(media.width / c.size[0], media.height / c.size[1], 1);
+    expect(Math.abs(c.size[0] * scale - c.shown[0]), c.name).toBeLessThanOrEqual(2);
+    expect(Math.abs(c.size[1] * scale - c.shown[1]), c.name).toBeLessThanOrEqual(2);
+  }
+  await page.getByRole('button', { name: 'View image: wide.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'Image viewer' })).toBeVisible();
+});
+
+/** Posts a video and has the server report this size for it. */
+async function postVideo(page: Page, channel: string, body: string, width: number, height: number): Promise<Locator> {
+  videoSize = { width, height };
+  await post(channel, body, [CLIP], layoutToken());
+  const player = page.locator('.sf-msg').filter({ hasText: body }).locator('void-player');
+  await expect(player).toBeVisible();
+  return player;
+}
+let videoSize = { width: 0, height: 0 };
+
+test('keeps a video small and in its own shape', async ({ page }) => {
+  const channel = await newChannel();
+  await page.routeWebSocket('**/ws', (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      const msg = JSON.parse(String(m));
+      for (const a of msg.d?.attachments ?? []) Object.assign(a, videoSize);
+      ws.send(JSON.stringify(msg));
+    });
+  });
+  // Only the space it gets is tested here, which must not wait for the file.
+  await page.route(/\/media\/(?!config)/, () => {});
+  await open(page, channel);
+  for (const [body, size, shown] of [
+    ['landscape', [1920, 1080], [480, 270]],
+    ['square', [1000, 1000], [272, 272]],
+    ['portrait', [1080, 1920], [153, 272]],
+    ['panorama', [2400, 400], [480, 80]],
+    ['thumbnail', [320, 180], [320, 180]],
+  ] as const) {
+    const { frame, media } = await sizes(await postVideo(page, channel, body, size[0], size[1]));
+    expect(frame.width, body).toBeLessThanOrEqual(30 * REM + BORDER);
+    expect(frame.height, body).toBeLessThanOrEqual(17 * REM + BORDER);
+    const scale = Math.min(media.width / size[0], media.height / size[1], 1);
+    expect(Math.abs(size[0] * scale - shown[0]), body).toBeLessThanOrEqual(4);
+    expect(Math.abs(size[1] * scale - shown[1]), body).toBeLessThanOrEqual(4);
+  }
+});
+
+test('leaves space above and below every file', async ({ page }) => {
+  const channel = await newChannel();
+  const text: TestFile = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') };
+  const picture = await png(page, 'shot.png', 640, 400);
+  for (const file of [picture, CLIP, TONE, text]) {
+    await post(channel, `with text: ${file.name}`, [file], layoutToken());
+    const { messages } = await request('history', { channel, limit: 1 });
+    await request('reaction_add', { message_id: messages[0].id, emoji: '🎉' });
+    await post(channel, '', [file], layoutToken());
+  }
+  await post(channel, 'the end', [], layoutToken());
+
+  const gaps = () =>
+    page.locator('.sf-msg').evaluateAll((rows) =>
+      rows
+        .filter((row) => row.querySelector('.sf-msg__files'))
+        .map((row) => {
+          const files = row.querySelector('.sf-msg__files')!.getBoundingClientRect();
+          const box = (el?: Element | null) => el?.getBoundingClientRect();
+          const above = box(row.querySelector('.sf-msg__text'))?.bottom ?? box(row.querySelector('.sf-msg__header'))?.bottom;
+          const below = box(row.querySelector('.sf-msg__reactions'))?.top ?? row.getBoundingClientRect().bottom;
+          return Math.min(files.top - (above ?? row.getBoundingClientRect().top), below - files.bottom);
+        }),
+    );
+  await open(page, channel);
+  await expect(page.locator('void-reaction')).toHaveCount(4);
+  expect(await gaps()).toHaveLength(8);
+  for (const gap of await gaps()) expect(gap).toBeGreaterThanOrEqual(8);
+
+  await page.locator('.sf-sidebar__feed-label').first().click();
+  await expect(page.locator('.sf-msg', { hasText: `with text: ${TONE.name}` })).toBeVisible();
+  expect((await gaps()).length).toBeGreaterThanOrEqual(8);
+  for (const gap of await gaps()) expect(gap).toBeGreaterThanOrEqual(8);
+});
+
+test('shows several files as a wrapped row of small previews', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel);
+  const files: TestFile[] = [];
+  for (const [i, [w, h]] of [[1600, 1000], [600, 1200], [900, 900], [1200, 800]].entries()) {
+    files.push(await png(page, `shot-${i}.png`, w!, h!));
+  }
+  await post(channel, 'the set', [...files, CLIP], layoutToken());
+  const msg = lastMessage(page);
+  await expect(msg.locator('void-image, void-player')).toHaveCount(5);
+  for (const img of await msg.locator('void-image > img').all()) await imageLoaded(img);
+  for (const width of [1280, 380]) {
+    await page.setViewportSize({ width, height: 900 });
+    const boxes = await Promise.all((await msg.locator('void-image, void-player').all()).map(async (f) => (await f.boundingBox())!));
+    for (const box of boxes) expect(box.height).toBeLessThanOrEqual(12 * REM + BORDER);
+    if (width === 1280) expect(boxes[1]!.y).toBe(boxes[0]!.y);
+    expect(boxes.at(-1)!.y).toBeGreaterThan(boxes[0]!.y);
+    expect(await page.locator('.sf-messages').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
 });
 
@@ -321,9 +496,7 @@ test('downloads any file unchanged under its own name, and never renders it', as
     { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>document.title="pwned"</script></svg>') },
     { name: 'clip.mov', mimeType: 'video/quicktime', buffer: Buffer.from('000000146674797071742020000000007174202000000008776964650000000c6d64617400000000', 'hex') },
   ];
-  await pick(page, files);
-  await expect(tray(page)).toHaveCount(files.length);
-  await send(page, 'all sorts');
+  await post(channel, 'all sorts', files);
   const msg = lastMessage(page);
   await expect(msg.locator('void-file-chip')).toHaveCount(files.length);
   await expect(msg.locator('void-image, void-player')).toHaveCount(0);
