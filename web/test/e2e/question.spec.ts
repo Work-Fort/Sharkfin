@@ -38,7 +38,19 @@ const option = (page: Page, name: string) => card(page).getByRole('button', { na
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await card(page).screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png` });
+  const size = page.viewportSize()!;
+  await page.mouse.move(0, 0);
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+      document.documentElement.dataset.voidTheme = 'aurora';
+    }, theme);
+    for (const [label, width] of [['desktop', size.width], ['narrow', 390]] as const) {
+      await page.setViewportSize({ width, height: size.height });
+      await card(page).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " sf-msg ")][1]').screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
+    }
+  }
+  await page.setViewportSize(size);
 }
 
 test('pick one: one click answers, a double click sends once, stays locked after reload and in another window', async ({ page, browser }) => {
@@ -69,7 +81,7 @@ test('pick one: one click answers, a double click sends once, stays locked after
   await expect(card(other)).toHaveAttribute('data-question-state', 'answered');
   await page.reload();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
-  await expect(card(page)).toContainText('✓ B: Bundle with 0.23');
+  await expect(card(page)).toContainText('B: Bundle with 0.23 (chosen)');
   await other.close();
 });
 

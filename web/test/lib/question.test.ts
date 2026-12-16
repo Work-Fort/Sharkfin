@@ -74,7 +74,7 @@ describe('buildQuestionSurface', () => {
     const c = comps(buildQuestionSurface(q, { interactive: false, chosen: new Set(['B']) }));
     expect(c.some((x) => x.component === 'Button')).toBe(false);
     expect(c.some((x) => x.component === 'TextField')).toBe(false);
-    expect(JSON.stringify(c)).toContain('✓ B: Two');
+    expect(JSON.stringify(c)).toContain('B: Two (chosen)');
   });
 });
 

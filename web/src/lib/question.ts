@@ -77,7 +77,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
     const id = o.id!;
     const key = `opt-${id}`;
     const chosen = state.chosen.has(id);
-    const text = `${chosen ? '✓ ' : ''}${id}: ${o.label}`;
+    const text = `${id}: ${o.label}${chosen ? ' (chosen)' : ''}`;
     const parts: string[] = [];
     if (o.image) {
       components.push({
@@ -102,7 +102,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
       parts.push(`${key}-pick`);
     } else {
       // Locked or read-only: plain text (the basic catalog has no disabled buttons), the choice marked.
-      components.push({ id: `${key}-pick`, component: 'Text', text, variant: chosen ? 'h5' : 'body' });
+      components.push({ id: `${key}-pick`, component: 'Text', text });
       parts.push(`${key}-pick`);
     }
     components.push({ id: key, component: 'Column', children: parts });
