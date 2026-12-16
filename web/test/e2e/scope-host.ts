@@ -13,6 +13,7 @@ interface Config {
   aliceToken: string;
   typistTokens: Record<string, string>;
   deskLeadToken: string;
+  everydayTokens: Record<string, { reader: string; writer: string }>;
 }
 
 const FORT = 'home';
