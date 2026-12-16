@@ -20,8 +20,10 @@ function getConfig(): Config {
 const fixture = (name: string) =>
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', name));
 
-type TestFile = { name: string; mimeType: string; buffer: Buffer };
+/** With a size, the API gets it as a hint, like the ones the web UI sends. */
+type TestFile = { name: string; mimeType: string; buffer: Buffer; size?: readonly [number, number] };
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
+const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
 const H264: TestFile = { name: 'screen recording.mp4', mimeType: 'video/mp4', buffer: fixture('h264.mp4') };
 const TONE: TestFile = { name: 'tone.mp3', mimeType: 'audio/mpeg', buffer: fixture('tone.mp3') };
 /** 6.0 s of Opus: the last page's granule position less the pre-skip, (288312 - 312) / 48000. */
@@ -51,13 +53,13 @@ async function request(type: string, d: object, token = userToken()): Promise<an
   }
 }
 
-/** Posts a message with files through the API, without the size hints the web UI adds. */
+/** Posts a message with files through the API. */
 async function post(channel: string, body: string, files: TestFile[], token = userToken()): Promise<void> {
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
   for (const f of files) {
     const res = await fetch(
-      `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}`,
+      `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : ''}`,
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
@@ -286,7 +288,6 @@ test('keeps a video small and in its own shape', async ({ page }) => {
   for (const [body, size, shown] of [
     ['landscape', [1920, 1080], [480, 270]],
     ['square', [1000, 1000], [272, 272]],
-    ['portrait', [1080, 1920], [153, 272]],
     ['panorama', [2400, 400], [480, 80]],
     ['thumbnail', [320, 180], [320, 180]],
   ] as const) {
@@ -296,6 +297,62 @@ test('keeps a video small and in its own shape', async ({ page }) => {
     const scale = Math.min(media.width / size[0], media.height / size[1], 1);
     expect(Math.abs(size[0] * scale - shown[0]), body).toBeLessThanOrEqual(4);
     expect(Math.abs(size[1] * scale - shown[1]), body).toBeLessThanOrEqual(4);
+  }
+});
+
+/** The least width at which WebKit has a seek bar (204) and Chromium its own full screen button (197). */
+const CONTROLS_WIDTH = 204;
+
+test('makes a portrait video wide enough for its controls', async ({ page }) => {
+  const channel = await newChannel();
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/media\/(?!config)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open(page, channel);
+  await post(channel, 'from a phone', [PORTRAIT], layoutToken());
+  const player = lastMessage(page).locator('void-player');
+  await expect(player).toBeVisible();
+  const before = await sizes(player);
+  expect(before.media.width).toBeGreaterThanOrEqual(CONTROLS_WIDTH);
+  expect(Math.abs(before.frame.height - 24 * REM)).toBeLessThanOrEqual(BORDER);
+  expect(before.media.width / before.media.height).toBeCloseTo(9 / 16, 2);
+
+  release();
+  await expect.poll(() => player.locator('video').evaluate((el: HTMLVideoElement) => el.videoHeight)).toBe(1920);
+  expect(await sizes(player)).toEqual(before);
+
+  // With other files it keeps that width, and the others stay small.
+  await post(channel, 'the set', [await png(page, 'shot.png', 1600, 1000), PORTRAIT], layoutToken());
+  const msg = lastMessage(page);
+  await expect(msg.locator('void-player')).toBeVisible();
+  expect((await sizes(msg.locator('void-player'))).media.width).toBeGreaterThanOrEqual(CONTROLS_WIDTH);
+  expect((await sizes(msg.locator('void-image'))).frame.height).toBeLessThanOrEqual(12 * REM + BORDER);
+  await page.setViewportSize({ width: 380, height: 900 });
+  expect((await sizes(msg.locator('void-player'))).media.width).toBeGreaterThanOrEqual(CONTROLS_WIDTH);
+  expect(await page.locator('.sf-messages').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test('centers a very tall or tiny portrait video in a player wide enough for its controls', async ({ page }) => {
+  const channel = await newChannel();
+  await page.route(/\/media\/(?!config)/, () => {});
+  await open(page, channel);
+  for (const size of [[1080, 2400], [360, 1440], [90, 160]] as const) {
+    const body = size.join(' by ');
+    await post(channel, body, [{ ...PORTRAIT, size }], layoutToken());
+    const player = page.locator('.sf-msg').filter({ hasText: body }).locator('void-player');
+    await expect(player).toBeVisible();
+    const { frame, media } = await sizes(player);
+    expect(media.width, body).toBeGreaterThanOrEqual(CONTROLS_WIDTH);
+    expect(frame.width, body).toBeLessThanOrEqual(CONTROLS_WIDTH + 2 * BORDER);
+    expect(frame.height, body).toBeLessThanOrEqual(24 * REM + BORDER);
+    const fit = await player.locator('video').evaluate((el) => {
+      const { objectFit, objectPosition } = getComputedStyle(el);
+      return [objectFit, objectPosition];
+    });
+    expect(fit, body).toEqual(['contain', '50% 50%']);
   }
 });
 

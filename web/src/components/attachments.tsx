@@ -277,6 +277,12 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
     const { width, height } = props.attachment;
     return width && height ? width / height : undefined;
   };
+  const mediaClass = () => {
+    const r = ratio();
+    if (props.kind === 'audio') return 'sf-media';
+    if (!r) return 'sf-media sf-media--unsized';
+    return r < 1 ? 'sf-media sf-media--portrait' : 'sf-media';
+  };
 
   return (
     <>
@@ -284,7 +290,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
         ref={(el: HTMLElement) => {
           player = el;
         }}
-        class={props.kind === 'video' && !ratio() ? 'sf-media sf-media--unsized' : 'sf-media'}
+        class={mediaClass()}
         style={{ display: state.failed() ? 'none' : undefined, '--sf-media-ratio': ratio() }}
         expires={state.link().urlExpiresAt ?? ''}
         on:void-expire={(e: CustomEvent<{ reason: string }>) =>

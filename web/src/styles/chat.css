@@ -625,6 +625,16 @@ void-image.sf-media {
 void-player.sf-media:has(> video) {
   max-inline-size: min(100%, 30rem, var(--sf-video-height) * var(--sf-media-ratio, 100));
 }
+/* A video taller than wide gets more height, and at least the 204px width at which WebKit's controls have a seek bar.
+   One that is narrower still sits in the middle of that width (a video's default object-fit). */
+void-player.sf-media--portrait:has(> video) {
+  min-inline-size: min(100%, 13rem);
+  max-inline-size: min(100%, max(13rem, 24rem * var(--sf-media-ratio)));
+}
+.sf-media--portrait > video {
+  min-inline-size: 100%;
+  max-block-size: 24rem;
+}
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
 void-image.sf-media--unsized {
   max-inline-size: 100%;
