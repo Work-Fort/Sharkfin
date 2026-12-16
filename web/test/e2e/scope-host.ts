@@ -66,7 +66,7 @@ function voidableChunk(): string {
   return match[1];
 }
 
-function hostHtml(old: boolean): string {
+function hostHtml(old: boolean, muted: boolean): string {
   return `<!doctype html>
 <html lang="en" data-theme="dark" data-void-theme="aurora">
 <head>
@@ -101,6 +101,7 @@ function hostHtml(old: boolean): string {
         else super(rewritten);
       }
     };
+    ${muted ? "// Scope's mute toggle or quiet hours.\n    window.__WORKFORT_NOTIFICATIONS_MUTED__ = true;\n    document.documentElement.dataset.notificationsMuted = 'true';" : ''}
     // Scope shares @workfort/auth but never calls init(), so getUser() is null.
     const auth = {
       getAuthClient: () => ({
@@ -137,12 +138,14 @@ export interface HostOptions {
   oldTheme?: boolean;
   /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
   oldVoidable?: boolean;
+  /** A Scope with notifications muted: sets window.__WORKFORT_NOTIFICATIONS_MUTED__ before mounting. */
+  notificationsMuted?: boolean;
 }
 
 /** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
-  const { token = aliceToken, channel = 'lounge', oldTheme = false, oldVoidable = false } = options;
+  const { token = aliceToken, channel = 'lounge', oldTheme = false, oldVoidable = false, notificationsMuted = false } = options;
   const origin = `http://${daemonAddr}`;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -169,7 +172,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
     await route.fulfill({ response });
   });
   await page.route(`${origin}/forts/${FORT}/chat**`, (route) =>
-    route.fulfill({ contentType: 'text/html', body: hostHtml(oldVoidable) }),
+    route.fulfill({ contentType: 'text/html', body: hostHtml(oldVoidable, notificationsMuted) }),
   );
 
   await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}`);

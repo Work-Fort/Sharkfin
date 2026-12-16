@@ -50,6 +50,26 @@ test.describe('Scope module-federation mount', () => {
     expect(await chimes()).toBe(2);
   });
 
+  for (const muted of [true, false]) {
+    test(`${muted ? 'stays silent on a mention while Scope has notifications muted' : 'chimes on a mention while Scope leaves the muted global unset'}`, async ({ page }) => {
+      await installChimeCounter(page);
+      await openScopeHost(page, { notificationsMuted: muted });
+      const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
+      expect(await chimes()).toBe(0);
+
+      // Not the lounge: other tests count its mentions.
+      await postAsAdmin('random', `@alice suppression check ${Date.now()}`);
+      await expect(page.locator('#sidebar').getByText('random')).toBeVisible();
+      if (muted) {
+        // Give the message time to arrive, then check nothing played.
+        await page.waitForTimeout(1000);
+        expect(await chimes()).toBe(0);
+      } else {
+        await expect.poll(chimes).toBe(1);
+      }
+    });
+  }
+
   test('highlights mentions of the signed-in user', async ({ page }) => {
     const errors = await openScopeHost(page);
 

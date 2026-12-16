@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   initSoundUnlock,
   isAndroidShell,
+  hostNotificationsMuted,
   playNotificationSound,
   resetSoundStateForTests,
   setSoundEnabled,
@@ -322,5 +323,80 @@ describe('sound synthesizer & classifier', () => {
     window.dispatchEvent(new Event('pointerdown'));
     expect(ctx.resume).toHaveBeenCalledTimes(2);
     expect(instances).toHaveLength(1);
+  });
+
+  describe('Scope muting notifications (window.__WORKFORT_NOTIFICATIONS_MUTED__)', () => {
+    const setMuted = (value: unknown) => {
+      (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__ = value;
+    };
+
+    function installAudio() {
+      const fake = createFakeAudioContext();
+      (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+        fake.FakeAudioContext as unknown as typeof AudioContext;
+      return fake;
+    }
+
+    afterEach(() => {
+      delete (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__;
+    });
+
+    it('plays nothing for messages or mentions while muted', () => {
+      const { oscillators } = installAudio();
+      setMuted(true);
+      expect(hostNotificationsMuted()).toBe(true);
+      expect(playNotificationSound('message')).toBe(false);
+      vi.advanceTimersByTime(1300);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(oscillators).toHaveLength(0);
+    });
+
+    it('plays when the global is false', () => {
+      const { oscillators } = installAudio();
+      setMuted(false);
+      expect(playNotificationSound('message')).toBe(true);
+      vi.advanceTimersByTime(1300);
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(oscillators).toHaveLength(9);
+    });
+
+    it('plays as before when the global is unset (standalone, older Scope) or not exactly true', () => {
+      const { oscillators } = installAudio();
+      expect(hostNotificationsMuted()).toBe(false);
+      expect(playNotificationSound('message')).toBe(true);
+      vi.advanceTimersByTime(1300);
+      setMuted('true');
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(oscillators).toHaveLength(9);
+    });
+
+    it('stays silent when Sharkfin\'s own sound toggle is off, even if Scope is not muted', () => {
+      const { oscillators } = installAudio();
+      setMuted(false);
+      setSoundEnabled(false);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(oscillators).toHaveLength(0);
+    });
+
+    it('reads the global at play time, so setting it at runtime applies to the next message', () => {
+      const { oscillators } = installAudio();
+      expect(playNotificationSound('message')).toBe(true);
+      expect(oscillators).toHaveLength(3);
+      vi.advanceTimersByTime(1300);
+      setMuted(true);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(oscillators).toHaveLength(3);
+      setMuted(false);
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(oscillators).toHaveLength(9);
+    });
+
+    it('still plays the preview chime when the user turns Sharkfin sound on', () => {
+      const { oscillators } = installAudio();
+      setMuted(true);
+      setSoundEnabled(false);
+      expect(toggleSound()).toBe(true);
+      expect(oscillators.length).toBeGreaterThan(0);
+    });
   });
 });
