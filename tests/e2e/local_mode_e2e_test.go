@@ -223,6 +223,20 @@ func TestE2E_LocalMode(t *testing.T) {
 		t.Fatalf("worker must not read policy: %d %s", code, raw)
 	}
 
+	for _, step := range []struct {
+		name, token, channel string
+		want                 int
+	}{
+		{"flow creates a channel", flowKey, "new-project", http.StatusCreated},
+		{"flow creates it again", flowKey, "new-project", http.StatusConflict},
+		{"worker creates a channel", minted.Key, "worker-project", http.StatusForbidden},
+	} {
+		code, raw = d.request(t, step.token, http.MethodPost, "/api/v1/channels", `{"name":"`+step.channel+`","public":true}`)
+		if code != step.want {
+			t.Fatalf("%s: %d %s, want %d", step.name, code, raw, step.want)
+		}
+	}
+
 	ws, err := harness.NewWSClient(d.addr, minted.Key)
 	if err != nil {
 		t.Fatal(err)

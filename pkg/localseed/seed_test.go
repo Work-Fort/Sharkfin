@@ -127,6 +127,31 @@ func TestApplyImportsOnce(t *testing.T) {
 	require.ErrorIs(t, store.ImportSeed(domain.SeedImport{PolicyJSON: "{}"}), domain.ErrSeedAlreadyInitialized)
 }
 
+func TestSeededPolicyLetsOnlyAdminsManageChannels(t *testing.T) {
+	seed, err := Load(writeSeed(t, validSeed()))
+	require.NoError(t, err)
+	raw, err := seed.policyJSON()
+	require.NoError(t, err)
+	pol, err := policy.Parse([]byte(raw))
+	require.NoError(t, err)
+
+	can := func(username, group, channel string, public bool, action string) bool {
+		return pol.CanChannelAccess("", username, []string{group}, "", channel, public, action)
+	}
+	for _, channel := range []string{"general", "new-project", "secret"} {
+		for _, public := range []bool{true, false} {
+			require.True(t, can("flow", "admin", channel, public, "manage"), channel)
+			require.False(t, can("local-worker-wi-1", "agent-build", channel, public, "manage"), channel)
+		}
+		for _, action := range []string{"read", "write"} {
+			require.True(t, can("flow", "admin", channel, true, action), "%s public %s", channel, action)
+			require.True(t, can("local-worker-wi-1", "agent-build", channel, true, action), "%s public %s", channel, action)
+			require.False(t, can("stranger", "other", channel, true, action), "%s public %s", channel, action)
+			require.False(t, can("flow", "admin", channel, false, action), "%s private %s", channel, action)
+		}
+	}
+}
+
 func TestImportSeedIsAtomic(t *testing.T) {
 	store := openStore(t)
 	key := auth.APIKeyRecord(testKey, "", "k", []string{"admin"}, domain.NoExpiry)
