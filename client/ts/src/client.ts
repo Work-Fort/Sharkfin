@@ -613,10 +613,17 @@ export class SharkfinClient extends Emitter {
   /**
    * Issue fresh signed URLs for attachment ids (attachment_urls over the
    * WebSocket), keyed by id. Ids the caller may not read are omitted.
+   * With `proxy`, the URLs go through the daemon's own /media route even when
+   * the store presigns, so the page can fetch() the bytes without bucket CORS.
    */
-  async attachmentUrls(ids: string[], disposition?: AttachmentDisposition): Promise<Record<string, AttachmentUrl>> {
+  async attachmentUrls(
+    ids: string[],
+    disposition?: AttachmentDisposition,
+    opts?: { proxy?: boolean },
+  ): Promise<Record<string, AttachmentUrl>> {
     const d: Record<string, unknown> = { ids };
     if (disposition) d.disposition = disposition;
+    if (opts?.proxy) d.proxy = true;
     const data = (await this.request("attachment_urls", d)) as { urls?: Record<string, unknown> | null };
     const out: Record<string, AttachmentUrl> = {};
     for (const [id, raw] of Object.entries(data?.urls ?? {})) {

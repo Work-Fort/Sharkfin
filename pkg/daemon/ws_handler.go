@@ -845,12 +845,13 @@ func (h *WSHandler) handleWSAttachmentURLs(sendCh chan<- []byte, ref string, raw
 	var d struct {
 		IDs         []string `json:"ids"`
 		Disposition string   `json:"disposition"`
+		Proxy       bool     `json:"proxy"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	urls, err := h.media.RefreshURLs(context.Background(), h.policy, caller, identityID, d.IDs, d.Disposition)
+	urls, err := h.media.RefreshURLs(context.Background(), h.policy, caller, identityID, d.IDs, d.Disposition, d.Proxy)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

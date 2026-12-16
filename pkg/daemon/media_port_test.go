@@ -4,9 +4,11 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -132,3 +134,37 @@ func (writeOnlyStore) Put(context.Context, string, io.Reader, int64, string) err
 	return nil
 }
 func (writeOnlyStore) Delete(context.Context, string) error { return nil }
+
+// TestMediaRefreshURLsProxy hands out same-origin /media URLs on request even
+// when the store presigns, so the web app can fetch a document's bytes without
+// relying on the bucket's CORS. The proxied response keeps the sandbox headers
+// and the read check still applies.
+func TestMediaRefreshURLsProxy(t *testing.T) {
+	blobs := presigningMemStore{newMemStore()}
+	f := newMediaFixture(t, blobs, MediaConfig{})
+	_, att := f.upload(t, "alice", "dm-alice-bob", "notes.md", "text/markdown", []byte("# Notes"))
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.ID}})
+	require.Equal(t, http.StatusCreated, f.do("alice", http.MethodPost, "/api/v1/channels/dm-alice-bob/messages", bytes.NewReader(payload), nil).Code)
+
+	refresh := func(user string, proxy bool) map[string]attachmentURL {
+		body, _ := json.Marshal(map[string]any{"ids": []string{att.ID}, "disposition": "attachment", "proxy": proxy})
+		rec := f.do(user, http.MethodPost, "/api/v1/attachments/urls", bytes.NewReader(body), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var resp struct {
+			URLs map[string]attachmentURL `json:"urls"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp.URLs
+	}
+
+	require.Contains(t, refresh("bob", false)[att.ID].URL, "https://cdn.example.test/")
+	u := refresh("bob", true)[att.ID].URL
+	require.True(t, strings.HasPrefix(u, "/media/"+att.ID+"?"), u)
+	require.Empty(t, refresh("eve", true), "eve is outside the DM")
+
+	rec := f.do("", http.MethodGet, u, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "# Notes", rec.Body.String())
+	require.Equal(t, "default-src 'none'; sandbox", rec.Header().Get("Content-Security-Policy"))
+	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+}

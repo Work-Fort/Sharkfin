@@ -166,10 +166,16 @@ func normalizeDisposition(contentType, requested string) string {
 // URL issues a URL for a. Relative ("/media/...") unless the store can
 // presign direct URLs and proxying is off.
 func (m *MediaService) URL(ctx context.Context, a domain.Attachment, disp string) (string, time.Time, error) {
+	return m.url(ctx, a, disp, false)
+}
+
+// url is URL, with proxy forcing the daemon's own signed /media route: a
+// same-origin URL the web app can fetch() whatever the bucket's CORS rules.
+func (m *MediaService) url(ctx context.Context, a domain.Attachment, disp string, proxy bool) (string, time.Time, error) {
 	disp = normalizeDisposition(a.ContentType, disp)
 	now := m.now()
 	exp := expiryFor(now, m.ttlFor(a.ContentType))
-	if p, ok := m.cfg.Store.(media.Presigner); ok && !m.cfg.S3Proxy {
+	if p, ok := m.cfg.Store.(media.Presigner); ok && !m.cfg.S3Proxy && !proxy {
 		u, err := p.Presign(ctx, a.ObjectKey, exp.Sub(now), a.ContentType, media.ContentDisposition(disp, a.Filename))
 		if err != nil {
 			return "", time.Time{}, err
@@ -330,7 +336,9 @@ type attachmentURL struct {
 
 // RefreshURLs issues fresh URLs for ids the caller may read: attached rows in
 // readable channels, or the caller's own pending uploads. Others are omitted.
-func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader, caller auth.Identity, identityID string, ids []string, disp string) (map[string]attachmentURL, error) {
+// With proxy, the URLs are the daemon's signed /media route even for a store
+// that presigns (see url).
+func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader, caller auth.Identity, identityID string, ids []string, disp string, proxy bool) (map[string]attachmentURL, error) {
 	if len(ids) > maxURLRefreshIDs {
 		return nil, fmt.Errorf("too many ids (max %d)", maxURLRefreshIDs)
 	}
@@ -368,7 +376,7 @@ func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader,
 		default:
 			continue
 		}
-		u, exp, err := m.URL(ctx, a, disp)
+		u, exp, err := m.url(ctx, a, disp, proxy)
 		if err != nil {
 			log.Warn("media: issue url", "attachment", a.ID, "err", err)
 			continue
@@ -606,12 +614,13 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 	var req struct {
 		IDs         []string `json:"ids"`
 		Disposition string   `json:"disposition"`
+		Proxy       bool     `json:"proxy"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.IDs, req.Disposition)
+	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.IDs, req.Disposition, req.Proxy)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
