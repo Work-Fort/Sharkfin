@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { onCleanup } from 'solid-js';
 import type { AttachmentDisposition, AttachmentUrl, SharkfinClient } from '@workfort/sharkfin-client';
-import type { AttachmentUrls } from '../lib/attachments';
+import { isLinkExpired, type AttachmentUrls } from '../lib/attachments';
 
 /** Server limit on IDs per request. */
 const MAX_BATCH = 100;
@@ -61,7 +61,7 @@ export function createAttachmentLinks(client: SharkfinClient, onInlineUrls: (url
     const running = requests.get(key);
     if (running) return running;
     const last = recent.get(key);
-    if (last && Date.now() - last.at < MIN_REFRESH_INTERVAL_MS) return Promise.resolve(last.link);
+    if (last && Date.now() - last.at < MIN_REFRESH_INTERVAL_MS && !isLinkExpired(last.link)) return Promise.resolve(last.link);
     const request = new Promise<AttachmentUrl | null>((resolve) => queued[disposition].set(id, resolve));
     requests.set(key, request);
     timer ??= setTimeout(flush, BATCH_WINDOW_MS);

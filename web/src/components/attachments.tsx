@@ -2,7 +2,9 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from 'solid-js';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
 import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
+import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
+import { IdentityBadge } from './identity-badge';
 
 /** Gets a fresh signed link, or null if there is none to be had. Never rejects. */
 export type RefreshLink = (id: string, disposition: AttachmentDisposition) => Promise<AttachmentUrl | null>;
@@ -179,10 +181,45 @@ function MediaFailed(props: FileProps & { kind: keyof typeof FAILED_TEXT; onRetr
   );
 }
 
+/** Who sent a message, for the top of the large view. */
+export interface ViewerSender {
+  name: string;
+  type?: string;
+  sentAt: string;
+}
+
+/** Avatar, name and time of the sender, as the large view shows them above the picture. */
+function ViewerHeader(props: { sender: ViewerSender }) {
+  const when = () => {
+    const day = formatDateLabel(props.sender.sentAt);
+    const time = formatTime(props.sender.sentAt);
+    return day && time ? `${day} at ${time}` : time;
+  };
+  return (
+    <void-image-header class="sf-viewer-header">
+      {/* The name beside it says who it is. */}
+      <void-avatar initials={initialsFor(props.sender.name)} size="lg" aria-hidden="true" />
+      <span class="sf-viewer-header__who">
+        <span class="sf-viewer-header__name">
+          <span class="sf-viewer-header__author">{props.sender.name}</span>
+          <IdentityBadge type={props.sender.type} />
+        </span>
+        <time class="sf-viewer-header__time" dateTime={props.sender.sentAt}>
+          {when()}
+        </time>
+      </span>
+    </void-image-header>
+  );
+}
+
 interface ImageProps extends FileProps {
   group: string;
   galleryOpen: boolean;
   onGalleryOpen: (open: boolean) => void;
+  /** The link the viewer's Download saves the file from, once there is one. */
+  downloadLink?: Link;
+  sender?: ViewerSender;
+  caption?: string;
 }
 
 function ImageAttachment(props: ImageProps) {
@@ -217,6 +254,8 @@ function ImageAttachment(props: ImageProps) {
         class={size() ? 'sf-media' : 'sf-media sf-media--unsized'}
         style={{ display: showFailed() ? 'none' : undefined, '--sf-media-ratio': ratio() }}
         lightbox-group={props.group}
+        data-attachment={props.attachment.id}
+        download-src={props.downloadLink?.url ?? ''}
         expires={expires()}
         on:void-expire={(e: CustomEvent<{ reason: string }>) =>
           e.detail.reason === 'error' ? state.loadFailed() : state.expiring()
@@ -241,6 +280,14 @@ function ImageAttachment(props: ImageProps) {
           }}
           src={state.link().url}
         />
+        <Show when={props.sender}>{(sender) => <ViewerHeader sender={sender()} />}</Show>
+        <Show when={props.caption}>
+          {(caption) => (
+            <void-image-caption class="sf-viewer-caption">
+              <span class="sf-viewer-caption__text">{caption()}</span>
+            </void-image-caption>
+          )}
+        </Show>
       </void-image>
       <Show when={showFailed()}>
         <MediaFailed
@@ -343,14 +390,135 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   );
 }
 
+/** How long before it expires a download link is replaced while the viewer is open. */
+const DOWNLOAD_RENEW_MS = 60_000;
+/** The least time between two requests for the same file's download link that nobody pressed for. */
+const DOWNLOAD_RETRY_MS = 10_000;
+
+/** Whether the page's Voidable lets the viewer's Download use a link of its own (0.29 and later; Scope may be older). */
+function viewerTakesDownloadLink(): boolean {
+  const viewer = typeof customElements === 'undefined' ? undefined : customElements.get('void-image');
+  return !!viewer && 'downloadSrc' in viewer.prototype;
+}
+
+/**
+ * Links with the attachment disposition for the viewer's Download, for the images of one message. They are
+ * fetched when its viewer opens, and replaced before they expire for as long as it stays open.
+ */
+function createDownloadLinks(ids: Accessor<string[]>, open: Accessor<boolean>, refreshLink: RefreshLink | undefined) {
+  const [links, setLinks] = createSignal<Record<string, Link>>({});
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const asked = new Map<string, number>();
+  let disposed = false;
+  const stop = () => {
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+  };
+  onCleanup(() => {
+    disposed = true;
+    stop();
+  });
+
+  function schedule(id: string, link: Link | undefined): void {
+    clearTimeout(timers.get(id));
+    const now = Date.now();
+    const expires = link?.urlExpiresAt ? Date.parse(link.urlExpiresAt) : NaN;
+    if (link?.url && Number.isNaN(expires)) return;
+    const due = Math.max(link?.url ? expires - DOWNLOAD_RENEW_MS : now, (asked.get(id) ?? -Infinity) + DOWNLOAD_RETRY_MS);
+    timers.set(id, setTimeout(() => void fetch(id), Math.max(0, due - now)));
+  }
+
+  async function fetch(id: string): Promise<Link | null> {
+    asked.set(id, Date.now());
+    const next = (await refreshLink?.(id, 'attachment')) ?? null;
+    if (disposed) return null;
+    if (next) setLinks((prev) => ({ ...prev, [id]: next }));
+    if (open()) schedule(id, next ?? links()[id]);
+    return next;
+  }
+
+  createEffect(
+    on([open, ids], ([isOpen, list]) => {
+      if (!isOpen) return stop();
+      for (const id of list) if (!timers.has(id)) schedule(id, untrack(links)[id]);
+    }),
+  );
+
+  return {
+    link: (id: string): Link | undefined => links()[id],
+    /** A link that works now, fetched if need be; null if there is none to be had. */
+    async fresh(id: string): Promise<Link | null> {
+      const current = links()[id];
+      if (current && !isLinkExpired(current)) return current;
+      const next = await fetch(id);
+      return next && !isLinkExpired(next) ? next : null;
+    },
+  };
+}
+
+interface MessageAttachmentsProps {
+  attachments: Attachment[];
+  group: string;
+  refreshLink?: RefreshLink;
+  /** Shown above an image in the large view. */
+  sender?: ViewerSender;
+  /** The message text, shown below an image in the large view. */
+  caption?: string;
+}
+
 /** The files of one message, in order. Its images open as one gallery. */
-export function MessageAttachments(props: { attachments: Attachment[]; group: string; refreshLink?: RefreshLink }) {
+export function MessageAttachments(props: MessageAttachmentsProps) {
+  let files!: HTMLDivElement;
   const [galleryOpen, setGalleryOpen] = createSignal(false);
   // Keyed by ID: a fresh link gives a new object, and a new element would stop playback and close the lightbox.
   const byId = createMemo(() => new Map(props.attachments.map((a) => [a.id, a])));
+  const imageIds = createMemo(() => props.attachments.filter((a) => a.url && attachmentKind(a) === 'image').map((a) => a.id));
+  const downloads = createDownloadLinks(imageIds, galleryOpen, props.refreshLink);
+  const caption = () => props.caption?.trim() || undefined;
+
+  // Download in the viewer before its link has come, or after it expired: get one, then save from it. Without
+  // a link it would open the picture in a new tab, or navigate to a dead link. With a Voidable that doesn't take
+  // one (an older Scope), its Download stays as it is.
+  let following = false;
+  const takesDownloadLink = viewerTakesDownloadLink();
+  async function saveWithFreshLink(opener: Element, id: string): Promise<void> {
+    const link = await downloads.fresh(id);
+    if (!link) return;
+    const shown = files.querySelector<HTMLElement & { updateComplete?: Promise<unknown> }>(
+      `void-image[data-attachment="${CSS.escape(id)}"]`,
+    );
+    await shown?.updateComplete;
+    await (opener as Element & { updateComplete?: Promise<unknown> }).updateComplete;
+    const save = opener.querySelector<HTMLAnchorElement>('a.void-image-viewer-download');
+    if (!save || save.getAttribute('href') !== link.url) return;
+    following = true;
+    save.click();
+    following = false;
+  }
+  function onClick(e: MouseEvent): void {
+    if (following || !takesDownloadLink) return;
+    const save = (e.target as Element).closest?.('a.void-image-viewer-download');
+    const opener = save?.closest('void-image');
+    if (!save || !opener) return;
+    // The picture on show is the one whose link the stage displays.
+    const src = opener.querySelector('.void-image-viewer-stage img')?.getAttribute('src');
+    const shown = [...files.querySelectorAll<HTMLElement>('void-image[data-attachment]')].find(
+      (frame) => src && frame.querySelector(':scope > img')?.getAttribute('src') === src,
+    );
+    const id = shown?.dataset.attachment;
+    if (!id) return;
+    const link = downloads.link(id);
+    if (link?.url && !isLinkExpired(link) && save.getAttribute('href') === link.url) return;
+    e.preventDefault();
+    void saveWithFreshLink(opener, id);
+  }
 
   return (
-    <div class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}>
+    <div
+      ref={files}
+      class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}
+      on:click={onClick}
+    >
       <For each={[...byId().keys()]}>
         {(id) => {
           const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? prev, byId().get(id)!);
@@ -365,6 +533,9 @@ export function MessageAttachments(props: { attachments: Attachment[]; group: st
                   group={props.group}
                   galleryOpen={galleryOpen()}
                   onGalleryOpen={setGalleryOpen}
+                  downloadLink={downloads.link(id)}
+                  sender={props.sender}
+                  caption={caption()}
                 />
               </Match>
               <Match when={kind() === 'video'}>

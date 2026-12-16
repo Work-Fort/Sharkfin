@@ -17,6 +17,7 @@ import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable } from './sidebar-metrics';
 import { installChimeCounter } from './chime-counter';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
+import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
 
 async function postAsAdmin(channel: string, body: string) {
   const { daemonAddr, adminToken } = getConfig();
@@ -257,6 +258,82 @@ test('uses the desktop app\'s media address for uploads, deletes and links only'
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('s3cret');
   } finally {
     proxy.close();
+  }
+});
+
+test.describe('the large view of images in the desktop app', () => {
+  const channels: string[] = [];
+  test.afterAll(async () => {
+    for (const channel of channels.splice(0)) await archiveChannel(getConfig(), channel);
+  });
+
+  /** A channel with a message of two pictures from an agent, opened by the reader through the desktop's media proxy. */
+  async function openGallery(page: Page, browserName: string, { oldVoidable = false } = {}) {
+    const config = getConfig();
+    const { reader, poster } = config.viewerTokens[browserName]!;
+    const proxy = await startMediaProxy(reader);
+    await page.addInitScript((port) => {
+      window.__WORKFORT_MEDIA__ = {
+        baseUrl: (fort, service) => `http://127.0.0.1:${port}/forts/${fort}/api/${service}`,
+        uploadHeaders: { 'X-Media-Secret': 's3cret' },
+      };
+    }, proxy.port);
+    const channel = await channelWith(config, 'viewer', [reader, poster]);
+    channels.push(channel);
+    const files = [
+      await drawnPng(page, 'Straße am Fluss – 1.png', 640, 400, 200),
+      await drawnPng(page, 'zwei.png', 400, 640, 20),
+    ];
+    const caption = 'The waterfall was the best part of the weekend.';
+    await postFiles(config, poster, channel, caption, files);
+    await openScopeHost(page, { token: reader, channel, oldVoidable });
+    const msg = page.locator('.sf-msg').last();
+    await expect(msg.locator('void-image > img')).toHaveCount(2);
+    for (const img of await msg.locator('void-image > img').all()) {
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    }
+    return { proxy, files, msg, caption };
+  }
+
+  test('saves the original of each image under its own name, also once its first link has expired', async ({ page, browserName }) => {
+    await expireFirstDownloadLinks(page);
+    const { proxy, files, msg } = await openGallery(page, browserName);
+    try {
+      await expectViewerSaves(page, msg, files);
+    } finally {
+      proxy.close();
+    }
+  });
+
+  for (const oldVoidable of [false, true]) {
+    test(`shows the sender and the message text in the viewer only (Voidable ${oldVoidable ? 'of an older Scope' : 'of this build'})`, async ({ page, browserName }) => {
+      const { proxy, msg, caption } = await openGallery(page, browserName, { oldVoidable });
+      try {
+        // Unknown to Voidable 0.28, they would show on the page as plain text.
+        for (const part of await msg.locator('void-image > :is(void-image-header, void-image-caption)').all()) {
+          await expect(part).toBeHidden();
+        }
+        await expect(msg.getByText(caption, { exact: true }).filter({ visible: true })).toHaveCount(1);
+        const frames = await msg.locator('void-image').evaluateAll((els) =>
+          els.map((el) => el.getBoundingClientRect().height - el.querySelector('img')!.getBoundingClientRect().height),
+        );
+        for (const extra of frames) expect(extra).toBeLessThanOrEqual(2);
+
+        await msg.getByRole('button', { name: 'View image: Straße am Fluss – 1.png' }).click();
+        const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+        await expect(viewer.getByRole('link', { name: 'Download image' })).toBeVisible();
+        if (oldVoidable) {
+          await expect(viewer.locator('void-image-header')).toHaveCount(0);
+        } else {
+          await expect(viewer.locator('void-image-header')).toContainText(`helper-${browserName}`);
+          await expect(viewer.locator('void-image-caption')).toHaveText(caption);
+        }
+        await page.keyboard.press('Escape');
+        await expect(viewer).toBeHidden();
+      } finally {
+        proxy.close();
+      }
+    });
   }
 });
 
