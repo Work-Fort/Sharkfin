@@ -49,8 +49,12 @@ export function setSoundEnabled(enabled: boolean): void {
   }
 }
 
-/** Toggles notification sounds; plays a preview chime when enabling. */
+/**
+ * Toggles notification sounds; plays a preview chime when enabling. Does
+ * nothing while Scope has notifications muted: sound is managed in Scope then.
+ */
 export function toggleSound(): boolean {
+  if (hostMuted()) return soundEnabled();
   const next = !soundEnabled();
   setSoundEnabled(next);
   if (next) {
@@ -68,6 +72,40 @@ export function toggleSound(): boolean {
 export function hostNotificationsMuted(): boolean {
   if (typeof window === 'undefined') return false;
   return (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__ === true;
+}
+
+export const HOST_MUTED_EVENT = 'workfort:notifications-muted';
+
+const [hostMuted, setHostMuted] = createSignal<boolean>(hostNotificationsMuted());
+
+/**
+ * Reactive copy of Scope's muted state for the UI (the Sound toggle). Kept in
+ * step by {@link watchHostNotificationsMuted}; chimes still read the global at
+ * play time through {@link hostNotificationsMuted}.
+ */
+export { hostMuted };
+
+let hostMutedWatchers = 0;
+
+function onHostMutedEvent(event: Event): void {
+  const detail = (event as CustomEvent<{ muted?: unknown } | null>).detail;
+  setHostMuted(detail && typeof detail.muted === 'boolean' ? detail.muted : hostNotificationsMuted());
+}
+
+/**
+ * Follows Scope's `workfort:notifications-muted` window event while at least
+ * one caller holds the returned release. Re-reads the global on acquire.
+ */
+export function watchHostNotificationsMuted(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  setHostMuted(hostNotificationsMuted());
+  if (hostMutedWatchers++ === 0) window.addEventListener(HOST_MUTED_EVENT, onHostMutedEvent);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--hostMutedWatchers === 0) window.removeEventListener(HOST_MUTED_EVENT, onHostMutedEvent);
+  };
 }
 
 let sharedCtx: AudioContext | null = null;
@@ -358,4 +396,5 @@ export function resetSoundStateForTests(): void {
   lastPlayedAt = 0;
   lastPlayedKind = null;
   setRawSoundEnabled(true);
+  setHostMuted(false);
 }
