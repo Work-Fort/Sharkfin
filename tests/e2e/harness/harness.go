@@ -478,17 +478,27 @@ type Bridge struct {
 	stdout *bufio.Scanner
 }
 
+// StartBridge starts mcp-bridge with the key passed as --api-key.
 func StartBridge(binary, daemonAddr, xdgDir, apiKey string) (*Bridge, error) {
-	cmd := exec.Command(binary,
+	return startBridge(binary, daemonAddr, xdgDir, []string{"--api-key", apiKey}, nil)
+}
+
+// StartBridgeEnv starts mcp-bridge with the key passed in SHARKFIN_API_KEY.
+func StartBridgeEnv(binary, daemonAddr, xdgDir, apiKey string) (*Bridge, error) {
+	return startBridge(binary, daemonAddr, xdgDir, nil, []string{"SHARKFIN_API_KEY=" + apiKey})
+}
+
+func startBridge(binary, daemonAddr, xdgDir string, args, env []string) (*Bridge, error) {
+	cmd := exec.Command(binary, append([]string{
 		"mcp-bridge",
 		"--daemon", daemonAddr,
-		"--api-key", apiKey,
 		"--log-level", "disabled",
-	)
+	}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"XDG_CONFIG_HOME="+xdgDir+"/config",
 		"XDG_STATE_HOME="+xdgDir+"/state",
 	)
+	cmd.Env = append(cmd.Env, env...)
 	// Setpgid + WaitDelay match the daemon spawn — see the orphan-
 	// process hardening section of go-service-architecture. Stderr
 	// inherits os.Stderr directly (no io.Writer wrapper) so no copy

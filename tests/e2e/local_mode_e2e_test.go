@@ -113,6 +113,27 @@ func (d *localDaemon) request(t *testing.T, token, method, path, body string) (i
 	return resp.StatusCode, raw
 }
 
+// localSeed is a seed with the human "localuser" and the admin service "flow".
+func localSeed(t *testing.T, issuer, jwksURL, flowKey string) []byte {
+	t.Helper()
+	seed, err := json.Marshal(map[string]any{
+		"schema":  "workfort.local-seed/v1",
+		"service": "sharkfin",
+		"oidc":    map[string]any{"issuer": issuer, "jwks_url": jwksURL, "audience": "workfort-local", "client_id": "x"},
+		"human":   map[string]any{"sub": "human-sub", "username": "localuser", "display_name": "Local User", "role": "super_admin"},
+		"identities": []map[string]any{
+			{"username": "flow", "type": "service", "display_name": "Flow", "role": "admin", "keys": []string{flowKey}},
+		},
+		"worker_policy": map[string]any{"principal_prefix": "local-worker-", "role": "local-worker"},
+		"peers":         map[string]any{},
+		"config":        map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seed
+}
+
 func TestE2E_LocalMode(t *testing.T) {
 	maybeParallel(t)
 	dir := t.TempDir()
@@ -153,21 +174,7 @@ func TestE2E_LocalMode(t *testing.T) {
 	human := string(signed)
 
 	flowKey := "sfk_" + strings.Repeat("ab", 32)
-	seed, err := json.Marshal(map[string]any{
-		"schema":  "workfort.local-seed/v1",
-		"service": "sharkfin",
-		"oidc":    map[string]any{"issuer": issuer, "jwks_url": jwks.URL, "audience": "workfort-local", "client_id": "x"},
-		"human":   map[string]any{"sub": "human-sub", "username": "localuser", "display_name": "Local User", "role": "super_admin"},
-		"identities": []map[string]any{
-			{"username": "flow", "type": "service", "display_name": "Flow", "role": "admin", "keys": []string{flowKey}},
-		},
-		"worker_policy": map[string]any{"principal_prefix": "local-worker-", "role": "local-worker"},
-		"peers":         map[string]any{},
-		"config":        map[string]any{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	seed := localSeed(t, issuer, jwks.URL, flowKey)
 	seedPath := filepath.Join(dir, "seed.json")
 
 	// Never start without a policy, and never import an exposed seed.

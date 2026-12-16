@@ -48,9 +48,7 @@ func (t *restTransport) do(ctx context.Context, method, path string, reqBody, ou
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if t.apiKey != "" {
-		req.Header.Set("Authorization", "ApiKey-v1 "+t.apiKey)
-	}
+	setAuth(req.Header, t.apiKey)
 
 	return t.send(t.httpClient, req, out)
 }
@@ -77,9 +75,7 @@ func (t *restTransport) doStream(ctx context.Context, method, path string, body 
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if t.apiKey != "" {
-		req.Header.Set("Authorization", "ApiKey-v1 "+t.apiKey)
-	}
+	setAuth(req.Header, t.apiKey)
 	hc := *t.httpClient
 	hc.Timeout = 0
 	return t.send(&hc, req, out)
