@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: Apache-2.0
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Message metadata keys owned by the server. Clients cannot set them through
+// a normal send: questions are built by Ask, answers by AnswerPrompt.
+const (
+	PromptA2UIKey   = "a2ui"
+	PromptKey       = "a2ui_prompt"
+	PromptAnswerKey = "a2ui_answer"
+)
+
+// Question limits.
+const (
+	PromptKindQuestion   = "question"
+	PromptModeSingle     = "single"
+	PromptModeMulti      = "multi"
+	MinPromptOptions     = 2
+	MaxPromptOptions     = 10
+	MaxPromptQuestionLen = 2000
+	MaxPromptLabelLen    = 200
+	MaxPromptOtherLen    = 2000
+	MaxPromptOptionIDLen = 16
+	MaxPromptFor         = 20
+)
+
+var (
+	// ErrInvalidPrompt is wrapped by every question validation error.
+	ErrInvalidPrompt = errors.New("invalid question")
+	// ErrInvalidAnswer is wrapped by every answer validation error.
+	ErrInvalidAnswer = errors.New("invalid answer")
+	// ErrNotAPrompt is returned when answering a message that is no question.
+	ErrNotAPrompt = errors.New("message is not a question")
+	// ErrPromptAnswered is returned when a question already has its answer.
+	ErrPromptAnswered = errors.New("question already answered")
+	// ErrPromptNotForYou is returned when the responder is not allowed to answer.
+	ErrPromptNotForYou = errors.New("you may not answer this question")
+	// ErrReservedMetadataKey is returned when a send sets a server-owned key.
+	ErrReservedMetadataKey = errors.New("reserved metadata key")
+)
+
+var promptOptionIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// PromptOption is one choice of a question.
+type PromptOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Image is the ID of an attachment of the question message.
+	Image string `json:"image,omitempty"`
+}
+
+// Prompt is the stored a2ui_prompt of a question message.
+type Prompt struct {
+	Kind     string         `json:"kind"`
+	Mode     string         `json:"mode"`
+	Question string         `json:"question"`
+	Options  []PromptOption `json:"options"`
+	For      []string       `json:"for,omitempty"`
+	Other    bool           `json:"other,omitempty"`
+}
+
+// PromptResponse is a stored answer to a question.
+type PromptResponse struct {
+	MessageID      int64     `json:"message_id"`
+	Responder      string    `json:"responder"`
+	Choices        []string  `json:"choices"`
+	OtherText      *string   `json:"other_text,omitempty"`
+	ReplyMessageID *int64    `json:"reply_message_id,omitempty"`
+	ReplySeq       *int64    `json:"reply_seq,omitempty"`
+	RespondedAt    time.Time `json:"responded_at"`
+}
+
+// NewPromptAnswer is an answer to store with AnswerPrompt.
+type NewPromptAnswer struct {
+	MessageID           int64
+	Kind                string
+	ResponderIdentityID string
+	Choices             []string
+	OtherText           *string
+}
+
+// NormalizePrompt validates p and fills in defaults (kind, mode, option IDs
+// A, B, C... for options without one). attachmentIDs are the attachments of
+// the question message; option images must be among them.
+func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
+	bad := func(format string, a ...any) (Prompt, error) {
+		return Prompt{}, fmt.Errorf("%w: %s", ErrInvalidPrompt, fmt.Sprintf(format, a...))
+	}
+	if p.Kind == "" {
+		p.Kind = PromptKindQuestion
+	}
+	if p.Kind != PromptKindQuestion {
+		return bad("kind must be %q", PromptKindQuestion)
+	}
+	if p.Mode == "" {
+		p.Mode = PromptModeSingle
+	}
+	if p.Mode != PromptModeSingle && p.Mode != PromptModeMulti {
+		return bad("mode must be %q or %q", PromptModeSingle, PromptModeMulti)
+	}
+	p.Question = strings.TrimSpace(p.Question)
+	if p.Question == "" {
+		return bad("question is required")
+	}
+	if !utf8.ValidString(p.Question) || len(p.Question) > MaxPromptQuestionLen {
+		return bad("question must be valid UTF-8 of at most %d bytes", MaxPromptQuestionLen)
+	}
+	if len(p.Options) < MinPromptOptions || len(p.Options) > MaxPromptOptions {
+		return bad("%d to %d options are required", MinPromptOptions, MaxPromptOptions)
+	}
+	opts := make([]PromptOption, len(p.Options))
+	seen := map[string]bool{}
+	for i, o := range p.Options {
+		o.ID = strings.TrimSpace(o.ID)
+		if o.ID == "" {
+			o.ID = string(rune('A' + i))
+		}
+		o.Label = strings.TrimSpace(o.Label)
+		if len(o.ID) > MaxPromptOptionIDLen || !promptOptionIDRe.MatchString(o.ID) {
+			return bad("option ID %q must be 1 to %d letters, digits, '-' or '_'", o.ID, MaxPromptOptionIDLen)
+		}
+		key := strings.ToUpper(o.ID)
+		if seen[key] {
+			return bad("duplicate option ID %q", o.ID)
+		}
+		seen[key] = true
+		if o.Label == "" || !utf8.ValidString(o.Label) || len(o.Label) > MaxPromptLabelLen || strings.ContainsAny(o.Label, "\r\n") {
+			return bad("option %s needs a one-line label of at most %d bytes", o.ID, MaxPromptLabelLen)
+		}
+		if o.Image != "" && !slices.Contains(attachmentIDs, o.Image) {
+			return bad("option %s image %q is not an attachment of the question", o.ID, o.Image)
+		}
+		opts[i] = o
+	}
+	p.Options = opts
+	if len(p.For) > MaxPromptFor {
+		return bad("at most %d people in for", MaxPromptFor)
+	}
+	var who []string
+	for _, u := range p.For {
+		u = strings.TrimPrefix(strings.TrimSpace(u), "@")
+		if u == "" {
+			return bad("empty name in for")
+		}
+		if !slices.Contains(who, u) {
+			who = append(who, u)
+		}
+	}
+	p.For = who
+	return p, nil
+}
+
+// Option returns the option with the given ID (case-insensitive).
+func (p Prompt) Option(id string) (PromptOption, bool) {
+	for _, o := range p.Options {
+		if strings.EqualFold(o.ID, strings.TrimSpace(id)) {
+			return o, true
+		}
+	}
+	return PromptOption{}, false
+}
+
+// PromptBody is the readable text of a question: what watch, history and
+// clients without the card show.
+func PromptBody(p Prompt) string {
+	var b strings.Builder
+	for _, u := range p.For {
+		b.WriteString("@" + u + " ")
+	}
+	b.WriteString(p.Question)
+	for _, o := range p.Options {
+		fmt.Fprintf(&b, "\n- %s: %s", o.ID, o.Label)
+		if o.Image != "" {
+			b.WriteString(" (picture)")
+		}
+	}
+	if p.Other {
+		b.WriteString("\n- Other: free text answer")
+	}
+	if p.Mode == PromptModeMulti {
+		b.WriteString("\n(several choices allowed)")
+	}
+	return b.String()
+}
+
+// PromptA2UI builds the A2UI surface messages for the question card.
+func PromptA2UI(p Prompt) []map[string]any {
+	surface := "prompt"
+	components := []map[string]any{
+		{"id": "root", "component": "Card", "child": "body"},
+		{"id": "question", "component": "Text", "text": p.Question, "variant": "body"},
+	}
+	children := []string{"question"}
+	for _, o := range p.Options {
+		textID := "opt-" + o.ID + "-text"
+		components = append(components,
+			map[string]any{"id": textID, "component": "Text", "text": o.ID + ": " + o.Label},
+			map[string]any{
+				"id": "opt-" + o.ID, "component": "Button", "child": textID,
+				"action": map[string]any{"event": map[string]any{"name": "choose", "context": map[string]any{"choice": o.ID}}},
+			})
+		children = append(children, "opt-"+o.ID)
+	}
+	if p.Other {
+		components = append(components,
+			map[string]any{"id": "other", "component": "TextField", "label": "Other", "value": map[string]any{"path": "/other"}},
+			map[string]any{"id": "other-send-text", "component": "Text", "text": "Send"},
+			map[string]any{
+				"id": "other-send", "component": "Button", "child": "other-send-text",
+				"action": map[string]any{"event": map[string]any{"name": "other", "context": map[string]any{"other_text": map[string]any{"path": "/other"}}}},
+			})
+		children = append(children, "other", "other-send")
+	}
+	components = append(components, map[string]any{"id": "body", "component": "Column", "children": children})
+	return []map[string]any{
+		{"version": "v0.9", "createSurface": map[string]any{"surfaceId": surface, "catalogId": "https://a2ui.org/specification/v0_9/basic_catalog.json"}},
+		{"version": "v0.9", "updateComponents": map[string]any{"surfaceId": surface, "components": components}},
+	}
+}
+
+// PromptMetadata returns base (a JSON object or nil) with the question's
+// a2ui and a2ui_prompt keys set.
+func PromptMetadata(base *string, p Prompt) (string, error) {
+	obj := map[string]json.RawMessage{}
+	if base != nil {
+		if err := json.Unmarshal([]byte(*base), &obj); err != nil {
+			return "", fmt.Errorf("metadata: %w", err)
+		}
+	}
+	a2ui, _ := json.Marshal(PromptA2UI(p))
+	prompt, _ := json.Marshal(p)
+	obj[PromptA2UIKey] = a2ui
+	obj[PromptKey] = prompt
+	return encodeJSON(obj), nil
+}
+
+// ParsePrompt reads the a2ui_prompt of a message's metadata.
+func ParsePrompt(metadata *string) (Prompt, bool) {
+	if metadata == nil {
+		return Prompt{}, false
+	}
+	var obj struct {
+		Prompt *Prompt `json:"a2ui_prompt"`
+	}
+	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil || obj.Prompt == nil {
+		return Prompt{}, false
+	}
+	if obj.Prompt.Kind != PromptKindQuestion || len(obj.Prompt.Options) == 0 {
+		return Prompt{}, false
+	}
+	return *obj.Prompt, true
+}
+
+// ValidateAnswer checks choices and other text against the stored question
+// and returns the choices as stored option IDs.
+func ValidateAnswer(p Prompt, choices []string, other *string) ([]string, *string, error) {
+	bad := func(format string, a ...any) ([]string, *string, error) {
+		return nil, nil, fmt.Errorf("%w: %s", ErrInvalidAnswer, fmt.Sprintf(format, a...))
+	}
+	var out []string
+	for _, c := range choices {
+		o, ok := p.Option(c)
+		if !ok {
+			return bad("unknown option %q", c)
+		}
+		if slices.Contains(out, o.ID) {
+			return bad("option %q chosen twice", o.ID)
+		}
+		out = append(out, o.ID)
+	}
+	if other != nil {
+		t := strings.TrimSpace(*other)
+		if t == "" {
+			other = nil
+		} else {
+			if !p.Other {
+				return bad("this question takes no free text answer")
+			}
+			if !utf8.ValidString(t) || len(t) > MaxPromptOtherLen {
+				return bad("free text must be valid UTF-8 of at most %d bytes", MaxPromptOtherLen)
+			}
+			other = &t
+		}
+	}
+	if len(out) == 0 && other == nil {
+		return bad("choose an option")
+	}
+	if p.Mode != PromptModeMulti && len(out)+boolInt(other != nil) > 1 {
+		return bad("this question takes one choice")
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, other, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// AnswerSummary is the readable answer, e.g. "B - Beside Send".
+func AnswerSummary(p Prompt, choices []string, other *string) string {
+	var parts []string
+	for _, c := range choices {
+		if o, ok := p.Option(c); ok {
+			parts = append(parts, o.ID+" - "+o.Label)
+		}
+	}
+	if other != nil {
+		parts = append(parts, "Other - "+strings.ReplaceAll(*other, "\n", " "))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// AnswerBody is the text of the answer message.
+func AnswerBody(asker, channel string, seq int64, summary string) string {
+	return fmt.Sprintf("@%s Answer to #%s#%d: %s", asker, channel, seq, summary)
+}
+
+// RejectReservedMetadata fails when a client-supplied metadata object sets a
+// server-owned key.
+func RejectReservedMetadata(metadata *string) error {
+	if metadata == nil {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil {
+		return nil
+	}
+	for _, k := range []string{PromptA2UIKey, PromptKey, PromptAnswerKey} {
+		if _, ok := obj[k]; ok {
+			return fmt.Errorf("%w: %q is set by the server (use ask)", ErrReservedMetadataKey, k)
+		}
+	}
+	return nil
+}
