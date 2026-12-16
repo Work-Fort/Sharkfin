@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
-import type { Handle, ReactionGroup, User, UserMetadata } from '@workfort/sharkfin-client';
+import type { Attachment, Handle, ReactionGroup, User, UserMetadata } from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import {
   formatFullTimestamp,
@@ -22,6 +22,7 @@ import {
   ttsLoadingMessageKey,
 } from '../lib/tts';
 import { isBotType } from '../lib/identity-type';
+import { MessageAttachments, type RefreshLink } from './attachments';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { UserHoverCard } from './user-card';
@@ -88,6 +89,8 @@ interface MessageProps {
   /** The sender's metadata as recorded on this message. */
   senderMetadata?: UserMetadata;
   body: string;
+  attachments?: Attachment[];
+  refreshLink?: RefreshLink;
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
@@ -251,6 +254,8 @@ export function Message(props: MessageProps) {
     }, 1500);
   }
 
+  const hasFiles = () => (props.attachments?.length ?? 0) > 0;
+  const hasText = () => props.body.trim() !== '' || !hasFiles();
   const alert = createMemo(() => parseAlertBody(props.body));
   const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
 
@@ -489,13 +494,15 @@ export function Message(props: MessageProps) {
         <Show
           when={alert()}
           fallback={
-            <div class="sf-msg__text">
-              <MarkdownContent
-                content={props.body}
-                renderText={renderRichText}
-                onNavigateDeepLink={props.onNavigateDeepLink}
-              />
-            </div>
+            <Show when={hasText()}>
+              <div class="sf-msg__text">
+                <MarkdownContent
+                  content={props.body}
+                  renderText={renderRichText}
+                  onNavigateDeepLink={props.onNavigateDeepLink}
+                />
+              </div>
+            </Show>
           }
         >
           {(parsed) => (
@@ -517,6 +524,13 @@ export function Message(props: MessageProps) {
               </Show>
             </div>
           )}
+        </Show>
+        <Show when={hasFiles()}>
+          <MessageAttachments
+            attachments={props.attachments!}
+            group={`message-${props.messageId ?? fallbackKey}`}
+            refreshLink={props.refreshLink}
+          />
         </Show>
         <Show when={props.continuation && localTtsError()}>
           {(msg) => (
@@ -592,14 +606,16 @@ export function Message(props: MessageProps) {
               </svg>,
             )}
           </Show>
-          <void-button
-            size="sm"
-            variant="ghost"
-            aria-label="Copy message text"
-            on:void-click={() => copyWithFeedback('text', props.body)}
-          >
-            {copiedAction() === 'text' ? 'Copied' : 'Copy'}
-          </void-button>
+          <Show when={hasText()}>
+            <void-button
+              size="sm"
+              variant="ghost"
+              aria-label="Copy message text"
+              on:void-click={() => copyWithFeedback('text', props.body)}
+            >
+              {copiedAction() === 'text' ? 'Copied' : 'Copy'}
+            </void-button>
+          </Show>
           <Show when={props.channel && props.messageId != null}>
             <void-popover
               class="sf-msg__reply-popover"

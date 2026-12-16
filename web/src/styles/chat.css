@@ -601,6 +601,52 @@ void-list-item.sf-channel-item--child {
   display: inline-block;
 }
 
+/* Files in a message */
+.sf-msg__files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--void-space-sm);
+}
+.sf-msg__text + .sf-msg__files {
+  margin-top: var(--void-space-xs);
+}
+.sf-msg__files--several {
+  --void-image-height: 12rem;
+}
+/* As tall as Voidable lets an image be, so a portrait video doesn't fill the screen. */
+void-player.sf-media:has(> video) {
+  max-inline-size: min(100%, 24rem * var(--sf-media-ratio, 100));
+}
+/* A file that came without its size gets a frame that stays the same once it has loaded. */
+.sf-media--unsized > img,
+.sf-media--unsized > video {
+  inline-size: 20rem;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+}
+.sf-media--unsized > video {
+  aspect-ratio: 16 / 9;
+}
+.sf-media-audio {
+  display: grid;
+  max-width: 100%;
+}
+.sf-media-failed {
+  min-width: 0;
+}
+.sf-media-failed__note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+.sf-media-audio__name,
+.sf-media-failed__note {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+
 /* Typing indicator & helpers */
 .sf-typing {
   padding: var(--void-space-xs) var(--void-space-lg);
@@ -643,6 +689,7 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
 }
+.sf-attach-btn,
 .sf-voice-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);
@@ -657,6 +704,7 @@ void-list-item.sf-channel-item--child {
   color: var(--void-color-text-muted);
   cursor: pointer;
 }
+.sf-attach-btn:hover,
 .sf-voice-btn:hover:not(:disabled) {
   color: var(--void-color-text);
   border-color: var(--void-color-text-muted);
@@ -675,6 +723,7 @@ void-list-item.sf-channel-item--child {
   color: var(--void-color-danger, #dc2626);
   border-color: var(--void-color-danger, #dc2626);
 }
+.sf-attach-btn__icon,
 .sf-voice-btn__icon {
   width: 1rem;
   height: 1rem;
@@ -973,6 +1022,23 @@ body,
 .sf-send-error {
   margin: 0 var(--void-space-lg) var(--void-space-xs);
   flex-shrink: 0;
+}
+
+.sf-upload-error {
+  margin-bottom: var(--void-space-xs);
+}
+/* A long tray scrolls instead of pushing the messages away. */
+.sf-upload-tray {
+  max-height: 12rem;
+  overflow-y: auto;
+  align-items: flex-start;
+}
+/* The reason an upload failed is worth more than one shortened line. */
+.sf-upload-tray > void-file-chip[error]:not([error=""]) {
+  --void-file-chip-width: 28rem;
+}
+.sf-upload-tray .void-file-chip-error {
+  white-space: normal;
 }
 
 .sf-settings__desc {

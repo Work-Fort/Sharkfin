@@ -121,6 +121,12 @@ export default async function globalSetup() {
   const aliceToken = await signJWT('alice-id', 'alice', 'Alice', 'user');
   const agentToken = await signJWT('helper-id', 'helper', 'Helper', 'agent');
 
+  // Uploads are limited per user and minute, so each browser's run of the files spec has a user of its own.
+  const uploaderTokens = {
+    chromium: await signJWT('uploader-1-id', 'uploader-chromium', 'Uploader', 'user'),
+    webkit: await signJWT('uploader-2-id', 'uploader-webkit', 'Uploader', 'user'),
+  };
+
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
   const daemonPort = await findFreePort();
@@ -178,7 +184,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

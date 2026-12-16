@@ -76,12 +76,22 @@ export function hasFingerprintChanged(
   return false;
 }
 
+let queuedFiles = 0;
+
+/** Files attached to unsent messages, in any channel. They are kept in memory only, so a reload loses them. */
+export function setQueuedFiles(count: number): void {
+  queuedFiles = count;
+}
+
 /**
- * Returns true while reloading the page would disrupt the user (unsaved non-empty composer text,
+ * Returns true while reloading the page would disrupt the user (unsent text or files, playing media,
  * open modal/drawer, or active voice dictation).
  */
 export function isUnsafeToReload(): boolean {
+  if (queuedFiles > 0) return true;
   if (typeof document !== 'undefined') {
+    const players = document.querySelectorAll<HTMLMediaElement>('void-player > :is(audio, video)');
+    if ([...players].some((m) => !m.paused && !m.ended)) return true;
     if (document.querySelector('void-dialog[open], void-drawer[open], dialog[open]')) {
       return true;
     }

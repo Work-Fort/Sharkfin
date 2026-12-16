@@ -158,7 +158,7 @@ export interface BroadcastMessage {
  * sent) or attached to a message.
  *
  * `url` is a short-lived signed URL. Relative server URLs ("/media/...")
- * are resolved against the client's HTTP base URL, so `url` is absolute
+ * are resolved against the client's media base URL, so `url` is absolute
  * when set. Refresh it with attachmentUrls() once `urlExpiresAt` passes.
  */
 export interface Attachment {
@@ -418,11 +418,20 @@ export interface ClientOptions {
   logger?: Pick<Console, "log" | "warn" | "error">;
   WebSocket?: typeof WebSocket;
   /**
-   * HTTP base URL for REST calls (uploads) and for resolving relative media
-   * URLs. Defaults to the WebSocket URL with ws(s) → http(s) and a trailing
+   * HTTP base URL for REST calls. Defaults to the WebSocket URL with ws(s) → http(s) and a trailing
    * "/ws" removed.
    */
   baseUrl?: string;
+  /**
+   * Address for uploading and deleting attachments and for resolving relative
+   * "/media/..." links, when a streaming proxy serves those. Defaults to baseUrl.
+   */
+  mediaBaseUrl?: string;
+  /**
+   * Secret headers the proxy at mediaBaseUrl requires. Sent only there, and only
+   * when uploading or deleting an attachment. Ignored without mediaBaseUrl.
+   */
+  uploadHeaders?: Record<string, string>;
   /** fetch implementation for REST calls. Defaults to globalThis.fetch. */
   fetch?: typeof fetch;
 }

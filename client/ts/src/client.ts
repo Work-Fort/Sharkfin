@@ -291,9 +291,14 @@ export class SharkfinClient extends Emitter {
     return this.opts.baseUrl?.replace(/\/+$/, "") ?? deriveBaseUrl(this.url);
   }
 
-  /** Make a server-issued URL absolute (root-relative "/media/..." paths are joined onto baseUrl). */
+  /** Base URL for attachment uploads, deletes and links: ClientOptions.mediaBaseUrl, else baseUrl. */
+  get mediaBaseUrl(): string {
+    return this.opts.mediaBaseUrl?.replace(/\/+$/, "") || this.baseUrl;
+  }
+
+  /** Make a server-issued URL absolute (root-relative "/media/..." paths are joined onto mediaBaseUrl). */
   resolveUrl(url: string): string {
-    return resolveUrl(this.baseUrl, url);
+    return resolveUrl(this.mediaBaseUrl, url);
   }
 
   /** Convert a wire attachment (snake_case, relative URL) to the public shape. */
@@ -318,16 +323,37 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
-   * Perform an authenticated HTTP request against baseUrl. Throws
+   * Perform an authenticated HTTP request against `base`. Throws
    * SharkfinError (with status) on non-2xx. Returns parsed JSON, or
    * undefined for empty responses.
    */
-  private async http(path: string, init: RequestInit & { duplex?: "half" } = {}): Promise<unknown> {
+  private async http(
+    path: string,
+    init: RequestInit & { duplex?: "half" } = {},
+    base: string = this.baseUrl,
+  ): Promise<unknown> {
     const fetchImpl = this.opts.fetch ?? globalThis.fetch;
     if (!fetchImpl) throw new Error("client: fetch is not available; pass opts.fetch");
     const headers = this.httpHeaders(init.headers);
-    const res = await fetchImpl(this.baseUrl + path, { credentials: "same-origin", ...init, headers });
+    const res = await fetchImpl(base + path, { credentials: "same-origin", ...init, headers });
     return parseHttpReply(res.status, await res.text(), res.headers.get("Retry-After"));
+  }
+
+  /** POST or DELETE an attachment: the only requests that carry ClientOptions.uploadHeaders. */
+  private mediaHttp(path: string, init: RequestInit & { duplex?: "half" }): Promise<unknown> {
+    const secret = this.uploadHeaders();
+    // fetch would repeat custom headers to wherever a redirect points.
+    const redirect = Object.keys(secret).length > 0 ? ({ redirect: "error" } as const) : {};
+    return this.http(
+      path,
+      { ...init, ...redirect, headers: { ...(init.headers as Record<string, string>), ...secret } },
+      this.mediaBaseUrl,
+    );
+  }
+
+  /** The secret upload headers, which belong to mediaBaseUrl: none without it. */
+  private uploadHeaders(): Record<string, string> {
+    return (this.opts.mediaBaseUrl && this.opts.uploadHeaders) || {};
   }
 
   private httpHeaders(init?: HeadersInit): Headers {
@@ -357,8 +383,8 @@ export class SharkfinClient extends Emitter {
       }
       const xhr = new XMLHttpRequest();
       const onAbort = () => xhr.abort();
-      xhr.open("POST", this.baseUrl + path);
-      this.httpHeaders({ "Content-Type": contentType }).forEach((value, name) => xhr.setRequestHeader(name, value));
+      xhr.open("POST", this.mediaBaseUrl + path);
+      this.httpHeaders({ "Content-Type": contentType, ...this.uploadHeaders() }).forEach((value, name) => xhr.setRequestHeader(name, value));
       xhr.upload.onprogress = (e) => {
         onProgress({ loaded: e.loaded, total: e.lengthComputable ? e.total : body.size });
       };
@@ -560,13 +586,13 @@ export class SharkfinClient extends Emitter {
     };
     // Streaming request bodies require half-duplex mode.
     if (typeof ReadableStream !== "undefined" && data instanceof ReadableStream) init.duplex = "half";
-    const res = (await this.http(path, init)) as { attachment: unknown };
+    const res = (await this.mediaHttp(path, init)) as { attachment: unknown };
     return this.toAttachment(res.attachment);
   }
 
   /** Delete one of the caller's pending (not yet sent) uploads. Rejects with status 404 if unavailable. */
   async deletePendingAttachment(channel: string, id: string): Promise<void> {
-    await this.http(
+    await this.mediaHttp(
       `/api/v1/channels/${encodeURIComponent(channel)}/attachments/${encodeURIComponent(id)}`,
       { method: "DELETE" },
     );

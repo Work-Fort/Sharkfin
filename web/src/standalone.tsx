@@ -16,6 +16,7 @@ import { getClient } from './client';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
 import type { BroadcastMessage, Channel } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
+import { attachmentSummary } from './lib/attachments';
 import { dmPeerName } from './lib/dm';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
 import { isUnsafeToReload, updateAvailable } from './lib/rollout';
@@ -194,7 +195,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
 
       const title = isDM ? `DM from ${msg.from}` : `${msg.from} mentioned you in #${msg.channel}`;
       const n = new Notification(title, {
-        body: msg.body.slice(0, 200),
+        body: msg.body.slice(0, 200) || attachmentSummary(msg.attachments),
         tag: `sharkfin-${msg.channel}-${msg.id}`,
       });
       n.onclick = () => {

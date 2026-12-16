@@ -2,6 +2,8 @@
 import { batch, createSignal, onCleanup } from 'solid-js';
 import { SharkfinError, type Attachment, type ChannelRenamed, type SharkfinClient } from '@workfort/sharkfin-client';
 import { formatFileTimestamp } from '../lib/date';
+import { setQueuedFiles } from '../lib/rollout';
+import { needsProbe, probeMedia } from '../lib/media-probe';
 import type { MediaStore } from './media';
 import type { SendMessageOptions } from './messages';
 
@@ -22,7 +24,7 @@ export interface UploadItem {
   /** Object URL for images (never SVG). Revoked once the item leaves the queue. */
   readonly previewUrl?: string;
   state: () => UploadState;
-  /** Whole percentage, 0-100. */
+  /** Whole percentage of bytes sent, 0-100. Still `uploading` at 100 while the server stores the file. */
   progress: () => number;
   /** Readable reason, set when failed. */
   error: () => string | undefined;
@@ -72,8 +74,12 @@ function formatLimit(bytes: number): string {
   return `${Math.floor(n * 10) / 10} ${units[unit]}`;
 }
 
-function tooLargeMessage(limit: number | undefined): string {
+export function tooLargeMessage(limit: number | undefined): string {
   return limit ? `This file is too large. The limit is ${formatLimit(limit)}.` : 'This file is too large.';
+}
+
+export function tooManyMessage(limit: number | undefined): string {
+  return `You can attach up to ${limit} file${limit === 1 ? '' : 's'} to a message.`;
 }
 
 function rateLimitMessage(waitMs: number): string {
@@ -115,6 +121,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
       else next.delete(channel);
       return next;
     });
+    setQueuedFiles([...queues().values()].flat().length);
   }
 
   function uniqueName(file: File): string {
@@ -164,6 +171,10 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
         }
         case 503:
           if (/disabled/i.test(err.serverMessage)) return DISABLED_MESSAGE;
+          break;
+        case 408:
+        case 504:
+          return 'The upload took too long. Try again.';
       }
       return 'The server could not accept this file. Try again.';
     }
@@ -180,7 +191,11 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     const abort = new AbortController();
     entry.abort = abort;
     try {
+      // The server can't read the size of every format, and messages need it to reserve space.
+      const size = needsProbe(entry.file) ? await probeMedia(entry.file) : undefined;
+      if (entry.removed) return;
       const attachment = await client.uploadAttachment(entry.channel, entry.file, {
+        ...size,
         filename: entry.name,
         signal: abort.signal,
         onProgress: ({ loaded, total }) => {
@@ -251,7 +266,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
       else if (file.size === 0) message = 'This file is empty.';
       else if (maxBytes != null && file.size > maxBytes) message = tooLargeMessage(maxBytes);
       else if (maxFiles != null && count >= maxFiles) {
-        message = `You can attach up to ${maxFiles} file${maxFiles === 1 ? '' : 's'} to a message.`;
+        message = tooManyMessage(maxFiles);
       }
       if (message) {
         rejected.push({ file, message });
@@ -358,6 +373,11 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   return {
     /** The channel's files, in order. */
     items: (channel: string): readonly UploadItem[] => entries(channel),
+    /** How many more files the next message can take; undefined when there is no known limit. */
+    room: (channel: string): number | undefined => {
+      const max = media.maxAttachments();
+      return max == null ? undefined : Math.max(0, max - unsent(channel).length);
+    },
     add,
     remove,
     retry,

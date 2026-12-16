@@ -5,6 +5,7 @@ import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
+import type { RefreshLink } from './attachments';
 import { Message } from './message';
 
 interface MessageAreaProps {
@@ -22,6 +23,7 @@ interface MessageAreaProps {
   infoMessageId?: number | null;
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
+  refreshLink?: RefreshLink;
   readCursors?: ReadCursor[];
   currentUsername?: string;
   highlightMessageId?: number | null;
@@ -271,6 +273,11 @@ export function MessageArea(props: MessageAreaProps) {
     return map;
   });
 
+  // Rows are keyed by message ID, not by object: a reaction or a fresh attachment link gives a
+  // new object, and a new row would stop playback and close an open lightbox.
+  const messagesByKey = createMemo(() => new Map<number | Msg, Msg>(props.messages.map((m) => [m.id ?? m, m])));
+  const rows = createMemo(() => [...messagesByKey().keys()]);
+
   // Centre the target (or top-align one taller than the viewport) by setting
   // scrollTop directly, and anchor on it so later layout shifts keep it in place.
   function positionDeepLinkTarget(targetId: number): boolean {
@@ -505,10 +512,12 @@ export function MessageArea(props: MessageAreaProps) {
               </Show>
             </div>
           </Show>
-          <For each={props.messages}>
-            {(msg, i) => {
-              const prev = () => (i() > 0 ? props.messages[i() - 1] : undefined);
+          <For each={rows()}>
+            {(key, i) => {
+              const row = createMemo<Msg>((last) => messagesByKey().get(key) ?? last, messagesByKey().get(key)!);
+              const prev = () => (i() > 0 ? messagesByKey().get(rows()[i() - 1]!) : undefined);
               const isContinuation = () => {
+                const msg = row();
                 const p = prev();
                 if (!p || p.from !== msg.from || p.sentAt == null) return false;
                 if (props.feedMode && p.channel !== msg.channel) return false;
@@ -517,34 +526,36 @@ export function MessageArea(props: MessageAreaProps) {
                 const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
                 return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
               };
-              const showDivider = () => i() > 0 && prev()?.sentAt != null && !isSameDay(prev()!.sentAt, msg.sentAt);
-              const showNewDivider = () => msg.id != null && newDividerId() === msg.id;
-              const seenBy = () => (msg.id != null ? readersByMessageId().get(msg.id) : undefined);
+              const showDivider = () => i() > 0 && prev()?.sentAt != null && !isSameDay(prev()!.sentAt, row().sentAt);
+              const showNewDivider = () => row().id != null && newDividerId() === row().id;
+              const seenBy = () => (row().id != null ? readersByMessageId().get(row().id!) : undefined);
 
               return (
                 <>
                   {showDivider() && (
-                    <void-divider label={formatDateLabel(msg.sentAt)} />
+                    <void-divider label={formatDateLabel(row().sentAt)} />
                   )}
                   <Show when={showNewDivider()}>
                     <void-divider class="sf-unread-divider" label="New" />
                   </Show>
                   <Message
-                    channel={props.feedMode ? msg.channel : props.channel}
+                    channel={props.feedMode ? row().channel : props.channel}
                     showChannelTag={props.feedMode}
-                    messageId={msg.id}
-                    messageSeq={msg.seq || undefined}
-                    highlighted={props.highlightMessageId != null && msg.id === props.highlightMessageId}
-                    from={msg.from}
-                    fromType={msg.fromType}
-                    sender={props.usersByName?.get(msg.from)}
-                    senderMetadata={msg.metadata?.sender_metadata}
-                    body={msg.body}
-                    sentAt={msg.sentAt}
+                    messageId={row().id}
+                    messageSeq={row().seq || undefined}
+                    highlighted={props.highlightMessageId != null && row().id === props.highlightMessageId}
+                    from={row().from}
+                    fromType={row().fromType}
+                    sender={props.usersByName?.get(row().from)}
+                    senderMetadata={row().metadata?.sender_metadata}
+                    body={row().body}
+                    attachments={row().attachments}
+                    refreshLink={props.refreshLink}
+                    sentAt={row().sentAt}
                     continuation={isContinuation()}
-                    mentions={msg.mentions}
-                    mentionsExplicit={hasExplicitMentions(msg)}
-                    reactions={msg.reactions}
+                    mentions={row().mentions}
+                    mentionsExplicit={hasExplicitMentions(row())}
+                    reactions={row().reactions}
                     canReact={props.canReact}
                     onToggleReaction={props.onToggleReaction}
                     currentUsername={props.currentUsername}
@@ -555,7 +566,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onNavigateDeepLink={props.onNavigateDeepLink}
                     onInsertReference={props.onInsertReference}
                     onShowInfo={props.onShowInfo}
-                    infoActive={props.infoMessageId != null && msg.id === props.infoMessageId}
+                    infoActive={props.infoMessageId != null && row().id === props.infoMessageId}
                   />
                   <Show when={seenBy() && seenBy()!.length > 0}>
                     <div class="sf-read-receipts" title={`Seen by ${seenBy()!.join(', ')}`}>
