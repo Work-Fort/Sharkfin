@@ -50,7 +50,7 @@ func TestFSStoreRoundTrip(t *testing.T) {
 		t.Fatalf("leftover temp files: %v", entries)
 	}
 
-	f, err := s.Open(key)
+	f, err := s.Open(context.Background(), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestFSStoreRoundTrip(t *testing.T) {
 	if err := s.Delete(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Open(key); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Open(context.Background(), key); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Open after delete err = %v, want ErrNotFound", err)
 	}
 	if err := s.Delete(ctx, key); err != nil {
@@ -91,7 +91,7 @@ func TestFSStoreSizeMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected size mismatch error")
 	}
-	if _, err := s.Open("a/b"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Open(context.Background(), "a/b"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("partial file visible: %v", err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(s.Root(), "a"))
@@ -125,7 +125,7 @@ func TestFSStoreRejectsBadKeys(t *testing.T) {
 			if err := s.Put(ctx, key, strings.NewReader("x"), 1, ""); !errors.Is(err, ErrInvalidKey) {
 				t.Errorf("Put(%q) err = %v, want ErrInvalidKey", key, err)
 			}
-			if _, err := s.Open(key); !errors.Is(err, ErrInvalidKey) {
+			if _, err := s.Open(context.Background(), key); !errors.Is(err, ErrInvalidKey) {
 				t.Errorf("Open(%q) err = %v, want ErrInvalidKey", key, err)
 			}
 			if err := s.Delete(ctx, key); !errors.Is(err, ErrInvalidKey) {

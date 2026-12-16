@@ -51,8 +51,8 @@ type MediaConfig struct {
 	ImageTTL   time.Duration
 	AVTTL      time.Duration
 	PendingTTL time.Duration
-	// S3Proxy streams S3 objects through sharkfind's signed /media route
-	// instead of handing browsers presigned S3 URLs.
+	// S3Proxy streams objects through sharkfind's signed /media route even
+	// when the store can presign direct URLs (e.g. browsers can't reach S3).
 	S3Proxy bool
 	// TempDir holds uploads while they are hashed and sniffed ("" = os.TempDir()).
 	TempDir string
@@ -71,6 +71,9 @@ type MediaService struct {
 func NewMediaService(store domain.Store, cfg MediaConfig) (*MediaService, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("media: store is required")
+	}
+	if err := media.CheckServable(cfg.Store); err != nil {
+		return nil, fmt.Errorf("%w (backend %q)", err, cfg.Store.Backend())
 	}
 	if cfg.MaxUpload <= 0 {
 		cfg.MaxUpload = DefaultMediaMaxUpload
@@ -160,14 +163,14 @@ func normalizeDisposition(contentType, requested string) string {
 	return "inline"
 }
 
-// URL issues a URL for a. Relative ("/media/...") unless the S3 backend hands
-// out presigned URLs directly.
+// URL issues a URL for a. Relative ("/media/...") unless the store can
+// presign direct URLs and proxying is off.
 func (m *MediaService) URL(ctx context.Context, a domain.Attachment, disp string) (string, time.Time, error) {
 	disp = normalizeDisposition(a.ContentType, disp)
 	now := m.now()
 	exp := expiryFor(now, m.ttlFor(a.ContentType))
-	if s3, ok := m.cfg.Store.(*media.S3Store); ok && !m.cfg.S3Proxy {
-		u, err := s3.Presign(ctx, a.ObjectKey, exp.Sub(now), a.ContentType, media.ContentDisposition(disp, a.Filename))
+	if p, ok := m.cfg.Store.(media.Presigner); ok && !m.cfg.S3Proxy {
+		u, err := p.Presign(ctx, a.ObjectKey, exp.Sub(now), a.ContentType, media.ContentDisposition(disp, a.Filename))
 		if err != nil {
 			return "", time.Time{}, err
 		}
@@ -681,32 +684,38 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 	hdr.Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(remaining/time.Second)))
 	hdr.Set("Accept-Ranges", "bytes")
 
+	// Prefer a seekable stream: net/http then handles Range and conditional
+	// requests locally. Otherwise relay the store's own ranged read.
 	switch s := m.cfg.Store.(type) {
-	case *media.FSStore:
-		f, err := s.Open(a.ObjectKey)
-		if err != nil {
-			log.Warn("media: open blob", "key", a.ObjectKey, "err", err)
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		hdr.Set("ETag", `"`+a.SHA256+`"`)
-		http.ServeContent(w, r, "", a.CreatedAt, f)
-	case *media.S3Store:
-		m.serveS3(w, r, s, a)
-	default:
+	case media.SeekOpener:
+		m.serveSeekable(w, r, s, a)
+	case media.RangeGetter:
+		m.serveRanged(w, r, s, a)
+	default: // unreachable: NewMediaService checks the store is servable
 		http.Error(w, "unsupported media backend", http.StatusInternalServerError)
 	}
 }
 
-func (m *MediaService) serveS3(w http.ResponseWriter, r *http.Request, s *media.S3Store, a *domain.Attachment) {
+func (m *MediaService) serveSeekable(w http.ResponseWriter, r *http.Request, s media.SeekOpener, a *domain.Attachment) {
+	f, err := s.Open(r.Context(), a.ObjectKey)
+	if err != nil {
+		log.Warn("media: open blob", "key", a.ObjectKey, "err", err)
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("ETag", `"`+a.SHA256+`"`)
+	http.ServeContent(w, r, "", a.CreatedAt, f)
+}
+
+func (m *MediaService) serveRanged(w http.ResponseWriter, r *http.Request, s media.RangeGetter, a *domain.Attachment) {
 	obj, err := s.Get(r.Context(), a.ObjectKey, r.Header.Get("Range"), r.Header.Get("If-None-Match"))
 	if err != nil {
 		if errors.Is(err, media.ErrNotFound) {
 			http.NotFound(w, r)
 			return
 		}
-		log.Warn("media: s3 get", "key", a.ObjectKey, "err", err)
+		log.Warn("media: get blob", "backend", m.cfg.Store.Backend(), "key", a.ObjectKey, "err", err)
 		http.Error(w, "media unavailable", http.StatusBadGateway)
 		return
 	}
@@ -739,7 +748,7 @@ func (m *MediaService) serveS3(w http.ResponseWriter, r *http.Request, s *media.
 		return
 	}
 	if _, err := io.Copy(w, obj.Body); err != nil {
-		log.Debug("media: s3 stream interrupted", "key", a.ObjectKey, "err", err)
+		log.Debug("media: stream interrupted", "backend", m.cfg.Store.Backend(), "key", a.ObjectKey, "err", err)
 	}
 }
 

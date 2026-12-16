@@ -304,7 +304,7 @@ func TestMediaSweepRemovesStalePending(t *testing.T) {
 	require.Equal(t, 2, f.media.sweepPending(context.Background()))
 	_, err = f.store.GetAttachment(old.ID)
 	require.ErrorIs(t, err, domain.ErrAttachmentUnavailable)
-	_, err = blobs.Open(oldRow.ObjectKey)
+	_, err = blobs.Open(context.Background(), oldRow.ObjectKey)
 	require.Error(t, err)
 }
 
@@ -347,7 +347,7 @@ func TestMediaSweepSkipsRowBoundConcurrently(t *testing.T) {
 	got, err := f.store.GetAttachment(att.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got.MessageID, "row stays bound to the message")
-	rc, err := blobs.Open(row.ObjectKey)
+	rc, err := blobs.Open(context.Background(), row.ObjectKey)
 	require.NoError(t, err, "blob of a bound attachment must survive the sweep")
 	_ = rc.Close()
 }
