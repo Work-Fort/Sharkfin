@@ -584,7 +584,7 @@ describe('Message', () => {
     expect(el.querySelector('.sf-msg--info-active')).toBeTruthy();
   });
 
-  it('shows handle holder tooltip on @handle mentions and highlights self when holding the handle', () => {
+  it('has no tooltip on @handle mentions and highlights self when holding the handle', () => {
     const handlesBySlug = new Map([
       ['sharkfin', { slug: 'sharkfin', mode: 'exclusive' as const, holder: 'agent-sharkfin-antigravity', holderOnline: true }],
       ['hive', { slug: 'hive', mode: 'exclusive' as const }],
@@ -605,13 +605,13 @@ describe('Message', () => {
     expect(pills).toHaveLength(2);
     expect(pills[0].textContent).toBe('@sharkfin');
     expect(pills[0].classList.contains('sf-mention--self')).toBe(true);
-    expect(pills[0].getAttribute('title')).toBe('@sharkfin → agent-sharkfin-antigravity (online)');
     expect(pills[1].textContent).toBe('@hive');
     expect(pills[1].classList.contains('sf-mention--self')).toBe(false);
-    expect(pills[1].getAttribute('title')).toBe('@hive (unheld)');
+    // The card says who holds a handle.
+    expect(el.querySelector('.sf-mention[title]')).toBeNull();
   });
 
-  it('updates @handle self highlight and tooltip when handlesBySlug loads or changes after render', () => {
+  it('updates @handle self highlight when handlesBySlug loads or changes after render', () => {
     type H = { slug: string; mode: 'exclusive'; holder?: string; holderOnline?: boolean };
     const [handles, setHandles] = createSignal<ReadonlyMap<string, H> | undefined>(undefined);
     const el = renderInto(() => (
@@ -626,17 +626,14 @@ describe('Message', () => {
     ));
     const pill = () => el.querySelector('.sf-mention') as HTMLElement;
     expect(pill().classList.contains('sf-mention--self')).toBe(false);
-    expect(pill().hasAttribute('title')).toBe(false);
 
     // Late load: handle held by the current user.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: true }]]));
     expect(pill().classList.contains('sf-mention--self')).toBe(true);
-    expect(pill().getAttribute('title')).toBe('@sharkfin → agent-sharkfin-claude (online)');
 
     // Live handle.changed: holder moves to someone else.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-antigravity', holderOnline: false }]]));
     expect(pill().classList.contains('sf-mention--self')).toBe(false);
-    expect(pill().getAttribute('title')).toBe('@sharkfin → agent-sharkfin-antigravity (offline)');
   });
 
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {

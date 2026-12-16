@@ -12,7 +12,7 @@ interface MessageAreaProps {
   channel?: string;
   messages: Msg[];
   knownUsers?: ReadonlySet<string>;
-  /** Live user records, for the sender cards. */
+  /** Live user records, for the cards of senders and mentioned users. */
   usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
@@ -643,6 +643,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onToggleReaction={props.onToggleReaction}
                     currentUsername={props.currentUsername}
                     knownUsers={props.knownUsers}
+                    usersByName={props.usersByName}
                     handlesBySlug={props.handlesBySlug}
                     knownChannels={props.knownChannels}
                     onSelectChannel={props.onSelectChannel}

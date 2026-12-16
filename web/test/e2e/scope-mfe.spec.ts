@@ -1,11 +1,4 @@
-// Sharkfin mounted as a Scope module-federation remote.
-//
-// The host page imitates Scope's shell: it loads the Voidable theme, registers
-// @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton (as
-// Scope does), and mounts the chat and sidebar from the real remoteEntry.js
-// under /forts/<fort>/. Requests to /forts/<fort>/api/sharkfin/** are forwarded
-// (and the WebSocket to /ws) the way Scope's BFF does, so the remote's own
-// base-URL handling is exercised end to end.
+// Sharkfin mounted as a Scope module-federation remote, see scope-host.ts.
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { createServer, request as httpRequest } from 'http';
 import type { AddressInfo } from 'net';
