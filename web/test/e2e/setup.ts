@@ -131,6 +131,12 @@ export default async function globalSetup() {
     'webkit-player': await signJWT('uploader-6-id', 'player-webkit', 'Player', 'user'),
   };
 
+  // The sidebar tooltip spec opens a DM and joins channels, so it has users of its own.
+  const tooltipTokens = {
+    viewer: await signJWT('tooltip-1-id', 'tooltip-viewer', 'Viewer', 'user'),
+    peer: await signJWT('tooltip-2-id', 'tooltip-peer-long-name', 'Peer', 'user'),
+  };
+
   // Who types in the name completion spec.
   const typistTokens = {
     chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
@@ -206,7 +212,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, typistTokens, deskLeadToken, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
