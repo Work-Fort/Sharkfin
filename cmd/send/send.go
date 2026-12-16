@@ -137,23 +137,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		return errors.New("--client-cert and --client-key must be set together")
 	}
 
-	var token string
-	if opts.clientCert == "" {
-		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
-			CredentialsFile: opts.credentialsFile,
-			Identity:        viper.GetString("identity"),
-		})
-		if err != nil {
-			return err
-		}
-		if tok == "" {
-			tok = strings.TrimSpace(os.Getenv("SHARKFIN_TOKEN"))
-		}
-		token = tok
-		if token == "" {
-			return fmt.Errorf("no credentials found; provide --credentials-file, .sharkfin/identities/<identity>, %s, or mTLS --client-cert/--client-key",
-				config.DefaultCredentialsPath())
-		}
+	token, err := resolveToken(opts)
+	if err != nil {
+		return err
 	}
 
 	httpClient, useTLS, err := buildHTTPClient(opts)
@@ -229,6 +215,30 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	fmt.Fprintf(opts.out, "sent id=%d channel=%s\n", parsed.ID, parsed.Channel)
 	return nil
+}
+
+// resolveToken returns the Bearer key, or "" when mTLS is used.
+func resolveToken(opts *sendOptions) (string, error) {
+	var token string
+	if opts.clientCert == "" {
+		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
+			CredentialsFile: opts.credentialsFile,
+			Identity:        viper.GetString("identity"),
+		})
+		if err != nil {
+			return "", err
+		}
+		if tok == "" {
+			tok = strings.TrimSpace(os.Getenv("SHARKFIN_TOKEN"))
+		}
+		token = tok
+		if token == "" {
+			return "", fmt.Errorf("no credentials found; provide --credentials-file, .sharkfin/identities/<identity>, %s, or mTLS --client-cert/--client-key",
+				config.DefaultCredentialsPath())
+		}
+	}
+
+	return token, nil
 }
 
 func buildHTTPClient(opts *sendOptions) (*http.Client, bool, error) {

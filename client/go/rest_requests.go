@@ -237,3 +237,37 @@ func (c *RESTClient) UnregisterWebhook(ctx context.Context, id string) error {
 	_, err := c.transport.do(ctx, http.MethodDelete, path, nil, nil)
 	return err
 }
+
+// Ask posts a question with 2 to 10 options. It does not wait: the answer
+// arrives as a message that mentions the caller.
+func (c *RESTClient) Ask(ctx context.Context, channel, question string, opts AskOpts) (*AskResult, error) {
+	body := map[string]any{
+		"question": question, "options": opts.Options, "multi": opts.Multi, "other": opts.Other,
+	}
+	if len(opts.For) > 0 {
+		body["for"] = opts.For
+	}
+	if len(opts.AttachmentIDs) > 0 {
+		body["attachment_ids"] = opts.AttachmentIDs
+	}
+	var out AskResult
+	if _, err := c.transport.do(ctx, http.MethodPost, "/api/v1/channels/"+url.PathEscape(channel)+"/ask", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AnswerBySeq answers the question #channel#seq. otherText is nil without
+// a free text answer.
+func (c *RESTClient) AnswerBySeq(ctx context.Context, channel string, seq int64, choices []string, otherText *string) (*AnswerResult, error) {
+	body := map[string]any{"choices": choices}
+	if otherText != nil {
+		body["other_text"] = *otherText
+	}
+	var out AnswerResult
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-respond"
+	if _, err := c.transport.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

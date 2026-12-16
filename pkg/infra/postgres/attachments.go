@@ -222,6 +222,13 @@ func (s *Store) loadAttachments(messages []domain.Message) error {
 }
 
 func loadAttachmentsWithQuerier(q rowQuerier, messages []domain.Message) error {
+	if err := loadAttachmentsOnlyWithQuerier(q, messages); err != nil {
+		return err
+	}
+	return loadPromptResponses(q, messages)
+}
+
+func loadAttachmentsOnlyWithQuerier(q rowQuerier, messages []domain.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}

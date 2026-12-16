@@ -759,18 +759,19 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 // restMessage is the REST wire shape of a message. Seq is the per-channel
 // sequential number; ID is the global id (read cursors, watch --since).
 type restMessage struct {
-	ID          int64                  `json:"id"`
-	Seq         int64                  `json:"seq"`
-	Channel     string                 `json:"channel,omitempty"`
-	ChannelType string                 `json:"channel_type,omitempty"`
-	From        string                 `json:"from"`
-	FromType    string                 `json:"from_type"`
-	Body        string                 `json:"body"`
-	Metadata    *string                `json:"metadata,omitempty"`
-	ThreadID    *int64                 `json:"thread_id,omitempty"`
-	Reactions   []domain.ReactionGroup `json:"reactions,omitempty"`
-	Attachments []attachmentView       `json:"attachments,omitempty"`
-	SentAt      string                 `json:"sent_at"`
+	ID              int64                   `json:"id"`
+	Seq             int64                   `json:"seq"`
+	Channel         string                  `json:"channel,omitempty"`
+	ChannelType     string                  `json:"channel_type,omitempty"`
+	From            string                  `json:"from"`
+	FromType        string                  `json:"from_type"`
+	Body            string                  `json:"body"`
+	Metadata        *string                 `json:"metadata,omitempty"`
+	ThreadID        *int64                  `json:"thread_id,omitempty"`
+	Reactions       []domain.ReactionGroup  `json:"reactions,omitempty"`
+	PromptResponses []domain.PromptResponse `json:"prompt_responses,omitempty"`
+	Attachments     []attachmentView        `json:"attachments,omitempty"`
+	SentAt          string                  `json:"sent_at"`
 }
 
 func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m domain.Message) restMessage {
@@ -779,18 +780,19 @@ func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m d
 		ft = "user"
 	}
 	return restMessage{
-		ID:          m.ID,
-		Seq:         m.Seq,
-		Channel:     ch.Name,
-		ChannelType: ch.Type,
-		From:        m.From,
-		FromType:    ft,
-		Body:        m.Body,
-		Metadata:    m.Metadata,
-		ThreadID:    m.ThreadID,
-		Reactions:   m.Reactions,
-		Attachments: h.media.attachmentViews(ctx, m.Attachments),
-		SentAt:      m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		ID:              m.ID,
+		Seq:             m.Seq,
+		Channel:         ch.Name,
+		ChannelType:     ch.Type,
+		From:            m.From,
+		FromType:        ft,
+		Body:            m.Body,
+		Metadata:        m.Metadata,
+		ThreadID:        m.ThreadID,
+		Reactions:       m.Reactions,
+		PromptResponses: m.PromptResponses,
+		Attachments:     h.media.attachmentViews(ctx, m.Attachments),
+		SentAt:          m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 	}
 }
 
@@ -1510,6 +1512,64 @@ func (h *RESTHandler) handleRemoveReaction(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		if status >= 500 {
 			log.Error("rest: remove reaction", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *RESTHandler) prompts() *promptService {
+	return &promptService{store: h.store, hub: h.hub, bus: h.bus, policy: h.policy, mediaEnabled: h.media != nil}
+}
+
+// --- POST /api/v1/channels/{channel}/ask ---
+
+func (h *RESTHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	var req askRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	req.Channel = r.PathValue("channel")
+	res, status, err := h.prompts().Ask(caller, identity, req)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: ask", "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+// --- POST /api/v1/messages/{id}/a2ui-respond (or channels/{channel}/messages/{seq}/a2ui-respond) ---
+
+func (h *RESTHandler) handleAnswer(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := h.parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	var req answerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	req.MessageID, req.Channel, req.Seq = msgID, "", 0
+	res, status, err := h.prompts().Answer(caller, identity, req)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: answer", "message_id", msgID, "err", err)
 		}
 		http.Error(w, err.Error(), status)
 		return

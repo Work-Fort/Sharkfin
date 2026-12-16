@@ -312,3 +312,28 @@ func newReactionListTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel message seq, the N in #channel#N (with channel)")),
 	)
 }
+
+func newAskTool() mcp.Tool {
+	return mcp.NewTool("ask",
+		mcp.WithDescription("Ask a question with 2 to 10 options. Kaz (or the people in for) answers by clicking; the answer arrives later as a message mentioning you. Does not wait."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithString("question", mcp.Required(), mcp.Description("The question")),
+		mcp.WithArray("options", mcp.Required(), mcp.Description(`Options as "ID:Label" or "Label" (IDs A, B, C... are assigned)`), mcp.WithStringItems()),
+		mcp.WithBoolean("multi", mcp.Description("Allow several choices")),
+		mcp.WithBoolean("other", mcp.Description("Allow a free text answer")),
+		mcp.WithArray("for", mcp.Description("Usernames who may answer (default: any person in the channel)"), mcp.WithStringItems()),
+		mcp.WithArray("attachment_ids", mcp.Description("Uploaded attachments to send with the question"), mcp.WithStringItems()),
+		mcp.WithArray("images", mcp.Description(`Option pictures as "ID=attachment_id" (the attachment must be in attachment_ids)`), mcp.WithStringItems()),
+	)
+}
+
+func newAnswerTool() mcp.Tool {
+	return mcp.NewTool("a2ui_respond",
+		mcp.WithDescription("Answer a question asked with ask (only if you are listed in its for)"),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID of the question (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the question (with channel)")),
+		mcp.WithArray("choices", mcp.Description("Chosen option IDs"), mcp.WithStringItems()),
+		mcp.WithString("other_text", mcp.Description("Free text answer, if the question allows it")),
+	)
+}
