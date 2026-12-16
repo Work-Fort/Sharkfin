@@ -33,6 +33,8 @@ const VOICE: TestFile = { name: 'voice-clip.ogg', mimeType: 'audio/ogg', buffer:
 const userToken = () => getConfig().uploaderTokens[test.info().project.name]!;
 /** Who posts the many files of the layout tests, so that they don't use up the other tests' uploads. */
 const layoutToken = () => getConfig().uploaderTokens[`${test.info().project.name}-layout`]!;
+/** Who posts the files of the playback and portrait tests, for the same reason. */
+const playerToken = () => getConfig().uploaderTokens[`${test.info().project.name}-player`]!;
 
 async function request(type: string, d: object, token = userToken()): Promise<any> {
   const { daemonAddr } = getConfig();
@@ -78,6 +80,7 @@ async function newChannel(): Promise<string> {
   await request('channel_create', { name, public: true }, getConfig().adminToken);
   await request('channel_join', { channel: name });
   await request('channel_join', { channel: name }, layoutToken());
+  await request('channel_join', { channel: name }, playerToken());
   created.push(name);
   return name;
 }
@@ -312,7 +315,7 @@ test('makes a portrait video wide enough for its controls', async ({ page }) => 
     await route.continue();
   });
   await open(page, channel);
-  await post(channel, 'from a phone', [PORTRAIT], layoutToken());
+  await post(channel, 'from a phone', [PORTRAIT], playerToken());
   const player = lastMessage(page).locator('void-player');
   await expect(player).toBeVisible();
   const before = await sizes(player);
@@ -325,7 +328,7 @@ test('makes a portrait video wide enough for its controls', async ({ page }) => 
   expect(await sizes(player)).toEqual(before);
 
   // With other files it keeps that width, and the others stay small.
-  await post(channel, 'the set', [await png(page, 'shot.png', 1600, 1000), PORTRAIT], layoutToken());
+  await post(channel, 'the set', [await png(page, 'shot.png', 1600, 1000), PORTRAIT], playerToken());
   const msg = lastMessage(page);
   await expect(msg.locator('void-player')).toBeVisible();
   expect((await sizes(msg.locator('void-player'))).media.width).toBeGreaterThanOrEqual(CONTROLS_WIDTH);
@@ -341,7 +344,7 @@ test('centers a very tall or tiny portrait video in a player wide enough for its
   await open(page, channel);
   for (const size of [[1080, 2400], [360, 1440], [90, 160]] as const) {
     const body = size.join(' by ');
-    await post(channel, body, [{ ...PORTRAIT, size }], layoutToken());
+    await post(channel, body, [{ ...PORTRAIT, size }], playerToken());
     const player = page.locator('.sf-msg').filter({ hasText: body }).locator('void-player');
     await expect(player).toBeVisible();
     const { frame, media } = await sizes(player);
@@ -574,7 +577,7 @@ test('downloads any file unchanged under its own name, and never renders it', as
 for (const file of [CLIP, H264, TONE, VOICE]) {
   test(`plays and seeks ${file.name}, through an expiring and a dead link`, async ({ page }) => {
     const channel = await newChannel();
-    await post(channel, 'listen', [file]);
+    await post(channel, 'listen', [file], playerToken());
 
     // The server signs links for an hour. Hand the page one that is about to expire instead, then one that
     // stops working: its own replies to attachment_urls stay real.
@@ -638,7 +641,7 @@ const skipWithoutOgg = async (page: Page) =>
 
 test('shows the true length of a voice clip before it plays', async ({ page }) => {
   const channel = await newChannel();
-  await post(channel, 'listen', [VOICE]);
+  await post(channel, 'listen', [VOICE], playerToken());
   await open(page, channel);
   await skipWithoutOgg(page);
   const audio = page.locator('void-player > audio');
@@ -650,9 +653,9 @@ test('shows the true length of a voice clip before it plays', async ({ page }) =
 
 test('downloads a voice clip only once it is near the visible part of the list', async ({ page }) => {
   const channel = await newChannel();
-  await post(channel, 'far up', [VOICE]);
+  await post(channel, 'far up', [VOICE], playerToken());
   for (let i = 0; i < 12; i++) await post(channel, Array(12).fill(`line ${i}`).join('\n\n'), []);
-  await post(channel, 'at the end', [VOICE]);
+  await post(channel, 'at the end', [VOICE], playerToken());
   await open(page, channel);
   await skipWithoutOgg(page);
   const audio = page.locator('void-player > audio');
@@ -682,7 +685,7 @@ for (const kind of ['image', 'video', 'audio'] as const) {
       requests++;
       return broken ? route.fulfill({ status: 403 }) : route.continue();
     });
-    await post(channel, 'broken', [file]);
+    await post(channel, 'broken', [file], playerToken());
     const msg = lastMessage(page);
     await expect(msg).toContainText(/couldn't be (loaded|played here)\./);
     await page.waitForTimeout(1500);
