@@ -337,6 +337,10 @@ describe('ChannelSidebar', () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(el.querySelector('.sf-channel-item--child')).toBeFalsy();
     expect(chevron.getAttribute('aria-expanded')).toBe('false');
+    // The chevron is drawn, not a text glyph: '▾'/'▸' are missing from some UI fonts and show as an empty box.
+    expect(chevron.textContent?.trim()).toBe('');
+    expect(chevron.querySelector('svg')).toBeTruthy();
+    expect(chevron.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     const parentRow = el.querySelector('void-list-item[data-channel="sharkfin"]')!;
     expect(parentRow.classList.contains('sf-channel-item--parent')).toBe(true);
     const generalRow = el.querySelector('void-list-item[data-channel="general"]')!;
