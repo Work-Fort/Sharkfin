@@ -187,7 +187,10 @@ interface ImageProps extends FileProps {
 function ImageAttachment(props: ImageProps) {
   let img!: HTMLImageElement;
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => {
-    img.src = img.src;
+    // WebKit reports the same failure again, without a request, unless the element lets go of the failed image first.
+    const url = img.src;
+    img.removeAttribute('src');
+    img.src = url;
   });
   const [loaded, setLoaded] = createSignal(false);
   const [natural, setNatural] = createSignal<{ width: number; height: number } | null>(null);

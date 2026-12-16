@@ -123,6 +123,22 @@ describe('MessageAttachments', () => {
     }
   });
 
+  it('lets go of the failed image before trying the same link again', async () => {
+    const same = { url: 'http://h/media/a1?n=0', urlExpiresAt: later(600_000) };
+    const { el, img, fail } = setup([image()], vi.fn<RefreshLink>(async () => same));
+    await fail();
+    const before = img();
+    const changes: (string | null)[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records.map((r) => r.oldValue)));
+    observer.observe(before, { attributeFilter: ['src'], attributeOldValue: true });
+    el.querySelector('.sf-media-failed void-button')!.dispatchEvent(new CustomEvent('void-click'));
+    await flushPromises();
+    observer.disconnect();
+    expect(changes).toEqual([same.url, null]); // Removed, then set again.
+    expect(img()).toBe(before);
+    expect(img().getAttribute('src')).toBe(same.url);
+  });
+
   it('keeps a working link when history brings a new one, and takes it once the old has expired', () => {
     const { img, setAttachments } = setup([image()]);
     const first = img();

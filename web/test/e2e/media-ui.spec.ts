@@ -398,23 +398,47 @@ for (const file of [CLIP, H264, TONE]) {
   });
 }
 
-test('gives up on a file that never loads, and can try again', async ({ page }) => {
-  const channel = await newChannel();
-  await open(page, channel);
-  let requests = 0;
-  let broken = true;
-  await page.route('**/media/**', (route) => {
-    requests++;
-    return broken ? route.fulfill({ status: 403 }) : route.continue();
-  });
-  await post(channel, 'broken', [await png(page, 'lost.png', 300, 200)]);
-  const msg = lastMessage(page);
-  await expect(msg).toContainText("This image couldn't be loaded.");
-  await page.waitForTimeout(1500);
-  expect(requests).toBeLessThanOrEqual(4);
+for (const kind of ['image', 'video', 'audio'] as const) {
+  test(`gives up on a file that never loads, and can try again: ${kind}`, async ({ page }) => {
+    const channel = await newChannel();
+    await open(page, channel);
+    const file = kind === 'image' ? await png(page, 'lost.png', 300, 200) : kind === 'video' ? CLIP : TONE;
+    if (kind !== 'image') {
+      const playable = await page.evaluate(
+        ([tag, type]) => (document.createElement(tag!) as HTMLMediaElement).canPlayType(type!) !== '',
+        [kind, file.mimeType],
+      );
+      test.skip(!playable, 'this browser build has no codec for it');
+    }
+    let requests = 0;
+    let broken = true;
+    await page.route('**/media/**', (route) => {
+      requests++;
+      return broken ? route.fulfill({ status: 403 }) : route.continue();
+    });
+    await post(channel, 'broken', [file]);
+    const msg = lastMessage(page);
+    await expect(msg).toContainText(/couldn't be (loaded|played here)\./);
+    await page.waitForTimeout(1500);
+    expect(requests).toBeLessThanOrEqual(4);
 
-  broken = false;
-  await msg.getByText('Try again').click();
-  await imageLoaded(msg.locator('void-image > img'));
-  await expect(msg).not.toContainText("couldn't be loaded");
-});
+    // Still broken: trying again asks the server again, and gives up again.
+    const before = requests;
+    await msg.getByText('Try again').click();
+    await expect.poll(() => requests).toBeGreaterThan(before);
+    await expect(msg).toContainText(/couldn't be (loaded|played here)\./);
+    await page.waitForTimeout(1500);
+    expect(requests).toBeLessThanOrEqual(before + 4);
+
+    broken = false;
+    const failed = requests;
+    await msg.getByText('Try again').click();
+    if (kind === 'image') await imageLoaded(msg.locator('void-image > img'));
+    else {
+      const media = msg.locator('void-player > :is(audio, video)');
+      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+    }
+    expect(requests).toBeGreaterThan(failed);
+    await expect(msg).not.toContainText("couldn't be");
+  });
+}
