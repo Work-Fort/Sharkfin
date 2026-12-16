@@ -108,10 +108,18 @@ test('View works in the Scope mount', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-// 600 is the floating narrow bar (#71); 320 is the narrowest phone.
-for (const width of [600, 400, 320]) {
-  test(`the action bar with View fits a ${width}px window`, async ({ page }) => {
+// 600 is the floating narrow bar (#71); 320 is the narrowest phone. "Wider fonts" stands in for fonts that set the
+// toolbar wider than this machine's (CI's did, by a few pixels): the bar must still end inside the window.
+for (const [width, widerFonts] of [[600, false], [400, false], [320, false], [320, true], [360, true]] as const) {
+  test(`the action bar with View fits a ${width}px window${widerFonts ? ' with wider fonts' : ''}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
+    if (widerFonts) await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = '.sf-msg__actions { letter-spacing: 0.25em; }';
+        document.head.append(style);
+      });
+    });
     const { daemonAddr, aliceToken } = getConfig();
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
     await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
