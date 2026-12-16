@@ -5,6 +5,7 @@ import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
+import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
 
@@ -518,6 +519,7 @@ export function MessageArea(props: MessageAreaProps) {
     <div class="sf-messages-wrap">
       <div
         class="sf-messages"
+        data-image-size={imageSize()}
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;

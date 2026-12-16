@@ -1,27 +1,9 @@
 // Attaching files in the composer and showing them in messages, against a real daemon.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
-import WebSocket from 'ws';
+import { getConfig } from './config';
+import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 
-interface Config {
-  daemonAddr: string;
-  adminToken: string;
-  uploaderTokens: Record<string, string>;
-}
-
-function getConfig(): Config {
-  const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
-  return JSON.parse(readFileSync(path, 'utf-8'));
-}
-
-const fixture = (name: string) =>
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', name));
-
-/** With a size, the API gets it as a hint, like the ones the web UI sends. */
-type TestFile = { name: string; mimeType: string; buffer: Buffer; size?: readonly [number, number] };
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
 const H264: TestFile = { name: 'screen recording.mp4', mimeType: 'video/mp4', buffer: fixture('h264.mp4') };
@@ -36,43 +18,8 @@ const layoutToken = () => getConfig().uploaderTokens[`${test.info().project.name
 /** Who posts the files of the playback and portrait tests, for the same reason. */
 const playerToken = () => getConfig().uploaderTokens[`${test.info().project.name}-player`]!;
 
-async function request(type: string, d: object, token = userToken()): Promise<any> {
-  const { daemonAddr } = getConfig();
-  const ws = new WebSocket(`ws://${daemonAddr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
-  try {
-    return await new Promise((resolve, reject) => {
-      ws.once('error', reject);
-      ws.once('open', () => ws.send(JSON.stringify({ type, d, ref: '1' })));
-      ws.on('message', (raw) => {
-        const msg = JSON.parse(String(raw));
-        if (msg.ref !== '1') return;
-        if (msg.ok) resolve(msg.d);
-        else reject(new Error(`${type}: ${JSON.stringify(msg.d)}`));
-      });
-    });
-  } finally {
-    ws.close();
-  }
-}
-
-/** Posts a message with files through the API. */
-async function post(channel: string, body: string, files: TestFile[], token = userToken()): Promise<void> {
-  const { daemonAddr } = getConfig();
-  const ids: string[] = [];
-  for (const f of files) {
-    const res = await fetch(
-      `http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : ''}`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
-        body: new Uint8Array(f.buffer),
-      },
-    );
-    expect(res.ok).toBe(true);
-    ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
-  }
-  await request('send_message', { channel, body, attachment_ids: ids }, token);
-}
+const request = (type: string, d: object, token = userToken()) => requestAs(type, d, token);
+const post = (channel: string, body: string, files: TestFile[], token = userToken()) => postAs(channel, body, files, token);
 
 const created: string[] = [];
 async function newChannel(): Promise<string> {
@@ -98,23 +45,6 @@ async function open(page: Page, channel: string): Promise<void> {
   await page.goto(`http://${daemonAddr}/ui/?channel=${channel}`);
   await expect(page.locator('void-compose-input')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Attach files' })).toBeVisible();
-}
-
-/** A picture drawn in the page, as a file. */
-async function png(page: Page, name: string, width: number, height: number): Promise<TestFile> {
-  const data = await page.evaluate(
-    ([w, h]) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = w!;
-      canvas.height = h!;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(0, 0, w!, h!);
-      return canvas.toDataURL('image/png').split(',')[1]!;
-    },
-    [width, height],
-  );
-  return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
 }
 
 async function pick(page: Page, files: TestFile[]): Promise<void> {
@@ -157,9 +87,6 @@ async function send(page: Page, text: string): Promise<void> {
   await expect(tray(page)).toHaveCount(0);
   await expect(page.locator('.sf-msg').filter({ hasText: text })).toHaveCount(1);
 }
-
-const imageLoaded = (img: Locator) =>
-  expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
 test('picks, pastes and drops a file, and shows each after a reload', async ({ page }) => {
   await open(page, await newChannel());
@@ -221,13 +148,14 @@ async function sizes(file: Locator) {
 }
 
 test('keeps a preview small, in its own shape and easy to click', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 750 });
   const channel = await newChannel();
   await open(page, channel);
   const cases = [
     { name: 'screenshot.png', size: [1600, 1000], shown: [360, 225] },
-    { name: 'square.png', size: [900, 900], shown: [240, 240] },
-    { name: 'wide.png', size: [3000, 100], shown: [360, 12] },
-    { name: 'tall.png', size: [100, 2400], shown: [10, 240] },
+    { name: 'square.png', size: [900, 900], shown: [225, 225] },
+    { name: 'wide.png', size: [3000, 100], shown: [380, 13] },
+    { name: 'tall.png', size: [100, 2400], shown: [9, 225] },
     { name: 'tiny.png', size: [8, 8], shown: [8, 8] },
     { name: 'small.png', size: [200, 120], shown: [200, 120] },
   ] as const;
@@ -252,8 +180,8 @@ test('keeps a preview small, in its own shape and easy to click', async ({ page 
     await expect(image).not.toHaveAttribute('aria-busy');
     const { frame, media } = await sizes(image);
     expect({ width: frame.width, height: frame.height }, c.name).toEqual(reserved.get(c.name));
-    expect(frame.width, c.name).toBeLessThanOrEqual(22.5 * REM + BORDER);
-    expect(frame.height, c.name).toBeLessThanOrEqual(15 * REM + BORDER);
+    expect(frame.width, c.name).toBeLessThanOrEqual(24 * REM + BORDER);
+    expect(frame.height, c.name).toBeLessThanOrEqual(0.3 * 750 + BORDER);
     expect(Math.min(frame.width, frame.height), c.name).toBeGreaterThanOrEqual(32);
     // The picture is drawn whole in the box of its element.
     const scale = Math.min(media.width / c.size[0], media.height / c.size[1], 1);

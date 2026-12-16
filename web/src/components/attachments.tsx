@@ -348,36 +348,38 @@ export function MessageAttachments(props: { attachments: Attachment[]; group: st
   const byId = createMemo(() => new Map(props.attachments.map((a) => [a.id, a])));
 
   return (
-    <div class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}>
-      <For each={[...byId().keys()]}>
-        {(id) => {
-          const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? prev, byId().get(id)!);
-          // Without a link (media turned off since) there is nothing to show but the file's name.
-          const kind = createMemo(() => (attachment().url ? attachmentKind(attachment()) : 'file'));
-          return (
-            <Switch fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
-              <Match when={kind() === 'image'}>
-                <ImageAttachment
-                  attachment={attachment()}
-                  refreshLink={props.refreshLink}
-                  group={props.group}
-                  galleryOpen={galleryOpen()}
-                  onGalleryOpen={setGalleryOpen}
-                />
-              </Match>
-              <Match when={kind() === 'video'}>
-                <PlayerAttachment kind="video" attachment={attachment()} refreshLink={props.refreshLink} />
-              </Match>
-              <Match when={kind() === 'audio'}>
-                <div class="sf-media-audio">
-                  <span class="sf-media-audio__name">{attachment().filename}</span>
-                  <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
-                </div>
-              </Match>
-            </Switch>
-          );
-        }}
-      </For>
+    <div class="sf-msg__files-box">
+      <div class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}>
+        <For each={[...byId().keys()]}>
+          {(id) => {
+            const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? prev, byId().get(id)!);
+            // Without a link (media turned off since) there is nothing to show but the file's name.
+            const kind = createMemo(() => (attachment().url ? attachmentKind(attachment()) : 'file'));
+            return (
+              <Switch fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
+                <Match when={kind() === 'image'}>
+                  <ImageAttachment
+                    attachment={attachment()}
+                    refreshLink={props.refreshLink}
+                    group={props.group}
+                    galleryOpen={galleryOpen()}
+                    onGalleryOpen={setGalleryOpen}
+                  />
+                </Match>
+                <Match when={kind() === 'video'}>
+                  <PlayerAttachment kind="video" attachment={attachment()} refreshLink={props.refreshLink} />
+                </Match>
+                <Match when={kind() === 'audio'}>
+                  <div class="sf-media-audio">
+                    <span class="sf-media-audio__name">{attachment().filename}</span>
+                    <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
+                  </div>
+                </Match>
+              </Switch>
+            );
+          }}
+        </For>
+      </div>
     </div>
   );
 }

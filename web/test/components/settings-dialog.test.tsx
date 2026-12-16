@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { createMockClient, flushPromises } from '../helpers';
 
@@ -15,6 +16,7 @@ import {
   parseAutoJoinSetting,
   serializeAutoJoinSetting,
 } from '../../src/components/settings-dialog';
+import { imageSize, setImageSize } from '../../src/lib/image-size';
 
 const disposers: Array<() => void> = [];
 
@@ -90,6 +92,36 @@ describe('SettingsDialog', () => {
     }
   });
 
+  it('shows only the preferences without admin rights, and loads nothing', async () => {
+    const [canAdminister, setCanAdminister] = createSignal(false);
+    const el = renderInto(() => (
+      <SettingsDialog open={true} canAdminister={canAdminister()} channels={[]} onClose={() => {}} />
+    ));
+    await flushPromises();
+    const tabs = () => Array.from(el.querySelectorAll('void-tabs-trigger'), (t) => t.textContent);
+    expect(tabs()).toEqual(['Preferences']);
+    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(1);
+    expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
+    expect((mockClient as any).getSettings).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    // The permissions can arrive after the dialog opened.
+    setCanAdminister(true);
+    await flushPromises();
+    expect(tabs()).toEqual(['Preferences', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
+    expect((mockClient as any).getSettings).toHaveBeenCalledOnce();
+  });
+
+  it('sets the image size at once', async () => {
+    const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+    const control = el.querySelector('void-segmented-control') as HTMLElement & { value?: string };
+    expect(imageSize()).toBe('medium');
+    control.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value: 'large' } }));
+    expect(imageSize()).toBe('large');
+    expect(control.getAttribute('value') ?? control.value).toBe('large');
+    setImageSize('medium');
+  });
+
   it('loads settings, adds and edits auto-join channel levels, removes, and saves', async () => {
     const onClose = vi.fn();
     const channels = [
@@ -99,7 +131,7 @@ describe('SettingsDialog', () => {
     ];
 
     const el = renderInto(() => (
-      <SettingsDialog open={true} channels={channels} onClose={onClose} />
+      <SettingsDialog open={true} canAdminister channels={channels} onClose={onClose} />
     ));
     await flushPromises();
 
@@ -125,6 +157,7 @@ describe('SettingsDialog', () => {
     ttlInput.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: '48h' } }));
 
     // Click Save -> persists canonical setting string + modified runtime override and closes.
+    el.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'general' } }));
     const buttons = el.querySelectorAll('void-dialog-actions void-button');
     const saveBtn = buttons[1] as HTMLElement;
     saveBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
@@ -173,7 +206,7 @@ describe('SettingsDialog', () => {
     globalThis.fetch = fetchMock as typeof fetch;
 
     const el = renderInto(() => (
-      <SettingsDialog open={true} channels={[]} onClose={() => {}} />
+      <SettingsDialog open={true} canAdminister channels={[]} onClose={() => {}} />
     ));
     await flushPromises();
 
@@ -229,7 +262,7 @@ describe('SettingsDialog', () => {
     globalThis.fetch = fetchMock as typeof fetch;
 
     const el = renderInto(() => (
-      <SettingsDialog open={true} channels={[]} onClose={() => {}} />
+      <SettingsDialog open={true} canAdminister channels={[]} onClose={() => {}} />
     ));
     await flushPromises();
 
@@ -297,6 +330,7 @@ describe('SettingsDialog', () => {
     const el = renderInto(() => (
       <SettingsDialog
         open={true}
+        canAdminister
         channels={[]}
         onViewArchivedChannel={onViewArchivedChannel}
         onUsersChanged={onUsersChanged}
@@ -375,7 +409,7 @@ describe('SettingsDialog', () => {
 
     async function open(onUsersChanged = vi.fn()) {
       const el = renderInto(() => (
-        <SettingsDialog open={true} channels={[]} onClose={vi.fn()} onUsersChanged={onUsersChanged} />
+        <SettingsDialog open={true} canAdminister channels={[]} onClose={vi.fn()} onUsersChanged={onUsersChanged} />
       ));
       await flushPromises();
       return el;

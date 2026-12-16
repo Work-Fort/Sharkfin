@@ -47,7 +47,6 @@ export function ChannelSidebar(props: SidebarProps) {
   const canJoinChannel = createMemo(() => !props.can || props.can('join_channel'));
   const canDmList = createMemo(() => !props.can || props.can('dm_list'));
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
-  const canManageSettings = createMemo(() => Boolean(props.onOpenSettings && props.can?.('manage_roles')));
   const [searchTerm, setSearchTerm] = createSignal('');
   const [activeTab, setActiveTab] = createSignal<'channels' | 'dms'>('channels');
   const [collapsedParents, setCollapsedParents] = createSignal<Set<string>>(loadCollapsedParents());
@@ -148,12 +147,12 @@ export function ChannelSidebar(props: SidebarProps) {
           onToggle={() => props.onToggleSound!()}
         />
       </Show>
-      <Show when={canManageSettings()}>
+      <Show when={props.onOpenSettings}>
         <void-button
           size="sm"
           variant="ghost"
-          aria-label="Server settings"
-          title="Server settings"
+          aria-label="Settings"
+          title="Settings"
           on:void-click={() => props.onOpenSettings!()}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
