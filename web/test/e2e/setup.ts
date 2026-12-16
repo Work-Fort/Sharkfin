@@ -169,6 +169,15 @@ export default async function globalSetup() {
       poster: await signJWT(`viewer-poster-${i}-id`, `helper-${browser}`, 'Helper', 'agent'),
     };
   }
+  // Questions in chat: who asks (an agent), who may answer, and who only looks, in each browser.
+  const askTokens: Record<string, { asker: string; answerer: string; bystander: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    askTokens[browser] = {
+      asker: await signJWT(`ask-asker-${i}-id`, `asker-${browser}`, 'Asker', 'agent'),
+      answerer: await signJWT(`ask-answerer-${i}-id`, `answerer-${browser}`, 'Answerer', 'user'),
+      bystander: await signJWT(`ask-bystander-${i}-id`, `bystander-${browser}`, 'Bystander', 'user'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -239,7 +248,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

@@ -301,6 +301,30 @@ function ImageAttachment(props: ImageProps) {
   );
 }
 
+/** A question option's picture: shown large enough to compare, opens in the message's lightbox. */
+export function QuestionImage(props: {
+  attachment: Attachment;
+  group: string;
+  refreshLink?: RefreshLink;
+  sender?: ViewerSender;
+  caption?: string;
+}) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div class="sf-question__image">
+      <ImageAttachment
+        attachment={props.attachment}
+        group={props.group}
+        galleryOpen={open()}
+        onGalleryOpen={setOpen}
+        refreshLink={props.refreshLink}
+        sender={props.sender}
+        caption={props.caption}
+      />
+    </div>
+  );
+}
+
 function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   let player!: HTMLElement;
   let media!: HTMLMediaElement;
