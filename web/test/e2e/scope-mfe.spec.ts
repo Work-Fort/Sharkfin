@@ -78,6 +78,49 @@ test.describe('Scope module-federation mount', () => {
     });
   }
 
+  test('the Sound toggle shows muted and is inert while Scope mutes notifications, and comes back when it unmutes', async ({ page }) => {
+    await installChimeCounter(page);
+    await openScopeHost(page, { notificationsMuted: true });
+    const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
+    const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
+    const mutedIcon = toggle.locator('line[x1="22"]');
+    const soundIcon = toggle.locator('path[d^="M15.54"]');
+    const stored = () => page.evaluate(() => localStorage.getItem('sharkfin:sound'));
+    const storedBefore = await stored();
+
+    await expect(toggle).toBeVisible();
+    await expect(mutedIcon).toHaveCount(1);
+    await expect(soundIcon).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('title', 'Muted in WorkFort settings');
+    await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+
+    // Hovering reaches the button (so the browser can show its title) and clicking changes nothing.
+    await toggle.hover();
+    expect(await toggle.evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe('none');
+    // aria-disabled makes Playwright wait for "enabled"; a real click still lands on the button.
+    await toggle.click({ force: true });
+    await page.waitForTimeout(300);
+    await expect(mutedIcon).toHaveCount(1);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await stored()).toBe(storedBefore);
+    expect(await chimes()).toBe(0);
+
+    // Scope unmutes: Sharkfin's stored preference (on by default) shows again, no reload.
+    await page.evaluate(() => {
+      (window as unknown as { __WORKFORT_NOTIFICATIONS_MUTED__: boolean }).__WORKFORT_NOTIFICATIONS_MUTED__ = false;
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
+    });
+    await expect(soundIcon).toHaveCount(1);
+    await expect(mutedIcon).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('title', 'Mute notification sound');
+    await expect(toggle).not.toHaveAttribute('aria-disabled', /.*/);
+
+    // And it toggles again.
+    await toggle.click();
+    await expect(mutedIcon).toHaveCount(1);
+    expect(await stored()).toBe('off');
+  });
+
   test('highlights mentions of the signed-in user', async ({ page }) => {
     const errors = await openScopeHost(page);
 

@@ -10,6 +10,8 @@ import {
   shouldPlayMessageSound,
   soundEnabled,
   toggleSound,
+  hostMuted,
+  watchHostNotificationsMuted,
 } from '../../src/lib/sound';
 
 interface CreatedOsc {
@@ -391,12 +393,66 @@ describe('sound synthesizer & classifier', () => {
       expect(oscillators).toHaveLength(9);
     });
 
-    it('still plays the preview chime when the user turns Sharkfin sound on', () => {
+    it('toggling does nothing while Scope is muted: no change, no preview chime, storage untouched', () => {
       const { oscillators } = installAudio();
-      setMuted(true);
       setSoundEnabled(false);
-      expect(toggleSound()).toBe(true);
-      expect(oscillators.length).toBeGreaterThan(0);
+      setMuted(true);
+      const release = watchHostNotificationsMuted();
+      try {
+        expect(hostMuted()).toBe(true);
+        expect(toggleSound()).toBe(false);
+        expect(soundEnabled()).toBe(false);
+        expect(localStorage.getItem('sharkfin:sound')).toBe('off');
+        expect(oscillators).toHaveLength(0);
+      } finally {
+        release();
+      }
+    });
+
+    it('follows the workfort:notifications-muted event while watched, and stops after release', () => {
+      setMuted(true);
+      const release = watchHostNotificationsMuted();
+      expect(hostMuted()).toBe(true);
+
+      setMuted(false);
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
+      expect(hostMuted()).toBe(false);
+
+      setMuted(true);
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: true } }));
+      expect(hostMuted()).toBe(true);
+
+      release();
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
+      expect(hostMuted()).toBe(true);
+    });
+
+    it('keeps listening until the last watcher releases', () => {
+      const a = watchHostNotificationsMuted();
+      const b = watchHostNotificationsMuted();
+      a();
+      a();
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: true } }));
+      expect(hostMuted()).toBe(true);
+      b();
+      window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
+      expect(hostMuted()).toBe(true);
+    });
+
+    it('toggles again with the preview chime once Scope unmutes', () => {
+      const { oscillators } = installAudio();
+      setSoundEnabled(false);
+      setMuted(true);
+      const release = watchHostNotificationsMuted();
+      try {
+        setMuted(false);
+        window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
+        expect(toggleSound()).toBe(true);
+        expect(localStorage.getItem('sharkfin:sound')).toBe('on');
+        expect(oscillators.length).toBeGreaterThan(0);
+      } finally {
+        release();
+      }
     });
   });
 });
