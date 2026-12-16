@@ -12,8 +12,8 @@
     "test:e2e": "playwright test --config ../playwright.config.ts"
   },
   "dependencies": {
-    "@voidable/theme": "0.28.0",
-    "@voidable/ui": "0.28.0",
+    "@voidable/theme": "0.30.0",
+    "@voidable/ui": "0.30.0",
     "@workfort/auth": "^0.1.0",
     "@workfort/sharkfin-client": "workspace:*",
     "onnxruntime-web": "^1.31.1",
@@ -23,6 +23,8 @@
     "@module-federation/vite": "^1.1.0",
     "@playwright/test": "^1.66.0",
     "@types/ws": "^8.0.0",
+    "@voidable/theme-0.28": "npm:@voidable/theme@0.28.0",
+    "@voidable/ui-0.28": "npm:@voidable/ui@0.28.0",
     "axe-core": "^4.10.0",
     "jose": "^6.0.0",
     "jsdom": "^25.0.0",
