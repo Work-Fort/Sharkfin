@@ -8,8 +8,7 @@ import WebSocket from 'ws';
 interface Config {
   daemonAddr: string;
   adminToken: string;
-  aliceToken: string;
-  uploaderTokens: { chromium: string };
+  tooltipTokens: { viewer: string; peer: string };
 }
 
 function getConfig(): Config {
@@ -45,25 +44,38 @@ const run = Date.now().toString(36);
 const SHORT = `t${run}`;
 const SUB = `${SHORT}-debug`;
 const LONG = `${SHORT}-writersroom`;
-const PEER = 'uploader-chromium';
+const PEER = 'tooltip-peer-long-name';
+const created: string[] = [];
 
-// Alice is the viewer so the admin's DM list, which other specs count, stays untouched.
+// Other specs count and measure the rows in Alice's and the admin's sidebars, so the
+// viewer is a user of this spec only and the channels are archived afterwards.
 test.beforeAll(async () => {
-  const { adminToken, aliceToken, uploaderTokens } = getConfig();
+  const { adminToken, tooltipTokens } = getConfig();
   const admin = await session(adminToken);
-  const peer = await session(uploaderTokens.chromium); // the first connection registers the user
-  const alice = await session(aliceToken);
-  await admin.request('channel_create', { name: SHORT, public: true });
-  await admin.request('channel_create', { name: 'debug', public: true, parent: SHORT });
-  await admin.request('channel_create', { name: LONG, public: true });
-  for (const channel of [SHORT, SUB, LONG]) await alice.request('channel_join', { channel });
-  await alice.request('dm_open', { username: PEER });
-  for (const s of [admin, peer, alice]) s.close();
+  const peer = await session(tooltipTokens.peer); // the first connection registers the user
+  const viewer = await session(tooltipTokens.viewer);
+  const create = async (name: string, payload: object) => {
+    await admin.request('channel_create', { public: true, ...payload });
+    created.push(name);
+  };
+  await create(SHORT, { name: SHORT });
+  await create(SUB, { name: 'debug', parent: SHORT });
+  await create(LONG, { name: LONG });
+  for (const channel of created) await viewer.request('channel_join', { channel });
+  await viewer.request('dm_open', { username: PEER });
+  for (const s of [admin, peer, viewer]) s.close();
+});
+
+test.afterAll(async () => {
+  const admin = await session(getConfig().adminToken);
+  // Sub-channels first.
+  for (const channel of created.splice(0).reverse()) await admin.request('channel_archive', { channel });
+  admin.close();
 });
 
 async function open(page: Page) {
-  const { daemonAddr, aliceToken } = getConfig();
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
+  const { daemonAddr, tooltipTokens } = getConfig();
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${tooltipTokens.viewer}` });
   await page.goto(`http://${daemonAddr}/ui/?channel=${SHORT}`);
   await expect(row(page, SHORT)).toBeVisible();
 }
@@ -81,6 +93,9 @@ async function resizeSidebar(page: Page, width: number) {
   await page.mouse.move(x + width - now, 300, { steps: 4 });
   await page.mouse.up();
   await expect(handle).toHaveAttribute('aria-valuenow', String(width));
+  // The sidebar takes a moment to reach its new width; names are cut off by the real one.
+  const sidebar = page.locator('.sf-standalone__sidebar');
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(width);
 }
 
 /** The tooltips shown for the row and its name while the pointer is on the name. */

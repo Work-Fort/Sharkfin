@@ -127,6 +127,12 @@ export default async function globalSetup() {
     webkit: await signJWT('uploader-2-id', 'uploader-webkit', 'Uploader', 'user'),
   };
 
+  // The sidebar tooltip spec opens a DM and joins channels, so it has users of its own.
+  const tooltipTokens = {
+    viewer: await signJWT('tooltip-1-id', 'tooltip-viewer', 'Viewer', 'user'),
+    peer: await signJWT('tooltip-2-id', 'tooltip-peer-long-name', 'Peer', 'user'),
+  };
+
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
   const daemonPort = await findFreePort();
@@ -184,7 +190,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
