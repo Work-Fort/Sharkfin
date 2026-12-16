@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The large view of a Markdown, PDF or Word file: the content a message's gallery shows in its lightbox, or, with an
-// older Voidable that has no <void-lightbox>, a viewer of its own. Loaded when a file is first opened; the PDF and
+// older Voidable that has no `void-lightbox`, a viewer of its own. Loaded when a file is first opened; the PDF and
 // Word renderers each load when a file of their kind is.
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount, untrack, type JSX } from 'solid-js';
 import type { Attachment } from '@workfort/sharkfin-client';
@@ -417,7 +417,7 @@ export interface DocumentViewerProps extends TextRendering {
 }
 
 /**
- * The full-window viewer of one document, for a Voidable without <void-lightbox> (an older Scope's): the image
+ * The full-window viewer of one document, for a Voidable without `void-lightbox` (an older Scope's): the image
  * viewer's dialog, with the document in place of the picture. Mounted to open it; it calls onClose when it should go.
  */
 export default function DocumentViewer(props: DocumentViewerProps) {

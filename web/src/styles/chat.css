@@ -665,6 +665,11 @@ void-list-item.sf-channel-item--child {
   --sf-image-height: calc(var(--sf-image-scale) * var(--sf-image-tall));
   --sf-video-height: 17rem;
   --sf-video-unsized: 20rem;
+  /* The lightbox of a message's pictures and documents hides the conversation behind it: at Voidable's default the
+     sidebar and the messages show through, read into a document's bar and make a disabled Previous look live.
+     --void-image-scrim is the same setting in the older Voidable a Scope may ship. */
+  --void-lightbox-scrim: 1;
+  --void-image-scrim: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;

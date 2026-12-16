@@ -182,9 +182,9 @@ function loadDocumentViewer(): Promise<DocumentViewerModule> {
 }
 
 /**
- * Whether documents can open in the gallery of their message: the page's <void-image> and <void-lightbox> share one
- * lightbox (Voidable 0.32 and later). With an older Scope's Voidable this build's <void-lightbox> may be there beside
- * that Voidable's <void-image>, which doesn't browse to it: each document then opens in a viewer of its own.
+ * Whether documents can open in the gallery of their message: the page's `void-image` and `void-lightbox` share one
+ * lightbox (Voidable 0.32 and later). With an older Scope's Voidable this build's `void-lightbox` may be there beside
+ * that Voidable's `void-image`, which doesn't browse to it: each document then opens in a viewer of its own.
  */
 function hasLightbox(): boolean {
   if (typeof customElements === 'undefined') return false;
@@ -239,7 +239,7 @@ function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'ima
 
 /**
  * A Markdown, PDF or Word file: its card, with View beside Download. Its name opens it too. With a Voidable that
- * has <void-lightbox> it is an item of the message's gallery, browsed with its pictures and other documents;
+ * has `void-lightbox` it is an item of the message's gallery, browsed with its pictures and other documents;
  * otherwise it opens in a viewer of its own.
  */
 function DocumentFile(props: DocumentFileProps) {
@@ -541,7 +541,8 @@ function ImageAttachment(props: ImageProps) {
           }}
           src={state.link().url}
         />
-        <Show when={props.sender}>{(sender) => <ViewerHeader sender={sender()} />}</Show>
+        {/* With the file's name, as a document's: the bar stays where it is while the gallery is browsed. */}
+        <Show when={props.sender}>{(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} />}</Show>
         <Show when={props.caption}>
           {(caption) => (
             <void-image-caption class="sf-viewer-caption">
