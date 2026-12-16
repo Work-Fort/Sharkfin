@@ -59,6 +59,17 @@ export function toggleSound(): boolean {
   return next;
 }
 
+/**
+ * True while Scope has notifications muted (its mute toggle or active quiet
+ * hours): Scope sets `window.__WORKFORT_NOTIFICATIONS_MUTED__` to true. Read
+ * at play time, so a change applies to the next chime. Unset (standalone, an
+ * older Scope) means not muted.
+ */
+export function hostNotificationsMuted(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__ === true;
+}
+
 let sharedCtx: AudioContext | null = null;
 let sharedPulseWave: PeriodicWave | null = null;
 let lastPlayedAt = 0;
@@ -187,7 +198,7 @@ export function playNotificationSound(
   opts?: { force?: boolean },
 ): boolean {
   if (isAndroidShell()) return false;
-  if (!opts?.force && !soundEnabled()) return false;
+  if (!opts?.force && (!soundEnabled() || hostNotificationsMuted())) return false;
 
   const nowMs = Date.now();
   if (!opts?.force) {

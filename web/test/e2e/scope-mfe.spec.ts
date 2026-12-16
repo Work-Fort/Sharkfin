@@ -50,6 +50,34 @@ test.describe('Scope module-federation mount', () => {
     expect(await chimes()).toBe(2);
   });
 
+  for (const muted of [true, false]) {
+    test(`${muted ? 'stays silent on a mention while Scope has notifications muted' : 'chimes on a mention while Scope leaves the muted global unset'}`, async ({ page }) => {
+      const config = getConfig();
+      // A channel of its own, so its mention badge starts at zero.
+      const channel = await channelWith(config, 'muted', [config.aliceToken]);
+      try {
+        await installChimeCounter(page);
+        await openScopeHost(page, { notificationsMuted: muted });
+        const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
+        const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
+        await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+        await expect(mentionBadge).toHaveCount(0);
+        expect(await chimes()).toBe(0);
+
+        await postAsAdmin(channel, `@alice suppression check ${Date.now()}`);
+        // The mention reached the client: the same message event drives the badge and the chime.
+        await expect(mentionBadge).toHaveText('@1');
+        if (muted) {
+          expect(await chimes()).toBe(0);
+        } else {
+          await expect.poll(chimes).toBe(1);
+        }
+      } finally {
+        await archiveChannel(config, channel);
+      }
+    });
+  }
+
   test('highlights mentions of the signed-in user', async ({ page }) => {
     const errors = await openScopeHost(page);
 
