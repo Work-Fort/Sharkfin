@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot, createSignal } from 'solid-js';
 import { SharkfinError, type Attachment, type UploadOptions } from '@workfort/sharkfin-client';
 import { createUploadStore, SendBlockedError } from '../../src/stores/uploads';
+import { isUnsafeToReload, setQueuedFiles } from '../../src/lib/rollout';
 import { createMessageStore } from '../../src/stores/messages';
 import { createMockClient, flushPromises } from '../helpers';
 
@@ -314,5 +315,22 @@ describe('sending with uploads', () => {
     await s.uploads.send('general', 'two');
     expect(s.client.sendMessage).toHaveBeenLastCalledWith('general', 'two');
     expect(s.uploads.items('general')).toHaveLength(1);
+  });
+
+  it('explains a timeout instead of showing the proxy\'s page', async () => {
+    const { uploads, calls } = setup();
+    uploads.add('general', [txt()]);
+    await calls[0]!.reject(new SharkfinError('HTTP 504: <html>Gateway Timeout</html>', 504));
+    expect(uploads.items('general')[0]!.error()).toBe('The upload took too long. Try again.');
+  });
+
+  it('says how many more files fit, and makes a reload unsafe while files wait', () => {
+    setQueuedFiles(0); // left by the tests above
+    const { uploads } = setup({ maxFiles: 2 });
+    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([2, false]);
+    uploads.add('general', [txt('a.txt'), txt('b.txt')]);
+    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([0, true]);
+    uploads.clear('general');
+    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([2, false]);
   });
 });

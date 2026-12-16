@@ -885,4 +885,25 @@ describe('MessageArea', () => {
     expect(scrollTopVal).toBe(1600);
     expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
   });
+
+  it('keeps a message\'s elements when a reaction or a fresh link replaces its object', () => {
+    const file = {
+      id: 'a1', filename: 'a.mp4', contentType: 'video/mp4', sizeBytes: 1, inline: true,
+      url: 'http://h/media/a1', urlExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    const msg: Msg = { id: 1, from: 'alice', body: '', sentAt: '2026-03-15T09:00:00Z', attachments: [file] };
+    const [msgs, setMsgs] = createSignal<Msg[]>([msg]);
+    const el = renderInto(() => <MessageArea messages={msgs()} />);
+    const video = el.querySelector('video');
+    expect(video).toBeTruthy();
+    expect(el.querySelector('.sf-msg__text')).toBeNull();
+    expect(el.querySelector('[aria-label="Copy message text"]')).toBeNull();
+
+    setMsgs([
+      { ...msg, id: 0, body: 'older', attachments: undefined },
+      { ...msg, attachments: [{ ...file }], reactions: [{ emoji: '👍', count: 1, users: ['bob'] }] },
+    ]);
+    expect(el.querySelector('video')).toBe(video);
+    expect(el.querySelector('void-reaction')).toBeTruthy();
+  });
 });

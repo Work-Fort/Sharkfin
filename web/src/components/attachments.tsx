@@ -198,16 +198,18 @@ function ImageAttachment(props: ImageProps) {
     const n = natural();
     return n && n.width > n.height !== width > height && n.width !== n.height ? n : { width, height };
   };
+  // Inside a hidden element an open lightbox would be invisible and still hold the page.
+  const showFailed = () => state.failed() && !props.galleryOpen;
+  // A picture that is showing doesn't need its link any more, except for the lightbox's download button.
+  const expires = () => (!loaded() || props.galleryOpen ? (state.link().urlExpiresAt ?? '') : '');
 
   return (
     <>
       <void-image
         class={size() ? 'sf-media' : 'sf-media sf-media--unsized'}
-        // Inside a hidden element an open lightbox would be invisible and still hold the page.
-        style={{ display: state.failed() && !props.galleryOpen ? 'none' : undefined }}
+        style={{ display: showFailed() ? 'none' : undefined }}
         lightbox-group={props.group}
-        // A picture that is showing doesn't need its link any more, except for the lightbox's download button.
-        expires={!loaded() || props.galleryOpen ? (state.link().urlExpiresAt ?? '') : ''}
+        expires={expires()}
         on:void-expire={(e: CustomEvent<{ reason: string }>) =>
           e.detail.reason === 'error' ? state.loadFailed() : state.expiring()
         }
@@ -232,7 +234,7 @@ function ImageAttachment(props: ImageProps) {
           src={state.link().url}
         />
       </void-image>
-      <Show when={state.failed() && !props.galleryOpen}>
+      <Show when={showFailed()}>
         <MediaFailed
           kind="image"
           attachment={props.attachment}

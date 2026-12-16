@@ -119,6 +119,8 @@ export function InputBar(props: InputBarProps) {
 
   const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
   const files = () => props.uploads?.items(props.channel) ?? [];
+  /** 0 is no limit to the dropzone: with no room left it takes the files and the upload queue refuses them. */
+  const maxFiles = () => props.uploads?.room(props.channel) ?? 0;
   const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
   const canSendFilesOnly = () => props.uploads?.canSend(props.channel, '') ?? false;
 
@@ -470,8 +472,7 @@ export function InputBar(props: InputBarProps) {
         paste
         disabled={!canAttach()}
         max-size={props.media?.maxUploadBytes() ?? 0}
-        // 0 means no limit, so at none left the upload queue refuses them.
-        max-files={props.uploads?.room(props.channel) ?? 0}
+        max-files={maxFiles()}
         on:void-reject={(e: CustomEvent<{ rejected: { file: File; reason: 'type' | 'size' | 'count' }[] }>) =>
           refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) })))
         }

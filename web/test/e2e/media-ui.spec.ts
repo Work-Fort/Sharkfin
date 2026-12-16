@@ -178,6 +178,28 @@ test('picks, pastes and drops files, and shows them after a reload', async ({ pa
   }
 });
 
+test('fits a narrow window, and stays at the bottom while sizes are unknown', async ({ page }) => {
+  await page.setViewportSize({ width: 380, height: 700 });
+  const channel = await newChannel();
+  await open(page, channel);
+  // Posted through the API, so the video has no size.
+  await post(channel, 'narrow', [await png(page, 'wide.png', 2000, 300), CLIP, TONE]);
+  await page.reload();
+  const msg = lastMessage(page);
+  await expect(msg.locator('void-image, void-player')).toHaveCount(3);
+  await expect.poll(() => msg.locator('audio').evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+  const metrics = await page.locator('.sf-messages').evaluate((el) => ({
+    sideways: el.scrollWidth - el.clientWidth,
+    below: el.scrollHeight - el.clientHeight - el.scrollTop,
+    outside: [...el.querySelectorAll('void-image, void-player')].filter(
+      (m) => m.getBoundingClientRect().right > el.getBoundingClientRect().right,
+    ).length,
+  }));
+  expect(metrics.sideways).toBe(0);
+  expect(metrics.outside).toBe(0);
+  expect(metrics.below).toBeLessThanOrEqual(1);
+});
+
 test('opens the images of a message as one gallery', async ({ page }) => {
   const channel = await newChannel();
   await open(page, channel);

@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { createSignal } from 'solid-js';
+import { render } from 'solid-js/web';
+import '@voidable/ui';
+import type { Attachment } from '@workfort/sharkfin-client';
+import { MessageAttachments, type RefreshLink } from '../../src/components/attachments';
+import { UploadTray } from '../../src/components/upload-tray';
+import type { UploadItem } from '../../src/stores/uploads';
+import { flushPromises } from '../helpers';
+
+const disposers: Array<() => void> = [];
+afterEach(() => {
+  while (disposers.length > 0) disposers.pop()!();
+  vi.restoreAllMocks();
+});
+
+function renderInto(component: () => any) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const dispose = render(component, container);
+  disposers.push(() => {
+    dispose();
+    container.remove();
+  });
+  return container;
+}
+
+const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+const image = (over: Partial<Attachment> = {}): Attachment => ({
+  id: 'a1',
+  filename: 'cat.png',
+  contentType: 'image/png',
+  sizeBytes: 10,
+  width: 40,
+  height: 30,
+  inline: true,
+  url: 'http://h/media/a1?n=0',
+  urlExpiresAt: later(600_000),
+  ...over,
+});
+
+/** A server that signs a different link each time. */
+function links(): ReturnType<typeof vi.fn<RefreshLink>> {
+  let n = 0;
+  return vi.fn<RefreshLink>(async (id, disposition) => ({
+    url: `http://h/media/${id}?disp=${disposition}&n=${++n}`,
+    urlExpiresAt: later(600_000 + n * 1000),
+  }));
+}
+
+function setup(first: Attachment[], refreshLink: RefreshLink = links()) {
+  const [attachments, setAttachments] = createSignal(first);
+  const el = renderInto(() => (
+    <MessageAttachments attachments={attachments()} group="message-1" refreshLink={refreshLink} />
+  ));
+  const img = () => el.querySelector<HTMLImageElement>('void-image > img')!;
+  const fail = async () => {
+    img().dispatchEvent(new Event('error'));
+    await flushPromises();
+    await flushPromises();
+  };
+  return { el, img, fail, setAttachments, refreshLink: refreshLink as ReturnType<typeof links> };
+}
+
+describe('MessageAttachments', () => {
+  it('shows inline types in place and everything else as a download', async () => {
+    const { el } = setup([
+      image(),
+      image({ id: 'v', filename: 'a.mp4', contentType: 'video/mp4' }),
+      image({ id: 's', filename: 'a.mp3', contentType: 'audio/mpeg', width: undefined, height: undefined }),
+      image({ id: 'svg', filename: 'a.svg', contentType: 'image/svg+xml' }),
+      image({ id: 'mov', filename: 'a.mov', contentType: 'video/quicktime', inline: false }),
+      image({ id: 'off', filename: 'off.png', url: undefined }),
+    ]);
+    expect([...el.querySelectorAll('void-image > img')].map((e) => e.getAttribute('alt'))).toEqual(['cat.png']);
+    const players = [...el.querySelectorAll('video, audio')];
+    expect(players.map((e) => [e.localName, e.getAttribute('aria-label'), e.getAttribute('preload')])).toEqual([
+      ['video', 'a.mp4', 'metadata'],
+      ['audio', 'a.mp3', 'metadata'],
+    ]);
+    const chips = [...el.querySelectorAll('void-file-chip')] as any[];
+    expect(chips.map((c) => c.name)).toEqual(['a.svg', 'a.mov', 'off.png']);
+    expect(chips[1].href).toBe('http://h/media/a1?n=0');
+  });
+
+  it('stops after three fresh links in a row, then offers the file and a retry', async () => {
+    const { el, img, fail, refreshLink } = setup([image()]);
+    for (let i = 1; i <= 3; i++) {
+      await fail();
+      expect(img().getAttribute('src')).toContain(`n=${i}`);
+      expect(el.textContent).not.toContain("couldn't be loaded");
+    }
+    await fail();
+    await fail();
+    expect(refreshLink.mock.calls.filter(([, d]) => d === 'inline')).toHaveLength(3);
+    expect(el.textContent).toContain("This image couldn't be loaded.");
+    expect((el.querySelector('void-file-chip') as any).href).toContain('disp=attachment');
+
+    const before = img();
+    el.querySelector('.sf-media-failed void-button')!.dispatchEvent(new CustomEvent('void-click'));
+    await flushPromises();
+    expect(refreshLink.mock.calls.filter(([, d]) => d === 'inline')).toHaveLength(4);
+    expect(el.textContent).not.toContain("couldn't be loaded");
+    expect(img()).toBe(before);
+  });
+
+  it('counts again from zero once the file has loaded', async () => {
+    const { el, img, fail, refreshLink } = setup([image()]);
+    for (let i = 0; i < 3; i++) await fail();
+    img().dispatchEvent(new Event('load'));
+    for (let i = 0; i < 3; i++) await fail();
+    expect(refreshLink).toHaveBeenCalledTimes(6);
+    expect(el.textContent).not.toContain("couldn't be loaded");
+  });
+
+  it('gives up at once when the server says the link was still good, or has none', async () => {
+    for (const answer of [{ url: 'http://h/media/a1?n=0', urlExpiresAt: later(1000) }, null]) {
+      const { el, fail, refreshLink } = setup([image()], vi.fn<RefreshLink>(async () => answer));
+      await fail();
+      expect(refreshLink.mock.calls.filter(([, d]) => d === 'inline')).toHaveLength(1);
+      expect(el.textContent).toContain("This image couldn't be loaded.");
+    }
+  });
+
+  it('keeps a working link when history brings a new one, and takes it once the old has expired', () => {
+    const { img, setAttachments } = setup([image()]);
+    const first = img();
+    setAttachments([image({ url: 'http://h/media/a1?n=8' })]);
+    expect(img().getAttribute('src')).toContain('n=0');
+
+    const old = setup([image({ urlExpiresAt: later(1000) })]);
+    old.setAttachments([image({ url: 'http://h/media/a1?n=9' })]);
+    expect(old.img().getAttribute('src')).toContain('n=9');
+    expect(img()).toBe(first);
+  });
+
+  it('gets a new link on the same element when one is about to expire', async () => {
+    const { el, refreshLink } = setup([image({ id: 'v', contentType: 'video/mp4' })]);
+    const video = el.querySelector('video')!;
+    el.querySelector('void-player')!.dispatchEvent(new CustomEvent('void-expire', { detail: { reason: 'expires' } }));
+    await flushPromises();
+    expect(refreshLink).toHaveBeenCalledWith('v', 'inline');
+    expect(el.querySelector('video')).toBe(video);
+    expect(video.getAttribute('src')).toContain('n=1');
+  });
+
+  it('gets a fresh link when an expired download is pressed', async () => {
+    const pdf = image({ id: 'p', filename: 'a b.pdf', contentType: 'application/pdf', inline: false, urlExpiresAt: later(-1000) });
+    // Not the timer's refresh: that one may never have run while the computer slept.
+    const { el, refreshLink } = setup([pdf], links());
+    const chip = el.querySelector('void-file-chip') as any;
+    await chip.updateComplete;
+    const followed: string[] = [];
+    el.addEventListener('click', (e) => {
+      const link = (e.target as Element).closest('a');
+      if (link && !e.defaultPrevented) followed.push(link.href);
+      e.preventDefault();
+    });
+    chip.querySelector('a').click();
+    expect(followed).toEqual([]);
+    await vi.waitFor(() => expect(followed).toHaveLength(1));
+    expect(followed[0]).toContain('disp=attachment&n=1');
+    expect(refreshLink).toHaveBeenCalledWith('p', 'attachment');
+  });
+});
+
+describe('UploadTray', () => {
+  it('shows progress, then that the server is still working, then the size', async () => {
+    const [progress, setProgress] = createSignal(40);
+    const [state, setState] = createSignal<'uploading' | 'ready' | 'failed'>('uploading');
+    const item: UploadItem = {
+      id: 'u1',
+      file: new File(['abc'], 'fw.bin'),
+      name: 'fw.bin',
+      state,
+      progress,
+      error: () => undefined,
+      attachment: () => undefined,
+      sending: () => false,
+    };
+    const el = renderInto(() => <UploadTray items={[item]} onRemove={() => {}} onRetry={() => {}} />);
+    const text = async () => {
+      const chip = el.querySelector('void-file-chip') as any;
+      await chip.updateComplete;
+      return chip.querySelector('.void-file-chip-detail').textContent;
+    };
+    expect(await text()).toBe('40%');
+    setProgress(100);
+    expect(await text()).toBe('Finishing…');
+    setState('ready');
+    expect(await text()).toBe('3 bytes');
+  });
+});
