@@ -49,6 +49,8 @@ test('pick one: one click answers, a double click sends once, stays locked after
     for: [user('answerer')],
     other: true,
   });
+  const sent: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', (f) => String(f.payload).includes('"a2ui_respond"') && sent.push(String(f.payload))));
   await open(page, channel, tokens().answerer);
   const other = await browser.newPage();
   await open(other, channel, tokens().answerer);
@@ -56,8 +58,6 @@ test('pick one: one click answers, a double click sends once, stays locked after
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await shot(page, 'open');
 
-  const sent: string[] = [];
-  page.on('websocket', (ws) => ws.on('framesent', (f) => String(f.payload).includes('"a2ui_respond"') && sent.push(String(f.payload))));
   await option(page, 'B: Bundle with 0.23').dblclick();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(sent).toHaveLength(1);
@@ -127,9 +127,11 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await expect(pics).toHaveCount(2);
   await expect.poll(async () => (await pics.first().boundingBox())?.width ?? 0).toBeGreaterThan(100);
   await shot(page, 'pictures');
-  await pics.first().click();
-  await expect(page.locator('void-lightbox, [role="dialog"]').first()).toBeVisible();
+  await card(page).getByRole('button', { name: /View image/ }).first().click();
+  const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+  await expect(viewer).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await option(page, 'B: Blue').click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');

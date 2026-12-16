@@ -1438,3 +1438,8 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__error {
   color: var(--void-color-error, var(--void-color-text));
 }
+.sf-question__picture img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+}
