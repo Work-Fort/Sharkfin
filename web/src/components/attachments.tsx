@@ -2,6 +2,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from 'solid-js';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
 import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
+import { trackPlayer } from '../lib/media-remote';
 
 /** Gets a fresh signed link, or null if there is none to be had. Never rejects. */
 export type RefreshLink = (id: string, disposition: AttachmentDisposition) => Promise<AttachmentUrl | null>;
@@ -272,6 +273,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
     observer.observe(player);
     onCleanup(() => observer.disconnect());
   });
+  onMount(() => onCleanup(trackPlayer(media)));
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => media.load());
   const ratio = () => {
     const { width, height } = props.attachment;

@@ -129,6 +129,8 @@ export default async function globalSetup() {
     'webkit-layout': await signJWT('uploader-4-id', 'layout-webkit', 'Layout', 'user'),
     'chromium-player': await signJWT('uploader-5-id', 'player-chromium', 'Player', 'user'),
     'webkit-player': await signJWT('uploader-6-id', 'player-webkit', 'Player', 'user'),
+    'chromium-remote': await signJWT('uploader-7-id', 'remote-chromium', 'Remote', 'user'),
+    'webkit-remote': await signJWT('uploader-8-id', 'remote-webkit', 'Remote', 'user'),
   };
 
   // The sidebar tooltip spec opens a DM and joins channels, so it has users of its own.
