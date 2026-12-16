@@ -6,7 +6,7 @@ export type MentionPresenceStatus = 'online' | 'away' | 'offline';
 export type MentionCandidate =
   | { kind: 'handle'; value: string; label: string; handle: Handle; online: boolean; status: MentionPresenceStatus }
   | { kind: 'user'; value: string; label: string; user: User; online: boolean; status: MentionPresenceStatus }
-  | { kind: 'broadcast'; value: 'all'; label: 'all'; description: string };
+  | { kind: 'broadcast'; value: string; label: string; description: string };
 
 export interface AutocompleteTrigger {
   kind: '@' | '#';
@@ -234,14 +234,43 @@ export function filterMentionCandidates(opts: {
     });
   }
 
+  // Broadcast mention groups (such as @workfort-team from Hive) notify every member.
+  const groups: { candidate: MentionCandidate; tier: number; nameLower: string }[] = [];
+  for (const handle of opts.handles) {
+    if (handle.mode !== 'broadcast') continue;
+    const slugLower = handle.slug.toLowerCase();
+    if (seen.has(slugLower)) continue;
+    if (q && !slugLower.includes(q)) continue;
+    seen.add(slugLower);
+    const n = handle.members?.length ?? 0;
+    groups.push({
+      candidate: {
+        kind: 'broadcast',
+        value: handle.slug,
+        label: handle.slug,
+        description: `Notify ${n} ${n === 1 ? 'member' : 'members'}`,
+      },
+      // Bare '@': after everyone else; typed: by match kind, behind people and handles that match as well.
+      tier: q === '' ? 8 : slugLower === q ? 0 : slugLower.startsWith(q) ? 1 : 2,
+      nameLower: slugLower,
+    });
+  }
+
   const offerAll = !opts.isDM && (q === '' || 'all'.startsWith(q));
-  if (q && ranked.length === 0 && !offerAll) ranked = hidden;
+  if (q && ranked.length === 0 && groups.length === 0 && !offerAll) ranked = hidden;
 
   ranked.sort(
     (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
   );
 
-  const items: MentionCandidate[] = ranked.map((r) => r.candidate);
+  const merged: { candidate: MentionCandidate; tier: number; subTier: number; nameLower: string }[] = [
+    ...ranked,
+    ...groups.map((g) => ({ ...g, subTier: 6 })),
+  ];
+  merged.sort(
+    (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
+  );
+  const items: MentionCandidate[] = merged.map((r) => r.candidate);
   if (offerAll) {
     const allItem: MentionCandidate = {
       kind: 'broadcast',

@@ -694,7 +694,7 @@ export function InputBar(props: InputBarProps) {
                           <>
                             <void-avatar initials="@" alt={b().label} size="sm" />
                             <span class="sf-autocomplete__name">{b().label}</span>
-                            <void-badge size="sm" variant="outline" color="warning">channel</void-badge>
+                            <void-badge size="sm" variant="outline" color="warning">{b().value === 'all' ? 'channel' : 'group'}</void-badge>
                             <void-spacer />
                             <span class="sf-autocomplete__desc">{b().description}</span>
                           </>

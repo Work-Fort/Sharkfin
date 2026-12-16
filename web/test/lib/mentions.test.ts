@@ -85,6 +85,31 @@ describe('filterUsers and filterChannels', () => {
 });
 
 describe('filterMentionCandidates', () => {
+  it('offers broadcast groups such as @workfort-team, behind people and handles, and not over a username', () => {
+    const users: User[] = [
+      { username: 'kazw', online: true, type: 'user' },
+      { username: 'ops-team', online: false, type: 'agent' },
+    ];
+    const handles: Handle[] = [
+      { slug: 'workfort', mode: 'exclusive', holder: 'kazw', holderOnline: true },
+      { slug: 'workfort-team', mode: 'broadcast', members: ['kazw', 'agent-a', 'agent-b'] },
+      { slug: 'ops-team', mode: 'broadcast', members: ['kazw'] },
+    ];
+
+    const items = filterMentionCandidates({ users, handles, query: 'workf', isDM: false });
+    expect(items.map((i) => i.value)).toEqual(['workfort', 'workfort-team']);
+    expect(items[1]).toEqual({
+      kind: 'broadcast', value: 'workfort-team', label: 'workfort-team', description: 'Notify 3 members',
+    });
+
+    const ops = filterMentionCandidates({ users, handles, query: 'ops-t', isDM: false });
+    expect(ops.map((i) => [i.kind, i.value])).toEqual([['user', 'ops-team']]);
+
+    const bare = filterMentionCandidates({ users, handles, query: '', isDM: false });
+    expect(bare.map((i) => i.value)).toContain('workfort-team');
+    expect(bare[bare.length - 1]?.value).toBe('all');
+  });
+
   it('boosts active channel handle and keeps online humans visible on bare @ even with 12+ handles', () => {
     const users: User[] = [
       { username: 'kazw', online: true, type: 'user' },
@@ -134,7 +159,8 @@ describe('filterMentionCandidates', () => {
     expect(alphaItems).toHaveLength(10);
     expect(alphaItems[0]?.value).toBe('alpha-online');
     expect(alphaItems[0]?.kind === 'handle' && alphaItems[0].status).toBe('away');
-    expect(alphaItems.some((i) => i.value === 'alpha-broadcast')).toBe(false);
+    // Broadcast groups are offered as groups, never as handles.
+    expect(alphaItems.find((i) => i.value === 'alpha-broadcast')?.kind).toBe('broadcast');
 
     const sharkItems = filterMentionCandidates({ users, handles, query: 'sharkfin', isDM: true });
     expect(sharkItems.filter((i) => i.value === 'sharkfin')).toHaveLength(1);

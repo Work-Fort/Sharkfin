@@ -127,7 +127,7 @@ describe('InputBar', () => {
     const dot = items[0].querySelector('void-status-dot') as any;
     expect(dot.status ?? dot.getAttribute('status')).toBe('online');
 
-    // Unheld handles say so; broadcast groups are not offered as handles.
+    // Unheld handles say so; broadcast groups are offered as groups, not as handles.
     compose.value = 'hey @hi';
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @hi' } }));
     items = Array.from(compose.querySelectorAll('void-compose-input-suggestions void-option')) as any[];
@@ -135,7 +135,11 @@ describe('InputBar', () => {
     expect(items[0].textContent).toContain('unheld');
     compose.value = 'hey @team';
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'hey @team' } }));
-    expect(compose.querySelectorAll('void-compose-input-suggestions void-option')).toHaveLength(0);
+    items = Array.from(compose.querySelectorAll('void-compose-input-suggestions void-option')) as any[];
+    expect(items.map((i) => i.value ?? i.getAttribute('value'))).toEqual(['team']);
+    expect(items[0].textContent).toContain('group');
+    expect(items[0].textContent).toContain('Notify 1 member');
+    expect(items[0].textContent).not.toContain('unheld');
   });
 
   it('ranks @all first on exact @all query and omits @all in DMs', () => {
