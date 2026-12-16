@@ -174,8 +174,9 @@ func (s *Seed) validate() error {
 }
 
 // policyJSON builds the initial policy: the human by subject, workers by
-// username prefix, and default access to public channels and direct messages.
-// Direct messages additionally require membership.
+// username prefix, default access to public channels and direct messages, and
+// channel management (including creation) for admins. Direct messages
+// additionally require membership.
 func (s *Seed) policyJSON() (string, error) {
 	_, humanGroup, err := portableRole(s.Human.Role)
 	if err != nil {
@@ -190,6 +191,7 @@ func (s *Seed) policyJSON() (string, error) {
 		"public_channels": map[string]any{"read": everyone, "write": everyone},
 		"channels": []map[string]any{
 			{"channel": "dm-*", "read": everyone, "write": everyone},
+			{"channel": "*", "manage": []string{"group:admin"}},
 		},
 	}, "", "  ")
 	if err != nil {
