@@ -105,6 +105,9 @@ test.describe('mixed gallery', () => {
     await box.getByRole('button', { name: 'Next' }).click();
     await expectShown(page, DOCX, 5);
     await expect(box.getByRole('heading', { name: 'Quarterly plan' })).toBeVisible();
+    // The fixture's table has one row, its header; it is shown as written.
+    await expect(box.locator('.sf-doc-docx table tr')).toHaveCount(1);
+    await expect(box.locator('.sf-doc-docx table tr').first()).toHaveText('OwnerDue');
 
     // Download saves the document on show under its own name. The first link is about to expire and doesn't work:
     // the page replaces it while the gallery stays open.
@@ -129,6 +132,76 @@ test.describe('mixed gallery', () => {
       .poll(() => page.evaluate(() => document.activeElement?.closest('void-image')?.querySelector('img')?.alt ?? null))
       .toBe(files[0]!.name);
     expect(errors).toEqual([]);
+  });
+
+  test('the bar and the buttons stay in place while browsing, on a wide and a narrow window', async ({ page }) => {
+    const { channel, files } = await postMixed(page);
+    const msg = await openChannel(page, channel);
+    const box = lightbox(page);
+    const controls = ['.void-lightbox-viewer-count', '.void-lightbox-viewer-download', '.void-lightbox-viewer-close', '.void-lightbox-viewer-previous', '.void-lightbox-viewer-next'];
+    const where = () =>
+      box.evaluate(
+        (d, sel) =>
+          sel.map((s) => {
+            const r = d.querySelector(s)!.getBoundingClientRect();
+            return `${s} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+          }),
+        controls,
+      );
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await msg.getByRole('button', { name: `View image: ${files[0]!.name}` }).click();
+      await expectShown(page, files[0]!, 1);
+      const first = await where();
+      for (const [i, file] of files.entries()) {
+        if (i === 0) continue;
+        await box.getByRole('button', { name: 'Next' }).click();
+        await expectShown(page, file, i + 1);
+        expect(await where(), `${file.name} at ${viewport.width}px`).toEqual(first);
+      }
+      await page.keyboard.press('Escape');
+      await expect(lightbox(page)).toHaveCount(0);
+    }
+  });
+
+  test('both ends of the gallery look alike, over a backdrop that hides the conversation', async ({ page }) => {
+    const { channel, files } = await postMixed(page);
+    const msg = await openChannel(page, channel);
+    const box = lightbox(page);
+    const look = (sel: string) =>
+      box.locator(sel).evaluate((b) => {
+        const s = getComputedStyle(b);
+        return { disabled: b.getAttribute('aria-disabled'), color: s.color, border: s.borderColor, fill: s.backgroundColor, opacity: s.opacity };
+      });
+    /** How opaque the lightbox's backdrop is, from its computed colour. */
+    const backdrop = () =>
+      box.evaluate((d) => {
+        const probe = document.createElement('canvas').getContext('2d')!;
+        probe.fillStyle = getComputedStyle(d).backgroundColor;
+        probe.fillRect(0, 0, 1, 1);
+        return probe.getImageData(0, 0, 1, 1).data[3]! / 255;
+      });
+
+    await msg.getByRole('button', { name: `View image: ${files[0]!.name}` }).click();
+    await expectShown(page, files[0]!, 1);
+    // Close has the focus, as it should; it is not on either end's button.
+    await expect(box.getByRole('button', { name: 'Close' })).toBeFocused();
+    const previousAtStart = await look('.void-lightbox-viewer-previous');
+    const nextAtStart = await look('.void-lightbox-viewer-next');
+    // The sidebar and the messages behind it don't show through (around a disabled button they made it look live).
+    expect(await backdrop()).toBeGreaterThanOrEqual(0.9);
+
+    for (let i = 1; i < files.length; i++) await page.keyboard.press('ArrowRight');
+    await expectShown(page, files[4]!, 5);
+    const nextAtEnd = await look('.void-lightbox-viewer-next');
+    const previousAtEnd = await look('.void-lightbox-viewer-previous');
+
+    expect(previousAtStart.disabled).toBe('true');
+    expect(nextAtEnd).toEqual(previousAtStart);
+    // And the live buttons look alike as well.
+    expect(nextAtStart.disabled).toBeNull();
+    expect(previousAtEnd).toEqual(nextAtStart);
+    expect(await backdrop()).toBeGreaterThanOrEqual(0.9);
   });
 
   test("a document's View opens the gallery on it, and closing goes back to View", async ({ page }) => {
