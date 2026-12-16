@@ -186,6 +186,8 @@ test.describe('mixed gallery', () => {
     await expectShown(page, files[0]!, 1);
     // Close has the focus, as it should; it is not on either end's button.
     await expect(box.getByRole('button', { name: 'Close' })).toBeFocused();
+    // The lightbox fades in; read the buttons once it is fully shown.
+    await expect.poll(() => box.evaluate((d) => getComputedStyle(d).opacity)).toBe('1');
     const previousAtStart = await look('.void-lightbox-viewer-previous');
     const nextAtStart = await look('.void-lightbox-viewer-next');
     // The sidebar and the messages behind it don't show through (around a disabled button they made it look live).
@@ -193,14 +195,11 @@ test.describe('mixed gallery', () => {
 
     for (let i = 1; i < files.length; i++) await page.keyboard.press('ArrowRight');
     await expectShown(page, files[4]!, 5);
-    const nextAtEnd = await look('.void-lightbox-viewer-next');
-    const previousAtEnd = await look('.void-lightbox-viewer-previous');
-
     expect(previousAtStart.disabled).toBe('true');
-    expect(nextAtEnd).toEqual(previousAtStart);
-    // And the live buttons look alike as well.
     expect(nextAtStart.disabled).toBeNull();
-    expect(previousAtEnd).toEqual(nextAtStart);
+    // Once their colours have settled (they change with a short transition), the ends look alike, and so do the live buttons.
+    await expect.poll(() => look('.void-lightbox-viewer-next')).toEqual(previousAtStart);
+    await expect.poll(() => look('.void-lightbox-viewer-previous')).toEqual(nextAtStart);
     expect(await backdrop()).toBeGreaterThanOrEqual(0.9);
   });
 
