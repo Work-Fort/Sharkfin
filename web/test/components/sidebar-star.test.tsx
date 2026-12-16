@@ -30,7 +30,7 @@ function setup() {
   );
   const rows = () =>
     Array.from(el.querySelectorAll('void-list')[0].querySelectorAll('void-list-item')).map((r) =>
-      r.getAttribute('title'),
+      r.getAttribute('data-channel'),
     );
   const button = (label: string) => el.querySelector(`void-button[aria-label="${label}"]`) as HTMLElement;
   return {
@@ -51,17 +51,17 @@ function setup() {
 describe('ChannelSidebar stars', () => {
   it('reorders rows without duplicating them', () => {
     const t = setup();
-    expect(t.rows()).toEqual(['#beta', '#alpha', '#gamma', '#gamma-sub']);
+    expect(t.rows()).toEqual(['beta', 'alpha', 'gamma', 'gamma-sub']);
 
-    const betaRow = t.el.querySelector('void-list-item[title="#beta"]');
+    const betaRow = t.el.querySelector('void-list-item[data-channel="beta"]');
     t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
-    expect(t.rows()).toEqual(['#gamma', '#gamma-sub', '#beta', '#alpha']);
+    expect(t.rows()).toEqual(['gamma', 'gamma-sub', 'beta', 'alpha']);
     // Unread changes move existing rows instead of rebuilding them.
-    expect(t.el.querySelector('void-list-item[title="#beta"]')).toBe(betaRow);
+    expect(t.el.querySelector('void-list-item[data-channel="beta"]')).toBe(betaRow);
 
     t.setUnreads([]);
     t.setChannels((prev) => prev.map((c) => (c.name === 'beta' ? { ...c, starred: false } : c)));
-    expect(t.rows()).toEqual(['#alpha', '#beta', '#gamma', '#gamma-sub']);
+    expect(t.rows()).toEqual(['alpha', 'beta', 'gamma', 'gamma-sub']);
     t.cleanup();
   });
 

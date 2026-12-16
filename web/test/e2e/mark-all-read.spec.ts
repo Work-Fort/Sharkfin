@@ -70,7 +70,7 @@ test('Shift+Escape clears every unread badge and the server keeps them cleared',
   await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
 
   // The sidebar renders in both the desktop pane and the mobile drawer; use the visible one.
-  const row = (name: string) => page.locator(`void-list-item[title="#${name}"]`).filter({ visible: true });
+  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true });
   const badges = (name: string) => row(name).locator('void-badge');
   await expect(badges(ONE)).toHaveText('2');
   await expect(badges(TWO)).toHaveText('@1');
@@ -108,7 +108,7 @@ test('Latest feed keeps badges until Shift+Escape clears them', async ({ page })
   await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
 
   const badges = (name: string) =>
-    page.locator(`void-list-item[title="#${name}"]`).filter({ visible: true }).locator('void-badge');
+    page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true }).locator('void-badge');
   await expect(page.locator('.sf-main__channel-name')).toContainText(HOME);
   await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
   await expect(page.locator('.sf-feed__header')).toBeVisible();
