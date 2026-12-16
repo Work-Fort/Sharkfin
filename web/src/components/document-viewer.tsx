@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The large view of a Markdown, PDF or Word file. It is the image viewer's dialog (Voidable's lightbox classes,
-// the same header, Download and close) with a document in place of the picture. Loaded when a file is first
-// opened; the PDF and Word renderers each load when a file of their kind is.
+// The large view of a Markdown, PDF or Word file: the content a message's gallery shows in its lightbox, or, with an
+// older Voidable that has no `void-lightbox`, a viewer of its own. Loaded when a file is first opened; the PDF and
+// Word renderers each load when a file of their kind is.
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount, untrack, type JSX } from 'solid-js';
 import type { Attachment } from '@workfort/sharkfin-client';
 import type { DeepLinkTarget } from '../lib/deeplink';
@@ -322,12 +322,14 @@ function PdfPage(props: {
   );
 }
 
-export interface DocumentViewerProps extends TextRendering {
+export interface DocumentContentProps extends TextRendering {
   attachment: Attachment;
   kind: DocumentKind;
-  sender?: ViewerSender;
   refreshLink?: RefreshLink;
-  onClose: () => void;
+  /** Saves the file, for the Download offered when it can't be shown. */
+  onDownload: () => void;
+  /** Called before a link in a Markdown file takes the reader to a channel or message. */
+  onLeave: () => void;
 }
 
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: ArrayBuffer };
@@ -347,13 +349,12 @@ async function fetchBytes(attachment: Attachment, refreshLink: RefreshLink | und
   throw new Error('could not fetch the file');
 }
 
-/** The full-window viewer of one document. Mounted to open it; it calls onClose when it should go. */
-export default function DocumentViewer(props: DocumentViewerProps) {
-  let dialog!: HTMLDialogElement;
-  let save!: HTMLAnchorElement;
-  let closeButton!: HTMLButtonElement;
+/**
+ * One document, large: fetched when it mounts, then drawn by the renderer of its kind. What the viewer shows below
+ * its bar, in a gallery's lightbox or in the viewer of its own.
+ */
+export function DocumentContent(props: DocumentContentProps) {
   const [load, setLoad] = createSignal<Load>({ state: 'loading' });
-  const [download, setDownload] = createSignal<{ url?: string; urlExpiresAt?: string }>({});
   let disposed = false;
   onCleanup(() => (disposed = true));
 
@@ -368,6 +369,64 @@ export default function DocumentViewer(props: DocumentViewerProps) {
     }
     if (!disposed) setLoad({ state: 'ready', data });
   }
+  onMount(() => void fetchFile());
+
+  return (
+    <Switch>
+      <Match when={load().state === 'loading'}>
+        <Loading label={`Loading ${props.attachment.filename}`} />
+      </Match>
+      <Match when={load().state === 'failed'}>
+        <DocumentFailed text="This file couldn't be loaded." onRetry={() => void fetchFile()} onDownload={props.onDownload} />
+      </Match>
+      <Match when={(() => { const l = load(); return l.state === 'ready' ? l.data : undefined; })()}>
+        {(data) => (
+          <Switch>
+            <Match when={props.kind === 'markdown'}>
+              <MarkdownDocument
+                text={new TextDecoder('utf-8').decode(data())}
+                renderText={props.renderText}
+                onNavigateDeepLink={
+                  props.onNavigateDeepLink &&
+                  ((target) => {
+                    props.onLeave();
+                    props.onNavigateDeepLink!(target);
+                  })
+                }
+              />
+            </Match>
+            <Match when={props.kind === 'pdf'}>
+              <PdfDocument data={data()} onDownload={props.onDownload} />
+            </Match>
+            <Match when={props.kind === 'docx'}>
+              <DocxDocument data={data()} onDownload={props.onDownload} />
+            </Match>
+          </Switch>
+        )}
+      </Match>
+    </Switch>
+  );
+}
+
+export interface DocumentViewerProps extends TextRendering {
+  attachment: Attachment;
+  kind: DocumentKind;
+  sender?: ViewerSender;
+  refreshLink?: RefreshLink;
+  onClose: () => void;
+}
+
+/**
+ * The full-window viewer of one document, for a Voidable without `void-lightbox` (an older Scope's): the image
+ * viewer's dialog, with the document in place of the picture. Mounted to open it; it calls onClose when it should go.
+ */
+export default function DocumentViewer(props: DocumentViewerProps) {
+  let dialog!: HTMLDialogElement;
+  let save!: HTMLAnchorElement;
+  let closeButton!: HTMLButtonElement;
+  const [download, setDownload] = createSignal<{ url?: string; urlExpiresAt?: string }>({});
+  let disposed = false;
+  onCleanup(() => (disposed = true));
 
   async function freshDownload(): Promise<boolean> {
     const next = (await props.refreshLink?.(props.attachment.id, 'attachment')) ?? null;
@@ -389,7 +448,6 @@ export default function DocumentViewer(props: DocumentViewerProps) {
     dialog.showModal();
     // As in the image viewer, the focus starts on Close.
     closeButton.focus();
-    void fetchFile();
     void freshDownload();
   });
 
@@ -446,39 +504,15 @@ export default function DocumentViewer(props: DocumentViewerProps) {
         <button ref={closeButton} type="button" class="void-image-viewer-close" aria-label="Close" on:click={close} />
       </div>
       <div class="void-image-viewer-body sf-doc-viewer__body">
-        <Switch>
-          <Match when={load().state === 'loading'}>
-            <Loading label={`Loading ${props.attachment.filename}`} />
-          </Match>
-          <Match when={load().state === 'failed'}>
-            <DocumentFailed text="This file couldn't be loaded." onRetry={() => void fetchFile()} onDownload={() => void saveFile()} />
-          </Match>
-          <Match when={(() => { const l = load(); return l.state === 'ready' ? l.data : undefined; })()}>
-            {(data) => (
-              <Switch>
-                <Match when={props.kind === 'markdown'}>
-                  <MarkdownDocument
-                    text={new TextDecoder('utf-8').decode(data())}
-                    renderText={props.renderText}
-                    onNavigateDeepLink={
-                      props.onNavigateDeepLink &&
-                      ((target) => {
-                        close();
-                        props.onNavigateDeepLink!(target);
-                      })
-                    }
-                  />
-                </Match>
-                <Match when={props.kind === 'pdf'}>
-                  <PdfDocument data={data()} onDownload={() => void saveFile()} />
-                </Match>
-                <Match when={props.kind === 'docx'}>
-                  <DocxDocument data={data()} onDownload={() => void saveFile()} />
-                </Match>
-              </Switch>
-            )}
-          </Match>
-        </Switch>
+        <DocumentContent
+          attachment={props.attachment}
+          kind={props.kind}
+          refreshLink={props.refreshLink}
+          renderText={props.renderText}
+          onNavigateDeepLink={props.onNavigateDeepLink}
+          onDownload={() => void saveFile()}
+          onLeave={close}
+        />
       </div>
     </dialog>
   );

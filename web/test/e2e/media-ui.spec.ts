@@ -429,7 +429,7 @@ test.describe('the large view', () => {
     await expect(viewer.locator('void-image-caption')).toHaveText(caption);
     // The header sits above the picture, the caption below it.
     const [h, img, c] = await Promise.all(
-      [header, viewer.locator('.void-image-viewer-stage img'), viewer.locator('void-image-caption')].map(async (l) => (await l.boundingBox())!),
+      [header, viewer.locator('.void-lightbox-viewer-stage img'), viewer.locator('void-image-caption')].map(async (l) => (await l.boundingBox())!),
     );
     expect(h.y + h.height).toBeLessThanOrEqual(img.y);
     expect(c.y).toBeGreaterThanOrEqual(img.y + img.height);

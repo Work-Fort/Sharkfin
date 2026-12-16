@@ -141,7 +141,7 @@ export async function expectViewerSaves(page: Page, msg: Locator, files: ViewerF
     const viewer = page.getByRole('dialog', { name: 'Image viewer' });
     for (const [i, file] of files.entries()) {
       if (i > 0) await viewer.getByRole('button', { name: 'Next image' }).click();
-      await expect(viewer.locator('.void-image-viewer-stage img')).toHaveAttribute('alt', file.name);
+      await expect(viewer.locator('.void-lightbox-viewer-stage img')).toHaveAttribute('alt', file.name);
       const save = viewer.getByRole('link', { name: 'Download image' });
       // The first link expires a second after it came; the page replaces it while the viewer stays open.
       await expect(save).toHaveAttribute('href', SAVES, { timeout: 25_000 });
