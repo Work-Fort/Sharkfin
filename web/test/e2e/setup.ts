@@ -129,8 +129,10 @@ export default async function globalSetup() {
     'webkit-layout': await signJWT('uploader-4-id', 'layout-webkit', 'Layout', 'user'),
     'chromium-player': await signJWT('uploader-5-id', 'player-chromium', 'Player', 'user'),
     'webkit-player': await signJWT('uploader-6-id', 'player-webkit', 'Player', 'user'),
-    'chromium-size': await signJWT('uploader-7-id', 'size-chromium', 'Size', 'user'),
-    'webkit-size': await signJWT('uploader-8-id', 'size-webkit', 'Size', 'user'),
+    'chromium-remote': await signJWT('uploader-7-id', 'remote-chromium', 'Remote', 'user'),
+    'webkit-remote': await signJWT('uploader-8-id', 'remote-webkit', 'Remote', 'user'),
+    'chromium-size': await signJWT('uploader-9-id', 'size-chromium', 'Size', 'user'),
+    'webkit-size': await signJWT('uploader-10-id', 'size-webkit', 'Size', 'user'),
   };
 
   // The sidebar tooltip spec opens a DM and joins channels, so it has users of its own.
@@ -144,6 +146,14 @@ export default async function globalSetup() {
     chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
     webkit: await signJWT('typist-2-id', 'typist-webkit', 'Typist', 'user'),
   };
+  // The everyday actions spec: who reads and who writes to them, in each browser.
+  const everydayTokens: Record<string, { reader: string; writer: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    everydayTokens[browser] = {
+      reader: await signJWT(`everyday-reader-${i}-id`, `reader-${browser}`, 'Reader', 'user'),
+      writer: await signJWT(`everyday-writer-${i}-id`, `writer-${browser}`, 'Writer', 'user'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -214,7 +224,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

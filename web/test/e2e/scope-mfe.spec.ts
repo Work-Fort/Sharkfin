@@ -8,47 +8,8 @@ import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
 import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable } from './sidebar-metrics';
+import { installChimeCounter } from './chime-counter';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
-
-/**
- * Replaces Web Audio with a silent fake that counts chimes: every chime builds
- * exactly one lowpass filter, so `window.__chimes` is the number played.
- */
-async function installChimeCounter(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __chimes: number; AudioContext: unknown; webkitAudioContext: unknown };
-    w.__chimes = 0;
-    const param = () => ({
-      setValueAtTime() {},
-      linearRampToValueAtTime() {},
-      exponentialRampToValueAtTime() {},
-    });
-    const node = () => ({ connect() {} });
-    class FakeAudioContext {
-      state = 'running';
-      currentTime = 0;
-      destination = {};
-      resume() {
-        return Promise.resolve();
-      }
-      createPeriodicWave() {
-        return {};
-      }
-      createBiquadFilter() {
-        w.__chimes++;
-        return { ...node(), type: 'lowpass', frequency: param(), Q: param() };
-      }
-      createGain() {
-        return { ...node(), gain: param() };
-      }
-      createOscillator() {
-        return { ...node(), type: 'sine', frequency: param(), setPeriodicWave() {}, start() {}, stop() {} };
-      }
-    }
-    w.AudioContext = FakeAudioContext;
-    w.webkitAudioContext = FakeAudioContext;
-  });
-}
 
 async function postAsAdmin(channel: string, body: string) {
   const { daemonAddr, adminToken } = getConfig();

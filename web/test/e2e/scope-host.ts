@@ -14,6 +14,7 @@ interface Config {
   uploaderTokens: Record<string, string>;
   typistTokens: Record<string, string>;
   deskLeadToken: string;
+  everydayTokens: Record<string, { reader: string; writer: string }>;
 }
 
 const FORT = 'home';
