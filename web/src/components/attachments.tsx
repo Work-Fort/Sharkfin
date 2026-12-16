@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from 'solid-js';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
-import { attachmentKind, isLinkExpired } from '../lib/attachments';
+import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
 
 /** Gets a fresh signed link, or null if there is none to be had. Never rejects. */
 export type RefreshLink = (id: string, disposition: AttachmentDisposition) => Promise<AttachmentUrl | null>;
@@ -250,7 +250,24 @@ function ImageAttachment(props: ImageProps) {
 }
 
 function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
+  let player!: HTMLElement;
   let media!: HTMLMediaElement;
+  const [near, setNear] = createSignal(typeof IntersectionObserver === 'undefined');
+  // Not "metadata" while a clip is far away: WebKitGTK keeps the wrong length, even after a change to "auto".
+  const preload = () => (!needsFullPreload(props.attachment) ? 'metadata' : near() ? 'auto' : 'none');
+  onMount(() => {
+    if (near() || !needsFullPreload(props.attachment)) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        setNear(true);
+      },
+      { root: player.closest('.sf-messages'), rootMargin: '100% 0px' },
+    );
+    observer.observe(player);
+    onCleanup(() => observer.disconnect());
+  });
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => media.load());
   const ratio = () => {
     const { width, height } = props.attachment;
@@ -260,6 +277,9 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   return (
     <>
       <void-player
+        ref={(el: HTMLElement) => {
+          player = el;
+        }}
         class={props.kind === 'video' && !ratio() ? 'sf-media sf-media--unsized' : 'sf-media'}
         style={{ display: state.failed() ? 'none' : undefined, '--sf-media-ratio': ratio() }}
         expires={state.link().urlExpiresAt ?? ''}
@@ -275,7 +295,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
                 media = el;
               }}
               controls
-              preload="metadata"
+              preload={preload()}
               aria-label={props.attachment.filename}
               on:loadedmetadata={() => state.loaded()}
               on:error={() => state.loadFailed()}

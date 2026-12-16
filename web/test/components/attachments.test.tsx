@@ -84,6 +84,55 @@ describe('MessageAttachments', () => {
     expect(chips[1].href).toBe('http://h/media/a1?n=0');
   });
 
+  describe('loading audio and video ahead', () => {
+    const MiB = 1024 * 1024;
+    const clip = (over: Partial<Attachment> = {}) =>
+      image({ filename: 'clip.ogg', contentType: 'audio/ogg', sizeBytes: 13_545, width: undefined, height: undefined, ...over });
+    const preload = (el: Element) => el.querySelector('audio, video')!.getAttribute('preload');
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([
+      ['a small Ogg clip', clip(), 'auto'],
+      ['an Ogg type with a codec', clip({ contentType: 'audio/ogg; codecs=opus' }), 'auto'],
+      ['audio/opus', clip({ contentType: 'audio/opus' }), 'auto'],
+      ['an Ogg clip of exactly 5 MiB', clip({ sizeBytes: 5 * MiB }), 'auto'],
+      ['a larger Ogg clip', clip({ sizeBytes: 5 * MiB + 1 }), 'metadata'],
+      ['an MP3', clip({ contentType: 'audio/mpeg' }), 'metadata'],
+      ['WebM audio', clip({ contentType: 'audio/webm' }), 'metadata'],
+      ['a video', clip({ contentType: 'video/mp4' }), 'metadata'],
+    ])('%s', (_, attachment, expected) => {
+      expect(preload(setup([attachment]).el)).toBe(expected);
+    });
+
+    it('waits until an Ogg clip is near the visible part of the list, then keeps it', () => {
+      let report!: (near: boolean) => void;
+      const observe = vi.fn();
+      const disconnect = vi.fn();
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe = observe;
+          disconnect = disconnect;
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            report = (near) => callback([{ isIntersecting: near }]);
+          }
+        },
+      );
+      expect(preload(setup([clip({ contentType: 'audio/mpeg' })]).el)).toBe('metadata');
+      expect(observe).not.toHaveBeenCalled();
+
+      const { el } = setup([clip()]);
+      expect(observe).toHaveBeenCalledWith(el.querySelector('void-player'));
+      // Not "metadata": WebKitGTK keeps the wrong length it finds that way, even after a change to "auto".
+      expect(preload(el)).toBe('none');
+      report(false);
+      expect(preload(el)).toBe('none');
+      report(true);
+      expect(preload(el)).toBe('auto');
+      expect(disconnect).toHaveBeenCalled();
+    });
+  });
+
   it('stops after three fresh links in a row, then offers the file and a retry', async () => {
     const { el, img, fail, refreshLink } = setup([image()]);
     for (let i = 1; i <= 3; i++) {
