@@ -14,17 +14,26 @@ export interface RowBox {
 
 const ROWS = '.sf-channel-item, .sf-dm-item';
 
+/**
+ * `y` is relative to the scrolled content: Playwright scrolls the sidebar to reach a row
+ * once the list no longer fits, and that moves every row on screen without any shift.
+ */
 export async function measureRows(scope: Locator): Promise<RowBox[]> {
   return scope.locator(ROWS).evaluateAll((rows) =>
     rows
       .filter((r) => (r as HTMLElement).offsetParent !== null)
       .map((r) => {
         const box = r.getBoundingClientRect();
+        let scrolled = 0;
+        // Through slots and shadow roots too: the scrolling element can be inside a component.
+        for (let n: Node | null = r; n; n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host ?? null) {
+          scrolled += (n as Element).scrollTop ?? 0;
+        }
         const name = r.querySelector('.sf-channel__name, .sf-dm__name');
         const badge = r.querySelector('void-badge');
         return {
           label: r.getAttribute('data-channel') ?? r.textContent?.trim() ?? '',
-          y: box.y,
+          y: box.y + scrolled,
           height: box.height,
           nameX: name ? name.getBoundingClientRect().x : null,
           badgeX: badge ? badge.getBoundingClientRect().x : null,
