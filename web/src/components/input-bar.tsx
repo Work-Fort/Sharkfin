@@ -17,7 +17,7 @@ import {
   type AutocompleteTrigger,
   type MentionPresenceStatus,
 } from '../lib/mentions';
-import { tooLargeMessage, tooManyMessage, type UploadStore } from '../stores/uploads';
+import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
@@ -35,7 +35,7 @@ interface InputBarProps {
   channels?: Channel[];
   /** Attached files. Without these there is no way to attach any. */
   uploads?: UploadStore;
-  media?: Pick<MediaStore, 'canUpload' | 'maxUploadBytes' | 'maxAttachments'>;
+  media?: Pick<MediaStore, 'canUpload' | 'maxUploadBytes'>;
 }
 
 /** Files that couldn't be attached, grouped by reason. */
@@ -119,8 +119,6 @@ export function InputBar(props: InputBarProps) {
 
   const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
   const files = () => props.uploads?.items(props.channel) ?? [];
-  /** 0 is no limit to the dropzone: with no room left it takes the files and the upload queue refuses them. */
-  const maxFiles = () => props.uploads?.room(props.channel) ?? 0;
   const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
   const canSendFilesOnly = () => props.uploads?.canSend(props.channel, '') ?? false;
 
@@ -142,9 +140,9 @@ export function InputBar(props: InputBarProps) {
   };
   createEffect(on(() => props.channel, () => setRefusals([]), { defer: true }));
 
+  // The upload queue counts the files: the dropzone would give the one place to a file the queue then refuses.
   const refusalMessage = (reason: 'type' | 'size' | 'count') => {
     if (reason === 'size') return tooLargeMessage(props.media?.maxUploadBytes());
-    if (reason === 'count') return tooManyMessage(props.media?.maxAttachments());
     // No file types are refused, so this can only be a folder.
     return "Folders can't be attached.";
   };
@@ -472,7 +470,6 @@ export function InputBar(props: InputBarProps) {
         paste
         disabled={!canAttach()}
         max-size={props.media?.maxUploadBytes() ?? 0}
-        max-files={maxFiles()}
         on:void-reject={(e: CustomEvent<{ rejected: { file: File; reason: 'type' | 'size' | 'count' }[] }>) =>
           refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) })))
         }

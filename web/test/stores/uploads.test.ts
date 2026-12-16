@@ -328,13 +328,13 @@ describe('sending with uploads', () => {
     expect(uploads.items('general')[0]!.error()).toBe('The upload took too long. Try again.');
   });
 
-  it('says how many more files fit, and makes a reload unsafe while files wait', () => {
+  it('makes a reload unsafe while files wait', () => {
     setQueuedFiles(0); // left by the tests above
-    const { uploads } = setup({ maxFiles: 2 });
-    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([2, false]);
+    const { uploads } = setup();
+    expect(isUnsafeToReload()).toBe(false);
     uploads.add('general', [txt('a.txt'), txt('b.txt')]);
-    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([0, true]);
+    expect(isUnsafeToReload()).toBe(true);
     uploads.clear('general');
-    expect([uploads.room('general'), isUnsafeToReload()]).toEqual([2, false]);
+    expect(isUnsafeToReload()).toBe(false);
   });
 });

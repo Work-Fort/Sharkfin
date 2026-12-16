@@ -78,7 +78,7 @@ export function tooLargeMessage(limit: number | undefined): string {
   return limit ? `This file is too large. The limit is ${formatLimit(limit)}.` : 'This file is too large.';
 }
 
-export function tooManyMessage(limit: number | undefined): string {
+function tooManyMessage(limit: number | undefined): string {
   return limit === 1 ? 'You can attach one file per message.' : `You can attach up to ${limit} files to a message.`;
 }
 
@@ -373,11 +373,6 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   return {
     /** The channel's files, in order. */
     items: (channel: string): readonly UploadItem[] => entries(channel),
-    /** How many more files the next message can take; undefined when there is no known limit. */
-    room: (channel: string): number | undefined => {
-      const max = media.maxAttachments();
-      return max == null ? undefined : Math.max(0, max - unsent(channel).length);
-    },
     add,
     remove,
     retry,
