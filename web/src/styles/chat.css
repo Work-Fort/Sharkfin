@@ -440,20 +440,37 @@ void-list-item.sf-channel-item--child {
 .sf-msg__avatar {
   margin-top: var(--void-space-1);
 }
-.sf-msg__avatar:focus-visible {
+.sf-msg__avatar:focus-visible,
+.sf-mention:focus-visible {
   outline: 2px solid var(--void-color-accent);
   outline-offset: 2px;
 }
 
-/* Sender card (avatar and author name) */
+/* User card (avatar, author name and mentions). A mention can be bold, italic or in a heading: its card is not. */
 .sf-user-card {
   display: flex;
   flex-direction: column;
   gap: var(--void-space-sm);
   font-size: var(--void-text-sm);
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
   line-height: 1.4;
   text-align: start;
   overflow-wrap: anywhere;
+}
+/* As a flex item a mention would be a block: it would wrap differently and be copied as a line of its own. */
+.sf-msg__text void-hover-card {
+  display: inline;
+}
+/* Prose spaces the elements of a list item. An inline wrapper ignores that margin, so hand it to the mention. */
+.sf-msg__text :is(void-hover-card-trigger, void-hover-card-trigger > .sf-mention) {
+  margin-block-start: inherit;
+}
+/* Copying text around a mention must not pick up the card that the pointer opened. */
+.sf-msg__text void-hover-card-content {
+  -webkit-user-select: none;
+  user-select: none;
 }
 .sf-user-card__head,
 .sf-user-card__status {

@@ -10,7 +10,7 @@ import {
   initialsFor,
 } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
-import { parseMessageSegments } from '../lib/mentions';
+import { BROADCAST_MENTIONS, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import {
   formatMessageForSpeech,
@@ -25,7 +25,7 @@ import { isBotType } from '../lib/identity-type';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
-import { UserHoverCard } from './user-card';
+import { MentionHoverCard, UserHoverCard } from './user-card';
 
 let nextTtsFallbackId = 0;
 
@@ -105,6 +105,8 @@ interface MessageProps {
   infoActive?: boolean;
   currentUsername?: string;
   knownUsers?: ReadonlySet<string>;
+  /** Live user records, for the cards of mentioned users. */
+  usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
   onSelectChannel?: (channel: string) => void;
@@ -332,74 +334,91 @@ export function Message(props: MessageProps) {
     return new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(props.body);
   });
 
-  const renderRichText = (text: string): JSX.Element => (
-    <For each={parseMessageSegments(text, props.knownUsers, props.knownChannels)}>
-      {(seg) => {
-        if (seg.type === 'mention') {
-          // Reactive: in Scope the username and handles resolve after the
-          // first render, and handle holders change live (handle.changed).
-          const handle = () => props.handlesBySlug?.get(seg.value);
-          const isSelf = () => {
-            const me = props.currentUsername;
-            const self = props.currentUsername === seg.value || Boolean(me && handle()?.holder === me);
-            if (props.mentionsExplicit) {
-              // Live messages list the handle itself; history lists its holder.
-              return self && Boolean(props.mentions?.some((m) => m === seg.value || m === me));
+  const renderRichText = (text: string): JSX.Element => {
+    // knownUsers is a new set on every presence event. Keep the rendered segments
+    // when they come out the same, or an open mention card would be torn down.
+    const segments = createMemo(
+      () => parseMessageSegments(text, props.knownUsers, props.knownChannels),
+      undefined,
+      { equals: sameSegments },
+    );
+    return (
+      <For each={segments()}>
+        {(seg) => {
+          if (seg.type === 'mention') {
+            // Reactive: in Scope the username and handles resolve after the
+            // first render, and handle holders change live (handle.changed).
+            const handle = () => props.handlesBySlug?.get(seg.value);
+            const isSelf = () => {
+              const me = props.currentUsername;
+              const self = props.currentUsername === seg.value || Boolean(me && handle()?.holder === me);
+              if (props.mentionsExplicit) {
+                // Live messages list the handle itself; history lists its holder.
+                return self && Boolean(props.mentions?.some((m) => m === seg.value || m === me));
+              }
+              return self || seg.value.toLowerCase() === 'all';
+            };
+            const isUser = () => Boolean(props.usersByName?.has(seg.value));
+            const hasCard = () =>
+              !BROADCAST_MENTIONS.has(seg.value.toLowerCase()) && (isUser() || Boolean(handle()));
+            const pill = (card?: { describedBy: () => string | undefined }) => (
+              <span
+                class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
+                tabIndex={card ? 0 : undefined}
+                aria-describedby={card?.describedBy()}
+              >
+                @{seg.value}
+              </span>
+            );
+            return (
+              <Show when={hasCard()} fallback={pill()}>
+                <MentionHoverCard
+                  name={seg.value}
+                  // A username wins over a handle of the same name, as on the server.
+                  handle={isUser() ? undefined : handle()}
+                  usersByName={props.usersByName}
+                  trigger={(describedBy) => pill({ describedBy })}
+                />
+              </Show>
+            );
+          }
+          if (seg.type === 'channel') {
+            if (seg.navigable && props.onSelectChannel) {
+              return (
+                <button
+                  type="button"
+                  class="sf-channel-ref sf-channel-ref--link"
+                  on:click={() => props.onSelectChannel!(seg.value)}
+                >
+                  #{seg.value}
+                </button>
+              );
             }
-            return self || seg.value.toLowerCase() === 'all';
-          };
-          const handleTitle = () => {
-            const h = handle();
-            if (!h) return undefined;
-            return h.holder
-              ? `@${h.slug} → ${h.holder} (${h.holderOnline ? 'online' : 'offline'})`
-              : `@${h.slug} (unheld)`;
-          };
+            return <span class="sf-channel-ref">#{seg.value}</span>;
+          }
+          if (seg.type === 'message-ref') {
+            if (seg.navigable && props.onNavigateDeepLink) {
+              return (
+                <button
+                  type="button"
+                  class="sf-channel-ref sf-channel-ref--link"
+                  on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, seq: seg.seq })}
+                >
+                  {seg.label}
+                </button>
+              );
+            }
+            return <span class="sf-channel-ref">{seg.label}</span>;
+          }
           return (
-            <span
-              class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
-              title={handleTitle()}
-            >
-              @{seg.value}
-            </span>
+            <For each={splitTimestamps(seg.value)}>
+              {(part) => (part.type === 'timestamp' ? <InlineTimestamp value={part.value} /> : <>{part.value}</>)}
+            </For>
           );
-        }
-        if (seg.type === 'channel') {
-          if (seg.navigable && props.onSelectChannel) {
-            return (
-              <button
-                type="button"
-                class="sf-channel-ref sf-channel-ref--link"
-                on:click={() => props.onSelectChannel!(seg.value)}
-              >
-                #{seg.value}
-              </button>
-            );
-          }
-          return <span class="sf-channel-ref">#{seg.value}</span>;
-        }
-        if (seg.type === 'message-ref') {
-          if (seg.navigable && props.onNavigateDeepLink) {
-            return (
-              <button
-                type="button"
-                class="sf-channel-ref sf-channel-ref--link"
-                on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, seq: seg.seq })}
-              >
-                {seg.label}
-              </button>
-            );
-          }
-          return <span class="sf-channel-ref">{seg.label}</span>;
-        }
-        return (
-          <For each={splitTimestamps(seg.value)}>
-            {(part) => (part.type === 'timestamp' ? <InlineTimestamp value={part.value} /> : <>{part.value}</>)}
-          </For>
-        );
-      }}
-    </For>
-  );
+        }}
+      </For>
+    );
+  };
 
   return (
     <div

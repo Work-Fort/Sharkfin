@@ -346,3 +346,8 @@ export function parseMessageSegments(
   pushText(body.slice(lastIndex));
   return segments.length > 0 ? segments : [{ type: 'text', value: body }];
 }
+
+/** Whether two parses of a message render the same. */
+export function sameSegments(a: MessageSegment[], b: MessageSegment[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
