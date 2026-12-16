@@ -64,6 +64,46 @@ function setup(first: Attachment[], refreshLink: RefreshLink = links()) {
 }
 
 describe('MessageAttachments', () => {
+  it('offers View beside Download for Markdown, PDF and Word files up to the size limit', async () => {
+    const doc = (id: string, filename: string, contentType: string, sizeBytes = 1000) =>
+      image({ id, filename, contentType, sizeBytes, inline: false, width: undefined, height: undefined });
+    const { el, refreshLink } = setup([
+      doc('md', 'notes.md', 'text/plain'),
+      doc('pdf', 'handbook.pdf', 'application/pdf'),
+      doc('docx', 'plan.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+      doc('big', 'huge.pdf', 'application/pdf', 25 * 1024 * 1024 + 1),
+      doc('txt', 'notes.txt', 'text/plain'),
+    ]);
+    const cards = [...el.querySelectorAll('.sf-doc-file')];
+    expect(cards.map((c) => c.getAttribute('data-document'))).toEqual(['markdown', 'pdf', 'docx']);
+    for (const card of cards) {
+      const buttons = [...card.querySelectorAll('.sf-doc-file__actions void-button')];
+      expect(buttons.map((b) => b.textContent?.trim())).toEqual(['View', 'Download']);
+      for (const b of buttons) {
+        expect(b.getAttribute('size')).toBe('sm');
+        expect(b.getAttribute('variant')).toBe('ghost');
+      }
+      // The name doesn't download: it opens the viewer.
+      await (card.querySelector('void-file-chip') as any).updateComplete;
+      expect(card.querySelector('void-file-chip a[href]')).toBeNull();
+    }
+    // Too big to view, or not a document: the plain download card, as before.
+    const chips = [...el.querySelectorAll('.sf-msg__files > void-file-chip')] as any[];
+    expect(chips.map((c) => c.getAttribute('name') ?? c.name)).toEqual(['huge.pdf', 'notes.txt']);
+
+    // Download in a card saves from a fresh download link.
+    const followed: string[] = [];
+    el.addEventListener('click', (e) => {
+      const link = (e.target as Element).closest('a');
+      if (link) followed.push(link.getAttribute('href')!);
+      e.preventDefault();
+    });
+    cards[1]!.querySelectorAll('void-button')[1]!.dispatchEvent(new CustomEvent('void-click'));
+    await vi.waitFor(() => expect(followed).toHaveLength(1));
+    expect(refreshLink).toHaveBeenCalledWith('pdf', 'attachment');
+    expect(followed[0]).toContain('/media/pdf?disp=attachment');
+  });
+
   it('shows inline types in place and everything else as a download', async () => {
     const { el } = setup([
       image(),
@@ -211,7 +251,7 @@ describe('MessageAttachments', () => {
   });
 
   it('gets a fresh link when an expired download is pressed', async () => {
-    const pdf = image({ id: 'p', filename: 'a b.pdf', contentType: 'application/pdf', inline: false, urlExpiresAt: later(-1000) });
+    const pdf = image({ id: 'p', filename: 'a b.zip', contentType: 'application/zip', inline: false, urlExpiresAt: later(-1000) });
     // Not the timer's refresh: that one may never have run while the computer slept.
     const { el, refreshLink } = setup([pdf], links());
     const chip = el.querySelector('void-file-chip') as any;

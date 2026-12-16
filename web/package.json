@@ -18,8 +18,11 @@
     "@voidable/ui": "0.30.0",
     "@workfort/auth": "^0.1.0",
     "@workfort/sharkfin-client": "workspace:*",
+    "dompurify": "^3.5.1",
     "lit": "^3.3.3",
+    "mammoth": "^1.13.1",
     "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
     "solid-js": "^1.9.0"
   },
   "devDependencies": {

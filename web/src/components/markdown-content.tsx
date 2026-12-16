@@ -15,6 +15,8 @@ export interface MarkdownContentProps {
   renderText?: (text: string) => JSX.Element;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   class?: string;
+  /** The tighter spacing of a message; on by default. */
+  compact?: boolean;
 }
 
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -232,7 +234,7 @@ function BlockList(props: {
 export function MarkdownContent(props: MarkdownContentProps) {
   const blocks = createMemo(() => parseMarkdown(props.content));
   return (
-    <void-prose compact width="full" class={props.class}>
+    <void-prose attr:compact={props.compact === false ? undefined : ''} width="full" class={props.class}>
       <BlockList blocks={blocks()} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
     </void-prose>
   );

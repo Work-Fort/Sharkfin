@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor, type JSX } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
 import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
+import type { DeepLinkTarget } from '../lib/deeplink';
+import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
 import { IdentityBadge } from './identity-badge';
 
-/** Gets a fresh signed link, or null if there is none to be had. Never rejects. */
-export type RefreshLink = (id: string, disposition: AttachmentDisposition) => Promise<AttachmentUrl | null>;
+/**
+ * Gets a fresh signed link, or null if there is none to be had. Never rejects. With `proxy`, a link through the
+ * daemon that the page can fetch() (the document viewer reads files that way).
+ */
+export type RefreshLink = (
+  id: string,
+  disposition: AttachmentDisposition,
+  opts?: { proxy?: boolean },
+) => Promise<AttachmentUrl | null>;
 
 type Link = Pick<Attachment, 'url' | 'urlExpiresAt'>;
 
@@ -160,6 +170,122 @@ function FileDownload(props: FileProps) {
   );
 }
 
+type DocumentViewerModule = typeof import('./document-viewer');
+let documentViewer: Promise<DocumentViewerModule> | undefined;
+/** The document viewer, loaded the first time a document is opened (not Solid's lazy(), which is bigger). */
+function loadDocumentViewer(): Promise<DocumentViewerModule> {
+  documentViewer ??= import('./document-viewer').catch((err: unknown) => {
+    documentViewer = undefined;
+    throw err;
+  });
+  return documentViewer;
+}
+
+interface DocumentFileProps extends FileProps {
+  kind: DocumentKind;
+  sender?: ViewerSender;
+  renderText?: (text: string) => JSX.Element;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+}
+
+/** A Markdown, PDF or Word file: its card, with View beside Download. Its name opens the viewer too. */
+function DocumentFile(props: DocumentFileProps) {
+  let box!: HTMLDivElement;
+  let view!: HTMLElement;
+  const [open, setOpen] = createSignal(false);
+  const [viewer, setViewer] = createSignal<DocumentViewerModule['default'] | null>(null);
+  const [error, setError] = createSignal('');
+  let returnTo: HTMLElement | null = null;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+
+  function show(): void {
+    const active = document.activeElement;
+    returnTo = active instanceof HTMLElement && active !== document.body ? active : null;
+    setOpen(true);
+    if (!viewer()) {
+      loadDocumentViewer().then(
+        (m) => !disposed && setViewer(() => m.default),
+        () => !disposed && setOpen(false),
+      );
+    }
+  }
+  function hide(): void {
+    setOpen(false);
+    // Back to what opened it; after a press on the name, which can't hold the focus, to View.
+    (returnTo?.isConnected ? returnTo : view).focus();
+    returnTo = null;
+  }
+
+  async function download(): Promise<void> {
+    const link = (await props.refreshLink?.(props.attachment.id, 'attachment')) ?? null;
+    if (disposed) return;
+    if (!link?.url) {
+      setError("Couldn't get this file. Try again.");
+      return;
+    }
+    setError('');
+    const a = document.createElement('a');
+    a.href = link.url;
+    a.download = props.attachment.filename;
+    a.hidden = true;
+    box.append(a);
+    a.click();
+    a.remove();
+  }
+
+  return (
+    <div ref={box} class="sf-doc-file" data-document={props.kind}>
+      <void-file-chip
+        name={props.attachment.filename}
+        bytes={props.attachment.sizeBytes}
+        type={props.attachment.contentType}
+        error={error()}
+        on:void-retry={() => void download()}
+        on:click={(e: MouseEvent) => {
+          if ((e.target as Element).closest('.void-file-chip-name')) show();
+        }}
+      />
+      <div class="sf-doc-file__actions">
+        <void-button
+          ref={(el: HTMLElement) => {
+            view = el;
+          }}
+          size="sm"
+          variant="ghost"
+          aria-haspopup="dialog"
+          aria-label={`View ${props.attachment.filename}`}
+          on:void-click={show}
+        >
+          View
+        </void-button>
+        <void-button
+          size="sm"
+          variant="ghost"
+          aria-label={`Download ${props.attachment.filename}`}
+          on:void-click={() => void download()}
+        >
+          Download
+        </void-button>
+      </div>
+      <Show when={open() && viewer()}>
+        <Dynamic
+          component={viewer()!}
+          attachment={props.attachment}
+          kind={props.kind}
+          sender={props.sender}
+          refreshLink={props.refreshLink}
+          renderText={props.renderText}
+          onNavigateDeepLink={props.onNavigateDeepLink}
+          onClose={hide}
+        />
+      </Show>
+    </div>
+  );
+}
+
 const FAILED_TEXT = {
   image: "This image couldn't be loaded.",
   video: "This video couldn't be played here.",
@@ -188,8 +314,8 @@ export interface ViewerSender {
   sentAt: string;
 }
 
-/** Avatar, name and time of the sender, as the large view shows them above the picture. */
-function ViewerHeader(props: { sender: ViewerSender }) {
+/** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
+export function ViewerHeader(props: { sender: ViewerSender; file?: string }) {
   const when = () => {
     const day = formatDateLabel(props.sender.sentAt);
     const time = formatTime(props.sender.sentAt);
@@ -207,6 +333,9 @@ function ViewerHeader(props: { sender: ViewerSender }) {
         <time class="sf-viewer-header__time" dateTime={props.sender.sentAt}>
           {when()}
         </time>
+        <Show when={props.file}>
+          <span class="sf-viewer-header__file">{props.file}</span>
+        </Show>
       </span>
     </void-image-header>
   );
@@ -488,6 +617,9 @@ interface MessageAttachmentsProps {
   sender?: ViewerSender;
   /** The message text, shown below an image in the large view. */
   caption?: string;
+  /** How a Markdown file in the document viewer shows mentions and channels, as the message text does. */
+  renderText?: (text: string) => JSX.Element;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
 
 /** The files of one message, in order. Its images open as one gallery. */
@@ -551,6 +683,18 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
             const kind = createMemo(() => (attachment().url ? attachmentKind(attachment()) : 'file'));
             return (
               <Switch fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
+                <Match when={kind() === 'file' && viewableKind(attachment())}>
+                  {(doc) => (
+                    <DocumentFile
+                      attachment={attachment()}
+                      kind={doc()}
+                      refreshLink={props.refreshLink}
+                      sender={props.sender}
+                      renderText={props.renderText}
+                      onNavigateDeepLink={props.onNavigateDeepLink}
+                    />
+                  )}
+                </Match>
                 <Match when={kind() === 'image'}>
                   <ImageAttachment
                     attachment={attachment()}
