@@ -24,6 +24,8 @@ type TestFile = { name: string; mimeType: string; buffer: Buffer };
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const H264: TestFile = { name: 'screen recording.mp4', mimeType: 'video/mp4', buffer: fixture('h264.mp4') };
 const TONE: TestFile = { name: 'tone.mp3', mimeType: 'audio/mpeg', buffer: fixture('tone.mp3') };
+/** 6.0 s of Opus: the last page's granule position less the pre-skip, (288312 - 312) / 48000. */
+const VOICE: TestFile = { name: 'voice-clip.ogg', mimeType: 'audio/ogg', buffer: fixture('voice-clip.ogg') };
 
 /** The user these tests run as. */
 const userToken = () => getConfig().uploaderTokens[test.info().project.name]!;
@@ -512,7 +514,7 @@ test('downloads any file unchanged under its own name, and never renders it', as
   expect(await page.title()).not.toContain('pwned');
 });
 
-for (const file of [CLIP, H264, TONE]) {
+for (const file of [CLIP, H264, TONE, VOICE]) {
   test(`plays and seeks ${file.name}, through an expiring and a dead link`, async ({ page }) => {
     const channel = await newChannel();
     await post(channel, 'listen', [file]);
@@ -570,6 +572,40 @@ for (const file of [CLIP, H264, TONE]) {
     await expect.poll(() => media.evaluate((el: HTMLMediaElement) => !el.seeking && Math.round(el.currentTime))).toBe(2);
   });
 }
+
+const skipWithoutOgg = async (page: Page) =>
+  test.skip(
+    !(await page.evaluate(() => new Audio().canPlayType('audio/ogg; codecs="opus"') !== '')),
+    'this browser build has no codec for it',
+  );
+
+test('shows the true length of a voice clip before it plays', async ({ page }) => {
+  const channel = await newChannel();
+  await post(channel, 'listen', [VOICE]);
+  await open(page, channel);
+  await skipWithoutOgg(page);
+  const audio = page.locator('void-player > audio');
+  await expect.poll(() => audio.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+  const length = () => audio.evaluate((el: HTMLMediaElement) => Math.abs(el.duration - 6));
+  await expect.poll(length).toBeLessThanOrEqual(0.2);
+  expect(await audio.evaluate((el: HTMLMediaElement) => [el.paused, el.currentTime])).toEqual([true, 0]);
+});
+
+test('downloads a voice clip only once it is near the visible part of the list', async ({ page }) => {
+  const channel = await newChannel();
+  await post(channel, 'far up', [VOICE]);
+  for (let i = 0; i < 12; i++) await post(channel, Array(12).fill(`line ${i}`).join('\n\n'), []);
+  await post(channel, 'at the end', [VOICE]);
+  await open(page, channel);
+  await skipWithoutOgg(page);
+  const audio = page.locator('void-player > audio');
+  await expect(audio).toHaveCount(2);
+  const ready = (i: number) => audio.nth(i).evaluate((el: HTMLMediaElement) => el.readyState);
+  await expect.poll(() => ready(1)).toBeGreaterThan(0);
+  expect(await ready(0)).toBe(0);
+  await audio.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => ready(0)).toBeGreaterThan(0);
+});
 
 for (const kind of ['image', 'video', 'audio'] as const) {
   test(`gives up on a file that never loads, and can try again: ${kind}`, async ({ page }) => {
