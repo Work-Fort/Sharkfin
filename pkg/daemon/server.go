@@ -363,7 +363,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	}
 
 	if teamDir != nil {
-		teamDir.Start(newTeamHandles(rest.handles()).run)
+		handles, groups := newTeamHandles(rest.handles()), newTeamGroups(rest.handles())
+		teamDir.Start(func() {
+			handles.run()
+			groups.run()
+		})
 		srv.closers = append(srv.closers, teamDir)
 	}
 	return srv, nil

@@ -66,3 +66,22 @@ type TeamSnapshot struct {
 	Teams     []Team
 	CheckedAt time.Time
 }
+
+// TeamGroupSuffix ends the name of a team's broadcast mention group:
+// team "workfort" gets @workfort-team.
+const TeamGroupSuffix = "-team"
+
+// TeamGroupSlug returns the name of the broadcast mention group of the team.
+func TeamGroupSlug(teamSlug string) string { return teamSlug + TeamGroupSuffix }
+
+// MemberUsernames returns the usernames of the active identities that are
+// members of the team, in the order of idents.
+func (t *Team) MemberUsernames(idents []Identity) []string {
+	var out []string
+	for _, i := range idents {
+		if !i.IsDeactivated() && t.HasMember(i.AuthID, i.Username) {
+			out = append(out, i.Username)
+		}
+	}
+	return out
+}

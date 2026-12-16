@@ -213,3 +213,16 @@ func (d *Directory) HandleTeams() []*domain.Team {
 	}
 	return out
 }
+
+// Teams returns every team in the snapshot, and false when the snapshot is not
+// usable.
+func (d *Directory) Teams() ([]domain.Team, bool) {
+	if d == nil {
+		return nil, false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil, false
+	}
+	return cur.snap.Teams, true
+}
