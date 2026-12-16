@@ -45,10 +45,20 @@ async function centreColour(page: Page, img: Locator): Promise<number[]> {
   }, (await img.screenshot()).toString('base64'));
 }
 
+/** Waits until no transition is running (theme colours, a row's hover background fading out). */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    const finite = document.getAnimations().filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
+  });
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   const size = page.viewportSize()!;
+  // The pointer off the card: no row in its hover colour.
   await page.mouse.move(0, 0);
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => {
@@ -57,7 +67,10 @@ async function shot(page: Page, name: string): Promise<void> {
     }, theme);
     for (const [label, width] of [['desktop', size.width], ['narrow', 390]] as const) {
       await page.setViewportSize({ width, height: size.height });
-      await card(page).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " sf-msg ")][1]').screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
+      await settled(page);
+      const row = card(page).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " sf-msg ")][1]');
+      expect(await row.evaluate((el) => el.matches(':hover')), 'pointer off the row').toBe(false);
+      await row.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
     }
   }
   await page.setViewportSize(size);
