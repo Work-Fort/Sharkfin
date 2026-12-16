@@ -54,3 +54,14 @@ export function attachmentKind(a: Pick<Attachment, 'contentType' | 'inline'>): A
   const family = /^(image|video|audio)\//i.exec(a.contentType)?.[1];
   return (family?.toLowerCase() as AttachmentKind | undefined) ?? 'file';
 }
+
+/** The largest Ogg file that is downloaded ahead to get its length right. */
+const OGG_PRELOAD_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Whether the whole file has to load before its length can be trusted. With
+ * preload="metadata" WebKitGTK gives Ogg files a length before it has read the end.
+ */
+export function needsFullPreload(a: Pick<Attachment, 'contentType' | 'sizeBytes'>): boolean {
+  return /^audio\/(ogg|opus)\b/i.test(a.contentType) && a.sizeBytes <= OGG_PRELOAD_MAX_BYTES;
+}
