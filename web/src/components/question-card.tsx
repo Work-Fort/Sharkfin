@@ -2,7 +2,7 @@
 // A question in chat: an A2UI card (`<void-a2ui-surface strict>`) built from the message's `a2ui_prompt`.
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
-import type { AnswerResult, Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatTime } from '../lib/date';
 import {
   ATTACHMENT_SCHEME,
@@ -10,6 +10,7 @@ import {
   buildQuestionSurface,
   canAnswerQuestion,
   describeAnswer,
+  type AnswerOutcome,
 } from '../lib/question';
 import { QuestionImage, type RefreshLink, type ViewerSender } from './attachments';
 
@@ -43,7 +44,7 @@ export interface QuestionCardProps {
   /** Lightbox group: the message's, so option pictures open with its other images. */
   group: string;
   sender?: ViewerSender;
-  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerResult>;
+  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
   /** The plain text, shown until the card has loaded, or if it can't be shown. */
   fallback: JSX.Element;
 }
@@ -149,6 +150,7 @@ export function QuestionCard(props: QuestionCardProps) {
     try {
       const res = await props.onAnswer(props.messageId, req);
       if (res?.response) setWon(res.response);
+      if (res?.conflict) setError('Someone else answered first.');
     } catch (err) {
       setError(errorText(err));
     } finally {

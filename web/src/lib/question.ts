@@ -175,3 +175,61 @@ export function answerFromAction(
   }
   return { error: 'Unknown action.' };
 }
+
+/** What the card gets back from sending an answer. */
+export interface AnswerOutcome {
+  /** The stored answer: yours, or on a conflict the one that won. */
+  response?: PromptResponse;
+  /** Someone else answered first. */
+  conflict?: boolean;
+}
+
+interface AnswerClient {
+  a2uiRespond(target: number, answer: { choices?: string[]; otherText?: string }): Promise<{ response?: PromptResponse }>;
+  history(channel: string, opts?: { before?: number; limit?: number }): Promise<{ id?: number; promptResponses?: PromptResponse[] }[]>;
+}
+
+/**
+ * Sends an answer and hands the stored one to `apply`. A conflict fetches the question again
+ * and returns the answer that won; other errors are thrown for the card to show.
+ */
+export async function sendAnswer(
+  client: AnswerClient,
+  channel: string | undefined,
+  messageId: number,
+  answer: { choices?: string[]; otherText?: string },
+  apply: (messageId: number, response: PromptResponse) => void,
+): Promise<AnswerOutcome> {
+  try {
+    const res = await client.a2uiRespond(messageId, answer);
+    if (res?.response) apply(messageId, res.response);
+    return { response: res?.response };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (!/already answered/i.test(msg)) throw err;
+    let won: PromptResponse | undefined;
+    if (channel) {
+      try {
+        const [m] = await client.history(channel, { before: messageId + 1, limit: 1 });
+        if (m?.id === messageId) won = m.promptResponses?.[0];
+      } catch {
+        // The a2ui.responded push still brings it.
+      }
+    }
+    if (won) apply(messageId, won);
+    return { response: won, conflict: true };
+  }
+}
+
+/** Store helper: sets a message's answer, keeping every other message as it is. */
+export function withPromptResponse<T extends { id?: number; promptResponses?: PromptResponse[] }>(
+  list: T[],
+  messageId: number,
+  response: PromptResponse,
+): T[] {
+  const idx = list.findIndex((m) => m.id === messageId);
+  if (idx === -1) return list;
+  const next = list.slice();
+  next[idx] = { ...list[idx], promptResponses: [response] };
+  return next;
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
+import type { AnswerOutcome } from '../lib/question';
 import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
@@ -37,6 +38,8 @@ export function SharkfinChat(props: SharkfinChatProps) {
 
   function startIdleDetection() {
     stopIdle?.();
+
+type AnswerFn = (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
     const client = getClient();
     stopIdle = useIdleDetection({
       onActive: () => client.setState('active').catch(() => {}),
@@ -677,6 +680,8 @@ function ChatContent(props: { route?: string; username?: string }) {
                 onToggleReaction={(messageId, emoji) =>
                   void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
                 }
+                onAnswer={(messages as { answerQuestion?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome> }).answerQuestion}
+                currentUserType={usersByName().get(activeUsername())?.type}
                 refreshLink={stores.attachmentLinks?.refresh}
                 readCursors={readCursors()}
                 currentUsername={activeUsername()}
@@ -874,6 +879,8 @@ function ChatContent(props: { route?: string; username?: string }) {
                   infoMessageId={infoMessageId()}
                   canReact={canSend()}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
+                  onAnswer={feed!.answerQuestion}
+                  currentUserType={usersByName().get(activeUsername())?.type}
                   currentUsername={activeUsername()}
                   refreshLink={stores.attachmentLinks?.refresh}
                   hasMore={feed!.hasMore()}

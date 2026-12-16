@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
-import type { Attachment, Handle, ReactionGroup, User, UserMetadata } from '@workfort/sharkfin-client';
+import type {
+  Attachment,
+  Handle,
+  MessageMetadata,
+  PromptResponse,
+  ReactionGroup,
+  User,
+  UserMetadata,
+} from '@workfort/sharkfin-client';
 import '../styles/markdown.css';
 import {
   formatFullTimestamp,
@@ -23,6 +31,8 @@ import {
 } from '../lib/tts';
 import { isBotType } from '../lib/identity-type';
 import { MessageAttachments, type RefreshLink } from './attachments';
+import { QuestionCard } from './question-card';
+import { parseQuestion, questionImageIds, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { MentionHoverCard, UserHoverCard } from './user-card';
@@ -114,6 +124,13 @@ interface MessageProps {
   onInsertReference?: (ref: string) => void;
   /** Latest feed: show a clickable source-channel tag in the header. */
   showChannelTag?: boolean;
+  /** Message metadata; `a2ui` + `a2ui_prompt` make it a question card. */
+  metadata?: MessageMetadata;
+  /** Answers to this question (history or the a2ui.responded push). */
+  promptResponses?: PromptResponse[];
+  /** The viewer's identity type, to decide who may answer. */
+  currentUserType?: string;
+  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
 }
 
 export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
@@ -256,7 +273,18 @@ export function Message(props: MessageProps) {
     }, 1500);
   }
 
-  const hasFiles = () => (props.attachments?.length ?? 0) > 0;
+  const renderText = () => (
+    <Show when={hasText()}>
+      <div class="sf-msg__text">
+        <MarkdownContent content={props.body} renderText={renderRichText} onNavigateDeepLink={props.onNavigateDeepLink} />
+      </div>
+    </Show>
+  );
+  const question = createMemo(() => parseQuestion(props.metadata));
+  const questionImages = createMemo(() => questionImageIds(question()));
+  /** Files outside the question's option pictures (those sit in the card). */
+  const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionImages().has(a.id)));
+  const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();
   const alert = createMemo(() => parseAlertBody(props.body));
   const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
@@ -513,14 +541,22 @@ export function Message(props: MessageProps) {
         <Show
           when={alert()}
           fallback={
-            <Show when={hasText()}>
-              <div class="sf-msg__text">
-                <MarkdownContent
-                  content={props.body}
-                  renderText={renderRichText}
-                  onNavigateDeepLink={props.onNavigateDeepLink}
+            <Show when={question()} fallback={renderText()}>
+              {(q) => (
+                <QuestionCard
+                  messageId={props.messageId}
+                  prompt={q()}
+                  responses={props.promptResponses}
+                  currentUsername={props.currentUsername}
+                  currentUserType={props.currentUserType}
+                  attachments={props.attachments}
+                  refreshLink={props.refreshLink}
+                  group={`message-${props.messageId ?? fallbackKey}`}
+                  sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+                  onAnswer={props.onAnswer}
+                  fallback={renderText()}
                 />
-              </div>
+              )}
             </Show>
           }
         >
@@ -546,7 +582,7 @@ export function Message(props: MessageProps) {
         </Show>
         <Show when={hasFiles()}>
           <MessageAttachments
-            attachments={props.attachments!}
+            attachments={listedFiles()}
             group={`message-${props.messageId ?? fallbackKey}`}
             refreshLink={props.refreshLink}
             sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}

@@ -8,8 +8,11 @@ import type {
   PresenceUpdate,
   ReactionEvent,
   ReactionGroup,
+  AnswerResult,
+  PromptResponse,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
+import { sendAnswer, withPromptResponse, type AnswerOutcome } from '../lib/question';
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { isMentioningUser } from './unread';
 
@@ -124,6 +127,21 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     });
   };
 
+  function applyPromptResponse(messageId: number, response: PromptResponse): void {
+    setMessages((prev) => withPromptResponse(prev, messageId, response));
+  }
+  const onResponded = (raw: unknown) => {
+    const ev = raw as AnswerResult;
+    if (ev?.response) applyPromptResponse(ev.response.messageId || ev.messageId, ev.response);
+  };
+  client.on?.('a2ui.responded', onResponded);
+  onCleanup(() => client.off?.('a2ui.responded', onResponded));
+
+  /** Answers a question in this list; see sendAnswer. */
+  function answerQuestion(messageId: number, answer: { choices?: string[]; otherText?: string }): Promise<AnswerOutcome> {
+    return sendAnswer(client, messages().find((m) => m.id === messageId)?.channel, messageId, answer, applyPromptResponse);
+  }
+
   function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
     setMessages((prev) => {
       const idx = prev.findIndex((m) => m.id === messageId);
@@ -204,6 +222,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     loadOlder,
     refresh,
     toggleReaction,
+    answerQuestion,
     applyAttachmentUrls,
   };
 }
