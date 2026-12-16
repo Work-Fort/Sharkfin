@@ -527,8 +527,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   };
 
   return (
-    <void-dialog size="lg" open={props.open || undefined} on:void-close={props.onClose}>
-      <void-dialog-title>Settings</void-dialog-title>
+    <void-dialog class="sf-settings-dialog" size="lg" aria-label="Settings" open={props.open || undefined} on:void-close={props.onClose}>
       <void-dialog-body>
         <void-tabs
           value={activeTab()}

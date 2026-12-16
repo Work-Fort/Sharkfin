@@ -92,6 +92,16 @@ describe('SettingsDialog', () => {
     }
   });
 
+  it('has no title row and is named Settings', () => {
+    const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+    const dialog = el.querySelector('void-dialog')!;
+    expect(dialog.querySelector('void-dialog-title')).toBeNull();
+    expect(dialog.getAttribute('aria-label')).toBe('Settings');
+    // hide-close would make it a forced choice: Escape and the backdrop would stop closing it.
+    expect(dialog.hasAttribute('hide-close')).toBe(false);
+    expect(dialog.firstElementChild?.localName).toBe('void-dialog-body');
+  });
+
   it('shows only the preferences without admin rights, and loads nothing', async () => {
     const [canAdminister, setCanAdminister] = createSignal(false);
     const el = renderInto(() => (
