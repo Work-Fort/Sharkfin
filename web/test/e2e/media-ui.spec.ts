@@ -295,8 +295,6 @@ test('keeps Send off until the server has stored the file, and retries a failed 
 
 test('sends files without text', async ({ page }) => {
   await open(page, await newChannel());
-  const supported = await page.evaluate(() => 'allowEmpty' in document.querySelector('void-compose-input')!);
-  test.skip(!supported, 'the installed Voidable has no allow-empty');
   const textarea = page.locator('void-compose-input textarea');
   await textarea.focus();
   await page.keyboard.press('Enter');
