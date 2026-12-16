@@ -102,6 +102,15 @@ describe('SettingsDialog', () => {
     expect(dialog.firstElementChild?.localName).toBe('void-dialog-body');
   });
 
+  it('is only named while it is open', () => {
+    const [open, setOpen] = createSignal(false);
+    const el = renderInto(() => <SettingsDialog open={open()} channels={[]} onClose={() => {}} />);
+    const dialog = el.querySelector('void-dialog')!;
+    expect(dialog.hasAttribute('aria-label')).toBe(false);
+    setOpen(true);
+    expect(dialog.getAttribute('aria-label')).toBe('Settings');
+  });
+
   it('shows only the preferences without admin rights, and loads nothing', async () => {
     const [canAdminister, setCanAdminister] = createSignal(false);
     const el = renderInto(() => (

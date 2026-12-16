@@ -527,7 +527,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
   };
 
   return (
-    <void-dialog class="sf-settings-dialog" size="lg" aria-label="Settings" open={props.open || undefined} on:void-close={props.onClose}>
+    // No title row: the tabs are the top. The name is given only while it is open: a closed
+    // dialog is display: contents, and its label would read as page text outside any landmark.
+    <void-dialog
+      class="sf-settings-dialog"
+      size="lg"
+      aria-label={props.open ? 'Settings' : undefined}
+      open={props.open || undefined}
+      on:void-close={props.onClose}
+    >
       <void-dialog-body>
         <void-tabs
           value={activeTab()}
