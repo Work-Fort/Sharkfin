@@ -181,19 +181,78 @@ function loadDocumentViewer(): Promise<DocumentViewerModule> {
   return documentViewer;
 }
 
+/**
+ * Whether documents can open in the gallery of their message: the page's <void-image> and <void-lightbox> share one
+ * lightbox (Voidable 0.32 and later). With an older Scope's Voidable this build's <void-lightbox> may be there beside
+ * that Voidable's <void-image>, which doesn't browse to it: each document then opens in a viewer of its own.
+ */
+function hasLightbox(): boolean {
+  if (typeof customElements === 'undefined') return false;
+  const image = customElements.get('void-image');
+  const lightbox = customElements.get('void-lightbox');
+  return !!image && !!lightbox && Object.getPrototypeOf(image) === Object.getPrototypeOf(lightbox);
+}
+
+type LightboxHost = HTMLElement & { open: boolean };
+
+/** Closes the lightbox an element is shown in, whichever element of the gallery it was opened from. */
+function closeLightbox(inside: Element): void {
+  const host = inside.closest('dialog')?.parentElement?.closest<LightboxHost>('void-image, void-lightbox');
+  if (host) host.open = false;
+}
+
+/** What a gallery item does with a press on the lightbox's Download while it is on show. */
+type DownloadHandler = (e: CustomEvent<{ href: unknown }>) => void;
+
 interface DocumentFileProps extends FileProps {
   kind: DocumentKind;
   sender?: ViewerSender;
   renderText?: (text: string) => JSX.Element;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  /** The message's gallery, when the page's Voidable can show a document in it. */
+  gallery?: {
+    group: string;
+    open: boolean;
+    onOpen: (open: boolean) => void;
+    downloadLink?: Link;
+    onDownload: DownloadHandler;
+  };
 }
 
-/** A Markdown, PDF or Word file: its card, with View beside Download. Its name opens the viewer too. */
+/** The header of the large view of a document: who sent it, and the file; without a sender, the file alone. */
+function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'image' | 'lightbox' }) {
+  return (
+    <Show
+      when={props.sender}
+      fallback={
+        <Dynamic component={`void-${props.part}-header`} class="sf-viewer-header">
+          <span class="sf-viewer-header__who">
+            <span class="sf-viewer-header__file sf-viewer-header__file--title">{props.file}</span>
+          </span>
+        </Dynamic>
+      }
+    >
+      {(sender) => <ViewerHeader sender={sender()} file={props.file} part={props.part} />}
+    </Show>
+  );
+}
+
+/**
+ * A Markdown, PDF or Word file: its card, with View beside Download. Its name opens it too. With a Voidable that
+ * has <void-lightbox> it is an item of the message's gallery, browsed with its pictures and other documents;
+ * otherwise it opens in a viewer of its own.
+ */
 function DocumentFile(props: DocumentFileProps) {
   let box!: HTMLDivElement;
   let view!: HTMLElement;
+  let lightbox: LightboxHost | undefined;
+  // Fixed for the card's life: the elements on the page don't change their kind.
+  const gallery = untrack(() => !!props.gallery) && hasLightbox();
+  /** Without the gallery: whether the document's own viewer is open. */
   const [open, setOpen] = createSignal(false);
-  const [viewer, setViewer] = createSignal<DocumentViewerModule['default'] | null>(null);
+  /** In the gallery: whether its content is mounted. From when it is first shown until the gallery closes. */
+  const [shown, setShown] = createSignal(false);
+  const [viewer, setViewer] = createSignal<DocumentViewerModule | null>(null);
   const [error, setError] = createSignal('');
   let returnTo: HTMLElement | null = null;
   let disposed = false;
@@ -201,16 +260,36 @@ function DocumentFile(props: DocumentFileProps) {
     disposed = true;
   });
 
+  function loadViewer(onFail: () => void): void {
+    if (viewer()) return;
+    loadDocumentViewer().then(
+      (m) => !disposed && setViewer(() => m),
+      () => !disposed && onFail(),
+    );
+  }
+
+  // The content goes when the gallery closes; while it is open, browsing away keeps it as it was (a zoomed PDF).
+  if (gallery) {
+    createEffect(
+      on(
+        () => props.gallery?.open,
+        (isOpen) => {
+          if (!isOpen) setShown(false);
+        },
+        { defer: true },
+      ),
+    );
+  }
+
   function show(): void {
+    if (gallery) {
+      if (lightbox) lightbox.open = true;
+      return;
+    }
     const active = document.activeElement;
     returnTo = active instanceof HTMLElement && active !== document.body ? active : null;
     setOpen(true);
-    if (!viewer()) {
-      loadDocumentViewer().then(
-        (m) => !disposed && setViewer(() => m.default),
-        () => !disposed && setOpen(false),
-      );
-    }
+    loadViewer(() => setOpen(false));
   }
   function hide(): void {
     setOpen(false);
@@ -231,10 +310,26 @@ function DocumentFile(props: DocumentFileProps) {
     a.href = link.url;
     a.download = props.attachment.filename;
     a.hidden = true;
-    box.append(a);
+    // In the open lightbox, the one part of the page that isn't inert.
+    (lightbox?.querySelector('void-lightbox-content') ?? box).append(a);
     a.click();
     a.remove();
   }
+
+  const viewButton = (
+    <void-button
+      ref={(el: HTMLElement) => {
+        view = el;
+      }}
+      size="sm"
+      variant="ghost"
+      aria-haspopup="dialog"
+      aria-label={`View ${props.attachment.filename}`}
+      on:void-click={() => !gallery && show()}
+    >
+      View
+    </void-button>
+  );
 
   return (
     <div ref={box} class="sf-doc-file" data-document={props.kind}>
@@ -249,18 +344,51 @@ function DocumentFile(props: DocumentFileProps) {
         }}
       />
       <div class="sf-doc-file__actions">
-        <void-button
-          ref={(el: HTMLElement) => {
-            view = el;
-          }}
-          size="sm"
-          variant="ghost"
-          aria-haspopup="dialog"
-          aria-label={`View ${props.attachment.filename}`}
-          on:void-click={show}
-        >
-          View
-        </void-button>
+        {gallery ? (
+            <void-lightbox
+              ref={(el: LightboxHost) => {
+                lightbox = el;
+              }}
+              lightbox-group={props.gallery!.group}
+              label={props.attachment.filename}
+              data-attachment={props.attachment.id}
+              download-src={props.gallery!.downloadLink?.url ?? ''}
+              on:void-open={() => props.gallery!.onOpen(true)}
+              on:void-close={() => props.gallery!.onOpen(false)}
+              on:void-show={() => {
+                setShown(true);
+                loadViewer(() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox));
+              }}
+              on:void-download={(e: CustomEvent<{ href: unknown }>) => props.gallery!.onDownload(e)}
+            >
+              <void-lightbox-trigger>{viewButton}</void-lightbox-trigger>
+              <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" />
+              <void-lightbox-content
+                class="sf-doc-lightbox"
+                on:click={(e: MouseEvent) => {
+                  // A link to a channel has taken the reader there: the lightbox goes with the message list.
+                  if ((e.target as Element).closest('.sf-channel-ref--link')) closeLightbox(e.currentTarget as Element);
+                }}
+              >
+                <Show when={shown() && viewer()}>
+                  {(m) => (
+                    <Dynamic
+                      component={m().DocumentContent}
+                      attachment={props.attachment}
+                      kind={props.kind}
+                      refreshLink={props.refreshLink}
+                      renderText={props.renderText}
+                      onNavigateDeepLink={props.onNavigateDeepLink}
+                      onDownload={() => void download()}
+                      onLeave={() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox)}
+                    />
+                  )}
+                </Show>
+              </void-lightbox-content>
+            </void-lightbox>
+        ) : (
+          viewButton
+        )}
         <void-button
           size="sm"
           variant="ghost"
@@ -271,16 +399,18 @@ function DocumentFile(props: DocumentFileProps) {
         </void-button>
       </div>
       <Show when={open() && viewer()}>
-        <Dynamic
-          component={viewer()!}
-          attachment={props.attachment}
-          kind={props.kind}
-          sender={props.sender}
-          refreshLink={props.refreshLink}
-          renderText={props.renderText}
-          onNavigateDeepLink={props.onNavigateDeepLink}
-          onClose={hide}
-        />
+        {(m) => (
+          <Dynamic
+            component={m().default}
+            attachment={props.attachment}
+            kind={props.kind}
+            sender={props.sender}
+            refreshLink={props.refreshLink}
+            renderText={props.renderText}
+            onNavigateDeepLink={props.onNavigateDeepLink}
+            onClose={hide}
+          />
+        )}
       </Show>
     </div>
   );
@@ -315,14 +445,14 @@ export interface ViewerSender {
 }
 
 /** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
-export function ViewerHeader(props: { sender: ViewerSender; file?: string }) {
+export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?: 'image' | 'lightbox' }) {
   const when = () => {
     const day = formatDateLabel(props.sender.sentAt);
     const time = formatTime(props.sender.sentAt);
     return day && time ? `${day} at ${time}` : time;
   };
   return (
-    <void-image-header class="sf-viewer-header">
+    <Dynamic component={`void-${props.part ?? 'image'}-header`} class="sf-viewer-header">
       {/* The name beside it says who it is. */}
       <void-avatar initials={initialsFor(props.sender.name)} size="lg" aria-hidden="true" />
       <span class="sf-viewer-header__who">
@@ -337,7 +467,7 @@ export function ViewerHeader(props: { sender: ViewerSender; file?: string }) {
           <span class="sf-viewer-header__file">{props.file}</span>
         </Show>
       </span>
-    </void-image-header>
+    </Dynamic>
   );
 }
 
@@ -349,6 +479,7 @@ interface ImageProps extends FileProps {
   downloadLink?: Link;
   sender?: ViewerSender;
   caption?: string;
+  onDownload?: DownloadHandler;
 }
 
 function ImageAttachment(props: ImageProps) {
@@ -391,6 +522,7 @@ function ImageAttachment(props: ImageProps) {
         }
         on:void-open={() => props.onGalleryOpen(true)}
         on:void-close={() => props.onGalleryOpen(false)}
+        on:void-download={(e: CustomEvent<{ href: unknown }>) => props.onDownload?.(e)}
       >
         <img
           ref={img}
@@ -548,14 +680,8 @@ const DOWNLOAD_RENEW_MS = 60_000;
 /** The least time between two requests for the same file's download link that nobody pressed for. */
 const DOWNLOAD_RETRY_MS = 10_000;
 
-/** Whether the page's Voidable lets the viewer's Download use a link of its own (0.29 and later; Scope may be older). */
-function viewerTakesDownloadLink(): boolean {
-  const viewer = typeof customElements === 'undefined' ? undefined : customElements.get('void-image');
-  return !!viewer && 'downloadSrc' in viewer.prototype;
-}
-
 /**
- * Links with the attachment disposition for the viewer's Download, for the images of one message. They are
+ * Links with the attachment disposition for the viewer's Download, for the pictures and documents of one message. They are
  * fetched when its viewer opens, and replaced before they expire for as long as it stays open.
  */
 function createDownloadLinks(ids: Accessor<string[]>, open: Accessor<boolean>, refreshLink: RefreshLink | undefined) {
@@ -628,45 +754,38 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
   const [galleryOpen, setGalleryOpen] = createSignal(false);
   // Keyed by ID: a fresh link gives a new object, and a new element would stop playback and close the lightbox.
   const byId = createMemo(() => new Map(props.attachments.map((a) => [a.id, a])));
-  const imageIds = createMemo(() => props.attachments.filter((a) => a.url && attachmentKind(a) === 'image').map((a) => a.id));
-  const downloads = createDownloadLinks(imageIds, galleryOpen, props.refreshLink);
+  // What the gallery shows: the pictures, and the documents too where the page's Voidable can show them in it.
+  const documentsInGallery = hasLightbox();
+  const galleryIds = createMemo(() =>
+    props.attachments
+      .filter((a) => a.url && (attachmentKind(a) === 'image' || (documentsInGallery && attachmentKind(a) === 'file' && viewableKind(a))))
+      .map((a) => a.id),
+  );
+  const downloads = createDownloadLinks(galleryIds, galleryOpen, props.refreshLink);
   const caption = () => props.caption?.trim() || undefined;
 
-  // Download in the viewer before its link has come, or after it expired: get one, then save from it. Without
-  // a link it would open the picture in a new tab, or navigate to a dead link. With a Voidable that doesn't take
-  // one (an older Scope), its Download stays as it is.
-  let following = false;
-  const takesDownloadLink = viewerTakesDownloadLink();
-  async function saveWithFreshLink(opener: Element, id: string): Promise<void> {
-    const link = await downloads.fresh(id);
-    if (!link) return;
-    const shown = files.querySelector<HTMLElement & { updateComplete?: Promise<unknown> }>(
-      `void-image[data-attachment="${CSS.escape(id)}"]`,
-    );
-    await shown?.updateComplete;
-    await (opener as Element & { updateComplete?: Promise<unknown> }).updateComplete;
-    const save = opener.querySelector<HTMLAnchorElement>('a.void-image-viewer-download');
-    if (!save || save.getAttribute('href') !== link.url) return;
-    following = true;
-    save.click();
-    following = false;
-  }
-  function onClick(e: MouseEvent): void {
-    if (following || !takesDownloadLink) return;
-    const save = (e.target as Element).closest?.('a.void-image-viewer-download');
-    const opener = save?.closest('void-image');
-    if (!save || !opener) return;
-    // The picture on show is the one whose link the stage displays.
-    const src = opener.querySelector('.void-image-viewer-stage img')?.getAttribute('src');
-    const shown = [...files.querySelectorAll<HTMLElement>('void-image[data-attachment]')].find(
-      (frame) => src && frame.querySelector(':scope > img')?.getAttribute('src') === src,
-    );
-    const id = shown?.dataset.attachment;
-    if (!id) return;
-    const link = downloads.link(id);
-    if (link?.url && !isLinkExpired(link) && save.getAttribute('href') === link.url) return;
+  /**
+   * Download in the lightbox: the browser's is cancelled, and the file is saved under its own name from a link that
+   * works now, fetched if the one shown hasn't come yet or has expired. Without that it would open the file in a new
+   * tab, navigate to a dead link, or (through Scope's proxy) save it under the stored file's name. An older Voidable
+   * has no void-download; its Download stays as it is.
+   */
+  function onDownload(e: CustomEvent<{ href: unknown }>, id: string): void {
     e.preventDefault();
-    void saveWithFreshLink(opener, id);
+    void saveWithFreshLink(id);
+  }
+  async function saveWithFreshLink(id: string): Promise<void> {
+    const link = await downloads.fresh(id);
+    const attachment = byId().get(id);
+    if (!link?.url || !attachment) return;
+    const a = document.createElement('a');
+    a.href = link.url;
+    a.download = attachment.filename;
+    a.hidden = true;
+    // In the open lightbox, the one part of the page that isn't inert.
+    (files.querySelector('dialog[open]') ?? files).append(a);
+    a.click();
+    a.remove();
   }
 
   return (
@@ -674,7 +793,6 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
       <div
         ref={files}
         class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}
-        on:click={onClick}
       >
         <For each={[...byId().keys()]}>
           {(id) => {
@@ -692,6 +810,17 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                       sender={props.sender}
                       renderText={props.renderText}
                       onNavigateDeepLink={props.onNavigateDeepLink}
+                      gallery={{
+                        group: props.group,
+                        get open() {
+                          return galleryOpen();
+                        },
+                        onOpen: setGalleryOpen,
+                        get downloadLink() {
+                          return downloads.link(id);
+                        },
+                        onDownload: (e) => onDownload(e, id),
+                      }}
                     />
                   )}
                 </Match>
@@ -705,6 +834,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                     downloadLink={downloads.link(id)}
                     sender={props.sender}
                     caption={caption()}
+                    onDownload={(e) => onDownload(e, id)}
                   />
                 </Match>
                 <Match when={kind() === 'video'}>

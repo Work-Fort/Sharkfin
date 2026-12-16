@@ -1538,6 +1538,17 @@ void-compose-input-suggestions > void-option[active] {
   min-block-size: 0;
   padding: var(--void-space-3) var(--void-space-4) var(--void-space-4);
 }
+/* A document in the gallery of its message: on the lightbox's stage as in the viewer of its own, the full height of
+   the stage, its pages on the scrim rather than on one more panel. Its own panes scroll, not the content. */
+.void-lightbox-viewer-content > void-lightbox-content.sf-doc-lightbox:first-child {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
 .sf-doc {
   flex: 1 1 auto;
   display: flex;

@@ -55,9 +55,10 @@ async function view(page: Page, name: string): Promise<Locator> {
   await card(page, name).getByRole('button', { name: `View ${name}` }).click();
   const dialog = viewer(page, name);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('void-image-header')).toContainText(`doc-poster-${test.info().project.name}`);
+  await expect(dialog.locator('.sf-viewer-header')).toContainText(`doc-poster-${test.info().project.name}`);
   await expect(dialog.locator('.sf-viewer-header__file')).toHaveText(name);
-  await expect(dialog.getByRole('link', { name: `Download ${name}` })).toBeVisible();
+  // In a message's gallery the lightbox's Download; in the viewer of an older Scope's Voidable, named for the file.
+  await expect(dialog.getByRole('link', { name: /^Download/ })).toBeVisible();
   // As in the image viewer, the focus starts on Close.
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
   return dialog;
@@ -131,7 +132,7 @@ async function expectPdf(page: Page): Promise<void> {
 
   // Download saves the file under its own name.
   const saved = page.waitForEvent('download');
-  await dialog.getByRole('link', { name: `Download ${PDF.name}` }).click();
+  await dialog.getByRole('link', { name: /^Download/ }).click();
   expect((await saved).suggestedFilename()).toBe(PDF.name);
 
   // Opened by its name, the focus goes back to View.
