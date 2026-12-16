@@ -1540,6 +1540,9 @@ void-compose-input-suggestions > void-option[active] {
 }
 /* A document in the gallery of its message: on the lightbox's stage as in the viewer of its own, the full height of
    the stage, its pages on the scrim rather than on one more panel. Its own panes scroll, not the content. */
+.void-lightbox-viewer-stage:has(> .void-lightbox-viewer-content > void-lightbox-content.sf-doc-lightbox) {
+  flex: auto;
+}
 .void-lightbox-viewer-content > void-lightbox-content.sf-doc-lightbox:first-child {
   display: flex;
   flex-direction: column;
