@@ -86,6 +86,20 @@ describe('createAttachmentLinks', () => {
     expect(client.attachmentUrls).toHaveBeenCalledTimes(2);
   });
 
+  it('never hands out again a new link that has already expired', async () => {
+    const { client, links } = setup();
+    const dying = { url: '/media/a?sig=short', urlExpiresAt: new Date(Date.now() + 31_000).toISOString() };
+    client.attachmentUrls.mockResolvedValueOnce({ a: dying });
+    const first = links.refresh('a', 'attachment');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await first).toEqual(dying);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const second = links.refresh('a', 'attachment');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await second).toEqual(link('a'));
+    expect(client.attachmentUrls).toHaveBeenCalledTimes(2);
+  });
+
   it('resolves to null on failure and may be asked again', async () => {
     const { client, links, dispose } = setup();
     client.attachmentUrls.mockRejectedValueOnce(new Error('client: disconnected'));

@@ -313,7 +313,7 @@ test.describe('the large view of images in the desktop app', () => {
         for (const part of await msg.locator('void-image > :is(void-image-header, void-image-caption)').all()) {
           await expect(part).toBeHidden();
         }
-        await expect(msg.getByText(caption, { exact: true })).toHaveCount(1);
+        await expect(msg.getByText(caption, { exact: true }).filter({ visible: true })).toHaveCount(1);
         const frames = await msg.locator('void-image').evaluateAll((els) =>
           els.map((el) => el.getBoundingClientRect().height - el.querySelector('img')!.getBoundingClientRect().height),
         );

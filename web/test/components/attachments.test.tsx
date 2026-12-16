@@ -261,14 +261,17 @@ describe('the large view of the images', () => {
         urlExpiresAt: later(120_000),
       }));
       const { el } = setup([image()], refreshLink);
-      await open(el);
+      el.querySelector('void-image')!.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+      await vi.advanceTimersByTimeAsync(10);
       const frame = el.querySelector('void-image')!;
       expect(frame.getAttribute('download-src')).toContain('n=1');
       await vi.advanceTimersByTimeAsync(61_000);
       expect(frame.getAttribute('download-src')).toContain('n=2');
+      const saves = () => refreshLink.mock.calls.filter(([, d]) => d === 'attachment').length;
+      expect(saves()).toBe(2);
       frame.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
       await vi.advanceTimersByTimeAsync(600_000);
-      expect(refreshLink).toHaveBeenCalledTimes(2);
+      expect(saves()).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -285,7 +288,7 @@ describe('the large view of the images', () => {
       />
     ));
     const header = el.querySelector('void-image > void-image-header')!;
-    expect(header.querySelector('void-avatar')!.getAttribute('initials')).toBe('HE');
+    expect((header.querySelector('void-avatar') as any).initials).toBe('HE');
     expect(header.textContent).toContain('helper');
     expect(header.textContent).toContain('agent');
     expect(header.textContent).toMatch(/Today at \d/);

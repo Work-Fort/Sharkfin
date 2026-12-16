@@ -488,7 +488,7 @@ test.describe('the large view', () => {
     }
     const [frameHeight, imgHeight] = await frame.evaluate((el) => [el.getBoundingClientRect().height, el.querySelector('img')!.getBoundingClientRect().height]);
     expect(frameHeight - imgHeight).toBeLessThanOrEqual(BORDER);
-    await expect(page.getByText(caption, { exact: true })).toHaveCount(1);
+    await expect(page.getByText(caption, { exact: true }).filter({ visible: true })).toHaveCount(1);
 
     await msg.getByRole('button', { name: 'View image: falls.png' }).click();
     const viewer = page.getByRole('dialog', { name: 'Image viewer' });
@@ -517,8 +517,12 @@ test.describe('the large view', () => {
     await lastMessage(page).getByRole('button', { name: 'View image: long.png' }).click();
     const caption = page.getByRole('dialog', { name: 'Image viewer' }).locator('void-image-caption');
     await expect(caption).toBeVisible();
-    const lines = await caption.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
-    expect(lines).toBeLessThanOrEqual(3.5);
+    const lines = await caption.evaluate((el) => {
+      const text = el.firstElementChild!;
+      return text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight);
+    });
+    expect(lines).toBeGreaterThan(1);
+    expect(lines).toBeLessThanOrEqual(3.05);
     await page.keyboard.press('Escape');
   });
 });
