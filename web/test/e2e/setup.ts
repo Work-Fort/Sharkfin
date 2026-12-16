@@ -129,6 +129,8 @@ export default async function globalSetup() {
     'webkit-layout': await signJWT('uploader-4-id', 'layout-webkit', 'Layout', 'user'),
     'chromium-player': await signJWT('uploader-5-id', 'player-chromium', 'Player', 'user'),
     'webkit-player': await signJWT('uploader-6-id', 'player-webkit', 'Player', 'user'),
+    'chromium-remote': await signJWT('uploader-7-id', 'remote-chromium', 'Remote', 'user'),
+    'webkit-remote': await signJWT('uploader-8-id', 'remote-webkit', 'Remote', 'user'),
   };
 
   // The mention cards have users of their own. Both agents may claim @mcard.
@@ -149,6 +151,22 @@ export default async function globalSetup() {
     chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
     webkit: await signJWT('typist-2-id', 'typist-webkit', 'Typist', 'user'),
   };
+  // The everyday actions spec: who reads and who writes to them, in each browser.
+  const everydayTokens: Record<string, { reader: string; writer: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    everydayTokens[browser] = {
+      reader: await signJWT(`everyday-reader-${i}-id`, `reader-${browser}`, 'Reader', 'user'),
+      writer: await signJWT(`everyday-writer-${i}-id`, `writer-${browser}`, 'Writer', 'user'),
+    };
+  }
+  // The large view of images in the Scope spec: who looks at them, and who posts them, in each browser.
+  const viewerTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    viewerTokens[browser] = {
+      reader: await signJWT(`viewer-reader-${i}-id`, `viewer-${browser}`, 'Viewer', 'user'),
+      poster: await signJWT(`viewer-poster-${i}-id`, `helper-${browser}`, 'Helper', 'agent'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -219,7 +237,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

@@ -549,6 +549,8 @@ export function Message(props: MessageProps) {
             attachments={props.attachments!}
             group={`message-${props.messageId ?? fallbackKey}`}
             refreshLink={props.refreshLink}
+            sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+            caption={alert() ? undefined : props.body}
           />
         </Show>
         <Show when={props.continuation && localTtsError()}>

@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import WebSocket from 'ws';
+import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
 
 interface Config {
   daemonAddr: string;
@@ -458,6 +459,74 @@ test('opens the images of a message as one gallery', async ({ page }) => {
   await expect(viewer).toBeHidden();
 });
 
+test.describe('the large view', () => {
+  test('saves the original of each image of a gallery under its own name, also once its first link has expired', async ({ page }) => {
+    await expireFirstDownloadLinks(page);
+    const channel = await newChannel();
+    await open(page, channel);
+    const files = [
+      await drawnPng(page, 'Straße am Fluss – 1.png', 640, 400, 200),
+      await drawnPng(page, 'zwei.png', 400, 640, 20),
+    ];
+    await post(channel, 'two to save', files);
+    await imageLoaded(lastMessage(page).locator('void-image > img').first());
+    await expectViewerSaves(page, lastMessage(page), files);
+  });
+
+  test('shows who sent the picture, when, and the message text, only in the viewer', async ({ page }) => {
+    const channel = await newChannel();
+    await open(page, channel);
+    const caption = 'The waterfall was the best part of the weekend.';
+    await post(channel, caption, [await drawnPng(page, 'falls.png', 900, 600, 120)]);
+    const msg = lastMessage(page);
+    const frame = msg.locator('void-image');
+    await imageLoaded(frame.locator('img'));
+    // On the page they take no room and aren't read out a second time.
+    for (const part of ['void-image-header', 'void-image-caption']) {
+      await expect(frame.locator(part)).toBeHidden();
+      expect(await frame.locator(part).evaluate((el) => el.getBoundingClientRect().height)).toBe(0);
+    }
+    const [frameHeight, imgHeight] = await frame.evaluate((el) => [el.getBoundingClientRect().height, el.querySelector('img')!.getBoundingClientRect().height]);
+    expect(frameHeight - imgHeight).toBeLessThanOrEqual(BORDER);
+    await expect(page.getByText(caption, { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+    await msg.getByRole('button', { name: 'View image: falls.png' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+    const header = viewer.locator('void-image-header');
+    await expect(header).toBeVisible();
+    await expect(header).toContainText(/uploader-\w+/);
+    await expect(header.locator('time')).toHaveText(/^Today at \d/);
+    await expect(header.locator('void-avatar')).toBeVisible();
+    await expect(viewer.locator('void-image-caption')).toHaveText(caption);
+    // The header sits above the picture, the caption below it.
+    const [h, img, c] = await Promise.all(
+      [header, viewer.locator('.void-image-viewer-stage img'), viewer.locator('void-image-caption')].map(async (l) => (await l.boundingBox())!),
+    );
+    expect(h.y + h.height).toBeLessThanOrEqual(img.y);
+    expect(c.y).toBeGreaterThanOrEqual(img.y + img.height);
+    await page.keyboard.press('Escape');
+    await expect(viewer).toBeHidden();
+    await expect(frame.locator('void-image-header')).toBeHidden();
+  });
+
+  test('cuts a long message text short under the picture', async ({ page }) => {
+    const channel = await newChannel();
+    await open(page, channel);
+    const text = Array.from({ length: 40 }, (_, i) => `Sentence number ${i + 1} of a message that goes on and on.`).join(' ');
+    await post(channel, text, [await drawnPng(page, 'long.png', 600, 400, 300)]);
+    await lastMessage(page).getByRole('button', { name: 'View image: long.png' }).click();
+    const caption = page.getByRole('dialog', { name: 'Image viewer' }).locator('void-image-caption');
+    await expect(caption).toBeVisible();
+    const lines = await caption.evaluate((el) => {
+      const text = el.firstElementChild!;
+      return text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight);
+    });
+    expect(lines).toBeGreaterThan(1);
+    expect(lines).toBeLessThanOrEqual(3.05);
+    await page.keyboard.press('Escape');
+  });
+});
+
 test('refuses files it cannot send and says why', async ({ page }) => {
   await open(page, await newChannel());
   await page.evaluate(() => {
@@ -711,3 +780,201 @@ for (const kind of ['image', 'video', 'audio'] as const) {
     await expect(msg).not.toContainText("couldn't be");
   });
 }
+
+// Commands from outside the page: media keys, and desktop tools such as dictation apps, reach a page's players
+// through the Media Session API. WebKitGTK offers even a clip nobody played to the desktop once Chat shows it again
+// after a channel switch, and starts it on a "play" from outside unless the page handles that action itself.
+test.describe('commands from outside the page', () => {
+  /** Who posts the clips of these tests, so that they don't use up the other tests' uploads. */
+  const remoteToken = () => getConfig().uploaderTokens[`${test.info().project.name}-remote`]!;
+  type Action = 'play' | 'pause' | 'stop';
+
+  /**
+   * Keeps the handlers the page registers, so a test can call them like the browser would.
+   *
+   * It wraps `MediaSession.prototype.setActionHandler`, not the method on the `navigator.mediaSession` object the init
+   * script sees: WebKit doesn't keep that JS object alive when only its own property points back to it, so after a
+   * garbage collection `navigator.mediaSession` hands the page a new object without the wrapper and the page's
+   * handlers would go to the browser unseen.
+   */
+  async function catchHandlers(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+      const handlers: Record<string, ((d: object) => void) | null> = {};
+      (window as any).__remote = handlers;
+      if (typeof MediaSession === 'undefined') return;
+      const original = MediaSession.prototype.setActionHandler;
+      MediaSession.prototype.setActionHandler = function (action, handler) {
+        handlers[action] = handler as ((d: object) => void) | null;
+        original.call(this, action, handler);
+      };
+    });
+  }
+
+  const handler = (page: Page, action: Action) =>
+    page.evaluate((a) => typeof (window as any).__remote[a] === 'function', action);
+
+  /** Calls a handler the way the browser does for a command from outside. */
+  async function command(page: Page, action: Action): Promise<void> {
+    expect(await handler(page, action), `a handler for "${action}"`).toBe(true);
+    await page.evaluate((a) => (window as any).__remote[a]({ action: a }), action);
+  }
+
+  async function channelWith(files: TestFile[]): Promise<string> {
+    const { adminToken } = getConfig();
+    const name = `remote-${Date.now().toString(36)}-${created.length}`;
+    await request('channel_create', { name, public: true }, adminToken);
+    await request('channel_join', { channel: name });
+    await request('channel_join', { channel: name }, remoteToken());
+    created.push(name);
+    if (files.length) await post(name, 'watch', files, remoteToken());
+    else await request('send_message', { channel: name, body: 'nothing to play here' }, remoteToken());
+    return name;
+  }
+
+  async function switchTo(page: Page, channel: string): Promise<void> {
+    await page.locator('void-list-item').filter({ has: page.locator('.sf-channel__name', { hasText: channel }) }).first().click();
+    await expect(page).toHaveURL(new RegExp(`channel=${channel}`));
+  }
+
+  for (const file of [CLIP, TONE]) {
+    const kind = file === CLIP ? 'video' : 'audio';
+
+    test.describe(kind, () => {
+      let channel: string;
+      let other: string;
+      test.beforeAll(async () => {
+        channel = await channelWith([file]);
+        other = await channelWith([]);
+      });
+
+      /** Opens the channel with the clip, from another channel, the way it happens in Scope. */
+      async function show(page: Page): Promise<Locator> {
+        await catchHandlers(page);
+        await open(page, other);
+        await switchTo(page, channel);
+        const media = page.locator(`void-player > ${kind}`);
+        await expect(media).toHaveCount(1);
+        const playable = await media.evaluate((el: HTMLMediaElement, type) => el.canPlayType(type) !== '', file.mimeType);
+        test.skip(!playable, 'this browser build has no codec for it');
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+        await media.evaluate((el: HTMLMediaElement) => {
+          el.muted = true;
+        });
+        return media;
+      }
+
+      const paused = (media: Locator) => media.evaluate((el: HTMLMediaElement) => el.paused);
+      /** What the person does: their own play and pause. */
+      const play = (media: Locator) => media.evaluate((el: HTMLMediaElement) => el.play());
+      const pause = (media: Locator) => media.evaluate((el: HTMLMediaElement) => el.pause());
+      const playing = async (media: Locator) => {
+        await play(media);
+        await expect.poll(() => paused(media)).toBe(false);
+      };
+      /** Gives a wrongly started clip the time to show it. */
+      const staysPaused = async (media: Locator) => {
+        await media.page().waitForTimeout(500);
+        expect(await paused(media)).toBe(true);
+      };
+
+      test('never starts a clip that was never played', async ({ page }) => {
+        const media = await show(page);
+        await command(page, 'play');
+        await staysPaused(media);
+        expect(await media.evaluate((el: HTMLMediaElement) => el.currentTime)).toBe(0);
+      });
+
+      test('pauses and resumes a clip that is playing', async ({ page }) => {
+        const media = await show(page);
+        await playing(media);
+        await command(page, 'pause');
+        expect(await paused(media)).toBe(true);
+        await command(page, 'play');
+        await expect.poll(() => paused(media)).toBe(false);
+        // And again, the way a dictation tool does it each time.
+        await command(page, 'pause');
+        expect(await paused(media)).toBe(true);
+        await command(page, 'play');
+        await expect.poll(() => paused(media)).toBe(false);
+      });
+
+      test('never resumes a clip the person paused', async ({ page }) => {
+        const media = await show(page);
+        await playing(media);
+        await pause(media);
+        await command(page, 'play');
+        await staysPaused(media);
+        // Nor after a pause from outside that found nothing playing.
+        await command(page, 'pause');
+        await command(page, 'play');
+        await staysPaused(media);
+      });
+
+      test('never resumes a clip the person touched after the pause from outside', async ({ page }) => {
+        const media = await show(page);
+        await playing(media);
+        await command(page, 'pause');
+        await media.evaluate((el: HTMLMediaElement) => {
+          el.currentTime = 1;
+        });
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.seeking)).toBe(false);
+        await command(page, 'play');
+        await staysPaused(media);
+
+        // Played and paused again by the person.
+        await playing(media);
+        await command(page, 'pause');
+        await playing(media);
+        await pause(media);
+        await command(page, 'play');
+        await staysPaused(media);
+      });
+
+      test('never restarts a clip that has ended', async ({ page }) => {
+        const media = await show(page);
+        await media.evaluate(async (el: HTMLMediaElement) => {
+          el.currentTime = Math.max(0, el.duration - 0.3);
+          await el.play();
+        });
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.ended), { timeout: 10_000 }).toBe(true);
+        await command(page, 'play');
+        await staysPaused(media);
+        // Nor when the pause from outside came just before it ended.
+        await media.evaluate(async (el: HTMLMediaElement) => {
+          el.currentTime = Math.max(0, el.duration - 0.3);
+          await el.play();
+        });
+        await command(page, 'pause');
+        await media.evaluate((el: HTMLMediaElement) => el.play());
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.ended), { timeout: 10_000 }).toBe(true);
+        await command(page, 'play');
+        await staysPaused(media);
+      });
+
+      test('stops a clip for good on a stop from outside', async ({ page }) => {
+        const media = await show(page);
+        await playing(media);
+        await command(page, 'stop');
+        expect(await paused(media)).toBe(true);
+        await command(page, 'play');
+        await staysPaused(media);
+      });
+
+      test('never starts a clip in a channel shown again', async ({ page }) => {
+        const media = await show(page);
+        await playing(media);
+        await command(page, 'pause');
+        await switchTo(page, other);
+        await expect(media).toHaveCount(0);
+        // Without a player, Chat leaves the commands to the rest of the page.
+        expect(await handler(page, 'play')).toBe(false);
+        expect(await handler(page, 'pause')).toBe(false);
+        await switchTo(page, channel);
+        await expect(media).toHaveCount(1);
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+        await command(page, 'play');
+        await staysPaused(media);
+      });
+    });
+  }
+});
