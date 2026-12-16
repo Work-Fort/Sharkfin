@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show } from 'solid-js';
+import { Show, onCleanup, onMount } from 'solid-js';
+import { hostMuted, watchHostNotificationsMuted } from '../lib/sound';
 
 interface SoundToggleButtonProps {
   enabled: boolean;
@@ -7,8 +8,18 @@ interface SoundToggleButtonProps {
   onToggle: () => void;
 }
 
+export const HOST_MUTED_LABEL = 'Muted in WorkFort settings';
+
 export function SoundToggleButton(props: SoundToggleButtonProps) {
-  const label = () => (props.enabled ? 'Mute notification sound' : 'Muted: enable notification sound (plays preview)');
+  onMount(() => onCleanup(watchHostNotificationsMuted()));
+
+  // While Scope mutes notifications the button shows muted and is inert:
+  // sound is managed in WorkFort settings then, and Sharkfin's stored preference stays as is.
+  const enabled = () => props.enabled && !hostMuted();
+  const label = () => {
+    if (hostMuted()) return HOST_MUTED_LABEL;
+    return props.enabled ? 'Mute notification sound' : 'Muted: enable notification sound (plays preview)';
+  };
 
   return (
     <void-button
@@ -16,12 +27,15 @@ export function SoundToggleButton(props: SoundToggleButtonProps) {
       size="sm"
       class="sf-sound-toggle"
       aria-label={label()}
-      aria-pressed={props.enabled ? 'true' : 'false'}
+      aria-pressed={enabled() ? 'true' : 'false'}
+      aria-disabled={hostMuted() ? 'true' : undefined}
       title={label()}
-      on:void-click={() => props.onToggle()}
+      on:void-click={() => {
+        if (!hostMuted()) props.onToggle();
+      }}
     >
       <Show
-        when={props.enabled}
+        when={enabled()}
         fallback={
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
@@ -37,7 +51,7 @@ export function SoundToggleButton(props: SoundToggleButtonProps) {
         </svg>
       </Show>
       <Show when={props.showLabel}>
-        <span class="sf-standalone__sound-label">{props.enabled ? 'Sound' : 'Muted'}</span>
+        <span class="sf-standalone__sound-label">{enabled() ? 'Sound' : 'Muted'}</span>
       </Show>
     </void-button>
   );
