@@ -470,6 +470,68 @@ describe('Message', () => {
     expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: 1442 });
   });
 
+  describe('View in channel', () => {
+    const viewButton = (el: HTMLElement) =>
+      el.querySelector('.sf-msg__actions void-button[aria-label="View in channel"]') as HTMLElement | null;
+
+    it('is in the action bar of a Latest feed message and opens it in its channel', () => {
+      const onNavigateDeepLink = vi.fn();
+      const el = renderInto(() => (
+        <Message
+          channel="sharkfin"
+          showChannelTag
+          messageId={77}
+          messageSeq={1442}
+          from="alice"
+          body="hello"
+          sentAt="2026-03-15T09:14:00Z"
+          onNavigateDeepLink={onNavigateDeepLink}
+        />
+      ));
+      const btn = viewButton(el);
+      expect(btn).toBeTruthy();
+      expect(btn!.getAttribute('size')).toBe('sm');
+      expect(btn!.getAttribute('variant')).toBe('ghost');
+      expect(btn!.textContent!.trim()).toBe('View');
+      // After Reply ▾, the last item in the bar.
+      expect(el.querySelector('.sf-msg__actions')!.lastElementChild).toBe(btn);
+      btn!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: 1442, messageId: undefined });
+    });
+
+    it('falls back to the message id when the message has no seq', () => {
+      const onNavigateDeepLink = vi.fn();
+      const el = renderInto(() => (
+        <Message
+          channel="sharkfin"
+          showChannelTag
+          messageId={77}
+          from="alice"
+          body="hello"
+          sentAt="2026-03-15T09:14:00Z"
+          onNavigateDeepLink={onNavigateDeepLink}
+        />
+      ));
+      viewButton(el)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: undefined, messageId: 77 });
+    });
+
+    it('is not shown in a normal channel or DM view', () => {
+      const el = renderInto(() => (
+        <Message
+          channel="sharkfin"
+          messageId={77}
+          messageSeq={1442}
+          from="alice"
+          body="hello"
+          sentAt="2026-03-15T09:14:00Z"
+          onNavigateDeepLink={vi.fn()}
+        />
+      ));
+      expect(viewButton(el)).toBeNull();
+    });
+  });
+
   it('renders reaction pills with reactor tooltips and handles cancelable void-change toggle', () => {
     const onToggleReaction = vi.fn();
     const el = renderInto(() => (
