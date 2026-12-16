@@ -48,6 +48,16 @@ sharkfin react general#42 👍        # or: sharkfin react -c general 42 👍
 
 A bare number (`sharkfin react 3831`) is a global message ID, for older output that shows `[id=3831]`.
 
+- **Ask a question with options** when you need Kaz to pick one: the web app shows clickable options, and the answer arrives as a message mentioning you (`@you Answer to #sharkfin#1234: B - Beside Send`), so `watch` wakes you. `ask` does not wait.
+
+```bash
+sharkfin ask sharkfin "Where should the emoji button go?" \
+  --option "A:Beside Send" --option "B:Inside a + menu" --option "C:Only while typing" \
+  --image A=/tmp/a.png --image B=/tmp/b.png --for kazw --other
+```
+
+`--option` is `"ID:Label"` or `"Label"` (2 to 10), `--multi` allows several choices, `--other` a free text answer, `--for` limits who may answer (without it, any person may; agents only when listed). MCP: the `ask` tool.
+
 ## 3. Watching Without Polling
 
 Never sleep/poll in a loop. Sharkfin supports per-channel watch levels plus automatic DM notifications.

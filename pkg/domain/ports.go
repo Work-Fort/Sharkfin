@@ -84,6 +84,13 @@ type MessageStore interface {
 	AddReaction(messageID int64, identityID string, emoji string) (bool, error)
 	RemoveReaction(messageID int64, identityID string, emoji string) (bool, error)
 	ListReactions(messageID int64) ([]ReactionGroup, error)
+	// AnswerPrompt stores an answer to a question and its answer message in
+	// one transaction. It returns ErrPromptAnswered, storing nothing, when
+	// the question already has an answer (kind "question") or the responder
+	// already answered (other kinds).
+	AnswerPrompt(a NewPromptAnswer, reply NewMessage) (PromptResponse, SendResult, error)
+	// ListPromptResponses returns the answers to a message, oldest first.
+	ListPromptResponses(messageID int64) ([]PromptResponse, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)

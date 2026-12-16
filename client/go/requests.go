@@ -450,3 +450,39 @@ func (c *Client) Register(ctx context.Context) error {
 	_, err := c.httpDo(ctx, http.MethodPost, "/api/v1/auth/register", nil, nil)
 	return err
 }
+
+// Ask posts a question with 2 to 10 options. It does not wait: the answer
+// arrives as a message that mentions the caller.
+func (c *Client) Ask(ctx context.Context, channel, question string, opts AskOpts) (*AskResult, error) {
+	d := map[string]any{
+		"channel": channel, "question": question, "options": opts.Options,
+		"multi": opts.Multi, "other": opts.Other, "for": opts.For, "attachment_ids": opts.AttachmentIDs,
+	}
+	raw, err := c.request(ctx, "ask", d)
+	if err != nil {
+		return nil, err
+	}
+	var out AskResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Answer answers the question #channel#seq. otherText is nil without a
+// free text answer.
+func (c *Client) Answer(ctx context.Context, channel string, seq int64, choices []string, otherText *string) (*AnswerResult, error) {
+	d := map[string]any{"channel": channel, "seq": seq, "choices": choices}
+	if otherText != nil {
+		d["other_text"] = *otherText
+	}
+	raw, err := c.request(ctx, "a2ui_respond", d)
+	if err != nil {
+		return nil, err
+	}
+	var out AnswerResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
