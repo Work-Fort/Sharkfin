@@ -30,3 +30,12 @@ func (e Event) AsPresence() (*PresenceUpdate, error) {
 	}
 	return &p, nil
 }
+
+// AsPromptResponse decodes an a2ui.responded event.
+func (e Event) AsPromptResponse() (*AnswerResult, error) {
+	var r AnswerResult
+	if err := json.Unmarshal(e.Data, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}

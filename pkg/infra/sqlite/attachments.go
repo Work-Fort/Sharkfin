@@ -218,6 +218,13 @@ func (s *Store) DeleteAttachmentRow(id string) error {
 
 // loadAttachments populates Attachments for a slice of messages in one query.
 func (s *Store) loadAttachments(messages []domain.Message) error {
+	if err := s.loadAttachmentsOnly(messages); err != nil {
+		return err
+	}
+	return loadPromptResponses(s.db, messages)
+}
+
+func (s *Store) loadAttachmentsOnly(messages []domain.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}

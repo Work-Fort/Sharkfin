@@ -1411,3 +1411,35 @@ void-compose-input-suggestions > void-option[active] {
   display: flex;
   flex-shrink: 0;
 }
+
+/* Questions in chat (A2UI card): layout only, the surface draws its own Voidable components. */
+.sf-question {
+  max-width: 40rem;
+  margin-block: var(--void-space-xs);
+}
+.sf-question__surface[hidden] {
+  display: none;
+}
+.sf-question--pictures .sf-question__surface {
+  max-width: 100%;
+}
+.sf-question__picture,
+.sf-question__image {
+  display: block;
+  width: 12rem;
+  max-width: 100%;
+}
+.sf-question__note,
+.sf-question__error {
+  margin: var(--void-space-xs) 0 0;
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+.sf-question__error {
+  color: var(--void-color-error, var(--void-color-text));
+}
+.sf-question__picture img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+}

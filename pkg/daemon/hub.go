@@ -853,3 +853,68 @@ func (h *Hub) IsListening(username string, grace time.Duration) bool {
 	last, ok := h.lastWatcher[username]
 	return ok && now.Sub(last) < grace
 }
+
+// BroadcastPromptResponse sends a2ui.responded to every connected client that
+// may read the question's channel, then publishes it on the bus.
+func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store domain.Store) {
+	d := map[string]interface{}{
+		"channel":      ev.ChannelName,
+		"channel_type": ev.ChannelType,
+		"message_id":   ev.MessageID,
+		"seq":          ev.MessageSeq,
+		"response":     ev.Response,
+	}
+	if ev.ChannelUUID != "" {
+		d["channel_uuid"] = ev.ChannelUUID
+	}
+	data, _ := json.Marshal(wsEnvelope{Type: domain.EventPromptResponded, D: d})
+
+	type target struct {
+		username     string
+		identityID   string
+		authIdentity auth.Identity
+	}
+	h.mu.RLock()
+	polRel := h.policy
+	targets := make([]target, 0, len(h.clients))
+	for _, conns := range h.clients {
+		for client := range conns {
+			targets = append(targets, target{client.username, client.identityID, client.authIdentity})
+			break
+		}
+	}
+	h.mu.RUnlock()
+
+	isPublic := ev.ChannelType == "channel" && ev.ChannelPublic
+	eligible := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, isPublic, "read") {
+			continue
+		}
+		if isPublic {
+			eligible[t.username] = true
+			continue
+		}
+		if isMember, err := store.IsChannelMember(ev.ChannelID, t.identityID); err == nil && isMember {
+			eligible[t.username] = true
+		}
+	}
+
+	h.mu.RLock()
+	for uname, conns := range h.clients {
+		if !eligible[uname] {
+			continue
+		}
+		for client := range conns {
+			select {
+			case client.send <- data:
+			default:
+			}
+		}
+	}
+	h.mu.RUnlock()
+
+	if h.bus != nil {
+		h.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+	}
+}

@@ -98,6 +98,9 @@ func (m IdentityMetadata) JSON() string {
 // takes precedence and is validated. Metadata that is not a JSON object cannot
 // carry a snapshot and is returned unchanged.
 func StampSenderMetadata(message, sender *string) (*string, error) {
+	if err := RejectReservedMetadata(message); err != nil {
+		return nil, err
+	}
 	var obj map[string]json.RawMessage
 	if message != nil {
 		if err := json.Unmarshal([]byte(*message), &obj); err != nil {

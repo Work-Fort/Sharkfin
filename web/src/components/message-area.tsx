@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import type { AnswerOutcome } from '../lib/question';
 import type { Handle, Message as Msg, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
@@ -24,6 +25,9 @@ interface MessageAreaProps {
   infoMessageId?: number | null;
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
+  /** Answers a question card; missing makes cards read-only. */
+  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  currentUserType?: string;
   refreshLink?: RefreshLink;
   readCursors?: ReadCursor[];
   currentUsername?: string;
@@ -664,6 +668,10 @@ export function MessageArea(props: MessageAreaProps) {
                     reactions={row().reactions}
                     canReact={props.canReact}
                     onToggleReaction={props.onToggleReaction}
+                    metadata={row().metadata}
+                    promptResponses={row().promptResponses}
+                    onAnswer={props.onAnswer}
+                    currentUserType={props.currentUserType}
                     currentUsername={props.currentUsername}
                     knownUsers={props.knownUsers}
                     usersByName={props.usersByName}

@@ -300,6 +300,9 @@ type Message struct {
 	MentionsExplicit bool
 	Reactions        []ReactionGroup
 	Metadata         *string // JSON string, nullable
+	// PromptResponses are the answers to a question message (hydrated on
+	// read paths; empty for other messages).
+	PromptResponses []PromptResponse
 	// Attachments are hydrated by the store on read paths (ordered by position).
 	Attachments []Attachment
 	CreatedAt   time.Time
@@ -496,7 +499,20 @@ const (
 	EventReadCursorUpdated = "read_cursor.updated"
 	EventReactionAdded     = "reaction.added"
 	EventReactionRemoved   = "reaction.removed"
+	EventPromptResponded   = "a2ui.responded"
 )
+
+// PromptRespondedEvent is the EventBus payload emitted when a question is answered.
+type PromptRespondedEvent struct {
+	ChannelID     int64
+	ChannelUUID   string
+	ChannelName   string
+	ChannelType   string
+	ChannelPublic bool
+	MessageID     int64
+	MessageSeq    int64
+	Response      PromptResponse
+}
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.
 type ReactionEvent struct {

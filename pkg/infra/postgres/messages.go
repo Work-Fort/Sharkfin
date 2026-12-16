@@ -85,7 +85,18 @@ func (s *Store) insertMessage(m domain.NewMessage) (int64, int64, error) {
 		return 0, 0, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
+	msgID, seq, err := insertMessageTx(tx, m)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("commit: %w", err)
+	}
+	return msgID, seq, nil
+}
 
+// insertMessageTx stores m, its mentions and attachments inside tx.
+func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 	if m.ThreadID != nil {
 		var parentChannelID int64
 		var parentThreadID *int64
@@ -136,10 +147,6 @@ func (s *Store) insertMessage(m domain.NewMessage) (int64, int64, error) {
 
 	if err := bindAttachments(tx, msgID, m.IdentityID, m.ChannelID, m.AttachmentIDs); err != nil {
 		return 0, 0, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return 0, 0, fmt.Errorf("commit: %w", err)
 	}
 	return msgID, seq, nil
 }

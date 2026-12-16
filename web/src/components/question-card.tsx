@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: Apache-2.0
+// A question in chat: an A2UI card (the strict Voidable A2UI surface) built from the message's `a2ui_prompt`.
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
+import { render } from 'solid-js/web';
+import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import { formatFullTimestamp, formatTime } from '../lib/date';
+import {
+  ATTACHMENT_SCHEME,
+  QUESTION_SURFACE_ID,
+  answerFromAction,
+  buildQuestionSurface,
+  canAnswerQuestion,
+  describeAnswer,
+  type AnswerOutcome,
+} from '../lib/question';
+import { QuestionImage, type RefreshLink, type ViewerSender } from './attachments';
+
+type SurfaceModule = typeof import('@voidable/a2ui');
+type SurfaceElement = HTMLElement & {
+  payload: unknown;
+  strict: boolean;
+  allowPasswordFields: boolean;
+  renderers?: Record<string, unknown>;
+  updateComplete?: Promise<unknown>;
+};
+
+let loading: Promise<SurfaceModule> | null = null;
+/** Loads the A2UI surface the first time a question is on screen, so Chat doesn't open more slowly. */
+export function loadQuestionSurface(): Promise<SurfaceModule> {
+  loading ??= Promise.all([import('@voidable/a2ui'), import('@voidable/a2ui/styles.css')]).then(([m]) => m);
+  loading.catch(() => {
+    loading = null;
+  });
+  return loading;
+}
+
+export interface QuestionCardProps {
+  messageId?: number;
+  prompt: Prompt;
+  responses?: PromptResponse[];
+  currentUsername?: string;
+  currentUserType?: string;
+  attachments?: Attachment[];
+  refreshLink?: RefreshLink;
+  /** Lightbox group: the message's, so option pictures open with its other images. */
+  group: string;
+  sender?: ViewerSender;
+  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  /** The plain text, shown until the card has loaded, or if it can't be shown. */
+  fallback: JSX.Element;
+}
+
+function errorText(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/already answered/i.test(msg)) return 'Someone else answered first.';
+  return msg ? `Couldn't send your answer: ${msg}` : "Couldn't send your answer.";
+}
+
+export function QuestionCard(props: QuestionCardProps) {
+  let host!: HTMLDivElement;
+  const [ready, setReady] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  const [sending, setSending] = createSignal(false);
+  const [error, setError] = createSignal('');
+  // A conflict's winning answer, until the push or history brings it.
+  const [won, setWon] = createSignal<PromptResponse | null>(null);
+
+  const response = () => props.responses?.[0] ?? won() ?? null;
+  const allowed = () =>
+    props.messageId != null && Boolean(props.onAnswer) &&
+    canAnswerQuestion(props.prompt, props.currentUsername, props.currentUserType);
+  const interactive = () => allowed() && !response() && !sending();
+  const chosen = createMemo(() => new Set(response()?.choices ?? []));
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }));
+
+  // Option pictures: Solid image components in hosts the surface's Image renderer hands back, kept per attachment.
+  const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  onCleanup(() => {
+    for (const p of pictures.values()) p.dispose();
+    pictures.clear();
+  });
+  function picture(id: string, description: string): HTMLElement | null {
+    const cached = pictures.get(id);
+    if (cached) return cached.node;
+    const attachment = props.attachments?.find((a) => a.id === id);
+    if (!attachment) return null;
+    const node = document.createElement('div');
+    node.className = 'sf-question__picture';
+    const dispose = render(
+      () => (
+        <QuestionImage
+          attachment={props.attachments?.find((a) => a.id === id) ?? attachment}
+          group={props.group}
+          refreshLink={props.refreshLink}
+          sender={props.sender}
+          caption={description}
+        />
+      ),
+      node,
+    );
+    pictures.set(id, { node, dispose });
+    return node;
+  }
+
+  let surface: SurfaceElement | undefined;
+  onMount(() => {
+    loadQuestionSurface().then(
+      (mod) => {
+        if (!host.isConnected && !host.parentNode) return;
+        const el = document.createElement('void-a2ui-surface') as SurfaceElement;
+        el.strict = true;
+        el.allowPasswordFields = false;
+        el.renderers = {
+          Image: (node: { componentId: string; properties?: Record<string, unknown> }, ctx: unknown, depth: number) => {
+            const props = mod.readProps(node as never) as Record<string, unknown>;
+            const url = mod.unwrapString(props.url);
+            if (url.startsWith(ATTACHMENT_SCHEME)) {
+              return picture(url.slice(ATTACHMENT_SCHEME.length), mod.unwrapString(props.description)) ?? '';
+            }
+            return mod.defaultRenderers.Image(node as never, ctx as never, depth);
+          },
+        };
+        el.addEventListener('void-a2ui-error', () => setFailed(true));
+        el.addEventListener('void-a2ui-action', (e) => {
+          const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
+          void answer(detail.name, detail.context ?? {});
+        });
+        surface = el;
+        el.payload = payload();
+        host.appendChild(el);
+        void Promise.resolve(el.updateComplete).then(() => setReady(true));
+      },
+      () => setFailed(true),
+    );
+  });
+  createEffect(() => {
+    const p = payload();
+    // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
+    if (surface) surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
+  });
+
+  async function answer(name: string, context: Record<string, unknown>): Promise<void> {
+    // Checked and set before anything waits: a double click sends once.
+    if (!interactive() || props.messageId == null || !props.onAnswer) return;
+    const req = answerFromAction(props.prompt, name, context);
+    if ('error' in req) {
+      setError(req.error);
+      return;
+    }
+    setSending(true);
+    setError('');
+    try {
+      const res = await props.onAnswer(props.messageId, req);
+      if (res?.response) setWon(res.response);
+      if (res?.conflict) setError('Someone else answered first.');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const forText = () => (props.prompt.for?.length ? props.prompt.for.map((u) => `@${u}`).join(', ') : 'any person');
+
+  return (
+    <div
+      class="sf-question"
+      classList={{
+        'sf-question--locked': Boolean(response()),
+        'sf-question--readonly': !allowed(),
+        'sf-question--pictures': props.prompt.options.some((o) => o.image),
+      }}
+      data-question-state={response() ? 'answered' : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
+      aria-busy={sending() || undefined}
+    >
+      <Show when={!ready() || failed()}>{props.fallback}</Show>
+      <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`Question: ${props.prompt.question}`} />
+      <Show when={ready() && !failed()}>
+        <Show
+          when={response()}
+          fallback={
+            <Show when={!allowed()}>
+              <p class="sf-question__note">For {forText()} to answer.</p>
+            </Show>
+          }
+        >
+          {(r) => (
+            <p class="sf-question__note" role="status">
+              Answered by <strong>@{r().responder}</strong>
+              <Show when={r().respondedAt}>
+                {' '}
+                <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
+                  at {formatTime(r().respondedAt)}
+                </time>
+              </Show>
+              : {describeAnswer(props.prompt, r())}
+            </p>
+          )}
+        </Show>
+        <Show when={error()}>
+          <p class="sf-question__error" role="alert">
+            {error()}
+          </p>
+        </Show>
+      </Show>
+    </div>
+  );
+}
