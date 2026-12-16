@@ -20,6 +20,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+
+	"github.com/Work-Fort/sharkfin/cmd/internal/authheader"
 )
 
 // NewMCPBridgeCmd creates the mcp-bridge subcommand.
@@ -148,7 +150,7 @@ type bridge struct {
 
 func (b *bridge) applyAuthHeader(h http.Header) {
 	if b.apiKey != "" {
-		h.Set("Authorization", "ApiKey-v1 "+b.apiKey)
+		h.Set("Authorization", authheader.ForAPIKey(b.apiKey))
 	}
 }
 

@@ -15,6 +15,10 @@
 //     does not need the WS event channel. No goroutines, no Dial
 //     step, no reconnection state.
 //
+// Both authenticate with WithAPIKey, which takes Sharkfin's own keys
+// ("sfk_") and sessions ("sf_sess_") as well as keys from an external
+// identity service, and picks the matching Authorization scheme.
+//
 // Usage (WebSocket):
 //
 //	c, err := client.Dial(ctx, "ws://localhost:16000/ws", client.WithAPIKey(tok))

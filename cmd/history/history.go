@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/authheader"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
@@ -223,7 +224,7 @@ func resolveAuth(opts *options) (string, error) {
 		return "Bearer " + tok, nil
 	}
 	if key := firstNonEmpty(opts.apiKey, os.Getenv("SHARKFIN_API_KEY")); key != "" {
-		return "ApiKey-v1 " + key, nil
+		return authheader.ForAPIKey(key), nil
 	}
 	if opts.clientCert != "" {
 		return "", nil

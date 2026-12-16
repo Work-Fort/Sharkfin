@@ -29,6 +29,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/authheader"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/media"
@@ -157,7 +158,7 @@ authority errors when using system CA roots so OS trust rotations take effect.`,
 	pflags.StringVar(&opts.token, "token", "", "Bearer token (OIDC JWT or sf_sess_/sfk_ token)")
 	pflags.StringVar(&opts.tokenFile, "token-file", "", "Path to file containing Bearer token")
 	pflags.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file (defaults to workspace .sharkfin/ or XDG)")
-	pflags.StringVar(&opts.apiKey, "api-key", "", "API key for Authorization: ApiKey-v1")
+	pflags.StringVar(&opts.apiKey, "api-key", "", "API key (sfk_/sf_sess_ keys are sent as Bearer, others as ApiKey-v1)")
 	pflags.StringVar(&opts.clientCert, "client-cert", "", "Client TLS certificate PEM path for mTLS")
 	pflags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
 	pflags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
@@ -472,7 +473,7 @@ func buildAuthHeader(opts *watchOptions) (http.Header, error) {
 	if tok != "" {
 		hdr.Set("Authorization", "Bearer "+tok)
 	} else if opts.apiKey != "" {
-		hdr.Set("Authorization", "ApiKey-v1 "+opts.apiKey)
+		hdr.Set("Authorization", authheader.ForAPIKey(opts.apiKey))
 	}
 	return hdr, nil
 }

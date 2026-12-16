@@ -3,6 +3,7 @@ module github.com/Work-Fort/sharkfin-e2e
 go 1.25.0
 
 require (
+	github.com/Work-Fort/sharkfin/client/go v0.0.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.8.0
 	github.com/lestrrat-go/jwx/v2 v2.1.6
@@ -25,3 +26,6 @@ require (
 	golang.org/x/sys v0.31.0 // indirect
 	golang.org/x/text v0.29.0 // indirect
 )
+
+// Test the Go client from this checkout, not a released version.
+replace github.com/Work-Fort/sharkfin/client/go => ../../client/go

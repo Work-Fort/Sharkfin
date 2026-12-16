@@ -72,7 +72,10 @@ func WithLogger(l *slog.Logger) Option {
 	return func(o *clientOpts) { o.logger = l }
 }
 
-// WithAPIKey sets an API key for authentication.
+// WithAPIKey sets the key used to authenticate every WebSocket and HTTP
+// request. The Authorization scheme follows from the key: Sharkfin's own
+// keys ("sfk_") and sessions ("sf_sess_") are sent as Bearer, any other key
+// as ApiKey-v1.
 func WithAPIKey(k string) Option {
 	return func(o *clientOpts) { o.apiKey = k }
 }
@@ -149,9 +152,7 @@ func Dial(ctx context.Context, url string, opts ...Option) (*Client, error) {
 	}
 
 	header := http.Header{}
-	if o.apiKey != "" {
-		header.Set("Authorization", "ApiKey-v1 "+o.apiKey)
-	}
+	setAuth(header, o.apiKey)
 
 	conn, _, err := dialer.DialContext(ctx, url, header)
 	if err != nil {
@@ -263,9 +264,7 @@ func (c *Client) cleanupPending() {
 
 func (c *Client) reconnectLoop() {
 	header := http.Header{}
-	if c.opts.apiKey != "" {
-		header.Set("Authorization", "ApiKey-v1 "+c.opts.apiKey)
-	}
+	setAuth(header, c.opts.apiKey)
 
 	for attempt := 0; ; attempt++ {
 		if c.closed.Load() {
