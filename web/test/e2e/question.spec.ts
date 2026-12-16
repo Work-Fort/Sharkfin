@@ -1,8 +1,8 @@
 // Questions in chat (A2UI cards), against a real daemon: answer, lock, read-only, live update, pictures.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig, openScopeHost } from './scope-host';
-import { png, request } from './files';
+import { imageLoaded, png, request } from './files';
 
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
@@ -34,6 +34,16 @@ async function open(page: Page, channel: string, token: string): Promise<void> {
 
 const card = (page: Page) => page.locator('.sf-question').last();
 const option = (page: Page, name: string) => card(page).getByRole('button', { name });
+
+/** The colour at the middle of a picture, as it is drawn on screen. */
+async function centreColour(page: Page, img: Locator): Promise<number[]> {
+  return page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    return [...ctx.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data].slice(0, 3);
+  }, (await img.screenshot()).toString('base64'));
+}
 
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
@@ -118,8 +128,9 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await page.goto('about:blank');
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
-  for (const [i, name] of ['red.png', 'blue.png'].entries()) {
-    const f = await png(page, name, 640 + i * 10, 400);
+  const colours = { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] } as const;
+  for (const [i, name] of (['red.png', 'blue.png'] as const).entries()) {
+    const f = await png(page, name, 640 + i * 10, 400, `rgb(${colours[name].join(',')})`);
     const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${name}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
@@ -138,6 +149,18 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   const pics = card(page).locator('.sf-question__picture img');
   await expect(pics).toHaveCount(2);
   await expect.poll(async () => (await pics.first().boundingBox())?.width ?? 0).toBeGreaterThan(100);
+  // Each option shows its own picture: its file, in its colour, above its button.
+  for (const [i, [label, file]] of ([['A: Red', 'red.png'], ['B: Blue', 'blue.png']] as const).entries()) {
+    const rgb = colours[file];
+    const picture = card(page).locator('void-image').filter({ hasText: label });
+    await expect(picture.locator('img')).toHaveAttribute('alt', file);
+    await expect(card(page).locator('void-image').nth(i).locator('img')).toHaveAttribute('alt', file);
+    await imageLoaded(picture.locator('img'));
+    const got = await centreColour(page, picture.locator('img'));
+    for (const [c, want] of rgb.entries()) expect(Math.abs(got[c]! - want), `${label}: ${got}`).toBeLessThan(24);
+    const [pic, button] = [await picture.boundingBox(), await option(page, label).boundingBox()];
+    expect(Math.abs(pic!.x + pic!.width / 2 - (button!.x + button!.width / 2)), `${label} picture above its button`).toBeLessThan(pic!.width / 2);
+  }
   await shot(page, 'pictures');
   await card(page).getByRole('button', { name: /View image/ }).first().click();
   const viewer = page.getByRole('dialog', { name: 'Image viewer' });

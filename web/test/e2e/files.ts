@@ -58,19 +58,19 @@ export async function post(channel: string, body: string, files: TestFile[], tok
   await request('send_message', { channel, body, attachment_ids: ids }, token);
 }
 
-/** A picture drawn in the page, as a file. */
-export async function png(page: Page, name: string, width: number, height: number): Promise<TestFile> {
+/** A picture drawn in the page, as a file, filled with one colour. */
+export async function png(page: Page, name: string, width: number, height: number, color = '#3b82f6'): Promise<TestFile> {
   const data = await page.evaluate(
-    ([w, h]) => {
+    ([w, h, c]) => {
       const canvas = document.createElement('canvas');
-      canvas.width = w!;
-      canvas.height = h!;
+      canvas.width = w as number;
+      canvas.height = h as number;
       const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(0, 0, w!, h!);
+      ctx.fillStyle = c as string;
+      ctx.fillRect(0, 0, w as number, h as number);
       return canvas.toDataURL('image/png').split(',')[1]!;
     },
-    [width, height],
+    [width, height, color] as const,
   );
   return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
 }
