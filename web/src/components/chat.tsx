@@ -677,6 +677,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 onToggleReaction={(messageId, emoji) =>
                   void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
                 }
+                refreshLink={stores.attachmentLinks?.refresh}
                 readCursors={readCursors()}
                 currentUsername={activeUsername()}
                 highlightMessageId={highlightMessageId()}
@@ -768,6 +769,8 @@ function ChatContent(props: { route?: string; username?: string }) {
                 users={users.users()}
                 handles={handles()}
                 channels={channels.channels()}
+                uploads={stores.media ? uploads : undefined}
+                media={stores.media}
               />
             </Show>
           </div>
@@ -872,6 +875,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   canReact={canSend()}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
                   currentUsername={activeUsername()}
+                  refreshLink={stores.attachmentLinks?.refresh}
                   hasMore={feed!.hasMore()}
                   loadingOlder={feed!.loadingOlder()}
                   onLoadOlder={feed!.loadOlder}

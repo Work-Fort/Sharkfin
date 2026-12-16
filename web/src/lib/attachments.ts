@@ -38,3 +38,19 @@ export function withAttachmentUrls<T extends Message>(messages: T[], urls: Attac
       : m,
   );
 }
+
+/** Stands in for the text of a message that only has files, where the files can't be shown. */
+export function attachmentSummary(attachments: Attachment[] | undefined): string {
+  const [first, ...rest] = attachments ?? [];
+  if (!first) return '';
+  return rest.length === 0 ? first.filename : `${first.filename} and ${rest.length} more file${rest.length === 1 ? '' : 's'}`;
+}
+
+/** How an attachment is shown in a message. Only types the server allows inline are ever rendered. */
+export type AttachmentKind = 'image' | 'video' | 'audio' | 'file';
+
+export function attachmentKind(a: Pick<Attachment, 'contentType' | 'inline'>): AttachmentKind {
+  if (!a.inline || /^image\/svg/i.test(a.contentType)) return 'file';
+  const family = /^(image|video|audio)\//i.exec(a.contentType)?.[1];
+  return (family?.toLowerCase() as AttachmentKind | undefined) ?? 'file';
+}

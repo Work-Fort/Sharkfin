@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { SharkfinClient } from '@workfort/sharkfin-client';
+import { SharkfinClient, type ClientOptions } from '@workfort/sharkfin-client';
 
 /**
  * Derive the WebSocket URL from the current page URL.
@@ -30,12 +30,39 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
+/** HTTP address of the daemon on the page's own origin, which on desktop is "tauri://localhost". */
+export function getBaseUrl(): string {
+  // Not location.origin: that is "null" for custom schemes in some engines.
+  return `${location.protocol}//${location.host}${getApiBaseUrl()}`;
+}
+
+declare global {
+  interface Window {
+    /** Set by Scope's desktop app, whose normal address can't stream media. Absent on the web. */
+    __WORKFORT_MEDIA__?: {
+      baseUrl(fort: string, service: string): string;
+      /** Secret. For POST and DELETE to `baseUrl` only. */
+      uploadHeaders: Record<string, string>;
+    };
+  }
+}
+
+/** Where attachments are uploaded, deleted and loaded, if not at getBaseUrl(). */
+export function getMediaOptions(): Pick<ClientOptions, 'mediaBaseUrl' | 'uploadHeaders'> {
+  const fort = location.pathname.match(/^\/forts\/([^/]+)/)?.[1];
+  const media = window.__WORKFORT_MEDIA__;
+  if (!media || !fort) return {};
+  return { mediaBaseUrl: media.baseUrl(fort, 'sharkfin'), uploadHeaders: media.uploadHeaders };
+}
+
 let _client: SharkfinClient | null = null;
 
 /** Get or create the singleton SharkfinClient. */
 export function getClient(): SharkfinClient {
   if (!_client) {
     _client = new SharkfinClient(getWebSocketUrl(), {
+      baseUrl: getBaseUrl(),
+      ...getMediaOptions(),
       reconnect: (attempt) => Math.min(1000 * 2 ** attempt, 5000),
     });
   }

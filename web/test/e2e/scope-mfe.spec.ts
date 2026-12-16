@@ -7,6 +7,8 @@
 // (and the WebSocket to /ws) the way Scope's BFF does, so the remote's own
 // base-URL handling is exercised end to end.
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { createServer, request as httpRequest } from 'http';
+import type { AddressInfo } from 'net';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -328,3 +330,79 @@ async function report(testInfo: TestInfo, slug: string, metrics: unknown, screen
   // Surfaces as a check-run annotation on GitHub, readable without log access.
   if (process.env.GITHUB_ACTIONS) console.log(`::notice title=compose metrics (${slug})::${json}`);
 }
+
+/**
+ * Stands in for the desktop app's media proxy: another origin, which forwards to the daemon and
+ * wants a secret header on POST and DELETE only.
+ */
+async function startMediaProxy(token: string) {
+  const { daemonAddr } = getConfig();
+  const seen: { method: string; path: string; secret: boolean }[] = [];
+  const server = createServer((req, res) => {
+    const path = req.url!.slice(BFF.length);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, x-media-secret');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE');
+    if (req.method === 'OPTIONS') return void res.writeHead(204).end();
+    const secret = req.headers['x-media-secret'] === 's3cret';
+    seen.push({ method: req.method!, path, secret });
+    if (req.method !== 'GET' && !secret) return void res.writeHead(403).end();
+    const headers = { ...req.headers, authorization: `Bearer ${token}`, host: daemonAddr };
+    const out = httpRequest(`http://${daemonAddr}${path}`, { method: req.method, headers }, (reply) => {
+      res.writeHead(reply.statusCode!, reply.headers);
+      reply.pipe(res);
+    });
+    out.on('error', () => res.destroy());
+    req.pipe(out);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { port: (server.address() as AddressInfo).port, seen, close: () => server.close() };
+}
+
+test('uses the desktop app\'s media address for uploads, deletes and links only', async ({ page }) => {
+  const proxy = await startMediaProxy(getConfig().aliceToken);
+  try {
+    await page.addInitScript((port) => {
+      window.__WORKFORT_MEDIA__ = {
+        baseUrl: (fort, service) => `http://127.0.0.1:${port}/forts/${fort}/api/${service}`,
+        uploadHeaders: { 'X-Media-Secret': 's3cret' },
+      };
+    }, proxy.port);
+    const toPage: string[] = [];
+    page.on('request', (r) => {
+      if (new URL(r.url()).port !== String(proxy.port)) {
+        toPage.push(`${r.method()} ${r.url()} ${JSON.stringify(r.headers())}`);
+      }
+    });
+    await openScopeHost(page);
+    const pick = async (name: string) => {
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: 'Attach files' }).click();
+      await (await chooser).setFiles({ name, mimeType: 'video/webm', buffer: clip });
+      await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
+      await expect(page.locator('void-file-chip [role="progressbar"]')).toHaveCount(0);
+    };
+    const clip = readFileSync(join(WEB_ROOT, 'test', 'e2e', 'fixtures', 'clip.webm'));
+    await pick('unwanted.webm');
+    await page.getByRole('button', { name: 'Remove unwanted.webm' }).click();
+    await expect.poll(() => proxy.seen.some((r) => r.method === 'DELETE')).toBe(true);
+    await pick('clip.webm');
+    await page.locator('void-compose-input textarea').fill('from the desktop');
+    await page.keyboard.press('Enter');
+
+    const video = page.locator('.sf-msg').last().locator('video');
+    await expect(video).toHaveAttribute('src', new RegExp(`^http://127\\.0\\.0\\.1:${proxy.port}${BFF}/media/`));
+    await expect.poll(() => proxy.seen.some((r) => r.method === 'GET')).toBe(true);
+    expect(proxy.seen.filter((r) => r.method === 'GET' && (r.secret || !r.path.startsWith('/media/')))).toEqual([]);
+    expect(proxy.seen.filter((r) => r.method !== 'GET').map((r) => [r.method, r.secret])).toEqual([
+      ['POST', true],
+      ['DELETE', true],
+      ['POST', true],
+    ]);
+    expect(toPage.filter((r) => /s3cret|\/attachments|\/media\/(?!config)/i.test(r))).toEqual([]);
+    expect(toPage.some((r) => r.includes('/api/v1/media/config'))).toBe(true);
+    expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('s3cret');
+  } finally {
+    proxy.close();
+  }
+});

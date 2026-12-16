@@ -147,3 +147,52 @@ describe("uploadAttachment with onProgress", () => {
     expect(FakeXHR.created).toBe(before);
   });
 });
+
+describe("mediaBaseUrl and uploadHeaders", () => {
+  const MEDIA = "http://127.0.0.1:4000/forts/x/api/sharkfin";
+  const secret = { "X-Upload-Secret": "s3cret" };
+  const reply = () => vi.fn(async (_url: string, _init?: RequestInit) => new Response(ok, { status: 200 }));
+  const make = (opts: object, fetchImpl: ReturnType<typeof reply>) => {
+    vi.stubGlobal("XMLHttpRequest", FakeXHR);
+    return new SharkfinClient("wss://h/forts/x/api/sharkfin/ws", { fetch: fetchImpl as unknown as typeof fetch, ...opts });
+  };
+  const sentTo = (f: ReturnType<typeof reply>) =>
+    f.mock.calls.map(([url, init]) => [url.split("/api/v1/")[0], new Headers(init?.headers).get("X-Upload-Secret")]);
+
+  it("sends uploads and deletes to the media address with the headers, and nothing else", async () => {
+    const f = reply();
+    const client = make({ mediaBaseUrl: MEDIA + "/", uploadHeaders: secret }, f);
+    const viaXHR = client.uploadAttachment("general", file(), { onProgress: () => {} });
+    const xhr = FakeXHR.last;
+    xhr.reply(201, ok);
+    expect(xhr.url.startsWith(`${MEDIA}/api/v1/channels/general/attachments?`)).toBe(true);
+    expect(xhr.headers["x-upload-secret"]).toBe("s3cret");
+    expect((await viaXHR).url).toBe(`${MEDIA}/media/a1?sig=x`);
+
+    await client.uploadAttachment("general", file());
+    await client.deletePendingAttachment("general", "a1");
+    await client.mediaConfig();
+    await client.getMessageBySeq("general", 1);
+    expect(sentTo(f)).toEqual([
+      [MEDIA, "s3cret"],
+      [MEDIA, "s3cret"],
+      ["https://h/forts/x/api/sharkfin", null],
+      ["https://h/forts/x/api/sharkfin", null],
+    ]);
+    // A redirect would carry the headers to another address.
+    expect(f.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error", undefined, undefined]);
+    expect(f.mock.calls.some(([url]) => url.includes("s3cret"))).toBe(false);
+    expect(client.resolveUrl("https://s3.example/a")).toBe("https://s3.example/a");
+  });
+
+  it("never sends the headers without a media address", async () => {
+    const f = reply();
+    const client = make({ uploadHeaders: secret }, f);
+    await client.uploadAttachment("general", file());
+    await client.deletePendingAttachment("general", "a1");
+    expect(sentTo(f)).toEqual([
+      ["https://h/forts/x/api/sharkfin", null],
+      ["https://h/forts/x/api/sharkfin", null],
+    ]);
+  });
+});

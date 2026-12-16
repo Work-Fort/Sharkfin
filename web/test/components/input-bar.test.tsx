@@ -513,4 +513,82 @@ describe('InputBar', () => {
     compose.dispatchEvent(extPaste);
     expect(extPaste.defaultPrevented).toBe(false);
   });
+
+  describe('files', () => {
+    const setupFiles = (over: { canUpload?: boolean; blocker?: string; ready?: boolean } = {}) => {
+      const [blocker, setBlocker] = createSignal(over.blocker);
+      const [ready, setReady] = createSignal(over.ready ?? false);
+      const uploads = {
+        items: () => [],
+        room: () => 10,
+        add: vi.fn((_channel: string, files: File[]) => ({
+          added: [],
+          rejected: files.filter((f) => f.size === 0).map((file) => ({ file, message: 'This file is empty.' })),
+        })),
+        remove: vi.fn(),
+        retry: vi.fn(),
+        sendBlocker: blocker,
+        canSend: (_: string, body: string) => !blocker() && (body.trim() !== '' || ready()),
+      };
+      const media = { canUpload: () => over.canUpload ?? true, maxUploadBytes: () => 1024 * 1024, maxAttachments: () => 10 };
+      const onSend = vi.fn();
+      const el = renderInto(() => (
+        <InputBar channel="general" onSend={onSend} uploads={uploads as never} media={media} />
+      ));
+      const submit = (value: string) => {
+        const e = new CustomEvent('void-submit', { bubbles: true, cancelable: true, detail: { value } });
+        el.querySelector('void-compose-input')!.dispatchEvent(e);
+        return e;
+      };
+      const zone = el.querySelector('void-dropzone') as any;
+      return { el, zone, uploads, onSend, submit, setBlocker, setReady };
+    };
+
+    it('has no way in when uploads are off', () => {
+      const { el, zone, uploads } = setupFiles({ canUpload: false });
+      expect(el.querySelector('[aria-label="Attach files"]')).toBeNull();
+      expect(zone.disabled).toBe(true);
+      zone.dispatchEvent(new CustomEvent('void-files', { detail: { files: [new File(['x'], 'a.txt')] } }));
+      expect(uploads.add).not.toHaveBeenCalled();
+      expect(renderInto(() => <InputBar channel="general" onSend={() => {}} />).querySelector('[aria-label="Attach files"]')).toBeNull();
+    });
+
+    it('takes any type, and lists what was refused in one drop by reason', () => {
+      const { el, zone } = setupFiles();
+      expect(zone.accept ?? zone.getAttribute('accept') ?? '').toBe('');
+      const big = (name: string) => ({ file: new File(['x'], name), reason: 'size' });
+      zone.dispatchEvent(new CustomEvent('void-reject', { detail: { rejected: [...'abcde'].map(big) } }));
+      zone.dispatchEvent(new CustomEvent('void-files', { detail: { files: [new File([], 'empty'), new File(['x'], 'ok')] } }));
+      const text = el.querySelector('.sf-upload-error')!.textContent;
+      expect(text).toContain('a, b, c and 2 more: This file is too large. The limit is 1 MB.');
+      expect(text).toContain('empty: This file is empty.');
+    });
+
+    it('allows an empty send only while files are ready', () => {
+      const { el, onSend, submit, setReady } = setupFiles();
+      const compose = el.querySelector('void-compose-input')!;
+      expect(compose.hasAttribute('allow-empty')).toBe(false);
+      submit('');
+      expect(onSend).not.toHaveBeenCalled();
+      setReady(true);
+      expect(compose.hasAttribute('allow-empty')).toBe(true);
+      submit('');
+      expect(onSend).toHaveBeenCalledWith('');
+      setReady(false);
+      expect(compose.hasAttribute('allow-empty')).toBe(false);
+    });
+
+    it('keeps the text and does not send while a file is not ready', () => {
+      const { el, onSend, submit, setBlocker } = setupFiles({ blocker: 'Wait for your files to finish uploading.' });
+      const button = el.querySelector('void-button[type="submit"]') as any;
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('title') ?? button.title).toContain('Wait for your files');
+      expect(submit('hello').defaultPrevented).toBe(true);
+      expect(onSend).not.toHaveBeenCalled();
+      setBlocker(undefined);
+      expect(button.disabled).toBe(false);
+      submit('hello');
+      expect(onSend).toHaveBeenCalledWith('hello');
+    });
+  });
 });

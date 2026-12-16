@@ -17,7 +17,10 @@ import {
   type AutocompleteTrigger,
   type MentionPresenceStatus,
 } from '../lib/mentions';
+import { tooLargeMessage, tooManyMessage, type UploadStore } from '../stores/uploads';
+import type { MediaStore } from '../stores/media';
 import { IdentityBadge } from './identity-badge';
+import { UploadTray } from './upload-tray';
 
 interface InputBarProps {
   channel: string;
@@ -30,6 +33,16 @@ interface InputBarProps {
   /** Role handles (e.g. @sharkfin) offered in @-autocomplete. */
   handles?: Handle[];
   channels?: Channel[];
+  /** Attached files. Without these there is no way to attach any. */
+  uploads?: UploadStore;
+  media?: Pick<MediaStore, 'canUpload' | 'maxUploadBytes' | 'maxAttachments'>;
+}
+
+/** Files that couldn't be attached, grouped by reason. */
+type Refusal = { message: string; names: string[] };
+
+function formatNames(names: string[]): string {
+  return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
 }
 
 type AutocompleteItem =
@@ -102,6 +115,38 @@ export function InputBar(props: InputBarProps) {
       default:
         return 'Start voice dictation';
     }
+  };
+
+  const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
+  const files = () => props.uploads?.items(props.channel) ?? [];
+  /** 0 is no limit to the dropzone: with no room left it takes the files and the upload queue refuses them. */
+  const maxFiles = () => props.uploads?.room(props.channel) ?? 0;
+  const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
+  const canSendFilesOnly = () => props.uploads?.canSend(props.channel, '') ?? false;
+
+  const [refusals, setRefusals] = createSignal<Refusal[]>([]);
+  let sameBatch = false;
+  /** Says why files weren't attached. Replaces what earlier files left, but not the rest of one drop. */
+  const refuse = (refused: { file: File; message: string }[]) => {
+    const next = sameBatch ? refusals().map((r) => ({ ...r, names: [...r.names] })) : [];
+    for (const { file, message } of refused) {
+      const same = next.find((r) => r.message === message);
+      if (same) same.names.push(file.name);
+      else next.push({ message, names: [file.name] });
+    }
+    setRefusals(next);
+    sameBatch = true;
+    queueMicrotask(() => {
+      sameBatch = false;
+    });
+  };
+  createEffect(on(() => props.channel, () => setRefusals([]), { defer: true }));
+
+  const refusalMessage = (reason: 'type' | 'size' | 'count') => {
+    if (reason === 'size') return tooLargeMessage(props.media?.maxUploadBytes());
+    if (reason === 'count') return tooManyMessage(props.media?.maxAttachments());
+    // No file types are refused, so this can only be a folder.
+    return "Folders can't be attached.";
   };
 
   const getTextarea = (): HTMLTextAreaElement | null => {
@@ -406,216 +451,276 @@ export function InputBar(props: InputBarProps) {
           );
         })()}
       </Show>
-      <div class="sf-input__row">
-        <void-compose-input
-          ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
-          class="sf-compose"
-          inline
-          rows={1}
-          attr:max-rows={maxRows()}
-          prop:maxRows={maxRows()}
-          aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-          placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-          attr:open={isOpen() ? '' : undefined}
-          prop:open={isOpen()}
-          enterkeyhint={isTouchInput() ? 'enter' : undefined}
-          attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
-          attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
-          prop:keys={isTouchInput() ? { send: [] } : null}
-          on:void-input={(e: CustomEvent<{ value: string; composing?: boolean }>) => {
-            const val = e.detail.value ?? '';
-            setDraft(val);
-            saveDraft(props.channel, val);
-            const ta = getTextarea();
-            const caret =
-              typeof composeEl?.selectionStart === 'number'
-                ? composeEl.selectionStart
-                : typeof ta?.selectionStart === 'number'
-                  ? ta.selectionStart
-                  : val.length;
-            const selEnd =
-              typeof composeEl?.selectionEnd === 'number'
-                ? composeEl.selectionEnd
-                : typeof ta?.selectionEnd === 'number'
-                  ? ta.selectionEnd
-                  : caret;
-            lastSelection = { start: caret, end: selEnd };
-            if (e.detail.composing) return;
-            syncTrigger(val, caret);
-          }}
-          on:void-selection-change={(e: CustomEvent<{ selectionStart: number; selectionEnd: number }>) => {
-            const val = composeEl?.value ?? draft();
-            lastSelection = {
-              start: e.detail.selectionStart,
-              end: e.detail.selectionEnd ?? e.detail.selectionStart,
-            };
-            syncTrigger(val, e.detail.selectionStart);
-          }}
-          on:paste={(e: ClipboardEvent) => {
-            const pasted = e.clipboardData?.getData('text/plain') ?? '';
-            const shortRef = formatPastedPermalink(pasted);
-            if (!shortRef) return;
-            e.preventDefault();
-            const ta = getTextarea();
-            const currentText = composeEl?.value ?? draft();
-            const start =
-              typeof composeEl?.selectionStart === 'number'
-                ? composeEl.selectionStart
-                : typeof ta?.selectionStart === 'number'
-                  ? ta.selectionStart
-                  : lastSelection?.start ?? currentText.length;
-            const end =
-              typeof composeEl?.selectionEnd === 'number'
-                ? composeEl.selectionEnd
-                : typeof ta?.selectionEnd === 'number'
-                  ? ta.selectionEnd
-                  : lastSelection?.end ?? start;
-            insertTextAtCursor(shortRef, { start, end });
-          }}
-          on:void-select={(e: CustomEvent<{ value: string }>) => {
-            selectSuggestion(e.detail.value);
-          }}
-          on:void-close={(e: CustomEvent<{ reason: string }>) => {
-            const reason = e.detail?.reason;
-            if (reason === 'escape' || reason === 'outside') {
-              const active = trigger();
-              if (active) setDismissedKey(`${active.kind}:${active.start}`);
-            } else if (reason === 'blur') {
-              setTrigger(null);
-            }
-          }}
-          on:void-submit={(e: CustomEvent<{ value: string }>) => {
-            const text = e.detail.value.trim();
-            lastSelection = null;
-            setDraft('');
-            clearDraft(props.channel);
-            setTrigger(null);
-            setDismissedKey('');
-            if (text) props.onSend(text);
-          }}
-        >
-          <void-compose-input-actions>
-            <Show when={voiceAvailable()}>
-              <button
-                type="button"
-                class={`sf-voice-btn${
-                  isListening()
-                    ? ' sf-voice-btn--listening'
-                    : isBusy()
-                      ? ' sf-voice-btn--busy'
-                      : voiceStatus()?.state === 'error'
-                        ? ' sf-voice-btn--error'
-                        : ''
-                }`}
-                aria-label={voiceButtonLabel()}
-                aria-pressed={isListening() ? 'true' : 'false'}
-                disabled={isBusy()}
-                onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                on:click={() => voiceApi?.toggle({ target: composeEl })}
-              >
-                <Show
-                  when={isListening()}
-                  fallback={
-                    <Show
-                      when={isBusy()}
-                      fallback={
-                        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                          <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
-                          <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                        </svg>
-                      }
-                    >
-                      <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <circle cx="4" cy="8" r="1.25" fill="currentColor" />
-                        <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-                        <circle cx="12" cy="8" r="1.25" fill="currentColor" />
-                      </svg>
-                    </Show>
-                  }
-                >
-                  <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-                  </svg>
-                </Show>
-              </button>
-            </Show>
-            <void-button
-              type="submit"
-              variant="filled"
-              color="success"
-              size="sm"
-              aria-label="Send message"
-            >
-              Send
-            </void-button>
-          </void-compose-input-actions>
-          <void-compose-input-suggestions
-            aria-label={trigger()?.kind === '@' ? 'Mention person or agent' : 'Channels'}
-          >
-            <For each={suggestions()}>
-              {(item) => (
-                <void-option
-                  value={item.value}
-                  label={item.kind === '@' ? `@${item.label}` : `#${item.label}`}
-                >
-                  <Switch>
-                    <Match when={item.kind === '@' && 'user' in item && item}>
-                      {(uItem) => (
-                        <>
-                          <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
-                          <span class="sf-autocomplete__name">{uItem().user.username}</span>
-                          <IdentityBadge type={uItem().user.type} />
-                          <void-spacer />
-                          <void-status-dot status={uItem().status} />
-                        </>
-                      )}
-                    </Match>
-                    <Match when={item.kind === '@' && 'handle' in item && item}>
-                      {(hItem) => {
-                        const h = () => hItem().handle;
-                        const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
-                        return (
-                          <>
-                            <void-avatar initials="@" alt={h().slug} size="sm" />
-                            <span class="sf-autocomplete__name">{h().slug}</span>
-                            <void-badge size="sm" variant="outline" color="info">handle</void-badge>
-                            <void-spacer />
-                            <span class="sf-autocomplete__desc" title={desc()}>{desc()}</span>
-                            <void-status-dot status={hItem().status} />
-                          </>
-                        );
-                      }}
-                    </Match>
-                    <Match when={item.kind === '@' && 'broadcast' in item && item}>
-                      {(b) => (
-                        <>
-                          <void-avatar initials="@" alt={b().label} size="sm" />
-                          <span class="sf-autocomplete__name">{b().label}</span>
-                          <void-badge size="sm" variant="outline" color="warning">channel</void-badge>
-                          <void-spacer />
-                          <span class="sf-autocomplete__desc">{b().description}</span>
-                        </>
-                      )}
-                    </Match>
-                    <Match when={item.kind === '#' && item}>
-                      {(chItem) => (
-                        <>
-                          <span class="sf-channel__hash">#</span>
-                          <span class="sf-autocomplete__name">{chItem().label}</span>
-                          <Show when={chItem().channel.member}>
-                            <void-spacer />
-                            <span class="sf-autocomplete__desc">joined</span>
-                          </Show>
-                        </>
-                      )}
-                    </Match>
-                  </Switch>
-                </void-option>
+      <Show when={refusals().length > 0}>
+        <void-alert class="sf-upload-error" color="error">
+          <void-alert-description>
+            <For each={refusals()}>
+              {(r) => (
+                <div>
+                  {formatNames(r.names)}: {r.message}
+                </div>
               )}
             </For>
-          </void-compose-input-suggestions>
-        </void-compose-input>
-      </div>
+          </void-alert-description>
+          <void-alert-close>
+            <button type="button" aria-label="Dismiss" on:click={() => setRefusals([])}>×</button>
+          </void-alert-close>
+        </void-alert>
+      </Show>
+      <void-dropzone
+        multiple
+        paste
+        disabled={!canAttach()}
+        max-size={props.media?.maxUploadBytes() ?? 0}
+        max-files={maxFiles()}
+        on:void-reject={(e: CustomEvent<{ rejected: { file: File; reason: 'type' | 'size' | 'count' }[] }>) =>
+          refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) })))
+        }
+        on:void-files={(e: CustomEvent<{ files: File[] }>) => {
+          if (!canAttach()) return;
+          refuse(props.uploads!.add(props.channel, e.detail.files).rejected);
+          focusComposer();
+        }}
+      >
+        <UploadTray
+          items={files()}
+          onRemove={(id) => props.uploads?.remove(props.channel, id)}
+          onRetry={(id) => props.uploads?.retry(props.channel, id)}
+        />
+        <div class="sf-input__row">
+          <void-compose-input
+            ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
+            class="sf-compose"
+            inline
+            rows={1}
+            attr:max-rows={maxRows()}
+            prop:maxRows={maxRows()}
+            aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+            placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+            attr:open={isOpen() ? '' : undefined}
+            prop:open={isOpen()}
+            enterkeyhint={isTouchInput() ? 'enter' : undefined}
+            attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
+            attr:allow-empty={canSendFilesOnly() ? '' : undefined}
+            attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
+            prop:keys={isTouchInput() ? { send: [] } : null}
+            on:void-input={(e: CustomEvent<{ value: string; composing?: boolean }>) => {
+              const val = e.detail.value ?? '';
+              setDraft(val);
+              saveDraft(props.channel, val);
+              const ta = getTextarea();
+              const caret =
+                typeof composeEl?.selectionStart === 'number'
+                  ? composeEl.selectionStart
+                  : typeof ta?.selectionStart === 'number'
+                    ? ta.selectionStart
+                    : val.length;
+              const selEnd =
+                typeof composeEl?.selectionEnd === 'number'
+                  ? composeEl.selectionEnd
+                  : typeof ta?.selectionEnd === 'number'
+                    ? ta.selectionEnd
+                    : caret;
+              lastSelection = { start: caret, end: selEnd };
+              if (e.detail.composing) return;
+              syncTrigger(val, caret);
+            }}
+            on:void-selection-change={(e: CustomEvent<{ selectionStart: number; selectionEnd: number }>) => {
+              const val = composeEl?.value ?? draft();
+              lastSelection = {
+                start: e.detail.selectionStart,
+                end: e.detail.selectionEnd ?? e.detail.selectionStart,
+              };
+              syncTrigger(val, e.detail.selectionStart);
+            }}
+            on:paste={(e: ClipboardEvent) => {
+              const pasted = e.clipboardData?.getData('text/plain') ?? '';
+              const shortRef = formatPastedPermalink(pasted);
+              if (!shortRef) return;
+              e.preventDefault();
+              const ta = getTextarea();
+              const currentText = composeEl?.value ?? draft();
+              const start =
+                typeof composeEl?.selectionStart === 'number'
+                  ? composeEl.selectionStart
+                  : typeof ta?.selectionStart === 'number'
+                    ? ta.selectionStart
+                    : lastSelection?.start ?? currentText.length;
+              const end =
+                typeof composeEl?.selectionEnd === 'number'
+                  ? composeEl.selectionEnd
+                  : typeof ta?.selectionEnd === 'number'
+                    ? ta.selectionEnd
+                    : lastSelection?.end ?? start;
+              insertTextAtCursor(shortRef, { start, end });
+            }}
+            on:void-select={(e: CustomEvent<{ value: string }>) => {
+              selectSuggestion(e.detail.value);
+            }}
+            on:void-close={(e: CustomEvent<{ reason: string }>) => {
+              const reason = e.detail?.reason;
+              if (reason === 'escape' || reason === 'outside') {
+                const active = trigger();
+                if (active) setDismissedKey(`${active.kind}:${active.start}`);
+              } else if (reason === 'blur') {
+                setTrigger(null);
+              }
+            }}
+            on:void-submit={(e: CustomEvent<{ value: string }>) => {
+              if (sendBlocker()) {
+                e.preventDefault();
+                return;
+              }
+              const text = e.detail.value.trim();
+              setRefusals([]);
+              lastSelection = null;
+              setDraft('');
+              clearDraft(props.channel);
+              setTrigger(null);
+              setDismissedKey('');
+              if (text || canSendFilesOnly()) props.onSend(text);
+            }}
+          >
+            <void-compose-input-actions>
+              <Show when={canAttach()}>
+                <void-dropzone-trigger>
+                  <button
+                    type="button"
+                    class="sf-attach-btn"
+                    aria-label="Attach files"
+                    title="Attach files"
+                    onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                  >
+                    <svg class="sf-attach-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M13.25 7.5 8 12.75a3.25 3.25 0 0 1-4.6-4.6l5.5-5.5a2.15 2.15 0 0 1 3.05 3.05l-5.4 5.4a1.05 1.05 0 0 1-1.5-1.5L9.9 4.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </void-dropzone-trigger>
+              </Show>
+              <Show when={voiceAvailable()}>
+                <button
+                  type="button"
+                  class={`sf-voice-btn${
+                    isListening()
+                      ? ' sf-voice-btn--listening'
+                      : isBusy()
+                        ? ' sf-voice-btn--busy'
+                        : voiceStatus()?.state === 'error'
+                          ? ' sf-voice-btn--error'
+                          : ''
+                  }`}
+                  aria-label={voiceButtonLabel()}
+                  aria-pressed={isListening() ? 'true' : 'false'}
+                  disabled={isBusy()}
+                  onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                  on:click={() => voiceApi?.toggle({ target: composeEl })}
+                >
+                  <Show
+                    when={isListening()}
+                    fallback={
+                      <Show
+                        when={isBusy()}
+                        fallback={
+                          <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+                            <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                          </svg>
+                        }
+                      >
+                        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <circle cx="4" cy="8" r="1.25" fill="currentColor" />
+                          <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+                          <circle cx="12" cy="8" r="1.25" fill="currentColor" />
+                        </svg>
+                      </Show>
+                    }
+                  >
+                    <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+                    </svg>
+                  </Show>
+                </button>
+              </Show>
+              <void-button
+                type="submit"
+                variant="filled"
+                color="success"
+                size="sm"
+                aria-label="Send message"
+                disabled={Boolean(sendBlocker())}
+                title={sendBlocker()}
+              >
+                Send
+              </void-button>
+            </void-compose-input-actions>
+            <void-compose-input-suggestions
+              aria-label={trigger()?.kind === '@' ? 'Mention person or agent' : 'Channels'}
+            >
+              <For each={suggestions()}>
+                {(item) => (
+                  <void-option
+                    value={item.value}
+                    label={item.kind === '@' ? `@${item.label}` : `#${item.label}`}
+                  >
+                    <Switch>
+                      <Match when={item.kind === '@' && 'user' in item && item}>
+                        {(uItem) => (
+                          <>
+                            <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
+                            <span class="sf-autocomplete__name">{uItem().user.username}</span>
+                            <IdentityBadge type={uItem().user.type} />
+                            <void-spacer />
+                            <void-status-dot status={uItem().status} />
+                          </>
+                        )}
+                      </Match>
+                      <Match when={item.kind === '@' && 'handle' in item && item}>
+                        {(hItem) => {
+                          const h = () => hItem().handle;
+                          const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
+                          return (
+                            <>
+                              <void-avatar initials="@" alt={h().slug} size="sm" />
+                              <span class="sf-autocomplete__name">{h().slug}</span>
+                              <void-badge size="sm" variant="outline" color="info">handle</void-badge>
+                              <void-spacer />
+                              <span class="sf-autocomplete__desc" title={desc()}>{desc()}</span>
+                              <void-status-dot status={hItem().status} />
+                            </>
+                          );
+                        }}
+                      </Match>
+                      <Match when={item.kind === '@' && 'broadcast' in item && item}>
+                        {(b) => (
+                          <>
+                            <void-avatar initials="@" alt={b().label} size="sm" />
+                            <span class="sf-autocomplete__name">{b().label}</span>
+                            <void-badge size="sm" variant="outline" color="warning">channel</void-badge>
+                            <void-spacer />
+                            <span class="sf-autocomplete__desc">{b().description}</span>
+                          </>
+                        )}
+                      </Match>
+                      <Match when={item.kind === '#' && item}>
+                        {(chItem) => (
+                          <>
+                            <span class="sf-channel__hash">#</span>
+                            <span class="sf-autocomplete__name">{chItem().label}</span>
+                            <Show when={chItem().channel.member}>
+                              <void-spacer />
+                              <span class="sf-autocomplete__desc">joined</span>
+                            </Show>
+                          </>
+                        )}
+                      </Match>
+                    </Switch>
+                  </void-option>
+                )}
+              </For>
+            </void-compose-input-suggestions>
+          </void-compose-input>
+        </div>
+      </void-dropzone>
     </div>
   );
 }
