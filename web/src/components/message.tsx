@@ -587,6 +587,8 @@ export function Message(props: MessageProps) {
             refreshLink={props.refreshLink}
             sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
             caption={alert() ? undefined : props.body}
+            renderText={renderRichText}
+            onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </Show>
         <Show when={props.continuation && localTtsError()}>

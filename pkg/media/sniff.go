@@ -133,9 +133,10 @@ func Sniff(head []byte, declared string) (contentType string, inline bool) {
 	if InlineTypes[detected] {
 		return detected, true
 	}
-	if isActive(detected) {
-		return OctetStream, false
-	}
+	// Only allowlisted types keep their name. Everything else, active content
+	// (HTML, XML, SVG, scripts) included, is an opaque download. Matching
+	// active types by name first would also catch the Office Open XML types,
+	// whose names contain "xml".
 	if downloadTypes[detected] {
 		return detected, false
 	}
@@ -166,16 +167,6 @@ func isAudioMP4(decl string) bool {
 		return true
 	}
 	return false
-}
-
-// isActive reports types that a browser could execute or render as a
-// document (HTML, SVG, XML, scripts).
-func isActive(ct string) bool {
-	return strings.Contains(ct, "html") ||
-		strings.Contains(ct, "xml") ||
-		strings.Contains(ct, "svg") ||
-		strings.Contains(ct, "javascript") ||
-		strings.Contains(ct, "ecmascript")
 }
 
 // isAVIF parses the leading ISO-BMFF ftyp box and reports whether its major

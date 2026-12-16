@@ -17,6 +17,7 @@ interface Config {
   everydayTokens: Record<string, { reader: string; writer: string }>;
   viewerTokens: Record<string, { reader: string; poster: string }>;
   askTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
+  docTokens: Record<string, { reader: string; poster: string }>;
 }
 
 const FORT = 'home';

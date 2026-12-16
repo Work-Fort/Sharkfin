@@ -179,6 +179,14 @@ export default async function globalSetup() {
       bystander: await signJWT(`ask-bystander-${i}-id`, `bystander-${browser}`, 'Bystander', 'user'),
     };
   }
+  // The document viewer: who reads the files and who posts them, in each browser, with uploads of their own.
+  const docTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    docTokens[browser] = {
+      reader: await signJWT(`doc-reader-${i}-id`, `doc-reader-${browser}`, 'Doc Reader', 'user'),
+      poster: await signJWT(`doc-poster-${i}-id`, `doc-poster-${browser}`, 'Dana Poster', 'user'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -275,7 +283,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, docTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

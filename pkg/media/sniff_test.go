@@ -3,6 +3,7 @@
 package media
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/binary"
 	"image"
@@ -181,6 +182,45 @@ func TestSniffDeclaredNeverUpgrades(t *testing.T) {
 			if _, inline := Sniff(p, typ); inline {
 				t.Errorf("declared %q upgraded %q to inline", typ, p)
 			}
+		}
+	}
+}
+
+// ooxml builds the start of an Office Open XML package whose main part is in dir.
+func ooxml(t *testing.T, dir string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, name := range []string{"[Content_Types].xml", "_rels/.rels", dir + "document.xml"} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("<x/>"))
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestSniffOfficeOpenXML keeps Word, Excel and PowerPoint files their own
+// type: their names contain "xml", which must not make them active content.
+func TestSniffOfficeOpenXML(t *testing.T) {
+	for dir, want := range map[string]string{
+		"word/": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"xl/":   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		"ppt/":  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	} {
+		ct, inline := Sniff(ooxml(t, dir), "")
+		if ct != want || inline {
+			t.Errorf("Sniff(%s package) = %q, %v; want %q, false", dir, ct, inline, want)
+		}
+	}
+	// Real active content is still refused.
+	for _, head := range []string{`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, "<!DOCTYPE html><html><body>x</body></html>", `<?xml version="1.0"?><root/>`} {
+		if ct, _ := Sniff([]byte(head), ""); ct != OctetStream {
+			t.Errorf("Sniff(%q) = %q; want %q", head, ct, OctetStream)
 		}
 	}
 }

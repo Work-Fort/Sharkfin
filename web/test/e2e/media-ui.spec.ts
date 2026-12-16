@@ -563,7 +563,7 @@ test('downloads any file unchanged under its own name, and never renders it', as
   const url = page.url();
   for (const file of files) {
     const started = page.waitForEvent('download');
-    await msg.getByRole('link', { name: `Download ${file.name}`, exact: true }).click();
+    await msg.getByLabel(`Download ${file.name}`, { exact: true }).click();
     const download = await started;
     expect(download.suggestedFilename()).toBe(file.name);
     expect(readFileSync(await download.path()).equals(file.buffer)).toBe(true);

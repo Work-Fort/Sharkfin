@@ -153,6 +153,9 @@ describe("attachments", () => {
 
     await client.attachmentUrls(["a1"]);
     expect(seen[1].d).toEqual({ ids: ["a1"] });
+
+    await client.attachmentUrls(["a1"], "attachment", { proxy: true });
+    expect(seen[2].d).toEqual({ ids: ["a1"], disposition: "attachment", proxy: true });
   });
 
   it("uploadAttachment POSTs the raw body with query hints and auth", async () => {

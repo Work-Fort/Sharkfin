@@ -15,6 +15,8 @@ export interface MarkdownContentProps {
   renderText?: (text: string) => JSX.Element;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   class?: string;
+  /** The tighter spacing of a message; on by default. */
+  compact?: boolean;
 }
 
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -231,8 +233,10 @@ function BlockList(props: {
 /** Generic Voidable-styled GFM Markdown content renderer. */
 export function MarkdownContent(props: MarkdownContentProps) {
   const blocks = createMemo(() => parseMarkdown(props.content));
+  // compact is set once, as an attribute: void-prose is plain CSS, with no property to set.
+  const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
   return (
-    <void-prose compact width="full" class={props.class}>
+    <void-prose compact width="full" class={props.class} ref={plain}>
       <BlockList blocks={blocks()} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
     </void-prose>
   );

@@ -50,6 +50,22 @@ describe('createAttachmentLinks', () => {
     expect(client.attachmentUrls.mock.calls.map(([ids]) => ids.length)).toEqual([100, 100, 50]);
   });
 
+  it('asks for links through the daemon apart, and leaves stores alone for them', async () => {
+    const { client, onUrls, links } = setup();
+    void links.refresh('a', 'attachment');
+    const viewed = links.refresh('a', 'attachment', { proxy: true });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(client.attachmentUrls.mock.calls).toEqual([
+      [['a'], 'attachment'],
+      [['a'], 'attachment', { proxy: true }],
+    ]);
+    expect(await viewed).toEqual(link('a'));
+    expect(onUrls).not.toHaveBeenCalled();
+    // A second ask so soon gets the same link.
+    expect(await links.refresh('a', 'attachment', { proxy: true })).toEqual(link('a'));
+    expect(client.attachmentUrls).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps dispositions apart and leaves stores alone for downloads', async () => {
     const { client, onUrls, links } = setup();
     void links.refresh('a', 'inline');

@@ -1443,3 +1443,191 @@ void-compose-input-suggestions > void-option[active] {
   aspect-ratio: 3 / 2;
   object-fit: contain;
 }
+
+/* ── Documents ──
+   A Markdown, PDF or Word file: its card, with View and Download beside it, in the size and variant of the other
+   buttons by files (Try again). Pressing the name opens it too. */
+.sf-doc-file {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+  max-inline-size: 100%;
+}
+/* On a narrow screen the name gives way, so that View and Download stay beside the card. */
+.sf-doc-file > void-file-chip {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.sf-doc-file .void-file-chip-name {
+  cursor: pointer;
+}
+.sf-doc-file .void-file-chip-name:hover {
+  text-decoration: underline;
+}
+.sf-doc-file__actions {
+  flex: none;
+  display: flex;
+  gap: var(--void-space-xs);
+}
+
+/* The document viewer is Voidable's image lightbox (its dialog, bar, header, Download and close) with a document
+   where the picture would be. What it relies on is restated here for the parts an older Scope's Voidable lacks. */
+.sf-doc-viewer[open] {
+  opacity: 1;
+}
+@starting-style {
+  .sf-doc-viewer[open] {
+    opacity: 0;
+  }
+}
+.sf-doc-viewer .void-image-viewer-header {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.sf-doc-viewer .void-image-viewer-header > void-image-header {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-2);
+  min-block-size: var(--void-control-height);
+}
+.sf-viewer-header__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--void-text-base);
+  color: var(--void-color-text-secondary);
+}
+.sf-viewer-header__file--title {
+  font-size: var(--void-text-lg);
+  font-weight: 600;
+  color: var(--void-color-text);
+}
+.sf-doc-viewer__body {
+  grid-row: 2;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--void-space-3) var(--void-space-4) var(--void-space-4);
+}
+.sf-doc {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-2);
+  min-block-size: 0;
+}
+.sf-doc-toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--void-space-2);
+}
+.sf-doc-toolbar__zoom {
+  min-inline-size: 3.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sf-doc-toolbar__page {
+  margin-inline-start: var(--void-space-2);
+  color: var(--void-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.sf-doc-scroll {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--void-container-radius);
+}
+.sf-doc-scroll:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: calc(var(--void-focus-ring-width) * -1);
+}
+/* The page a Markdown or Word file is set on: solid, so the conversation behind the scrim doesn't show through. */
+.sf-doc-sheet {
+  display: block;
+  box-sizing: border-box;
+  max-inline-size: 48rem;
+  min-block-size: 100%;
+  margin-inline: auto;
+  padding: var(--void-space-6) var(--void-space-7);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  box-shadow: var(--void-float-shadow);
+  color: var(--void-color-text);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.sf-doc-raw {
+  margin: 0;
+  font-family: var(--void-font-mono);
+  font-size: var(--void-text-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+/* A link the sanitizer took the address from (javascript: and the like) is text. */
+.sf-doc-docx a:not([href]) {
+  color: inherit;
+  text-decoration: none;
+}
+.sf-doc-docx img {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+.sf-pdf {
+  padding: 16px;
+}
+.sf-pdf-page {
+  margin: 0 auto 12px;
+  background: #fff;
+  box-shadow: var(--void-float-shadow);
+}
+.sf-pdf-page > canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.sf-doc-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--void-space-3);
+  text-align: center;
+}
+/* On the solid page the documents are set on, so the conversation behind the scrim doesn't show through it. */
+.sf-doc-state--failed {
+  flex: none;
+  box-sizing: border-box;
+  max-inline-size: min(100%, 30rem);
+  margin: auto;
+  padding: var(--void-space-6);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  box-shadow: var(--void-float-shadow);
+}
+.sf-doc-state > p {
+  margin: 0;
+  max-inline-size: var(--void-measure, 34rem);
+  font-size: var(--void-text-lg);
+}
+.sf-doc-state__actions {
+  display: flex;
+  gap: var(--void-space-2);
+}
+@media (max-width: 40rem) {
+  .sf-doc-sheet {
+    padding: var(--void-space-4);
+  }
+  .sf-doc-viewer__body {
+    padding-inline: var(--void-space-2);
+  }
+}
