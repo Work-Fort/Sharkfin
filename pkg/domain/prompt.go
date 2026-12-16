@@ -347,3 +347,15 @@ func RejectReservedMetadata(metadata *string) error {
 	}
 	return nil
 }
+
+// ParseOptionSpec reads "ID:Label" or "Label" (the ID is then assigned from
+// the option's position). An ID is 1 to 16 letters, digits, '-' or '_'.
+func ParseOptionSpec(spec string) PromptOption {
+	if id, label, ok := strings.Cut(spec, ":"); ok {
+		id = strings.TrimSpace(id)
+		if id != "" && len(id) <= MaxPromptOptionIDLen && promptOptionIDRe.MatchString(id) {
+			return PromptOption{ID: id, Label: strings.TrimSpace(label)}
+		}
+	}
+	return PromptOption{Label: strings.TrimSpace(spec)}
+}

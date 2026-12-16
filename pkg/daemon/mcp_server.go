@@ -58,6 +58,8 @@ var toolPermissions = map[string]string{
 	"reaction_add":      "send_message",
 	"reaction_remove":   "send_message",
 	"reaction_list":     "history",
+	"ask":               "send_message",
+	"a2ui_respond":      "send_message",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -141,6 +143,8 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newUnregisterWebhookTool(), Handler: s.handleUnregisterWebhook},
 		server.ServerTool{Tool: newListWebhooksTool(), Handler: s.handleListWebhooks},
 		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
+		server.ServerTool{Tool: newAskTool(), Handler: s.handleAsk},
+		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
 		server.ServerTool{Tool: newReactionRemoveTool(), Handler: s.handleReactionRemove},
 		server.ServerTool{Tool: newReactionListTool(), Handler: s.handleReactionList},
 	)
@@ -1214,5 +1218,84 @@ func (s *SharkfinMCP) handleHandleList(ctx context.Context, req mcp.CallToolRequ
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	data, _ := json.Marshal(views)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) prompts() *promptService {
+	svc := &promptService{store: s.store, hub: s.hub, policy: s.policy, mediaEnabled: s.media != nil}
+	if s.hub != nil {
+		svc.bus = s.hub.bus
+	}
+	return svc
+}
+
+func (s *SharkfinMCP) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	ask := askRequest{
+		Channel:       req.GetString("channel", ""),
+		Question:      req.GetString("question", ""),
+		Multi:         req.GetBool("multi", false),
+		Other:         req.GetBool("other", false),
+		For:           req.GetStringSlice("for", nil),
+		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
+	}
+	for _, spec := range req.GetStringSlice("options", nil) {
+		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
+	}
+	for i := range ask.Options {
+		if ask.Options[i].ID == "" {
+			ask.Options[i].ID = string(rune('A' + i))
+		}
+	}
+	for _, img := range req.GetStringSlice("images", nil) {
+		id, att, ok := strings.Cut(img, "=")
+		if !ok {
+			return mcp.NewToolResultError("images must be ID=attachment_id"), nil
+		}
+		found := false
+		for i := range ask.Options {
+			if strings.EqualFold(ask.Options[i].ID, strings.TrimSpace(id)) {
+				ask.Options[i].Image = strings.TrimSpace(att)
+				found = true
+			}
+		}
+		if !found {
+			return mcp.NewToolResultError(fmt.Sprintf("image for unknown option %q", id)), nil
+		}
+	}
+	res, status, err := s.prompts().Ask(callerFromCtx(ctx), identity, ask)
+	if err != nil {
+		if status >= 500 {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("question sent (id: %d, seq: %d, ref: #%s#%d); the answer arrives as a message mentioning you", res.ID, res.Seq, res.Channel, res.Seq)), nil
+}
+
+func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	msgID, errRes := s.reactionMessageID(req)
+	if errRes != nil {
+		return errRes, nil
+	}
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	res, status, err := s.prompts().Answer(callerFromCtx(ctx), identity, answerRequest{
+		MessageID: msgID,
+		Choices:   req.GetStringSlice("choices", nil),
+		OtherText: optionalString(req, "other_text"),
+	})
+	if err != nil {
+		if status >= 500 {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
