@@ -136,6 +136,7 @@ func init() {
 	rootCmd.AddCommand(attachment.NewAttachmentCmd())
 	rootCmd.AddCommand(readstatus.NewReadStatusCmd())
 	rootCmd.AddCommand(send.NewSendCmd())
+	rootCmd.AddCommand(send.NewAskCmd())
 	rootCmd.AddCommand(setstate.NewSetStateCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())
