@@ -463,6 +463,10 @@ void-list-item.sf-channel-item--child {
 .sf-msg__text void-hover-card {
   display: inline;
 }
+/* WebKit puts a list item's bullet line inside the first mention of an inline wrapper, which makes it 2px taller. */
+.sf-msg__text li void-hover-card:first-child {
+  display: inline-block;
+}
 /* Prose spaces the elements of a list item. An inline wrapper ignores that margin, so hand it to the mention. */
 .sf-msg__text :is(void-hover-card-trigger, void-hover-card-trigger > .sf-mention) {
   margin-block-start: inherit;

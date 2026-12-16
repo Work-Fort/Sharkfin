@@ -462,9 +462,8 @@ test.describe('mention cards', () => {
         await mentionIn(page, row, name).hover();
         await expect(card(page)).toBeVisible();
         // Contrast counts once the card has faded in.
-        await page.locator('void-hover-card-content:popover-open').evaluate((el) =>
-          Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)),
-        );
+        // WebKit may not have started the transition yet, so wait for the end value rather than for animations.
+        await expect(page.locator('void-hover-card-content:popover-open')).toHaveCSS('opacity', '1');
         const violations = await page.evaluate(async () =>
           (await (window as unknown as { axe: typeof axe }).axe.run('.sf-msg__text')).violations.map(
             (v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.failureSummary}`).join('; ')}`,
