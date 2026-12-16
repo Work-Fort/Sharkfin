@@ -3,31 +3,12 @@ import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { createServer, request as httpRequest } from 'http';
 import type { AddressInfo } from 'net';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
 import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
-import { BFF, WEB_ROOT, mountInScope } from './scope-host';
+import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable } from './sidebar-metrics';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
-
-interface Config {
-  daemonAddr: string;
-  adminToken: string;
-  aliceToken: string;
-}
-
-function getConfig(): Config {
-  const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
-  return JSON.parse(readFileSync(path, 'utf-8'));
-}
-
-async function openScopeHost(page: Page) {
-  const { daemonAddr, aliceToken } = getConfig();
-  const errors = await mountInScope(page, daemonAddr, aliceToken, 'lounge');
-  await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
-  return errors;
-}
 
 /**
  * Replaces Web Audio with a silent fake that counts chimes: every chime builds

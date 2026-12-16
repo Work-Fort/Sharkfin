@@ -1,20 +1,29 @@
-// Sharkfin mounted as a Scope module-federation remote.
-//
-// The host page imitates Scope's shell: it loads the Voidable theme, registers
-// @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton (as
-// Scope does), and mounts the chat and sidebar from the real remoteEntry.js
-// under /forts/<fort>/. Requests to /forts/<fort>/api/sharkfin/** are forwarded
-// (and the WebSocket to /ws) the way Scope's BFF does, so the remote's own
-// base-URL handling is exercised end to end.
-import type { Page } from '@playwright/test';
+// The host page of the Scope module-federation tests. It imitates Scope's shell: it loads the
+// Voidable theme, registers @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton
+// (as Scope does), and mounts the chat and sidebar from the real remoteEntry.js.
+import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+
+interface Config {
+  daemonAddr: string;
+  adminToken: string;
+  aliceToken: string;
+  typistTokens: Record<string, string>;
+  deskLeadToken: string;
+}
 
 const FORT = 'home';
 export const BFF = `/forts/${FORT}/api/sharkfin`;
 export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
+
+export function getConfig(): Config {
+  const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
+  return JSON.parse(readFileSync(path, 'utf-8'));
+}
 
 /** The chunk the remote falls back to for @voidable/ui; Scope registers the same package eagerly. */
 function voidableChunk(): string {
@@ -82,8 +91,9 @@ function hostHtml(): string {
 </html>`;
 }
 
-/** Opens `channel` in the Scope host as the owner of `token`. Returns the page's errors, as they come in. */
-export async function mountInScope(page: Page, daemonAddr: string, token: string, channel: string) {
+/** Opens a channel in the host page, as alice in the lounge unless told otherwise. */
+export async function openScopeHost(page: Page, { token = getConfig().aliceToken, channel = 'lounge' } = {}) {
+  const { daemonAddr } = getConfig();
   const origin = `http://${daemonAddr}`;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -104,6 +114,8 @@ export async function mountInScope(page: Page, daemonAddr: string, token: string
     route.fulfill({ contentType: 'text/html', body: hostHtml() }),
   );
 
-  await page.goto(`${origin}/forts/${FORT}/chat?channel=${encodeURIComponent(channel)}`);
+  await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}`);
+  if (channel === 'lounge') await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
+  else await expect(page.locator('void-compose-input')).toBeVisible();
   return errors;
 }

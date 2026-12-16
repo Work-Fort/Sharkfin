@@ -25,9 +25,9 @@ export default defineConfig({
       },
     },
     {
-      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount, files, user cards and sidebar tooltips there.
+      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount, files, user cards, sidebar tooltips and typing there.
       name: 'webkit',
-      testMatch: /(scope-mfe|media-ui|user-card|sidebar-tooltip)\.spec\.ts/,
+      testMatch: /(scope-mfe|media-ui|user-card|sidebar-tooltip|mention-completion)\.spec\.ts/,
       use: { ...devices['Desktop Safari'] },
     },
   ],

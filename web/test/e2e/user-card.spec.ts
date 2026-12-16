@@ -5,7 +5,7 @@ import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
-import { mountInScope } from './scope-host';
+import { openScopeHost } from './scope-host';
 
 const CHANNEL = `cards-${Date.now().toString(36)}`;
 const AGENT = 'ApiKey-v1 agent-key';
@@ -277,8 +277,7 @@ test.describe('mention cards', () => {
       await page.goto(`http://${daemonAddr}/ui/?channel=${encodeURIComponent(channel)}`);
     },
     Scope: async (page: Page, channel: string) => {
-      const { daemonAddr, cardTokens } = getConfig();
-      await mountInScope(page, daemonAddr, cardTokens.viewer, channel);
+      await openScopeHost(page, { token: getConfig().cardTokens.viewer, channel });
     },
   };
 

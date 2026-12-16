@@ -2,6 +2,9 @@
 import { createSignal, onCleanup } from 'solid-js';
 import type { MediaConfig, SharkfinClient } from '@workfort/sharkfin-client';
 
+/** Most files the message box puts in one message. The server takes more, from agents and the CLI. */
+const MAX_FILES_PER_MESSAGE = 1;
+
 /**
  * Server media settings, loaded once per connection. Until they load, and when
  * they can't be (older servers have no such endpoint), uploads are off.
@@ -42,8 +45,8 @@ export function createMediaStore(client: SharkfinClient, can: (permission: strin
     canUpload: () => enabled() && hasPermission(),
     /** Largest file in bytes; undefined when the server didn't say. */
     maxUploadBytes: () => config()?.maxUploadBytes,
-    /** Most files per message; undefined when the server didn't say. */
-    maxAttachments: () => config()?.maxAttachments,
+    /** Most files the message box takes for one message. */
+    maxAttachments: () => Math.min(config()?.maxAttachments ?? MAX_FILES_PER_MESSAGE, MAX_FILES_PER_MESSAGE),
   };
 }
 
