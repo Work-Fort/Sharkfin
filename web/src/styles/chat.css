@@ -1449,12 +1449,13 @@ void-compose-input-suggestions > void-option[active] {
    buttons by files (Try again). Pressing the name opens it too. */
 .sf-doc-file {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--void-space-xs);
   max-inline-size: 100%;
 }
+/* On a narrow screen the name gives way, so that View and Download stay beside the card. */
 .sf-doc-file > void-file-chip {
+  flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
@@ -1465,6 +1466,7 @@ void-compose-input-suggestions > void-option[active] {
   text-decoration: underline;
 }
 .sf-doc-file__actions {
+  flex: none;
   display: flex;
   gap: var(--void-space-xs);
 }
@@ -1554,8 +1556,10 @@ void-compose-input-suggestions > void-option[active] {
   min-block-size: 100%;
   margin-inline: auto;
   padding: var(--void-space-6) var(--void-space-7);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
   border-radius: var(--void-container-radius);
-  background: var(--void-color-page);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  box-shadow: var(--void-float-shadow);
   color: var(--void-color-text);
   user-select: text;
   overflow-wrap: anywhere;
@@ -1566,6 +1570,11 @@ void-compose-input-suggestions > void-option[active] {
   font-size: var(--void-text-sm);
   line-height: 1.6;
   white-space: pre-wrap;
+}
+/* A link the sanitizer took the address from (javascript: and the like) is text. */
+.sf-doc-docx a:not([href]) {
+  color: inherit;
+  text-decoration: none;
 }
 .sf-doc-docx img {
   max-inline-size: 100%;
@@ -1592,6 +1601,18 @@ void-compose-input-suggestions > void-option[active] {
   justify-content: center;
   gap: var(--void-space-3);
   text-align: center;
+}
+/* On the solid page the documents are set on, so the conversation behind the scrim doesn't show through it. */
+.sf-doc-state--failed {
+  flex: none;
+  box-sizing: border-box;
+  max-inline-size: min(100%, 30rem);
+  margin: auto;
+  padding: var(--void-space-6);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  box-shadow: var(--void-float-shadow);
 }
 .sf-doc-state > p {
   margin: 0;

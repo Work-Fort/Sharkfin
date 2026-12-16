@@ -233,8 +233,10 @@ function BlockList(props: {
 /** Generic Voidable-styled GFM Markdown content renderer. */
 export function MarkdownContent(props: MarkdownContentProps) {
   const blocks = createMemo(() => parseMarkdown(props.content));
+  // compact is set once, as an attribute: void-prose is plain CSS, with no property to set.
+  const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
   return (
-    <void-prose attr:compact={props.compact === false ? undefined : ''} width="full" class={props.class}>
+    <void-prose compact width="full" class={props.class} ref={plain}>
       <BlockList blocks={blocks()} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
     </void-prose>
   );

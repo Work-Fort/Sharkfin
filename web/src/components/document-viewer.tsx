@@ -57,7 +57,7 @@ export function MarkdownDocument(props: { text: string } & TextRendering) {
 /** What the viewer says when a file can't be shown, with the file to download instead. */
 function DocumentFailed(props: { text: string; onDownload: () => void; onRetry?: () => void }) {
   return (
-    <div class="sf-doc-state">
+    <div class="sf-doc-state sf-doc-state--failed">
       <p role="alert">{props.text}</p>
       <div class="sf-doc-state__actions">
         <Show when={props.onRetry}>
@@ -87,6 +87,11 @@ function Loading(props: { label: string }) {
 function DocxDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
   const [html, setHtml] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal(false);
+  // Sanitized by convertDocx: no scripts, styles, handlers or frames, and links that open a new tab. Set as the
+  // children of void-prose itself, whose rules are for its direct children.
+  const fill = (el: HTMLElement) => {
+    el.innerHTML = html() ?? '';
+  };
   let disposed = false;
   onCleanup(() => (disposed = true));
   onMount(async () => {
@@ -106,8 +111,7 @@ function DocxDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
       <Match when={html() !== null}>
         <div class="sf-doc">
           <div class="sf-doc-scroll" tabindex="0" aria-label="Document">
-            {/* Sanitized by convertDocx: no scripts, styles, handlers or frames, and links that open a new tab. */}
-            <void-prose class="sf-doc-sheet sf-doc-docx" width="full" innerHTML={html()!} />
+            <void-prose class="sf-doc-sheet sf-doc-docx" width="full" ref={fill} />
           </div>
         </div>
       </Match>
@@ -115,17 +119,22 @@ function DocxDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
   );
 }
 
+/** Zoom steps, as shares of the page's printed size. */
 const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+/** CSS pixels per PDF point: at 100% a page is as large as printed. */
+const CSS_UNITS = 96 / 72;
+/** The most the first view enlarges a page to fit the width, as pdf.js's own viewer does. */
+const MAX_AUTO_ZOOM = 1.25;
 
 /** A PDF, its pages drawn as they come into view. */
 function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
-  let scroller!: HTMLDivElement;
+  let scroller: HTMLDivElement | undefined;
   const [doc, setDoc] = createSignal<PDFDocumentProxy | null>(null);
   let opened: OpenPdf | undefined;
   const [failed, setFailed] = createSignal(false);
   /** The width and height of each page at 100%, as far as they are known: page 1's stands in for the rest. */
   const [sizes, setSizes] = createSignal<{ width: number; height: number }[]>([]);
-  const [zoom, setZoom] = createSignal<number | 'fit'>('fit');
+  const [zoom, setZoom] = createSignal<number | 'fit' | 'auto'>('auto');
   const [width, setWidth] = createSignal(0);
   const [current, setCurrent] = createSignal(1);
   let disposed = false;
@@ -149,27 +158,34 @@ function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
     }
   });
 
-  onMount(() => {
-    const observer = new ResizeObserver(() => setWidth(scroller?.clientWidth ?? 0));
-    observer.observe(scroller);
+  /** The scroller of the pages, once the PDF has opened: its width is what fit width fits. */
+  function watchWidth(el: HTMLDivElement): void {
+    scroller = el;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
     onCleanup(() => observer.disconnect());
-  });
+  }
 
-  /** The scale pages are shown at: fit to the width, or the chosen zoom. */
-  const scale = () => {
+  /** The zoom pages are shown at, as a share of their printed size: the chosen one, or what fits the width. */
+  const zoomed = () => {
     const z = zoom();
-    if (z !== 'fit') return z;
+    if (typeof z === 'number') return z;
     const page = sizes()[0];
     const room = width() - 2 * 16;
-    return page && room > 0 ? Math.min(Math.max(room / page.width, 0.25), 4) : 1;
+    const fit = page && room > 0 ? Math.min(Math.max(room / (page.width * CSS_UNITS), 0.25), 4) : 1;
+    // At first no larger than a little over the printed size: a wide window would make one page fill it.
+    return z === 'auto' ? Math.min(fit, MAX_AUTO_ZOOM) : fit;
   };
+  /** CSS pixels per PDF point. */
+  const scale = () => zoomed() * CSS_UNITS;
   const step = (dir: 1 | -1) => {
-    const now = scale();
+    const now = zoomed();
     const next = dir > 0 ? ZOOM_STEPS.find((s) => s > now + 0.001) : [...ZOOM_STEPS].reverse().find((s) => s < now - 0.001);
     if (next) setZoom(next);
   };
 
   function onScroll(): void {
+    if (!scroller) return;
     const pages = scroller.querySelectorAll<HTMLElement>('.sf-pdf-page');
     const top = scroller.scrollTop + scroller.clientHeight / 3;
     let n = 1;
@@ -189,23 +205,23 @@ function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
         {(pdf) => (
           <div class="sf-doc">
             <div class="sf-doc-toolbar" role="toolbar" aria-label="PDF">
-              <void-button size="sm" variant="ghost" aria-label="Zoom out" disabled={scale() <= ZOOM_STEPS[0]! + 0.001} on:void-click={() => step(-1)}>
+              <void-button size="sm" variant="ghost" aria-label="Zoom out" disabled={zoomed() <= ZOOM_STEPS[0]! + 0.001} on:void-click={() => step(-1)}>
                 −
               </void-button>
               <span class="sf-doc-toolbar__zoom" aria-live="polite">
-                {Math.round(scale() * 100)}%
+                {Math.round(zoomed() * 100)}%
               </span>
-              <void-button size="sm" variant="ghost" aria-label="Zoom in" disabled={scale() >= ZOOM_STEPS.at(-1)! - 0.001} on:void-click={() => step(1)}>
+              <void-button size="sm" variant="ghost" aria-label="Zoom in" disabled={zoomed() >= ZOOM_STEPS.at(-1)! - 0.001} on:void-click={() => step(1)}>
                 +
               </void-button>
-              <void-button size="sm" variant="ghost" aria-pressed={zoom() === 'fit' ? 'true' : 'false'} on:void-click={() => setZoom('fit')}>
+              <void-button size="sm" variant="ghost" on:void-click={() => setZoom('fit')}>
                 Fit width
               </void-button>
               <span class="sf-doc-toolbar__page" data-testid="pdf-page-count">
                 Page {current()} of {pdf().numPages}
               </span>
             </div>
-            <div ref={scroller} class="sf-doc-scroll sf-pdf" tabindex="0" aria-label="Document" on:scroll={onScroll}>
+            <div ref={watchWidth} class="sf-doc-scroll sf-pdf" tabindex="0" aria-label="Document" on:scroll={onScroll}>
               <Show when={width() > 0}>
                 <For each={sizes()}>
                   {(size, i) => (
@@ -214,7 +230,7 @@ function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
                       number={i() + 1}
                       size={size}
                       scale={scale()}
-                      root={scroller}
+                      root={scroller!}
                       onSize={(s) => setSizes((prev) => prev.map((p, j) => (j === i() ? s : p)))}
                     />
                   )}
@@ -335,6 +351,7 @@ async function fetchBytes(attachment: Attachment, refreshLink: RefreshLink | und
 export default function DocumentViewer(props: DocumentViewerProps) {
   let dialog!: HTMLDialogElement;
   let save!: HTMLAnchorElement;
+  let closeButton!: HTMLButtonElement;
   const [load, setLoad] = createSignal<Load>({ state: 'loading' });
   const [download, setDownload] = createSignal<{ url?: string; urlExpiresAt?: string }>({});
   let disposed = false;
@@ -342,12 +359,14 @@ export default function DocumentViewer(props: DocumentViewerProps) {
 
   async function fetchFile(): Promise<void> {
     setLoad({ state: 'loading' });
+    let data: ArrayBuffer;
     try {
-      const data = await fetchBytes(props.attachment, props.refreshLink);
-      if (!disposed) setLoad({ state: 'ready', data });
+      data = await fetchBytes(props.attachment, props.refreshLink);
     } catch {
       if (!disposed) setLoad({ state: 'failed' });
+      return;
     }
+    if (!disposed) setLoad({ state: 'ready', data });
   }
 
   async function freshDownload(): Promise<boolean> {
@@ -368,6 +387,8 @@ export default function DocumentViewer(props: DocumentViewerProps) {
 
   onMount(() => {
     dialog.showModal();
+    // As in the image viewer, the focus starts on Close.
+    closeButton.focus();
     void fetchFile();
     void freshDownload();
   });
@@ -422,7 +443,7 @@ export default function DocumentViewer(props: DocumentViewerProps) {
             void saveFile();
           }}
         />
-        <button type="button" class="void-image-viewer-close" aria-label="Close" on:click={close} />
+        <button ref={closeButton} type="button" class="void-image-viewer-close" aria-label="Close" on:click={close} />
       </div>
       <div class="void-image-viewer-body sf-doc-viewer__body">
         <Switch>
