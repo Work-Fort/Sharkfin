@@ -1,7 +1,7 @@
 // Questions in chat (A2UI cards), against a real daemon: answer, lock, read-only, live update, pictures.
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost } from './scope-host';
 import { png, request } from './files';
 
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
@@ -149,4 +149,25 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   // The pictures are in the card, not again in the file list.
   await expect(page.locator('.sf-msg').last().locator('void-attachment-list, .sf-attachments')).toHaveCount(0);
+});
+
+test('keyboard: Tab reaches an option and Enter answers; names for screen readers', async ({ page }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: 'Keyboard?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page).getByRole('group', { name: 'Question: Keyboard?' })).toBeVisible();
+  await option(page, 'A: Yes').focus();
+  await page.keyboard.press('Enter');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page).getByRole('status')).toContainText('A: Yes');
+});
+
+test('in the Scope mount: the card loads and answers', async ({ page }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: 'From Scope?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
+  const errors = await openScopeHost(page, { token: tokens().answerer, channel });
+  await expect(option(page, 'B: No')).toBeVisible();
+  await option(page, 'B: No').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  expect(errors).toEqual([]);
 });
