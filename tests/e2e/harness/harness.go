@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -48,6 +50,8 @@ func WithDB(dsn string) DaemonOption {
 
 type Daemon struct {
 	cmd        *exec.Cmd
+	exited     chan struct{} // closed once cmd.Wait has returned
+	waitErr    error         // valid after exited is closed
 	addr       string
 	xdgDir     string
 	stderrFile *os.File // *os.File (not bytes.Buffer) — see hardening notes
@@ -76,7 +80,7 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 	args := []string{
 		"daemon",
 		"--daemon", addr,
-		"--log-level", "disabled",
+		"--log-level", "debug",
 		"--passport-url", "http://" + stubAddr,
 	}
 	if cfg.webhookURL != "" {
@@ -126,38 +130,71 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 		stubStop()
 		return nil, fmt.Errorf("start daemon: %w", err)
 	}
+	d := &Daemon{
+		cmd:        cmd,
+		exited:     make(chan struct{}),
+		addr:       addr,
+		xdgDir:     xdgDir,
+		stderrFile: stderrFile,
+		stubStop:   stubStop,
+		signJWT:    signJWT,
+		JWKS:       jwksStub,
+	}
+	go func() {
+		d.waitErr = cmd.Wait()
+		close(d.exited)
+	}()
 
-	healthClient := &http.Client{Timeout: 250 * time.Millisecond}
-	healthURL := fmt.Sprintf("http://%s/ui/health", addr)
-	deadline := time.Now().Add(5 * time.Second)
+	if err := WaitHealthy(&http.Client{}, "http://"+addr+"/ui/health", d.exited); err != nil {
+		logs := d.logs()
+		output, waitErr := d.Stop()
+		return nil, fmt.Errorf("daemon on %s: %w (exit: %v)\noutput:\n%s\nlog:\n%s", addr, err, waitErr, output, logs)
+	}
+	return d, nil
+}
+
+// startupTimeout bounds how long a daemon may take to become healthy. A
+// race-enabled daemon needs about 2s on a busy CI runner, most of it for
+// migrations. Daemons that exit early are reported at once.
+const startupTimeout = 30 * time.Second
+
+// WaitHealthy polls url until it returns 200. It fails as soon as exited is
+// closed, or after startupTimeout.
+func WaitHealthy(base *http.Client, url string, exited <-chan struct{}) error {
+	client := *base
+	client.Timeout = time.Second
+	deadline := time.Now().Add(startupTimeout)
 	for time.Now().Before(deadline) {
-		resp, err := healthClient.Get(healthURL)
-		if err == nil {
+		select {
+		case <-exited:
+			return errors.New("exited before it became healthy")
+		default:
+		}
+		if resp, err := client.Get(url); err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				return &Daemon{
-					cmd:        cmd,
-					addr:       addr,
-					xdgDir:     xdgDir,
-					stderrFile: stderrFile,
-					stubStop:   stubStop,
-					signJWT:    signJWT,
-					JWKS:       jwksStub,
-				}, nil
+				return nil
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
+	return fmt.Errorf("not healthy after %s", startupTimeout)
+}
 
-	pgid := cmd.Process.Pid
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	cmd.Wait()
-	stderrFile.Close()
-	os.Remove(stderrFile.Name())
-	os.RemoveAll(xdgDir)
-	stubStop()
-	return nil, fmt.Errorf("daemon did not become ready on %s", addr)
+// logs returns the daemon's debug log.
+func (d *Daemon) logs() []byte {
+	b, _ := os.ReadFile(filepath.Join(d.xdgDir, "state", "sharkfin", "debug.log"))
+	return b
+}
+
+// reportFailure prints what the daemon logged when the test has failed.
+// Call it before the xdg dir is removed.
+func (d *Daemon) reportFailure(t testing.TB, output []byte) {
+	t.Helper()
+	if t.Failed() {
+		t.Logf("daemon %s output:\n%s\ndaemon log:\n%s", d.addr, output, d.logs())
+	}
 }
 
 func (d *Daemon) Addr() string   { return d.addr }
@@ -183,13 +220,12 @@ func (d *Daemon) stopDaemonProcess() (waitErr error, stderrBytes []byte) {
 	if d.cmd.Process != nil {
 		pgid := d.cmd.Process.Pid
 		_ = syscall.Kill(-pgid, syscall.SIGTERM)
-		done := make(chan error, 1)
-		go func() { done <- d.cmd.Wait() }()
 		select {
-		case waitErr = <-done:
+		case <-d.exited:
+			waitErr = d.waitErr
 		case <-time.After(5 * time.Second):
 			_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			<-done
+			<-d.exited
 			waitErr = fmt.Errorf("daemon did not exit after SIGTERM")
 		}
 	}
@@ -213,6 +249,7 @@ func (d *Daemon) StopNoClean(t testing.TB) {
 	if waitErr != nil {
 		t.Log(waitErr)
 	}
+	d.reportFailure(t, stderrBytes)
 	if bytes.Contains(stderrBytes, []byte("DATA RACE")) {
 		t.Fatalf("data race detected in daemon stderr:\n%s", stderrBytes)
 	}
@@ -246,13 +283,8 @@ func (d *Daemon) GrantAdmin(binary, username string) error {
 // detected.
 func (d *Daemon) StopFatal(t testing.TB) {
 	t.Helper()
-	stderrBytes, err := d.Stop()
-	if err != nil {
-		t.Logf("daemon stop: %v", err)
-	}
-	if bytes.Contains(stderrBytes, []byte("DATA RACE")) {
-		t.Fatalf("data race detected in daemon stderr:\n%s", stderrBytes)
-	}
+	defer d.Cleanup()
+	d.StopNoClean(t)
 }
 
 // Stop tears down the JWKS stub, signals the daemon group, and
@@ -478,8 +510,8 @@ func StartBridge(binary, daemonAddr, xdgDir, apiKey string) (*Bridge, error) {
 		return nil, fmt.Errorf("start bridge: %w", err)
 	}
 
-	time.Sleep(500 * time.Millisecond)
-
+	// No wait needed: requests written before the bridge has connected stay in
+	// the stdin pipe.
 	return &Bridge{
 		cmd:    cmd,
 		stdin:  json.NewEncoder(stdinPipe),
@@ -586,18 +618,13 @@ func (w *WSClient) Send(typ string, d any, ref string) error {
 	return w.conn.WriteMessage(websocket.TextMessage, data)
 }
 
-// Read reads a single envelope from the WebSocket with a 2s deadline.
+// readTimeout only bounds a hang: every caller expects an envelope to arrive,
+// and a stalled CI disk can delay a write by seconds.
+const readTimeout = 15 * time.Second
+
+// Read reads a single envelope from the WebSocket.
 func (w *WSClient) Read() (WSEnvelope, error) {
-	w.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, msg, err := w.conn.ReadMessage()
-	if err != nil {
-		return WSEnvelope{}, err
-	}
-	var env WSEnvelope
-	if err := json.Unmarshal(msg, &env); err != nil {
-		return WSEnvelope{}, fmt.Errorf("unmarshal: %w (body: %s)", err, string(msg))
-	}
-	return env, nil
+	return w.ReadWithTimeout(readTimeout)
 }
 
 // Req sends a request and reads the response matching the given ref.
@@ -810,26 +837,53 @@ func AltDB(t *testing.T) string {
 
 // --- Helpers ---
 
+// Eventually polls cond until it returns true, and fails the test after 15s.
+func Eventually(t testing.TB, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 var (
 	freePortMu sync.Mutex
-	usedPorts  = make(map[string]struct{})
+	usedPorts  = make(map[int]struct{})
 )
 
+// Daemon ports come from below the ephemeral range (32768+ on Linux, 49152+ on
+// macOS). Asking the kernel for a free port (":0") and closing it again hands
+// the port back to the ephemeral pool, where a parallel test's stub server or
+// outgoing connection can take it before the daemon has bound it.
+const (
+	minDaemonPort = 10000
+	maxDaemonPort = 32767
+)
+
+// FreePort returns a loopback address for a daemon to listen on. It never
+// returns the same address twice, so a test can also restart on its address.
 func FreePort() (string, error) {
 	freePortMu.Lock()
 	defer freePortMu.Unlock()
 
-	for range 64 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+	for range 256 {
+		// Random, so the test binaries "go test ./..." runs in parallel
+		// don't try the same ports.
+		port := minDaemonPort + rand.IntN(maxDaemonPort-minDaemonPort+1)
+		if _, used := usedPorts[port]; used {
+			continue
+		}
+		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		ln, err := net.Listen("tcp4", addr)
 		if err != nil {
-			return "", err
+			continue
 		}
-		addr := ln.Addr().String()
 		ln.Close()
-		if _, exists := usedPorts[addr]; !exists {
-			usedPorts[addr] = struct{}{}
-			return addr, nil
-		}
+		usedPorts[port] = struct{}{}
+		return addr, nil
 	}
-	return "", fmt.Errorf("failed to allocate unique free port")
+	return "", errors.New("no free port for a daemon")
 }

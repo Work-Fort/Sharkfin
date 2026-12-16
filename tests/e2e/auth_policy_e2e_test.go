@@ -32,6 +32,34 @@ import (
 	"github.com/lestrrat-go/jwx/v2/jwt"
 )
 
+// startDaemonCmd starts a daemon the test configured itself, waits until it is
+// healthy, and prints its output if the test fails.
+func startDaemonCmd(t *testing.T, cmd *exec.Cmd, client *http.Client, healthURL string) {
+	t.Helper()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-exited
+		if t.Failed() {
+			t.Logf("daemon output:\n%s", out.String())
+		}
+	})
+	if err := harness.WaitHealthy(client, healthURL, exited); err != nil {
+		t.Fatalf("daemon: %v", err)
+	}
+}
+
 func TestE2E_PolicyCheckCLI(t *testing.T) {
 	maybeParallel(t)
 	dir := t.TempDir()
@@ -174,29 +202,9 @@ func TestE2E_OIDCSessionOfflineAndNotificationReplay(t *testing.T) {
 		"XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"),
 		"XDG_STATE_HOME="+filepath.Join(dir, "state"),
 	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			_ = cmd.Wait()
-		}
-	})
 
 	baseURL := "http://" + addr
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(baseURL + "/ui/health")
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		time.Sleep(30 * time.Millisecond)
-	}
+	startDaemonCmd(t, cmd, http.DefaultClient, baseURL+"/ui/health")
 
 	// Shut down OIDC server completely — daemon must operate off cached JWKS + sessions.
 	oidcSrv.Close()
@@ -369,16 +377,6 @@ func TestE2E_MTLSListenerAndSIGHUPPolicyReload(t *testing.T) {
 		"XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"),
 		"XDG_STATE_HOME="+filepath.Join(dir, "state"),
 	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			_ = cmd.Wait()
-		}
-	})
 
 	pair, _ := tls.X509KeyPair(agCert, agKey)
 	pool := x509.NewCertPool()
@@ -392,17 +390,7 @@ func TestE2E_MTLSListenerAndSIGHUPPolicyReload(t *testing.T) {
 		},
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		r, err := client.Get("https://" + mtlsAddr + "/ui/health")
-		if err == nil {
-			r.Body.Close()
-			if r.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		time.Sleep(30 * time.Millisecond)
-	}
+	startDaemonCmd(t, cmd, client, "https://"+mtlsAddr+"/ui/health")
 
 	// Initially read-only on general -> write returns 403.
 	body, _ := json.Marshal(map[string]string{"body": "denied first"})
@@ -590,29 +578,9 @@ func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
 		"XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"),
 		"XDG_STATE_HOME="+filepath.Join(dir, "state"),
 	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			_ = cmd.Wait()
-		}
-	})
 
 	baseURL := "http://" + httpAddr
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		r, err := http.Get(baseURL + "/ui/health")
-		if err == nil {
-			r.Body.Close()
-			if r.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		time.Sleep(30 * time.Millisecond)
-	}
+	startDaemonCmd(t, cmd, http.DefaultClient, baseURL+"/ui/health")
 
 	// Exchange Alice's OIDC JWT for a persistent session token and join #general.
 	aliceJWT := signOIDC("sub-alice", "alice")
@@ -663,7 +631,8 @@ func TestE2E_WatchOnceBurstAndCursorResume(t *testing.T) {
 		"--log-level", "disabled",
 		"--token", sess.Token,
 		"--once",
-		"--burst", "400ms",
+		// Both messages below must fit in this window.
+		"--burst", "3s",
 		"--since", "0",
 		"--state-file", cursorFile,
 		"--prefix", "inbox",

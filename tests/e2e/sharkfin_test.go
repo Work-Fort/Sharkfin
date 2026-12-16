@@ -143,29 +143,39 @@ func TestPresenceWSDisconnectMarksOffline(t *testing.T) {
 	}
 	ws.Req("user_list", map[string]any{}, "prov")
 
-	// Disconnect Alice's WS connection
-	ws.Close()
-	time.Sleep(200 * time.Millisecond)
-
-	// Bob checks user list — alice should be offline
 	bob := newMCPClient(t, d, "uuid-bob", "bob", "Bob", "user")
-
-	r, err := bob.ToolCall("user_list", map[string]any{})
-	if err != nil {
-		t.Fatal(err)
+	if !userOnline(t, bob, "alice") {
+		t.Fatal("alice should be online while her WS is connected")
 	}
 
+	// Disconnect Alice's WS connection
+	ws.Close()
+	harness.Eventually(t, "alice to go offline after WS disconnect", func() bool {
+		return !userOnline(t, bob, "alice")
+	})
+}
+
+// userOnline reports whether user_list shows username as online.
+func userOnline(t *testing.T, c *harness.Client, username string) bool {
+	t.Helper()
+	r, err := c.ToolCall("user_list", map[string]any{})
+	if err != nil || r.Error != nil {
+		t.Fatalf("user_list: err=%v rpc=%+v", err, r.Error)
+	}
 	var users []struct {
 		Username string `json:"username"`
 		Online   bool   `json:"online"`
 	}
-	json.Unmarshal([]byte(r.Text), &users)
-
+	if err := json.Unmarshal([]byte(r.Text), &users); err != nil {
+		t.Fatalf("unmarshal user_list: %v (raw: %s)", err, r.Text)
+	}
 	for _, u := range users {
-		if u.Username == "alice" && u.Online {
-			t.Error("alice should be offline after WS disconnect")
+		if u.Username == username {
+			return u.Online
 		}
 	}
+	t.Fatalf("%s not in user_list: %s", username, r.Text)
+	return false
 }
 
 func TestPresenceRejectsPlainHTTP(t *testing.T) {
@@ -231,29 +241,15 @@ func TestPresenceHardKillMarksOffline(t *testing.T) {
 		t.Fatalf("user_list: %v", err)
 	}
 
+	bob := newMCPClient(t, d, "uuid-bob", "bob", "Bob", "user")
+	if !userOnline(t, bob, "bridge") {
+		t.Fatal("bridge should be online before SIGKILL")
+	}
+
 	bridge.Kill()
-	time.Sleep(4 * time.Second)
-
-	bobToken := d.SignJWT("uuid-bob", "bob", "Bob", "user")
-	checker := harness.NewClient(addr, bobToken)
-	if err := checker.Initialize(); err != nil {
-		t.Fatal(err)
-	}
-
-	r, err := checker.ToolCall("user_list", map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var users []struct {
-		Username string `json:"username"`
-		Online   bool   `json:"online"`
-	}
-	json.Unmarshal([]byte(r.Text), &users)
-	for _, u := range users {
-		if u.Username == "bridge" && u.Online {
-			t.Error("bridge should be offline after SIGKILL")
-		}
-	}
+	harness.Eventually(t, "bridge to go offline after SIGKILL", func() bool {
+		return !userOnline(t, bob, "bridge")
+	})
 }
 
 // --- Identity tests (Passport auto-provisioning) ---
@@ -2600,8 +2596,11 @@ func TestWebhookOnMention(t *testing.T) {
 		t.Fatalf("send message: err=%v rpc=%+v", err, r.Error)
 	}
 
-	// Wait for async webhook
-	time.Sleep(1 * time.Second)
+	harness.Eventually(t, "the webhook", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(received) > 0
+	})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -2671,8 +2670,11 @@ func TestWebhookOnDM(t *testing.T) {
 		t.Fatalf("send dm: err=%v rpc=%+v", err, r.Error)
 	}
 
-	// Wait for async webhook
-	time.Sleep(1 * time.Second)
+	harness.Eventually(t, "the webhook", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(received) > 0
+	})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -2950,7 +2952,7 @@ func TestPresenceBroadcastOnWS(t *testing.T) {
 	// Read broadcasts on ws1 until we get bob's online presence
 	var foundOnline bool
 	for i := 0; i < 10; i++ {
-		env, err := ws1.ReadWithTimeout(2 * time.Second)
+		env, err := ws1.Read()
 		if err != nil {
 			break
 		}
@@ -2976,7 +2978,7 @@ func TestPresenceBroadcastOnWS(t *testing.T) {
 
 	var foundOffline bool
 	for i := 0; i < 10; i++ {
-		env, err := ws1.ReadWithTimeout(2 * time.Second)
+		env, err := ws1.Read()
 		if err != nil {
 			break
 		}
@@ -3053,7 +3055,7 @@ func TestActiveIdleState(t *testing.T) {
 	// Bob should receive a presence broadcast with alice's state change
 	var foundIdleBroadcast bool
 	for i := 0; i < 10; i++ {
-		bcast, err := ws2.ReadWithTimeout(2 * time.Second)
+		bcast, err := ws2.Read()
 		if err != nil {
 			break
 		}
@@ -3189,7 +3191,7 @@ func TestNotificationsOnlyMode(t *testing.T) {
 	// notif-user should receive the broadcast
 	var foundBroadcast bool
 	for i := 0; i < 10; i++ {
-		bcast, err := ws.ReadWithTimeout(2 * time.Second)
+		bcast, err := ws.Read()
 		if err != nil {
 			break
 		}
@@ -4071,15 +4073,16 @@ func TestTemporaryWatchExpiry(t *testing.T) {
 	}
 
 	call(alice, "channel_create", map[string]any{"name": "temp-watch", "public": true})
-	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "all", "duration": "2s"})
+	// Long enough for the watch_list below to run before it expires, even when
+	// the daemon is slow (deadlines are cut to whole seconds).
+	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "all", "duration": "5s"})
 	if list := call(bob, "watch_list", map[string]any{}); !strings.Contains(list, "expires_at") {
 		t.Fatalf("watch_list lacks expiry: %s", list)
 	}
 
-	time.Sleep(2500 * time.Millisecond)
-	if list := call(bob, "watch_list", map[string]any{}); strings.Contains(list, "expires_at") {
-		t.Fatalf("watch_list still reports an expired watch: %s", list)
-	}
+	harness.Eventually(t, "the watch to expire", func() bool {
+		return !strings.Contains(call(bob, "watch_list", map[string]any{}), "expires_at")
+	})
 	call(alice, "send_message", map[string]any{"channel": "temp-watch", "message": "noise after expiry"})
 	if err := bobPC.NoNotification(time.Second); err != nil {
 		t.Fatalf("expired watch still notified: %v", err)
