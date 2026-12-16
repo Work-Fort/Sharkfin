@@ -7,6 +7,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/google/uuid"
@@ -25,45 +26,43 @@ type Store struct {
 	db *sql.DB
 }
 
+// connParams configures every connection. They belong in the DSN, not in
+// statements run after opening: the driver applies busy_timeout before the
+// other pragmas, so switching to WAL waits for another process instead of
+// failing at once, and a connection reopened by the pool is configured too.
+//
+// _txlock=immediate takes the write lock when a transaction begins. With the
+// default (deferred), a transaction that reads first fails with "database is
+// locked" when another process, such as the admin CLI, commits before its
+// first write. SQLite does not apply busy_timeout to that case.
+//
+// synchronous=NORMAL is safe with WAL: only WAL writes skip fsync, the main DB
+// is still fsynced on checkpoint. ~12% write throughput gain.
+//
+// wal_autocheckpoint caps WAL growth; 1000 pages ~ 4 MB triggers a checkpoint.
+const connParams = "_txlock=immediate" +
+	"&_pragma=busy_timeout(5000)" +
+	"&_pragma=foreign_keys(1)" +
+	"&_pragma=journal_mode(WAL)" +
+	"&_pragma=synchronous(NORMAL)" +
+	"&_pragma=wal_autocheckpoint(1000)"
+
+func withConnParams(path string) string {
+	if strings.Contains(path, "?") {
+		return path + "&" + connParams
+	}
+	return path + "?" + connParams
+}
+
 // Open opens an SQLite database and runs migrations.
 func Open(path string) (*Store, error) {
-	sqldb, err := sql.Open("sqlite", path)
+	sqldb, err := sql.Open("sqlite", withConnParams(path))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
 
-	if _, err := sqldb.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		sqldb.Close()
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
-	}
-
-	if _, err := sqldb.Exec("PRAGMA journal_mode = WAL"); err != nil {
-		sqldb.Close()
-		return nil, fmt.Errorf("set journal mode: %w", err)
-	}
-
-	if _, err := sqldb.Exec("PRAGMA busy_timeout = 5000"); err != nil {
-		sqldb.Close()
-		return nil, fmt.Errorf("set busy timeout: %w", err)
-	}
-
-	// NORMAL sync is safe with WAL -- only WAL file writes skip fsync,
-	// the main DB is still fsynced on checkpoint. ~12% write throughput gain.
-	if _, err := sqldb.Exec("PRAGMA synchronous = NORMAL"); err != nil {
-		sqldb.Close()
-		return nil, fmt.Errorf("set synchronous: %w", err)
-	}
-
-	// Cap WAL size to prevent unbounded growth; 1000 pages ~ 4 MB triggers
-	// an automatic checkpoint.
-	if _, err := sqldb.Exec("PRAGMA wal_autocheckpoint = 1000"); err != nil {
-		sqldb.Close()
-		return nil, fmt.Errorf("set wal_autocheckpoint: %w", err)
-	}
-
 	// SQLite supports only one writer at a time. Limiting the pool to a
-	// single connection avoids "database is locked" contention and ensures
-	// PRAGMAs (foreign_keys, busy_timeout) apply to every query.
+	// single connection avoids "database is locked" contention.
 	sqldb.SetMaxOpenConns(1)
 
 	if err := runMigrations(sqldb); err != nil {
