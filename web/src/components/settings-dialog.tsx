@@ -552,6 +552,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <void-stack gap="inside">
               <void-field label="Image size" helper="How large images are in messages, on this device.">
                 <void-segmented-control
+                  class="sf-settings__choice"
                   value={imageSize()}
                   on:void-change={(e: CustomEvent<{ value: string }>) => setImageSize(parseImageSize(e.detail.value))}
                 >

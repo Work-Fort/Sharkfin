@@ -2,7 +2,7 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { createServer, request as httpRequest } from 'http';
 import type { AddressInfo } from 'net';
-import { mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';

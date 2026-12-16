@@ -1197,6 +1197,11 @@ body,
   color: var(--void-color-text-muted);
 }
 
+.sf-settings__choice {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
 .sf-settings__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));

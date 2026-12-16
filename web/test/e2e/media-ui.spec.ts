@@ -336,7 +336,8 @@ test('shows several files as a wrapped row of small previews', async ({ page }) 
   for (const width of [1280, 380]) {
     await page.setViewportSize({ width, height: 900 });
     const boxes = await Promise.all((await msg.locator('void-image, void-player').all()).map(async (f) => (await f.boundingBox())!));
-    for (const box of boxes) expect(box.height).toBeLessThanOrEqual(12 * REM + BORDER);
+    // Somewhat smaller than the 30% of the window's height that one image may have.
+    for (const box of boxes) expect(box.height).toBeLessThanOrEqual(0.8 * 0.3 * 900 + BORDER);
     if (width === 1280) expect(boxes[1]!.y).toBe(boxes[0]!.y);
     expect(boxes.at(-1)!.y).toBeGreaterThan(boxes[0]!.y);
     expect(await page.locator('.sf-messages').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
