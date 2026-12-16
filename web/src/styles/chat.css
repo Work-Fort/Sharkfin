@@ -377,7 +377,8 @@ void-list-item.sf-channel-item--child {
 }
 .sf-msg:hover,
 .sf-msg:focus-within,
-.sf-msg--picker-open {
+.sf-msg--picker-open,
+.sf-msg--touched {
   z-index: 4;
 }
 .sf-msg__actions-col {
@@ -410,7 +411,8 @@ void-list-item.sf-channel-item--child {
 }
 .sf-msg:hover .sf-msg__actions,
 .sf-msg:focus-within .sf-msg__actions,
-.sf-msg--picker-open .sf-msg__actions {
+.sf-msg--picker-open .sf-msg__actions,
+.sf-msg--touched .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -1082,8 +1084,14 @@ void-compose-input-suggestions > void-option > void-status-dot {
     flex-wrap: wrap;
   }
 
+  /* The toolbar floats just below (or above) the message, over its neighbour, like the desktop bar: showing it never
+     changes the message's height, so the list never moves under the pointer. */
   .sf-msg__actions-col {
     display: none;
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 5;
     box-sizing: border-box;
     min-width: 0;
     width: 100%;
@@ -1093,7 +1101,8 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-msg:hover .sf-msg__actions-col,
   .sf-msg:focus-within .sf-msg__actions-col,
-  .sf-msg--picker-open .sf-msg__actions-col {
+  .sf-msg--picker-open .sf-msg__actions-col,
+  .sf-msg--touched .sf-msg__actions-col {
     display: flex;
   }
 
@@ -1103,14 +1112,16 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-msg[data-actions-pos="top"] .sf-msg__actions-col {
-    order: -1;
-    padding-bottom: var(--void-space-xs);
+    top: auto;
+    bottom: 100%;
   }
 
   .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col {
     position: fixed;
     width: auto;
     padding-left: 0;
+    left: auto;
+    bottom: auto;
     top: var(--sf-overlay-top, 4rem);
     right: var(--sf-overlay-right, 1rem);
     z-index: 20;

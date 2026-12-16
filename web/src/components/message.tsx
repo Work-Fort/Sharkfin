@@ -135,15 +135,22 @@ interface MessageProps {
 
 export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
 
-/** Choose non-overlapping bottom/top placement before falling back to a superimposed overlay on compact viewports. */
+/** Height of the compact action bar when it can't be measured (one row of small buttons plus its border). */
+export const COMPACT_ACTIONS_HEIGHT = 40;
+
+/**
+ * Where the compact action bar floats: just below the message if it fits inside the list there, else just above it,
+ * else (no room on either side, e.g. the only message or one taller than the list) superimposed on the list's top.
+ */
 export function computeCompactActionsPlacement(
   msgRect: Pick<DOMRect, 'top' | 'bottom'>,
   scrollerRect: Pick<DOMRect, 'top' | 'bottom'>,
+  barHeight: number = COMPACT_ACTIONS_HEIGHT,
 ): CompactActionsPlacement {
-  const bottomVisible = msgRect.bottom <= scrollerRect.bottom + 4 && msgRect.bottom >= scrollerRect.top + 36;
-  if (bottomVisible) return 'bottom';
-  const topVisible = msgRect.top >= scrollerRect.top - 4 && msgRect.top <= scrollerRect.bottom - 36;
-  if (topVisible) return 'top';
+  const fitsBelow = msgRect.bottom >= scrollerRect.top && msgRect.bottom + barHeight <= scrollerRect.bottom;
+  if (fitsBelow) return 'bottom';
+  const fitsAbove = msgRect.top <= scrollerRect.bottom && msgRect.top - barHeight >= scrollerRect.top;
+  if (fitsAbove) return 'top';
   return 'overlay';
 }
 
@@ -156,10 +163,21 @@ export function Message(props: MessageProps) {
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
   const [focusedWithin, setFocusedWithin] = createSignal(false);
+  // Touch has no lasting hover: a tapped message keeps its bar until the next tap somewhere else.
+  const [touched, setTouched] = createSignal(false);
   const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
   const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
   const activeForActions = () =>
-    hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
+    hovered() || focusedWithin() || touched() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
+
+  createEffect(() => {
+    if (!touched() || typeof document === 'undefined') return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node && msgEl?.contains(e.target))) setTouched(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    onCleanup(() => document.removeEventListener('pointerdown', onPointerDown, true));
+  });
 
   createEffect(() => {
     if (!activeForActions()) {
@@ -185,7 +203,9 @@ export function Message(props: MessageProps) {
         setOverlayCoords(null);
         return;
       }
-      const pos = computeCompactActionsPlacement(msgRect, scrollerRect);
+      const barHeight =
+        msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height || COMPACT_ACTIONS_HEIGHT;
+      const pos = computeCompactActionsPlacement(msgRect, scrollerRect, barHeight);
       setActionsPos(pos);
       if (pos === 'overlay') {
         setOverlayCoords({
@@ -457,12 +477,15 @@ export function Message(props: MessageProps) {
         isSelfMentioned() ? ' sf-msg--mentioned' : isBotType(props.fromType) ? ' sf-msg--bot' : ''
       }${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
-      }`}
+      }${touched() ? ' sf-msg--touched' : ''}`}
       data-message-id={props.messageId}
       data-message-seq={props.messageSeq}
       data-actions-pos={actionsPos()}
       on:mouseenter={() => setHovered(true)}
       on:mouseleave={() => setHovered(false)}
+      on:pointerup={(e: PointerEvent) => {
+        if (e.pointerType === 'touch') setTouched(true);
+      }}
       on:focusin={() => setFocusedWithin(true)}
       on:focusout={(e: FocusEvent) => {
         if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
