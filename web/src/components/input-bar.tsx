@@ -555,13 +555,15 @@ export function InputBar(props: InputBarProps) {
               selectSuggestion(e.detail.value);
             }}
             on:void-close={(e: CustomEvent<{ reason: string }>) => {
+              // Also fired for a list that isOpen() closed itself.
               const reason = e.detail?.reason;
-              if (reason === 'escape' || reason === 'outside') {
-                const active = trigger();
-                if (active) setDismissedKey(`${active.kind}:${active.start}`);
-              } else if (reason === 'blur') {
-                setTrigger(null);
-              }
+              const active = trigger();
+              // After "select", void-select still needs the trigger and clears it.
+              if (!active || !isOpen() || reason === 'select') return;
+              // Escape closes it for this word. Anything else (a click, a dialog, focus) closes it until
+              // the text changes; isOpen() has to follow, or it could never open the list again.
+              if (reason === 'escape') setDismissedKey(`${active.kind}:${active.start}`);
+              else setTrigger(null);
             }}
             on:void-submit={(e: CustomEvent<{ value: string }>) => {
               if (sendBlocker()) {

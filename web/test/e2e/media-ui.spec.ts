@@ -1,7 +1,7 @@
 // Attaching files in the composer and showing them in messages, against a real daemon.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
-import { getConfig } from './config';
+import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };

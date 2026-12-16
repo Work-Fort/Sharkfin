@@ -1,21 +1,30 @@
-// An imitation of Scope's shell, for mounting Sharkfin as a module-federation remote.
-//
-// The host page imitates Scope's shell: it loads the Voidable theme, registers
-// @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton (as
-// Scope does), and mounts the chat and sidebar from the real remoteEntry.js
-// under /forts/<fort>/. Requests to /forts/<fort>/api/sharkfin/** are forwarded
-// (and the WebSocket to /ws) the way Scope's BFF does, so the remote's own
-// base-URL handling is exercised end to end.
+// The host page of the Scope module-federation tests. It imitates Scope's shell: it loads the
+// Voidable theme, registers @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton
+// (as Scope does), and mounts the chat and sidebar from the real remoteEntry.js.
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { getConfig } from './config';
+
+interface Config {
+  daemonAddr: string;
+  adminToken: string;
+  aliceToken: string;
+  uploaderTokens: Record<string, string>;
+  typistTokens: Record<string, string>;
+  deskLeadToken: string;
+}
 
 const FORT = 'home';
 export const BFF = `/forts/${FORT}/api/sharkfin`;
 export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
+
+export function getConfig(): Config {
+  const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
+  return JSON.parse(readFileSync(path, 'utf-8'));
+}
 
 /** The chunk the remote falls back to for @voidable/ui; Scope registers the same package eagerly. */
 function voidableChunk(): string {
@@ -95,7 +104,7 @@ export interface HostOptions {
   oldTheme?: boolean;
 }
 
-/** Opens the chat in an imitation of Scope's shell. Returns the page's errors, which keep coming in. */
+/** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
   const { token = aliceToken, channel = 'lounge', oldTheme = false } = options;
@@ -122,6 +131,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
   );
 
   await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}`);
-  await expect(page.locator('.sf-msg').first()).toBeVisible();
+  if (channel === 'lounge') await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
+  else await expect(page.locator('void-compose-input')).toBeVisible();
   return errors;
 }

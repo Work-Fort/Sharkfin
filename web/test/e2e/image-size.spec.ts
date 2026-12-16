@@ -1,8 +1,7 @@
 // How large files are in messages: never wider than the message pane, and images by the reader's own setting.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { getConfig } from './config';
 import { fixture, imageLoaded, png, post, request, type TestFile } from './files';
-import { openScopeHost, type HostOptions } from './scope-host';
+import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const SIZES = {
   small: { share: 0.25, least: 12, tall: 0.2 },

@@ -1,6 +1,6 @@
 // The settings dialog starts with its tabs: no title row, but still named "Settings".
 import { test, expect, type Page } from '@playwright/test';
-import { getConfig } from './config';
+import { getConfig } from './scope-host';
 
 async function openSettings(page: Page, token: string) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });

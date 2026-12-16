@@ -139,16 +139,34 @@ export default async function globalSetup() {
     peer: await signJWT('tooltip-2-id', 'tooltip-peer-long-name', 'Peer', 'user'),
   };
 
+  // Who types in the name completion spec.
+  const typistTokens = {
+    chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
+    webkit: await signJWT('typist-2-id', 'typist-webkit', 'Typist', 'user'),
+  };
+  // Holds the role handle zebra-desk while that spec runs.
+  const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
+
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
   const daemonPort = await findFreePort();
   const daemonAddr = `127.0.0.1:${daemonPort}`;
+  // A policy for one thing: the list of names shows a role handle instead of whoever holds it. Having
+  // a policy also restricts channels, so the rest keeps them as open as they are without one.
+  const policyPath = join(xdgDir, 'permissions.hujson');
+  writeFileSync(policyPath, JSON.stringify({
+    groups: { admin: ['admin'] },
+    channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'] }],
+    handles: [{ handle: 'zebra-desk', claim: ['zebra-desk-lead'] }],
+    autocomplete: { hide_handle_holders: true },
+  }));
 
   daemon = spawn('/tmp/sharkfin-e2e', [
     'daemon',
     '--daemon', daemonAddr,
     '--passport-url', `http://127.0.0.1:${jwksPort}`,
     '--log-level', 'disabled',
+    '--policy-file', policyPath,
     '--ui-dir', join(PROJECT_ROOT, 'web', 'dist'),
   ], {
     env: {
@@ -196,7 +214,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

@@ -6,8 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
-import { getConfig } from './config';
-import { BFF, WEB_ROOT, openScopeHost } from './scope-host';
+import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable } from './sidebar-metrics';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 
