@@ -661,16 +661,48 @@ describe('Message', () => {
     expect(onToggleReaction).not.toHaveBeenCalled();
   });
 
-  it('chooses non-overlapping compact placement before overlay fallback', () => {
+  it('floats the compact bar on the side where it fits inside the list', () => {
     const scroller = { top: 60, bottom: 700 };
-    // Short message fully inside viewport -> bottom.
-    expect(computeCompactActionsPlacement({ top: 100, bottom: 220 }, scroller)).toBe('bottom');
-    // Tall message whose bottom is visible while top is scrolled off -> bottom.
-    expect(computeCompactActionsPlacement({ top: -300, bottom: 500 }, scroller)).toBe('bottom');
-    // Tall message whose top is visible while bottom extends below viewport -> top.
-    expect(computeCompactActionsPlacement({ top: 120, bottom: 900 }, scroller)).toBe('top');
-    // Tall message spanning across both top and bottom of viewport -> overlay.
-    expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller)).toBe('overlay');
+    const bar = 40;
+    // A message in the middle of the list -> just below it.
+    expect(computeCompactActionsPlacement({ top: 300, bottom: 360 }, scroller, bar)).toBe('bottom');
+    // The first visible message, right at the top of the list -> below, so the bar isn't clipped.
+    expect(computeCompactActionsPlacement({ top: 60, bottom: 120 }, scroller, bar)).toBe('bottom');
+    // A message scrolled half off the top -> below.
+    expect(computeCompactActionsPlacement({ top: 30, bottom: 90 }, scroller, bar)).toBe('bottom');
+    // The newest message, at the bottom of the list -> just above it.
+    expect(computeCompactActionsPlacement({ top: 620, bottom: 700 }, scroller, bar)).toBe('top');
+    // Too little room below for the whole bar -> above.
+    expect(computeCompactActionsPlacement({ top: 500, bottom: 670 }, scroller, bar)).toBe('top');
+    // Tall message whose bottom is visible while its top is scrolled off -> below.
+    expect(computeCompactActionsPlacement({ top: -300, bottom: 500 }, scroller, bar)).toBe('bottom');
+    // Tall message whose top is visible while its bottom runs below the list -> above.
+    expect(computeCompactActionsPlacement({ top: 120, bottom: 900 }, scroller, bar)).toBe('top');
+    // The only message, filling the list: no room either side -> overlay.
+    expect(computeCompactActionsPlacement({ top: 60, bottom: 700 }, scroller, bar)).toBe('overlay');
+    // Tall message spanning the whole list -> overlay.
+    expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller, bar)).toBe('overlay');
+  });
+
+  it('keeps the bar of a tapped message until the next tap elsewhere', () => {
+    const el = renderInto(() => <Message from="alice" body="hello" sentAt="2026-12-12T10:00:00Z" />);
+    const msgEl = el.querySelector('.sf-msg') as HTMLDivElement;
+    const pointer = (type: string, pointerType: string) => {
+      const e = new Event(type, { bubbles: true });
+      Object.defineProperty(e, 'pointerType', { value: pointerType });
+      return e;
+    };
+
+    msgEl.dispatchEvent(pointer('pointerup', 'mouse'));
+    expect(msgEl.classList.contains('sf-msg--touched')).toBe(false);
+
+    msgEl.dispatchEvent(pointer('pointerup', 'touch'));
+    expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
+    // A tap inside the message (on one of its buttons) keeps it.
+    msgEl.querySelector('.sf-msg__text')!.dispatchEvent(pointer('pointerdown', 'touch'));
+    expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
+    document.body.dispatchEvent(pointer('pointerdown', 'touch'));
+    expect(msgEl.classList.contains('sf-msg--touched')).toBe(false);
   });
 
   it('updates data-actions-pos on mouseenter/mouseleave in compact viewport', () => {

@@ -71,3 +71,54 @@ for (const width of [600, 760]) {
     await expect(page.getByRole('dialog', { name: NOTES.name })).toBeVisible();
   });
 }
+
+/** The bar's box lies inside the list's visible box. */
+async function expectBarInsideList(page: Page, msg: ReturnType<Page['locator']>): Promise<void> {
+  const list = (await page.locator('.sf-messages').boundingBox())!;
+  const bar = (await msg.locator('.sf-msg__actions').boundingBox())!;
+  expect(bar.y, 'the bar is not clipped at the top').toBeGreaterThanOrEqual(list.y);
+  expect(bar.y + bar.height, 'the bar is not clipped at the bottom').toBeLessThanOrEqual(list.y + list.height);
+  expect(bar.x).toBeGreaterThanOrEqual(list.x);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(list.x + list.width);
+}
+
+for (const width of [320, 600]) {
+  test(`hovering a message in the middle of the list doesn't move it at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openStandalone(page, await channelEndingWithFile());
+
+    const list = page.locator('.sf-messages');
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await page.mouse.move(1, 1);
+    await nextFrames(page);
+
+    for (const msg of [page.locator('.sf-msg', { hasText: 'Earlier message 10' }), page.locator('.sf-msg').last()]) {
+      const scrollTop = await list.evaluate((el) => el.scrollTop);
+      const before = (await msg.boundingBox())!;
+      await msg.hover({ position: { x: 40, y: 8 } });
+      await nextFrames(page);
+      await expect(msg.locator('.sf-msg__actions')).toBeVisible();
+      expect(await list.evaluate((el) => el.scrollTop), 'the list does not scroll').toBe(scrollTop);
+      expect(await msg.boundingBox(), 'the message does not move or grow').toEqual(before);
+      await expectBarInsideList(page, msg);
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth), 'no horizontal scrollbar').toBe(true);
+    }
+  });
+}
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('tapping a message shows its bar and tapping a card button still works', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 640 });
+    await openStandalone(page, await channelEndingWithFile());
+
+    const newest = page.locator('.sf-msg').last();
+    await newest.locator('.sf-msg__text').tap();
+    await expect(newest.locator('.sf-msg__actions')).toBeVisible();
+    await expectBarInsideList(page, newest);
+
+    await newest.getByRole('button', { name: `View ${NOTES.name}` }).tap();
+    await expect(page.getByRole('dialog', { name: NOTES.name })).toBeVisible();
+  });
+});
