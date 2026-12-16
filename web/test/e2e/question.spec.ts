@@ -1,0 +1,138 @@
+// Questions in chat (A2UI cards), against a real daemon: answer, lock, read-only, live update, pictures.
+import { test, expect, type Page } from '@playwright/test';
+import { mkdirSync } from 'fs';
+import { getConfig } from './scope-host';
+import { png, request } from './files';
+
+const tokens = () => getConfig().askTokens[test.info().project.name]!;
+const SHOTS = process.env.QUESTION_SHOTS_DIR;
+
+const created: string[] = [];
+async function newChannel(): Promise<string> {
+  const name = `ask-${Date.now().toString(36)}-${created.length}`;
+  await request('channel_create', { name, public: true }, getConfig().adminToken);
+  for (const t of Object.values(tokens())) await request('channel_join', { channel: name }, t);
+  created.push(name);
+  return name;
+}
+test.afterAll(async () => {
+  for (const channel of created.splice(0)) await request('channel_archive', { channel }, getConfig().adminToken);
+});
+
+const user = (role: 'answerer' | 'bystander') => `${role}-${test.info().project.name}`;
+
+async function ask(channel: string, d: Record<string, unknown>): Promise<{ id: number }> {
+  return request('ask', { channel, ...d }, tokens().asker);
+}
+
+async function open(page: Page, channel: string, token: string): Promise<void> {
+  const { daemonAddr } = getConfig();
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
+  await page.goto(`http://${daemonAddr}/ui/?channel=${channel}`);
+  await expect(page.locator('void-compose-input')).toBeVisible();
+}
+
+const card = (page: Page) => page.locator('.sf-question').last();
+const option = (page: Page, name: string) => card(page).getByRole('button', { name });
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await card(page).screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png` });
+}
+
+test('pick one: one click answers, a double click sends once, stays locked after reload and in another window', async ({ page, browser }) => {
+  const channel = await newChannel();
+  await ask(channel, {
+    question: 'Which release cadence do you want?',
+    options: [{ label: 'Ship first' }, { label: 'Bundle with 0.23' }, { label: 'Wait a week' }],
+    for: [user('answerer')],
+    other: true,
+  });
+  await open(page, channel, tokens().answerer);
+  const other = await browser.newPage();
+  await open(other, channel, tokens().answerer);
+  await expect(option(page, 'A: Ship first')).toBeVisible();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await shot(page, 'open');
+
+  const sent: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', (f) => String(f.payload).includes('"a2ui_respond"') && sent.push(String(f.payload))));
+  await option(page, 'B: Bundle with 0.23').dblclick();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  expect(sent).toHaveLength(1);
+  await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
+  await expect(card(page).getByRole('status')).toContainText('B: Bundle with 0.23');
+  await expect(card(page).getByRole('button')).toHaveCount(0);
+  await shot(page, 'answered');
+
+  await expect(card(other)).toHaveAttribute('data-question-state', 'answered');
+  await page.reload();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page)).toContainText('✓ B: Bundle with 0.23');
+  await other.close();
+});
+
+test('people not in for see the card read-only, with who it is for', async ({ page }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: 'Ready to ship?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
+  await open(page, channel, tokens().bystander);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'readonly');
+  await expect(card(page)).toContainText(`For @${user('answerer')} to answer.`);
+  await expect(card(page).getByRole('button')).toHaveCount(0);
+  await shot(page, 'readonly');
+});
+
+test('several: checkboxes and Submit; other: its own send button', async ({ page }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: 'Which platforms?', options: [{ label: 'Linux' }, { label: 'macOS' }, { label: 'Windows' }], multi: true, other: true, for: [user('answerer')] });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page).getByRole('checkbox', { name: 'A: Linux' })).toBeVisible();
+  await shot(page, 'multi');
+  await card(page).getByRole('checkbox', { name: 'A: Linux' }).click();
+  await card(page).getByRole('checkbox', { name: 'C: Windows' }).click();
+  await card(page).getByRole('button', { name: 'Submit' }).click();
+  await expect(card(page).getByRole('status')).toContainText('A: Linux, C: Windows');
+
+  await ask(channel, { question: 'Anything else?', options: [{ label: 'No' }, { label: 'Maybe' }], other: true, for: [user('answerer')] });
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await card(page).getByRole('textbox', { name: 'Other' }).fill('Next week');
+  await card(page).getByRole('button', { name: 'Send' }).click();
+  await expect(card(page).getByRole('status')).toContainText('Other: Next week');
+});
+
+test('pictures: each option shows its image; opening it never chooses', async ({ page }) => {
+  const channel = await newChannel();
+  await page.goto('about:blank');
+  const { daemonAddr } = getConfig();
+  const ids: string[] = [];
+  for (const [i, name] of ['red.png', 'blue.png'].entries()) {
+    const f = await png(page, name, 640 + i * 10, 400);
+    const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
+      body: new Uint8Array(f.buffer),
+    });
+    expect(res.ok).toBe(true);
+    ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
+  }
+  await ask(channel, {
+    question: 'Which cover?',
+    options: [{ label: 'Red', image: ids[0] }, { label: 'Blue', image: ids[1] }],
+    attachment_ids: ids,
+    for: [user('answerer')],
+  });
+  await open(page, channel, tokens().answerer);
+  const pics = card(page).locator('.sf-question__picture img');
+  await expect(pics).toHaveCount(2);
+  await expect.poll(async () => (await pics.first().boundingBox())?.width ?? 0).toBeGreaterThan(100);
+  await shot(page, 'pictures');
+  await pics.first().click();
+  await expect(page.locator('void-lightbox, [role="dialog"]').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await option(page, 'B: Blue').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  // The pictures are in the card, not again in the file list.
+  await expect(page.locator('.sf-msg').last().locator('void-attachment-list, .sf-attachments')).toHaveCount(0);
+});
