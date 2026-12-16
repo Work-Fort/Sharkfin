@@ -16,6 +16,10 @@ import type {
   ReactionGroup,
   ReactionResult,
   ReactionEvent,
+  AskOptions,
+  AskResult,
+  AnswerResult,
+  PromptResponse,
   Message,
   MessageMetadata,
   BroadcastMessage,
@@ -236,6 +240,9 @@ export class SharkfinClient extends Emitter {
           case "reaction.removed":
             this.emit(env.type, toCamel<ReactionEvent>(env.d));
             break;
+          case "a2ui.responded":
+            this.emit("a2ui.responded", toAnswerResult(env.d));
+            break;
           case "handle.changed":
             this.emit("handle.changed", toCamel<HandleChange>(env.d));
             break;
@@ -309,8 +316,13 @@ export class SharkfinClient extends Emitter {
   }
 
   /** Camel-case a wire message, including nested attachments and metadata. */
-  private toMessage<T extends { attachments?: Attachment[]; metadata?: MessageMetadata }>(raw: unknown): T {
+  private toMessage<
+    T extends { attachments?: Attachment[]; metadata?: MessageMetadata; promptResponses?: PromptResponse[] },
+  >(raw: unknown): T {
     const m = toCamel<T>(raw);
+    if (m && Array.isArray(m.promptResponses)) {
+      m.promptResponses = m.promptResponses.map((r) => toCamel<PromptResponse>(r));
+    }
     if (m && Array.isArray(m.attachments)) {
       m.attachments = m.attachments.map((a) => this.toAttachment(a));
     }
@@ -780,10 +792,47 @@ export class SharkfinClient extends Emitter {
     };
     return data.reactions ?? [];
   }
+
+  // --- Questions (A2UI) ---
+
+  /**
+   * Ask a question with 2 to 10 options. Does not wait: the answer arrives
+   * as a message mentioning the asker and as an `a2ui.responded` push.
+   */
+  async ask(channel: string, question: string, opts: AskOptions): Promise<AskResult> {
+    const data = (await this.request("ask", {
+      channel,
+      question,
+      options: opts.options,
+      multi: opts.multi ?? false,
+      other: opts.other ?? false,
+      for: opts.for ?? [],
+      attachment_ids: opts.attachmentIds ?? [],
+    })) as unknown;
+    return toCamel<AskResult>(data);
+  }
+
+  /** Answer a question. The server checks choices against its stored options. */
+  async a2uiRespond(
+    target: MessageTarget,
+    answer: { choices?: string[]; otherText?: string },
+  ): Promise<AnswerResult> {
+    const d: Record<string, unknown> = { ...reactionTarget(target), choices: answer.choices ?? [] };
+    if (answer.otherText !== undefined) d.other_text = answer.otherText;
+    const data = (await this.request("a2ui_respond", d)) as unknown;
+    return toAnswerResult(data);
+  }
 }
 
 /** Wire fields identifying a reaction target message. */
 function reactionTarget(target: MessageTarget): Record<string, unknown> {
   if (typeof target === "number") return { message_id: target };
   return { channel: target.channel, seq: target.seq };
+}
+
+/** Decode an answer result or a2ui.responded payload. */
+function toAnswerResult(raw: unknown): AnswerResult {
+  const r = toCamel<AnswerResult>(raw);
+  if (r && r.response) r.response = toCamel<PromptResponse>(r.response);
+  return r;
 }

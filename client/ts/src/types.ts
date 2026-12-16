@@ -132,6 +132,8 @@ export interface Message {
   /** Media attached to the message, in order. */
   attachments?: Attachment[];
   metadata?: MessageMetadata;
+  /** Answers to a question message (empty or missing otherwise). */
+  promptResponses?: PromptResponse[];
 }
 
 /** Payload of a message.new broadcast. */
@@ -442,4 +444,65 @@ export interface Envelope {
   d?: unknown;
   ref?: string;
   ok?: boolean;
+}
+
+/** One option of a question. */
+export interface PromptOption {
+  /** Letter or short name; empty assigns A, B, C... */
+  id?: string;
+  label: string;
+  /** ID of one of the question's attachments. */
+  image?: string;
+}
+
+/** Options for SharkfinClient.ask. */
+export interface AskOptions {
+  options: PromptOption[];
+  multi?: boolean;
+  other?: boolean;
+  /** Usernames who may answer; empty means any person in the channel. */
+  for?: string[];
+  attachmentIds?: string[];
+}
+
+/** A question as stored by the server (metadata key `a2ui_prompt`). */
+export interface Prompt {
+  kind: "question";
+  mode: "single" | "multi";
+  question: string;
+  options: PromptOption[];
+  for?: string[];
+  other?: boolean;
+}
+
+/** Result of SharkfinClient.ask. */
+export interface AskResult {
+  id: number;
+  seq: number;
+  channel: string;
+  channelUuid?: string;
+  body: string;
+  prompt: Prompt;
+}
+
+/** A stored answer to a question. */
+export interface PromptResponse {
+  messageId: number;
+  responder: string;
+  choices: string[];
+  otherText?: string;
+  replyMessageId?: number;
+  replySeq?: number;
+  respondedAt: string;
+}
+
+/** Result of a2uiRespond and payload of the `a2ui.responded` push. */
+export interface AnswerResult {
+  messageId: number;
+  seq: number;
+  channel: string;
+  channelUuid?: string;
+  channelType?: string;
+  summary?: string;
+  response: PromptResponse;
 }
