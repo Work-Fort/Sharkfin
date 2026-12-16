@@ -49,22 +49,47 @@ type HiveStub struct {
 // StartHiveStub starts a fake Hive with no teams; it stops with the test.
 func StartHiveStub(t testing.TB) *HiveStub {
 	t.Helper()
-	h := &HiveStub{}
-	h.SetTeams()
-	dir := t.TempDir()
-	caCert, caKey := hiveCert(t, "test-ca", nil, nil)
-	serverCert, serverKey := hiveCert(t, "hive", caCert, caKey)
-	clientCert, clientKey := hiveCert(t, "sharkfin", caCert, caKey)
-	clientKeyDER, err := x509.MarshalPKCS8PrivateKey(clientKey)
+	h, stop, err := NewHiveStub(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(stop)
+	return h
+}
+
+// NewHiveStub starts a fake Hive with no teams, writing its CA and a client
+// certificate for Sharkfin into dir. Call stop to shut it down.
+func NewHiveStub(dir string) (h *HiveStub, stop func(), err error) {
+	h = &HiveStub{}
+	h.SetTeams()
+	caCert, caKey, err := hiveCert("test-ca", nil, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	serverCert, serverKey, err := hiveCert("hive", caCert, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	clientCert, clientKey, err := hiveCert("sharkfin", caCert, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	clientKeyDER, err := x509.MarshalPKCS8PrivateKey(clientKey)
+	if err != nil {
+		return nil, nil, err
+	}
 	write := func(name, typ string, der []byte) string {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), 0o600); err != nil {
-			t.Fatal(err)
+		if werr := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), 0o600); werr != nil && err == nil {
+			err = werr
 		}
 		return path
+	}
+	h.CAFile = write("ca.pem", "CERTIFICATE", caCert.Raw)
+	h.CertFile = write("client.pem", "CERTIFICATE", clientCert.Raw)
+	h.KeyFile = write("client-key.pem", "PRIVATE KEY", clientKeyDER)
+	if err != nil {
+		return nil, nil, err
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
@@ -83,12 +108,8 @@ func StartHiveStub(t testing.TB) *HiveStub {
 		ClientCAs:    pool,
 	}
 	srv.StartTLS()
-	t.Cleanup(srv.Close)
 	h.URL = srv.URL
-	h.CAFile = write("ca.pem", "CERTIFICATE", caCert.Raw)
-	h.CertFile = write("client.pem", "CERTIFICATE", clientCert.Raw)
-	h.KeyFile = write("client-key.pem", "PRIVATE KEY", clientKeyDER)
-	return h
+	return h, srv.Close, nil
 }
 
 // SetTeams replaces the directory.
@@ -107,21 +128,20 @@ func WithHive(h *HiveStub, interval time.Duration) DaemonOption {
 	return func(c *daemonConfig) { c.hive, c.hiveInterval = h, interval }
 }
 
-func hiveCert(t testing.TB, name string, ca *x509.Certificate, caKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey) {
-	t.Helper()
+func hiveCert(name string, ca *x509.Certificate, caKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		return nil, nil, err
 	}
 	serial, err := rand.Int(rand.Reader, big.NewInt(1<<62))
 	if err != nil {
-		t.Fatal(err)
+		return nil, nil, err
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: name},
 		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
 		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}
@@ -131,11 +151,8 @@ func hiveCert(t testing.TB, name string, ca *x509.Certificate, caKey *ecdsa.Priv
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
 	if err != nil {
-		t.Fatal(err)
+		return nil, nil, err
 	}
 	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cert, key
+	return cert, key, err
 }
