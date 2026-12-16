@@ -193,6 +193,11 @@ export function MessageArea(props: MessageAreaProps) {
     recordScrollMetrics(scroller);
   }
 
+  /** The list or its content changed size since the metrics were last recorded. */
+  function paneResized(el: HTMLElement): boolean {
+    return el.scrollHeight !== lastScrollHeight || el.clientHeight !== lastClientHeight || el.clientWidth !== lastClientWidth;
+  }
+
   function isNearBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD_PX;
   }
@@ -300,6 +305,8 @@ export function MessageArea(props: MessageAreaProps) {
         pinScrollBottom();
       } else if (!loadingOlderInFlight) {
         restoreScrollAnchor(messagesEl);
+        // Even when nothing moved: a scroll after this is the reader's, not a correction to this size.
+        recordScrollMetrics(messagesEl);
       }
     });
     ro.observe(messagesEl);
@@ -531,11 +538,7 @@ export function MessageArea(props: MessageAreaProps) {
           anchorAdjustTarget = null;
           if (isHolding()) {
             if (Math.abs(messagesEl.scrollTop - lastScrollTop) <= 1.5) return;
-            const resized =
-              messagesEl.scrollHeight !== lastScrollHeight ||
-              messagesEl.clientHeight !== lastClientHeight ||
-              messagesEl.clientWidth !== lastClientWidth;
-            if (resized) {
+            if (paneResized(messagesEl)) {
               // The browser's own correction to a new size, which the reader has no part in.
               positionDeepLinkTarget(props.highlightMessageId!);
               return;
@@ -543,6 +546,14 @@ export function MessageArea(props: MessageAreaProps) {
             // Nothing changed size, so the reader scrolled, if only by a way that sends no input
             // event to the list, such as the browser's own search or a screen reader.
             endJump();
+          }
+          if (!pinnedToBottom && scrollAnchor && !loadingOlderInFlight && paneResized(messagesEl)) {
+            // The same for the reader's own place. WebKit moves the list when it changes size (a wider
+            // pane, smaller images), before the ResizeObserver runs; taking the row now at the top as the
+            // new anchor would keep the place it moved to (#sharkfin#1193).
+            restoreScrollAnchor(messagesEl);
+            recordScrollMetrics(messagesEl);
+            return;
           }
           cancelSettle();
           const nearBottom = isNearBottom(messagesEl);
