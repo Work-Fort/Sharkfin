@@ -1095,8 +1095,15 @@ void-compose-input-suggestions > void-option > void-status-dot {
     box-sizing: border-box;
     min-width: 0;
     width: 100%;
-    padding-left: calc(var(--sf-msg-gutter) + var(--void-space-sm));
     justify-content: flex-start;
+  }
+
+  /* The bar starts at the text column, but never ends past the list's right edge, whatever the fonts make of it: when
+     it would, this indent gives way first and the bar slides left, and only a bar wider than the whole row wraps. */
+  .sf-msg__actions-col::before {
+    content: '';
+    flex: 0 1000 calc(var(--sf-msg-gutter) + var(--void-space-sm));
+    min-width: 0;
   }
 
   .sf-msg:hover .sf-msg__actions-col,
@@ -1109,6 +1116,10 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-msg__actions {
     position: static;
     top: auto;
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 
   .sf-msg[data-actions-pos="top"] .sf-msg__actions-col {
@@ -1126,6 +1137,10 @@ void-compose-input-suggestions > void-option > void-status-dot {
     right: var(--sf-overlay-right, 1rem);
     z-index: 20;
     justify-content: flex-end;
+  }
+
+  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col::before {
+    content: none;
   }
 
   .sf-msg[data-actions-pos="overlay"] .sf-msg__actions {

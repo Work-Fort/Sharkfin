@@ -229,6 +229,13 @@ export function Message(props: MessageProps) {
   });
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const messageRef = () => ({ seq: props.messageSeq, id: props.messageId });
+  /** Latest feed: opens the message in its own channel, scrolled to it and highlighted (the deep-link path). */
+  const openInChannel = () =>
+    props.onNavigateDeepLink?.({
+      channel: props.channel,
+      seq: props.messageSeq,
+      messageId: props.messageSeq ? undefined : props.messageId,
+    });
   const fallbackKey = `msg-${++nextTtsFallbackId}`;
   const ttsKey = createMemo(() =>
     props.messageId != null ? `${props.channel ?? ''}:${props.messageId}` : fallbackKey,
@@ -538,13 +545,7 @@ export function Message(props: MessageProps) {
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link sf-msg__channel-tag"
                   title={`Open in #${props.channel}`}
-                  on:click={() =>
-                    props.onNavigateDeepLink!({
-                      channel: props.channel,
-                      seq: props.messageSeq,
-                      messageId: props.messageSeq ? undefined : props.messageId,
-                    })
-                  }
+                  on:click={openInChannel}
                 >
                   {channelTagLabel()}
                 </button>
@@ -747,6 +748,18 @@ export function Message(props: MessageProps) {
                 </Show>
               </void-popover-content>
             </void-popover>
+          </Show>
+          <Show
+            when={
+              props.showChannelTag &&
+              props.channel &&
+              props.onNavigateDeepLink &&
+              (props.messageSeq || props.messageId != null)
+            }
+          >
+            <void-button size="sm" variant="ghost" aria-label="View in channel" on:void-click={openInChannel}>
+              View
+            </void-button>
           </Show>
         </div>
       </div>
