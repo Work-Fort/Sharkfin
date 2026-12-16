@@ -584,6 +584,73 @@ describe('MessageArea', () => {
     }
   });
 
+  describe('while the reader has scrolled up', () => {
+    let resized: () => void;
+    const origResizeObserver = globalThis.ResizeObserver;
+
+    beforeEach(() => {
+      const callbacks: Array<() => void> = [];
+      resized = () => callbacks.forEach((cb) => cb());
+      globalThis.ResizeObserver = class {
+        constructor(cb: () => void) {
+          callbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+      globalThis.ResizeObserver = origResizeObserver;
+      vi.restoreAllMocks();
+    });
+
+    /** 50 rows of 100px in a 500px pane, with the middle of message 120 at the top edge. */
+    async function scrolledUp() {
+      const [msgs, setMsgs] = createSignal<Msg[]>(numbered(101, 50));
+      const el = renderInto(() => <MessageArea channel="general" messages={msgs()} />);
+      const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+      const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+      await settle();
+      state.top = 1950;
+      scroller.dispatchEvent(new Event('scroll'));
+      // Twenty rows above it, as when the rows above get taller.
+      const grow = () => setMsgs([...numbered(81, 20), ...msgs()]);
+      return { scroller, state, grow };
+    }
+
+    it("undoes the browser's own scroll when the list changed size, before the ResizeObserver runs", async () => {
+      // WebKit moves the list on a new width and sends a scroll before the ResizeObserver runs.
+      const t = await scrolledUp();
+      t.grow();
+      t.state.top = 1900;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      expect(t.state.top).toBe(3950);
+      resized();
+      expect(t.state.top).toBe(3950);
+    });
+
+    it('lets the reader scroll while the list changes size', async () => {
+      const t = await scrolledUp();
+      t.scroller.dispatchEvent(new Event('wheel'));
+      t.grow();
+      t.state.top = 1900;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      expect(t.state.top).toBe(1900);
+    });
+
+    it('takes a scroll after the ResizeObserver ran as the reader\'s', async () => {
+      const t = await scrolledUp();
+      t.grow();
+      resized();
+      expect(t.state.top).toBe(3950);
+      t.state.top = 1000;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      expect(t.state.top).toBe(1000);
+    });
+  });
+
   describe('while a linked message is highlighted', () => {
     let resized: () => void;
     const origResizeObserver = globalThis.ResizeObserver;

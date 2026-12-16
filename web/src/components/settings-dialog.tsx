@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { Channel } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
+import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
 import { IdentityBadge } from './identity-badge';
 
 export type NotifyLevel = 'all' | 'mentions' | 'none';
@@ -70,6 +71,8 @@ export function serializeAutoJoinSetting(entries: AutoJoinEntry[]): string {
 
 interface SettingsDialogProps {
   open: boolean;
+  /** Shows the server's settings too. Without it there are only this device's preferences, and nothing is loaded. */
+  canAdminister?: boolean;
   channels: Channel[];
   onViewArchivedChannel?: (channel: Channel) => void;
   onUsersChanged?: () => void;
@@ -78,7 +81,9 @@ interface SettingsDialogProps {
 }
 
 export function SettingsDialog(props: SettingsDialogProps) {
-  const [activeTab, setActiveTab] = createSignal('general');
+  const [chosenTab, setActiveTab] = createSignal('preferences');
+  const canAdminister = createMemo(() => Boolean(props.canAdminister));
+  const activeTab = () => (canAdminister() ? chosenTab() : 'preferences');
   const [entries, setEntries] = createSignal<AutoJoinEntry[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
@@ -358,7 +363,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   }
 
   createEffect(() => {
-    if (!props.open) return;
+    if (!props.open || !canAdminister()) return;
     setError('');
     setPolicyStatus('');
     setPolicyError('');
@@ -522,8 +527,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
   };
 
   return (
-    <void-dialog size="lg" open={props.open || undefined} on:void-close={props.onClose}>
-      <void-dialog-title>Server Settings</void-dialog-title>
+    // No title row: the tabs are the top. The name is given only while it is open: a closed
+    // dialog is display: contents, and its label would read as page text outside any landmark.
+    <void-dialog
+      class="sf-settings-dialog"
+      size="lg"
+      aria-label={props.open ? 'Settings' : undefined}
+      open={props.open || undefined}
+      on:void-close={props.onClose}
+    >
       <void-dialog-body>
         <void-tabs
           value={activeTab()}
@@ -533,454 +545,482 @@ export function SettingsDialog(props: SettingsDialogProps) {
           }}
         >
           <void-tabs-list>
-            <void-tabs-trigger value="general">Settings</void-tabs-trigger>
-            <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
-            <void-tabs-trigger value="users">Users</void-tabs-trigger>
-            <void-tabs-trigger value="policy">Policy</void-tabs-trigger>
-            <void-tabs-trigger value="roles">Roles</void-tabs-trigger>
+            <void-tabs-trigger value="preferences">Preferences</void-tabs-trigger>
+            <Show when={canAdminister()}>
+              <void-tabs-trigger value="general">Server</void-tabs-trigger>
+              <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
+              <void-tabs-trigger value="users">Users</void-tabs-trigger>
+              <void-tabs-trigger value="policy">Policy</void-tabs-trigger>
+              <void-tabs-trigger value="roles">Roles</void-tabs-trigger>
+            </Show>
           </void-tabs-list>
 
-          <void-tabs-content value="general">
+          <void-tabs-content value="preferences">
             <void-stack gap="inside">
-              <Show when={error()}>
-                <void-alert color="error">
-                  <void-alert-description>{error()}</void-alert-description>
-                </void-alert>
-              </Show>
-
-              <Show when={loading()}>
-                <void-stack gap="tight">
-                  <void-skeleton shape="text" />
-                  <void-skeleton shape="text" />
-                </void-stack>
-              </Show>
-
-              <Show when={!loading()}>
-                <h4 class="sf-settings__section-title">Auto-Join Public Channels</h4>
-                <div class="sf-settings__desc">
-                  Public channels automatically joined (and their initial watch level) when a new user or agent connects.
-                </div>
-
-                <Show
-                  when={entries().length > 0}
-                  fallback={<div class="sf-muted">No auto-join channels configured.</div>}
+              <void-field label="Image size" helper="How large images are in messages, on this device.">
+                <void-segmented-control
+                  class="sf-settings__choice"
+                  value={imageSize()}
+                  on:void-change={(e: CustomEvent<{ value: string }>) => setImageSize(parseImageSize(e.detail.value))}
                 >
+                  <For each={IMAGE_SIZES}>
+                    {(size) => (
+                      <void-segmented-control-item value={size.value}>{size.label}</void-segmented-control-item>
+                    )}
+                  </For>
+                </void-segmented-control>
+              </void-field>
+            </void-stack>
+          </void-tabs-content>
+
+          <Show when={canAdminister()}>
+            <void-tabs-content value="general">
+              <void-stack gap="inside">
+                <Show when={error()}>
+                  <void-alert color="error">
+                    <void-alert-description>{error()}</void-alert-description>
+                  </void-alert>
+                </Show>
+
+                <Show when={loading()}>
                   <void-stack gap="tight">
-                    <For each={entries()}>
-                      {(entry) => (
-                        <div class="sf-settings__row">
-                          <span class="sf-settings__channel">#{entry.channel}</span>
-                          <void-select
-                            size="sm"
-                            aria-label={`Notification level for #${entry.channel}`}
-                            value={entry.level}
-                            on:void-change={(e: CustomEvent<{ value: string }>) => {
-                              const v = e.detail.value as NotifyLevel;
-                              if (VALID_LEVELS.has(v)) updateLevel(entry.channel, v);
-                            }}
-                          >
-                            <select value={entry.level}>
-                              <option value="all">All messages</option>
-                              <option value="mentions">Mentions only</option>
-                              <option value="none">Muted (none)</option>
-                            </select>
-                          </void-select>
-                          <void-button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Remove #${entry.channel}`}
-                            on:void-click={() => removeChannel(entry.channel)}
-                          >
-                            Remove
-                          </void-button>
-                        </div>
-                      )}
-                    </For>
+                    <void-skeleton shape="text" />
+                    <void-skeleton shape="text" />
                   </void-stack>
                 </Show>
 
-                <Show when={availableChannels().length > 0}>
-                  <div class="sf-settings__add">
-                    <void-select
-                      size="sm"
-                      aria-label="Channel to add"
-                      value={newChannel()}
-                      on:void-change={(e: CustomEvent<{ value: string }>) => setNewChannel(e.detail.value)}
-                    >
-                      <select value={newChannel()}>
-                        <For each={availableChannels()}>
-                          {(ch) => <option value={ch.name}>#{ch.name}</option>}
-                        </For>
-                      </select>
-                    </void-select>
-                    <void-select
-                      size="sm"
-                      aria-label="Initial watch level"
-                      value={newLevel()}
-                      on:void-change={(e: CustomEvent<{ value: string }>) => {
-                        const v = e.detail.value as NotifyLevel;
-                        if (VALID_LEVELS.has(v)) setNewLevel(v);
-                      }}
-                    >
-                      <select value={newLevel()}>
-                        <option value="all">All messages</option>
-                        <option value="mentions">Mentions only</option>
-                        <option value="none">Muted (none)</option>
-                      </select>
-                    </void-select>
-                    <void-button size="sm" variant="outline" on:void-click={addChannel}>
-                      Add
-                    </void-button>
+                <Show when={!loading()}>
+                  <h4 class="sf-settings__section-title">Auto-Join Public Channels</h4>
+                  <div class="sf-settings__desc">
+                    Public channels automatically joined (and their initial watch level) when a new user or agent connects.
+                  </div>
+
+                  <Show
+                    when={entries().length > 0}
+                    fallback={<div class="sf-muted">No auto-join channels configured.</div>}
+                  >
+                    <void-stack gap="tight">
+                      <For each={entries()}>
+                        {(entry) => (
+                          <div class="sf-settings__row">
+                            <span class="sf-settings__channel">#{entry.channel}</span>
+                            <void-select
+                              size="sm"
+                              aria-label={`Notification level for #${entry.channel}`}
+                              value={entry.level}
+                              on:void-change={(e: CustomEvent<{ value: string }>) => {
+                                const v = e.detail.value as NotifyLevel;
+                                if (VALID_LEVELS.has(v)) updateLevel(entry.channel, v);
+                              }}
+                            >
+                              <select value={entry.level}>
+                                <option value="all">All messages</option>
+                                <option value="mentions">Mentions only</option>
+                                <option value="none">Muted (none)</option>
+                              </select>
+                            </void-select>
+                            <void-button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Remove #${entry.channel}`}
+                              on:void-click={() => removeChannel(entry.channel)}
+                            >
+                              Remove
+                            </void-button>
+                          </div>
+                        )}
+                      </For>
+                    </void-stack>
+                  </Show>
+
+                  <Show when={availableChannels().length > 0}>
+                    <div class="sf-settings__add">
+                      <void-select
+                        size="sm"
+                        aria-label="Channel to add"
+                        value={newChannel()}
+                        on:void-change={(e: CustomEvent<{ value: string }>) => setNewChannel(e.detail.value)}
+                      >
+                        <select value={newChannel()}>
+                          <For each={availableChannels()}>
+                            {(ch) => <option value={ch.name}>#{ch.name}</option>}
+                          </For>
+                        </select>
+                      </void-select>
+                      <void-select
+                        size="sm"
+                        aria-label="Initial watch level"
+                        value={newLevel()}
+                        on:void-change={(e: CustomEvent<{ value: string }>) => {
+                          const v = e.detail.value as NotifyLevel;
+                          if (VALID_LEVELS.has(v)) setNewLevel(v);
+                        }}
+                      >
+                        <select value={newLevel()}>
+                          <option value="all">All messages</option>
+                          <option value="mentions">Mentions only</option>
+                          <option value="none">Muted (none)</option>
+                        </select>
+                      </void-select>
+                      <void-button size="sm" variant="outline" on:void-click={addChannel}>
+                        Add
+                      </void-button>
+                    </div>
+                  </Show>
+
+                  <h4 class="sf-settings__section-title">Runtime Overrides</h4>
+                  <div class="sf-settings__desc">
+                    Override daemon startup flags live in the database. Leave a field empty to fall back to the server startup flag.
+                  </div>
+
+                  <div class="sf-settings__grid">
+                    <void-field label="Session TTL" helper="Duration &ge; 1m (e.g. 168h)">
+                      <void-input
+                        size="sm"
+                        name="session_ttl"
+                        placeholder="168h (server default)"
+                        value={sessionTTL()}
+                        on:void-input={(e: CustomEvent<{ value: string }>) => setSessionTTL(e.detail.value)}
+                      />
+                    </void-field>
+
+                    <void-field label="Presence Timeout" helper="Duration &ge; 5s (e.g. 20s)">
+                      <void-input
+                        size="sm"
+                        name="presence_timeout"
+                        placeholder="20s (server default)"
+                        value={presenceTimeout()}
+                        on:void-input={(e: CustomEvent<{ value: string }>) => setPresenceTimeout(e.detail.value)}
+                      />
+                    </void-field>
+
+                    <void-field label="Alertmanager Channel" helper="Target channel for webhook alerts">
+                      <void-input
+                        size="sm"
+                        name="alertmanager_channel"
+                        placeholder="alerts (server default)"
+                        value={alertChannel()}
+                        on:void-input={(e: CustomEvent<{ value: string }>) => setAlertChannel(e.detail.value)}
+                      />
+                    </void-field>
                   </div>
                 </Show>
+              </void-stack>
+            </void-tabs-content>
 
-                <h4 class="sf-settings__section-title">Runtime Overrides</h4>
-                <div class="sf-settings__desc">
-                  Override daemon startup flags live in the database. Leave a field empty to fall back to the server startup flag.
+            <void-tabs-content value="policy">
+              <void-stack gap="inside">
+                <div class="sf-policy__meta">
+                  <void-badge
+                    size="sm"
+                    color={policySource() === 'db' ? 'success' : policySource() === 'file' ? 'info' : 'default'}
+                  >
+                    {policySourceLabel()}
+                  </void-badge>
+                  <Show when={policyPath()}>
+                    <span class="sf-policy__path">{policyPath()}</span>
+                  </Show>
                 </div>
 
-                <div class="sf-settings__grid">
-                  <void-field label="Session TTL" helper="Duration &ge; 1m (e.g. 168h)">
-                    <void-input
-                      size="sm"
-                      name="session_ttl"
-                      placeholder="168h (server default)"
-                      value={sessionTTL()}
-                      on:void-input={(e: CustomEvent<{ value: string }>) => setSessionTTL(e.detail.value)}
-                    />
-                  </void-field>
-
-                  <void-field label="Presence Timeout" helper="Duration &ge; 5s (e.g. 20s)">
-                    <void-input
-                      size="sm"
-                      name="presence_timeout"
-                      placeholder="20s (server default)"
-                      value={presenceTimeout()}
-                      on:void-input={(e: CustomEvent<{ value: string }>) => setPresenceTimeout(e.detail.value)}
-                    />
-                  </void-field>
-
-                  <void-field label="Alertmanager Channel" helper="Target channel for webhook alerts">
-                    <void-input
-                      size="sm"
-                      name="alertmanager_channel"
-                      placeholder="alerts (server default)"
-                      value={alertChannel()}
-                      on:void-input={(e: CustomEvent<{ value: string }>) => setAlertChannel(e.detail.value)}
-                    />
-                  </void-field>
-                </div>
-              </Show>
-            </void-stack>
-          </void-tabs-content>
-
-          <void-tabs-content value="policy">
-            <void-stack gap="inside">
-              <div class="sf-policy__meta">
-                <void-badge
-                  size="sm"
-                  color={policySource() === 'db' ? 'success' : policySource() === 'file' ? 'info' : 'default'}
-                >
-                  {policySourceLabel()}
-                </void-badge>
-                <Show when={policyPath()}>
-                  <span class="sf-policy__path">{policyPath()}</span>
-                </Show>
-              </div>
-
-              <Show when={policySource() === 'file'}>
-                <void-alert color="info">
-                  <void-alert-description>
-                    Server started with --policy-file. Live edits are locked until you import into DB and restart without --policy-file.
-                  </void-alert-description>
-                </void-alert>
-              </Show>
-
-              <Show when={policyError()}>
-                <void-alert color="error">
-                  <void-alert-description>{policyError()}</void-alert-description>
-                </void-alert>
-              </Show>
-
-              <Show when={policyStatus()}>
-                <void-alert color="success">
-                  <void-alert-description>{policyStatus()}</void-alert-description>
-                </void-alert>
-              </Show>
-
-              <Show when={policyLoading()}>
-                <void-skeleton shape="text" />
-              </Show>
-
-              <void-field label="Permissions Policy (HuJSON)">
-                <void-textarea
-                  class="sf-policy__editor"
-                  name="policy_raw"
-                  rows={12}
-                  spellcheck="false"
-                  value={policyRaw()}
-                  readonly={policySource() === 'file' || undefined}
-                  on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyRaw(e.detail.value)}
-                />
-              </void-field>
-
-              <void-field label="Revision Note" helper="Optional change note stored with DB policy revisions">
-                <void-input
-                  size="sm"
-                  name="policy_note"
-                  placeholder="Describe policy change"
-                  value={policyNote()}
-                  on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyNote(e.detail.value)}
-                />
-              </void-field>
-
-              <void-actions>
-                <void-button
-                  size="sm"
-                  variant="outline"
-                  disabled={policyBusy() || !policyRaw().trim() || undefined}
-                  on:void-click={() => void handleValidatePolicy()}
-                >
-                  Validate
-                </void-button>
                 <Show when={policySource() === 'file'}>
-                  <void-button
-                    size="sm"
-                    variant="filled"
-                    disabled={policyBusy() || undefined}
-                    on:void-click={() => void handleImportPolicy()}
-                  >
-                    Import file to DB
-                  </void-button>
+                  <void-alert color="info">
+                    <void-alert-description>
+                      Server started with --policy-file. Live edits are locked until you import into DB and restart without --policy-file.
+                    </void-alert-description>
+                  </void-alert>
                 </Show>
-                <Show when={policySource() !== 'file'}>
+
+                <Show when={policyError()}>
+                  <void-alert color="error">
+                    <void-alert-description>{policyError()}</void-alert-description>
+                  </void-alert>
+                </Show>
+
+                <Show when={policyStatus()}>
+                  <void-alert color="success">
+                    <void-alert-description>{policyStatus()}</void-alert-description>
+                  </void-alert>
+                </Show>
+
+                <Show when={policyLoading()}>
+                  <void-skeleton shape="text" />
+                </Show>
+
+                <void-field label="Permissions Policy (HuJSON)">
+                  <void-textarea
+                    class="sf-policy__editor"
+                    name="policy_raw"
+                    rows={12}
+                    spellcheck="false"
+                    value={policyRaw()}
+                    readonly={policySource() === 'file' || undefined}
+                    on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyRaw(e.detail.value)}
+                  />
+                </void-field>
+
+                <void-field label="Revision Note" helper="Optional change note stored with DB policy revisions">
+                  <void-input
+                    size="sm"
+                    name="policy_note"
+                    placeholder="Describe policy change"
+                    value={policyNote()}
+                    on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyNote(e.detail.value)}
+                  />
+                </void-field>
+
+                <void-actions>
                   <void-button
                     size="sm"
-                    variant="filled"
+                    variant="outline"
                     disabled={policyBusy() || !policyRaw().trim() || undefined}
-                    on:void-click={() => void handleSavePolicy()}
+                    on:void-click={() => void handleValidatePolicy()}
                   >
-                    Save Policy
+                    Validate
                   </void-button>
+                  <Show when={policySource() === 'file'}>
+                    <void-button
+                      size="sm"
+                      variant="filled"
+                      disabled={policyBusy() || undefined}
+                      on:void-click={() => void handleImportPolicy()}
+                    >
+                      Import file to DB
+                    </void-button>
+                  </Show>
+                  <Show when={policySource() !== 'file'}>
+                    <void-button
+                      size="sm"
+                      variant="filled"
+                      disabled={policyBusy() || !policyRaw().trim() || undefined}
+                      on:void-click={() => void handleSavePolicy()}
+                    >
+                      Save Policy
+                    </void-button>
+                  </Show>
+                </void-actions>
+              </void-stack>
+            </void-tabs-content>
+
+            <void-tabs-content value="archived">
+              <void-stack gap="inside">
+                <div class="sf-settings__desc">
+                  Archived channels are hidden from the sidebar and read-only. You can inspect message history or unarchive them here.
+                </div>
+
+                <Show when={archivedError()}>
+                  <void-alert color="error">
+                    <void-alert-description>{archivedError()}</void-alert-description>
+                  </void-alert>
                 </Show>
-              </void-actions>
-            </void-stack>
-          </void-tabs-content>
 
-          <void-tabs-content value="archived">
-            <void-stack gap="inside">
-              <div class="sf-settings__desc">
-                Archived channels are hidden from the sidebar and read-only. You can inspect message history or unarchive them here.
-              </div>
+                <Show when={archivedLoading()}>
+                  <void-skeleton shape="text" />
+                </Show>
 
-              <Show when={archivedError()}>
-                <void-alert color="error">
-                  <void-alert-description>{archivedError()}</void-alert-description>
-                </void-alert>
-              </Show>
+                <Show when={!archivedLoading() && archivedChannels().length === 0 && !archivedError()}>
+                  <div class="sf-muted">No archived channels.</div>
+                </Show>
 
-              <Show when={archivedLoading()}>
-                <void-skeleton shape="text" />
-              </Show>
-
-              <Show when={!archivedLoading() && archivedChannels().length === 0 && !archivedError()}>
-                <div class="sf-muted">No archived channels.</div>
-              </Show>
-
-              <void-stack gap="tight">
-                <For each={archivedChannels()}>
-                  {(ch) => {
-                    const ref = () => ch.uuid || ch.name;
-                    return (
-                      <div class="sf-archived__row">
-                        <span class="sf-settings__channel">#{ch.name}</span>
-                        <Show when={!ch.public}>
-                          <void-badge size="sm" variant="outline">Private</void-badge>
-                        </Show>
-                        <Show when={ch.archivedBy}>
-                          <span class="sf-muted">by {ch.archivedBy}</span>
-                        </Show>
-                        <Show when={props.onViewArchivedChannel}>
+                <void-stack gap="tight">
+                  <For each={archivedChannels()}>
+                    {(ch) => {
+                      const ref = () => ch.uuid || ch.name;
+                      return (
+                        <div class="sf-archived__row">
+                          <span class="sf-settings__channel">#{ch.name}</span>
+                          <Show when={!ch.public}>
+                            <void-badge size="sm" variant="outline">Private</void-badge>
+                          </Show>
+                          <Show when={ch.archivedBy}>
+                            <span class="sf-muted">by {ch.archivedBy}</span>
+                          </Show>
+                          <Show when={props.onViewArchivedChannel}>
+                            <void-button
+                              size="sm"
+                              variant="ghost"
+                              on:void-click={() => props.onViewArchivedChannel!(ch)}
+                            >
+                              View
+                            </void-button>
+                          </Show>
                           <void-button
                             size="sm"
-                            variant="ghost"
-                            on:void-click={() => props.onViewArchivedChannel!(ch)}
+                            variant="outline"
+                            disabled={archivedBusyRef() === ref() || undefined}
+                            on:void-click={() => void handleUnarchiveFromSettings(ch)}
                           >
-                            View
+                            {archivedBusyRef() === ref() ? 'Unarchiving…' : 'Unarchive'}
                           </void-button>
+                        </div>
+                      );
+                    }}
+                  </For>
+                </void-stack>
+              </void-stack>
+            </void-tabs-content>
+
+            <void-tabs-content value="users">
+              <void-stack gap="inside">
+                <div class="sf-settings__desc">
+                  Deactivated accounts cannot authenticate or receive @mentions and are hidden from autocomplete while retaining historical message attribution.
+                </div>
+
+                <Show when={usersError()}>
+                  <void-alert color="error">
+                    <void-alert-description>{usersError()}</void-alert-description>
+                  </void-alert>
+                </Show>
+
+                <Show when={usersStatus()}>
+                  <void-alert color="success">
+                    <void-alert-description>{usersStatus()}</void-alert-description>
+                  </void-alert>
+                </Show>
+
+                <Show when={usersLoading()}>
+                  <void-skeleton shape="text" />
+                </Show>
+
+                <void-field label="Filter users" helper="Match username, display name, role or type">
+                  <void-input
+                    size="sm"
+                    name="user_filter"
+                    value={userFilter()}
+                    on:void-input={(e: CustomEvent<{ value: string }>) => setUserFilter(e.detail.value)}
+                  />
+                </void-field>
+
+                <Show when={!usersLoading() && identities().length === 0 && !usersError()}>
+                  <div class="sf-muted">No identities returned.</div>
+                </Show>
+
+                <Show when={identities().length > 0 && filteredIdentities().length === 0}>
+                  <div class="sf-muted">No users match the filter.</div>
+                </Show>
+
+                <void-stack gap="tight">
+                  <For each={filteredIdentities()}>
+                    {(ident) => (
+                      <div class="sf-users__row">
+                        <span class="sf-settings__channel">
+                          {ident.username}
+                          <Show when={ident.display_name && ident.display_name !== ident.username}>
+                            <span class="sf-muted"> {ident.display_name}</span>
+                          </Show>
+                        </span>
+                        <IdentityBadge type={ident.type} showUsers />
+                        <Show
+                          when={roles().length > 0}
+                          fallback={<void-badge size="sm" variant="outline">{roleOf(ident)}</void-badge>}
+                        >
+                          <void-select
+                            size="sm"
+                            aria-label={`Role for ${ident.username}`}
+                            value={roleOf(ident)}
+                            on:void-change={(e: CustomEvent<{ value: string }>) =>
+                              void handleRoleChange(
+                                ident,
+                                e.currentTarget as HTMLElement & { value: string },
+                                e.detail.value,
+                              )
+                            }
+                          >
+                            <select disabled={roleBusy().has(ident.username)}>
+                              <Show when={!roles().some((r) => r.name === ident.role)}>
+                                <option value={ident.role}>{ident.role}</option>
+                              </Show>
+                              <For each={roles()}>
+                                {(r) => <option value={r.name}>{r.name}</option>}
+                              </For>
+                            </select>
+                          </void-select>
+                        </Show>
+                        <Show when={ident.deactivated}>
+                          <void-badge size="sm" color="warning">Deactivated</void-badge>
                         </Show>
                         <void-button
                           size="sm"
                           variant="outline"
-                          disabled={archivedBusyRef() === ref() || undefined}
-                          on:void-click={() => void handleUnarchiveFromSettings(ch)}
+                          disabled={usersBusyName() === ident.username || undefined}
+                          on:void-click={() => void handleToggleIdentityDeactivated(ident)}
                         >
-                          {archivedBusyRef() === ref() ? 'Unarchiving…' : 'Unarchive'}
+                          {usersBusyName() === ident.username
+                            ? 'Updating…'
+                            : ident.deactivated
+                              ? 'Reactivate'
+                              : 'Deactivate'}
                         </void-button>
                       </div>
-                    );
-                  }}
-                </For>
+                    )}
+                  </For>
+                </void-stack>
               </void-stack>
-            </void-stack>
-          </void-tabs-content>
+            </void-tabs-content>
 
-          <void-tabs-content value="users">
-            <void-stack gap="inside">
-              <div class="sf-settings__desc">
-                Deactivated accounts cannot authenticate or receive @mentions and are hidden from autocomplete while retaining historical message attribution.
-              </div>
+            <void-tabs-content value="roles">
+              <void-stack gap="inside">
+                <div class="sf-settings__desc">
+                  Built-in and custom RBAC roles. super_admin is protected from deletion, demotion, and non-super_admin mutation.
+                  To change someone's role, use the Users tab.
+                </div>
 
-              <Show when={usersError()}>
-                <void-alert color="error">
-                  <void-alert-description>{usersError()}</void-alert-description>
-                </void-alert>
-              </Show>
+                <Show when={rolesError()}>
+                  <void-alert color="error">
+                    <void-alert-description>{rolesError()}</void-alert-description>
+                  </void-alert>
+                </Show>
 
-              <Show when={usersStatus()}>
-                <void-alert color="success">
-                  <void-alert-description>{usersStatus()}</void-alert-description>
-                </void-alert>
-              </Show>
+                <Show when={rolesLoading()}>
+                  <void-skeleton shape="text" />
+                </Show>
 
-              <Show when={usersLoading()}>
-                <void-skeleton shape="text" />
-              </Show>
+                <Show when={!rolesLoading() && roles().length === 0 && !rolesError()}>
+                  <div class="sf-muted">No roles returned.</div>
+                </Show>
 
-              <void-field label="Filter users" helper="Match username, display name, role or type">
-                <void-input
-                  size="sm"
-                  name="user_filter"
-                  value={userFilter()}
-                  on:void-input={(e: CustomEvent<{ value: string }>) => setUserFilter(e.detail.value)}
-                />
-              </void-field>
-
-              <Show when={!usersLoading() && identities().length === 0 && !usersError()}>
-                <div class="sf-muted">No identities returned.</div>
-              </Show>
-
-              <Show when={identities().length > 0 && filteredIdentities().length === 0}>
-                <div class="sf-muted">No users match the filter.</div>
-              </Show>
-
-              <void-stack gap="tight">
-                <For each={filteredIdentities()}>
-                  {(ident) => (
-                    <div class="sf-users__row">
-                      <span class="sf-settings__channel">
-                        {ident.username}
-                        <Show when={ident.display_name && ident.display_name !== ident.username}>
-                          <span class="sf-muted"> {ident.display_name}</span>
-                        </Show>
-                      </span>
-                      <IdentityBadge type={ident.type} showUsers />
-                      <Show
-                        when={roles().length > 0}
-                        fallback={<void-badge size="sm" variant="outline">{roleOf(ident)}</void-badge>}
-                      >
-                        <void-select
-                          size="sm"
-                          aria-label={`Role for ${ident.username}`}
-                          value={roleOf(ident)}
-                          on:void-change={(e: CustomEvent<{ value: string }>) =>
-                            void handleRoleChange(
-                              ident,
-                              e.currentTarget as HTMLElement & { value: string },
-                              e.detail.value,
-                            )
-                          }
-                        >
-                          <select disabled={roleBusy().has(ident.username)}>
-                            <Show when={!roles().some((r) => r.name === ident.role)}>
-                              <option value={ident.role}>{ident.role}</option>
-                            </Show>
-                            <For each={roles()}>
-                              {(r) => <option value={r.name}>{r.name}</option>}
-                            </For>
-                          </select>
-                        </void-select>
-                      </Show>
-                      <Show when={ident.deactivated}>
-                        <void-badge size="sm" color="warning">Deactivated</void-badge>
-                      </Show>
-                      <void-button
-                        size="sm"
-                        variant="outline"
-                        disabled={usersBusyName() === ident.username || undefined}
-                        on:void-click={() => void handleToggleIdentityDeactivated(ident)}
-                      >
-                        {usersBusyName() === ident.username
-                          ? 'Updating…'
-                          : ident.deactivated
-                            ? 'Reactivate'
-                            : 'Deactivate'}
-                      </void-button>
-                    </div>
-                  )}
-                </For>
-              </void-stack>
-            </void-stack>
-          </void-tabs-content>
-
-          <void-tabs-content value="roles">
-            <void-stack gap="inside">
-              <div class="sf-settings__desc">
-                Built-in and custom RBAC roles. super_admin is protected from deletion, demotion, and non-super_admin mutation.
-                To change someone's role, use the Users tab.
-              </div>
-
-              <Show when={rolesError()}>
-                <void-alert color="error">
-                  <void-alert-description>{rolesError()}</void-alert-description>
-                </void-alert>
-              </Show>
-
-              <Show when={rolesLoading()}>
-                <void-skeleton shape="text" />
-              </Show>
-
-              <Show when={!rolesLoading() && roles().length === 0 && !rolesError()}>
-                <div class="sf-muted">No roles returned.</div>
-              </Show>
-
-              <void-stack gap="tight">
-                <For each={roles()}>
-                  {(role) => (
-                    <div class="sf-roles__item">
-                      <div class="sf-roles__head">
-                        <span class="sf-roles__name">{role.name}</span>
-                        <Show when={role.name === 'super_admin'}>
-                          <void-badge size="sm" color="warning">Protected</void-badge>
-                        </Show>
-                        <Show when={role.built_in}>
-                          <void-badge size="sm" variant="outline">Built-in</void-badge>
-                        </Show>
+                <void-stack gap="tight">
+                  <For each={roles()}>
+                    {(role) => (
+                      <div class="sf-roles__item">
+                        <div class="sf-roles__head">
+                          <span class="sf-roles__name">{role.name}</span>
+                          <Show when={role.name === 'super_admin'}>
+                            <void-badge size="sm" color="warning">Protected</void-badge>
+                          </Show>
+                          <Show when={role.built_in}>
+                            <void-badge size="sm" variant="outline">Built-in</void-badge>
+                          </Show>
+                        </div>
+                        <div class="sf-roles__perms">
+                          <For each={role.permissions}>
+                            {(perm) => (
+                              <void-badge size="sm" variant="outline">{perm}</void-badge>
+                            )}
+                          </For>
+                        </div>
                       </div>
-                      <div class="sf-roles__perms">
-                        <For each={role.permissions}>
-                          {(perm) => (
-                            <void-badge size="sm" variant="outline">{perm}</void-badge>
-                          )}
-                        </For>
-                      </div>
-                    </div>
-                  )}
-                </For>
+                    )}
+                  </For>
+                </void-stack>
               </void-stack>
-            </void-stack>
-          </void-tabs-content>
+            </void-tabs-content>
+          </Show>
         </void-tabs>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button variant="ghost" on:void-click={props.onClose}>Cancel</void-button>
-        <void-button
-          variant="filled"
-          disabled={loading() || saving() || activeTab() !== 'general' || undefined}
-          on:void-click={() => void handleSave()}
+        <Show
+          when={activeTab() !== 'preferences'}
+          fallback={<void-button variant="ghost" on:void-click={props.onClose}>Close</void-button>}
         >
-          {saving() ? 'Saving…' : 'Save'}
-        </void-button>
+          <void-button variant="ghost" on:void-click={props.onClose}>Cancel</void-button>
+          <void-button
+            variant="filled"
+            disabled={loading() || saving() || activeTab() !== 'general' || undefined}
+            on:void-click={() => void handleSave()}
+          >
+            {saving() ? 'Saving…' : 'Save'}
+          </void-button>
+        </Show>
       </void-dialog-actions>
     </void-dialog>
   );

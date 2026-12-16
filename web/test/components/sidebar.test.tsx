@@ -240,9 +240,9 @@ describe('ChannelSidebar', () => {
     expect(dmItem?.textContent).toBe('alice-chen');
   });
 
-  it('shows server settings button only for admins with manage_roles', () => {
+  it('shows the settings button to everyone', () => {
     const onOpenSettings = vi.fn();
-    const userEl = renderInto(() => (
+    const el = renderInto(() => (
       <ChannelSidebar
         channels={[]} dms={[]} unreads={[]} users={[]}
         activeChannel="" onSelectChannel={() => {}}
@@ -251,20 +251,8 @@ describe('ChannelSidebar', () => {
         can={(p) => p !== 'manage_roles'}
       />
     ));
-    expect(userEl.querySelector('void-button[aria-label="Server settings"]')).toBeFalsy();
-
-    const adminEl = renderInto(() => (
-      <ChannelSidebar
-        channels={[]} dms={[]} unreads={[]} users={[]}
-        activeChannel="" onSelectChannel={() => {}}
-        onOpenSettings={onOpenSettings}
-        currentUsername="alice"
-        can={(p) => p === 'manage_roles'}
-      />
-    ));
-    const settingsBtn = adminEl.querySelector('void-button[aria-label="Server settings"]') as HTMLElement;
-    expect(settingsBtn).toBeTruthy();
-    settingsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    const button = el.querySelector('void-button[aria-label="Settings"]') as HTMLElement;
+    button.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 

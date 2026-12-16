@@ -1,4 +1,4 @@
-// Changing a user's role from Server Settings in a real browser.
+// Changing a user's role from the settings in a real browser.
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -15,7 +15,7 @@ function getConfig(): Config {
 }
 
 async function openUsersTab(page: Page) {
-  await page.getByRole('button', { name: 'Server settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.locator('void-tabs-trigger[value="users"]').click();
   await expect(page.locator('.sf-users__row').first()).toBeVisible();
 }

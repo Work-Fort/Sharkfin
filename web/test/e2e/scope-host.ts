@@ -11,6 +11,7 @@ interface Config {
   daemonAddr: string;
   adminToken: string;
   aliceToken: string;
+  uploaderTokens: Record<string, string>;
   typistTokens: Record<string, string>;
   deskLeadToken: string;
   everydayTokens: Record<string, { reader: string; writer: string }>;
@@ -79,6 +80,10 @@ function hostHtml(old: boolean): string {
     #app { display: grid; grid-template-columns: 240px minmax(0, 1fr); }
     #sidebar { overflow: auto; border-right: 1px solid var(--void-color-border); }
     main { display: flex; flex-direction: column; min-height: 0; }
+    @media (max-width: 640px) {
+      #app { grid-template-columns: minmax(0, 1fr); }
+      #sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; transform: translateX(-100%); }
+    }
   </style>
 </head>
 <body>
@@ -122,15 +127,20 @@ function hostHtml(old: boolean): string {
 </html>`;
 }
 
-/**
- * Opens a channel in the host page, as alice in the lounge unless told otherwise. With `oldVoidable` the host
- * registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet.
- */
-export async function openScopeHost(
-  page: Page,
-  { token = getConfig().aliceToken, channel = 'lounge', oldVoidable = false } = {},
-) {
-  const { daemonAddr } = getConfig();
+export interface HostOptions {
+  /** Who is signed in; alice by default. */
+  token?: string;
+  channel?: string;
+  /** A host whose Voidable is older than void-image, void-player and void-file-chip: its theme has no rules for them. */
+  oldTheme?: boolean;
+  /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
+  oldVoidable?: boolean;
+}
+
+/** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
+export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
+  const { daemonAddr, aliceToken } = getConfig();
+  const { token = aliceToken, channel = 'lounge', oldTheme = false, oldVoidable = false } = options;
   const origin = `http://${daemonAddr}`;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -139,7 +149,9 @@ export async function openScopeHost(
   await page.route(`${origin}/host-assets/*.css`, (route) => {
     const name = new URL(route.request().url()).pathname.endsWith('aurora.css') ? 'themes/aurora.css' : 'void.css';
     const dir = oldVoidable ? OLD_THEME_DIR : THEME_DIR;
-    return route.fulfill({ contentType: 'text/css', body: readFileSync(join(dir, name), 'utf-8') });
+    const css = readFileSync(join(dir, name), 'utf-8');
+    const body = oldTheme ? css.replace(/(?<!--)void-(image|player|file-chip)\b/g, 'not-yet-$1') : css;
+    return route.fulfill({ contentType: 'text/css', body });
   });
   if (oldVoidable) {
     const bundle = await oldVoidableBundle();

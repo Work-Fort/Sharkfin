@@ -5,6 +5,7 @@ import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
+import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
 
@@ -63,6 +64,8 @@ function formatSeenBy(readers: string[]): string {
 
 const READER_INPUTS = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
 const MODIFIER_KEYS = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
+// How long after the reader's own input a scroll is still taken as theirs (a fling or a smooth scroll goes on).
+const READER_SCROLL_MS = 1000;
 
 interface ScrollAnchor {
   /** The row, by message ID so that it is still found after its element is replaced. */
@@ -85,6 +88,7 @@ export function MessageArea(props: MessageAreaProps) {
   let lastClientWidth = 0;
   let scrollAnchor: ScrollAnchor | null = null;
   let anchorAdjustTarget: number | null = null;
+  let lastReaderInput = -Infinity;
   let scrolledHighlightKey: string | null = null;
   let settleFrame: number | null = null;
   let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
@@ -129,6 +133,7 @@ export function MessageArea(props: MessageAreaProps) {
   function onReaderInput(ev: Event) {
     // Alt+Tab back to the window is not the reader moving the list.
     if (ev instanceof KeyboardEvent && MODIFIER_KEYS.has(ev.key)) return;
+    lastReaderInput = performance.now();
     if (isHolding()) endJump();
   }
 
@@ -190,6 +195,11 @@ export function MessageArea(props: MessageAreaProps) {
     anchorAdjustTarget = nextTop;
     scroller.scrollTop = nextTop;
     recordScrollMetrics(scroller);
+  }
+
+  /** The list or its content changed size since the metrics were last recorded. */
+  function paneResized(el: HTMLElement): boolean {
+    return el.scrollHeight !== lastScrollHeight || el.clientHeight !== lastClientHeight || el.clientWidth !== lastClientWidth;
   }
 
   function isNearBottom(el: HTMLElement): boolean {
@@ -299,6 +309,8 @@ export function MessageArea(props: MessageAreaProps) {
         pinScrollBottom();
       } else if (!loadingOlderInFlight) {
         restoreScrollAnchor(messagesEl);
+        // Even when nothing moved: a scroll after this is the reader's, not a correction to this size.
+        recordScrollMetrics(messagesEl);
       }
     });
     ro.observe(messagesEl);
@@ -518,6 +530,7 @@ export function MessageArea(props: MessageAreaProps) {
     <div class="sf-messages-wrap">
       <div
         class="sf-messages"
+        data-image-size={imageSize()}
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;
@@ -529,11 +542,7 @@ export function MessageArea(props: MessageAreaProps) {
           anchorAdjustTarget = null;
           if (isHolding()) {
             if (Math.abs(messagesEl.scrollTop - lastScrollTop) <= 1.5) return;
-            const resized =
-              messagesEl.scrollHeight !== lastScrollHeight ||
-              messagesEl.clientHeight !== lastClientHeight ||
-              messagesEl.clientWidth !== lastClientWidth;
-            if (resized) {
+            if (paneResized(messagesEl)) {
               // The browser's own correction to a new size, which the reader has no part in.
               positionDeepLinkTarget(props.highlightMessageId!);
               return;
@@ -541,6 +550,20 @@ export function MessageArea(props: MessageAreaProps) {
             // Nothing changed size, so the reader scrolled, if only by a way that sends no input
             // event to the list, such as the browser's own search or a screen reader.
             endJump();
+          }
+          if (
+            !pinnedToBottom &&
+            scrollAnchor &&
+            !loadingOlderInFlight &&
+            paneResized(messagesEl) &&
+            performance.now() - lastReaderInput > READER_SCROLL_MS
+          ) {
+            // The same for the reader's own place. WebKit moves the list when it changes size (a wider
+            // pane, smaller images), before the ResizeObserver runs; taking the row now at the top as the
+            // new anchor would keep the place it moved to (#sharkfin#1193).
+            restoreScrollAnchor(messagesEl);
+            recordScrollMetrics(messagesEl);
+            return;
           }
           cancelSettle();
           const nearBottom = isNearBottom(messagesEl);

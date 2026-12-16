@@ -325,7 +325,7 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   overflow-y: auto;
   overflow-anchor: none;
-  padding: var(--void-space-md) var(--void-space-lg);
+  padding: var(--void-space-md) var(--sf-pane-padding);
   scrollbar-width: thin;
   scrollbar-color: var(--void-color-border) transparent;
 }
@@ -379,7 +379,11 @@ void-list-item.sf-channel-item--child {
   z-index: 4;
 }
 .sf-msg__actions-col {
-  min-width: 11.5rem;
+  /* Exactly this wide, whatever the font makes of the toolbar (which may stick out to the left): the width files may
+     have is worked out from it. */
+  width: var(--sf-msg-actions);
+  /* Files can be below it; only the toolbar itself takes clicks. */
+  pointer-events: none;
   flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
@@ -431,7 +435,7 @@ void-list-item.sf-channel-item--child {
   padding: 2px 0;
 }
 .sf-msg__gutter {
-  width: 3.5rem;
+  width: var(--sf-msg-gutter);
   flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
@@ -622,26 +626,103 @@ void-list-item.sf-channel-item--child {
   display: inline-block;
 }
 
-/* Files in a message */
+/* Files in a message. The limits are all here and not left to Voidable's rules for void-image, void-player and
+   void-file-chip: a host loads its own theme, and an older one doesn't have them. */
+.sf-messages {
+  --sf-pane-padding: var(--void-space-lg);
+  --sf-msg-gutter: 3.5rem;
+  --sf-msg-actions: 11.5rem;
+  /* An image's largest width as a share of the message pane, the least that width may be, and its largest height. */
+  --sf-image-share: 0.4;
+  --sf-image-least: 16rem;
+  --sf-image-tall: 30vh;
+}
+.sf-messages[data-image-size="small"] {
+  --sf-image-share: 0.25;
+  --sf-image-least: 12rem;
+  --sf-image-tall: 20vh;
+}
+.sf-messages[data-image-size="large"] {
+  --sf-image-share: 0.65;
+  --sf-image-least: 20rem;
+  --sf-image-tall: 50vh;
+}
+/* As wide as the text. The pane itself can't be the container: where that implies layout containment, the fixed
+   toolbar of a message would be placed in the pane and not in the window. */
+.sf-msg__files-box {
+  container-type: inline-size;
+  margin-block: var(--void-space-sm);
+}
 .sf-msg__files {
-  --sf-image-height: 15rem;
+  --sf-beside: calc(var(--sf-msg-actions) + var(--void-space-sm));
+  --sf-pane: calc(100cqi + var(--sf-beside) + var(--sf-msg-gutter) + var(--void-space-sm) + 2 * var(--sf-pane-padding));
+  --sf-image-scale: 1;
+  --sf-image-width: calc(var(--sf-image-scale) * max(var(--sf-image-least), var(--sf-image-share) * var(--sf-pane)));
+  --sf-image-height: calc(var(--sf-image-scale) * var(--sf-image-tall));
   --sf-video-height: 17rem;
+  --sf-video-unsized: 20rem;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--void-space-sm);
-  margin-block: var(--void-space-sm);
+  /* In a narrow pane files may use the space below the message's toolbar, which the text leaves free. */
+  margin-inline-end: clamp(-1 * var(--sf-beside), 100% - 34rem, 0px);
 }
 .sf-msg__files--several {
-  --sf-image-height: 12rem;
+  --sf-image-scale: 0.8;
   --sf-video-height: 12rem;
+  --sf-video-unsized: 16rem;
 }
-/* Voidable limits an image's height, and its width with it: a lower height for a wide one limits both. */
+.sf-msg__files > * {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+void-image.sf-media,
+void-player.sf-media {
+  --sf-media-border: calc(2 * var(--void-container-border-width, 1px));
+  box-sizing: border-box;
+}
+/* The frame is never wider than its image, and the image follows the frame. */
 void-image.sf-media {
-  --void-image-height: min(var(--sf-image-height), 22.5rem / var(--sf-media-ratio, 1));
+  display: inline-grid;
+  place-content: center;
   /* The same while it loads and after, so that a very wide, tall or tiny image doesn't move anything. */
   min-inline-size: var(--void-control-height-lg);
   min-block-size: var(--void-control-height-lg);
+  max-inline-size: min(
+    100%,
+    var(--sf-image-width) + var(--sf-media-border),
+    var(--sf-image-height) * var(--sf-media-ratio, 100) + var(--sf-media-border)
+  );
+}
+void-image.sf-media > img {
+  display: block;
+  block-size: auto;
+  max-inline-size: 100%;
+  max-block-size: var(--sf-image-height);
+  object-fit: contain;
+}
+/* Voidable's hover color is opaque in some themes, which would hide the image under the pointer. */
+void-image.sf-media .void-image-open:hover {
+  background: color-mix(in srgb, var(--void-color-text) 6%, transparent);
+}
+void-player.sf-media {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+void-player.sf-media > :is(audio, video) {
+  display: block;
+  max-inline-size: 100%;
+}
+void-player.sf-media > video {
+  block-size: auto;
+}
+void-player.sf-media:has(> audio) {
+  inline-size: 24rem;
+}
+void-player.sf-media > audio {
+  inline-size: 100%;
 }
 void-player.sf-media:has(> video) {
   max-inline-size: min(100%, 30rem, var(--sf-video-height) * var(--sf-media-ratio, 100));
@@ -652,7 +733,7 @@ void-player.sf-media--portrait:has(> video) {
   min-inline-size: min(100%, 13rem);
   max-inline-size: min(100%, max(13rem, 24rem * var(--sf-media-ratio)));
 }
-.sf-media--portrait > video {
+void-player.sf-media--portrait > video {
   min-inline-size: 100%;
   max-block-size: 24rem;
 }
@@ -700,14 +781,14 @@ void-image > :is(void-image-header, void-image-caption) {
 void-image.sf-media--unsized {
   max-inline-size: 100%;
 }
-.sf-media--unsized > img,
-.sf-media--unsized > video {
-  inline-size: calc(var(--sf-image-height) * 4 / 3);
+void-image.sf-media--unsized > img {
+  inline-size: min(var(--sf-image-width), var(--sf-image-height) * 4 / 3);
   aspect-ratio: 4 / 3;
-  object-fit: contain;
 }
-.sf-media--unsized > video {
+void-player.sf-media--unsized > video {
+  inline-size: var(--sf-video-unsized);
   aspect-ratio: 16 / 9;
+  object-fit: contain;
 }
 .sf-media-audio {
   display: grid;
@@ -722,6 +803,9 @@ void-image.sf-media--unsized {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--void-space-xs);
+}
+.sf-media-audio__name {
+  overflow-wrap: anywhere;
 }
 .sf-media-audio__name,
 .sf-media-failed__note {
@@ -961,7 +1045,13 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-messages {
-    padding: var(--void-space-sm) var(--void-space-md);
+    --sf-pane-padding: var(--void-space-md);
+    padding: var(--void-space-sm) var(--sf-pane-padding);
+  }
+
+  /* The toolbar is below the message here, not beside it. */
+  .sf-msg__files {
+    --sf-beside: 0px;
   }
 
   /* No room for a side column: the drawer covers the timeline instead. */
@@ -992,9 +1082,10 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-msg__actions-col {
     display: none;
+    box-sizing: border-box;
     min-width: 0;
     width: 100%;
-    padding-left: calc(3.5rem + var(--void-space-sm));
+    padding-left: calc(var(--sf-msg-gutter) + var(--void-space-sm));
     justify-content: flex-start;
   }
 
@@ -1120,6 +1211,18 @@ body,
   --void-file-chip-width: 28rem;
 }
 
+/* The settings dialog has no title row: its tabs are its top, and the dialog's
+   own close button sits over the end of their row (as it does a title's). The
+   tab row is masked, so it would paint over the button and take its clicks;
+   it keeps the same room at its end as a title does. */
+.sf-settings-dialog::part(close) {
+  z-index: 1;
+}
+
+.sf-settings-dialog > void-dialog-body > void-tabs > void-tabs-list {
+  padding-inline-end: calc(1.5rem + var(--void-space-2));
+}
+
 .sf-settings__desc {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
@@ -1168,6 +1271,11 @@ body,
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--void-color-text-muted);
+}
+
+.sf-settings__choice {
+  inline-size: fit-content;
+  max-inline-size: 100%;
 }
 
 .sf-settings__grid {
