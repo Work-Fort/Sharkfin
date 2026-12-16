@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { MessageArea } from '../../src/components/message-area';
@@ -582,6 +582,126 @@ describe('MessageArea', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  describe('while a linked message is highlighted', () => {
+    let resized: () => void;
+    const origResizeObserver = globalThis.ResizeObserver;
+
+    beforeEach(() => {
+      const callbacks: Array<() => void> = [];
+      resized = () => callbacks.forEach((cb) => cb());
+      globalThis.ResizeObserver = class {
+        constructor(cb: () => void) {
+          callbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+      globalThis.ResizeObserver = origResizeObserver;
+      vi.restoreAllMocks();
+    });
+
+    /** 50 rows of 100px in a 500px pane, with message 25 linked and centred. */
+    async function jumped() {
+      const [msgs, setMsgs] = createSignal<Msg[]>(numbered(101, 50));
+      const [highlightId, setHighlightId] = createSignal<number | null>(null);
+      const [sent, setSent] = createSignal(0);
+      const el = renderInto(() => (
+        <MessageArea
+          channel="general"
+          messages={msgs()}
+          highlightMessageId={highlightId()}
+          scrollToBottomTrigger={sent()}
+        />
+      ));
+      const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+      const state = fakeLayout(scroller, 500, 100, () => msgs().length);
+      setHighlightId(125);
+      await settle();
+      expect(state.top).toBe(2200);
+      const prepend = () => {
+        setMsgs([...numbered(81, 20), ...msgs()]);
+        resized();
+      };
+      return { el, scroller, state, msgs, setMsgs, setHighlightId, setSent, prepend };
+    }
+
+    it('undoes the browser\'s own scroll when the list changed size', async () => {
+      const t = await jumped();
+      t.setMsgs([...numbered(81, 20), ...t.msgs()]);
+      t.state.top = 3000;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      expect(t.state.top).toBe(4200);
+    });
+
+    it('lets go when the list scrolls without a change of size', async () => {
+      const t = await jumped();
+      t.state.top = 1000;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      t.prepend();
+      expect(t.state.top).toBe(3000);
+    });
+
+    it.each([
+      ['wheel', () => new Event('wheel'), true],
+      ['touch', () => new Event('touchstart'), true],
+      ['pointer', () => new Event('pointerdown'), true],
+      ['key', () => new KeyboardEvent('keydown', { key: 'PageUp' }), true],
+      ['modifier key', () => new KeyboardEvent('keydown', { key: 'Alt' }), false],
+    ])('%s input', async (_name, event, letsGo) => {
+      const t = await jumped();
+      t.scroller.dispatchEvent(event());
+      // Both at once: a new size, and a scroll that would otherwise count as the browser's.
+      t.setMsgs([...t.msgs(), ...numbered(151, 5)]);
+      t.state.top = 1000;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      expect(t.state.top).toBe(letsGo ? 1000 : 2200);
+    });
+
+    it('goes to the bottom at once when the reader sends a message', async () => {
+      const t = await jumped();
+      t.setSent(1);
+      expect(t.state.top).toBe(4500);
+      t.prepend();
+      expect(t.state.top).toBe(6500);
+    });
+
+    it('goes to the bottom at once on "Jump to latest"', async () => {
+      const t = await jumped();
+      t.el.querySelector('.sf-jump-latest void-button')!.dispatchEvent(new CustomEvent('void-click'));
+      expect(t.state.top).toBe(4500);
+    });
+
+    it('still finds the message after the highlight, when its row was replaced', async () => {
+      const t = await jumped();
+      t.setHighlightId(null);
+      const all = t.msgs();
+      const before = t.el.querySelector('[data-message-id="125"]');
+      t.setMsgs(all.filter((m) => m.id !== 125));
+      t.setMsgs(all);
+      expect(t.el.querySelector('[data-message-id="125"]')).not.toBe(before);
+      t.prepend();
+      expect(t.state.top).toBe(4200);
+    });
+
+    it('makes the jump once the pane has a size, even after the highlight', async () => {
+      const [highlightId, setHighlightId] = createSignal<number | null>(null);
+      const el = renderInto(() => (
+        <MessageArea channel="general" messages={numbered(101, 50)} highlightMessageId={highlightId()} />
+      ));
+      setHighlightId(125);
+      await settle();
+      setHighlightId(null);
+      await settle();
+      const state = fakeLayout(el.querySelector('.sf-messages') as HTMLDivElement, 500, 100, () => 50);
+      resized();
+      expect(state.top).toBe(2200);
+    });
   });
 
   it('renders Load older messages button and preserves scroll position when older messages prepend', async () => {
