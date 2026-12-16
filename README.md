@@ -115,7 +115,7 @@ sharkfin policy check policy.hujson [policy-tests.hujson]
 
 ### Hive teams (`--hive-url`)
 
-With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds. Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
+With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
 Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, and in handle `claim` lists:
 
@@ -192,6 +192,10 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
   - A holder who leaves the team, loses `can_hold_handle` or is deactivated loses the handle at the next poll.
   - If the holder has not listened for 15 minutes, or lost the handle, it moves to the first eligible member by username who is connected, and the move is announced like any other handoff. It does not move back automatically. If nobody is available it stays where it is. A handle its holder released is kept free for them for the same 15 minutes.
   - While the team list is out of date (see above), the holder keeps the handle, but only admins can claim it and it does not fail over.
+- **Team groups (`@<team>-team`):** Every [Hive team](#hive-teams---hive-url) also gets a broadcast mention group named `<team>-team` (team `workfort` gets `@workfort-team`) that notifies every current member of the team: users matched by login subject, agents by username, deactivated identities left out.
+  - Its members come only from Hive and follow the team list at every poll; nobody can claim, release or edit them by hand. A team that leaves Hive takes its group with it. While the team list is out of date, the group keeps its last members.
+  - If `<team>-team` is already a username, a team handle or another handle or mention group, the existing name wins: the team gets no group and Sharkfin logs it once.
+  - Mention it like any other name: in the web UI (where `@`-autocomplete offers it as a group, with its member count), the REST `mentions` list, MCP and the CLI. Mentions are resolved from Sharkfin's own copy of the team list, never by asking Hive. Without `--hive-url` there are no team groups.
 - **No silent misses:** When a message in a public channel mentions a handle that has no holder, or whose holder has had no live watcher for 15+ minutes, `sharkfin-bot` replies to the sender in that channel.
 
 ## Mention Suggestions (policy `autocomplete`)
@@ -251,6 +255,7 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Hive URL (teams) | `--hive-url` | `SHARKFIN_HIVE_URL` | — |
 | Hive CA bundle | `--hive-ca-cert` | `SHARKFIN_HIVE_CA_CERT` | system roots |
 | Hive client cert/key | `--hive-client-cert` / `--hive-client-key` | `SHARKFIN_HIVE_CLIENT_CERT` / `_KEY` | — |
+| Hive poll interval | `--hive-poll-interval` | `SHARKFIN_HIVE_POLL_INTERVAL` | `30s` |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
 | mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
 | mTLS client CA / SAN | `--mtls-client-ca` / `--mtls-san-suffix` | `SHARKFIN_MTLS_CLIENT_CA` / `_SAN_SUFFIX` | — |
