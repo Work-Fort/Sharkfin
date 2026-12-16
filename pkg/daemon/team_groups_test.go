@@ -136,3 +136,22 @@ func TestTeamGroupMentionReachesEveryRecipient(t *testing.T) {
 	slices.Sort(got)
 	require.Equal(t, []string{"a", "b"}, got)
 }
+
+// A group member that is not in the identity list (for example a row that
+// went away between reads) must not wedge the group: the other changes still
+// apply and the reconcile does not fail on every poll.
+func TestTeamGroupMemberWithoutIdentityRow(t *testing.T) {
+	e := newTeamEnv(t, coreTeam(agentMember("a", false), agentMember("b", false)))
+	require.Equal(t, []string{"a", "b"}, e.group("core-team").Members)
+
+	idents, err := e.store.ListIdentities()
+	require.NoError(t, err)
+	idents = slices.DeleteFunc(idents, func(i domain.Identity) bool { return i.Username == "b" })
+	bot, err := e.groups.svc.botIdentity()
+	require.NoError(t, err)
+
+	team := coreTeam(agentMember("a", false), agentMember("c", false))
+	list := []domain.Team{team}
+	require.NoError(t, e.groups.reconcile(&list[0], "core-team", list, idents, bot))
+	require.Equal(t, []string{"a", "c"}, e.group("core-team").Members)
+}

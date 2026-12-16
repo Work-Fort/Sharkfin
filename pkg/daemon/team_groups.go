@@ -119,10 +119,22 @@ func (r *teamGroups) reconcile(team *domain.Team, slug string, list []domain.Tea
 		}
 	}
 	for _, name := range have {
-		if !slices.Contains(want, name) {
-			if err := store.RemoveMentionGroupMember(id, byName[name]); err != nil {
-				return err
+		if slices.Contains(want, name) {
+			continue
+		}
+		memberID, ok := byName[name]
+		if !ok {
+			// Not in the identity list read for this poll: look the member up
+			// directly so it can still be removed; skip it if it is gone.
+			ident, err := store.GetIdentityByUsername(name)
+			if err != nil || ident == nil {
+				log.Debug("team groups: member has no identity, skipping", "group", slug, "member", name)
+				continue
 			}
+			memberID = ident.ID
+		}
+		if err := store.RemoveMentionGroupMember(id, memberID); err != nil {
+			return err
 		}
 	}
 	return nil
