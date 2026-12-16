@@ -116,7 +116,8 @@ function isHumanUser(u: User): boolean {
 /**
  * Filters, deduplicates, and ranks @-mention candidates (role handles, users, and @all).
  * - Deduplicates handle/username collisions (real usernames win, matching server resolution).
- * - Leaves out users the policy hides (`autocompleteHidden`); their handles stay.
+ * - Leaves out users the policy hides (`autocompleteHidden`); their handles stay. Once nothing else
+ *   matches what is typed, it offers them after all: whoever types `@sharkfin-l` wants `@sharkfin-lead`.
  * - Merges live user presence into handle holder status dots.
  * - On bare `@`: prioritizes the active channel's handle (if any), then online humans,
  *   then held online handles, then online agents, so many project handles never drown out humans.
@@ -147,7 +148,8 @@ export function filterMentionCandidates(opts: {
     nameLower: string;
   };
 
-  const ranked: Ranked[] = [];
+  let ranked: Ranked[] = [];
+  const hidden: Ranked[] = [];
   const seen = new Set<string>();
 
   // Collect users first so real usernames win any slug collision.
@@ -156,8 +158,6 @@ export function filterMentionCandidates(opts: {
     if (seen.has(nameLower)) continue;
     if (q && !nameLower.includes(q)) continue;
     seen.add(nameLower);
-    // Hidden by policy. Still in userByLower (handle presence) and seen (slug collisions).
-    if (user.autocompleteHidden) continue;
 
     const status = userStatus(user);
     const online = user.online;
@@ -176,7 +176,8 @@ export function filterMentionCandidates(opts: {
       subTier = online ? (human ? 1 : 2) : (human ? 4 : 5);
     }
 
-    ranked.push({
+    // Even when hidden, the name stays in userByLower (handle presence) and seen (slug collisions).
+    (user.autocompleteHidden ? hidden : ranked).push({
       candidate: { kind: 'user', value: user.username, label: user.username, user, online, status },
       tier,
       subTier,
@@ -233,12 +234,15 @@ export function filterMentionCandidates(opts: {
     });
   }
 
+  const offerAll = !opts.isDM && (q === '' || 'all'.startsWith(q));
+  if (q && ranked.length === 0 && !offerAll) ranked = hidden;
+
   ranked.sort(
     (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
   );
 
   const items: MentionCandidate[] = ranked.map((r) => r.candidate);
-  if (!opts.isDM && (q === '' || 'all'.startsWith(q))) {
+  if (offerAll) {
     const allItem: MentionCandidate = {
       kind: 'broadcast',
       value: 'all',

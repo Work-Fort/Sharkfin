@@ -156,7 +156,12 @@ describe('filterMentionCandidates', () => {
     const values = (query: string) => filterMentionCandidates({ users, handles, query }).map((i) => i.value);
 
     expect(values('')).toEqual(['kazw', 'sharkfin', 'agent-other', 'all']);
-    expect(values('agent-sharkfin-claude')).toEqual([]);
+    expect(values('agent')).toEqual(['agent-other']);
+    // Nothing else matches: whoever types on wants the full name.
+    expect(values('agent-s')).toEqual(['agent-sharkfin-claude']);
+    expect(values('agent-sharkfin-claude')).toEqual(['agent-sharkfin-claude']);
+    expect(values('taken')).toEqual(['taken']);
+    expect(values('nobody')).toEqual([]);
     const handle = filterMentionCandidates({ users, handles, query: 'sharkfin' })[0];
     expect(handle).toMatchObject({ kind: 'handle', value: 'sharkfin', online: true, status: 'away' });
   });

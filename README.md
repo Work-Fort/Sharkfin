@@ -212,6 +212,7 @@ The optional `autocomplete` policy section shortens the list the web UI suggests
 
 - **`hide_handle_holders`** (default `false`): hides the current holder of every role handle. The handle itself is still suggested, with its holder's presence.
 - **`hide`**: exact usernames, `group:<name>` and `type:user|agent|service`. Only groups defined in the policy's `groups` count, not groups from login tokens. Wildcards such as `*-dev` and `team:<slug>` are rejected here; list the names, or put them in a group (group members may use a trailing `*`, as in `worker-*`).
+- **Typing a full name:** hidden names are suggested only when nothing else matches. `@shark` offers `@sharkfin`, and `@sharkfin-l` then offers `@sharkfin-lead`.
 - **Suggestions only:** typing a hidden name in full still mentions and notifies that identity, and it stays in the people list, DM picker and admin views. Without this section every active identity is suggested.
 - **Live updates:** open web clients update when a handle is claimed, released or fails over, and when an admin changes an identity's type through the API. A policy edit reaches them the next time the window regains focus or reconnects.
 - **API:** the WebSocket `user_list` marks hidden identities with `autocomplete_hidden: true`.
