@@ -182,6 +182,13 @@ func NewDaemonCmd(version string) *cobra.Command {
 					CertFile: viper.GetString("hive-client-cert"),
 					KeyFile:  viper.GetString("hive-client-key"),
 				}
+				if v := viper.GetString("hive-poll-interval"); v != "" {
+					every, err := time.ParseDuration(v)
+					if err != nil || every <= 0 {
+						return fmt.Errorf("invalid hive-poll-interval %q", v)
+					}
+					hiveCfg.PollInterval = every
+				}
 			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
@@ -288,6 +295,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"hive-ca-cert", "", "Path to PEM CA bundle for Hive (defaults to the system roots)"},
 		{"hive-client-cert", "", "Client certificate PEM path for Hive (required with --hive-url)"},
 		{"hive-client-key", "", "Client private key PEM path for Hive (required with --hive-url)"},
+		{"hive-poll-interval", "30s", "How often to ask Hive for team changes"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
 		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},

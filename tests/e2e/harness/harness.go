@@ -32,6 +32,8 @@ type daemonConfig struct {
 	presenceTimeout time.Duration
 	webhookURL      string
 	dbDSN           string // explicit --db flag (overrides SHARKFIN_DB env)
+	hive            *HiveStub
+	hiveInterval    time.Duration
 }
 
 type DaemonOption func(*daemonConfig)
@@ -85,6 +87,13 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 	}
 	if cfg.webhookURL != "" {
 		args = append(args, "--webhook-url", cfg.webhookURL)
+	}
+	if h := cfg.hive; h != nil {
+		args = append(args, "--hive-url", h.URL, "--hive-ca-cert", h.CAFile,
+			"--hive-client-cert", h.CertFile, "--hive-client-key", h.KeyFile)
+		if cfg.hiveInterval > 0 {
+			args = append(args, "--hive-poll-interval", cfg.hiveInterval.String())
+		}
 	}
 	// Explicit --db from WithDB takes priority over SHARKFIN_DB env.
 	if cfg.dbDSN != "" {

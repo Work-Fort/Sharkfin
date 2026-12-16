@@ -109,8 +109,18 @@ func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.St
 	seen := make(map[string]bool)
 	var recipients []string
 
-	// Mentioned users
-	for _, m := range msg.Mentions {
+	// Mentioned users. Mentions names groups (@<team>-team) by their slug,
+	// so prefer the resolved identities, which include every group member.
+	mentioned := msg.Mentions
+	if len(msg.MentionIdentityIDs) > 0 {
+		mentioned = make([]string, 0, len(msg.MentionIdentityIDs))
+		for _, id := range msg.MentionIdentityIDs {
+			if ident, err := store.GetIdentityByID(id); err == nil {
+				mentioned = append(mentioned, ident.Username)
+			}
+		}
+	}
+	for _, m := range mentioned {
 		if m != msg.From && !seen[m] {
 			seen[m] = true
 			recipients = append(recipients, m)

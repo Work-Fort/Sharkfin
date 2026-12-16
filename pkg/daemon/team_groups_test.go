@@ -124,3 +124,15 @@ func TestTeamGroupNoHive(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, groups)
 }
+
+// Presence notifications and webhooks go to every member of a mentioned
+// group, not to the group's slug.
+func TestTeamGroupMentionReachesEveryRecipient(t *testing.T) {
+	e := newTeamEnv(t, coreTeam(agentMember("a", false), agentMember("b", false)))
+	ids, names := resolveMentions(e.store, e.channel, e.idents["root"].ID, "@core-team ping")
+	got := computeRecipients(domain.MessageEvent{
+		ChannelType: "channel", From: "root", Mentions: names, MentionIdentityIDs: ids,
+	}, e.channel, e.store)
+	slices.Sort(got)
+	require.Equal(t, []string{"a", "b"}, got)
+}
