@@ -154,6 +154,14 @@ export default async function globalSetup() {
       writer: await signJWT(`everyday-writer-${i}-id`, `writer-${browser}`, 'Writer', 'user'),
     };
   }
+  // The large view of images in the Scope spec: who looks at them, and who posts them, in each browser.
+  const viewerTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    viewerTokens[browser] = {
+      reader: await signJWT(`viewer-reader-${i}-id`, `viewer-${browser}`, 'Viewer', 'user'),
+      poster: await signJWT(`viewer-poster-${i}-id`, `helper-${browser}`, 'Helper', 'agent'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -224,7 +232,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

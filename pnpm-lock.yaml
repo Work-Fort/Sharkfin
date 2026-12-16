@@ -24,11 +24,11 @@ importers:
   web:
     dependencies:
       '@voidable/theme':
-        specifier: 0.28.0
-        version: 0.28.0
+        specifier: 0.30.0
+        version: 0.30.0
       '@voidable/ui':
-        specifier: 0.28.0
-        version: 0.28.0(lit@3.3.3)(solid-js@1.9.11)
+        specifier: 0.30.0
+        version: 0.30.0(lit@3.3.3)(solid-js@1.9.11)
       '@workfort/auth':
         specifier: ^0.1.0
         version: 0.1.1
@@ -51,6 +51,12 @@ importers:
       '@types/ws':
         specifier: ^8.0.0
         version: 8.18.1
+      '@voidable/theme-0.28':
+        specifier: npm:@voidable/theme@0.28.0
+        version: '@voidable/theme@0.28.0'
+      '@voidable/ui-0.28':
+        specifier: npm:@voidable/ui@0.28.0
+        version: '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@1.9.11)'
       axe-core:
         specifier: ^4.10.0
         version: 4.14.1
@@ -790,8 +796,35 @@ packages:
   '@voidable/theme@0.28.0':
     resolution: {integrity: sha512-zph8cXDTDRXrkF3mXGkuZ2LZtNmIqHOerFGk19sVbzmnN4M1J9nQ10N7+NfQj6PC1bVQR/YXAoEaLJryUXcJgA==}
 
+  '@voidable/theme@0.30.0':
+    resolution: {integrity: sha512-yxSD6ELS/N++8zU9Wy3SA0OMl3VSBPxb/534/P3In90IqWWGinIo3/c92cKiJhbXZe6W/nQuHLjnC3xgrlp53w==}
+
   '@voidable/ui@0.28.0':
     resolution: {integrity: sha512-wS8z7vtpSZ2ZUbq7Hx0UDSIYgcftwHhv3JFVw3aeFNOSMkAmD0nzDXDzZly2kgoitJdTjXe9zEDtyBBkHsK9og==}
+    peerDependencies:
+      '@angular/core': '>=19'
+      '@angular/forms': '>=19'
+      '@types/react': '>=19'
+      lit: ^3.3.0
+      solid-js: '>=1.8.0'
+      svelte: '>=5'
+      vue: '>=3.5'
+    peerDependenciesMeta:
+      '@angular/core':
+        optional: true
+      '@angular/forms':
+        optional: true
+      '@types/react':
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
+
+  '@voidable/ui@0.30.0':
+    resolution: {integrity: sha512-w67cu+/NGyGwUig6zHEY4XOG028/Jk39KAGyJEnR8vPnTvQi3Uuc88Dimow7DjjxrOhfaILKxWb3zILHWuLdFA==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -2349,7 +2382,15 @@ snapshots:
 
   '@voidable/theme@0.28.0': {}
 
+  '@voidable/theme@0.30.0': {}
+
   '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@1.9.11)':
+    dependencies:
+      lit: 3.3.3
+    optionalDependencies:
+      solid-js: 1.9.11
+
+  '@voidable/ui@0.30.0(lit@3.3.3)(solid-js@1.9.11)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:

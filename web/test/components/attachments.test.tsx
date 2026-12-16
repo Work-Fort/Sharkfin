@@ -230,6 +230,79 @@ describe('MessageAttachments', () => {
   });
 });
 
+describe('the large view of the images', () => {
+  const two = () => [image({ id: 'i1', filename: 'one.png' }), image({ id: 'i2', filename: 'Straße – zwei.png' })];
+  const open = async (el: HTMLElement) => {
+    el.querySelector('void-image')!.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    await flushPromises();
+    await flushPromises();
+  };
+
+  it("gets a download link for every image of the message once it opens, and never shows it in the picture", async () => {
+    const { el, refreshLink } = setup(two());
+    await flushPromises();
+    expect(refreshLink).not.toHaveBeenCalledWith(expect.anything(), 'attachment');
+    await open(el);
+    expect(refreshLink.mock.calls.filter(([, d]) => d === 'attachment').map(([id]) => id).sort()).toEqual(['i1', 'i2']);
+    const frames = [...el.querySelectorAll('void-image')];
+    expect(frames.map((f) => f.getAttribute('download-src'))).toEqual([
+      expect.stringMatching(/^http:\/\/h\/media\/i1\?disp=attachment/),
+      expect.stringMatching(/^http:\/\/h\/media\/i2\?disp=attachment/),
+    ]);
+    for (const f of frames) expect(f.querySelector('img')!.getAttribute('src')).toContain('n=0');
+  });
+
+  it('replaces a download link before it expires, while the view is open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      let n = 0;
+      const refreshLink = vi.fn<RefreshLink>(async (id, disposition) => ({
+        url: `http://h/media/${id}?disp=${disposition}&n=${++n}`,
+        urlExpiresAt: later(120_000),
+      }));
+      const { el } = setup([image()], refreshLink);
+      el.querySelector('void-image')!.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+      await vi.advanceTimersByTimeAsync(10);
+      const frame = el.querySelector('void-image')!;
+      expect(frame.getAttribute('download-src')).toContain('n=1');
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(frame.getAttribute('download-src')).toContain('n=2');
+      const saves = () => refreshLink.mock.calls.filter(([, d]) => d === 'attachment').length;
+      expect(saves()).toBe(2);
+      frame.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(saves()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives each image the sender, the time and the message text for the view', async () => {
+    const el = renderInto(() => (
+      <MessageAttachments
+        attachments={[image()]}
+        group="message-1"
+        refreshLink={links()}
+        sender={{ name: 'helper', type: 'agent', sentAt: new Date().toISOString() }}
+        caption="The waterfall was the best part of the weekend."
+      />
+    ));
+    const header = el.querySelector('void-image > void-image-header')!;
+    expect((header.querySelector('void-avatar') as any).initials).toBe('HE');
+    expect(header.textContent).toContain('helper');
+    expect(header.textContent).toContain('agent');
+    expect(header.textContent).toMatch(/Today at \d/);
+    expect(el.querySelector('void-image > void-image-caption')!.textContent).toBe('The waterfall was the best part of the weekend.');
+  });
+
+  it('leaves out the caption of a message without text', () => {
+    const el = renderInto(() => (
+      <MessageAttachments attachments={[image()]} group="message-1" refreshLink={links()} caption="  " />
+    ));
+    expect(el.querySelector('void-image-caption')).toBeNull();
+  });
+});
+
 describe('UploadTray', () => {
   it('shows progress, then that the server is still working, then the size', async () => {
     const [progress, setProgress] = createSignal(40);
@@ -256,4 +329,48 @@ describe('UploadTray', () => {
     setState('ready');
     expect(await text()).toBe('3 bytes');
   });
+
+  it("says Finishing… through Voidable's own attribute, leaving the page's language and other chips alone", async () => {
+    const item = uploadItem({ progress: () => 100 });
+    const el = renderInto(() => (
+      <>
+        <UploadTray items={[item]} onRemove={() => {}} onRetry={() => {}} />
+        <void-file-chip class="elsewhere" name="other.bin" progress="" />
+      </>
+    ));
+    const tray = el.querySelector('void-attachment-tray')!;
+    const chip = tray.querySelector('void-file-chip') as any;
+    await chip.updateComplete;
+    expect(chip.getAttribute('progress-text')).toBe('Finishing…');
+    expect(tray.hasAttribute('lang')).toBe(false);
+    const other = el.querySelector('void-file-chip.elsewhere') as any;
+    await other.updateComplete;
+    expect(other.querySelector('.void-file-chip-detail').textContent).toBe('Uploading');
+  });
+
+  it('shows the whole reason an upload failed, with Retry', async () => {
+    const reason = 'The server refused this file: it is larger than the 25 MB the administrator allows for one upload.';
+    const onRetry = vi.fn();
+    const item = uploadItem({ state: () => 'failed', error: () => reason });
+    const el = renderInto(() => <UploadTray items={[item]} onRemove={() => {}} onRetry={onRetry} />);
+    const chip = el.querySelector('void-file-chip') as any;
+    await chip.updateComplete;
+    expect(chip.querySelector('.void-file-chip-error').textContent).toBe(reason);
+    chip.querySelector('button.void-file-chip-retry, [aria-label^="Retry"]')!.click();
+    expect(onRetry).toHaveBeenCalledWith('u1');
+  });
 });
+
+function uploadItem(over: Partial<UploadItem> = {}): UploadItem {
+  return {
+    id: 'u1',
+    file: new File(['abc'], 'fw.bin'),
+    name: 'fw.bin',
+    state: () => 'uploading',
+    progress: () => 0,
+    error: () => undefined,
+    attachment: () => undefined,
+    sending: () => false,
+    ...over,
+  };
+}

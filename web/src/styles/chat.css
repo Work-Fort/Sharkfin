@@ -716,6 +716,46 @@ void-player.sf-media--portrait > video {
   min-inline-size: 100%;
   max-block-size: 24rem;
 }
+/* What the large view shows above and below a picture. On the page they are never shown: Voidable 0.30 hides
+   them itself, but an older Scope's Voidable doesn't know them and would show them as text. While the viewer
+   shows a picture they are inside its dialog, no longer children of the image. Colours are Voidable's own,
+   which it sets dark inside the viewer in both schemes. */
+void-image > :is(void-image-header, void-image-caption) {
+  display: none;
+}
+.sf-viewer-header__who {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.sf-viewer-header__name {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-2);
+  min-inline-size: 0;
+}
+.sf-viewer-header__author {
+  font-size: var(--void-text-lg);
+  font-weight: 600;
+  color: var(--void-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-viewer-header__time {
+  font-size: var(--void-text-base);
+  color: var(--void-color-text-secondary);
+}
+.sf-viewer-caption__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--void-text-lg);
+  color: var(--void-color-text);
+}
+
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
 void-image.sf-media--unsized {
   max-inline-size: 100%;
@@ -1145,12 +1185,9 @@ body,
   overflow-y: auto;
   align-items: flex-start;
 }
-/* The reason an upload failed is worth more than one shortened line. */
+/* Voidable wraps the reason an upload failed; at the usual width it would take several lines and cut the name short. */
 .sf-upload-tray > void-file-chip[error]:not([error=""]) {
   --void-file-chip-width: 28rem;
-}
-.sf-upload-tray .void-file-chip-error {
-  white-space: normal;
 }
 
 /* The settings dialog has no title row: its tabs are its top, and the dialog's

@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
+import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
 
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
@@ -385,6 +386,74 @@ test('opens the images of a message as one gallery', async ({ page }) => {
   await expect(viewer).toContainText('2 / 2');
   await page.keyboard.press('Escape');
   await expect(viewer).toBeHidden();
+});
+
+test.describe('the large view', () => {
+  test('saves the original of each image of a gallery under its own name, also once its first link has expired', async ({ page }) => {
+    await expireFirstDownloadLinks(page);
+    const channel = await newChannel();
+    await open(page, channel);
+    const files = [
+      await drawnPng(page, 'Straße am Fluss – 1.png', 640, 400, 200),
+      await drawnPng(page, 'zwei.png', 400, 640, 20),
+    ];
+    await post(channel, 'two to save', files);
+    await imageLoaded(lastMessage(page).locator('void-image > img').first());
+    await expectViewerSaves(page, lastMessage(page), files);
+  });
+
+  test('shows who sent the picture, when, and the message text, only in the viewer', async ({ page }) => {
+    const channel = await newChannel();
+    await open(page, channel);
+    const caption = 'The waterfall was the best part of the weekend.';
+    await post(channel, caption, [await drawnPng(page, 'falls.png', 900, 600, 120)]);
+    const msg = lastMessage(page);
+    const frame = msg.locator('void-image');
+    await imageLoaded(frame.locator('img'));
+    // On the page they take no room and aren't read out a second time.
+    for (const part of ['void-image-header', 'void-image-caption']) {
+      await expect(frame.locator(part)).toBeHidden();
+      expect(await frame.locator(part).evaluate((el) => el.getBoundingClientRect().height)).toBe(0);
+    }
+    const [frameHeight, imgHeight] = await frame.evaluate((el) => [el.getBoundingClientRect().height, el.querySelector('img')!.getBoundingClientRect().height]);
+    expect(frameHeight - imgHeight).toBeLessThanOrEqual(BORDER);
+    await expect(page.getByText(caption, { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+    await msg.getByRole('button', { name: 'View image: falls.png' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+    const header = viewer.locator('void-image-header');
+    await expect(header).toBeVisible();
+    await expect(header).toContainText(/uploader-\w+/);
+    await expect(header.locator('time')).toHaveText(/^Today at \d/);
+    await expect(header.locator('void-avatar')).toBeVisible();
+    await expect(viewer.locator('void-image-caption')).toHaveText(caption);
+    // The header sits above the picture, the caption below it.
+    const [h, img, c] = await Promise.all(
+      [header, viewer.locator('.void-image-viewer-stage img'), viewer.locator('void-image-caption')].map(async (l) => (await l.boundingBox())!),
+    );
+    expect(h.y + h.height).toBeLessThanOrEqual(img.y);
+    expect(c.y).toBeGreaterThanOrEqual(img.y + img.height);
+    await page.keyboard.press('Escape');
+    await expect(viewer).toBeHidden();
+    await expect(frame.locator('void-image-header')).toBeHidden();
+  });
+
+  test('cuts a long message text short under the picture', async ({ page }) => {
+    const channel = await newChannel();
+    await open(page, channel);
+    const text = Array.from({ length: 40 }, (_, i) => `Sentence number ${i + 1} of a message that goes on and on.`).join(' ');
+    await post(channel, text, [await drawnPng(page, 'long.png', 600, 400, 300)]);
+    await lastMessage(page).getByRole('button', { name: 'View image: long.png' }).click();
+    const caption = page.getByRole('dialog', { name: 'Image viewer' }).locator('void-image-caption');
+    await expect(caption).toBeVisible();
+    const lines = await caption.evaluate((el) => {
+      const text = el.firstElementChild!;
+      return text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight);
+    });
+    expect(lines).toBeGreaterThan(1);
+    expect(lines).toBeLessThanOrEqual(3.05);
+    await page.keyboard.press('Escape');
+  });
 });
 
 test('refuses files it cannot send and says why', async ({ page }) => {

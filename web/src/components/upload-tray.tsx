@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, createMemo } from 'solid-js';
-import { registerMessages } from '@voidable/ui/messages';
 import type { UploadItem } from '../stores/uploads';
 
-// Under a file name Voidable writes "Uploading" while the amount is unknown, which here is only once
-// everything is sent and the server is storing the file. A language of our own leaves other apps' words alone.
-const LANG = 'en-x-sharkfin';
-registerMessages(LANG, { 'fileChip.uploading': 'Finishing…' });
+// The amount is unknown only once everything is sent and the server is storing the file. A Voidable
+// without progress-text (an older Scope) says "Uploading" instead.
+const STORING_TEXT = 'Finishing…';
 
 interface UploadTrayProps {
   items: readonly UploadItem[];
@@ -19,7 +17,6 @@ export function UploadTray(props: UploadTrayProps) {
   return (
     <void-attachment-tray
       class="sf-upload-tray"
-      lang={LANG}
       on:void-remove={(e: CustomEvent<{ value: string }>) => props.onRemove(e.detail.value)}
       on:void-retry={(e: CustomEvent<{ value: string }>) => props.onRetry(e.detail.value)}
     >
@@ -37,6 +34,7 @@ export function UploadTray(props: UploadTrayProps) {
               type={item.file.type}
               thumbnail={item.previewUrl ?? ''}
               progress={progress()}
+              progress-text={progress() === '' ? STORING_TEXT : ''}
               error={item.error() ?? ''}
               removable={!item.sending()}
             />

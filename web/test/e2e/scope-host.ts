@@ -15,12 +15,41 @@ interface Config {
   typistTokens: Record<string, string>;
   deskLeadToken: string;
   everydayTokens: Record<string, { reader: string; writer: string }>;
+  viewerTokens: Record<string, { reader: string; poster: string }>;
 }
 
 const FORT = 'home';
 export const BFF = `/forts/${FORT}/api/sharkfin`;
 export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
+/** An older Scope's Voidable, which Chat runs on until Scope upgrades. */
+const OLD_VOIDABLE = '0.28';
+const OLD_THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', `theme-${OLD_VOIDABLE}`, 'dist');
+
+let oldBundle: Promise<string> | undefined;
+/** The older @voidable/ui as one module, as Scope's shell would have registered it. */
+function oldVoidableBundle(): Promise<string> {
+  oldBundle ??= import('vite').then(async ({ build }) => {
+    const out = await build({
+      configFile: false,
+      logLevel: 'silent',
+      root: WEB_ROOT,
+      build: {
+        write: false,
+        minify: false,
+        lib: {
+          entry: join(WEB_ROOT, 'node_modules', '@voidable', `ui-${OLD_VOIDABLE}`, 'dist', 'index.js'),
+          formats: ['es'],
+          fileName: 'voidable',
+        },
+        rollupOptions: { output: { inlineDynamicImports: true } },
+      },
+    });
+    const [result] = Array.isArray(out) ? out : [out];
+    return (result as { output: { code?: string }[] }).output[0]!.code!;
+  });
+  return oldBundle;
+}
 
 export function getConfig(): Config {
   const path = process.env.SHARKFIN_E2E_CONFIG || join(tmpdir(), 'sharkfin-e2e-config.json');
@@ -35,7 +64,7 @@ function voidableChunk(): string {
   return match[1];
 }
 
-function hostHtml(): string {
+function hostHtml(old: boolean): string {
   return `<!doctype html>
 <html lang="en" data-theme="dark" data-void-theme="aurora">
 <head>
@@ -77,6 +106,7 @@ function hostHtml(): string {
         on() {}, off() {}, init: async () => {}, refresh: async () => {}, logout: async () => {},
       }),
     };
+    ${old ? "await import('/host-assets/voidable.js');" : ''}
     await import('${BFF}/ui/${voidableChunk()}');
     const container = await import('${BFF}/ui/remoteEntry.js');
     await container.init({
@@ -103,12 +133,14 @@ export interface HostOptions {
   channel?: string;
   /** A host whose Voidable is older than void-image, void-player and void-file-chip: its theme has no rules for them. */
   oldTheme?: boolean;
+  /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
+  oldVoidable?: boolean;
 }
 
 /** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
-  const { token = aliceToken, channel = 'lounge', oldTheme = false } = options;
+  const { token = aliceToken, channel = 'lounge', oldTheme = false, oldVoidable = false } = options;
   const origin = `http://${daemonAddr}`;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -116,10 +148,17 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.route(`${origin}/host-assets/*.css`, (route) => {
     const name = new URL(route.request().url()).pathname.endsWith('aurora.css') ? 'themes/aurora.css' : 'void.css';
-    const css = readFileSync(join(THEME_DIR, name), 'utf-8');
+    const dir = oldVoidable ? OLD_THEME_DIR : THEME_DIR;
+    const css = readFileSync(join(dir, name), 'utf-8');
     const body = oldTheme ? css.replace(/(?<!--)void-(image|player|file-chip)\b/g, 'not-yet-$1') : css;
     return route.fulfill({ contentType: 'text/css', body });
   });
+  if (oldVoidable) {
+    const bundle = await oldVoidableBundle();
+    await page.route(`${origin}/host-assets/voidable.js`, (route) =>
+      route.fulfill({ contentType: 'text/javascript', body: bundle }),
+    );
+  }
   // Scope's BFF: strip the fort prefix and forward to the daemon.
   await page.route(`${origin}${BFF}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -128,7 +167,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
     await route.fulfill({ response });
   });
   await page.route(`${origin}/forts/${FORT}/chat**`, (route) =>
-    route.fulfill({ contentType: 'text/html', body: hostHtml() }),
+    route.fulfill({ contentType: 'text/html', body: hostHtml(oldVoidable) }),
   );
 
   await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}`);
