@@ -680,6 +680,10 @@ void-image.sf-media > img {
   max-block-size: var(--sf-image-height);
   object-fit: contain;
 }
+/* Voidable's hover color is opaque in some themes, which would hide the image under the pointer. */
+void-image.sf-media .void-image-open:hover {
+  background: color-mix(in srgb, var(--void-color-text) 6%, transparent);
+}
 void-player.sf-media {
   display: inline-block;
   max-inline-size: 100%;

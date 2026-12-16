@@ -317,3 +317,23 @@ test('stays at the newest message when images change size', async ({ page }) => 
     await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
   }
 });
+
+test('still shows an image with the pointer on it', async ({ page }) => {
+  await openStandalone(page);
+  const picture = image(page, 'screenshot.png');
+  await picture.scrollIntoViewIfNeeded();
+  await imageLoaded(picture.locator('> img'));
+  await picture.hover();
+  await page.waitForTimeout(400);
+  const { data } = await page.evaluate(
+    async (png) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0);
+      return { data: [...ctx.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data] };
+    },
+    (await picture.screenshot()).toString('base64'),
+  );
+  // The picture is #3b82f6; a light tint over it is fine.
+  for (const [i, c] of [0x3b, 0x82, 0xf6].entries()) expect(Math.abs(data[i]! - c), String(data)).toBeLessThan(40);
+});
