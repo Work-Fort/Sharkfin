@@ -2601,6 +2601,7 @@ func TestWebhookOnMention(t *testing.T) {
 		defer mu.Unlock()
 		return len(received) > 0
 	})
+	time.Sleep(250 * time.Millisecond) // leave time for an unwanted duplicate
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -2675,6 +2676,7 @@ func TestWebhookOnDM(t *testing.T) {
 		defer mu.Unlock()
 		return len(received) > 0
 	})
+	time.Sleep(250 * time.Millisecond) // leave time for an unwanted duplicate
 
 	mu.Lock()
 	defer mu.Unlock()
