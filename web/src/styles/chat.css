@@ -643,13 +643,6 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
 }
-/* WebKitGTK: the 1-row floor (rows * 1lh + padding) can land a sub-pixel below
-   the rounded line box, so an empty or single-line textarea overflows by <1px
-   and shows classic scrollbars. Round the floor up and never scroll sideways. */
-.sf-input__row > void-compose-input > .void-compose-input-textarea {
-  overflow-x: hidden;
-  min-block-size: round(up, calc(var(--_void-compose-rows, 1) * 1lh + 2 * var(--void-space-1)), 1px);
-}
 .sf-voice-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);
@@ -1087,7 +1080,12 @@ body,
 /* Selected rows: an accent border and leading bar on a tinted surface.
    Voidable's default (an 8% foreground mix) is all but invisible, and a solid
    accent fill would hide badges and status dots. Resting rows reserve the
-   border so selection does not shift the layout. */
+   border so selection does not shift the layout. Voidable draws the bar. */
+.sf-sidebar,
+.sf-quick-switcher__list,
+void-compose-input-suggestions {
+  --void-item-border-width-selected: 3px;
+}
 .sf-sidebar {
   --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 15%, var(--void-color-bg));
   --void-list-item-ink-selected: var(--void-color-text);
@@ -1103,7 +1101,6 @@ body,
 .sf-sidebar void-list-item[selected],
 .sf-quick-switcher__list void-list-item[selected] {
   border-color: var(--void-color-accent);
-  box-shadow: inset 3px 0 0 var(--void-color-accent);
   font-weight: var(--void-weight-semibold, 600);
 }
 .sf-sidebar void-list-item[selected] .sf-channel__hash,
@@ -1119,7 +1116,6 @@ void-compose-input-suggestions > void-option {
 void-compose-input-suggestions > void-option[active] {
   background: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
   border-color: var(--void-color-accent);
-  box-shadow: inset 3px 0 0 var(--void-color-accent);
   color: var(--void-color-text);
   font-weight: var(--void-weight-semibold, 600);
 }
@@ -1134,11 +1130,12 @@ void-compose-input-suggestions > void-option[active] {
   .sf-sidebar void-list-item[selected],
   .sf-quick-switcher__list void-list-item[selected],
   void-compose-input-suggestions > void-option[active] {
-    /* Not Voidable's Highlight fill: the row's own text keeps a Canvas
-       backplate, which leaves the name unreadable on it. */
-    background: Canvas;
-    color: CanvasText;
     border-color: Highlight;
+  }
+  /* Voidable trims this padding to make room for its own Highlight bar, which
+     the border above replaces. :where() keeps the channel rows' indents. */
+  :where(.sf-sidebar, .sf-quick-switcher__list) :where(void-list-item[selected]) {
+    padding-inline-start: var(--void-control-padding);
   }
   .sf-msg--bot {
     border-left: 3px solid CanvasText;

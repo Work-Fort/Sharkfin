@@ -24,11 +24,11 @@ importers:
   web:
     dependencies:
       '@voidable/theme':
-        specifier: 0.24.0
-        version: 0.24.0
+        specifier: 0.26.0
+        version: 0.26.0
       '@voidable/ui':
-        specifier: 0.24.0
-        version: 0.24.0(lit@3.3.3)(solid-js@1.9.11)
+        specifier: 0.26.0
+        version: 0.26.0(lit@3.3.3)(solid-js@1.9.11)
       '@workfort/auth':
         specifier: ^0.1.0
         version: 0.1.1
@@ -787,11 +787,11 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
-  '@voidable/theme@0.24.0':
-    resolution: {integrity: sha512-bbBkx88Mnjav5GQNCF+eGrM5mL/YGKHALxGfTi0vLWPtR/TByxwSpNdMPtIJrdNx0ucdYBJwyf0dp+uYHl+nTw==}
+  '@voidable/theme@0.26.0':
+    resolution: {integrity: sha512-F9aaxSJpchx8P6mLPnjzq/Rq2DcIKMpYTjYXWTJfoYn1udQS4rAyuiUOL7jxer9r2LWY+ZSjS/xQScI2NnXoPw==}
 
-  '@voidable/ui@0.24.0':
-    resolution: {integrity: sha512-PSGsDWvryGaKGFJq7k4sAcx13H+wrKgAgfgWXXAtrJNEmZRKBZZiaGzgDML+JhurO9qcZR+sDQqTZJfcN288Pw==}
+  '@voidable/ui@0.26.0':
+    resolution: {integrity: sha512-CH//WH9+OfZwZre6ny0FYjHJRT0RVvbibBfCj/8Ynx5TmsqUbi6JKohl6fIpHnxu1vjp6gGp6sQGXbr4zZC1jw==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -2347,9 +2347,9 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@voidable/theme@0.24.0': {}
+  '@voidable/theme@0.26.0': {}
 
-  '@voidable/ui@0.24.0(lit@3.3.3)(solid-js@1.9.11)':
+  '@voidable/ui@0.26.0(lit@3.3.3)(solid-js@1.9.11)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:
