@@ -64,6 +64,8 @@ function formatSeenBy(readers: string[]): string {
 
 const READER_INPUTS = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
 const MODIFIER_KEYS = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
+// How long after the reader's own input a scroll is still taken as theirs (a fling or a smooth scroll goes on).
+const READER_SCROLL_MS = 1000;
 
 interface ScrollAnchor {
   /** The row, by message ID so that it is still found after its element is replaced. */
@@ -86,6 +88,7 @@ export function MessageArea(props: MessageAreaProps) {
   let lastClientWidth = 0;
   let scrollAnchor: ScrollAnchor | null = null;
   let anchorAdjustTarget: number | null = null;
+  let lastReaderInput = -Infinity;
   let scrolledHighlightKey: string | null = null;
   let settleFrame: number | null = null;
   let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
@@ -130,6 +133,7 @@ export function MessageArea(props: MessageAreaProps) {
   function onReaderInput(ev: Event) {
     // Alt+Tab back to the window is not the reader moving the list.
     if (ev instanceof KeyboardEvent && MODIFIER_KEYS.has(ev.key)) return;
+    lastReaderInput = performance.now();
     if (isHolding()) endJump();
   }
 
@@ -547,7 +551,13 @@ export function MessageArea(props: MessageAreaProps) {
             // event to the list, such as the browser's own search or a screen reader.
             endJump();
           }
-          if (!pinnedToBottom && scrollAnchor && !loadingOlderInFlight && paneResized(messagesEl)) {
+          if (
+            !pinnedToBottom &&
+            scrollAnchor &&
+            !loadingOlderInFlight &&
+            paneResized(messagesEl) &&
+            performance.now() - lastReaderInput > READER_SCROLL_MS
+          ) {
             // The same for the reader's own place. WebKit moves the list when it changes size (a wider
             // pane, smaller images), before the ResizeObserver runs; taking the row now at the top as the
             // new anchor would keep the place it moved to (#sharkfin#1193).
