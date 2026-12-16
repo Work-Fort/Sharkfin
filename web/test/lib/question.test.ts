@@ -70,9 +70,9 @@ describe('buildQuestionSurface', () => {
     expect(c.filter((x) => x.component === 'CheckBox')).toHaveLength(2);
     expect(c.some((x) => x.id === 'submit')).toBe(true);
   });
-  it('locked: disabled buttons, no fields, chosen marked', () => {
+  it('locked: no buttons, no fields, chosen marked', () => {
     const c = comps(buildQuestionSurface(q, { interactive: false, chosen: new Set(['B']) }));
-    expect(c.filter((x) => x.component === 'Button').every((x) => x.disabled)).toBe(true);
+    expect(c.some((x) => x.component === 'Button')).toBe(false);
     expect(c.some((x) => x.component === 'TextField')).toBe(false);
     expect(JSON.stringify(c)).toContain('✓ B: Two');
   });

@@ -68,7 +68,6 @@ type Component = Record<string, unknown> & { id: string; component: string };
  */
 export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unknown[] {
   const multi = prompt.mode === 'multi';
-  const disabled = !state.interactive;
   const components: Component[] = [
     { id: 'root', component: 'Card', child: 'body' },
     { id: 'question', component: 'Text', text: prompt.question, variant: 'body' },
@@ -92,16 +91,18 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
     if (multi && state.interactive) {
       components.push({ id: `${key}-pick`, component: 'CheckBox', label: text, value: { path: `/choices/${id}` } });
       parts.push(`${key}-pick`);
-    } else {
+    } else if (state.interactive) {
       components.push({ id: `${key}-text`, component: 'Text', text });
       components.push({
         id: `${key}-pick`,
         component: 'Button',
         child: `${key}-text`,
-        variant: chosen ? 'primary' : 'default',
-        disabled,
         action: { event: { name: 'choose', context: { choice: id } } },
       });
+      parts.push(`${key}-pick`);
+    } else {
+      // Locked or read-only: plain text (the basic catalog has no disabled buttons), the choice marked.
+      components.push({ id: `${key}-pick`, component: 'Text', text, variant: chosen ? 'h5' : 'body' });
       parts.push(`${key}-pick`);
     }
     components.push({ id: key, component: 'Column', children: parts });

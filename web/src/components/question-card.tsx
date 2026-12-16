@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// A question in chat: an A2UI card (`<void-a2ui-surface strict>`) built from the message's `a2ui_prompt`.
+// A question in chat: an A2UI card (the strict Voidable A2UI surface) built from the message's `a2ui_prompt`.
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatTime } from '../lib/date';
 import {
   ATTACHMENT_SCHEME,
+  QUESTION_SURFACE_ID,
   answerFromAction,
   buildQuestionSurface,
   canAnswerQuestion,
@@ -134,7 +135,8 @@ export function QuestionCard(props: QuestionCardProps) {
   });
   createEffect(() => {
     const p = payload();
-    if (surface) surface.payload = p;
+    // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
+    if (surface) surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
   });
 
   async function answer(name: string, context: Record<string, unknown>): Promise<void> {
