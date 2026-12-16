@@ -126,7 +126,7 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const row = (name: string) => el.querySelector(`void-list-item[title="#${name}"]`)!;
+    const row = (name: string) => el.querySelector(`void-list-item[data-channel="${name}"]`)!;
     row('public-preview').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('public-preview');
     expect(onJoin).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const genItem = el.querySelector('void-list-item[title="#general"]')!;
+    const genItem = el.querySelector('void-list-item[data-channel="general"]')!;
     expect(genItem.querySelector('.sf-channel__name--mentioned')).toBeTruthy();
     const badges = Array.from(genItem.querySelectorAll('void-badge')).map((b) => ({
       text: b.textContent,
@@ -335,10 +335,11 @@ describe('ChannelSidebar', () => {
       />
     ));
 
-    // Expanded by default: indented child shows short display label "debug" while title keeps full slug.
+    // Expanded by default: indented child shows short display label "debug"; screen readers get the full slug.
     const childRow = el.querySelector('.sf-channel-item--child') as HTMLElement;
     expect(childRow).toBeTruthy();
-    expect(childRow.getAttribute('title')).toBe('#sharkfin-debug');
+    expect(childRow.hasAttribute('title')).toBe(false);
+    expect(childRow.getAttribute('aria-label')).toBe('#sharkfin-debug');
     expect(childRow.querySelector('.sf-channel__name')?.textContent).toBe('debug');
 
     // Click chevron collapses child row and shows rolled-up mention badge on parent without switching channel.
@@ -348,9 +349,9 @@ describe('ChannelSidebar', () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(el.querySelector('.sf-channel-item--child')).toBeFalsy();
     expect(chevron.getAttribute('aria-expanded')).toBe('false');
-    const parentRow = el.querySelector('void-list-item[title="#sharkfin"]')!;
+    const parentRow = el.querySelector('void-list-item[data-channel="sharkfin"]')!;
     expect(parentRow.classList.contains('sf-channel-item--parent')).toBe(true);
-    const generalRow = el.querySelector('void-list-item[title="#general"]')!;
+    const generalRow = el.querySelector('void-list-item[data-channel="general"]')!;
     expect(generalRow.classList.contains('sf-channel-item--parent')).toBe(false);
     expect(parentRow.querySelector('void-badge')?.textContent).toBe('@1');
 

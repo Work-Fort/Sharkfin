@@ -23,7 +23,7 @@ export async function measureRows(scope: Locator): Promise<RowBox[]> {
         const name = r.querySelector('.sf-channel__name, .sf-dm__name');
         const badge = r.querySelector('void-badge');
         return {
-          label: r.getAttribute('title') ?? r.textContent?.trim() ?? '',
+          label: r.getAttribute('data-channel') ?? r.textContent?.trim() ?? '',
           y: box.y,
           height: box.height,
           nameX: name ? name.getBoundingClientRect().x : null,
@@ -80,11 +80,11 @@ export async function checkSidebarHoverStable(
 ) {
   // Only visible rows: the sidebar can keep a hidden copy of the list mounted.
   const channelRows = sidebar.locator('.sf-channel-item').filter({ visible: true });
-  const target = channelRows.filter({ has: page.locator(`.sf-channel__name[title="#${starChannel}"]`) });
+  const target = sidebar.locator(`.sf-channel-item[data-channel="${starChannel}"]`).filter({ visible: true });
   await expect(target).toHaveCount(1);
   await rest(page);
   const before = await measureRows(sidebar);
-  const unstarredHeight = before.find((r) => r.label === `#${starChannel}`)!.height;
+  const unstarredHeight = before.find((r) => r.label === starChannel)!.height;
 
   const star = target.locator('.sf-channel__star');
   await target.hover();
@@ -93,7 +93,7 @@ export async function checkSidebarHoverStable(
   try {
     await rest(page);
     // Starring may re-rank rows, so measure the starred row by label.
-    const starred = (await measureRows(sidebar)).find((r) => r.label === `#${starChannel}`)!;
+    const starred = (await measureRows(sidebar)).find((r) => r.label === starChannel)!;
     expect(Math.abs(starred.height - unstarredHeight), 'starred row height').toBeLessThan(0.5);
     await expect(star).toBeVisible();
 
@@ -114,7 +114,7 @@ export async function checkSidebarHoverStable(
   // A mouse click must not leave the action pinned once the pointer leaves.
   await rest(page);
   await expect(star).toHaveCSS('visibility', 'hidden');
-  const after = (await measureRows(sidebar)).find((r) => r.label === `#${starChannel}`)!;
+  const after = (await measureRows(sidebar)).find((r) => r.label === starChannel)!;
   expect(Math.abs(after.height - unstarredHeight), 'row height after click + leave').toBeLessThan(0.5);
 
   // DMs.

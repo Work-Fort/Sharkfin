@@ -9,6 +9,7 @@ import {
   saveCollapsedParents,
 } from '../lib/channel-tree';
 import { initialsFor } from '../lib/date';
+import { titleWhenCutOff } from '../lib/cut-off-title';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
@@ -296,7 +297,9 @@ export function ChannelSidebar(props: SidebarProps) {
                       <void-list-item
                         class={hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item'}
                         interactive
-                        title={`#${ch.name}`}
+                        attr:data-channel={ch.name}
+                        attr:aria-label={`#${ch.name}`}
+                        on:pointerenter={(e: Event) => titleWhenCutOff(e, `#${ch.name}`)}
                         selected={ch.name === selectedChannel() || undefined}
                         aria-current={ch.name === selectedChannel() ? 'page' : undefined}
                         on:void-click={(e: Event) => {
@@ -324,7 +327,6 @@ export function ChannelSidebar(props: SidebarProps) {
                         </Show>
                         <span class="sf-channel__hash">#</span>
                         <span
-                          title={`#${ch.name}`}
                           class={`sf-channel__name${
                             ch.member ? '' : ' sf-channel__name--unjoined'
                           }${hasMentions() ? ' sf-channel__name--mentioned' : ''}`}
@@ -397,7 +399,9 @@ export function ChannelSidebar(props: SidebarProps) {
                               <void-list-item
                                 class="sf-channel-item sf-channel-item--child"
                                 interactive
-                                title={`#${child.name}`}
+                                attr:data-channel={child.name}
+                                attr:aria-label={`#${child.name}`}
+                                on:pointerenter={(e: Event) => titleWhenCutOff(e, `#${child.name}`)}
                                 selected={child.name === selectedChannel() || undefined}
                                 aria-current={child.name === selectedChannel() ? 'page' : undefined}
                                 on:void-click={(e: Event) => {
@@ -407,7 +411,6 @@ export function ChannelSidebar(props: SidebarProps) {
                               >
                                 <span class="sf-channel__hash">#</span>
                                 <span
-                                  title={`#${child.name}`}
                                   class={`sf-channel__name${
                                     child.member ? '' : ' sf-channel__name--unjoined'
                                   }${cHasMentions() ? ' sf-channel__name--mentioned' : ''}`}
@@ -464,6 +467,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         <void-list-item
                           class="sf-dm-item"
                           interactive
+                          on:pointerenter={(e: Event) => titleWhenCutOff(e, other())}
                           selected={dm.channel === selectedChannel() || undefined}
                           aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
                           on:void-click={(e: Event) => {
