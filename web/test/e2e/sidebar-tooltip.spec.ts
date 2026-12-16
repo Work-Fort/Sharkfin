@@ -149,3 +149,24 @@ test('screen readers get the full name of a sub-channel', async ({ page }) => {
   await expect(row(page, SUB).locator('.sf-channel__name')).toHaveText('debug');
   await expect(page.getByRole('listitem', { name: `#${SUB}`, exact: true })).toBeVisible();
 });
+
+// '▾'/'▸' are missing from some UI fonts and showed as an empty box; the chevron is drawn instead.
+test('the sub-channel toggle draws its chevron and still collapses', async ({ page }) => {
+  await open(page);
+  const chevron = row(page, SHORT).locator('.sf-channel__chevron');
+  await expect(chevron).toHaveAttribute('aria-expanded', 'true');
+  await expect(chevron).toHaveAccessibleName(`Collapse sub-channels for #${SHORT}`);
+  expect((await chevron.textContent())?.trim()).toBe('');
+  const icon = chevron.locator('svg');
+  await expect(icon).toBeVisible();
+  const box = (await icon.boundingBox())!;
+  expect(Math.round(box.width)).toBe(12);
+  expect(Math.round(box.height)).toBe(12);
+
+  await chevron.click();
+  await expect(chevron).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(page, SUB)).toHaveCount(0);
+  await expect(icon).toBeVisible();
+  await chevron.click();
+  await expect(row(page, SUB)).toBeVisible();
+});

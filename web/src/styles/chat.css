@@ -121,9 +121,11 @@ void-list-item.sf-channel-item--parent {
   min-height: 1.25rem;
   padding: 0;
   margin-right: -0.125rem;
-  font-size: var(--void-text-xs);
   line-height: 1;
   color: var(--void-color-text-muted);
+}
+.sf-channel__chevron svg {
+  display: block;
 }
 void-list-item.sf-channel-item--child {
   padding-left: 2rem;

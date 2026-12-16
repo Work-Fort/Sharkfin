@@ -321,7 +321,10 @@ export function ChannelSidebar(props: SidebarProps) {
                               toggleParentCollapsed(ch.name);
                             }}
                           >
-                            {isExpanded() ? '▾' : '▸'}
+                            {/* Drawn rather than '▾'/'▸', which some UI fonts lack (an empty box). */}
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d={isExpanded() ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} />
+                            </svg>
                           </void-button>
                         </Show>
                         <span class="sf-channel__hash">#</span>
