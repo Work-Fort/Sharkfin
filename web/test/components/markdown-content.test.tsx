@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { MarkdownContent } from '../../src/components/markdown-content';
 
@@ -135,5 +135,25 @@ describe('MarkdownContent', () => {
     expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'sharkfin', seq: 42 });
     links[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
     expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'general', seq: 9 });
+  });
+
+  it('keeps the same DOM nodes when the message row is replaced with the same content', () => {
+    // A reaction, prompt answer or history merge replaces the row object; the body is unchanged.
+    const [row, setRow] = createSignal({ body: 'Hi **@kazw**, see #sharkfin', reactions: 0 });
+    const container = renderInto(() => <MarkdownContent content={row().body} renderText={(t) => <span class="t">{t}</span>} />);
+    flush();
+    const p = container.querySelector('p');
+    const strong = container.querySelector('strong');
+    const text = container.querySelector('span.t');
+    expect(p).not.toBeNull();
+    setRow({ body: 'Hi **@kazw**, see #sharkfin', reactions: 1 });
+    flush();
+    expect(container.querySelector('p')).toBe(p);
+    expect(container.querySelector('strong')).toBe(strong);
+    expect(container.querySelector('span.t')).toBe(text);
+    // A real edit still re-renders.
+    setRow({ body: 'Changed', reactions: 1 });
+    flush();
+    expect(container.textContent).toContain('Changed');
   });
 });

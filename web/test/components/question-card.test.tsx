@@ -207,4 +207,93 @@ describe('QuestionCard pictures', () => {
     expect(saved[0]).toMatchObject({ download: 'blue.png', target: null, inDialog: true });
     expect(saved[0]!.href).toMatch(/^http:\/\/h\/media\/p2\?disp=attachment/);
   });
+
+  /** Counts writes to the surface's payload, still passing them through to the element. */
+  function countPayloadWrites(el: HTMLElement) {
+    const surface = el.querySelector('void-a2ui-surface') as HTMLElement & { payload: unknown };
+    let proto: object | null = Object.getPrototypeOf(surface);
+    let desc: PropertyDescriptor | undefined;
+    while (proto && !(desc = Object.getOwnPropertyDescriptor(proto, 'payload'))) proto = Object.getPrototypeOf(proto);
+    const writes: unknown[] = [];
+    Object.defineProperty(surface, 'payload', {
+      configurable: true,
+      get() {
+        return desc!.get!.call(this);
+      },
+      set(v) {
+        writes.push(v);
+        desc!.set!.call(this, v);
+      },
+    });
+    return writes;
+  }
+
+  it('live updates with equal values do not rebuild the surface (no picture remount)', async () => {
+    const [users, setUsers] = createSignal<Record<string, { type: string; state?: string }>>({ kazw: { type: 'user' } });
+    const [row, setRow] = createSignal({ prompt: structuredClone(pictured), responses: undefined as PromptResponse[] | undefined });
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(
+      () => (
+        <QuestionCard messageId={7} prompt={row().prompt} responses={row().responses} currentUsername="kazw"
+          currentUserType={users().kazw?.type} attachments={[pic('p1', 'red.png'), pic('p2', 'blue.png')]}
+          group="g" onAnswer={vi.fn()} fallback={<p>plain</p>} />
+      ),
+      el,
+    );
+    await loadQuestionSurface();
+    await vi.waitFor(() => expect(el.querySelectorAll('.sf-question__picture')).toHaveLength(2));
+    const writes = countPayloadWrites(el);
+    const removed: Node[] = [];
+    const mo = new MutationObserver((recs) => recs.forEach((r) => r.removedNodes.forEach((n) => removed.push(n))));
+    mo.observe(el, { childList: true, subtree: true });
+
+    // Presence (set_state) replaces the users map; a reaction or history merge replaces the row.
+    setUsers({ kazw: { type: 'user', state: 'away' } });
+    flush();
+    setRow({ prompt: structuredClone(pictured), responses: undefined });
+    flush();
+    setRow({ prompt: structuredClone(pictured), responses: [] });
+    flush();
+    await new Promise((r) => setTimeout(r, 20));
+    mo.disconnect();
+    expect(writes).toHaveLength(0);
+    expect(removed.filter((n) => n instanceof Element && n.matches('.sf-question__picture'))).toHaveLength(0);
+  });
+
+  it('defers a real change while the picture viewer is open, and applies it once closed', async () => {
+    const [responses, setResponses] = createSignal<PromptResponse[] | undefined>();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(
+      () => (
+        <QuestionCard messageId={7} prompt={pictured} responses={responses()} currentUsername="kazw" currentUserType="user"
+          attachments={[pic('p1', 'red.png'), pic('p2', 'blue.png')]} group="g" onAnswer={vi.fn()} fallback={<p>plain</p>} />
+      ),
+      el,
+    );
+    await loadQuestionSurface();
+    await vi.waitFor(() => expect(el.querySelectorAll('void-image')).toHaveLength(2));
+    const writes = countPayloadWrites(el);
+    const first = el.querySelector('void-image')!;
+    first.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    flush();
+
+    // Answered (in another window) while the viewer is open: the card does not rebuild under it.
+    setResponses([{ messageId: 7, responder: 'kazw', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' }]);
+    flush();
+    expect(writes).toHaveLength(0);
+    expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('answered');
+
+    first.dispatchEvent(new CustomEvent('void-close'));
+    flush();
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0])).toContain('deleteSurface');
+    // Closing again (nothing new) writes nothing more.
+    first.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    flush();
+    first.dispatchEvent(new CustomEvent('void-close'));
+    flush();
+    expect(writes).toHaveLength(1);
+  });
 });

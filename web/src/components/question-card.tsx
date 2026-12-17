@@ -70,8 +70,15 @@ export function QuestionCard(props: QuestionCardProps) {
     props.messageId != null && Boolean(props.onAnswer) &&
     canAnswerQuestion(props.prompt, props.currentUsername, props.currentUserType);
   const interactive = () => allowed() && !response() && !sending();
-  const chosen = createMemo(() => new Set(response()?.choices ?? []));
-  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }));
+  // Value equality: a live event that replaces the message row, the users map or the prompt object with
+  // equal data (presence, a reaction, a history merge) must not rebuild the surface, which moves the
+  // option pictures and replays an open viewer's fade-in.
+  const chosen = createMemo(() => new Set(response()?.choices ?? []), {
+    equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
+  });
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }), {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
 
   // Option pictures: Solid image components in hosts the surface's Image renderer hands back, kept per attachment.
   const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
@@ -115,6 +122,8 @@ export function QuestionCard(props: QuestionCardProps) {
   }
 
   let surface: SurfaceElement | undefined;
+  // The payload the surface shows now.
+  let applied: unknown[] | undefined;
   onSettled(() => {
     loadQuestionSurface().then(
       (mod) => {
@@ -138,7 +147,8 @@ export function QuestionCard(props: QuestionCardProps) {
           void answer(detail.name, detail.context ?? {});
         });
         surface = el;
-        el.payload = payload();
+        applied = payload();
+        el.payload = applied;
         host.appendChild(el);
         void Promise.resolve(el.updateComplete).then(() => setReady(true));
       },
@@ -146,10 +156,14 @@ export function QuestionCard(props: QuestionCardProps) {
     );
   });
   createEffect(
-    () => payload(),
-    (p) => {
+    () => ({ p: payload(), open: gallery.open() }),
+    ({ p, open }) => {
+      // Not while a picture's viewer is open: the rebuild would move its dialog and replay its fade-in.
+      // A change that came meanwhile is applied when the viewer closes.
+      if (!surface || open || p === applied) return;
+      applied = p;
       // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
-      if (surface) surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
+      surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
     },
   );
 

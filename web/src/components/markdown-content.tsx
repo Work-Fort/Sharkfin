@@ -242,7 +242,10 @@ function BlockList(props: {
 
 /** Generic Voidable-styled GFM Markdown content renderer. */
 export function MarkdownContent(props: MarkdownContentProps) {
-  const blocks = createMemo(() => parseMarkdown(props.content));
+  // The string first: a replaced message row with the same body must not re-parse, which would remount
+  // every block (and close an open mention or author hover card).
+  const content = createMemo(() => props.content);
+  const blocks = createMemo(() => parseMarkdown(content()));
   // compact is set once, as an attribute: void-prose is plain CSS, with no property to set.
   const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
   return (
