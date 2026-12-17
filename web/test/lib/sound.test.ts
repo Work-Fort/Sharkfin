@@ -456,3 +456,16 @@ describe('sound synthesizer & classifier', () => {
     });
   });
 });
+
+describe('shouldPlayMessageSound scoped packages', () => {
+  const ctx = { currentUsername: 'workfort', member: true, notifyLevel: 'mentions' as const };
+  it('does not chime for scoped package paths', () => {
+    expect(shouldPlayMessageSound({ from: 'alice', channelType: 'channel', body: 'update @workfort/auth' }, ctx)).toBeNull();
+  });
+  it('chimes for real and mixed mentions', () => {
+    expect(shouldPlayMessageSound({ from: 'alice', channelType: 'channel', body: 'ping @workfort, thanks' }, ctx)).toBe('mention');
+    expect(
+      shouldPlayMessageSound({ from: 'alice', channelType: 'channel', body: 'update @workfort/auth, @workfort' }, ctx),
+    ).toBe('mention');
+  });
+});

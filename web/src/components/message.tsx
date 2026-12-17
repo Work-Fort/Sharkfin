@@ -18,7 +18,7 @@ import {
   initialsFor,
 } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
-import { BROADCAST_MENTIONS, parseMessageSegments, sameSegments } from '../lib/mentions';
+import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import {
   formatMessageForSpeech,
@@ -385,8 +385,7 @@ export function Message(props: MessageProps) {
     if (!me || props.from === me) return false;
     if (props.mentions?.includes(me)) return true;
     if (props.mentionsExplicit) return false;
-    const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(props.body);
+    return bodyMentionsUser(props.body, me);
   });
 
   const renderRichText = (text: string): JSX.Element => {

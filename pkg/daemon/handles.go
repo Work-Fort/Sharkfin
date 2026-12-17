@@ -235,6 +235,9 @@ func mentionCandidates(body string) []string {
 		if match[0] > 0 && !isMentionBoundary(cleaned[match[0]-1]) {
 			continue
 		}
+		if !isMentionEnd(cleaned, match[1]) {
+			continue
+		}
 		u := cleaned[match[2]:match[3]]
 		if strings.EqualFold(u, "all") || seen[u] {
 			continue

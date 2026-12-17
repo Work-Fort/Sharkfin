@@ -7,6 +7,7 @@ import {
   filterChannels,
   filterMentionCandidates,
   filterUsers,
+  bodyMentionsUser,
   parseMessageSegments,
 } from '../../src/lib/mentions';
 
@@ -243,5 +244,74 @@ describe('parseMessageSegments', () => {
       { type: 'channel', value: 'sharkfin', navigable: true },
       { type: 'text', value: ', and #unknown#12' },
     ]);
+  });
+});
+
+describe('scoped package paths are not mentions', () => {
+  const knownUsers = new Set(['voidable', 'workfort', 'sharkfin', 'flow']);
+  const knownChannels = new Set(['general']);
+
+  it('keeps scoped packages as plain text', () => {
+    for (const body of [
+      '@voidable/ui',
+      'use @workfort/auth now',
+      'bump @voidable/ui@0.23.0',
+      'bumped @voidable/ui.',
+      'see @voidable.com',
+      '@sharkfin/@flow',
+      '@all/pkg',
+    ]) {
+      expect(parseMessageSegments(body, knownUsers, knownChannels), body).toEqual([{ type: 'text', value: body }]);
+      expect(parseMessageSegments(body), body).toEqual([{ type: 'text', value: body }]);
+    }
+  });
+
+  it('renders only the real mention in mixed text', () => {
+    expect(parseMessageSegments('see @voidable/ui and @voidable', knownUsers, knownChannels)).toEqual([
+      { type: 'text', value: 'see @voidable/ui and ' },
+      { type: 'mention', value: 'voidable' },
+    ]);
+  });
+
+  it('leaves #channel/seq refs untouched', () => {
+    expect(parseMessageSegments('see #general/42 and #general#7', knownUsers, knownChannels)).toEqual([
+      { type: 'text', value: 'see ' },
+      { type: 'message-ref', channel: 'general', seq: 42, label: '#general/42', navigable: true },
+      { type: 'text', value: ' and ' },
+      { type: 'message-ref', channel: 'general', seq: 7, label: '#general#7', navigable: true },
+    ]);
+  });
+
+  it('keeps mentions followed by trailing punctuation', () => {
+    for (const body of ['@voidable', '@voidable,', '@voidable.', '@voidable:', '(@voidable)', "@voidable's", '@voidable...']) {
+      const segs = parseMessageSegments(body, knownUsers, knownChannels);
+      expect(segs.filter((s) => s.type === 'mention'), body).toEqual([{ type: 'mention', value: 'voidable' }]);
+    }
+  });
+});
+
+describe('bodyMentionsUser', () => {
+  it('ignores scoped packages', () => {
+    expect(bodyMentionsUser('update @workfort/auth', 'workfort')).toBe(false);
+    expect(bodyMentionsUser('bump @workfort/auth@1.2.3', 'workfort')).toBe(false);
+    expect(bodyMentionsUser('see @workfort.com', 'workfort')).toBe(false);
+    expect(bodyMentionsUser('mail@workfort here', 'workfort')).toBe(false);
+    expect(bodyMentionsUser('@workforts', 'workfort')).toBe(false);
+    expect(bodyMentionsUser('', 'workfort')).toBe(false);
+  });
+
+  it('finds the real mention in mixed text', () => {
+    expect(bodyMentionsUser('update @workfort/auth, @workfort', 'workfort')).toBe(true);
+  });
+
+  it('keeps mentions followed by trailing punctuation', () => {
+    for (const body of ['@workfort', '@workfort,', 'hi @workfort.', '@workfort:', '(@workfort)', "@workfort's", '@workfort...']) {
+      expect(bodyMentionsUser(body, 'workfort'), body).toBe(true);
+    }
+  });
+
+  it('escapes regex characters in usernames', () => {
+    expect(bodyMentionsUser('hi @a.b', 'a.b')).toBe(true);
+    expect(bodyMentionsUser('hi @axb', 'a.b')).toBe(false);
   });
 });

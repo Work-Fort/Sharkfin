@@ -29,6 +29,27 @@ func isMentionBoundary(b byte) bool {
 	}
 }
 
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+// isMentionEnd reports whether the @token ending at index i of s is a whole
+// mention rather than part of a longer path such as a scoped package
+// (@scope/pkg, @scope/pkg@1.0.0) or a domain (@example.com). Trailing
+// punctuation like "," ":" ")" "'s" or a sentence-ending "." still ends it.
+func isMentionEnd(s string, i int) bool {
+	if i >= len(s) {
+		return true
+	}
+	switch b := s[i]; {
+	case isASCIIAlnum(b), b == '_', b == '/', b == '@', b == '-':
+		return false
+	case b == '.' && i+1 < len(s) && isASCIIAlnum(s[i+1]):
+		return false
+	}
+	return true
+}
+
 // resolveMentions extracts @-patterns from the message body (ignoring code
 // blocks, inline code, and embedded addresses like emails), expands @all to
 // current channel members excluding senderID, resolves direct usernames, and
@@ -57,6 +78,9 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 	// Extract all valid boundary @candidates from cleaned body.
 	for _, match := range mentionRe.FindAllStringSubmatchIndex(cleaned, -1) {
 		if match[0] > 0 && !isMentionBoundary(cleaned[match[0]-1]) {
+			continue
+		}
+		if !isMentionEnd(cleaned, match[1]) {
 			continue
 		}
 		u := cleaned[match[2]:match[3]]
