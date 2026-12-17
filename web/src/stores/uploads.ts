@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { batch, createSignal, onCleanup } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
 import { SharkfinError, type Attachment, type ChannelRenamed, type SharkfinClient } from '@workfort/sharkfin-client';
 import { formatFileTimestamp } from '../lib/date';
 import { setQueuedFiles } from '../lib/rollout';
@@ -52,6 +52,8 @@ interface Entry extends UploadItem {
   /** Follows renames. */
   channel: string;
   removed: boolean;
+  /** Plain copy of sending(), which lags its write until the next flush. */
+  sendingNow: boolean;
   abort?: AbortController;
   setState: (s: UploadState) => void;
   setProgress: (n: number) => void;
@@ -110,30 +112,39 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   let disposed = false;
 
   const entries = (channel: string): readonly Entry[] => queues().get(channel) ?? [];
+  /** Tracks sending() but answers from the plain copy, so a second send in the same tick sees the first. */
+  const isSending = (e: Entry): boolean => {
+    e.sending();
+    return e.sendingNow;
+  };
   /** Files that will go with the next message: not those in one already being sent. */
-  const unsent = (channel: string) => entries(channel).filter((e) => !e.sending());
+  const unsent = (channel: string) => entries(channel).filter((e) => !isSending(e));
 
   function updateQueue(channel: string, update: (prev: readonly Entry[]) => readonly Entry[]): void {
+    // Reads lag writes until the next flush, so count the queue being written.
+    let queued = 0;
     setQueues((prev) => {
       const next = new Map(prev);
       const list = update(prev.get(channel) ?? []);
       if (list.length > 0) next.set(channel, list);
       else next.delete(channel);
+      queued = [...next.values()].flat().length;
       return next;
     });
-    setQueuedFiles([...queues().values()].flat().length);
+    setQueuedFiles(queued);
   }
 
-  function uniqueName(file: File): string {
+  function uniqueName(file: File, alsoTaken: readonly Entry[]): string {
     if (file.name.toLowerCase() !== 'image.png') return file.name;
-    const taken = new Set([...queues().values()].flat().map((e) => e.name));
+    // Entries added in this call are not readable from queues() until the next flush.
+    const taken = new Set([...[...queues().values()].flat(), ...alsoTaken].map((e) => e.name));
     const base = `image-${formatFileTimestamp(new Date())}`;
     let name = `${base}.png`;
     for (let n = 2; taken.has(name); n++) name = `${base}-${n}.png`;
     return name;
   }
 
-  function createEntry(channel: string, file: File): Entry {
+  function createEntry(channel: string, file: File, alsoTaken: readonly Entry[]): Entry {
     const [state, setState] = createSignal<UploadState>('uploading');
     const [progress, setProgress] = createSignal(0);
     const [error, setError] = createSignal<string | undefined>();
@@ -143,18 +154,17 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
       id: `upload-${++nextId}`,
       channel,
       file,
-      name: uniqueName(file),
+      name: uniqueName(file, alsoTaken),
       previewUrl: isPreviewable(file) ? URL.createObjectURL(file) : undefined,
       removed: false,
+      sendingNow: false,
       state, setState, progress, setProgress, error, setError, attachment, setAttachment, sending, setSending,
     };
   }
 
   function fail(entry: Entry, message: string): void {
-    batch(() => {
-      entry.setError(message);
-      entry.setState('failed');
-    });
+    entry.setError(message);
+    entry.setState('failed');
   }
 
   function failureMessage(err: unknown): string {
@@ -207,11 +217,9 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
         deletePending(entry, attachment.id);
         return;
       }
-      batch(() => {
-        entry.setAttachment(attachment);
-        entry.setProgress(100);
-        entry.setState('ready');
-      });
+      entry.setAttachment(attachment);
+      entry.setProgress(100);
+      entry.setState('ready');
     } catch (err) {
       if (!entry.removed) fail(entry, failureMessage(err));
     } finally {
@@ -236,15 +244,18 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     }
   }
 
+  /** Stops an entry's upload and frees what it holds. */
+  function release(entry: Entry): void {
+    entry.removed = true;
+    const i = waiting.indexOf(entry);
+    if (i !== -1) waiting.splice(i, 1);
+    entry.abort?.abort();
+    if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+  }
+
   /** Takes entries out of the queue and frees what they hold. */
   function drop(channel: string, gone: readonly Entry[]): void {
-    for (const entry of gone) {
-      entry.removed = true;
-      const i = waiting.indexOf(entry);
-      if (i !== -1) waiting.splice(i, 1);
-      entry.abort?.abort();
-      if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-    }
+    for (const entry of gone) release(entry);
     updateQueue(channel, (prev) => prev.filter((e) => !gone.includes(e)));
   }
 
@@ -272,7 +283,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
         rejected.push({ file, message });
         continue;
       }
-      const entry = createEntry(channel, file);
+      const entry = createEntry(channel, file, added);
       added.push(entry);
       waiting.push(entry);
       updateQueue(channel, (prev) => [...prev, entry]);
@@ -294,7 +305,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   }
 
   function removeAll(channel: string, list: readonly Entry[]): void {
-    const gone = list.filter((e) => !e.sending());
+    const gone = list.filter((e) => !isSending(e));
     if (gone.length === 0) return;
     drop(channel, gone);
     for (const entry of gone) {
@@ -307,11 +318,9 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   function retry(channel: string, id: string): void {
     const entry = entries(channel).find((e) => e.id === id);
     if (!entry || entry.state() !== 'failed') return;
-    batch(() => {
-      entry.setError(undefined);
-      entry.setProgress(0);
-      entry.setState('uploading');
-    });
+    entry.setError(undefined);
+    entry.setProgress(0);
+    entry.setState('uploading');
     waiting.push(entry);
     startWaiting();
   }
@@ -340,7 +349,11 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     const blocker = sendBlocker(channel);
     if (blocker) throw new SendBlockedError(blocker);
     const files = unsent(channel);
-    const setSending = (value: boolean) => batch(() => files.forEach((e) => e.setSending(value)));
+    const setSending = (value: boolean) =>
+      files.forEach((e) => {
+        e.sendingNow = value;
+        e.setSending(value);
+      });
     setSending(true);
     try {
       await opts.sendMessage(body, { channel, attachmentIds: files.map((e) => e.attachment()!.id) });
@@ -357,17 +370,18 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     const moved = entries(oldName);
     if (moved.length === 0 || oldName === newName) return;
     for (const entry of moved) entry.channel = newName;
-    batch(() => {
-      updateQueue(oldName, () => []);
-      updateQueue(newName, (prev) => [...prev, ...moved]);
-    });
+    updateQueue(oldName, () => []);
+    updateQueue(newName, (prev) => [...prev, ...moved]);
   };
   client.on?.('channel.renamed', onRenamed);
 
   onCleanup(() => {
     client.off?.('channel.renamed', onRenamed);
     disposed = true;
-    for (const [channel, list] of queues()) drop(channel, list);
+    // Solid 2 forbids writing signals during cleanup; the store is going away, so
+    // only free what the entries hold and report the queue as empty.
+    for (const list of queues().values()) list.forEach(release);
+    setQueuedFiles(0);
   });
 
   return {

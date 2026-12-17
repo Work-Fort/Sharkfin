@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { flush } from 'solid-js';
 import type { SharkfinClient } from '@workfort/sharkfin-client';
 
 type Listener = (...args: unknown[]) => void;
@@ -41,13 +42,21 @@ export function createMockClient() {
     /** Emit an event to all registered listeners (test-only). */
     _emit(event: string, ...args: unknown[]) {
       listeners.get(event)?.forEach((fn) => fn(...args));
+      // Solid 2 applies writes on the next microtask; apply them now, as the
+      // browser would before anything else reads them.
+      flush();
     },
   };
 
   return mock as typeof mock & SharkfinClient;
 }
 
-/** Flush microtask queue so resolved promises run. */
+/** Flush microtask queue so resolved promises run, then apply pending Solid writes. */
 export function flushPromises(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+  return new Promise((resolve) =>
+    setTimeout(() => {
+      flush();
+      resolve();
+    }, 0),
+  );
 }

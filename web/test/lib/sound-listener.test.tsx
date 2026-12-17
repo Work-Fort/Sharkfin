@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createSignal, flush, onSettled } from 'solid-js';
 
 type Handler = (data: unknown) => void;
 
@@ -78,7 +78,7 @@ vi.mock('../../src/components/chat', async () => {
   const { acquireSoundListener } = await import('../../src/lib/sound-listener');
   return {
     SharkfinChat: () => {
-      onMount(() => onCleanup(acquireSoundListener()));
+      onSettled(() => acquireSoundListener());
       return <div data-testid="chat" />;
     },
   };
@@ -113,6 +113,7 @@ describe('shared notification sound listener', () => {
     h.unlockCleanup.mockClear();
     setStoreUser('');
     setSessionUser('kazw');
+    flush();
     chatEl = document.createElement('div');
     sidebarEl = document.createElement('div');
     document.body.append(chatEl, sidebarEl);
@@ -128,6 +129,7 @@ describe('shared notification sound listener', () => {
 
   it('chimes with only the sidebar mounted, using the session username', () => {
     mountSidebar(sidebarEl);
+    flush();
     expect(soundListenerRefCount()).toBe(1);
     // SidebarLoaded hydrates the store username too.
     expect(storeUser()).toBe('kazw');
@@ -140,6 +142,7 @@ describe('shared notification sound listener', () => {
   it('chimes once when chat and sidebar are both mounted', () => {
     mount(chatEl, { connected: true });
     mountSidebar(sidebarEl);
+    flush();
     expect(soundListenerRefCount()).toBeGreaterThan(1);
     expect(h.listeners.get('message')?.size).toBe(1);
     expect(h.initUnlock).toHaveBeenCalledTimes(1);
@@ -151,6 +154,7 @@ describe('shared notification sound listener', () => {
 
   it('does not play the mention chime for body text outside an explicit mention list', () => {
     mountSidebar(sidebarEl);
+    flush();
     emit({ ...chatMsg, body: 'literal @kazw', mentionsExplicit: true });
     expect(h.play).toHaveBeenLastCalledWith('message');
     emit({ ...chatMsg, body: 'hi', mentions: ['kazw'], mentionsExplicit: true });
@@ -161,7 +165,9 @@ describe('shared notification sound listener', () => {
   it('keeps chiming after the chat unmounts while the sidebar stays', () => {
     mount(chatEl, { connected: true });
     mountSidebar(sidebarEl);
+    flush();
     unmount(chatEl);
+    flush();
 
     expect(soundListenerRefCount()).toBe(1);
     emit(chatMsg);
@@ -171,8 +177,10 @@ describe('shared notification sound listener', () => {
   it('tears down the client listener and gesture unlock when every root unmounts', () => {
     mount(chatEl, { connected: true });
     mountSidebar(sidebarEl);
+    flush();
     unmount(chatEl);
     unmountSidebar(sidebarEl);
+    flush();
 
     expect(soundListenerRefCount()).toBe(0);
     expect(h.listeners.get('message')?.size ?? 0).toBe(0);
@@ -183,16 +191,19 @@ describe('shared notification sound listener', () => {
 
   it('stays silent until a username resolves, then falls back to the session identity', () => {
     setSessionUser('');
+    flush();
     const release = acquireSoundListener();
     emit(chatMsg);
     expect(h.play).not.toHaveBeenCalled();
 
     setSessionUser('kazw');
+    flush();
     emit(chatMsg);
     expect(h.play).toHaveBeenCalledTimes(1);
 
     // Self-sent messages never chime, whichever source supplied the username.
     setStoreUser('bob');
+    flush();
     emit(chatMsg);
     expect(h.play).toHaveBeenCalledTimes(1);
     release();

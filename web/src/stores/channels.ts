@@ -46,8 +46,9 @@ export function createChannelStore(client: SharkfinClient) {
   }
 
   function setChannels(next: Channel[] | ((prev: Channel[]) => Channel[])) {
-    const updated = typeof next === 'function' ? next(channels()) : next;
-    setRawChannels(updated);
+    // Reads lag writes, so take the list being written rather than channels().
+    let updated: Channel[] = [];
+    setRawChannels((prev) => (updated = typeof next === 'function' ? next(prev) : next));
 
     const curName = activeChannel();
     if (!curName) return;

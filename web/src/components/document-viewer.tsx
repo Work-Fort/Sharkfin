@@ -2,10 +2,12 @@
 // The large view of a Markdown, PDF or Word file: the content a message's gallery shows in its lightbox, or, with an
 // older Voidable that has no `void-lightbox`, a viewer of its own. Loaded when a file is first opened; the PDF and
 // Word renderers each load when a file of their kind is.
-import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount, untrack, type JSX } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createSignal, flush, onCleanup, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { Attachment } from '@workfort/sharkfin-client';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { isLinkExpired } from '../lib/attachments';
+import { domEvent, voidEvents } from '../lib/void-events';
 import type { DocumentKind } from '../lib/documents';
 import type { OpenPdf, PDFDocumentProxy, PDFPageProxy, RenderTask } from '../lib/pdf';
 import { MarkdownContent } from './markdown-content';
@@ -26,8 +28,10 @@ export function MarkdownDocument(props: { text: string } & TextRendering) {
         <void-segmented-control
           size="sm"
           aria-label="Show the file"
-          value={mode()}
-          on:void-change={(e: CustomEvent<{ value: string }>) => setMode(e.detail.value === 'raw' ? 'raw' : 'rendered')}
+          prop:value={mode()}
+          ref={voidEvents('void-segmented-control', {
+            'void-change': (e) => setMode(e.detail.value === 'raw' ? 'raw' : 'rendered'),
+          })}
         >
           <void-segmented-control-item value="rendered">Rendered</void-segmented-control-item>
           <void-segmented-control-item value="raw">Raw</void-segmented-control-item>
@@ -62,12 +66,12 @@ function DocumentFailed(props: { text: string; onDownload: () => void; onRetry?:
       <div class="sf-doc-state__actions">
         <Show when={props.onRetry}>
           {(retry) => (
-            <void-button size="sm" variant="ghost" on:void-click={() => retry()()}>
+            <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => retry()() })}>
               Try again
             </void-button>
           )}
         </Show>
-        <void-button size="sm" on:void-click={() => props.onDownload()}>
+        <void-button size="sm" ref={voidEvents('void-button', { 'void-click': () => props.onDownload() })}>
           Download
         </void-button>
       </div>
@@ -89,19 +93,25 @@ function DocxDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
   const [failed, setFailed] = createSignal(false);
   // Sanitized by convertDocx: no scripts, styles, handlers or frames, and links that open a new tab. Set as the
   // children of void-prose itself, whose rules are for its direct children.
-  const fill = (el: HTMLElement) => {
-    el.innerHTML = html() ?? '';
-  };
+  let sheet: HTMLElement | undefined;
+  createEffect(
+    () => html(),
+    (value) => {
+      if (sheet) sheet.innerHTML = value ?? '';
+    },
+  );
   let disposed = false;
   onCleanup(() => (disposed = true));
-  onMount(async () => {
-    try {
-      const { convertDocx } = await import('../lib/docx');
-      const out = await convertDocx(props.data);
-      if (!disposed) setHtml(out);
-    } catch {
-      if (!disposed) setFailed(true);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        const { convertDocx } = await import('../lib/docx');
+        const out = await convertDocx(props.data);
+        if (!disposed) setHtml(out);
+      } catch {
+        if (!disposed) setFailed(true);
+      }
+    })();
   });
   return (
     <Switch fallback={<Loading label="Opening the document" />}>
@@ -111,7 +121,7 @@ function DocxDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
       <Match when={html() !== null}>
         <div class="sf-doc">
           <div class="sf-doc-scroll" tabindex="0" aria-label="Document">
-            <void-prose class="sf-doc-sheet sf-doc-docx" width="full" ref={fill} />
+            <void-prose class="sf-doc-sheet sf-doc-docx" width="full" ref={(el) => (sheet = el)}></void-prose>
           </div>
         </div>
       </Match>
@@ -143,19 +153,21 @@ function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
     void opened?.close();
   });
 
-  onMount(async () => {
-    try {
-      const { openPdf } = await import('../lib/pdf');
-      opened = await openPdf(props.data);
-      if (disposed) return void opened.close();
-      const pdf = opened.pdf;
-      const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
-      if (disposed) return;
-      setSizes(Array.from({ length: pdf.numPages }, () => ({ width: first.width, height: first.height })));
-      setDoc(pdf);
-    } catch {
-      if (!disposed) setFailed(true);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        const { openPdf } = await import('../lib/pdf');
+        opened = await openPdf(props.data);
+        if (disposed) return void opened.close();
+        const pdf = opened.pdf;
+        const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+        if (disposed) return;
+        setSizes(Array.from({ length: pdf.numPages }, () => ({ width: first.width, height: first.height })));
+        setDoc(pdf);
+      } catch {
+        if (!disposed) setFailed(true);
+      }
+    })();
   });
 
   /** The scroller of the pages, once the PDF has opened: its width is what fit width fits. */
@@ -205,23 +217,35 @@ function PdfDocument(props: { data: ArrayBuffer; onDownload: () => void }) {
         {(pdf) => (
           <div class="sf-doc">
             <div class="sf-doc-toolbar" role="toolbar" aria-label="PDF">
-              <void-button size="sm" variant="ghost" aria-label="Zoom out" disabled={zoomed() <= ZOOM_STEPS[0]! + 0.001} on:void-click={() => step(-1)}>
+              <void-button
+                size="sm"
+                variant="ghost"
+                aria-label="Zoom out"
+                disabled={zoomed() <= ZOOM_STEPS[0]! + 0.001}
+                ref={voidEvents('void-button', { 'void-click': () => step(-1) })}
+              >
                 −
               </void-button>
               <span class="sf-doc-toolbar__zoom" aria-live="polite">
                 {Math.round(zoomed() * 100)}%
               </span>
-              <void-button size="sm" variant="ghost" aria-label="Zoom in" disabled={zoomed() >= ZOOM_STEPS.at(-1)! - 0.001} on:void-click={() => step(1)}>
+              <void-button
+                size="sm"
+                variant="ghost"
+                aria-label="Zoom in"
+                disabled={zoomed() >= ZOOM_STEPS.at(-1)! - 0.001}
+                ref={voidEvents('void-button', { 'void-click': () => step(1) })}
+              >
                 +
               </void-button>
-              <void-button size="sm" variant="ghost" on:void-click={() => setZoom('fit')}>
+              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => setZoom('fit') })}>
                 Fit width
               </void-button>
               <span class="sf-doc-toolbar__page" data-testid="pdf-page-count">
                 Page {current()} of {pdf().numPages}
               </span>
             </div>
-            <div ref={watchWidth} class="sf-doc-scroll sf-pdf" tabindex="0" aria-label="Document" on:scroll={onScroll}>
+            <div ref={watchWidth} class="sf-doc-scroll sf-pdf" tabindex="0" aria-label="Document" onScroll={onScroll}>
               <Show when={width() > 0}>
                 <For each={sizes()}>
                   {(size, i) => (
@@ -263,17 +287,46 @@ function PdfPage(props: {
     page?.cleanup();
   });
 
-  onMount(() => {
+  onSettled(() => {
     const observer = new IntersectionObserver((entries) => setNear(entries.some((e) => e.isIntersecting)), {
       root: props.root,
       rootMargin: '100% 0px',
     });
     observer.observe(frame);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
+  type Drawing = { scale: number; pdf: PDFDocumentProxy; number: number; size: { width: number; height: number }; onSize: (size: { width: number; height: number }) => void };
+  async function draw({ scale, pdf, number, size, onSize }: Drawing): Promise<void> {
+    const key = `${scale}`;
+    if (drawn === key) return;
+    drawn = key;
+    task?.cancel();
+    try {
+      page ??= await pdf.getPage(number);
+      const base = page.getViewport({ scale: 1 });
+      if (base.width !== size.width || base.height !== size.height) onSize({ width: base.width, height: base.height });
+      const ratio = window.devicePixelRatio || 1;
+      const viewport = page.getViewport({ scale: scale * ratio });
+      const next = document.createElement('canvas');
+      next.width = Math.floor(viewport.width);
+      next.height = Math.floor(viewport.height);
+      next.setAttribute('aria-hidden', 'true');
+      task = page.render({ canvas: next, viewport });
+      await task.promise;
+      if (drawn === key) setCanvas(next);
+    } catch {
+      // Cancelled by a newer zoom, or the page couldn't be drawn: it stays blank.
+      if (drawn === key) drawn = '';
+    }
+  }
+
   createEffect(
-    on([near, () => props.scale], async ([isNear, scale]) => {
+    () => ({
+      isNear: near(),
+      drawing: { scale: props.scale, pdf: props.pdf, number: props.number, size: props.size, onSize: props.onSize },
+    }),
+    ({ isNear, drawing }) => {
       if (!isNear) {
         // A page far away gives back its memory; it is drawn again when it comes near.
         task?.cancel();
@@ -283,28 +336,8 @@ function PdfPage(props: {
         }
         return;
       }
-      const key = `${scale}`;
-      if (drawn === key) return;
-      drawn = key;
-      task?.cancel();
-      try {
-        page ??= await props.pdf.getPage(props.number);
-        const base = page.getViewport({ scale: 1 });
-        if (base.width !== props.size.width || base.height !== props.size.height) props.onSize({ width: base.width, height: base.height });
-        const ratio = window.devicePixelRatio || 1;
-        const viewport = page.getViewport({ scale: scale * ratio });
-        const next = document.createElement('canvas');
-        next.width = Math.floor(viewport.width);
-        next.height = Math.floor(viewport.height);
-        next.setAttribute('aria-hidden', 'true');
-        task = page.render({ canvas: next, viewport });
-        await task.promise;
-        if (drawn === key) setCanvas(next);
-      } catch {
-        // Cancelled by a newer zoom, or the page couldn't be drawn: it stays blank.
-        if (drawn === key) drawn = '';
-      }
-    }),
+      void draw(drawing);
+    },
   );
 
   return (
@@ -369,7 +402,7 @@ export function DocumentContent(props: DocumentContentProps) {
     }
     if (!disposed) setLoad({ state: 'ready', data });
   }
-  onMount(() => void fetchFile());
+  onSettled(() => void fetchFile());
 
   return (
     <Switch>
@@ -438,13 +471,17 @@ export default function DocumentViewer(props: DocumentViewerProps) {
   let following = false;
   /** Saves the file from a link that works now. */
   async function saveFile(): Promise<void> {
-    if (isLinkExpired(download()) && !(await freshDownload())) return;
+    if (isLinkExpired(download())) {
+      if (!(await freshDownload())) return;
+      // The new link is written to the anchor when Solid flushes: before it is followed.
+      flush();
+    }
     following = true;
     save.click();
     following = false;
   }
 
-  onMount(() => {
+  onSettled(() => {
     dialog.showModal();
     // As in the image viewer, the focus starts on Close.
     closeButton.focus();
@@ -458,21 +495,24 @@ export default function DocumentViewer(props: DocumentViewerProps) {
 
   return (
     <dialog
-      ref={dialog}
       class="void-image-viewer sf-doc-viewer"
       data-void-surface="media"
       aria-label={`${props.attachment.filename}`}
-      on:cancel={(e: Event) => {
+      onCancel={(e: Event) => {
         e.preventDefault();
         close();
       }}
-      on:click={(e: MouseEvent) => {
-        const target = e.target as Element;
-        // Outside the document, as in the image viewer.
-        if (target.matches('.void-image-viewer-body')) close();
-        // A link to a channel has taken the reader there: the viewer goes with the message list.
-        else if (target.closest('.sf-channel-ref--link')) close();
-      }}
+      // Native, as before: a press inside the document may stop its propagation before Solid's delegated listener.
+      ref={[
+        (el: HTMLDialogElement) => (dialog = el),
+        domEvent('click', (e) => {
+          const target = e.target as Element;
+          // Outside the document, as in the image viewer.
+          if (target.matches('.void-image-viewer-body')) close();
+          // A link to a channel has taken the reader there: the viewer goes with the message list.
+          else if (target.closest('.sf-channel-ref--link')) close();
+        }),
+      ]}
     >
       <div class="void-image-viewer-bar">
         <div class="void-image-viewer-header">
@@ -495,13 +535,13 @@ export default function DocumentViewer(props: DocumentViewerProps) {
           href={download().url ?? ''}
           download={props.attachment.filename}
           aria-label={`Download ${props.attachment.filename}`}
-          on:click={(e: MouseEvent) => {
+          onClick={(e: MouseEvent) => {
             if (following || !isLinkExpired(download())) return;
             e.preventDefault();
             void saveFile();
           }}
         />
-        <button ref={closeButton} type="button" class="void-image-viewer-close" aria-label="Close" on:click={close} />
+        <button ref={closeButton} type="button" class="void-image-viewer-close" aria-label="Close" onClick={close} />
       </div>
       <div class="void-image-viewer-body sf-doc-viewer__body">
         <DocumentContent

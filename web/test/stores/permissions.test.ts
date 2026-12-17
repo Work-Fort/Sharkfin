@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot } from 'solid-js';
+import { createRoot, flush } from 'solid-js';
 import { createPermissionStore } from '../../src/stores/permissions';
 import { flushPromises } from '../helpers';
 
@@ -19,6 +19,7 @@ describe('createPermissionStore', () => {
     });
 
     store.update(['send_message', 'channel_list', 'create_channel']);
+    flush();
     expect(store.can('send_message')).toBe(true);
     expect(store.can('create_channel')).toBe(true);
     expect(store.can('invite_channel')).toBe(false);
@@ -31,6 +32,7 @@ describe('createPermissionStore', () => {
     });
 
     store.update(['a', 'b']);
+    flush();
     expect(store.permissions()).toEqual(['a', 'b']);
   });
 });

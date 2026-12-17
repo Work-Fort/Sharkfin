@@ -11,5 +11,5 @@ export function TypingIndicator(props: TypingIndicatorProps) {
     return `${users.join(' and ')} are typing\u2026`;
   };
 
-  return <div class={`sf-typing${text() ? '' : ' sf-typing--empty'}`}>{text()}</div>;
+  return <div class={['sf-typing', { 'sf-typing--empty': !text() }]}>{text()}</div>;
 }

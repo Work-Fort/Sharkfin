@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { SharkfinError, type Attachment, type UploadOptions } from '@workfort/sharkfin-client';
 import { createUploadStore, SendBlockedError } from '../../src/stores/uploads';
 import { isUnsafeToReload, setQueuedFiles } from '../../src/lib/rollout';
@@ -68,11 +68,13 @@ describe('upload queue', () => {
   it('uploads with progress and becomes ready', async () => {
     const { uploads, calls } = setup();
     const { added, rejected } = uploads.add('general', [txt()]);
+    flush();
     const item = uploads.items('general')[0]!;
     expect(rejected).toEqual([]);
     expect(added[0]).toBe(item);
     expect([item.state(), item.progress()]).toEqual(['uploading', 0]);
     calls[0]!.opts.onProgress!({ loaded: 1, total: 3 });
+    flush();
     expect(item.progress()).toBe(33);
     await calls[0]!.resolve('a1');
     expect([item.state(), item.progress(), item.attachment()?.id]).toEqual(['ready', 100, 'a1']);
@@ -81,7 +83,9 @@ describe('upload queue', () => {
   it('runs at most three uploads at once, across channels', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt('1'), txt('2')]);
+    flush();
     uploads.add('random', [txt('3'), txt('4'), txt('5')]);
+    flush();
     expect(calls.map((c) => c.file.name)).toEqual(['1', '2', '3']);
     await calls[1]!.resolve('a2');
     expect(calls.map((c) => c.file.name)).toEqual(['1', '2', '3', '4']);
@@ -92,6 +96,7 @@ describe('upload queue', () => {
   it('checks size, count, permission and whether media is on before uploading', () => {
     const { uploads, calls } = setup({ maxFiles: 2 });
     const { added, rejected } = uploads.add('general', [txt('big', 1025), txt('none', 0), txt('1'), txt('2'), txt('3')]);
+    flush();
     expect(added.map((i) => i.name)).toEqual(['1', '2']);
     expect(rejected.map((r) => [r.file.name, r.message])).toEqual([
       ['big', 'This file is too large. The limit is 1 KB.'],
@@ -103,6 +108,7 @@ describe('upload queue', () => {
 
     const one = setup({ maxFiles: 1 }).uploads;
     one.add('general', [txt('1')]);
+    flush();
     expect(one.add('general', [txt('2')]).rejected[0]!.message).toBe('You can attach one file per message.');
 
     expect(setup({ enabled: false }).uploads.add('general', [txt()]).rejected[0]!.message).toMatch(/turned off/);
@@ -119,6 +125,7 @@ describe('upload queue', () => {
   ])('explains %s', async (err, message) => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt()]);
+    flush();
     await calls[0]!.reject(err);
     const item = uploads.items('general')[0]!;
     expect([item.state(), item.error()]).toEqual(['failed', message]);
@@ -127,11 +134,14 @@ describe('upload queue', () => {
   it('retries a failed file', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt()]);
+    flush();
     const item = uploads.items('general')[0]!;
     uploads.retry('general', item.id); // Not failed: no second upload.
     expect(calls).toHaveLength(1);
+    flush();
     await calls[0]!.reject(new TypeError('x'));
     uploads.retry('general', item.id);
+    flush();
     expect([item.state(), item.progress(), item.error()]).toEqual(['uploading', 0, undefined]);
     await calls[1]!.resolve('a1');
     expect(item.state()).toBe('ready');
@@ -140,6 +150,7 @@ describe('upload queue', () => {
   it('makes no requests until Retry-After has passed', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt('1'), txt('2'), txt('3'), txt('4')]);
+    flush();
     vi.useFakeTimers({ toFake: ['Date'] });
     await calls[0]!.reject(new SharkfinError('HTTP 429: slow', 429, 60));
     const [first, , , fourth] = uploads.items('general');
@@ -149,11 +160,13 @@ describe('upload queue', () => {
 
     vi.setSystemTime(Date.now() + 50_000);
     uploads.retry('general', first!.id);
+    flush();
     expect(first!.error()).toBe('Too many uploads. Try again in 10 seconds.');
     expect(calls).toHaveLength(3);
 
     vi.setSystemTime(Date.now() + 10_001);
     uploads.retry('general', first!.id);
+    flush();
     expect(first!.state()).toBe('uploading');
     expect(calls).toHaveLength(4);
   });
@@ -161,13 +174,16 @@ describe('upload queue', () => {
   it('aborts a running upload on remove, and deletes a finished one', async () => {
     const { uploads, calls, client } = setup();
     uploads.add('general', [txt('1'), txt('2')]);
+    flush();
     const [a, b] = uploads.items('general');
     uploads.remove('general', a!.id);
+    flush();
     expect(calls[0]!.opts.signal!.aborted).toBe(true);
     await calls[0]!.reject(new DOMException('aborted', 'AbortError'));
     expect(client.deletePendingAttachment).not.toHaveBeenCalled();
     await calls[1]!.resolve('b1');
     uploads.remove('general', b!.id);
+    flush();
     expect(client.deletePendingAttachment).toHaveBeenCalledWith('general', 'b1');
     expect(uploads.items('general')).toEqual([]);
   });
@@ -176,7 +192,9 @@ describe('upload queue', () => {
     const { uploads, calls, client } = setup();
     client.deletePendingAttachment.mockRejectedValue(new Error('offline'));
     uploads.add('general', [txt()]);
+    flush();
     uploads.clear('general');
+    flush();
     await calls[0]!.resolve('late');
     expect(uploads.items('general')).toEqual([]);
     expect(client.deletePendingAttachment).toHaveBeenCalledExactlyOnceWith('general', 'late');
@@ -185,7 +203,9 @@ describe('upload queue', () => {
   it('never starts a file removed while waiting', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt('1'), txt('2'), txt('3'), txt('4'), txt('5')]);
+    flush();
     uploads.remove('general', uploads.items('general')[3]!.id);
+    flush();
     await calls[0]!.resolve('a1');
     expect(calls.map((c) => c.file.name)).toEqual(['1', '2', '3', '5']);
   });
@@ -193,8 +213,10 @@ describe('upload queue', () => {
   it('keeps each channel and its running uploads when the channel changes', async () => {
     const { uploads, calls, setActive, states } = setup();
     uploads.add('general', [txt()]);
+    flush();
     setActive('random');
     uploads.add('random', [txt(), txt()]);
+    flush();
     await calls[0]!.resolve('a1');
     expect(calls[0]!.opts.signal!.aborted).toBe(false);
     expect(states('general')).toEqual(['ready']);
@@ -204,11 +226,13 @@ describe('upload queue', () => {
   it('follows a channel rename', async () => {
     const { uploads, calls, client, states } = setup();
     uploads.add('general', [txt()]);
+    flush();
     client._emit('channel.renamed', { oldName: 'general', newName: 'lobby' });
     expect(states('general')).toEqual([]);
     await calls[0]!.resolve('a1');
     expect(states('lobby')).toEqual(['ready']);
     uploads.clear('lobby');
+    flush();
     expect(client.deletePendingAttachment).toHaveBeenCalledWith('lobby', 'a1');
   });
 
@@ -216,6 +240,7 @@ describe('upload queue', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 15, 14, 3, 22) });
     const { uploads, calls } = setup();
     uploads.add('general', [png('image.png'), png('image.png'), png('image.jpg')]);
+    flush();
     expect(uploads.items('general').map((i) => i.name)).toEqual([
       'image-2026-12-15-140322.png',
       'image-2026-12-15-140322-2.png',
@@ -228,14 +253,17 @@ describe('upload queue', () => {
     const { uploads, calls, dispose } = setup();
     const svg = new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' });
     uploads.add('general', [png('1.png'), png('2.png'), svg, txt()]);
+    flush();
     expect(uploads.items('general').map((i) => i.previewUrl)).toEqual(['blob:1', 'blob:2', undefined, undefined]);
     uploads.remove('general', uploads.items('general')[0]!.id);
+    flush();
     expect(revokeURL.mock.calls).toEqual([['blob:1']]);
     await calls[0]!.reject(new DOMException('aborted', 'AbortError'));
     for (const [i, call] of calls.slice(1).entries()) await call.resolve(`a${i}`);
     await uploads.send('general', '');
     expect(revokeURL.mock.calls).toEqual([['blob:1'], ['blob:2']]);
     uploads.add('random', [png('3.png')]);
+    flush();
     dispose();
     expect(revokeURL.mock.calls).toEqual([['blob:1'], ['blob:2'], ['blob:3']]);
     expect(calls.at(-1)!.opts.signal!.aborted).toBe(true);
@@ -246,6 +274,7 @@ describe('sending with uploads', () => {
   async function ready(s: ReturnType<typeof setup>, ids: string[], channel = 'general') {
     const from = s.calls.length;
     s.uploads.add(channel, ids.map((id) => png(`${id}.png`)));
+    flush();
     for (const [i, id] of ids.entries()) await s.calls[from + i]!.resolve(id);
   }
 
@@ -271,6 +300,7 @@ describe('sending with uploads', () => {
   it('is blocked while a file is uploading or failed', async () => {
     const s = setup();
     s.uploads.add('general', [png()]);
+    flush();
     expect(s.uploads.canSend('general', 'hi')).toBe(false);
     await expect(s.uploads.send('general', 'hi')).rejects.toThrow(SendBlockedError);
     await s.calls[0]!.reject(new TypeError('x'));
@@ -298,11 +328,15 @@ describe('sending with uploads', () => {
     let finish!: (id: number) => void;
     s.client.sendMessage.mockReturnValueOnce(new Promise((r) => (finish = r)));
     const sent = s.uploads.send('general', 'hi');
+    flush();
     s.setActive('random');
+    flush();
     const item = s.uploads.items('general')[0]!;
     expect(item.sending()).toBe(true);
     s.uploads.remove('general', item.id); // Too late: it's on its way.
     s.uploads.add('general', [png('next.png')]);
+    flush();
+    flush();
     finish(5);
     await sent;
     expect(s.client.sendMessage).toHaveBeenCalledExactlyOnceWith('general', 'hi', { attachmentIds: ['a1'] });
@@ -324,6 +358,7 @@ describe('sending with uploads', () => {
   it('explains a timeout instead of showing the proxy\'s page', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt()]);
+    flush();
     await calls[0]!.reject(new SharkfinError('HTTP 504: <html>Gateway Timeout</html>', 504));
     expect(uploads.items('general')[0]!.error()).toBe('The upload took too long. Try again.');
   });
@@ -333,8 +368,10 @@ describe('sending with uploads', () => {
     const { uploads } = setup();
     expect(isUnsafeToReload()).toBe(false);
     uploads.add('general', [txt('a.txt'), txt('b.txt')]);
+    flush();
     expect(isUnsafeToReload()).toBe(true);
     uploads.clear('general');
+    flush();
     expect(isUnsafeToReload()).toBe(false);
   });
 });

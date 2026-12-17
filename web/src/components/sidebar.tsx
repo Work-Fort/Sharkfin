@@ -15,6 +15,7 @@ import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
 import { stopNativeClick } from '../lib/stop-click';
 import { rankChannelTree, rankChildren, rankDms, unreadLookup } from '../lib/channel-rank';
+import { voidEvents } from '../lib/void-events';
 
 interface SidebarProps {
   channels: Channel[];
@@ -54,15 +55,21 @@ export function ChannelSidebar(props: SidebarProps) {
   // Follow the active conversation to its tab once. List updates (a star, say)
   // must not pull the user off the tab they are browsing.
   let tabSyncedFor = '';
-  createEffect(() => {
-    const active = props.activeChannel;
-    if (!active) return;
-    const isDm = props.dms.some((d) => d.channel === active);
-    const isChannel = props.channels.some((c) => c.name === active);
-    if (active === tabSyncedFor || (!isDm && !isChannel)) return;
-    tabSyncedFor = active;
-    setActiveTab(isDm ? 'dms' : 'channels');
-  });
+  createEffect(
+    () => {
+      const active = props.activeChannel;
+      if (!active) return null;
+      const isDm = props.dms.some((d) => d.channel === active);
+      const isChannel = props.channels.some((c) => c.name === active);
+      if (!isDm && !isChannel) return null;
+      return { active, tab: isDm ? ('dms' as const) : ('channels' as const) };
+    },
+    (target) => {
+      if (!target || target.active === tabSyncedFor) return;
+      tabSyncedFor = target.active;
+      setActiveTab(target.tab);
+    },
+  );
 
   // The highlighted conversation row; none while the Latest feed is shown.
   const selectedChannel = () => (props.latestFeedActive ? '' : props.activeChannel);
@@ -153,7 +160,7 @@ export function ChannelSidebar(props: SidebarProps) {
           variant="ghost"
           aria-label="Settings"
           title="Settings"
-          on:void-click={() => props.onOpenSettings!()}
+          ref={voidEvents('void-button', { 'void-click': () => props.onOpenSettings?.() })}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -172,7 +179,7 @@ export function ChannelSidebar(props: SidebarProps) {
       placeholder="Search… (Ctrl+K)"
       aria-label="Search conversations"
       value={searchTerm()}
-      on:void-input={(e: CustomEvent<{ value: string }>) => setSearchTerm(e.detail.value)}
+      ref={voidEvents('void-input', { 'void-input': (e) => setSearchTerm(e.detail.value) })}
     />
   );
 
@@ -205,7 +212,7 @@ export function ChannelSidebar(props: SidebarProps) {
               title="Latest feed"
               selected={props.latestFeedActive || undefined}
               aria-current={props.latestFeedActive ? 'page' : undefined}
-              on:void-click={() => props.onOpenLatestFeed?.()}
+              ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenLatestFeed?.() })}
             >
               <span class="sf-sidebar__feed-icon" aria-hidden="true">≡</span>
               <span class="sf-sidebar__feed-label">Latest feed</span>
@@ -218,10 +225,12 @@ export function ChannelSidebar(props: SidebarProps) {
           size="sm"
           activation="auto"
           value={activeTab()}
-          on:void-change={(e: CustomEvent<{ value: string }>) => {
-            const val = e.detail?.value;
-            if (val === 'channels' || val === 'dms') setActiveTab(val);
-          }}
+          ref={voidEvents('void-tabs', {
+            'void-change': (e) => {
+              const val = e.detail?.value;
+              if (val === 'channels' || val === 'dms') setActiveTab(val);
+            },
+          })}
         >
           <void-tabs-list>
             <void-tabs-trigger value="channels">
@@ -259,7 +268,7 @@ export function ChannelSidebar(props: SidebarProps) {
                     class="sf-sidebar__new-btn"
                     aria-label="New channel"
                     title="New channel"
-                    on:void-click={() => props.onNewChannel?.()}
+                    ref={voidEvents('void-button', { 'void-click': () => props.onNewChannel?.() })}
                   >
                     + New channel
                   </void-button>
@@ -296,17 +305,19 @@ export function ChannelSidebar(props: SidebarProps) {
                       <void-list-item
                         class={hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item'}
                         interactive
-                        attr:data-channel={ch.name}
-                        attr:aria-label={`#${ch.name}`}
-                        on:pointerenter={(e: Event) => titleWhenCutOff(e, `#${ch.name}`)}
+                        data-channel={ch.name}
+                        aria-label={`#${ch.name}`}
+                        onPointerEnter={(e) => titleWhenCutOff(e, `#${ch.name}`)}
                         selected={ch.name === selectedChannel() || undefined}
                         aria-current={ch.name === selectedChannel() ? 'page' : undefined}
-                        on:void-click={(e: Event) => {
-                          if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
-                            return;
-                          }
-                          handleSelectOrJoin(ch);
-                        }}
+                        ref={voidEvents('void-list-item', {
+                          'void-click': (e) => {
+                            if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
+                              return;
+                            }
+                            handleSelectOrJoin(ch);
+                          },
+                        })}
                       >
                         <Show when={hasChildren()}>
                           <void-button
@@ -315,11 +326,15 @@ export function ChannelSidebar(props: SidebarProps) {
                             class="sf-channel__chevron"
                             aria-expanded={isExpanded() ? 'true' : 'false'}
                             aria-label={`${isExpanded() ? 'Collapse' : 'Expand'} sub-channels for #${ch.name}`}
-                            ref={stopNativeClick}
-                            on:void-click={(e: Event) => {
-                              e.stopPropagation();
-                              toggleParentCollapsed(ch.name);
-                            }}
+                            ref={[
+                              stopNativeClick,
+                              voidEvents('void-button', {
+                                'void-click': (e) => {
+                                  e.stopPropagation();
+                                  toggleParentCollapsed(ch.name);
+                                },
+                              }),
+                            ]}
                           >
                             {/* Drawn rather than '▾'/'▸', which some UI fonts lack (an empty box). */}
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -342,11 +357,15 @@ export function ChannelSidebar(props: SidebarProps) {
                             class="sf-channel__add-sub"
                             aria-label={`New sub-channel in #${ch.name}`}
                             title={`New sub-channel in #${ch.name}`}
-                            ref={stopNativeClick}
-                            on:void-click={(e: Event) => {
-                              e.stopPropagation();
-                              props.onNewSubChannel?.(ch);
-                            }}
+                            ref={[
+                              stopNativeClick,
+                              voidEvents('void-button', {
+                                'void-click': (e) => {
+                                  e.stopPropagation();
+                                  props.onNewSubChannel?.(ch);
+                                },
+                              }),
+                            ]}
                           >
                             +
                           </void-button>
@@ -401,15 +420,17 @@ export function ChannelSidebar(props: SidebarProps) {
                               <void-list-item
                                 class="sf-channel-item sf-channel-item--child"
                                 interactive
-                                attr:data-channel={child.name}
-                                attr:aria-label={`#${child.name}`}
-                                on:pointerenter={(e: Event) => titleWhenCutOff(e, `#${child.name}`)}
+                                data-channel={child.name}
+                                aria-label={`#${child.name}`}
+                                onPointerEnter={(e) => titleWhenCutOff(e, `#${child.name}`)}
                                 selected={child.name === selectedChannel() || undefined}
                                 aria-current={child.name === selectedChannel() ? 'page' : undefined}
-                                on:void-click={(e: Event) => {
-                                  if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
-                                  handleSelectOrJoin(child);
-                                }}
+                                ref={voidEvents('void-list-item', {
+                                  'void-click': (e) => {
+                                    if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+                                    handleSelectOrJoin(child);
+                                  },
+                                })}
                               >
                                 <span class="sf-channel__hash">#</span>
                                 <span
@@ -453,7 +474,7 @@ export function ChannelSidebar(props: SidebarProps) {
                       class="sf-sidebar__new-btn"
                       aria-label="New DM"
                       title="New DM"
-                      on:void-click={() => props.onNewDM!()}
+                      ref={voidEvents('void-button', { 'void-click': () => props.onNewDM?.() })}
                     >
                       + New DM
                     </void-button>
@@ -469,13 +490,15 @@ export function ChannelSidebar(props: SidebarProps) {
                         <void-list-item
                           class="sf-dm-item"
                           interactive
-                          on:pointerenter={(e: Event) => titleWhenCutOff(e, other())}
+                          onPointerEnter={(e) => titleWhenCutOff(e, other())}
                           selected={dm.channel === selectedChannel() || undefined}
                           aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
-                          on:void-click={(e: Event) => {
-                            if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
-                            props.onSelectChannel(dm.channel);
-                          }}
+                          ref={voidEvents('void-list-item', {
+                            'void-click': (e) => {
+                              if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+                              props.onSelectChannel(dm.channel);
+                            },
+                          })}
                         >
                           <void-avatar
                             class="sf-dm__avatar"

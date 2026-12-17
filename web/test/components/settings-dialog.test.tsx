@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import { createMockClient, flushPromises } from '../helpers';
 
 let mockClient: ReturnType<typeof createMockClient>;
@@ -108,6 +108,7 @@ describe('SettingsDialog', () => {
     const dialog = el.querySelector('void-dialog')!;
     expect(dialog.hasAttribute('aria-label')).toBe(false);
     setOpen(true);
+    flush();
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
   });
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import { MessageArea } from '../../src/components/message-area';
 import type { Message as Msg } from '@workfort/sharkfin-client';
 import { ensureSessionIdentity, resetSessionIdentity, sessionUsername } from '../../src/lib/session-identity';
@@ -193,13 +193,16 @@ describe('MessageArea', () => {
       ...prev,
       { id: 51, from: 'alice', body: 'new-msg', sentAt: '2026-12-12T00:01:00Z' },
     ]);
+    flush();
     await Promise.resolve();
     expect(scrollTopVal).toBe(150);
 
     // Switching to another channel with exact same 50 message count resets pin & scrolls to bottom.
     scrollHeightVal = 1400;
     setChannel('devops');
+    flush();
     setMsgs(makeBatch('dev'));
+    flush();
     await Promise.resolve();
     expect(scrollTopVal).toBe(1400);
   });
@@ -272,7 +275,9 @@ describe('MessageArea', () => {
 
     // Simulate cross-channel deep-link: highlight set, then 50-message window around 3671 arrives.
     setHighlightId(3671);
+    flush();
     setListMsgs(msgs);
+    flush();
     const rows = Array.from(el.querySelectorAll('.sf-msg')) as HTMLElement[];
     rows.forEach((row, idx) => {
       row.getBoundingClientRect = () => {
@@ -312,6 +317,7 @@ describe('MessageArea', () => {
       ...msgs,
       { id: 3697, from: 'bob', body: 'later', sentAt: '2026-12-13T18:05:00Z' },
     ]);
+    flush();
     await Promise.resolve();
     expect(scrollTopVal).toBe(1200);
 
@@ -379,6 +385,7 @@ describe('MessageArea', () => {
     });
 
     setHighlightId(2);
+    flush();
     await Promise.resolve();
     // Aligned 16px below viewport top: absTop (400) - 16 = 384.
     expect(scrollTopVal).toBeCloseTo(384, 1);
@@ -424,11 +431,14 @@ describe('MessageArea', () => {
     const state = fakeLayout(scroller, 500, 100, () => msgs().length);
     try {
       setHighlightId(20);
+      flush();
       await Promise.resolve();
       expect(state.top).toBe(1500);
 
       setHighlightId(null);
+      flush();
       setMsgs([...msgs(), ...numbered(21, 1)]);
+      flush();
       await Promise.resolve();
       expect(state.top).toBe(1600);
     } finally {
@@ -460,8 +470,11 @@ describe('MessageArea', () => {
 
       // Jump to a replacement window while the older page is still loading.
       setSeq(1);
+      flush();
       setHighlightId(20);
+      flush();
       setMsgs(numbered(1, 50));
+      flush();
       await Promise.resolve();
       expect(state.top).toBe(1700);
 
@@ -507,6 +520,7 @@ describe('MessageArea', () => {
       await settle();
       t.scrollTo(10);
       t.setMsgs([...t.msgs(), ...numbered(130, 2)]);
+      flush();
       t.resolvers[0]!(false);
       await settle();
       expect(t.state.top).toBe(10);
@@ -521,7 +535,9 @@ describe('MessageArea', () => {
       await settle();
       t.scrollTo(10);
       t.setChannel('devops');
+      flush();
       t.setMsgs(numbered(500, 40));
+      flush();
       await settle();
       expect(t.state.top).toBe(3500);
 
@@ -541,10 +557,12 @@ describe('MessageArea', () => {
       await settle();
       t.scrollTo(10);
       t.setHighlightId(115);
+      flush();
       await settle();
       expect(t.state.top).toBe(1300); // row 15 centred
 
       t.setMsgs([...numbered(50, 50), ...t.msgs()]);
+      flush();
       t.resolvers[0]!(true);
       await settle();
       expect(t.state.top).toBe(6300); // same row, 50 rows further down
@@ -557,11 +575,14 @@ describe('MessageArea', () => {
     const t = renderWithPendingLoad([]);
     try {
       t.setHighlightId(9999);
+      flush();
       t.setMsgs(numbered(1, 50));
+      flush();
       await settle();
       t.scrollTo(0);
 
       t.setHighlightId(null);
+      flush();
       await settle();
       expect(t.state.top).toBe(4500);
     } finally {
@@ -575,8 +596,10 @@ describe('MessageArea', () => {
       await settle();
       t.scrollTo(2000);
       t.setHighlightId(9999);
+      flush();
       await settle();
       t.setHighlightId(null);
+      flush();
       await settle();
       expect(t.state.top).toBe(2000);
     } finally {
@@ -624,6 +647,7 @@ describe('MessageArea', () => {
       // WebKit moves the list on a new width and sends a scroll before the ResizeObserver runs.
       const t = await scrolledUp();
       t.grow();
+      flush();
       t.state.top = 1900;
       t.scroller.dispatchEvent(new Event('scroll'));
       expect(t.state.top).toBe(3950);
@@ -635,6 +659,7 @@ describe('MessageArea', () => {
       const t = await scrolledUp();
       t.scroller.dispatchEvent(new Event('wheel'));
       t.grow();
+      flush();
       t.state.top = 1900;
       t.scroller.dispatchEvent(new Event('scroll'));
       expect(t.state.top).toBe(1900);
@@ -643,6 +668,7 @@ describe('MessageArea', () => {
     it('takes a scroll after the ResizeObserver ran as the reader\'s', async () => {
       const t = await scrolledUp();
       t.grow();
+      flush();
       resized();
       expect(t.state.top).toBe(3950);
       t.state.top = 1000;
@@ -689,10 +715,12 @@ describe('MessageArea', () => {
       const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
       const state = fakeLayout(scroller, 500, 100, () => msgs().length);
       setHighlightId(125);
+      flush();
       await settle();
       expect(state.top).toBe(2200);
       const prepend = () => {
         setMsgs([...numbered(81, 20), ...msgs()]);
+        flush();
         resized();
       };
       return { el, scroller, state, msgs, setMsgs, setHighlightId, setSent, prepend };
@@ -701,6 +729,7 @@ describe('MessageArea', () => {
     it('undoes the browser\'s own scroll when the list changed size', async () => {
       const t = await jumped();
       t.setMsgs([...numbered(81, 20), ...t.msgs()]);
+      flush();
       t.state.top = 3000;
       t.scroller.dispatchEvent(new Event('scroll'));
       expect(t.state.top).toBe(4200);
@@ -725,6 +754,7 @@ describe('MessageArea', () => {
       t.scroller.dispatchEvent(event());
       // Both at once: a new size, and a scroll that would otherwise count as the browser's.
       t.setMsgs([...t.msgs(), ...numbered(151, 5)]);
+      flush();
       t.state.top = 1000;
       t.scroller.dispatchEvent(new Event('scroll'));
       expect(t.state.top).toBe(letsGo ? 1000 : 2200);
@@ -733,6 +763,7 @@ describe('MessageArea', () => {
     it('goes to the bottom at once when the reader sends a message', async () => {
       const t = await jumped();
       t.setSent(1);
+      flush();
       expect(t.state.top).toBe(4500);
       t.prepend();
       expect(t.state.top).toBe(6500);
@@ -747,10 +778,13 @@ describe('MessageArea', () => {
     it('still finds the message after the highlight, when its row was replaced', async () => {
       const t = await jumped();
       t.setHighlightId(null);
+      flush();
       const all = t.msgs();
       const before = t.el.querySelector('[data-message-id="125"]');
       t.setMsgs(all.filter((m) => m.id !== 125));
+      flush();
       t.setMsgs(all);
+      flush();
       expect(t.el.querySelector('[data-message-id="125"]')).not.toBe(before);
       t.prepend();
       expect(t.state.top).toBe(4200);
@@ -762,8 +796,10 @@ describe('MessageArea', () => {
         <MessageArea channel="general" messages={numbered(101, 50)} highlightMessageId={highlightId()} />
       ));
       setHighlightId(125);
+      flush();
       await settle();
       setHighlightId(null);
+      flush();
       await settle();
       const state = fakeLayout(el.querySelector('.sf-messages') as HTMLDivElement, 500, 100, () => 50);
       resized();
@@ -783,6 +819,7 @@ describe('MessageArea', () => {
         { id: 9, from: 'alice', body: 'older 9', sentAt: '2026-12-12T00:04:00Z' },
         { id: 10, from: 'alice', body: 'latest 10', sentAt: '2026-12-12T00:05:00Z' },
       ]);
+      flush();
       scrollHeightVal = 540;
       return true;
     });
@@ -853,6 +890,7 @@ describe('MessageArea', () => {
       ...msgs(),
       { id: 4, from: 'bob', body: 'newest', sentAt: '2026-12-12T00:03:00Z' },
     ]);
+    flush();
     await Promise.resolve();
 
     const jumpBtn = el.querySelector('.sf-jump-latest void-button') as HTMLElement;
@@ -915,10 +953,12 @@ describe('MessageArea', () => {
     // Self-sent message / scrollToBottomTrigger ALWAYS force-scrolls back to bottom.
     scrollHeightVal = 1250;
     setSendTrigger((n) => n + 1);
+    flush();
     setMsgs([
       ...msgs(),
       { id: 3, from: 'kazw', body: 'my message', sentAt: '2026-12-12T00:02:00Z' },
     ]);
+    flush();
     await Promise.resolve();
     expect(scrollTopVal).toBe(1250);
     expect(el.querySelector('.sf-jump-latest')).toBeFalsy();
@@ -1090,6 +1130,7 @@ describe('MessageArea', () => {
       { ...msg, id: 0, body: 'older', attachments: undefined },
       { ...msg, attachments: [{ ...file }], reactions: [{ emoji: '👍', count: 1, users: ['bob'] }] },
     ]);
+    flush();
     expect(el.querySelector('video')).toBe(video);
     expect(el.querySelector('void-reaction')).toBeTruthy();
   });

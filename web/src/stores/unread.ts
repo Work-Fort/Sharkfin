@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createSignal, createEffect, createMemo, onCleanup, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
 import { bodyMentionsUser, hasExplicitMentions } from '../lib/mentions';
 
@@ -134,25 +134,28 @@ export function createUnreadStore(
 
   // Mark read and reset counts when switching channels, or when a Chat view
   // (re)mounts, while visible.
-  createEffect(() => {
-    const ch = activeChannel();
-    const active = viewing();
-    if (!ch) {
-      setEntryUnread(null);
-      return;
-    }
-    if (!active || !isDocumentVisible()) return;
-    const prevCount = untrack(() => unreads()).find((u) => u.channel === ch)?.unreadCount ?? 0;
-    setEntryUnread(prevCount > 0 ? { channel: ch, count: prevCount } : null);
-    if (!isMember || isMember(ch)) {
-      client.markRead(ch).catch(() => {});
-    }
-    setUnreads((prev) =>
-      prev.map((u) =>
-        u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
-      ),
-    );
-  });
+  createEffect(
+    () => ({ ch: activeChannel(), active: viewing() }),
+    ({ ch, active }) => {
+      if (!ch) {
+        setEntryUnread(null);
+        return;
+      }
+      if (!active || !isDocumentVisible()) return;
+      if (!isMember || isMember(ch)) {
+        client.markRead(ch).catch(() => {});
+      }
+      // Take the count being cleared from the list being written, not a read of unreads().
+      let prevCount = 0;
+      setUnreads((prev) => {
+        prevCount = prev.find((u) => u.channel === ch)?.unreadCount ?? 0;
+        return prev.map((u) =>
+          u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
+        );
+      });
+      setEntryUnread(prevCount > 0 ? { channel: ch, count: prevCount } : null);
+    },
+  );
 
   const totalUnread = () => unreads().reduce((sum, u) => sum + u.unreadCount, 0);
   const totalMentions = () => unreads().reduce((sum, u) => sum + u.mentionCount, 0);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { flush } from 'solid-js';
+import { render } from '@solidjs/web';
 
 // Use vi.hoisted so these are available inside the hoisted vi.mock factory.
 const mocks = vi.hoisted(() => {
@@ -503,6 +504,7 @@ describe('SharkfinChat keyboard navigation', () => {
     ];
     mocks.setChannels(ranked);
     mocks.setActiveChannel('zulu');
+    flush();
 
     const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true }));
     press('ArrowDown');

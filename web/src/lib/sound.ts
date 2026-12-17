@@ -33,7 +33,16 @@ function readInitialSoundEnabled(): boolean {
   }
 }
 
-const [soundEnabled, setRawSoundEnabled] = createSignal<boolean>(readInitialSoundEnabled());
+/**
+ * The preference as of the last write. The signal is for the UI; a read of it lags a write until the next flush, so
+ * toggling and playing read this instead.
+ */
+let enabledNow = readInitialSoundEnabled();
+const [soundEnabled, setSoundEnabledSignal] = createSignal<boolean>(enabledNow);
+function setRawSoundEnabled(enabled: boolean): void {
+  enabledNow = enabled;
+  setSoundEnabledSignal(enabled);
+}
 
 export { soundEnabled };
 
@@ -54,8 +63,8 @@ export function setSoundEnabled(enabled: boolean): void {
  * nothing while Scope has notifications muted: sound is managed in Scope then.
  */
 export function toggleSound(): boolean {
-  if (hostMuted()) return soundEnabled();
-  const next = !soundEnabled();
+  if (hostMutedNow) return enabledNow;
+  const next = !enabledNow;
   setSoundEnabled(next);
   if (next) {
     playNotificationSound('mention', { force: true });
@@ -76,7 +85,13 @@ export function hostNotificationsMuted(): boolean {
 
 export const HOST_MUTED_EVENT = 'workfort:notifications-muted';
 
-const [hostMuted, setHostMuted] = createSignal<boolean>(hostNotificationsMuted());
+/** Scope's muted state as of the last write, for toggleSound (a read of the signal lags a write until the flush). */
+let hostMutedNow = hostNotificationsMuted();
+const [hostMuted, setHostMutedSignal] = createSignal<boolean>(hostMutedNow);
+function setHostMuted(muted: boolean): void {
+  hostMutedNow = muted;
+  setHostMutedSignal(muted);
+}
 
 /**
  * Reactive copy of Scope's muted state for the UI (the Sound toggle). Kept in
@@ -236,7 +251,7 @@ export function playNotificationSound(
   opts?: { force?: boolean },
 ): boolean {
   if (isAndroidShell()) return false;
-  if (!opts?.force && (!soundEnabled() || hostNotificationsMuted())) return false;
+  if (!opts?.force && (!enabledNow || hostNotificationsMuted())) return false;
 
   const nowMs = Date.now();
   if (!opts?.force) {

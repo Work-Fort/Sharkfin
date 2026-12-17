@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import type { BroadcastMessage, FeedMessage } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../../src/lib/mentions';
 import { createFeedStore } from '../../src/stores/feed';
@@ -171,18 +171,22 @@ describe('Latest feed view state and unread safety', () => {
     await flushPromises();
     channels.setActiveChannel('ops');
     channels.openLatestFeed();
+    flush();
     expect(channels.activeView()).toBe('feed');
     expect(channels.readableChannel()).toBe('');
 
     channels.setChannels([{ name: 'ops', public: true, member: true }]);
+    flush();
     expect(channels.activeView()).toBe('feed');
 
     channels.setActiveChannel('ops');
+    flush();
     expect(channels.activeView()).toBe('channel');
     expect(channels.readableChannel()).toBe('ops');
 
     channels.openLatestFeed();
     channels.openArchivedChannel({ name: 'old', public: true, member: true });
+    flush();
     expect(channels.activeView()).toBe('channel');
   });
 
@@ -204,6 +208,7 @@ describe('Latest feed view state and unread safety', () => {
 
     // Clicking into the channel clears it as usual.
     channels.setActiveChannel('dev');
+    flush();
     expect(client.markRead).toHaveBeenCalledWith('dev');
     expect(unread.unreads().find((u) => u.channel === 'dev')?.unreadCount).toBe(0);
   });
@@ -215,6 +220,7 @@ describe('Latest feed view state and unread safety', () => {
     client.markRead.mockClear();
 
     channels.openLatestFeed();
+    flush();
     client._emit('message', { id: 2, seq: 1, channel: 'ops', channelType: 'channel', from: 'alice', body: 'x', sentAt: '2026-12-14T10:00:00Z' });
     expect(client.markRead).not.toHaveBeenCalled();
   });

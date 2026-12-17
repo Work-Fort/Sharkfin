@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import type { Message } from '@workfort/sharkfin-client';
 import { MessageInfoPanel } from '../../src/components/message-info-panel';
 import { formatFullTimestamp } from '../../src/lib/date';
@@ -68,6 +68,7 @@ describe('MessageInfoPanel', () => {
     try {
       expect(el.querySelector('.sf-msg-info__none')?.textContent).toBe('No reactions yet.');
       setMsg({ ...baseMessage, reactions: [{ emoji: '👀', count: 1, users: ['bob'] }] });
+      flush();
       expect(el.querySelector('.sf-msg-info__user')?.textContent).toBe('bob');
 
       const copyLink = Array.from(el.querySelectorAll('section[aria-label="Reference"] void-button'))[0] as HTMLElement;
@@ -77,6 +78,7 @@ describe('MessageInfoPanel', () => {
 
       // Switching inspected message resets stale Copied feedback immediately.
       setMsg({ ...baseMessage, id: 3028, reactions: [] });
+      flush();
       expect(copyLink.textContent?.trim()).toBe('Copy link');
 
       (el.querySelector('void-button[aria-label="Close message info"]') as HTMLElement)
@@ -86,6 +88,7 @@ describe('MessageInfoPanel', () => {
       expect(onClose).toHaveBeenCalledTimes(2);
 
       setMsg(undefined);
+      flush();
       expect(el.querySelector('.sf-msg-info__empty')?.textContent).toBe('This message is no longer loaded.');
     } finally {
       dispose();

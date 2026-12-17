@@ -264,14 +264,15 @@ describe('host time-zone override', () => {
   });
 
   it('updates reactive computations when the zone changes', () => {
-    createRoot((dispose) => {
-      const label = createMemo(() => formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23'));
-      window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
-      expect(label()).toBe('21:30');
-      window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
-      expect(label()).toBe('09:00');
-      dispose();
-    });
+    const { label, dispose } = createRoot((dispose) => ({
+      label: createMemo(() => formatTime('2026-12-14T03:30:00Z', 'en-US', 'h23')),
+      dispose,
+    }));
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: 'Etc/GMT+6' } }));
+    expect(label()).toBe('21:30');
+    window.dispatchEvent(new CustomEvent('workfort:time-zone', { detail: { timeZone: '+05:30' } }));
+    expect(label()).toBe('09:00');
+    dispose();
   });
 });
 
@@ -423,19 +424,17 @@ describe('host time-zone offsets over time', () => {
 
   it('updates live when only the list changes, then clears', () => {
     const iso = '2026-01-15T18:00:00Z';
-    createRoot((dispose) => {
-      const label = createMemo(() => time(iso));
-      const before = label();
-      send({ timeZone: 'Etc/GMT+6' });
-      expect(label()).toBe('12:00');
-      send({ timeZone: 'Etc/GMT+6', offsets: EDMONTON });
-      expect(label()).toBe('11:00');
-      send({ timeZone: 'Etc/GMT+6', offsets: [{ fromUtcMs: 0, offsetMinutes: -480 }] });
-      expect(label()).toBe('10:00');
-      send({});
-      expect(label()).toBe(before);
-      dispose();
-    });
+    const { label, dispose } = createRoot((dispose) => ({ label: createMemo(() => time(iso)), dispose }));
+    const before = label();
+    send({ timeZone: 'Etc/GMT+6' });
+    expect(label()).toBe('12:00');
+    send({ timeZone: 'Etc/GMT+6', offsets: EDMONTON });
+    expect(label()).toBe('11:00');
+    send({ timeZone: 'Etc/GMT+6', offsets: [{ fromUtcMs: 0, offsetMinutes: -480 }] });
+    expect(label()).toBe('10:00');
+    send({});
+    expect(label()).toBe(before);
+    dispose();
   });
 
   it('re-reads the global list when the event carries none', () => {

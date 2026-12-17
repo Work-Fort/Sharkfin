@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import { MarkdownContent } from '../../src/components/markdown-content';
 
 const disposers: Array<() => void> = [];
@@ -67,6 +68,7 @@ describe('MarkdownContent', () => {
     expect(copyBtn?.textContent).toBe('Copy');
     copyBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     await Promise.resolve();
+    flush();
     expect(writeText).toHaveBeenCalledWith('sharkfin watch');
     expect(copyBtn.textContent).toBe('Copied');
   });

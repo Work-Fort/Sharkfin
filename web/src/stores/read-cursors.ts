@@ -29,14 +29,16 @@ export function createReadCursorStore(
       });
   }
 
-  createEffect(() => {
-    const ch = activeChannel();
-    if (!ch) {
-      setCursors([]);
-      return;
-    }
-    void fetchFor(ch);
-  });
+  createEffect(
+    () => activeChannel(),
+    (ch) => {
+      if (!ch) {
+        setCursors([]);
+        return;
+      }
+      void fetchFor(ch);
+    },
+  );
 
   const onCursorUpdated = (raw: unknown) => {
     const ev = raw as ReadCursorUpdated;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, onCleanup, onMount } from 'solid-js';
+import { Show, onSettled } from 'solid-js';
 import { hostMuted, watchHostNotificationsMuted } from '../lib/sound';
+import { voidEvents } from '../lib/void-events';
 
 interface SoundToggleButtonProps {
   enabled: boolean;
@@ -11,7 +12,7 @@ interface SoundToggleButtonProps {
 export const HOST_MUTED_LABEL = 'Muted in WorkFort settings';
 
 export function SoundToggleButton(props: SoundToggleButtonProps) {
-  onMount(() => onCleanup(watchHostNotificationsMuted()));
+  onSettled(() => watchHostNotificationsMuted());
 
   // While Scope mutes notifications the button shows muted and is inert:
   // sound is managed in WorkFort settings then, and Sharkfin's stored preference stays as is.
@@ -30,9 +31,11 @@ export function SoundToggleButton(props: SoundToggleButtonProps) {
       aria-pressed={enabled() ? 'true' : 'false'}
       aria-disabled={hostMuted() ? 'true' : undefined}
       title={label()}
-      on:void-click={() => {
-        if (!hostMuted()) props.onToggle();
-      }}
+      ref={voidEvents('void-button', {
+        'void-click': () => {
+          if (!hostMuted()) props.onToggle();
+        },
+      })}
     >
       <Show
         when={enabled()}

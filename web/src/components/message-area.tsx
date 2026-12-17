@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
 import type { Handle, Message as Msg, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
@@ -9,6 +9,7 @@ import { isBotType } from '../lib/identity-type';
 import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
+import { voidEvents } from '../lib/void-events';
 
 interface MessageAreaProps {
   channel?: string;
@@ -298,11 +299,15 @@ export function MessageArea(props: MessageAreaProps) {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
   }
 
-  onMount(() => {
-    for (const type of READER_INPUTS) messagesEl.addEventListener(type, onReaderInput, { passive: true });
+  onSettled(() => {
+    const el = messagesEl;
+    for (const type of READER_INPUTS) el.addEventListener(type, onReaderInput, { passive: true });
+    return () => {
+      for (const type of READER_INPUTS) el.removeEventListener(type, onReaderInput);
+    };
   });
 
-  onMount(() => {
+  onSettled(() => {
     if (!messagesEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       if (unplacedJump) {
@@ -319,7 +324,7 @@ export function MessageArea(props: MessageAreaProps) {
     });
     ro.observe(messagesEl);
     if (contentEl) ro.observe(contentEl);
-    onCleanup(() => ro.disconnect());
+    return () => ro.disconnect();
   });
 
   const readersByMessageId = createMemo(() => {
@@ -409,9 +414,12 @@ export function MessageArea(props: MessageAreaProps) {
     });
   }
 
-  // Reset scroll/unread state when switching channels.
-  createEffect(on(
-    () => props.channel,
+  // Reset scroll/unread state when switching channels. A memo, so only a different channel resets.
+  // These effects are created in the order they must apply in (channel reset before the tail and
+  // jump effects of the same update), and their apply phase runs after the rows are rendered.
+  const channel = createMemo(() => props.channel);
+  createEffect(
+    () => channel(),
     () => {
       cancelSettle();
       channelGeneration++;
@@ -434,10 +442,10 @@ export function MessageArea(props: MessageAreaProps) {
       setNewDividerId(null);
       scheduleScrollBottom();
     },
-  ));
+  );
 
   // Force-pin to bottom when the current user sends a message.
-  createEffect(on(
+  createEffect(
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
@@ -449,26 +457,27 @@ export function MessageArea(props: MessageAreaProps) {
       scheduleScrollBottom();
     },
     { defer: true },
-  ));
+  );
 
   // Latch the unread "New" divider target message once per channel visit.
-  createEffect(() => {
-    const count = props.unreadCountOnEntry ?? 0;
-    const list = props.messages;
-    if (count <= 0) {
-      if (latchedDividerForChannel) setNewDividerId(null);
-      return;
-    }
-    if (latchedDividerForChannel || list.length === 0) return;
-    const idx = Math.max(0, list.length - count);
-    const target = list[idx];
-    latchedDividerForChannel = true;
-    setNewDividerId(target?.id ?? null);
-  });
+  createEffect(
+    () => [props.unreadCountOnEntry ?? 0, props.messages] as const,
+    ([count, list]) => {
+      if (count <= 0) {
+        if (latchedDividerForChannel) setNewDividerId(null);
+        return;
+      }
+      if (latchedDividerForChannel || list.length === 0) return;
+      const idx = Math.max(0, list.length - count);
+      const target = list[idx];
+      latchedDividerForChannel = true;
+      setNewDividerId(target?.id ?? null);
+    },
+  );
 
   // Auto-scroll when messages or read receipts update at the tail, while pinned to bottom,
   // force-pin on self-sent tail messages, or count new incoming messages when scrolled up.
-  createEffect(on(
+  createEffect(
     () => {
       const tail = props.messages[props.messages.length - 1];
       return [props.channel, tail?.id, tail?.sentAt, tail?.from, props.readCursors] as const;
@@ -488,14 +497,14 @@ export function MessageArea(props: MessageAreaProps) {
       lastTailKey = tailKey;
       scheduleScrollBottom();
     },
-  ));
+  );
 
   // Position the target message when deep-linked, once per (channel, target, seq)
   // so later tail messages don't yank the reader back. Tracks props.messages (not
   // .length) so a replacement window of the same size still positions.
   // Never smooth-scroll here: it starts near scrollTop=0, which triggers loadOlder
   // and leaves the highlighted target off-screen (#sharkfin#3705).
-  createEffect(on(
+  createEffect(
     () => [props.channel, props.highlightMessageId, props.highlightSeq, props.messages] as const,
     ([channel, targetId, seq]) => {
       if (targetId == null) {
@@ -528,7 +537,7 @@ export function MessageArea(props: MessageAreaProps) {
         placeJump(key, targetId);
       });
     },
-  ));
+  );
 
   return (
     <div class="sf-messages-wrap">
@@ -611,7 +620,11 @@ export function MessageArea(props: MessageAreaProps) {
                     when={props.hasMore}
                     fallback={<span class="sf-muted">Beginning of conversation</span>}
                   >
-                    <void-button size="sm" variant="ghost" on:void-click={() => void handleLoadOlder()}>
+                    <void-button
+                      size="sm"
+                      variant="ghost"
+                      ref={voidEvents('void-button', { 'void-click': () => void handleLoadOlder() })}
+                    >
                       Load older messages
                     </void-button>
                   </Show>
@@ -624,7 +637,8 @@ export function MessageArea(props: MessageAreaProps) {
           </Show>
           <For each={rows()}>
             {(key, i) => {
-              const row = createMemo<Msg>((last) => messagesByKey().get(key) ?? last, messagesByKey().get(key)!);
+              // Keeps the last message while its key leaves the list (the row is about to go).
+              const row = createMemo<Msg>((last) => messagesByKey().get(key) ?? last!);
               const prev = () => (i() > 0 ? messagesByKey().get(rows()[i() - 1]!) : undefined);
               const isContinuation = () => {
                 const msg = row();
@@ -700,7 +714,7 @@ export function MessageArea(props: MessageAreaProps) {
             size="sm"
             variant="filled"
             color={newBelowCount() > 0 ? 'info' : 'default'}
-            on:void-click={jumpToLatest}
+            ref={voidEvents('void-button', { 'void-click': jumpToLatest })}
           >
             {newBelowCount() > 0 ? `${newBelowCount()} new ↓` : 'Jump to latest ↓'}
           </void-button>

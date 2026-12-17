@@ -3,6 +3,7 @@ import { createSignal, For, Show } from 'solid-js';
 import type { User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { IdentityBadge } from './identity-badge';
+import { voidEvents } from '../lib/void-events';
 
 interface UserPickerDialogProps {
   title: string;
@@ -41,7 +42,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-close={handleClose}>
+    <void-dialog size="sm" open={props.open || undefined} ref={voidEvents('void-dialog', { 'void-close': handleClose })}>
       <void-dialog-title>{props.title}</void-dialog-title>
       <void-dialog-body>
         <void-stack gap="inside">
@@ -51,7 +52,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
             placeholder="Filter users..."
             aria-label="Filter users"
             value={query()}
-            on:void-input={(e: CustomEvent<{ value: string }>) => setQuery(e.detail.value)}
+            ref={voidEvents('void-input', { 'void-input': (e) => setQuery(e.detail.value) })}
           />
           <Show
             when={filtered().length > 0}
@@ -67,7 +68,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                 {(u) => (
                   <void-list-item
                     interactive
-                    on:void-click={() => handleSelect(u.username)}
+                    ref={voidEvents('void-list-item', { 'void-click': () => handleSelect(u.username) })}
                   >
                     <void-avatar
                       size="sm"
@@ -85,7 +86,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
         </void-stack>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button variant="ghost" on:void-click={handleClose}>Cancel</void-button>
+        <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': handleClose })}>Cancel</void-button>
       </void-dialog-actions>
     </void-dialog>
   );

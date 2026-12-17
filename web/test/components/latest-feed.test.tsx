@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import type { Channel, DM, Message as Msg } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 import { MessageArea } from '../../src/components/message-area';

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { InputBar } from '../../src/components/input-bar';
 import { resetDrafts } from '../../src/lib/drafts';
 import type { DictationStatus } from '../../src/lib/voice';
@@ -390,16 +390,19 @@ describe('InputBar', () => {
 
       // Downloading state disables button and displays progress.
       listener?.({ ...baseStatus, state: 'downloading', modelReady: false, progress: 42 });
+      flush();
       expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
       expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Downloading voice model… 42%');
 
       // Loading state keeps button busy.
       listener?.({ ...baseStatus, state: 'loading', modelReady: false });
+      flush();
       expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
       expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Loading voice model…');
 
       // Listening state re-enables stop toggle, marks aria-pressed, shows elapsed time & cancel.
       listener?.({ ...baseStatus, state: 'listening', elapsedMs: 5200, level: 0.7 });
+      flush();
       expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(false);
       expect(btn.getAttribute('aria-pressed')).toBe('true');
       expect(btn.getAttribute('aria-label')).toBe('Stop dictation');
@@ -414,16 +417,19 @@ describe('InputBar', () => {
 
       // Transcribing state disables button.
       listener?.({ ...baseStatus, state: 'transcribing' });
+      flush();
       expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
       expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Transcribing…');
 
       // Error state shows message and re-enables retry.
       listener?.({ ...baseStatus, state: 'error', error: 'Microphone denied' });
+      flush();
       expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(false);
       expect(el.querySelector('.sf-voice-status--error')?.textContent).toContain('Microphone denied');
 
       // Returning to idle hides status strip.
       listener?.(baseStatus);
+      flush();
       expect(el.querySelector('.sf-voice-status')).toBeFalsy();
 
       // Cleanup unsubscribes.
@@ -550,7 +556,7 @@ describe('InputBar', () => {
     it('has no way in when uploads are off', () => {
       const { el, zone, uploads } = setupFiles({ canUpload: false });
       expect(el.querySelector('[aria-label="Attach files"]')).toBeNull();
-      expect(zone.disabled).toBe(true);
+      expect(Boolean(zone.disabled) || zone.hasAttribute('disabled')).toBe(true);
       zone.dispatchEvent(new CustomEvent('void-files', { detail: { files: [new File(['x'], 'a.txt')] } }));
       expect(uploads.add).not.toHaveBeenCalled();
       expect(renderInto(() => <InputBar channel="general" onSend={() => {}} />).querySelector('[aria-label="Attach files"]')).toBeNull();
@@ -567,6 +573,32 @@ describe('InputBar', () => {
       expect(text).toContain('empty: This file is empty.');
     });
 
+    it('keeps both refusals of a drop whose events come in one task, before Solid flushes', () => {
+      const { el, zone } = setupFiles();
+      const big = (name: string) => ({ file: new File(['x'], name), reason: 'size' });
+      // The dropzone sends both from its own drop listener: nested dispatches, no flush between them.
+      zone.addEventListener('drop', () => {
+        zone.dispatchEvent(new CustomEvent('void-reject', { detail: { rejected: [big('a')] } }));
+        zone.dispatchEvent(new CustomEvent('void-files', { detail: { files: [new File([], 'empty')] } }));
+      });
+      zone.dispatchEvent(new Event('drop'));
+      const text = el.querySelector('.sf-upload-error')!.textContent;
+      expect(text).toContain('a: This file is too large.');
+      expect(text).toContain('empty: This file is empty.');
+    });
+
+    it('stops listening to its elements once disposed', () => {
+      const { el, onSend, uploads, zone } = setupFiles();
+      const compose = el.querySelector('void-compose-input')!;
+      disposers.pop()!();
+      expect(el.querySelector('void-compose-input')).toBeNull();
+      // Elements held elsewhere after disposal no longer reach the component.
+      compose.dispatchEvent(new CustomEvent('void-submit', { cancelable: true, detail: { value: 'hello' } }));
+      zone.dispatchEvent(new CustomEvent('void-files', { detail: { files: [new File(['x'], 'a.txt')] } }));
+      expect(onSend).not.toHaveBeenCalled();
+      expect(uploads.add).not.toHaveBeenCalled();
+    });
+
     it('allows an empty send only while files are ready', () => {
       const { el, onSend, submit, setReady } = setupFiles();
       const compose = el.querySelector('void-compose-input')!;
@@ -574,22 +606,25 @@ describe('InputBar', () => {
       submit('');
       expect(onSend).not.toHaveBeenCalled();
       setReady(true);
+      flush();
       expect(compose.hasAttribute('allow-empty')).toBe(true);
       submit('');
       expect(onSend).toHaveBeenCalledWith('');
       setReady(false);
+      flush();
       expect(compose.hasAttribute('allow-empty')).toBe(false);
     });
 
     it('keeps the text and does not send while a file is not ready', () => {
       const { el, onSend, submit, setBlocker } = setupFiles({ blocker: 'Wait for your files to finish uploading.' });
       const button = el.querySelector('void-button[type="submit"]') as any;
-      expect(button.disabled).toBe(true);
+      expect(Boolean(button.disabled) || button.hasAttribute('disabled')).toBe(true);
       expect(button.getAttribute('title') ?? button.title).toContain('Wait for your files');
       expect(submit('hello').defaultPrevented).toBe(true);
       expect(onSend).not.toHaveBeenCalled();
       setBlocker(undefined);
-      expect(button.disabled).toBe(false);
+      flush();
+      expect(Boolean(button.disabled) || button.hasAttribute('disabled')).toBe(false);
       submit('hello');
       expect(onSend).toHaveBeenCalledWith('hello');
     });

@@ -5,6 +5,7 @@ import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
 import { IdentityBadge } from './identity-badge';
+import { voidEvents } from '../lib/void-events';
 
 export type NotifyLevel = 'all' | 'mentions' | 'none';
 
@@ -150,14 +151,17 @@ export function SettingsDialog(props: SettingsDialogProps) {
     return props.channels.filter((c) => c.public && !selected.has(c.name));
   });
 
-  createEffect(() => {
-    const avail = availableChannels();
-    if (avail.length === 0) {
-      setNewChannel('');
-    } else if (!avail.some((c) => c.name === newChannel())) {
-      setNewChannel(avail[0].name);
-    }
-  });
+  // Keep the "channel to add" choice on a channel that can still be added.
+  createEffect(
+    () => ({ avail: availableChannels(), current: newChannel() }),
+    ({ avail, current }) => {
+      if (avail.length === 0) {
+        if (current !== '') setNewChannel('');
+      } else if (!avail.some((c) => c.name === current)) {
+        setNewChannel(avail[0].name);
+      }
+    },
+  );
 
   async function loadPolicyState() {
     if (typeof fetch !== 'function') return;
@@ -362,8 +366,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
-  createEffect(() => {
-    if (!props.open || !canAdminister()) return;
+  // Reload the server settings each time the dialog opens for an administrator.
+  createEffect(
+    () => props.open && canAdminister(),
+    (shouldLoad) => {
+      if (shouldLoad) loadServerSettings();
+    },
+  );
+
+  function loadServerSettings() {
     setError('');
     setPolicyStatus('');
     setPolicyError('');
@@ -394,7 +405,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     void loadRolesState();
     void loadArchivedState();
     void loadUsersState();
-  });
+  }
 
   function updateLevel(channel: string, level: NotifyLevel) {
     setEntries((prev) => prev.map((e) => (e.channel === channel ? { ...e, level } : e)));
@@ -534,15 +545,17 @@ export function SettingsDialog(props: SettingsDialogProps) {
       size="lg"
       aria-label={props.open ? 'Settings' : undefined}
       open={props.open || undefined}
-      on:void-close={props.onClose}
+      ref={voidEvents('void-dialog', { 'void-close': () => props.onClose() })}
     >
       <void-dialog-body>
         <void-tabs
           value={activeTab()}
-          on:void-change={(e: CustomEvent<{ value: string }>) => {
-            // void-change bubbles: a select inside a tab panel is not a tab switch.
-            if (e.target === e.currentTarget) setActiveTab(e.detail.value);
-          }}
+          ref={voidEvents('void-tabs', {
+            'void-change': (e) => {
+              // void-change bubbles: a select inside a tab panel is not a tab switch.
+              if (e.target === e.currentTarget) setActiveTab(e.detail.value);
+            },
+          })}
         >
           <void-tabs-list>
             <void-tabs-trigger value="preferences">Preferences</void-tabs-trigger>
@@ -561,7 +574,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 <void-segmented-control
                   class="sf-settings__choice"
                   value={imageSize()}
-                  on:void-change={(e: CustomEvent<{ value: string }>) => setImageSize(parseImageSize(e.detail.value))}
+                  ref={voidEvents('void-segmented-control', {
+                    'void-change': (e) => setImageSize(parseImageSize(e.detail.value)),
+                  })}
                 >
                   <For each={IMAGE_SIZES}>
                     {(size) => (
@@ -608,10 +623,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               size="sm"
                               aria-label={`Notification level for #${entry.channel}`}
                               value={entry.level}
-                              on:void-change={(e: CustomEvent<{ value: string }>) => {
-                                const v = e.detail.value as NotifyLevel;
-                                if (VALID_LEVELS.has(v)) updateLevel(entry.channel, v);
-                              }}
+                              ref={voidEvents('void-select', {
+                                'void-change': (e) => {
+                                  const v = e.detail.value as NotifyLevel;
+                                  if (VALID_LEVELS.has(v)) updateLevel(entry.channel, v);
+                                },
+                              })}
                             >
                               <select value={entry.level}>
                                 <option value="all">All messages</option>
@@ -623,7 +640,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               size="sm"
                               variant="ghost"
                               aria-label={`Remove #${entry.channel}`}
-                              on:void-click={() => removeChannel(entry.channel)}
+                              ref={voidEvents('void-button', { 'void-click': () => removeChannel(entry.channel) })}
                             >
                               Remove
                             </void-button>
@@ -639,7 +656,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         size="sm"
                         aria-label="Channel to add"
                         value={newChannel()}
-                        on:void-change={(e: CustomEvent<{ value: string }>) => setNewChannel(e.detail.value)}
+                        ref={voidEvents('void-select', { 'void-change': (e) => setNewChannel(e.detail.value) })}
                       >
                         <select value={newChannel()}>
                           <For each={availableChannels()}>
@@ -651,10 +668,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         size="sm"
                         aria-label="Initial watch level"
                         value={newLevel()}
-                        on:void-change={(e: CustomEvent<{ value: string }>) => {
-                          const v = e.detail.value as NotifyLevel;
-                          if (VALID_LEVELS.has(v)) setNewLevel(v);
-                        }}
+                        ref={voidEvents('void-select', {
+                          'void-change': (e) => {
+                            const v = e.detail.value as NotifyLevel;
+                            if (VALID_LEVELS.has(v)) setNewLevel(v);
+                          },
+                        })}
                       >
                         <select value={newLevel()}>
                           <option value="all">All messages</option>
@@ -662,7 +681,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           <option value="none">Muted (none)</option>
                         </select>
                       </void-select>
-                      <void-button size="sm" variant="outline" on:void-click={addChannel}>
+                      <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': addChannel })}>
                         Add
                       </void-button>
                     </div>
@@ -680,7 +699,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         name="session_ttl"
                         placeholder="168h (server default)"
                         value={sessionTTL()}
-                        on:void-input={(e: CustomEvent<{ value: string }>) => setSessionTTL(e.detail.value)}
+                        ref={voidEvents('void-input', { 'void-input': (e) => setSessionTTL(e.detail.value) })}
                       />
                     </void-field>
 
@@ -690,7 +709,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         name="presence_timeout"
                         placeholder="20s (server default)"
                         value={presenceTimeout()}
-                        on:void-input={(e: CustomEvent<{ value: string }>) => setPresenceTimeout(e.detail.value)}
+                        ref={voidEvents('void-input', { 'void-input': (e) => setPresenceTimeout(e.detail.value) })}
                       />
                     </void-field>
 
@@ -700,7 +719,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         name="alertmanager_channel"
                         placeholder="alerts (server default)"
                         value={alertChannel()}
-                        on:void-input={(e: CustomEvent<{ value: string }>) => setAlertChannel(e.detail.value)}
+                        ref={voidEvents('void-input', { 'void-input': (e) => setAlertChannel(e.detail.value) })}
                       />
                     </void-field>
                   </div>
@@ -754,7 +773,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     spellcheck="false"
                     value={policyRaw()}
                     readonly={policySource() === 'file' || undefined}
-                    on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyRaw(e.detail.value)}
+                    ref={voidEvents('void-textarea', { 'void-input': (e) => setPolicyRaw(e.detail.value) })}
                   />
                 </void-field>
 
@@ -764,7 +783,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     name="policy_note"
                     placeholder="Describe policy change"
                     value={policyNote()}
-                    on:void-input={(e: CustomEvent<{ value: string }>) => setPolicyNote(e.detail.value)}
+                    ref={voidEvents('void-input', { 'void-input': (e) => setPolicyNote(e.detail.value) })}
                   />
                 </void-field>
 
@@ -773,7 +792,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     size="sm"
                     variant="outline"
                     disabled={policyBusy() || !policyRaw().trim() || undefined}
-                    on:void-click={() => void handleValidatePolicy()}
+                    ref={voidEvents('void-button', { 'void-click': () => void handleValidatePolicy() })}
                   >
                     Validate
                   </void-button>
@@ -782,7 +801,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       size="sm"
                       variant="filled"
                       disabled={policyBusy() || undefined}
-                      on:void-click={() => void handleImportPolicy()}
+                      ref={voidEvents('void-button', { 'void-click': () => void handleImportPolicy() })}
                     >
                       Import file to DB
                     </void-button>
@@ -792,7 +811,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       size="sm"
                       variant="filled"
                       disabled={policyBusy() || !policyRaw().trim() || undefined}
-                      on:void-click={() => void handleSavePolicy()}
+                      ref={voidEvents('void-button', { 'void-click': () => void handleSavePolicy() })}
                     >
                       Save Policy
                     </void-button>
@@ -838,7 +857,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             <void-button
                               size="sm"
                               variant="ghost"
-                              on:void-click={() => props.onViewArchivedChannel!(ch)}
+                              ref={voidEvents('void-button', { 'void-click': () => props.onViewArchivedChannel?.(ch) })}
                             >
                               View
                             </void-button>
@@ -847,7 +866,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             size="sm"
                             variant="outline"
                             disabled={archivedBusyRef() === ref() || undefined}
-                            on:void-click={() => void handleUnarchiveFromSettings(ch)}
+                            ref={voidEvents('void-button', { 'void-click': () => void handleUnarchiveFromSettings(ch) })}
                           >
                             {archivedBusyRef() === ref() ? 'Unarchiving…' : 'Unarchive'}
                           </void-button>
@@ -886,7 +905,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     size="sm"
                     name="user_filter"
                     value={userFilter()}
-                    on:void-input={(e: CustomEvent<{ value: string }>) => setUserFilter(e.detail.value)}
+                    ref={voidEvents('void-input', { 'void-input': (e) => setUserFilter(e.detail.value) })}
                   />
                 </void-field>
 
@@ -917,13 +936,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             size="sm"
                             aria-label={`Role for ${ident.username}`}
                             value={roleOf(ident)}
-                            on:void-change={(e: CustomEvent<{ value: string }>) =>
-                              void handleRoleChange(
-                                ident,
-                                e.currentTarget as HTMLElement & { value: string },
-                                e.detail.value,
-                              )
-                            }
+                            ref={voidEvents('void-select', {
+                              'void-change': (e) =>
+                                void handleRoleChange(
+                                  ident,
+                                  e.currentTarget as HTMLElement & { value: string },
+                                  e.detail.value,
+                                ),
+                            })}
                           >
                             <select disabled={roleBusy().has(ident.username)}>
                               <Show when={!roles().some((r) => r.name === ident.role)}>
@@ -942,7 +962,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           size="sm"
                           variant="outline"
                           disabled={usersBusyName() === ident.username || undefined}
-                          on:void-click={() => void handleToggleIdentityDeactivated(ident)}
+                          ref={voidEvents('void-button', { 'void-click': () => void handleToggleIdentityDeactivated(ident) })}
                         >
                           {usersBusyName() === ident.username
                             ? 'Updating…'
@@ -1010,13 +1030,19 @@ export function SettingsDialog(props: SettingsDialogProps) {
       <void-dialog-actions>
         <Show
           when={activeTab() !== 'preferences'}
-          fallback={<void-button variant="ghost" on:void-click={props.onClose}>Close</void-button>}
+          fallback={
+            <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
+              Close
+            </void-button>
+          }
         >
-          <void-button variant="ghost" on:void-click={props.onClose}>Cancel</void-button>
+          <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
+            Cancel
+          </void-button>
           <void-button
             variant="filled"
             disabled={loading() || saving() || activeTab() !== 'general' || undefined}
-            on:void-click={() => void handleSave()}
+            ref={voidEvents('void-button', { 'void-click': () => void handleSave() })}
           >
             {saving() ? 'Saving…' : 'Save'}
           </void-button>

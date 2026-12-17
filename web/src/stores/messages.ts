@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createComputed, createEffect, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, createEffect, onCleanup, type Accessor } from 'solid-js';
 import type {
   SharkfinClient,
   Message,
@@ -139,7 +139,15 @@ const SEND_BROADCAST_FALLBACK_MS = 150;
 const PAGE_SIZE = 50;
 
 export function createMessageStore(client: SharkfinClient, activeChannel: Accessor<string>) {
-  const [messages, setMessages] = createSignal<Message[]>([]);
+  const [messages, writeMessages] = createSignal<Message[]>([]);
+  // Plain copy of the list as last written. messages() lags writes until the
+  // next flush, so the store's own checks (deep-link target already loaded,
+  // sent message already shown) read this instead; it never holds a previous
+  // channel's rows after enterChannel() cleared the list.
+  let listNow: Message[] = [];
+  const setMessages = (next: Message[] | ((prev: Message[]) => Message[])): void => {
+    writeMessages((prev) => (listNow = typeof next === 'function' ? next(prev) : next));
+  };
   const [hasMore, setHasMore] = createSignal(false);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [detachedFromTail, setDetachedFromTail] = createSignal(false);
@@ -154,26 +162,41 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     pendingFallbackTimers.clear();
   });
 
-  // Refetch history whenever active channel changes. This is a computation, not
-  // an effect, so it always runs before UI effects that react to the same switch:
-  // otherwise its fetchSeq bump cancels a deep-link loadAroundMessage (#sharkfin#3294).
-  createComputed(() => {
-    const ch = activeChannel();
+  // The channel the list currently holds. Switching resets the list and bumps
+  // fetchSeq exactly once per switch, whichever of the channel effect below or a
+  // deep-link loadAroundMessage notices the new channel first. Solid 2 runs
+  // effects in no guaranteed order relative to the UI's deep-link effect, so the
+  // switch must not bump fetchSeq again after a jump has started, or it would
+  // cancel that jump (#sharkfin#3294).
+  let shownChannel = '';
+  function enterChannel(ch: string): boolean {
+    if (ch === shownChannel) return false;
+    shownChannel = ch;
     setMessages([]);
     setHasMore(false);
     setLoadingOlder(false);
     setDetachedFromTail(false);
-    if (!ch) return;
-    const seq = ++fetchSeq;
-    client
-      .history(ch, { limit: PAGE_SIZE })
-      .then((fetched) => {
-        if (activeChannel() !== ch || seq !== fetchSeq) return;
-        setMessages(fetched);
-        setHasMore(fetched.length >= PAGE_SIZE);
-      })
-      .catch(() => {});
-  });
+    fetchSeq++;
+    return true;
+  }
+
+  // Load the newest page whenever the active channel changes, unless a deep-link
+  // jump already entered the channel and is loading the page around its target.
+  createEffect(
+    () => activeChannel(),
+    (ch) => {
+      if (!enterChannel(ch) || !ch) return;
+      const seq = fetchSeq;
+      client
+        .history(ch, { limit: PAGE_SIZE })
+        .then((fetched) => {
+          if (activeChannel() !== ch || seq !== fetchSeq) return;
+          setMessages(fetched);
+          setHasMore(fetched.length >= PAGE_SIZE);
+        })
+        .catch(() => {});
+    },
+  );
 
   // Append incoming messages for the active channel, deduplicating by ID.
   const handler = (raw: unknown) => {
@@ -298,7 +321,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const ch = activeChannel();
     if (!ch || loadingOlder() || !hasMore()) return false;
     let oldestId: number | undefined;
-    for (const m of messages()) {
+    for (const m of listNow) {
       if (m.id != null && (oldestId == null || m.id < oldestId)) {
         oldestId = m.id;
       }
@@ -346,10 +369,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const msgId = await (attachmentIds.length > 0
       ? client.sendMessage(ch, body, { attachmentIds })
       : client.sendMessage(ch, body));
-    if (typeof msgId === 'number' && !messages().some((m) => m.id === msgId)) {
+    if (typeof msgId === 'number' && !listNow.some((m) => m.id === msgId)) {
       const timer = setTimeout(() => {
         pendingFallbackTimers.delete(timer);
-        if (activeChannel() === ch && !messages().some((m) => m.id === msgId)) {
+        if (activeChannel() === ch && !listNow.some((m) => m.id === msgId)) {
           refresh().catch(() => {});
         }
       }, SEND_BROADCAST_FALLBACK_MS);
@@ -362,7 +385,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const target = normalizeJumpTarget(rawTarget);
     if (!ch || !target) return false;
     const isTarget = (m: Message) => matchesJumpTarget(m, target);
-    if (messages().some(isTarget)) return true;
+    // A jump that arrives before the channel effect saw the switch enters the
+    // channel itself; the list it would check still belongs to the old channel.
+    const entered = enterChannel(ch);
+    if (!entered && listNow.some(isTarget)) return true;
     const seq = ++fetchSeq;
     // An older-page load superseded by this jump will not clear its own flag.
     setLoadingOlder(false);
@@ -405,7 +431,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     } catch {
       // This jump superseded the normal channel load, so an empty view here
       // would stay blank. Load the tail instead.
-      if (activeChannel() !== ch || seq !== fetchSeq || messages().length > 0) return false;
+      if (activeChannel() !== ch || seq !== fetchSeq || listNow.length > 0) return false;
       try {
         const tail = await client.history(ch, { limit: PAGE_SIZE });
         if (activeChannel() !== ch || seq !== fetchSeq) return false;

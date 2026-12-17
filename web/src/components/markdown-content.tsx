@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Switch, createMemo, type JSX } from 'solid-js';
-import { Dynamic } from 'solid-js/web';
+import { For, Match, Show, Switch, createMemo } from 'solid-js';
+import { Dynamic, type JSX } from '@solidjs/web';
 import {
   parseMarkdown,
   type BlockNode,
@@ -9,6 +9,7 @@ import {
 } from '../lib/markdown';
 import { parseInAppPermalink, type DeepLinkTarget } from '../lib/deeplink';
 import { CodeBlock } from './code-block';
+import { domEvent } from '../lib/void-events';
 
 export interface MarkdownContentProps {
   content: string;
@@ -31,7 +32,7 @@ function InlineNodes(props: {
       {(node) => (
         <Switch>
           <Match when={node.type === 'text' && node}>
-            {(n) => (props.renderText ? props.renderText(n().value) : n().value)}
+            {(n) => <>{props.renderText ? props.renderText(n().value) : n().value}</>}
           </Match>
           <Match when={node.type === 'break'}>
             <br />
@@ -63,36 +64,42 @@ function InlineNodes(props: {
           <Match when={node.type === 'link' && node}>
             {(n) => {
               const target = () => (props.onNavigateDeepLink ? parseInAppPermalink(n().href) : null);
-              return target() ? (
-                <a
-                  href={n().href}
-                  on:click={(e) => {
-                    const dest = target();
-                    if (!dest || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-                      return;
-                    }
-                    e.preventDefault();
-                    props.onNavigateDeepLink!(dest);
-                  }}
+              return (
+                <Show
+                  when={target()}
+                  fallback={
+                    <a
+                      href={n().href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <InlineNodes
+                        nodes={n().children}
+                        renderText={props.renderText}
+                        onNavigateDeepLink={props.onNavigateDeepLink}
+                      />
+                    </a>
+                  }
                 >
-                  <InlineNodes
-                    nodes={n().children}
-                    renderText={props.renderText}
-                    onNavigateDeepLink={props.onNavigateDeepLink}
-                  />
-                </a>
-              ) : (
-                <a
-                  href={n().href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <InlineNodes
-                    nodes={n().children}
-                    renderText={props.renderText}
-                    onNavigateDeepLink={props.onNavigateDeepLink}
-                  />
-                </a>
+                  <a
+                    href={n().href}
+                    // Native, as in 1.x: a non-Solid ancestor's listener sees the click after this one.
+                    ref={domEvent('click', (e) => {
+                      const dest = target();
+                      if (!dest || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                        return;
+                      }
+                      e.preventDefault();
+                      props.onNavigateDeepLink?.(dest);
+                    })}
+                  >
+                    <InlineNodes
+                      nodes={n().children}
+                      renderText={props.renderText}
+                      onNavigateDeepLink={props.onNavigateDeepLink}
+                    />
+                  </a>
+                </Show>
               );
             }}
           </Match>
@@ -164,17 +171,20 @@ function BlockList(props: {
             )}
           </Match>
           <Match when={block.type === 'list' && block}>
-            {(b) =>
-              b().ordered ? (
+            {(b) => (
+              <Show
+                when={b().ordered}
+                fallback={
+                  <ul>
+                    <ListItems items={b().items} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+                  </ul>
+                }
+              >
                 <ol start={b().start}>
                   <ListItems items={b().items} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
                 </ol>
-              ) : (
-                <ul>
-                  <ListItems items={b().items} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
-                </ul>
-              )
-            }
+              </Show>
+            )}
           </Match>
           <Match when={block.type === 'table' && block}>
             {(b) => (

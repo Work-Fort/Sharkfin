@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import { RenameChannelDialog } from '../../src/components/rename-channel-dialog';
 import { flushPromises } from '../helpers';
 
@@ -72,5 +73,38 @@ describe('RenameChannelDialog', () => {
     await flushPromises();
 
     expect(el.querySelector('void-alert')?.textContent).toContain('channel name already exists');
+  });
+
+  it('resets the typed name and error each time it reopens', () => {
+    const [open, setOpen] = createSignal(true);
+    const el = renderInto(() => (
+      <RenameChannelDialog open={open()} channel="ops" onRename={() => {}} onClose={() => {}} />
+    ));
+    const input = el.querySelector('void-input') as HTMLElement;
+    input.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'bad name' } }));
+    expect(input.getAttribute('value')).toBe('bad name');
+    expect(el.textContent).toContain('letters, numbers');
+
+    setOpen(false);
+    flush();
+    setOpen(true);
+    flush();
+    expect(input.getAttribute('value')).toBe('ops');
+    expect(el.textContent).not.toContain('letters, numbers');
+  });
+
+  it('stops listening to its elements once disposed', () => {
+    const onClose = vi.fn();
+    const container = document.createElement('div');
+    const dispose = render(
+      () => <RenameChannelDialog open={true} channel="ops" onRename={() => {}} onClose={onClose} />,
+      container,
+    );
+    const dialog = container.querySelector('void-dialog') as HTMLElement;
+    dialog.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
+    expect(onClose).toHaveBeenCalledOnce();
+    dispose();
+    dialog.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

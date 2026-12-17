@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush } from 'solid-js';
 import {
   formatMessageForSpeech,
   isTtsSupported,
@@ -109,6 +110,7 @@ describe('Web Speech TTS playback controller', () => {
     speakMessage('sharkfin:10', longBody);
 
     expect(cancelSpy).toHaveBeenCalledTimes(1);
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:10');
     expect(spoken).toHaveLength(1);
     expect(spoken[0].voice?.name).toBe('Default English');
@@ -117,27 +119,33 @@ describe('Web Speech TTS playback controller', () => {
     const firstUtt = spoken[0];
     firstUtt.onend?.({});
     expect(spoken).toHaveLength(2);
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:10');
 
     // Switching to a second message cancels previous without letting stale onend clear new state.
     toggleSpeakMessage('sharkfin:11', 'Short follow-up message.');
     expect(cancelSpy).toHaveBeenCalledTimes(2);
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:11');
     expect(spoken).toHaveLength(3);
 
     // Trigger stale onend from earlier message's chunk -> ignored!
     firstUtt.onend?.({});
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:11');
 
     // Toggle same speaking message -> stops immediately.
     toggleSpeakMessage('sharkfin:11', 'Short follow-up message.');
     expect(cancelSpy).toHaveBeenCalledTimes(3);
+    flush();
     expect(speakingMessageKey()).toBeNull();
 
     // New message finishes naturally on final onend.
     speakMessage('sharkfin:12', 'Done.');
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:12');
     spoken[3].onend?.({});
+    flush();
     expect(speakingMessageKey()).toBeNull();
 
     stopSpeaking();
@@ -149,9 +157,11 @@ describe('Web Speech TTS playback controller', () => {
     try {
       (window.speechSynthesis.getVoices as ReturnType<typeof vi.fn>).mockReturnValue([]);
       speakMessage('sharkfin:14', 'Testing missing Linux voice');
+      flush();
       expect(speakingMessageKey()).toBe('sharkfin:14');
 
       vi.advanceTimersByTime(1600);
+      flush();
       expect(speakingMessageKey()).toBeNull();
       expect(ttsError()).toEqual({
         key: 'sharkfin:14',
@@ -167,6 +177,7 @@ describe('Web Speech TTS playback controller', () => {
     vi.stubGlobal('speechSynthesis', undefined);
     expect(isTtsSupported()).toBe(false);
     speakMessage('sharkfin:13', 'Should no-op');
+    flush();
     expect(speakingMessageKey()).toBeNull();
   });
 });
@@ -274,6 +285,7 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
     });
 
     speakMessage('sharkfin:50', 'First sentence. Second sentence.');
+    flush();
     expect(speakingMessageKey()).toBe('sharkfin:50');
     expect(ttsLoadingMessageKey()).toBe('sharkfin:50');
 
@@ -299,6 +311,7 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
     });
     await flushMicrotasks();
 
+    flush();
     expect(ttsLoadingMessageKey()).toBeNull();
     expect(speakingMessageKey()).toBe('sharkfin:50');
     expect(createdSources).toHaveLength(1);
@@ -306,6 +319,7 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
 
     createdSources[0].onended?.();
     await flushMicrotasks();
+    flush();
     expect(speakingMessageKey()).toBeNull();
   });
 
@@ -323,13 +337,24 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
     });
 
     toggleSpeakMessage('sharkfin:51', 'Cancel during loading');
+    flush();
     expect(ttsLoadingMessageKey()).toBe('sharkfin:51');
     toggleSpeakMessage('sharkfin:51', 'Cancel during loading');
+    flush();
     expect(ttsLoadingMessageKey()).toBeNull();
     expect(speakingMessageKey()).toBeNull();
 
     await flushMicrotasks();
     expect(MockWorker.instances).toHaveLength(0);
+  });
+
+  it('stops on a second toggle in the same task, before Solid flushes', () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    toggleSpeakMessage('sharkfin:54', 'Twice');
+    toggleSpeakMessage('sharkfin:54', 'Twice');
+    flush();
+    expect(ttsLoadingMessageKey()).toBeNull();
+    expect(speakingMessageKey()).toBeNull();
   });
 
   it('falls back to Web Speech when manifest reports unavailable', async () => {
@@ -351,6 +376,7 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
 
     speakMessage('sharkfin:52', 'Fallback hello');
     await flushMicrotasks();
+    flush();
     expect(ttsLoadingMessageKey()).toBeNull();
     expect(speak).toHaveBeenCalledTimes(1);
     expect((speak.mock.calls[0][0] as FakeUtterance).text).toBe('Fallback hello');
@@ -374,6 +400,7 @@ describe('Self-hosted Kokoro WASM neural TTS controller', () => {
     MockWorker.instances[0].emit('message', { type: 'error', message: 'WASM download failed' });
     await flushMicrotasks();
 
+    flush();
     expect(ttsLoadingMessageKey()).toBeNull();
     expect(speakingMessageKey()).toBeNull();
     expect(ttsError()).toEqual({ key: 'sharkfin:53', message: 'WASM download failed' });

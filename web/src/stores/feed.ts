@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type {
   SharkfinClient,
   BroadcastMessage,
@@ -35,6 +35,10 @@ interface FeedStoreOptions {
 export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) {
   const [messages, setMessages] = createSignal<FeedMessage[]>([]);
   const [filter, setFilterSignal] = createSignal<FeedFilter>('all');
+  // Plain copy of the filter for loads and live messages: reads of filter() lag
+  // the write in setFilter until the next flush, and loads also start from
+  // effect callbacks, where a signal read would not be tracked anyway.
+  let mode: FeedFilter = 'all';
   const [hasMore, setHasMore] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
@@ -46,7 +50,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     setLoading(true);
     setLoadingOlder(false);
     try {
-      const res = await client.feed({ limit: PAGE_SIZE, mentionsOnly: filter() === 'mentions' });
+      const res = await client.feed({ limit: PAGE_SIZE, mentionsOnly: mode === 'mentions' });
       if (gen !== generation) return;
       setMessages(res.messages);
       setHasMore(res.hasMore);
@@ -71,7 +75,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
       const res = await client.feed({
         beforeId: oldest.id,
         limit: PAGE_SIZE,
-        mentionsOnly: filter() === 'mentions',
+        mentionsOnly: mode === 'mentions',
       });
       if (gen !== generation) return false;
       const known = new Set(messages().map((m) => m.id));
@@ -88,7 +92,8 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
   }
 
   function setFilter(next: FeedFilter): void {
-    if (next === filter()) return;
+    if (next === mode) return;
+    mode = next;
     setFilterSignal(next);
     setMessages([]);
     setHasMore(false);
@@ -96,15 +101,16 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
   }
 
   createEffect(
-    on(opts.active, (active) => {
+    () => opts.active(),
+    (active) => {
       if (active) void loadInitial();
-    }),
+    },
   );
 
   const onMessage = (raw: unknown) => {
     const msg = raw as BroadcastMessage;
     if (msg.id == null || msg.channelType === 'dm' || !opts.isFeedChannel(msg.channel)) return;
-    if (filter() === 'mentions' && !isMentioningUser(msg, opts.currentUsername?.() ?? '')) return;
+    if (mode === 'mentions' && !isMentioningUser(msg, opts.currentUsername?.() ?? '')) return;
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
       return [

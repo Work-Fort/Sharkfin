@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { createMemo, createRoot } from 'solid-js';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { Handle, Message as Msg, User } from '@workfort/sharkfin-client';
 import { MessageArea } from '../../src/components/message-area';
@@ -35,33 +35,37 @@ async function setup(body: string, opts: { handles?: Handle[]; feedMode?: boolea
   const el = document.createElement('div');
   document.body.appendChild(el);
   disposers.push(() => el.remove());
-  createRoot((dispose) => {
+  // The stores live in a root; the view is rendered outside it (render() flushes the first
+  // effects synchronously, and their writes are not allowed inside the root's body).
+  const { knownUsers, usersByName, handlesBySlug } = createRoot((dispose) => {
     disposers.push(dispose);
     const users = createUserStore(client);
     const store = createHandleStore(client);
-    const usersByName = createMemo(() => new Map(users.users().map((u) => [u.username, u])));
-    const handlesBySlug = createMemo(
-      () => new Map(store.handles().filter((h) => h.mode === 'exclusive').map((h) => [h.slug, h])),
-    );
-    const knownUsers = createMemo(
-      () => new Set([...users.users().map((u) => u.username), ...store.handles().map((h) => h.slug)]),
-    );
-    disposers.push(
-      render(
-        () => (
-          <MessageArea
-            channel="dev"
-            feedMode={opts.feedMode}
-            messages={[message]}
-            knownUsers={knownUsers()}
-            usersByName={usersByName()}
-            handlesBySlug={handlesBySlug()}
-          />
-        ),
-        el,
+    return {
+      usersByName: createMemo(() => new Map(users.users().map((u) => [u.username, u]))),
+      handlesBySlug: createMemo(
+        () => new Map(store.handles().filter((h) => h.mode === 'exclusive').map((h) => [h.slug, h])),
       ),
-    );
+      knownUsers: createMemo(
+        () => new Set([...users.users().map((u) => u.username), ...store.handles().map((h) => h.slug)]),
+      ),
+    };
   });
+  disposers.push(
+    render(
+      () => (
+        <MessageArea
+          channel="dev"
+          feedMode={opts.feedMode}
+          messages={[message]}
+          knownUsers={knownUsers()}
+          usersByName={usersByName()}
+          handlesBySlug={handlesBySlug()}
+        />
+      ),
+      el,
+    ),
+  );
   await flushPromises();
   const setHandles = async (next: Handle[]) => {
     handles = next;
