@@ -4,7 +4,7 @@ import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import '@voidable/ui';
 import type { Attachment } from '@workfort/sharkfin-client';
-import { MessageAttachments, QuestionImage, type RefreshLink } from '../../src/components/attachments';
+import { MessageAttachments, QuestionImage, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
 import { UploadTray } from '../../src/components/upload-tray';
 import type { UploadItem } from '../../src/stores/uploads';
 import { flushPromises } from '../helpers';
@@ -424,15 +424,23 @@ describe('Download beside audio and video', () => {
     await flushPromises();
     expect(el.querySelector('.sf-media-failed void-file-chip')).not.toBeNull();
     expect(el.querySelector('.sf-media-player__meta')).toBeNull();
+    // Marked, so the player's size limits don't narrow the failure card.
+    expect(el.querySelector('.sf-media-player')!.hasAttribute('data-failed')).toBe(true);
   });
 });
 
 describe("a question option's picture", () => {
   it('saves from a fresh download link under its name when Download is pressed in the large view', async () => {
     const refreshLink = links();
-    const el = renderInto(() => (
-      <QuestionImage attachment={image({ id: 'q1', filename: 'Option A.png' })} group="q-1" refreshLink={refreshLink} />
-    ));
+    let box!: HTMLDivElement;
+    const el = renderInto(() => {
+      const gallery = createQuestionGallery(() => ['q1'], refreshLink, () => box);
+      return (
+        <div ref={box}>
+          <QuestionImage attachment={image({ id: 'q1', filename: 'Option A.png' })} group="q-1" gallery={gallery} refreshLink={refreshLink} />
+        </div>
+      );
+    });
     const frame = el.querySelector('void-image')!;
     frame.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
     await vi.waitFor(() => expect(frame.getAttribute('download-src')).toMatch(/^http:\/\/h\/media\/q1\?disp=attachment/));

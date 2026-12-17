@@ -958,7 +958,12 @@ async function mediaShots(page: Page, msg: Locator, name: string): Promise<void>
       await page.setViewportSize({ width, height: size.height });
       await page.waitForTimeout(300);
       await msg.scrollIntoViewIfNeeded();
-      await msg.screenshot({ path: `${MEDIA_SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
+      // As wide as the pane: in a narrow one the files reach the message's own edge, which would cut off their border.
+      const [box, pane] = [await msg.boundingBox(), await page.locator('.sf-messages').boundingBox()];
+      await page.screenshot({
+        path: `${MEDIA_SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png`,
+        clip: { x: pane!.x, y: box!.y, width: pane!.width, height: box!.height },
+      });
     }
   }
   await page.setViewportSize(size);
@@ -1058,4 +1063,26 @@ test('says so below a clip when its download link cannot be had, and saves on a 
   await msg.getByRole('button', { name: `Download ${audio.name}` }).click();
   expect((await started).suggestedFilename()).toBe(audio.name);
   await expect(msg.locator('.sf-media-player').filter({ hasText: audio.name }).locator('.sf-media-player__error')).toHaveCount(0);
+});
+
+test('at a phone width a clip stays inside the window, flush with the row below it', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel);
+  const { video, audio } = await playable(page);
+  const zip: TestFile = { name: 'archive 2026.zip', mimeType: 'application/zip', buffer: Buffer.from('504b0506000000000000000000000000000000000000', 'hex') };
+  await post(channel, 'clips', [zip, await png(page, 'sunset.png', 640, 400), video, audio], layoutToken());
+  const msg = lastMessage(page);
+  await expect(msg.locator('.sf-media-player__meta')).toHaveCount(2);
+  // Narrowed with the message on screen, as a phone turned or a window dragged.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const clip of [audio, video]) {
+    const box = msg.locator('.sf-media-player').filter({ hasText: clip.name });
+    await expect(box.locator('.sf-media-player__meta')).toBeVisible();
+    await box.scrollIntoViewIfNeeded();
+    for (const el of [box.locator('void-player'), box.locator('void-player > :is(audio, video)')]) {
+      const [player, row] = [await el.boundingBox(), await box.locator('.sf-media-player__meta').boundingBox()];
+      expect(player!.x + player!.width, `${clip.name}: inside the window`).toBeLessThanOrEqual(390);
+      expect(Math.abs(player!.x + player!.width - (row!.x + row!.width)), `${clip.name}: flush with its row`).toBeLessThanOrEqual(1);
+    }
+  }
 });

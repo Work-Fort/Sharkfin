@@ -572,36 +572,60 @@ function ImageAttachment(props: ImageProps) {
   );
 }
 
-/** A question option's picture: shown large enough to compare, opens in the message's lightbox. */
+/** What a question's pictures share: one viewer, and the download links for all of them while it is open. */
+export interface QuestionGallery {
+  open: Accessor<boolean>;
+  setOpen: (open: boolean) => void;
+  link: (id: string) => Link | undefined;
+  save: (attachment: Attachment) => Promise<void>;
+}
+
+/**
+ * The viewer of a question's pictures, as a message's gallery: browsing to the next picture keeps it open, so every
+ * picture has its download link, and Download saves into the open dialog (`viewer`), the one part of the page not inert.
+ */
+export function createQuestionGallery(
+  ids: Accessor<string[]>,
+  refreshLink: RefreshLink | undefined,
+  viewer: () => Element,
+): QuestionGallery {
+  const [open, setOpen] = createSignal(false);
+  const downloads = createDownloadLinks(ids, open, refreshLink);
+  return {
+    open,
+    setOpen,
+    link: downloads.link,
+    async save(attachment) {
+      const link = await downloads.fresh(attachment.id);
+      if (link?.url) saveFile(link.url, attachment.filename, viewer());
+    },
+  };
+}
+
+/** A question option's picture: shown large enough to compare, opens in the question's viewer. */
 export function QuestionImage(props: {
   attachment: Attachment;
   group: string;
+  gallery: QuestionGallery;
   refreshLink?: RefreshLink;
   sender?: ViewerSender;
   caption?: string;
 }) {
-  let box!: HTMLDivElement;
-  const [open, setOpen] = createSignal(false);
-  const downloads = createDownloadLinks(() => [props.attachment.id], open, props.refreshLink);
-  // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
-  async function save(): Promise<void> {
-    const link = await downloads.fresh(props.attachment.id);
-    if (link?.url) saveFile(link.url, props.attachment.filename, box.querySelector('dialog[open]') ?? box);
-  }
   return (
-    <div ref={box} class="sf-question__image">
+    <div class="sf-question__image">
       <ImageAttachment
         attachment={props.attachment}
         group={props.group}
-        galleryOpen={open()}
-        onGalleryOpen={setOpen}
+        galleryOpen={props.gallery.open()}
+        onGalleryOpen={props.gallery.setOpen}
         refreshLink={props.refreshLink}
-        downloadLink={downloads.link(props.attachment.id)}
+        downloadLink={props.gallery.link(props.attachment.id)}
         sender={props.sender}
         caption={props.caption}
         onDownload={(e) => {
+          // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
           e.preventDefault();
-          void save();
+          void props.gallery.save(props.attachment);
         }}
       />
     </div>
@@ -658,7 +682,13 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   };
 
   return (
-    <div ref={box} class="sf-media-player" data-kind={props.kind} style={{ '--sf-media-ratio': ratio() }}>
+    <div
+      ref={box}
+      class="sf-media-player"
+      data-kind={props.kind}
+      data-failed={state.failed() ? '' : undefined}
+      style={{ '--sf-media-ratio': ratio() }}
+    >
       <void-player
         ref={(el: HTMLElement) => {
           player = el;

@@ -800,7 +800,7 @@ void-player.sf-media--unsized > video {
   object-fit: contain;
 }
 /* A clip with its name and Download below it, as a document has them beside it. The box is as wide as the player:
-   it takes the player's limits, and the row below never widens it. */
+   it takes the player's limits, and the row below never widens it. A failed clip's card keeps its own width. */
 .sf-media-player {
   display: inline-flex;
   flex-direction: column;
@@ -808,13 +808,13 @@ void-player.sf-media--unsized > video {
   min-inline-size: 0;
   max-inline-size: 100%;
 }
-.sf-media-player[data-kind='audio'] {
+.sf-media-player[data-kind='audio']:not([data-failed]) {
   inline-size: 24rem;
 }
-.sf-media-player[data-kind='video'] {
+.sf-media-player[data-kind='video']:not([data-failed]) {
   max-inline-size: min(100%, 30rem, var(--sf-video-height) * var(--sf-media-ratio, 100));
 }
-.sf-media-player[data-kind='video']:has(> .sf-media--portrait) {
+.sf-media-player[data-kind='video']:not([data-failed]):has(> .sf-media--portrait) {
   min-inline-size: min(100%, 13rem);
   max-inline-size: min(100%, max(13rem, 24rem * var(--sf-media-ratio)));
 }

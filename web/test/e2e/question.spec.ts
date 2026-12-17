@@ -1,6 +1,6 @@
 // Questions in chat (A2UI cards), against a real daemon: answer, lock, read-only, live update, pictures.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { mkdirSync } from 'fs';
+import { mkdirSync, readFileSync } from 'fs';
 import { getConfig, openScopeHost } from './scope-host';
 import { imageLoaded, png, request } from './files';
 
@@ -158,9 +158,11 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await page.goto('about:blank');
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
+  const bytes: Record<string, Buffer> = {};
   const colours = { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] } as const;
   for (const [i, name] of (['red.png', 'blue.png'] as const).entries()) {
     const f = await png(page, name, 640 + i * 10, 400, `rgb(${colours[name].join(',')})`);
+    bytes[name] = f.buffer;
     const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${name}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
@@ -213,8 +215,22 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   const download = await started;
   expect(download.url()).toContain('disp=attachment');
   expect(download.suggestedFilename()).toBe('red.png');
+  expect(readFileSync((await download.path())!).equals(bytes['red.png']!)).toBe(true);
+  // Next shows the second option's picture in the same viewer; its Download saves that one, not the first.
+  await viewer.getByRole('button', { name: 'Next' }).click();
+  await expect(viewer.locator('img[alt="blue.png"]').first()).toBeVisible();
+  await expect(save).toHaveAttribute('href', /disp=attachment/);
+  const second = page.waitForEvent('download');
+  await save.click();
+  const blue = await second;
+  expect(blue.url()).toContain('disp=attachment');
+  expect(blue.suggestedFilename()).toBe('blue.png');
+  expect(readFileSync((await blue.path())!).equals(bytes['blue.png']!)).toBe(true);
   const pressed = await page.evaluate(() => (window as unknown as { sfSaves: Array<{ download: string; target: string | null }> }).sfSaves);
-  expect(pressed).toEqual([{ download: 'red.png', target: null }]);
+  expect(pressed).toEqual([
+    { download: 'red.png', target: null },
+    { download: 'blue.png', target: null },
+  ]);
   expect(tabs).toEqual([]);
   expect(page.url()).toBe(url);
   await page.keyboard.press('Escape');
