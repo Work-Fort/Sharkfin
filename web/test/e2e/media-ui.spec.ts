@@ -907,3 +907,155 @@ test.describe('commands from outside the page', () => {
     });
   }
 });
+
+// Every file of a message can be saved, whatever it is: a file card, a document's Download, an image's viewer,
+// and the Download below a clip. Each saves from a fresh download link under the file's own name, in the same window.
+
+/** Records the attributes of each link the page presses to save a file, before it is gone again. */
+async function recordSaves(page: Page): Promise<() => Promise<Array<{ href: string; download: string | null; target: string | null }>>> {
+  await page.addInitScript(() => {
+    const saves: Array<{ href: string; download: string | null; target: string | null }> = [];
+    Object.assign(window, { sfSaves: saves });
+    document.addEventListener(
+      'click',
+      (e) => {
+        const a = (e.composedPath()[0] as Element | undefined)?.closest?.('a[download]') as HTMLAnchorElement | null;
+        if (a?.hidden) saves.push({ href: a.href, download: a.getAttribute('download'), target: a.getAttribute('target') });
+      },
+      true,
+    );
+  });
+  return () => page.evaluate(() => (window as unknown as { sfSaves: never[] }).sfSaves.slice());
+}
+
+/** A clip of each kind this browser can play, under a long name. */
+async function playable(page: Page): Promise<{ video: TestFile; audio: TestFile }> {
+  const can = (tag: string, type: string) =>
+    page.evaluate(([t, m]) => (document.createElement(t!) as HTMLMediaElement).canPlayType(m!) !== '', [tag, type]);
+  const video = (await can('video', H264.mimeType)) ? H264 : CLIP;
+  const audio = (await can('audio', TONE.mimeType)) ? TONE : VOICE;
+  test.skip(!(await can('video', video.mimeType)) || !(await can('audio', audio.mimeType)), 'this browser build has no codec for it');
+  const ext = (f: TestFile) => f.name.slice(f.name.lastIndexOf('.'));
+  return {
+    video: { ...video, name: `Quarterly planning walkthrough – recorded on the seventeenth of December${ext(video)}` },
+    audio: { ...audio, name: `Voice note from the stand-up about the attachment download links${ext(audio)}` },
+  };
+}
+
+const MEDIA_SHOTS = process.env.MEDIA_SHOTS_DIR;
+
+/** The message in both colour schemes, at the window's width and at a phone's, for a person to look at. */
+async function mediaShots(page: Page, msg: Locator, name: string): Promise<void> {
+  if (!MEDIA_SHOTS) return;
+  const size = page.viewportSize()!;
+  await page.mouse.move(0, 0);
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+      document.documentElement.dataset.voidTheme = 'aurora';
+    }, theme);
+    for (const [label, width] of [['desktop', size.width], ['narrow', 390]] as const) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.waitForTimeout(300);
+      await msg.scrollIntoViewIfNeeded();
+      await msg.screenshot({ path: `${MEDIA_SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
+    }
+  }
+  await page.setViewportSize(size);
+}
+
+test('saves every kind of file of a message under its own name from a fresh download link', async ({ page }) => {
+  const saves = await recordSaves(page);
+  const channel = await newChannel();
+  await open(page, channel);
+  const { video, audio } = await playable(page);
+  const zip: TestFile = { name: 'archive 2026.zip', mimeType: 'application/zip', buffer: Buffer.from('504b0506000000000000000000000000000000000000', 'hex') };
+  const doc: TestFile = { name: 'release notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n\nAll files download.\n') };
+  const picture = await png(page, 'sunset.png', 640, 400);
+  await post(channel, 'everything', [zip, doc, picture, video, audio], layoutToken());
+  const msg = lastMessage(page);
+  await imageLoaded(msg.locator('void-image > img'));
+
+  // The players' own menus don't offer a download of their own.
+  const media = msg.locator('void-player > :is(video, audio)');
+  await expect(media).toHaveCount(2);
+  for (const m of await media.all()) await expect(m).toHaveAttribute('controlslist', 'nodownload');
+  await expect(msg.locator('.sf-media-player__meta')).toHaveCount(2);
+  await mediaShots(page, msg, 'all-kinds');
+
+  const url = page.url();
+  const tabs: Page[] = [];
+  page.context().on('page', (p) => tabs.push(p));
+  const expectSaved = async (file: TestFile, press: () => Promise<void>) => {
+    const started = page.waitForEvent('download');
+    await press();
+    const download = await started;
+    expect(download.url(), file.name).toContain('disp=attachment');
+    expect(download.suggestedFilename()).toBe(file.name);
+    expect(readFileSync((await download.path())!).equals(file.buffer), file.name).toBe(true);
+  };
+  await expectSaved(zip, () => msg.getByLabel(`Download ${zip.name}`, { exact: true }).click());
+  await expectSaved(doc, () => msg.locator('.sf-doc-file').getByRole('button', { name: `Download ${doc.name}` }).click());
+  for (const clip of [video, audio]) {
+    const button = msg.getByRole('button', { name: `Download ${clip.name}` });
+    // Below its own player, inside the player's width.
+    const box = msg.locator('.sf-media-player').filter({ hasText: clip.name });
+    const [player, row] = [await box.locator('void-player').boundingBox(), await box.locator('.sf-media-player__meta').boundingBox()];
+    expect(row!.y).toBeGreaterThanOrEqual(player!.y + player!.height - 1);
+    expect(row!.x + row!.width).toBeLessThanOrEqual(player!.x + player!.width + 1);
+    await expectSaved(clip, () => button.click());
+  }
+  await msg.getByRole('button', { name: `View image: ${picture.name}` }).click();
+  const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+  const save = viewer.getByRole('link', { name: 'Download image' });
+  await expect(save).toHaveAttribute('href', /disp=attachment/);
+  await expectSaved(picture, () => save.click());
+  await page.keyboard.press('Escape');
+
+  // Pressed links: the fresh link, the file's name, and no new window (Scope follows them only in place).
+  const pressed = await saves();
+  expect(pressed.map((s) => s.download)).toEqual([doc.name, video.name, audio.name, picture.name]);
+  for (const s of pressed) {
+    expect(s.href).toContain('disp=attachment');
+    expect(s.target).toBeNull();
+  }
+  expect(tabs).toEqual([]);
+  expect(page.url()).toBe(url);
+});
+
+test('says so below a clip when its download link cannot be had, and saves on a later press', async ({ page }) => {
+  let refuse = true;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      try {
+        const msg = JSON.parse(String(m));
+        if (refuse && msg.type === 'attachment_urls' && msg.d?.disposition === 'attachment') {
+          ws.send(JSON.stringify({ type: 'error', ref: msg.ref, ok: false, d: { message: 'unavailable' } }));
+          return;
+        }
+      } catch {
+        // Not ours to read.
+      }
+      server.send(m);
+    });
+    server.onMessage((m) => ws.send(m));
+  });
+  const channel = await newChannel();
+  await open(page, channel);
+  const { video, audio } = await playable(page);
+  await post(channel, 'clips', [video, audio], layoutToken());
+  const msg = lastMessage(page);
+  for (const clip of [video, audio]) {
+    const box = msg.locator('.sf-media-player').filter({ hasText: clip.name });
+    await box.getByRole('button', { name: `Download ${clip.name}` }).click();
+    await expect(box.locator('.sf-media-player__error')).toHaveText("Couldn't get this file. Try again.");
+    await expect(box.locator('void-player')).toBeVisible();
+  }
+  await mediaShots(page, msg, 'download-failed');
+  refuse = false;
+  const started = page.waitForEvent('download');
+  await msg.getByRole('button', { name: `Download ${audio.name}` }).click();
+  expect((await started).suggestedFilename()).toBe(audio.name);
+  await expect(msg.locator('.sf-media-player').filter({ hasText: audio.name }).locator('.sf-media-player__error')).toHaveCount(0);
+});

@@ -54,7 +54,7 @@ async function settled(page: Page): Promise<void> {
   });
 }
 
-async function shot(page: Page, name: string): Promise<void> {
+async function shot(page: Page, name: string, target?: Locator): Promise<void> {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   const size = page.viewportSize()!;
@@ -68,6 +68,10 @@ async function shot(page: Page, name: string): Promise<void> {
     for (const [label, width] of [['desktop', size.width], ['narrow', 390]] as const) {
       await page.setViewportSize({ width, height: size.height });
       await settled(page);
+      if (target) {
+        await target.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
+        continue;
+      }
       const row = card(page).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " sf-msg ")][1]');
       expect(await row.evaluate((el) => el.matches(':hover')), 'pointer off the row').toBe(false);
       await row.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}-${label}.png` });
@@ -137,6 +141,19 @@ test('several: checkboxes and Submit; other: its own send button', async ({ page
 });
 
 test('pictures: each option shows its image; opening it never chooses', async ({ page }) => {
+  // The links the page presses to save a file, as Scope sees them.
+  await page.addInitScript(() => {
+    const saves: Array<{ download: string | null; target: string | null }> = [];
+    Object.assign(window, { sfSaves: saves });
+    document.addEventListener(
+      'click',
+      (e) => {
+        const a = (e.composedPath()[0] as Element | undefined)?.closest?.('a[download]') as HTMLAnchorElement | null;
+        if (a?.hidden) saves.push({ download: a.getAttribute('download'), target: a.getAttribute('target') });
+      },
+      true,
+    );
+  });
   const channel = await newChannel();
   await page.goto('about:blank');
   const { daemonAddr } = getConfig();
@@ -178,6 +195,22 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await card(page).getByRole('button', { name: /View image/ }).first().click();
   const viewer = page.getByRole('dialog', { name: 'Image viewer' });
   await expect(viewer).toBeVisible();
+  // Download in the viewer saves the original under its own name from a fresh link, in the same window.
+  const save = viewer.getByRole('link', { name: 'Download image' });
+  await expect(save).toHaveAttribute('href', /disp=attachment/);
+  await shot(page, 'picture-viewer', viewer);
+  const tabs: Page[] = [];
+  page.context().on('page', (p) => tabs.push(p));
+  const url = page.url();
+  const started = page.waitForEvent('download');
+  await save.click();
+  const download = await started;
+  expect(download.url()).toContain('disp=attachment');
+  expect(download.suggestedFilename()).toBe('red.png');
+  const pressed = await page.evaluate(() => (window as unknown as { sfSaves: Array<{ download: string; target: string | null }> }).sfSaves);
+  expect(pressed).toEqual([{ download: 'red.png', target: null }]);
+  expect(tabs).toEqual([]);
+  expect(page.url()).toBe(url);
   await page.keyboard.press('Escape');
   await expect(viewer).toBeHidden();
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');

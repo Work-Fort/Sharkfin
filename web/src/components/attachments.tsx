@@ -106,6 +106,21 @@ function createInlineLink(attachment: Accessor<Attachment>, refreshLink: Refresh
   };
 }
 
+/**
+ * Saves a file from a link under its own name, through a link pressed in the page: in the same window, without
+ * target="_blank", so that Scope Desktop and Android see the navigation and download it. The link is placed in `into`,
+ * which must not be inert (in an open lightbox, the lightbox).
+ */
+function saveFile(url: string, filename: string, into: Element): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.hidden = true;
+  into.append(a);
+  a.click();
+  a.remove();
+}
+
 /** A file with its name, size and download link. */
 function FileDownload(props: FileProps) {
   let chip!: HTMLElement & { updateComplete?: Promise<unknown> };
@@ -306,14 +321,8 @@ function DocumentFile(props: DocumentFileProps) {
       return;
     }
     setError('');
-    const a = document.createElement('a');
-    a.href = link.url;
-    a.download = props.attachment.filename;
-    a.hidden = true;
     // In the open lightbox, the one part of the page that isn't inert.
-    (lightbox?.querySelector('void-lightbox-content') ?? box).append(a);
-    a.click();
-    a.remove();
+    saveFile(link.url, props.attachment.filename, lightbox?.querySelector('void-lightbox-content') ?? box);
   }
 
   const viewButton = (
@@ -571,17 +580,29 @@ export function QuestionImage(props: {
   sender?: ViewerSender;
   caption?: string;
 }) {
+  let box!: HTMLDivElement;
   const [open, setOpen] = createSignal(false);
+  const downloads = createDownloadLinks(() => [props.attachment.id], open, props.refreshLink);
+  // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
+  async function save(): Promise<void> {
+    const link = await downloads.fresh(props.attachment.id);
+    if (link?.url) saveFile(link.url, props.attachment.filename, box.querySelector('dialog[open]') ?? box);
+  }
   return (
-    <div class="sf-question__image">
+    <div ref={box} class="sf-question__image">
       <ImageAttachment
         attachment={props.attachment}
         group={props.group}
         galleryOpen={open()}
         onGalleryOpen={setOpen}
         refreshLink={props.refreshLink}
+        downloadLink={downloads.link(props.attachment.id)}
         sender={props.sender}
         caption={props.caption}
+        onDownload={(e) => {
+          e.preventDefault();
+          void save();
+        }}
       />
     </div>
   );
@@ -612,6 +633,23 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
     const { width, height } = props.attachment;
     return width && height ? width / height : undefined;
   };
+  const [error, setError] = createSignal('');
+  let box!: HTMLDivElement;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  // The player's own menu doesn't offer it (controlsList), as its link opens the file rather than saving it.
+  async function download(): Promise<void> {
+    const link = (await props.refreshLink?.(props.attachment.id, 'attachment')) ?? null;
+    if (disposed) return;
+    if (!link?.url) {
+      setError("Couldn't get this file. Try again.");
+      return;
+    }
+    setError('');
+    saveFile(link.url, props.attachment.filename, box);
+  }
   const mediaClass = () => {
     const r = ratio();
     if (props.kind === 'audio') return 'sf-media';
@@ -620,13 +658,13 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   };
 
   return (
-    <>
+    <div ref={box} class="sf-media-player" data-kind={props.kind} style={{ '--sf-media-ratio': ratio() }}>
       <void-player
         ref={(el: HTMLElement) => {
           player = el;
         }}
         class={mediaClass()}
-        style={{ display: state.failed() ? 'none' : undefined, '--sf-media-ratio': ratio() }}
+        style={{ display: state.failed() ? 'none' : undefined }}
         expires={state.link().urlExpiresAt ?? ''}
         on:void-expire={(e: CustomEvent<{ reason: string }>) =>
           e.detail.reason === 'error' ? state.loadFailed() : state.expiring()
@@ -640,6 +678,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
                 media = el;
               }}
               controls
+              controlslist="nodownload"
               preload={preload()}
               aria-label={props.attachment.filename}
               on:loadedmetadata={() => state.loaded()}
@@ -653,6 +692,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
               media = el;
             }}
             controls
+            controlslist="nodownload"
             playsinline
             preload="metadata"
             aria-label={props.attachment.filename}
@@ -664,7 +704,28 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
           />
         </Show>
       </void-player>
-      <Show when={state.failed()}>
+      {/* Once the clip has failed, the failure card offers the file instead. */}
+      <Show
+        when={state.failed()}
+        fallback={
+          <div class="sf-media-player__meta">
+            <span class="sf-media-player__name">{props.attachment.filename}</span>
+            <void-button
+              size="sm"
+              variant="ghost"
+              aria-label={`Download ${props.attachment.filename}`}
+              on:void-click={() => void download()}
+            >
+              Download
+            </void-button>
+            <Show when={error()}>
+              <span class="sf-media-player__error" role="status">
+                {error()}
+              </span>
+            </Show>
+          </div>
+        }
+      >
         <MediaFailed
           kind={props.kind}
           attachment={props.attachment}
@@ -672,7 +733,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
           onRetry={() => void state.retry()}
         />
       </Show>
-    </>
+    </div>
   );
 }
 
@@ -779,14 +840,8 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
     const link = await downloads.fresh(id);
     const attachment = byId().get(id);
     if (!link?.url || !attachment) return;
-    const a = document.createElement('a');
-    a.href = link.url;
-    a.download = attachment.filename;
-    a.hidden = true;
     // In the open lightbox, the one part of the page that isn't inert.
-    (files.querySelector('dialog[open]') ?? files).append(a);
-    a.click();
-    a.remove();
+    saveFile(link.url, attachment.filename, files.querySelector('dialog[open]') ?? files);
   }
 
   return (
@@ -842,10 +897,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                   <PlayerAttachment kind="video" attachment={attachment()} refreshLink={props.refreshLink} />
                 </Match>
                 <Match when={kind() === 'audio'}>
-                  <div class="sf-media-audio">
-                    <span class="sf-media-audio__name">{attachment().filename}</span>
-                    <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
-                  </div>
+                  <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
                 </Match>
               </Switch>
             );
