@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A question in chat: an A2UI card (the strict Voidable A2UI surface) built from the message's `a2ui_prompt`.
-import { Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
-import { render } from 'solid-js/web';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { render, type JSX } from '@solidjs/web';
 import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatTime } from '../lib/date';
 import {
@@ -115,7 +115,7 @@ export function QuestionCard(props: QuestionCardProps) {
   }
 
   let surface: SurfaceElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     loadQuestionSurface().then(
       (mod) => {
         if (!host.isConnected && !host.parentNode) return;
@@ -145,20 +145,27 @@ export function QuestionCard(props: QuestionCardProps) {
       () => setFailed(true),
     );
   });
-  createEffect(() => {
-    const p = payload();
-    // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
-    if (surface) surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
-  });
+  createEffect(
+    () => payload(),
+    (p) => {
+      // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
+      if (surface) surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
+    },
+  );
+
+  // Not reactive state: setSending(true) is only seen after the next flush, and a second
+  // action dispatched before then (a double click) must still be refused.
+  let answering = false;
 
   async function answer(name: string, context: Record<string, unknown>): Promise<void> {
     // Checked and set before anything waits: a double click sends once.
-    if (!interactive() || props.messageId == null || !props.onAnswer) return;
+    if (answering || !interactive() || props.messageId == null || !props.onAnswer) return;
     const req = answerFromAction(props.prompt, name, context);
     if ('error' in req) {
       setError(req.error);
       return;
     }
+    answering = true;
     setSending(true);
     setError('');
     try {
@@ -168,6 +175,7 @@ export function QuestionCard(props: QuestionCardProps) {
     } catch (err) {
       setError(errorText(err));
     } finally {
+      answering = false;
       setSending(false);
     }
   }
@@ -176,14 +184,16 @@ export function QuestionCard(props: QuestionCardProps) {
 
   return (
     <div
-      class="sf-question"
-      classList={{
-        'sf-question--locked': Boolean(response()),
-        'sf-question--readonly': !allowed(),
-        'sf-question--pictures': props.prompt.options.some((o) => o.image),
-      }}
+      class={[
+        'sf-question',
+        {
+          'sf-question--locked': Boolean(response()),
+          'sf-question--readonly': !allowed(),
+          'sf-question--pictures': props.prompt.options.some((o) => o.image),
+        },
+      ]}
       data-question-state={response() ? 'answered' : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
-      aria-busy={sending() || undefined}
+      aria-busy={sending() ? 'true' : undefined}
     >
       <Show when={!ready() || failed()}>{props.fallback}</Show>
       <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`Question: ${props.prompt.question}`} />

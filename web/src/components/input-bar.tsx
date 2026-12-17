@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
@@ -19,6 +19,7 @@ import {
 } from '../lib/mentions';
 import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
+import { domEvent, voidEvents } from '../lib/void-events';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
 
@@ -83,12 +84,17 @@ export function InputBar(props: InputBarProps) {
     requestUpdate?: () => void;
   };
 
-  const [draft, setDraft] = createSignal('');
+  // Not a signal: nothing renders it, and the handlers that read it often do so right after writing it.
+  let draft = '';
+  /** props.channel as of the last channel change, for effect callbacks (which don't track what they read). */
+  let activeChannel = '';
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
   const [dismissedKey, setDismissedKey] = createSignal('');
   let lastSelection: { start: number; end: number } | null = null;
   let lastHandledInsertSeq = 0;
-  const [isTouchInput, setIsTouchInput] = createSignal(detectTouchPrimary());
+  /** isTouchInput() as of the last write, for imperative code (a signal read lags a write, and tracks). */
+  let touchInput = detectTouchPrimary();
+  const [isTouchInput, setIsTouchInput] = createSignal(touchInput);
   const [isNarrowViewport, setIsNarrowViewport] = createSignal(detectCompactViewport());
   const maxRows = () => (isTouchInput() || isNarrowViewport() ? 3 : 5);
   const voiceApi = getWorkFortVoice();
@@ -122,11 +128,17 @@ export function InputBar(props: InputBarProps) {
   const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
   const canSendFilesOnly = () => props.uploads?.canSend(props.channel, '') ?? false;
 
-  const [refusals, setRefusals] = createSignal<Refusal[]>([]);
+  const [refusals, setRefusalsSignal] = createSignal<Refusal[]>([]);
+  /** What refusals() will be once written: one drop can be refused twice before Solid flushes (void-reject, void-files). */
+  let shownRefusals: Refusal[] = [];
+  const setRefusals = (next: Refusal[]) => {
+    shownRefusals = next;
+    setRefusalsSignal(next);
+  };
   let sameBatch = false;
   /** Says why files weren't attached. Replaces what earlier files left, but not the rest of one drop. */
   const refuse = (refused: { file: File; message: string }[]) => {
-    const next = sameBatch ? refusals().map((r) => ({ ...r, names: [...r.names] })) : [];
+    const next = sameBatch ? shownRefusals.map((r) => ({ ...r, names: [...r.names] })) : [];
     for (const { file, message } of refused) {
       const same = next.find((r) => r.message === message);
       if (same) same.names.push(file.name);
@@ -138,7 +150,11 @@ export function InputBar(props: InputBarProps) {
       sameBatch = false;
     });
   };
-  createEffect(on(() => props.channel, () => setRefusals([]), { defer: true }));
+  createEffect(
+    () => props.channel,
+    () => setRefusals([]),
+    { defer: true },
+  );
 
   // The upload queue counts the files: the dropzone would give the one place to a file the queue then refuses.
   const refusalMessage = (reason: 'type' | 'size' | 'count') => {
@@ -190,7 +206,7 @@ export function InputBar(props: InputBarProps) {
 
   // Sync saved draft and focus composer when switching channels or when focusTrigger updates.
   const applyComposeValue = (value: string) => {
-    setDraft(value);
+    draft = value;
     if (composeEl) {
       if (!value && composeEl.clear) {
         composeEl.clear();
@@ -215,7 +231,7 @@ export function InputBar(props: InputBarProps) {
     Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
 
   const focusComposer = () => {
-    if (isTouchInput() || hasOpenModal()) return;
+    if (touchInput || hasOpenModal()) return;
     const focusNow = () => {
       if (hasOpenModal()) return;
       const ta = getTextarea();
@@ -229,44 +245,51 @@ export function InputBar(props: InputBarProps) {
     queueMicrotask(focusNow);
   };
 
-  createEffect(() => {
-    const ch = props.channel;
-    lastSelection = null;
-    setTrigger(null);
-    setDismissedKey('');
-    const saved = ch ? loadDraft(ch) : '';
-    applyComposeValue(saved);
-    queueMicrotask(() => {
-      if (props.channel === ch && draft() === saved) {
-        applyComposeValue(saved);
-        focusComposer();
-      }
-    });
-  });
+  createEffect(
+    () => props.channel,
+    (ch) => {
+      activeChannel = ch;
+      lastSelection = null;
+      setTrigger(null);
+      setDismissedKey('');
+      const saved = ch ? loadDraft(ch) : '';
+      applyComposeValue(saved);
+      queueMicrotask(() => {
+        if (activeChannel === ch && draft === saved) {
+          applyComposeValue(saved);
+          focusComposer();
+        }
+      });
+    },
+  );
 
   // A failed send puts its text back in the saved draft: show it if that channel is open.
   createEffect(
-    on(
-      restoredDraft,
-      (restored) => {
-        if (!restored || restored.channel !== props.channel) return;
-        lastSelection = null;
-        setTrigger(null);
-        applyComposeValue(loadDraft(props.channel));
-      },
-      { defer: true },
-    ),
+    restoredDraft,
+    (restored) => {
+      if (!restored || restored.channel !== activeChannel) return;
+      lastSelection = null;
+      setTrigger(null);
+      applyComposeValue(loadDraft(activeChannel));
+    },
+    { defer: true },
   );
 
-  createEffect(() => {
-    const seq = props.focusTrigger;
-    if (seq != null && seq > 0) {
-      focusComposer();
-    }
+  createEffect(
+    () => props.focusTrigger,
+    (seq) => {
+      if (seq != null && seq > 0) focusComposer();
+    },
+  );
+
+  // The keys attribute too, as before (the typings only allow the property, an object): for a Voidable that reads it.
+  createEffect(isTouchInput, (touch) => {
+    if (touch) composeEl?.setAttribute('keys', '{"send":[]}');
+    else composeEl?.removeAttribute('keys');
   });
 
   const insertTextAtCursor = (snippet: string, explicitRange?: { start: number; end: number }) => {
-    const currentText = composeEl?.value ?? draft();
+    const currentText = composeEl?.value ?? draft;
     const fallbackPos = currentText.length;
     const rawStart = explicitRange?.start ?? lastSelection?.start ?? fallbackPos;
     const rawEnd = explicitRange?.end ?? lastSelection?.end ?? rawStart;
@@ -281,8 +304,8 @@ export function InputBar(props: InputBarProps) {
 
     setTrigger(null);
     setDismissedKey('');
-    setDraft(nextText);
-    saveDraft(props.channel, nextText);
+    draft = nextText;
+    saveDraft(activeChannel, nextText);
     lastSelection = { start: nextCaret, end: nextCaret };
 
     if (typeof composeEl?.replaceRange === 'function') {
@@ -305,12 +328,14 @@ export function InputBar(props: InputBarProps) {
     }
   };
 
-  createEffect(() => {
-    const req = props.insertRequest;
-    if (!req || req.seq <= 0 || req.seq === lastHandledInsertSeq || !req.text) return;
-    lastHandledInsertSeq = req.seq;
-    insertTextAtCursor(req.text);
-  });
+  createEffect(
+    () => props.insertRequest,
+    (req) => {
+      if (!req || req.seq <= 0 || req.seq === lastHandledInsertSeq || !req.text) return;
+      lastHandledInsertSeq = req.seq;
+      insertTextAtCursor(req.text);
+    },
+  );
 
   const syncTrigger = (value: string, explicitCaret?: number) => {
     const ta = getTextarea();
@@ -327,12 +352,12 @@ export function InputBar(props: InputBarProps) {
   const selectSuggestion = (value: string) => {
     const active = trigger();
     if (!active || !value) return;
-    const currentText = composeEl?.value ?? draft();
+    const currentText = composeEl?.value ?? draft;
     const { text, caret } = applyCompletion(currentText, active, value);
 
     setTrigger(null);
     setDismissedKey('');
-    setDraft(text);
+    draft = text;
     saveDraft(props.channel, text);
     lastSelection = { start: caret, end: caret };
 
@@ -368,7 +393,7 @@ export function InputBar(props: InputBarProps) {
     });
   };
 
-  onMount(() => {
+  onSettled(() => {
     const mqlTouch =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(hover: none) and (pointer: coarse)')
@@ -381,7 +406,10 @@ export function InputBar(props: InputBarProps) {
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(max-width: 640px)')
         : null;
-    const onPointerChange = () => setIsTouchInput(detectTouchPrimary());
+    const onPointerChange = () => {
+      touchInput = detectTouchPrimary();
+      setIsTouchInput(touchInput);
+    };
     const onViewportChange = () => setIsNarrowViewport(detectCompactViewport());
     mqlTouch?.addEventListener?.('change', onPointerChange);
     mqlFine?.addEventListener?.('change', onPointerChange);
@@ -390,12 +418,12 @@ export function InputBar(props: InputBarProps) {
       setVoiceStatus(status);
     });
 
-    onCleanup(() => {
+    return () => {
       mqlTouch?.removeEventListener?.('change', onPointerChange);
       mqlFine?.removeEventListener?.('change', onPointerChange);
       mqlNarrow?.removeEventListener?.('change', onViewportChange);
       unsubscribeVoice?.();
-    });
+    };
   });
 
   return (
@@ -433,7 +461,7 @@ export function InputBar(props: InputBarProps) {
                     size="sm"
                     variant="ghost"
                     onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                    on:void-click={() => voiceApi?.cancel?.()}
+                    ref={voidEvents('void-button', { 'void-click': () => voiceApi?.cancel?.() })}
                   >
                     Cancel
                   </void-button>
@@ -461,7 +489,7 @@ export function InputBar(props: InputBarProps) {
             </For>
           </void-alert-description>
           <void-alert-close>
-            <button type="button" aria-label="Dismiss" on:click={() => setRefusals([])}>×</button>
+            <button type="button" aria-label="Dismiss" onClick={() => setRefusals([])}>×</button>
           </void-alert-close>
         </void-alert>
       </Show>
@@ -470,14 +498,15 @@ export function InputBar(props: InputBarProps) {
         paste
         disabled={!canAttach()}
         max-size={props.media?.maxUploadBytes() ?? 0}
-        on:void-reject={(e: CustomEvent<{ rejected: { file: File; reason: 'type' | 'size' | 'count' }[] }>) =>
-          refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) })))
-        }
-        on:void-files={(e: CustomEvent<{ files: File[] }>) => {
-          if (!canAttach()) return;
-          refuse(props.uploads!.add(props.channel, e.detail.files).rejected);
-          focusComposer();
-        }}
+        ref={voidEvents('void-dropzone', {
+          'void-reject': (e) =>
+            refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) }))),
+          'void-files': (e) => {
+            if (!canAttach()) return;
+            refuse(props.uploads!.add(props.channel, e.detail.files).rejected);
+            focusComposer();
+          },
+        })}
       >
         <UploadTray
           items={files()}
@@ -486,99 +515,105 @@ export function InputBar(props: InputBarProps) {
         />
         <div class="sf-input__row">
           <void-compose-input
-            ref={(el: HTMLElement) => { composeEl = el as typeof composeEl; }}
+            ref={[
+              (el: HTMLElement) => {
+                composeEl = el as typeof composeEl;
+              },
+              voidEvents('void-compose-input', {
+                'void-input': (e) => {
+                  const val = e.detail.value ?? '';
+                  draft = val;
+                  saveDraft(props.channel, val);
+                  const ta = getTextarea();
+                  const caret =
+                    typeof composeEl?.selectionStart === 'number'
+                      ? composeEl.selectionStart
+                      : typeof ta?.selectionStart === 'number'
+                        ? ta.selectionStart
+                        : val.length;
+                  const selEnd =
+                    typeof composeEl?.selectionEnd === 'number'
+                      ? composeEl.selectionEnd
+                      : typeof ta?.selectionEnd === 'number'
+                        ? ta.selectionEnd
+                        : caret;
+                  lastSelection = { start: caret, end: selEnd };
+                  if (e.detail.composing) return;
+                  syncTrigger(val, caret);
+                },
+                'void-selection-change': (e) => {
+                  const val = composeEl?.value ?? draft;
+                  lastSelection = {
+                    start: e.detail.selectionStart,
+                    end: e.detail.selectionEnd ?? e.detail.selectionStart,
+                  };
+                  syncTrigger(val, e.detail.selectionStart);
+                },
+                'void-select': (e) => {
+                  selectSuggestion(e.detail.value);
+                },
+                'void-close': (e) => {
+                  // Also fired for a list that isOpen() closed itself.
+                  const reason = e.detail?.reason;
+                  const active = trigger();
+                  // After "select", void-select still needs the trigger and clears it.
+                  if (!active || !isOpen() || reason === 'select') return;
+                  // Escape closes it for this word. Anything else (a click, a dialog, focus) closes it until
+                  // the text changes; isOpen() has to follow, or it could never open the list again.
+                  if (reason === 'escape') setDismissedKey(`${active.kind}:${active.start}`);
+                  else setTrigger(null);
+                },
+                'void-submit': (e) => {
+                  if (sendBlocker()) {
+                    e.preventDefault();
+                    return;
+                  }
+                  const text = e.detail.value.trim();
+                  setRefusals([]);
+                  lastSelection = null;
+                  draft = '';
+                  clearDraft(props.channel);
+                  setTrigger(null);
+                  setDismissedKey('');
+                  if (text || canSendFilesOnly()) props.onSend(text);
+                },
+              }),
+              // Native on the element, as before: ahead of the dropzone's own paste handling further up.
+              domEvent('paste', (e) => {
+                const pasted = e.clipboardData?.getData('text/plain') ?? '';
+                const shortRef = formatPastedPermalink(pasted);
+                if (!shortRef) return;
+                e.preventDefault();
+                const ta = getTextarea();
+                const currentText = composeEl?.value ?? draft;
+                const start =
+                  typeof composeEl?.selectionStart === 'number'
+                    ? composeEl.selectionStart
+                    : typeof ta?.selectionStart === 'number'
+                      ? ta.selectionStart
+                      : lastSelection?.start ?? currentText.length;
+                const end =
+                  typeof composeEl?.selectionEnd === 'number'
+                    ? composeEl.selectionEnd
+                    : typeof ta?.selectionEnd === 'number'
+                      ? ta.selectionEnd
+                      : lastSelection?.end ?? start;
+                insertTextAtCursor(shortRef, { start, end });
+              }),
+            ]}
             class="sf-compose"
             inline
             rows={1}
-            attr:max-rows={maxRows()}
+            max-rows={maxRows()}
             prop:maxRows={maxRows()}
             aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
             placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-            attr:open={isOpen() ? '' : undefined}
+            open={isOpen()}
             prop:open={isOpen()}
             enterkeyhint={isTouchInput() ? 'enter' : undefined}
-            attr:data-wf-voice={voiceAvailable() ? 'custom' : undefined}
-            attr:allow-empty={canSendFilesOnly() ? '' : undefined}
-            attr:keys={isTouchInput() ? '{"send":[]}' : undefined}
+            data-wf-voice={voiceAvailable() ? 'custom' : undefined}
+            allow-empty={canSendFilesOnly()}
             prop:keys={isTouchInput() ? { send: [] } : null}
-            on:void-input={(e: CustomEvent<{ value: string; composing?: boolean }>) => {
-              const val = e.detail.value ?? '';
-              setDraft(val);
-              saveDraft(props.channel, val);
-              const ta = getTextarea();
-              const caret =
-                typeof composeEl?.selectionStart === 'number'
-                  ? composeEl.selectionStart
-                  : typeof ta?.selectionStart === 'number'
-                    ? ta.selectionStart
-                    : val.length;
-              const selEnd =
-                typeof composeEl?.selectionEnd === 'number'
-                  ? composeEl.selectionEnd
-                  : typeof ta?.selectionEnd === 'number'
-                    ? ta.selectionEnd
-                    : caret;
-              lastSelection = { start: caret, end: selEnd };
-              if (e.detail.composing) return;
-              syncTrigger(val, caret);
-            }}
-            on:void-selection-change={(e: CustomEvent<{ selectionStart: number; selectionEnd: number }>) => {
-              const val = composeEl?.value ?? draft();
-              lastSelection = {
-                start: e.detail.selectionStart,
-                end: e.detail.selectionEnd ?? e.detail.selectionStart,
-              };
-              syncTrigger(val, e.detail.selectionStart);
-            }}
-            on:paste={(e: ClipboardEvent) => {
-              const pasted = e.clipboardData?.getData('text/plain') ?? '';
-              const shortRef = formatPastedPermalink(pasted);
-              if (!shortRef) return;
-              e.preventDefault();
-              const ta = getTextarea();
-              const currentText = composeEl?.value ?? draft();
-              const start =
-                typeof composeEl?.selectionStart === 'number'
-                  ? composeEl.selectionStart
-                  : typeof ta?.selectionStart === 'number'
-                    ? ta.selectionStart
-                    : lastSelection?.start ?? currentText.length;
-              const end =
-                typeof composeEl?.selectionEnd === 'number'
-                  ? composeEl.selectionEnd
-                  : typeof ta?.selectionEnd === 'number'
-                    ? ta.selectionEnd
-                    : lastSelection?.end ?? start;
-              insertTextAtCursor(shortRef, { start, end });
-            }}
-            on:void-select={(e: CustomEvent<{ value: string }>) => {
-              selectSuggestion(e.detail.value);
-            }}
-            on:void-close={(e: CustomEvent<{ reason: string }>) => {
-              // Also fired for a list that isOpen() closed itself.
-              const reason = e.detail?.reason;
-              const active = trigger();
-              // After "select", void-select still needs the trigger and clears it.
-              if (!active || !isOpen() || reason === 'select') return;
-              // Escape closes it for this word. Anything else (a click, a dialog, focus) closes it until
-              // the text changes; isOpen() has to follow, or it could never open the list again.
-              if (reason === 'escape') setDismissedKey(`${active.kind}:${active.start}`);
-              else setTrigger(null);
-            }}
-            on:void-submit={(e: CustomEvent<{ value: string }>) => {
-              if (sendBlocker()) {
-                e.preventDefault();
-                return;
-              }
-              const text = e.detail.value.trim();
-              setRefusals([]);
-              lastSelection = null;
-              setDraft('');
-              clearDraft(props.channel);
-              setTrigger(null);
-              setDismissedKey('');
-              if (text || canSendFilesOnly()) props.onSend(text);
-            }}
           >
             <void-compose-input-actions>
               <Show when={canAttach()}>
@@ -612,7 +647,7 @@ export function InputBar(props: InputBarProps) {
                   aria-pressed={isListening() ? 'true' : 'false'}
                   disabled={isBusy()}
                   onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                  on:click={() => voiceApi?.toggle({ target: composeEl })}
+                  onClick={() => voiceApi?.toggle({ target: composeEl })}
                 >
                   <Show
                     when={isListening()}

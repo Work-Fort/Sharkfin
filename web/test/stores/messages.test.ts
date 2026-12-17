@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { createMessageStore } from '../../src/stores/messages';
 import { createMockClient, flushPromises } from '../helpers';
 import type { BroadcastMessage, Message } from '@workfort/sharkfin-client';
@@ -33,8 +33,9 @@ describe('createMessageStore', () => {
 
     createRoot(() => {
       store = createMessageStore(client, active);
-      setActive('random');
     });
+    setActive('random');
+    flush();
 
     await flushPromises();
     expect(client.history).toHaveBeenCalledWith('random', { limit: 50 });
@@ -574,6 +575,7 @@ describe('createMessageStore', () => {
       const store = createMessageStore(client, () => 'general');
       await flushPromises();
       const older = store.loadOlder();
+      flush();
       expect(store.loadingOlder()).toBe(true);
       await store.loadAroundMessage(10);
       finishOlder([]);

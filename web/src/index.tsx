@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { SharkfinChat } from './components/chat';
 import { ChannelSidebar } from './components/sidebar';
 import { CreateChannelDialog } from './components/create-channel-dialog';
@@ -8,7 +8,7 @@ import { SettingsDialog } from './components/settings-dialog';
 import { getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
-import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createSignal, onSettled } from 'solid-js';
 import { useAuth } from './lib/hooks';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
@@ -22,7 +22,7 @@ import { acquireSoundListener } from './lib/sound-listener';
  */
 function useMfUsername() {
   const { user } = useAuth();
-  onMount(() => {
+  onSettled(() => {
     void ensureSessionIdentity();
   });
   return () => sessionUsername() || user()?.username || '';
@@ -34,18 +34,15 @@ function useMfUsername() {
  * mounted (and play once when both are).
  */
 function useSoundListener() {
-  onMount(() => {
-    const release = acquireSoundListener();
-    onCleanup(release);
-  });
+  onSettled(() => acquireSoundListener());
 }
 
 /** Keeps the store's username in step with the MFE session username. */
 function useSyncStoreUsername(username: () => string) {
-  createEffect(() => {
+  createEffect(username, (name) => {
     // Unconditional: a fort switch resets the session username to '', which
     // must clear the store's copy rather than keep the previous fort's user.
-    setCurrentUsername(username());
+    setCurrentUsername(name);
   });
 }
 

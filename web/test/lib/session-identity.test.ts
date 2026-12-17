@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { flush } from 'solid-js';
 import {
   ensureSessionIdentity,
   resetSessionIdentity,
@@ -79,6 +80,7 @@ describe('session identity (module-federation mode)', () => {
 
     history.replaceState(null, '', '/forts/two/chat');
     const pending = ensureSessionIdentity();
+    flush();
     expect(sessionUsername()).toBe('');
     resolveSecond(sessionResponse('alice2'));
     await pending;

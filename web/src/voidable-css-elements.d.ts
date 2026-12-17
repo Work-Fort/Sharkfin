@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 
-declare module 'solid-js' {
+declare module '@solidjs/web' {
   namespace JSX {
     interface IntrinsicElements {
       'void-section': JSX.HTMLAttributes<HTMLElement> & {

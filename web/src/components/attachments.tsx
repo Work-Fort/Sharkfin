@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor, type JSX } from 'solid-js';
-import { Dynamic } from 'solid-js/web';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onCleanup, onSettled, untrack, type Accessor } from 'solid-js';
+import { Dynamic, type JSX } from '@solidjs/web';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
 import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
+import { domEvent, voidEvents } from '../lib/void-events';
 import { IdentityBadge } from './identity-badge';
 
 /**
@@ -45,14 +46,13 @@ function createInlineLink(attachment: Accessor<Attachment>, refreshLink: Refresh
     disposed = true;
   });
 
+  // A new link from history is taken once the one in use has expired.
   createEffect(
-    on(
-      () => attachment().url,
-      (url) => {
-        if (url && isLinkExpired(link())) setLink(pick());
-      },
-      { defer: true },
-    ),
+    () => (attachment().url && isLinkExpired(link()) ? pick() : null),
+    (next) => {
+      if (next) setLink(next);
+    },
+    { defer: true },
   );
 
   async function refresh(): Promise<void> {
@@ -145,7 +145,7 @@ function FileDownload(props: FileProps) {
     return true;
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (props.attachment.inline) void refresh();
   });
 
@@ -156,6 +156,8 @@ function FileDownload(props: FileProps) {
       return;
     }
     setError('');
+    // The chip gets the new link when Solid flushes; then it renders it.
+    flush();
     await chip.updateComplete;
     following = true;
     chip.querySelector<HTMLAnchorElement>('a[href]')?.click();
@@ -164,23 +166,28 @@ function FileDownload(props: FileProps) {
 
   return (
     <void-file-chip
-      ref={(el: HTMLElement) => {
-        chip = el;
-      }}
+      ref={[
+        (el: HTMLElement) => {
+          chip = el;
+        },
+        voidEvents('void-file-chip', {
+          'void-expire': () => void refresh(),
+          'void-retry': () => void download(),
+        }),
+        // Native, as before: on the chip itself, around the chip's own handling of its link.
+        domEvent('click', (e) => {
+          // A link can be stale here when the timer behind void-expire slept with the computer.
+          if (following || !(e.target as Element).closest('a[href]') || !isLinkExpired(link())) return;
+          e.preventDefault();
+          void download();
+        }),
+      ]}
       name={props.attachment.filename}
       bytes={props.attachment.sizeBytes}
       type={props.attachment.contentType}
       href={link().url ?? ''}
       expires={link().urlExpiresAt ?? ''}
       error={error()}
-      on:void-expire={() => void refresh()}
-      on:void-retry={() => void download()}
-      on:click={(e: MouseEvent) => {
-        // A link can be stale here when the timer behind void-expire slept with the computer.
-        if (following || !(e.target as Element).closest('a[href]') || !isLinkExpired(link())) return;
-        e.preventDefault();
-        void download();
-      }}
     />
   );
 }
@@ -286,13 +293,11 @@ function DocumentFile(props: DocumentFileProps) {
   // The content goes when the gallery closes; while it is open, browsing away keeps it as it was (a zoomed PDF).
   if (gallery) {
     createEffect(
-      on(
-        () => props.gallery?.open,
-        (isOpen) => {
-          if (!isOpen) setShown(false);
-        },
-        { defer: true },
-      ),
+      () => props.gallery?.open,
+      (isOpen) => {
+        if (!isOpen) setShown(false);
+      },
+      { defer: true },
     );
   }
 
@@ -327,14 +332,16 @@ function DocumentFile(props: DocumentFileProps) {
 
   const viewButton = (
     <void-button
-      ref={(el: HTMLElement) => {
-        view = el;
-      }}
+      ref={[
+        (el: HTMLElement) => {
+          view = el;
+        },
+        voidEvents('void-button', { 'void-click': () => !gallery && show() }),
+      ]}
       size="sm"
       variant="ghost"
       aria-haspopup="dialog"
       aria-label={`View ${props.attachment.filename}`}
-      on:void-click={() => !gallery && show()}
     >
       View
     </void-button>
@@ -347,37 +354,43 @@ function DocumentFile(props: DocumentFileProps) {
         bytes={props.attachment.sizeBytes}
         type={props.attachment.contentType}
         error={error()}
-        on:void-retry={() => void download()}
-        on:click={(e: MouseEvent) => {
-          if ((e.target as Element).closest('.void-file-chip-name')) show();
-        }}
+        ref={[
+          voidEvents('void-file-chip', { 'void-retry': () => void download() }),
+          domEvent('click', (e) => {
+            if ((e.target as Element).closest('.void-file-chip-name')) show();
+          }),
+        ]}
       />
       <div class="sf-doc-file__actions">
         {gallery ? (
             <void-lightbox
-              ref={(el: LightboxHost) => {
-                lightbox = el;
-              }}
+              ref={[
+                (el: HTMLElement) => {
+                  lightbox = el as LightboxHost;
+                },
+                voidEvents('void-lightbox', {
+                  'void-open': () => props.gallery!.onOpen(true),
+                  'void-close': () => props.gallery!.onOpen(false),
+                  'void-show': () => {
+                    setShown(true);
+                    loadViewer(() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox));
+                  },
+                  'void-download': (e) => props.gallery!.onDownload(e),
+                }),
+              ]}
               lightbox-group={props.gallery!.group}
               label={props.attachment.filename}
               data-attachment={props.attachment.id}
               download-src={props.gallery!.downloadLink?.url ?? ''}
-              on:void-open={() => props.gallery!.onOpen(true)}
-              on:void-close={() => props.gallery!.onOpen(false)}
-              on:void-show={() => {
-                setShown(true);
-                loadViewer(() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox));
-              }}
-              on:void-download={(e: CustomEvent<{ href: unknown }>) => props.gallery!.onDownload(e)}
             >
               <void-lightbox-trigger>{viewButton}</void-lightbox-trigger>
               <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" />
               <void-lightbox-content
                 class="sf-doc-lightbox"
-                on:click={(e: MouseEvent) => {
+                ref={domEvent('click', (e) => {
                   // A link to a channel has taken the reader there: the lightbox goes with the message list.
                   if ((e.target as Element).closest('.sf-channel-ref--link')) closeLightbox(e.currentTarget as Element);
-                }}
+                })}
               >
                 <Show when={shown() && viewer()}>
                   {(m) => (
@@ -402,7 +415,7 @@ function DocumentFile(props: DocumentFileProps) {
           size="sm"
           variant="ghost"
           aria-label={`Download ${props.attachment.filename}`}
-          on:void-click={() => void download()}
+          ref={voidEvents('void-button', { 'void-click': () => void download() })}
         >
           Download
         </void-button>
@@ -438,7 +451,7 @@ function MediaFailed(props: FileProps & { kind: keyof typeof FAILED_TEXT; onRetr
       <FileDownload attachment={props.attachment} refreshLink={props.refreshLink} />
       <div class="sf-media-failed__note">
         <span role="status">{FAILED_TEXT[props.kind]}</span>
-        <void-button size="sm" variant="ghost" on:void-click={() => props.onRetry()}>
+        <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRetry() })}>
           Try again
         </void-button>
       </div>
@@ -469,7 +482,7 @@ export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?
           <span class="sf-viewer-header__author">{props.sender.name}</span>
           <IdentityBadge type={props.sender.type} />
         </span>
-        <time class="sf-viewer-header__time" dateTime={props.sender.sentAt}>
+        <time class="sf-viewer-header__time" datetime={props.sender.sentAt}>
           {when()}
         </time>
         <Show when={props.file}>
@@ -526,12 +539,12 @@ function ImageAttachment(props: ImageProps) {
         data-attachment={props.attachment.id}
         download-src={props.downloadLink?.url ?? ''}
         expires={expires()}
-        on:void-expire={(e: CustomEvent<{ reason: string }>) =>
-          e.detail.reason === 'error' ? state.loadFailed() : state.expiring()
-        }
-        on:void-open={() => props.onGalleryOpen(true)}
-        on:void-close={() => props.onGalleryOpen(false)}
-        on:void-download={(e: CustomEvent<{ href: unknown }>) => props.onDownload?.(e)}
+        ref={voidEvents('void-image', {
+          'void-expire': (e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring()),
+          'void-open': () => props.onGalleryOpen(true),
+          'void-close': () => props.onGalleryOpen(false),
+          'void-download': (e) => props.onDownload?.(e),
+        })}
       >
         <img
           ref={img}
@@ -539,12 +552,12 @@ function ImageAttachment(props: ImageProps) {
           width={size()?.width}
           height={size()?.height}
           loading="lazy"
-          on:load={() => {
+          onLoad={() => {
             setLoaded(true);
             setNatural({ width: img.naturalWidth, height: img.naturalHeight });
             state.loaded();
           }}
-          on:error={() => {
+          onError={() => {
             setLoaded(false);
             state.loadFailed();
           }}
@@ -638,7 +651,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
   const [near, setNear] = createSignal(typeof IntersectionObserver === 'undefined');
   // Not "metadata" while a clip is far away: WebKitGTK keeps the wrong length, even after a change to "auto".
   const preload = () => (!needsFullPreload(props.attachment) ? 'metadata' : near() ? 'auto' : 'none');
-  onMount(() => {
+  onSettled(() => {
     if (near() || !needsFullPreload(props.attachment)) return;
     const observer = new IntersectionObserver(
       (entries) => {
@@ -649,9 +662,9 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
       { root: player.closest('.sf-messages'), rootMargin: '100% 0px' },
     );
     observer.observe(player);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
-  onMount(() => onCleanup(trackPlayer(media)));
+  onSettled(() => trackPlayer(media));
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => media.load());
   const ratio = () => {
     const { width, height } = props.attachment;
@@ -690,15 +703,17 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
       style={{ '--sf-media-ratio': ratio() }}
     >
       <void-player
-        ref={(el: HTMLElement) => {
-          player = el;
-        }}
+        ref={[
+          (el: HTMLElement) => {
+            player = el;
+          },
+          voidEvents('void-player', {
+            'void-expire': (e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring()),
+          }),
+        ]}
         class={mediaClass()}
         style={{ display: state.failed() ? 'none' : undefined }}
         expires={state.link().urlExpiresAt ?? ''}
-        on:void-expire={(e: CustomEvent<{ reason: string }>) =>
-          e.detail.reason === 'error' ? state.loadFailed() : state.expiring()
-        }
       >
         <Show
           when={props.kind === 'video'}
@@ -711,8 +726,8 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
               controlslist="nodownload"
               preload={preload()}
               aria-label={props.attachment.filename}
-              on:loadedmetadata={() => state.loaded()}
-              on:error={() => state.loadFailed()}
+              onLoadedMetadata={() => state.loaded()}
+              onError={() => state.loadFailed()}
               src={state.link().url}
             />
           }
@@ -728,8 +743,8 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
             aria-label={props.attachment.filename}
             width={props.attachment.width}
             height={props.attachment.height}
-            on:loadedmetadata={() => state.loaded()}
-            on:error={() => state.loadFailed()}
+            onLoadedMetadata={() => state.loaded()}
+            onError={() => state.loadFailed()}
             src={state.link().url}
           />
         </Show>
@@ -744,7 +759,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
               size="sm"
               variant="ghost"
               aria-label={`Download ${props.attachment.filename}`}
-              on:void-click={() => void download()}
+              ref={voidEvents('void-button', { 'void-click': () => void download() })}
             >
               Download
             </void-button>
@@ -778,6 +793,8 @@ const DOWNLOAD_RETRY_MS = 10_000;
  */
 function createDownloadLinks(ids: Accessor<string[]>, open: Accessor<boolean>, refreshLink: RefreshLink | undefined) {
   const [links, setLinks] = createSignal<Record<string, Link>>({});
+  /** The links as of the last write: links() lags a write until Solid flushes, and fresh() may follow a fetch at once. */
+  const latest = new Map<string, Link>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const asked = new Map<string, number>();
   let disposed = false;
@@ -803,23 +820,30 @@ function createDownloadLinks(ids: Accessor<string[]>, open: Accessor<boolean>, r
     asked.set(id, Date.now());
     const next = (await refreshLink?.(id, 'attachment')) ?? null;
     if (disposed) return null;
-    if (next) setLinks((prev) => ({ ...prev, [id]: next }));
-    if (open()) schedule(id, next ?? links()[id]);
+    if (next) {
+      latest.set(id, next);
+      setLinks((prev) => ({ ...prev, [id]: next }));
+    }
+    if (open()) schedule(id, latest.get(id));
     return next;
   }
 
   createEffect(
-    on([open, ids], ([isOpen, list]) => {
-      if (!isOpen) return stop();
-      for (const id of list) if (!timers.has(id)) schedule(id, untrack(links)[id]);
-    }),
+    () => [open(), ids()] as const,
+    ([isOpen, list]) => {
+      if (!isOpen) {
+        stop();
+        return;
+      }
+      for (const id of list) if (!timers.has(id)) schedule(id, latest.get(id));
+    },
   );
 
   return {
     link: (id: string): Link | undefined => links()[id],
     /** A link that works now, fetched if need be; null if there is none to be had. */
     async fresh(id: string): Promise<Link | null> {
-      const current = links()[id];
+      const current = latest.get(id);
       if (current && !isLinkExpired(current)) return current;
       const next = await fetch(id);
       return next && !isLinkExpired(next) ? next : null;
@@ -882,7 +906,8 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
       >
         <For each={[...byId().keys()]}>
           {(id) => {
-            const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? prev, byId().get(id)!);
+            // The first run always finds it: the ID comes from byId.
+            const attachment = createMemo<Attachment>((prev) => byId().get(id) ?? (prev as Attachment));
             // Without a link (media turned off since) there is nothing to show but the file's name.
             const kind = createMemo(() => (attachment().url ? attachmentKind(attachment()) : 'file'));
             return (

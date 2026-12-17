@@ -2,7 +2,15 @@
 // Cross-channel deep links against the REAL stores: the mocked store in
 // chat.test.tsx cannot catch effect-ordering races between it and chat.tsx.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+
+// `gate.tail`, when set, holds the newest-page (tail) fetch for #sharkfin until
+// the test resolves it; `gate.generalSeqCollision` gives #general a row whose
+// per-channel seq equals the #sharkfin target's.
+const gate = vi.hoisted(() => ({
+  tail: null as Promise<void> | null,
+  generalSeqCollision: false,
+}));
 
 const history = vi.hoisted(() =>
   vi.fn(async (
@@ -12,11 +20,16 @@ const history = vi.hoisted(() =>
     const msg = (id: number, seq: number, body: string) => ({
       id, seq, channel, from: 'kazw', body, sentAt: '2026-12-13T09:00:00Z',
     });
-    if (channel === 'general') return [msg(5000, 1, 'see #sharkfin#3027')];
+    if (channel === 'general') {
+      return gate.generalSeqCollision
+        ? [msg(4000, 3027, 'general row with seq 3027'), msg(5000, 3028, 'see #sharkfin#3027')]
+        : [msg(5000, 1, 'see #sharkfin#3027')];
+    }
     // Seq 3027 in #sharkfin is global message id 9027.
     if (opts.beforeSeq != null) return [msg(9027, 3027, 'target message')];
     if (opts.before != null) return [msg(7001, 1001, 'legacy target')];
     if (opts.afterSeq != null || opts.after != null) return [];
+    if (gate.tail) await gate.tail;
     return [msg(9999, 4000, 'latest message')];
   }),
 );
@@ -49,6 +62,9 @@ const tick = () => new Promise((r) => setTimeout(r, 50));
 describe('SharkfinChat cross-channel deep links (real stores)', () => {
   let dispose: (() => void) | undefined;
   afterEach(() => {
+    gate.tail = null;
+    gate.generalSeqCollision = false;
+    history.mockClear();
     dispose?.();
     resetStores();
     document.body.innerHTML = '';
@@ -118,6 +134,50 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     await tick();
     expect(getStores().channels.activeChannel()).toBe('sharkfin');
     expect(highlightedSeq(el)).toBe('3027');
+  });
+
+  it('a cross-channel jump is not cancelled by the channel-switch tail fetch (#sharkfin#3294)', async () => {
+    const el = await mount();
+    let releaseTail!: () => void;
+    gate.tail = new Promise<void>((r) => (releaseTail = r));
+    (el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(highlightedSeq(el)).toBe('3027');
+
+    // The newest page requested by the channel switch lands after the jump.
+    releaseTail();
+    await tick();
+    const ids = getStores().messages.messages().map((m) => m.id);
+    expect(ids).toEqual([9027]);
+    expect(el.querySelector('[data-message-id="9999"]')).toBeNull();
+    expect(highlighted(el)).toBe('9027');
+  });
+
+  it('a cross-channel jump never treats the previous channel\'s rows as the target', async () => {
+    gate.generalSeqCollision = true;
+    const el = await mount();
+    expect(getStores().messages.messages().some((m) => m.seq === 3027)).toBe(true);
+    (el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(history).toHaveBeenCalledWith('sharkfin', { beforeSeq: 3028, limit: 25 });
+    expect(highlightedSeq(el)).toBe('3027');
+    expect(highlighted(el)).toBe('9027');
+  });
+
+  it('a cross-channel jump while another channel\'s highlight is showing highlights the new target', async () => {
+    const el = await mount();
+    (el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();
+    await tick();
+    expect(highlighted(el)).toBe('9027');
+    window.dispatchEvent(
+      new CustomEvent('workfort:deep-link', { detail: { rawRoute: '/?channel=general&seq=1' } }),
+    );
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('general');
+    expect(highlightedSeq(el)).toBe('1');
+    expect(highlighted(el)).toBe('5000');
   });
 
   it('drops the highlight on a plain channel switch', async () => {

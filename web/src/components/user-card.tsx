@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from 'solid-js';
+import { For, Show, createMemo, createSignal, createUniqueId } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { Handle, User, UserMetadata } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, initialsFor } from '../lib/date';
 import { userPresenceStatus } from '../lib/dm';
 import { presenceLabel, runtimeDetails } from '../lib/user-card';
 import { IdentityBadge } from './identity-badge';
+import { domEvent, voidEvents } from '../lib/void-events';
 
 interface UserCardProps {
   username: string;
@@ -51,7 +53,7 @@ export function UserCard(props: UserCardProps) {
               {(seen) => (
                 <div class="sf-muted">
                   Last seen{' '}
-                  <time dateTime={user().lastSeen} title={formatFullTimestamp(user().lastSeen!)}>
+                  <time datetime={user().lastSeen} title={formatFullTimestamp(user().lastSeen!)}>
                     {seen()}
                   </time>
                 </div>
@@ -103,16 +105,16 @@ function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
     <void-hover-card
       side="bottom"
       align="start"
-      on:void-open={() => setOpen(true)}
-      on:void-close={() => setOpen(false)}
+      ref={voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
     >
       <void-hover-card-trigger>{props.trigger(() => (open() ? id : undefined))}</void-hover-card-trigger>
       {/* A mention can sit inside a link: clicking its card must not follow it. */}
+      {/* Native: stopPropagation must also keep the click from a link's own native listener. */}
       <void-hover-card-content
-        on:click={(e: MouseEvent) => {
+        ref={domEvent('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
-        }}
+        })}
       >
         {/* Rendered on demand: a long history holds two cards per message group, and one per mention. */}
         <Show when={open()}>

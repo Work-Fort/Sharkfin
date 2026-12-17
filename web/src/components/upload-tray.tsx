@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, createMemo } from 'solid-js';
 import type { UploadItem } from '../stores/uploads';
+import { voidEvents } from '../lib/void-events';
 
 // The amount is unknown only once everything is sent and the server is storing the file. A Voidable
 // without progress-text (an older Scope) says "Uploading" instead.
@@ -17,8 +18,10 @@ export function UploadTray(props: UploadTrayProps) {
   return (
     <void-attachment-tray
       class="sf-upload-tray"
-      on:void-remove={(e: CustomEvent<{ value: string }>) => props.onRemove(e.detail.value)}
-      on:void-retry={(e: CustomEvent<{ value: string }>) => props.onRetry(e.detail.value)}
+      ref={voidEvents('void-attachment-tray', {
+        'void-remove': (e) => props.onRemove(e.detail.value),
+        'void-retry': (e) => props.onRetry(e.detail.value),
+      })}
     >
       <For each={props.items}>
         {(item) => {

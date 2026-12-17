@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { createMediaStore } from '../../src/stores/media';
 import { createMockClient, flushPromises } from '../helpers';
 
@@ -20,6 +20,7 @@ describe('createMediaStore', () => {
     expect(media.maxAttachments()).toBe(1);
     expect(media.canUpload()).toBe(false);
     setAllowed(true);
+    flush();
     expect(media.canUpload()).toBe(true);
     expect(client.mediaConfig).toHaveBeenCalledTimes(1);
 

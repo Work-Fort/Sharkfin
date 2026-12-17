@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 
 const h = vi.hoisted(() => ({ client: null as any, stores: null as any, play: vi.fn(() => true) }));
 

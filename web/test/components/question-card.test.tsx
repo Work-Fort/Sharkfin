@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import '@voidable/ui';
 
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
@@ -79,6 +79,24 @@ describe('QuestionCard', () => {
     expect(el.textContent).toContain('Answered by @kazw');
   });
 
+  it('sends once for two actions in the same task, before Solid has applied `sending`', async () => {
+    const onAnswer = vi.fn(() => new Promise(() => {}));
+    const el = await mount({ onAnswer: onAnswer as never });
+    // Both actions fire from one listener, with no microtask checkpoint between them.
+    const both = () => {
+      act(el, 'choose', { choice: 'A' });
+      act(el, 'choose', { choice: 'B' });
+    };
+    document.addEventListener('sf-test-both', both);
+    try {
+      document.dispatchEvent(new Event('sf-test-both'));
+    } finally {
+      document.removeEventListener('sf-test-both', both);
+    }
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
+  });
+
   it('shows why sending failed and allows a retry', async () => {
     const onAnswer = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
     const el = await mount({ onAnswer });
@@ -121,6 +139,7 @@ describe('QuestionCard', () => {
     await loadQuestionSurface();
     await new Promise((r) => setTimeout(r, 20));
     setResponses([{ messageId: 7, responder: 'kazw', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' }]);
+    flush();
     expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('answered');
     act(el, 'choose', { choice: 'A' });
     expect(onAnswer).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush } from 'solid-js';
 
 const KEY = 'sharkfin:image-size';
 let store: Map<string, string>;
@@ -30,6 +31,7 @@ describe('image size', () => {
   it('keeps the size on the device', async () => {
     const first = await load();
     first.setImageSize('large');
+    flush();
     expect(first.imageSize()).toBe('large');
     expect((await load()).imageSize()).toBe('large');
   });
@@ -50,6 +52,7 @@ describe('image size', () => {
     vi.stubGlobal('localStorage', undefined);
     const { imageSize, setImageSize } = await load();
     setImageSize('small');
+    flush();
     expect(imageSize()).toBe('small');
   });
 });

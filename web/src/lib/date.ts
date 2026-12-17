@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { batch, createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { parseTimestamp } from './timestamps';
 
 export type HourCycleOverride = 'h23' | 'h12';
@@ -51,6 +51,7 @@ if (typeof window !== 'undefined') {
 /** Synchronizes the reactive hour-cycle signal from host globals (primarily for tests). */
 export function syncHostHourCycle(): void {
   setHostHourCycle(readHostHourCycle());
+  flush();
 }
 
 const supportedTimeZones = new Map<string, boolean>();
@@ -130,22 +131,19 @@ const [hostOffsets, setHostOffsets] = createSignal<TimeZoneOffset[] | undefined>
 if (typeof window !== 'undefined') {
   window.addEventListener('workfort:time-zone', (ev: Event) => {
     const detail = (ev as CustomEvent<{ timeZone?: string; offsets?: unknown } | null>).detail;
-    batch(() => {
-      setHostTimeZone(normalizeTimeZone(detail?.timeZone) ?? readHostTimeZone());
-      // An invalid list in the event means "use the single value", not "use an older list".
-      setHostOffsets(
-        detail?.offsets === undefined ? readHostTimeZoneOffsets() : normalizeTimeZoneOffsets(detail.offsets),
-      );
-    });
+    setHostTimeZone(normalizeTimeZone(detail?.timeZone) ?? readHostTimeZone());
+    // An invalid list in the event means "use the single value", not "use an older list".
+    setHostOffsets(
+      detail?.offsets === undefined ? readHostTimeZoneOffsets() : normalizeTimeZoneOffsets(detail.offsets),
+    );
   });
 }
 
 /** Synchronizes the reactive time-zone signals from host globals (primarily for tests). */
 export function syncHostTimeZone(): void {
-  batch(() => {
-    setHostTimeZone(readHostTimeZone());
-    setHostOffsets(readHostTimeZoneOffsets());
-  });
+  setHostTimeZone(readHostTimeZone());
+  setHostOffsets(readHostTimeZoneOffsets());
+  flush();
 }
 
 /** The offset in force at a moment. The first entry also covers all earlier times. */

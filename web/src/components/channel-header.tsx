@@ -3,6 +3,7 @@ import { Show, createMemo } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { StarButton } from './star-button';
+import { voidEvents } from '../lib/void-events';
 
 const VALID_NOTIFY_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -91,12 +92,14 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             class="sf-main__notify"
             aria-label="Channel notifications"
             value={effectiveNotify()}
-            on:void-change={(e: CustomEvent<{ value: string }>) => {
-              const next = e.detail.value as NotifyLevel;
-              if (VALID_NOTIFY_LEVELS.has(next)) {
-                props.onNotifyChange?.(next);
-              }
-            }}
+            ref={voidEvents('void-select', {
+              'void-change': (e) => {
+                const next = e.detail.value as NotifyLevel;
+                if (VALID_NOTIFY_LEVELS.has(next)) {
+                  props.onNotifyChange?.(next);
+                }
+              },
+            })}
           >
             <select disabled={props.notifySaving || undefined} value={effectiveNotify()}>
               <option value="all">All messages</option>
@@ -106,22 +109,22 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           </void-select>
         </Show>
         <Show when={canRename()}>
-          <void-button size="sm" variant="ghost" on:void-click={() => props.onRename!()}>
+          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
             Rename
           </void-button>
         </Show>
         <Show when={canArchive()}>
-          <void-button size="sm" variant="ghost" on:void-click={() => props.onArchive!()}>
+          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
             Archive
           </void-button>
         </Show>
         <Show when={canUnarchive()}>
-          <void-button size="sm" variant="outline" on:void-click={() => props.onUnarchive!()}>
+          <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onUnarchive?.() })}>
             Unarchive
           </void-button>
         </Show>
         <Show when={canInvite()}>
-          <void-button size="sm" variant="outline" on:void-click={() => props.onInvite!()}>
+          <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onInvite?.() })}>
             Invite
           </void-button>
         </Show>

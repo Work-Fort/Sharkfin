@@ -2,7 +2,7 @@
 // Mount-counted viewActive against the REAL stores: the stores outlive the
 // Chat view, so read/unread handling must stop while Chat is unmounted.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 
 const h = vi.hoisted(() => {
   const handlers = new Map<string, Set<(m: unknown) => void>>();

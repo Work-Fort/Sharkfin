@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { flush } from 'solid-js';
 import {
   initSoundUnlock,
   isAndroidShell,
@@ -204,12 +205,14 @@ describe('sound synthesizer & classifier', () => {
       FakeAudioContext as unknown as typeof AudioContext;
 
     setSoundEnabled(false);
+    flush();
     expect(soundEnabled()).toBe(false);
     expect(localStorage.getItem('sharkfin:sound')).toBe('off');
     expect(playNotificationSound('message')).toBe(false);
 
     // Enabling via toggleSound plays a preview mention chime.
     expect(toggleSound()).toBe(true);
+    flush();
     expect(soundEnabled()).toBe(true);
     expect(localStorage.getItem('sharkfin:sound')).toBe('on');
     expect(oscillators.length).toBeGreaterThan(0);
@@ -220,6 +223,16 @@ describe('sound synthesizer & classifier', () => {
     expect(isAndroidShell()).toBe(true);
     expect(playNotificationSound('mention', { force: true })).toBe(false);
     expect(oscillators).toHaveLength(countBeforeAndroid);
+  });
+
+  it('toggles from the last write, also twice in one task before Solid flushes', () => {
+    setSoundEnabled(false);
+    expect(toggleSound()).toBe(true);
+    expect(toggleSound()).toBe(false);
+    expect(playNotificationSound('message')).toBe(false);
+    flush();
+    expect(soundEnabled()).toBe(false);
+    expect(localStorage.getItem('sharkfin:sound')).toBe('off');
   });
 
   it('ignores body mentions when the sender supplied an explicit list', () => {
@@ -399,8 +412,10 @@ describe('sound synthesizer & classifier', () => {
       setMuted(true);
       const release = watchHostNotificationsMuted();
       try {
+        flush();
         expect(hostMuted()).toBe(true);
         expect(toggleSound()).toBe(false);
+        flush();
         expect(soundEnabled()).toBe(false);
         expect(localStorage.getItem('sharkfin:sound')).toBe('off');
         expect(oscillators).toHaveLength(0);
@@ -412,6 +427,7 @@ describe('sound synthesizer & classifier', () => {
     it('follows the workfort:notifications-muted event while watched, and stops after release', () => {
       setMuted(true);
       const release = watchHostNotificationsMuted();
+      flush();
       expect(hostMuted()).toBe(true);
 
       setMuted(false);

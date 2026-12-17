@@ -26,7 +26,16 @@ interface PendingSynthesis {
   reject: (err: Error) => void;
 }
 
-const [speakingMessageKey, setSpeakingMessageKey] = createSignal<string | null>(null);
+const [speakingMessageKey, setSpeakingSignal] = createSignal<string | null>(null);
+/**
+ * The key being spoken as of the last write. The signal is for the UI; a read of it lags a write until the next
+ * flush, so the playback logic (toggleSpeakMessage) reads this instead.
+ */
+let speakingNow: string | null = null;
+function setSpeakingMessageKey(next: string | null | ((cur: string | null) => string | null)): void {
+  speakingNow = typeof next === 'function' ? next(speakingNow) : next;
+  setSpeakingSignal(speakingNow);
+}
 const [ttsLoadingMessageKey, setTtsLoadingMessageKey] = createSignal<string | null>(null);
 const [ttsError, setTtsError] = createSignal<{ key: string; message: string } | null>(null);
 
@@ -557,7 +566,7 @@ export function speakMessage(key: string, body: string): void {
 
 /** Starts reading the message aloud, or stops/cancels if already loading or speaking. */
 export function toggleSpeakMessage(key: string, body: string): void {
-  if (speakingMessageKey() === key) {
+  if (speakingNow === key) {
     stopSpeaking();
     return;
   }

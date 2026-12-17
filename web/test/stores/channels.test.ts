@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot } from 'solid-js';
+import { createRoot, flush } from 'solid-js';
 import { createChannelStore } from '../../src/stores/channels';
 import { createMockClient, flushPromises } from '../helpers';
 
@@ -37,8 +37,9 @@ describe('createChannelStore', () => {
     let store!: ReturnType<typeof createChannelStore>;
     createRoot(() => {
       store = createChannelStore(client);
-      store.setActiveChannel('random');
     });
+    store.setActiveChannel('random');
+    flush();
     expect(store.activeChannel()).toBe('random');
   });
 
@@ -69,8 +70,9 @@ describe('createChannelStore', () => {
     let store!: ReturnType<typeof createChannelStore>;
     createRoot(() => {
       store = createChannelStore(client);
-      store.setActiveChannel('agent-ops');
     });
+    store.setActiveChannel('agent-ops');
+    flush();
 
     await flushPromises();
     client._emit('channel.renamed', {
@@ -97,8 +99,9 @@ describe('createChannelStore', () => {
     let store!: ReturnType<typeof createChannelStore>;
     createRoot(() => {
       store = createChannelStore(client);
-      store.setActiveChannel('agent-sharkfin');
     });
+    store.setActiveChannel('agent-sharkfin');
+    flush();
     await flushPromises();
 
     // Channel renamed without a live channel.renamed event (e.g. admin CLI across pod restart).
@@ -106,12 +109,14 @@ describe('createChannelStore', () => {
       { uuid: 'uuid-1', name: 'sharkfin', public: true, member: true },
       { uuid: 'uuid-2', name: 'general', public: true, member: true },
     ]);
+    flush();
     expect(store.activeChannel()).toBe('sharkfin');
 
     // Active channel removed altogether -> falls back to joined channel instead of staying on ghost name.
     store.setChannels([
       { uuid: 'uuid-2', name: 'general', public: true, member: true },
     ]);
+    flush();
     expect(store.activeChannel()).toBe('general');
   });
 
@@ -125,8 +130,9 @@ describe('createChannelStore', () => {
     let store!: ReturnType<typeof createChannelStore>;
     createRoot(() => {
       store = createChannelStore(client);
-      store.setActiveChannel('ops-old');
     });
+    store.setActiveChannel('ops-old');
+    flush();
     await flushPromises();
 
     // Archiving removes channel from sidebar list and switches active channel away.
@@ -141,6 +147,7 @@ describe('createChannelStore', () => {
 
     // Opening archived preview preserves activeChannel despite not being in active list.
     store.openArchivedChannel({ uuid: 'uuid-1', name: 'ops-old', public: true, member: false, archived: true });
+    flush();
     expect(store.activeChannel()).toBe('ops-old');
     expect(store.archivedPreview()?.archived).toBe(true);
 
@@ -180,6 +187,7 @@ describe('channel stars', () => {
     const { client, store } = setup();
     await flushPromises();
     const done = store.setChannelStarred('general', true);
+    flush();
     expect(store.channels()[0].starred).toBe(true);
     await done;
     await store.setChannelStarred('dm-abc', true);
@@ -199,10 +207,13 @@ describe('channel stars', () => {
     const { store, push } = setup();
     await flushPromises();
     push({ channel: 'renamed-general', uuid: 'u1', type: 'channel', starred: true });
+    flush();
     expect(store.channels()[0].starred).toBe(true);
     push({ channel: 'dm-abc', type: 'dm', starred: true });
+    flush();
     expect(store.dms()[0].starred).toBe(true);
     push({ channel: 'general', uuid: 'u1', type: 'channel', starred: false });
+    flush();
     expect(store.channels()[0].starred).toBe(false);
   });
 });

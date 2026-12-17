@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import { SoundToggleButton } from '../../src/components/sound-toggle';
 import { resetSoundStateForTests, setSoundEnabled, soundEnabled, toggleSound } from '../../src/lib/sound';
 
@@ -105,6 +105,7 @@ describe('SoundToggleButton', () => {
     expect(btn().textContent).toContain('Muted');
 
     setSoundEnabled(true);
+    flush();
     expect(btn().querySelector(SOUND_PATH)).toBeTruthy();
     expect(btn().textContent).toContain('Sound');
 

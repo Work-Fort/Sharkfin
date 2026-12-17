@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { Channel, User } from '@workfort/sharkfin-client';
 import { InputBar } from '../../src/components/input-bar';

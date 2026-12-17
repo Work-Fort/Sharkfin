@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup } from 'solid-js';
+import { voidEvents } from '../lib/void-events';
 
 export interface CodeBlockProps {
   code: string;
@@ -35,7 +36,7 @@ export function CodeBlock(props: CodeBlockProps) {
           size="sm"
           variant="ghost"
           aria-label={copied() ? 'Copied' : 'Copy code'}
-          on:void-click={() => void handleCopy()}
+          ref={voidEvents('void-button', { 'void-click': () => void handleCopy() })}
         >
           {copied() ? 'Copied' : 'Copy'}
         </void-button>

@@ -44,7 +44,7 @@ function oldVoidableBundle(): Promise<string> {
           formats: ['es'],
           fileName: 'voidable',
         },
-        rollupOptions: { output: { inlineDynamicImports: true } },
+        rolldownOptions: { output: { codeSplitting: false } },
       },
     });
     const [result] = Array.isArray(out) ? out : [out];
@@ -60,10 +60,15 @@ export function getConfig(): Config {
 
 /** The chunk the remote falls back to for @voidable/ui; Scope registers the same package eagerly. */
 function voidableChunk(): string {
+  // @module-federation/vite 1.26 keeps the shared-module loaders in a separate
+  // localSharedImportMap chunk that remoteEntry.js imports.
   const entry = readFileSync(join(WEB_ROOT, 'dist', 'remoteEntry.js'), 'utf-8');
-  const match = entry.match(/"@voidable\/ui":async\(\)=>await \w+\(\(\)=>import\("\.\/(assets\/[^"]+\.js)"\)/);
-  if (!match) throw new Error('could not find the @voidable/ui chunk in remoteEntry.js');
-  return match[1];
+  const mapFile = entry.match(/import\([`"]\.\/(assets\/_virtual_mf-localSharedImportMap[^`"]+\.js)[`"]\)/)?.[1];
+  if (!mapFile) throw new Error('could not find the shared import map in remoteEntry.js');
+  const map = readFileSync(join(WEB_ROOT, 'dist', mapFile), 'utf-8');
+  const match = map.match(/"@voidable\/ui":async\(\)=>await \w+\(\(\)=>import\([`"]\.\/([^`"]+\.js)[`"]\)/);
+  if (!match) throw new Error(`could not find the @voidable/ui chunk in ${mapFile}`);
+  return `assets/${match[1]}`;
 }
 
 function hostHtml(old: boolean, muted: boolean): string {

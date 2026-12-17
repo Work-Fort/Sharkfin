@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Message } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, initialsFor } from '../lib/date';
 import { buildMessagePermalink, formatMessageReference } from '../lib/deeplink';
 import { IdentityBadge } from './identity-badge';
+import { voidEvents } from '../lib/void-events';
 
 interface MessageInfoPanelProps {
   channel: string;
@@ -23,22 +24,26 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
   const [copied, setCopied] = createSignal<'link' | 'ref' | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-  createEffect(on(
-    () => props.message?.id,
+  // A memo, so only a different message (not a new copy of the same one) resets the feedback.
+  const messageId = createMemo(() => props.message?.id);
+  createEffect(
+    () => messageId(),
     () => {
       clearTimeout(copiedTimer);
       setCopied(null);
     },
     { defer: true },
-  ));
+  );
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !e.defaultPrevented) props.onClose();
   };
-  onMount(() => document.addEventListener('keydown', onKeyDown));
-  onCleanup(() => {
-    document.removeEventListener('keydown', onKeyDown);
-    clearTimeout(copiedTimer);
+  onSettled(() => {
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      clearTimeout(copiedTimer);
+    };
   });
 
   const messageRef = () => ({ seq: props.message?.seq || undefined, id: props.message?.id });
@@ -66,7 +71,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
           variant="ghost"
           aria-label="Close message info"
           title="Close (Esc)"
-          on:void-click={() => props.onClose()}
+          ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}
         >
           ×
         </void-button>
@@ -88,7 +93,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
 
             <section class="sf-msg-info__section" aria-label="Sent">
               <h3 class="sf-msg-info__label">Sent</h3>
-              <time class="sf-msg-info__time" dateTime={msg().sentAt}>
+              <time class="sf-msg-info__time" datetime={msg().sentAt}>
                 {formatFullTimestamp(msg().sentAt) || msg().sentAt}
               </time>
               <div class="sf-msg-info__mono sf-muted">{msg().sentAt}</div>
@@ -106,13 +111,15 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
                   </div>
                 </Show>
                 <div class="sf-msg-info__actions">
-                  <void-button size="sm" variant="outline" on:void-click={() => copy('link', permalink())}>
+                  <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => copy('link', permalink()) })}>
                     {copied() === 'link' ? 'Copied' : 'Copy link'}
                   </void-button>
                   <void-button
                     size="sm"
                     variant="ghost"
-                    on:void-click={() => copy('ref', formatMessageReference(props.channel, messageRef()))}
+                    ref={voidEvents('void-button', {
+                      'void-click': () => copy('ref', formatMessageReference(props.channel, messageRef())),
+                    })}
                   >
                     {copied() === 'ref' ? 'Copied' : 'Copy reference'}
                   </void-button>

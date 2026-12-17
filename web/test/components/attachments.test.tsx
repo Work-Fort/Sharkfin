@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { Attachment } from '@workfort/sharkfin-client';
 import { MessageAttachments, QuestionImage, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
@@ -166,8 +166,10 @@ describe('MessageAttachments', () => {
       // Not "metadata": WebKitGTK keeps the wrong length it finds that way, even after a change to "auto".
       expect(preload(el)).toBe('none');
       report(false);
+      flush();
       expect(preload(el)).toBe('none');
       report(true);
+      flush();
       expect(preload(el)).toBe('auto');
       expect(disconnect).toHaveBeenCalled();
     });
@@ -232,10 +234,12 @@ describe('MessageAttachments', () => {
     const { img, setAttachments } = setup([image()]);
     const first = img();
     setAttachments([image({ url: 'http://h/media/a1?n=8' })]);
+    flush();
     expect(img().getAttribute('src')).toContain('n=0');
 
     const old = setup([image({ urlExpiresAt: later(1000) })]);
     old.setAttachments([image({ url: 'http://h/media/a1?n=9' })]);
+    flush();
     expect(old.img().getAttribute('src')).toContain('n=9');
     expect(img()).toBe(first);
   });
@@ -482,8 +486,10 @@ describe('UploadTray', () => {
     };
     expect(await text()).toBe('40%');
     setProgress(100);
+    flush();
     expect(await text()).toBe('Finishing…');
     setState('ready');
+    flush();
     expect(await text()).toBe('3 bytes');
   });
 

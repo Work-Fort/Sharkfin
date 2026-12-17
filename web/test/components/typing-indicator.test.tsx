@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { TypingIndicator } from '../../src/components/typing-indicator';
 
 function renderInto(component: () => any) {

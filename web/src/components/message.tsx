@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled, type Accessor } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type {
   Attachment,
   Handle,
@@ -30,6 +31,7 @@ import {
   ttsLoadingMessageKey,
 } from '../lib/tts';
 import { isBotType } from '../lib/identity-type';
+import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 import { parseQuestion, questionImageIds, type AnswerOutcome } from '../lib/question';
@@ -77,7 +79,7 @@ function InlineTimestamp(props: { value: string }) {
   return (
     <void-tooltip side="top" align="center" class="sf-timestamp-tooltip">
       <void-tooltip-trigger>
-        <time class="sf-timestamp" datetime={props.value} tabIndex={0}>
+        <time class="sf-timestamp" datetime={props.value} tabindex={0}>
           {formatLocalizedTimestamp(props.value)}
         </time>
       </void-tooltip-trigger>
@@ -167,66 +169,74 @@ export function Message(props: MessageProps) {
   const [touched, setTouched] = createSignal(false);
   const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
   const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
-  const activeForActions = () =>
-    hovered() || focusedWithin() || touched() || actionPickerOpen() || replyMenuOpen() || barPickerOpen();
+  // A memo, so the placement listeners are set up again only when the bar shows or hides.
+  const activeForActions = createMemo(
+    () => hovered() || focusedWithin() || touched() || actionPickerOpen() || replyMenuOpen() || barPickerOpen(),
+  );
 
-  createEffect(() => {
-    if (!touched() || typeof document === 'undefined') return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node && msgEl?.contains(e.target))) setTouched(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    onCleanup(() => document.removeEventListener('pointerdown', onPointerDown, true));
-  });
+  createEffect(
+    () => touched(),
+    (isTouched) => {
+      if (!isTouched || typeof document === 'undefined') return;
+      const onPointerDown = (e: PointerEvent) => {
+        if (!(e.target instanceof Node && msgEl?.contains(e.target))) setTouched(false);
+      };
+      document.addEventListener('pointerdown', onPointerDown, true);
+      return () => document.removeEventListener('pointerdown', onPointerDown, true);
+    },
+  );
 
-  createEffect(() => {
-    if (!activeForActions()) {
-      setActionsPos(undefined);
-      setOverlayCoords(null);
-      return;
-    }
-    if (typeof window === 'undefined') return;
-    const mql = window.matchMedia?.('(max-width: 640px)') ?? null;
-    const scroller = msgEl?.closest('.sf-messages') as HTMLElement | null;
-
-    const syncPlacement = () => {
-      const isCompact = mql ? mql.matches : window.innerWidth <= 640;
-      if (!isCompact || !msgEl || !scroller) {
+  createEffect(
+    () => activeForActions(),
+    (active) => {
+      if (!active) {
         setActionsPos(undefined);
         setOverlayCoords(null);
         return;
       }
-      const msgRect = msgEl.getBoundingClientRect();
-      const scrollerRect = scroller.getBoundingClientRect();
-      if (scrollerRect.height <= 0 || msgRect.height <= 0) {
-        setActionsPos('bottom');
-        setOverlayCoords(null);
-        return;
-      }
-      const barHeight =
-        msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height || COMPACT_ACTIONS_HEIGHT;
-      const pos = computeCompactActionsPlacement(msgRect, scrollerRect, barHeight);
-      setActionsPos(pos);
-      if (pos === 'overlay') {
-        setOverlayCoords({
-          top: Math.max(8, scrollerRect.top + 8),
-          right: Math.max(8, window.innerWidth - scrollerRect.right + 12),
-        });
-      } else {
-        setOverlayCoords(null);
-      }
-    };
+      if (typeof window === 'undefined') return;
+      const mql = window.matchMedia?.('(max-width: 640px)') ?? null;
+      const scroller = msgEl?.closest('.sf-messages') as HTMLElement | null;
 
-    syncPlacement();
-    scroller?.addEventListener('scroll', syncPlacement, { passive: true });
-    window.addEventListener('resize', syncPlacement, { passive: true });
-    mql?.addEventListener?.('change', syncPlacement);
-    onCleanup(() => {
-      scroller?.removeEventListener('scroll', syncPlacement);
-      window.removeEventListener('resize', syncPlacement);
-      mql?.removeEventListener?.('change', syncPlacement);
-    });
-  });
+      const syncPlacement = () => {
+        const isCompact = mql ? mql.matches : window.innerWidth <= 640;
+        if (!isCompact || !msgEl || !scroller) {
+          setActionsPos(undefined);
+          setOverlayCoords(null);
+          return;
+        }
+        const msgRect = msgEl.getBoundingClientRect();
+        const scrollerRect = scroller.getBoundingClientRect();
+        if (scrollerRect.height <= 0 || msgRect.height <= 0) {
+          setActionsPos('bottom');
+          setOverlayCoords(null);
+          return;
+        }
+        const barHeight =
+          msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height || COMPACT_ACTIONS_HEIGHT;
+        const pos = computeCompactActionsPlacement(msgRect, scrollerRect, barHeight);
+        setActionsPos(pos);
+        if (pos === 'overlay') {
+          setOverlayCoords({
+            top: Math.max(8, scrollerRect.top + 8),
+            right: Math.max(8, window.innerWidth - scrollerRect.right + 12),
+          });
+        } else {
+          setOverlayCoords(null);
+        }
+      };
+
+      syncPlacement();
+      scroller?.addEventListener('scroll', syncPlacement, { passive: true });
+      window.addEventListener('resize', syncPlacement, { passive: true });
+      mql?.addEventListener?.('change', syncPlacement);
+      return () => {
+        scroller?.removeEventListener('scroll', syncPlacement);
+        window.removeEventListener('resize', syncPlacement);
+        mql?.removeEventListener?.('change', syncPlacement);
+      };
+    },
+  );
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const messageRef = () => ({ seq: props.messageSeq, id: props.messageId });
   /** Latest feed: opens the message in its own channel, scrolled to it and highlighted (the deep-link path). */
@@ -265,7 +275,7 @@ export function Message(props: MessageProps) {
         }
         aria-pressed={isSpeaking() ? 'true' : 'false'}
         title={isLoadingTts() ? 'Cancel loading voice' : isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
-        on:void-click={() => toggleSpeakMessage(ttsKey(), props.body)}
+        ref={voidEvents('void-button', { 'void-click': () => toggleSpeakMessage(ttsKey(), props.body) })}
       >
         <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <Show
@@ -282,7 +292,9 @@ export function Message(props: MessageProps) {
     </Show>
   );
 
-  onCleanup(() => {
+  // Teardown in onSettled's cleanup, not onCleanup: stopSpeaking() writes the TTS signals,
+  // which Solid refuses inside an owned scope's cleanup.
+  onSettled(() => () => {
     clearTimeout(copiedTimer);
     if (speakingMessageKey() === ttsKey()) {
       stopSpeaking();
@@ -322,8 +334,8 @@ export function Message(props: MessageProps) {
     const timeEl = () => (
       <time
         class={extraClass ? `sf-msg__time ${extraClass}` : 'sf-msg__time'}
-        dateTime={props.sentAt}
-        tabIndex={0}
+        datetime={props.sentAt}
+        tabindex={0}
       >
         {shortTime()}
       </time>
@@ -350,8 +362,7 @@ export function Message(props: MessageProps) {
       side="top"
       align={align}
       close-on-select
-      on:void-open={() => setOpen(true)}
-      on:void-close={() => setOpen(false)}
+      ref={voidEvents('void-popover', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
     >
       <void-popover-trigger>
         <void-button
@@ -368,13 +379,15 @@ export function Message(props: MessageProps) {
         <Show when={isOpen()}>
           <void-emoji-picker
             size="sm"
-            quick={QUICK_REACTIONS}
-            on:void-select={(e) => {
-              const emoji = e.detail?.value;
-              if (emoji && props.messageId != null) {
-                props.onToggleReaction?.(props.messageId, emoji);
-              }
-            }}
+            prop:quick={QUICK_REACTIONS}
+            ref={voidEvents('void-emoji-picker', {
+              'void-select': (e) => {
+                const emoji = e.detail?.value;
+                if (emoji && props.messageId != null) {
+                  props.onToggleReaction?.(props.messageId, emoji);
+                }
+              },
+            })}
           />
         </Show>
       </void-popover-content>
@@ -393,7 +406,6 @@ export function Message(props: MessageProps) {
     // when they come out the same, or an open mention card would be torn down.
     const segments = createMemo(
       () => parseMessageSegments(text, props.knownUsers, props.knownChannels),
-      undefined,
       { equals: sameSegments },
     );
     return (
@@ -418,7 +430,7 @@ export function Message(props: MessageProps) {
             const pill = (card?: { describedBy: () => string | undefined }) => (
               <span
                 class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
-                tabIndex={card ? 0 : undefined}
+                tabindex={card ? 0 : undefined}
                 aria-describedby={card?.describedBy()}
               >
                 @{seg.value}
@@ -437,32 +449,36 @@ export function Message(props: MessageProps) {
             );
           }
           if (seg.type === 'channel') {
-            if (seg.navigable && props.onSelectChannel) {
-              return (
+            return (
+              <Show
+                when={seg.navigable && props.onSelectChannel}
+                fallback={<span class="sf-channel-ref">#{seg.value}</span>}
+              >
                 <button
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link"
-                  on:click={() => props.onSelectChannel!(seg.value)}
+                  onClick={() => props.onSelectChannel?.(seg.value)}
                 >
                   #{seg.value}
                 </button>
-              );
-            }
-            return <span class="sf-channel-ref">#{seg.value}</span>;
+              </Show>
+            );
           }
           if (seg.type === 'message-ref') {
-            if (seg.navigable && props.onNavigateDeepLink) {
-              return (
+            return (
+              <Show
+                when={seg.navigable && props.onNavigateDeepLink}
+                fallback={<span class="sf-channel-ref">{seg.label}</span>}
+              >
                 <button
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link"
-                  on:click={() => props.onNavigateDeepLink!({ channel: seg.channel, seq: seg.seq })}
+                  onClick={() => props.onNavigateDeepLink?.({ channel: seg.channel, seq: seg.seq })}
                 >
                   {seg.label}
                 </button>
-              );
-            }
-            return <span class="sf-channel-ref">{seg.label}</span>;
+              </Show>
+            );
           }
           return (
             <For each={splitTimestamps(seg.value)}>
@@ -476,7 +492,21 @@ export function Message(props: MessageProps) {
 
   return (
     <div
-      ref={msgEl}
+      ref={[
+        (el) => (msgEl = el),
+        // Native listeners on the row itself, as in 1.x: Solid's delegation would miss events a
+        // descendant (a Voidable popover, hover card, ...) stops from bubbling.
+        domEvent('mouseenter', () => setHovered(true)),
+        domEvent('mouseleave', () => setHovered(false)),
+        domEvent('pointerup', (e) => {
+          if (e.pointerType === 'touch') setTouched(true);
+        }),
+        domEvent('focusin', () => setFocusedWithin(true)),
+        domEvent('focusout', (e) => {
+          if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
+          setFocusedWithin(false);
+        }),
+      ]}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${props.infoActive ? ' sf-msg--info-active' : ''}${
@@ -487,16 +517,6 @@ export function Message(props: MessageProps) {
       data-message-id={props.messageId}
       data-message-seq={props.messageSeq}
       data-actions-pos={actionsPos()}
-      on:mouseenter={() => setHovered(true)}
-      on:mouseleave={() => setHovered(false)}
-      on:pointerup={(e: PointerEvent) => {
-        if (e.pointerType === 'touch') setTouched(true);
-      }}
-      on:focusin={() => setFocusedWithin(true)}
-      on:focusout={(e: FocusEvent) => {
-        if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
-        setFocusedWithin(false);
-      }}
     >
       <div class="sf-msg__gutter">
         <Show
@@ -513,8 +533,8 @@ export function Message(props: MessageProps) {
                   initials={initialsFor(props.from)}
                   alt={props.from}
                   size="md"
-                  tabIndex={0}
-                  attr:aria-describedby={describedBy()}
+                  tabindex={0}
+                  aria-describedby={describedBy()}
                 />
               )}
             />
@@ -544,7 +564,7 @@ export function Message(props: MessageProps) {
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link sf-msg__channel-tag"
                   title={`Open in #${props.channel}`}
-                  on:click={openInChannel}
+                  onClick={openInChannel}
                 >
                   {channelTagLabel()}
                 </button>
@@ -635,12 +655,14 @@ export function Message(props: MessageProps) {
                     pressed={isPressed() || undefined}
                     disabled={!canInteractReactions() || undefined}
                     label={tooltipText() ? `${group.emoji} reacted by ${tooltipText()}` : group.emoji}
-                    on:void-change={(e) => {
-                      e.preventDefault();
-                      if (canInteractReactions() && props.messageId != null) {
-                        props.onToggleReaction?.(props.messageId, group.emoji);
-                      }
-                    }}
+                    ref={voidEvents('void-reaction', {
+                      'void-change': (e) => {
+                        e.preventDefault();
+                        if (canInteractReactions() && props.messageId != null) {
+                          props.onToggleReaction?.(props.messageId, group.emoji);
+                        }
+                      },
+                    })}
                   >
                     {group.emoji}
                   </void-reaction>
@@ -693,7 +715,7 @@ export function Message(props: MessageProps) {
               size="sm"
               variant="ghost"
               aria-label="Copy message text"
-              on:void-click={() => copyWithFeedback('text', props.body)}
+              ref={voidEvents('void-button', { 'void-click': () => copyWithFeedback('text', props.body) })}
             >
               {copiedAction() === 'text' ? 'Copied' : 'Copy'}
             </void-button>
@@ -704,8 +726,10 @@ export function Message(props: MessageProps) {
               side="bottom"
               align="end"
               close-on-select
-              on:void-open={() => setReplyMenuOpen(true)}
-              on:void-close={() => setReplyMenuOpen(false)}
+              ref={voidEvents('void-popover', {
+                'void-open': () => setReplyMenuOpen(true),
+                'void-close': () => setReplyMenuOpen(false),
+              })}
             >
               <void-popover-trigger>
                 <void-button
@@ -723,16 +747,18 @@ export function Message(props: MessageProps) {
                     open
                     size="sm"
                     aria-label="Reply options"
-                    on:void-select={(e: CustomEvent<{ value: string }>) => {
-                      const action = e.detail?.value;
-                      if (action === 'insert' && props.onInsertReference) {
-                        props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
-                      } else if (action === 'copy') {
-                        copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
-                      } else if (action === 'info') {
-                        props.onShowInfo?.(props.messageId!);
-                      }
-                    }}
+                    ref={voidEvents('void-menu', {
+                      'void-select': (e) => {
+                        const action = e.detail?.value;
+                        if (action === 'insert' && props.onInsertReference) {
+                          props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
+                        } else if (action === 'copy') {
+                          copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
+                        } else if (action === 'info') {
+                          props.onShowInfo?.(props.messageId!);
+                        }
+                      },
+                    })}
                   >
                     <void-menu-content>
                       <Show when={props.onInsertReference}>
@@ -756,7 +782,7 @@ export function Message(props: MessageProps) {
               (props.messageSeq || props.messageId != null)
             }
           >
-            <void-button size="sm" variant="ghost" aria-label="View in channel" on:void-click={openInChannel}>
+            <void-button size="sm" variant="ghost" aria-label="View in channel" ref={voidEvents('void-button', { 'void-click': openInChannel })}>
               View
             </void-button>
           </Show>

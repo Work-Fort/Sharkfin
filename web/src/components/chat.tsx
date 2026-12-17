@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
 import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
@@ -11,6 +11,7 @@ import { startRolloutMonitor } from '../lib/rollout';
 import { acquireSoundListener } from '../lib/sound-listener';
 import { restoreDraft } from '../lib/drafts';
 import { SendBlockedError } from '../stores/uploads';
+import { voidEvents } from '../lib/void-events';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
@@ -48,31 +49,35 @@ export function SharkfinChat(props: SharkfinChatProps) {
   onCleanup(() => stopIdle?.());
 
   // Mark this view as mounted so the unread store reads the active channel
-  // only while Chat is on screen. onMount runs after ChatContent has applied
-  // any initial deep-link, so a remount never marks a stale channel read.
-  onMount(() => enterChatView());
-  onCleanup(() => leaveChatView());
+  // only while Chat is on screen. This runs in the same effect pass as
+  // ChatContent's initial deep-link (both write after the first render
+  // settles, and the writes land together), so the unread store first sees the
+  // view active with the deep-linked channel and a remount never marks a stale
+  // channel read.
+  onSettled(() => {
+    enterChatView();
+    return () => leaveChatView();
+  });
 
-  onMount(async () => {
-    try {
-      await initApp();
-      startIdleDetection();
-    } catch {
-      setInitFailed(true);
-    }
+  onSettled(() => {
+    initApp()
+      .then(() => startIdleDetection())
+      .catch(() => setInitFailed(true));
   });
 
   // Retry when connected flips to true after auth failure.
-  createEffect(() => {
-    if (props.connected && initFailed()) {
+  createEffect(
+    () => props.connected && initFailed(),
+    (retry) => {
+      if (!retry) return;
       setInitFailed(false);
       initApp()
         .then(() => {
           startIdleDetection();
         })
         .catch(() => setInitFailed(true));
-    }
-  });
+    },
+  );
 
   return (
     <div class="sf-main">
@@ -132,9 +137,12 @@ function ChatContent(props: { route?: string; username?: string }) {
     };
   }).unread;
   const activeUsername = () => props.username || storeCurrentUsername?.() || '';
-  createEffect(() => {
-    if (props.username) setCurrentUsername?.(props.username);
-  });
+  createEffect(
+    () => props.username,
+    (username) => {
+      if (username) setCurrentUsername?.(username);
+    },
+  );
   const feed = (stores as { feed?: FeedStore }).feed;
   const feedActive = () => Boolean(feed) && channels.activeView?.() === 'feed';
   const readCursors = () =>
@@ -147,17 +155,13 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [focusComposerSeq, setFocusComposerSeq] = createSignal(0);
   const [sendScrollSeq, setSendScrollSeq] = createSignal(0);
   const [sendError, setSendError] = createSignal('');
-  const initialTarget = parseDeepLink({
-    serviceRoute: props.route,
-    rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
-  });
-  const [pendingChannelRef, setPendingChannelRef] = createSignal(initialTarget?.channel ?? '');
-  const [pendingMessageTarget, setPendingMessageTarget] = createSignal<PendingMessageTarget | null>(
-    pendingFor(initialTarget, null),
-  );
+  const [pendingChannelRef, setPendingChannelRef] = createSignal('');
+  const [pendingMessageTarget, setPendingMessageTarget] = createSignal<PendingMessageTarget | null>(null);
   // A highlight belongs to one channel, so effect ordering on a channel switch
   // cannot clear the new channel's highlight or leak the old one.
-  const [highlight, setHighlight] = createSignal<({ channel: string } & MessageRef) | null>(null);
+  // `load` tags a highlight shown while that deep-link load is in flight.
+  type Highlight = { channel: string; load?: number } & MessageRef;
+  const [highlight, setHighlight] = createSignal<Highlight | null>(null);
   // Resolved to the row's global id. A seq target that is not loaded yet maps to
   // 0, which matches no row but still holds the viewport off the live tail.
   const highlightMessageId = () => {
@@ -177,6 +181,8 @@ function ChatContent(props: { route?: string; username?: string }) {
     return list.find((m) => m.id === id);
   };
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  // The highlight the running timer will clear.
+  let timedHighlight: Highlight | undefined;
   let deepLinkLoadSeq = 0;
 
   onCleanup(() => clearTimeout(highlightTimer));
@@ -184,30 +190,47 @@ function ChatContent(props: { route?: string; username?: string }) {
   function clearHighlight() {
     clearTimeout(highlightTimer);
     highlightTimer = undefined;
+    timedHighlight = undefined;
     setHighlight(null);
   }
 
-  function activateHighlight(ref: MessageRef) {
+  function activateHighlight(channel: string, ref: MessageRef) {
     clearTimeout(highlightTimer);
-    setHighlight({ channel: channels.activeChannel(), ...ref });
+    const next: Highlight = { channel, ...ref };
+    timedHighlight = next;
+    setHighlight(next);
     setHighlightSeq((n) => n + 1);
     highlightTimer = setTimeout(() => {
       setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur));
     }, 3500);
   }
 
-  createEffect(on(
+  createEffect(
     () => [channels.activeChannel(), feedActive()] as const,
-    ([ch]) => {
+    () => {
       setInfoMessageId(null);
-      const h = highlight();
-      if (h && h.channel !== ch) {
-        deepLinkLoadSeq++;
-        clearHighlight();
-      }
     },
     { defer: true },
-  ));
+  );
+
+  // Leaving the highlighted message's channel drops that highlight and cancels
+  // the jump still loading for it. A deep link into the new channel may have
+  // set its own highlight (and started its own load) in the same flush, in
+  // either effect order, so only the stale highlight and its load are dropped.
+  const staleHighlight = createMemo(() => {
+    const h = highlight();
+    return h != null && h.channel !== channels.activeChannel() ? h : null;
+  });
+  createEffect(staleHighlight, (stale) => {
+    if (!stale) return;
+    if (stale.load != null && stale.load === deepLinkLoadSeq) deepLinkLoadSeq++;
+    if (timedHighlight === stale) {
+      clearTimeout(highlightTimer);
+      highlightTimer = undefined;
+      timedHighlight = undefined;
+    }
+    setHighlight((cur) => (cur === stale ? null : cur));
+  });
 
   const resolveChannelRef = (ref: string): string | null => {
     const norm = ref.replace(/^#/, '').trim();
@@ -218,42 +241,30 @@ function ChatContent(props: { route?: string; username?: string }) {
     return dm ? dm.channel : null;
   };
 
-  // Apply the initial deep-link synchronously during setup, before the chat
-  // view is marked active (SharkfinChat's onMount), so remounting with a
-  // route for channel B never marks the previously active channel A read.
-  if (initialTarget?.channel) {
-    const target = initialTarget.channel;
-    untrack(() => {
-      const resolved = resolveChannelRef(target);
-      if (resolved) {
-        batch(() => {
-          setPendingChannelRef('');
-          setPendingMessageTarget(pendingFor(initialTarget, resolved));
-          channels.setActiveChannel(resolved);
-        });
-      }
-    });
-  }
+  /** What applyDeepLink needs from the stores, read where it is called. */
+  type DeepLinkContext = { resolved: string | null; active: string };
+  const deepLinkContext = (target: DeepLinkTarget | null): DeepLinkContext => ({
+    resolved: target?.channel ? resolveChannelRef(target.channel) : null,
+    active: channels.activeChannel(),
+  });
 
-  function applyDeepLink(target: DeepLinkTarget | null) {
+  // Writes from one synchronous call land together, so the pending target and
+  // the active channel always switch in the same flush.
+  function applyDeepLink(target: DeepLinkTarget | null, ctx: DeepLinkContext = deepLinkContext(target)) {
     if (!target) return;
     if (target.channel) {
-      const resolved = resolveChannelRef(target.channel);
+      const resolved = ctx.resolved;
       if (resolved) {
-        batch(() => {
-          setPendingChannelRef('');
-          setPendingMessageTarget(pendingFor(target, resolved));
-          channels.setActiveChannel(resolved);
-        });
+        setPendingChannelRef('');
+        setPendingMessageTarget(pendingFor(target, resolved));
+        channels.setActiveChannel(resolved);
         return;
       }
-      batch(() => {
-        setPendingChannelRef(target.channel!);
-        setPendingMessageTarget(pendingFor(target, null));
-      });
+      setPendingChannelRef(target.channel);
+      setPendingMessageTarget(pendingFor(target, null));
       return;
     }
-    const pending = pendingFor(target, channels.activeChannel() || null);
+    const pending = pendingFor(target, ctx.active || null);
     if (pending) setPendingMessageTarget(pending);
   }
 
@@ -271,16 +282,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     setInsertRequest((cur) => ({ text: ref, seq: (cur?.seq ?? 0) + 1 }));
   }
 
-  createEffect(on(
-    () => props.route,
-    (route) => {
-      if (!route) return;
-      applyDeepLink(parseDeepLink(route));
-    },
-    { defer: true },
-  ));
-
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === 'undefined') return;
     const onOpenChannel = (e: Event) => {
       applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
@@ -358,77 +360,138 @@ function ChatContent(props: { route?: string; username?: string }) {
     const releaseSound = acquireSoundListener();
     const stopRollout = startRolloutMonitor(getClient());
 
-    onCleanup(() => {
+    return () => {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown, true);
       releaseSound();
       stopRollout();
-    });
+    };
   });
 
-  createEffect(() => {
-    void channels.activeChannel();
-    setSendError('');
-  });
+  createEffect(
+    () => channels.activeChannel(),
+    () => {
+      setSendError('');
+    },
+  );
 
-  createEffect(() => {
-    const chs = channels.channels();
-    const pending = pendingChannelRef();
-    if (pending) {
-      const resolved = resolveChannelRef(pending);
+  createEffect(
+    () => {
+      const pending = pendingChannelRef();
+      return {
+        chs: channels.channels(),
+        resolved: pending ? resolveChannelRef(pending) : null,
+        active: channels.activeChannel(),
+        feed: feedActive(),
+      };
+    },
+    ({ chs, resolved, active, feed }) => {
       if (resolved) {
-        batch(() => {
-          setPendingChannelRef('');
-          setPendingMessageTarget((cur) => (cur ? { ...cur, channel: resolved } : null));
-          channels.setActiveChannel(resolved);
-        });
+        setPendingChannelRef('');
+        setPendingMessageTarget((cur) => (cur ? { ...cur, channel: resolved } : null));
+        channels.setActiveChannel(resolved);
         return;
       }
-    }
-    if (chs.length > 0 && !channels.activeChannel() && !feedActive()) {
-      const joined = chs.find(c => c.member);
-      channels.setActiveChannel((joined ?? chs[0]).name);
-    }
-  });
+      if (chs.length > 0 && !active && !feed) {
+        const joined = chs.find(c => c.member);
+        channels.setActiveChannel((joined ?? chs[0]).name);
+      }
+    },
+  );
+
+  // The initial route (falling back to the page URL) is applied on the first
+  // run, later routes on change. Effects apply in creation order, so this is
+  // created after the channel auto-select effect above: in the first effect
+  // pass the deep-linked channel is written last and wins over the fallback
+  // selection. Writing here rather than during setup (a write in an owned
+  // scope) still lands in the same flush as SharkfinChat's enterChatView, so a
+  // remount on channel B never marks the previously active channel A read.
+  // The compute also resolves the target against the channel list; a rerun
+  // for a channel-list change alone (same route) is ignored.
+  let appliedRoute: { route: string | undefined } | null = null;
+  createEffect(
+    () => {
+      const route = props.route;
+      const target = appliedRoute
+        ? (route ? parseDeepLink(route) : null)
+        : parseDeepLink({
+            serviceRoute: route,
+            rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
+          });
+      return { route, target, ctx: deepLinkContext(target) };
+    },
+    ({ route, target, ctx }) => {
+      if (appliedRoute && appliedRoute.route === route) return;
+      appliedRoute = { route };
+      applyDeepLink(target, ctx);
+    },
+  );
 
   // Resolve pending message deep-link once target channel is active.
-  createEffect(() => {
-    const active = channels.activeChannel();
-    const pendingCh = pendingChannelRef();
-    const pending = pendingMessageTarget();
-    if (!active || pendingCh || !pending) return;
-    if (pending.channel != null && pending.channel !== active) return;
+  // On the run that sees a channel switch, the message store resets its list in
+  // the same flush, so messages() may still read the previous channel's rows
+  // (reads lag writes, and per-channel seqs collide across channels). Only
+  // trust the loaded list once this effect has already seen the active channel.
+  let lastSeenActive: string | undefined;
+  createEffect(
+    () => ({
+      active: channels.activeChannel(),
+      pendingCh: pendingChannelRef(),
+      pending: pendingMessageTarget(),
+      list: messages.messages(),
+    }),
+    ({ active, pendingCh, pending, list }) => {
+      const listIsActive = lastSeenActive === undefined || lastSeenActive === active;
+      lastSeenActive = active;
+      if (!active || pendingCh || !pending) return;
+      if (pending.channel != null && pending.channel !== active) return;
 
-    const ref: MessageRef = pending.seq != null ? { seq: pending.seq } : { messageId: pending.messageId };
-    setPendingMessageTarget(null);
-    const loadSeq = ++deepLinkLoadSeq;
+      const ref: MessageRef = pending.seq != null ? { seq: pending.seq } : { messageId: pending.messageId };
+      setPendingMessageTarget(null);
+      const loadSeq = ++deepLinkLoadSeq;
 
-    if (messages.messages().some((m) => matchesRef(m, ref))) {
-      activateHighlight(ref);
-      return;
-    }
+      if (listIsActive && list.some((m) => matchesRef(m, ref))) {
+        activateHighlight(active, ref);
+        return;
+      }
 
-    const loader = (messages as {
-      loadAroundMessage?: (target: MessageRef) => Promise<boolean | void>;
-    }).loadAroundMessage;
-    if (loader) {
-      // Suppress auto-scroll-to-bottom immediately while history around the
-      // target loads, then start the 3.5s highlight timer once it is loaded.
-      clearTimeout(highlightTimer);
-      setHighlight({ channel: active, ...ref });
-      void loader(ref).then((loaded) => {
-        if (loadSeq !== deepLinkLoadSeq || channels.activeChannel() !== active) return;
-        if (loaded === false) {
-          setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur));
-          return;
-        }
-        activateHighlight(ref);
-      });
-    } else {
-      activateHighlight(ref);
-    }
-  });
+      const loader = (messages as {
+        loadAroundMessage?: (target: MessageRef) => Promise<boolean | void>;
+      }).loadAroundMessage;
+      if (loader) {
+        // Suppress auto-scroll-to-bottom immediately while history around the
+        // target loads, then start the 3.5s highlight timer once it is loaded.
+        clearTimeout(highlightTimer);
+        setHighlight({ channel: active, ...ref, load: loadSeq });
+        const dropPendingHighlight = () =>
+          setHighlight((cur) => (cur && cur.channel === active && sameRef(cur, ref) ? null : cur));
+        // Start the load once this flush has committed. On a channel switch the
+        // message store resets its list in this same flush, but reads lag
+        // writes: called from here, loadAroundMessage could still see the
+        // previous channel's rows and take a colliding seq there for the
+        // target. After the flush it sees the reset list (whichever of the
+        // store's channel effect or this effect ran first), and its fetchSeq
+        // bump supersedes the store's tail fetch for the switch (#sharkfin#3294).
+        onFlush(() => {
+          if (loadSeq !== deepLinkLoadSeq || channels.activeChannel() !== active) {
+            dropPendingHighlight();
+            return;
+          }
+          void loader(ref).then((loaded) => {
+            if (loadSeq !== deepLinkLoadSeq || channels.activeChannel() !== active) return;
+            if (loaded === false) {
+              dropPendingHighlight();
+              return;
+            }
+            activateHighlight(active, ref);
+          });
+        });
+      } else {
+        activateHighlight(active, ref);
+      }
+    },
+  );
 
   const archivedPreviewObj = () => (channels as { archivedPreview?: () => import('@workfort/sharkfin-client').Channel | null }).archivedPreview?.() ?? null;
   const activeChannelObj = () =>
@@ -728,7 +791,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                             variant="filled"
                             size="sm"
                             disabled={joining() || undefined}
-                            on:void-click={() => void handleJoin()}
+                            ref={voidEvents('void-button', { 'void-click': () => void handleJoin() })}
                           >
                             {joining() ? 'Joining…' : 'Join channel'}
                           </void-button>
@@ -745,7 +808,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                         variant="outline"
                         size="sm"
                         disabled={archiving() || undefined}
-                        on:void-click={() => void handleUnarchive()}
+                        ref={voidEvents('void-button', { 'void-click': () => void handleUnarchive() })}
                       >
                         {archiving() ? 'Unarchiving…' : 'Unarchive channel'}
                       </void-button>
@@ -758,7 +821,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 <void-alert class="sf-send-error" color="error">
                   <void-alert-description>{sendError()}</void-alert-description>
                   <void-alert-close>
-                    <button type="button" aria-label="Dismiss" on:click={() => setSendError('')}>×</button>
+                    <button type="button" aria-label="Dismiss" onClick={() => setSendError('')}>×</button>
                   </void-alert-close>
                 </void-alert>
               </Show>
@@ -800,7 +863,9 @@ function ChatContent(props: { route?: string; username?: string }) {
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
         />
-        <void-dialog size="sm" open={archiveOpen() || undefined} on:void-close={() => setArchiveOpen(false)}>
+        <void-dialog size="sm" open={archiveOpen() || undefined}
+          ref={voidEvents('void-dialog', { 'void-close': () => setArchiveOpen(false) })}
+        >
           <void-dialog-title>Archive #{channels.activeChannel()}</void-dialog-title>
           <void-dialog-body>
             <div class="sf-settings__desc">
@@ -808,13 +873,13 @@ function ChatContent(props: { route?: string; username?: string }) {
             </div>
           </void-dialog-body>
           <void-dialog-actions>
-            <void-button variant="ghost" on:void-click={() => setArchiveOpen(false)}>
+            <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => setArchiveOpen(false) })}>
               Cancel
             </void-button>
             <void-button
               variant="filled"
               disabled={archiving() || undefined}
-              on:void-click={() => void handleArchiveConfirm()}
+              ref={voidEvents('void-button', { 'void-click': () => void handleArchiveConfirm() })}
             >
               {archiving() ? 'Archiving…' : 'Archive'}
             </void-button>
@@ -830,10 +895,12 @@ function ChatContent(props: { route?: string; username?: string }) {
             class="sf-main__notify"
             aria-label="Feed filter"
             value={feed!.filter()}
-            on:void-change={(e: CustomEvent<{ value: string }>) => {
-              const next = e.detail.value;
-              if (next === 'all' || next === 'mentions') feed!.setFilter(next as FeedFilter);
-            }}
+            ref={voidEvents('void-select', {
+              'void-change': (e) => {
+                const next = e.detail.value;
+                if (next === 'all' || next === 'mentions') feed!.setFilter(next as FeedFilter);
+              },
+            })}
           >
             <select value={feed!.filter()}>
               <option value="all">All messages</option>

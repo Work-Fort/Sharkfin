@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { createUnreadStore, isMentioningUser } from '../../src/stores/unread';
 import { createMockClient, flushPromises } from '../helpers';
 import type { BroadcastMessage, UnreadCount } from '@workfort/sharkfin-client';
@@ -85,8 +85,9 @@ describe('createUnreadStore', () => {
 
     createRoot(() => {
       store = createUnreadStore(client, active);
-      setActive('general');
     });
+    setActive('general');
+    flush();
 
     await flushPromises();
 
@@ -104,18 +105,20 @@ describe('createUnreadStore', () => {
     const [active, setActive] = createSignal('');
     createRoot(() => {
       createUnreadStore(client, active, (ch) => ch === 'joined');
-      setActive('preview-only');
     });
+    setActive('preview-only');
+    flush();
 
     await flushPromises();
     expect(client.markRead).not.toHaveBeenCalled();
 
     // Even when a member call rejects asynchronously, it is caught cleanly.
+    const [a2, setA2] = createSignal('');
     createRoot(() => {
-      const [a2, setA2] = createSignal('');
       createUnreadStore(client, a2, () => true);
-      setA2('joined');
     });
+    setA2('joined');
+    flush();
 
     await flushPromises();
     expect(client.markRead).toHaveBeenCalledWith('joined');
@@ -252,6 +255,7 @@ describe('createUnreadStore', () => {
 
     client.markRead.mockClear();
     store.markChannelRead('sharkfin');
+    flush();
     expect(client.markRead).toHaveBeenCalledWith('sharkfin');
     expect(store.entryUnread()).toBeNull();
   });

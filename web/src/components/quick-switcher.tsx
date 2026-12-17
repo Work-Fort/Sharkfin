@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { compareNames } from '../lib/channel-rank';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
+import { voidEvents } from '../lib/void-events';
 
 interface QuickSwitcherProps {
   open: boolean;
@@ -116,28 +117,33 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
     }
   };
 
-  createEffect(() => {
-    if (props.open) {
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return;
       setQuery('');
       setSelectedIndex(0);
       queueMicrotask(focusInput);
       const rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(focusInput) : 0;
       const timerId = setTimeout(focusInput, 50);
-      onCleanup(() => {
+      return () => {
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
         clearTimeout(timerId);
-      });
-    }
-  });
+      };
+    },
+  );
 
-  createEffect(() => {
-    const len = items().length;
-    if (len === 0) {
-      setSelectedIndex(0);
-    } else if (selectedIndex() >= len) {
-      setSelectedIndex(len - 1);
-    }
-  });
+  // Keep the selection inside the (possibly shrunken) result list.
+  createEffect(
+    () => ({ len: items().length, index: selectedIndex() }),
+    ({ len, index }) => {
+      if (len === 0) {
+        if (index !== 0) setSelectedIndex(0);
+      } else if (index >= len) {
+        setSelectedIndex(len - 1);
+      }
+    },
+  );
 
   function choose(item: SwitcherItem) {
     setQuery('');
@@ -170,22 +176,38 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-open={() => { focusInput(); scrollToTop(); }} on:void-close={props.onClose}>
+    <void-dialog
+      size="sm"
+      open={props.open || undefined}
+      ref={voidEvents('void-dialog', {
+        'void-open': () => {
+          focusInput();
+          scrollToTop();
+        },
+        'void-close': () => props.onClose(),
+      })}
+    >
       <void-dialog-title>Jump to Conversation</void-dialog-title>
       <void-dialog-body>
-        <void-stack gap="inside" on:keydown={handleKeyDown}>
+        <void-stack gap="inside" onKeyDown={handleKeyDown}>
           <void-input
-            ref={(el: HTMLElement) => { inputEl = el; }}
+            ref={[
+              (el) => {
+                inputEl = el;
+              },
+              voidEvents('void-input', {
+                'void-input': (e) => {
+                  setQuery(e.detail.value ?? '');
+                  setSelectedIndex(0);
+                  scrollToTop();
+                },
+              }),
+            ]}
             type="search"
             size="sm"
             placeholder="Jump to channel or DM…"
             aria-label="Jump to channel or DM"
             value={query()}
-            on:void-input={(e: CustomEvent<{ value: string }>) => {
-              setQuery(e.detail.value ?? '');
-              setSelectedIndex(0);
-              scrollToTop();
-            }}
           />
           <Show
             when={items().length > 0}
@@ -202,7 +224,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                   <void-list-item
                     interactive
                     selected={idx() === selectedIndex() || undefined}
-                    on:void-click={() => choose(item)}
+                    ref={voidEvents('void-list-item', { 'void-click': () => choose(item) })}
                   >
                     <Show
                       when={item.kind === 'dm'}

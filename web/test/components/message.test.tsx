@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { createSignal } from 'solid-js';
-import { render } from 'solid-js/web';
+import { createSignal, flush } from 'solid-js';
+import { render } from '@solidjs/web';
 import { computeCompactActionsPlacement, Message } from '../../src/components/message';
 import {
   formatFullTimestamp,
@@ -249,6 +249,7 @@ describe('Message', () => {
     expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
 
     setMe('kazw');
+    flush();
     expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
     expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
   });
@@ -404,6 +405,7 @@ describe('Message', () => {
 
       // Surface speech errors beside the timestamp rather than failing silently.
       utt.onerror?.({ error: 'synthesis-failed' });
+      flush();
       expect(el.querySelector('.sf-msg__tts-err')?.textContent).toContain('synthesis-failed');
       expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
 
@@ -643,6 +645,7 @@ describe('Message', () => {
 
     expect(el.querySelector('.sf-msg--info-active')).toBeFalsy();
     setActive(true);
+    flush();
     expect(el.querySelector('.sf-msg--info-active')).toBeTruthy();
   });
 
@@ -691,10 +694,12 @@ describe('Message', () => {
 
     // Late load: handle held by the current user.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: true }]]));
+    flush();
     expect(pill().classList.contains('sf-mention--self')).toBe(true);
 
     // Live handle.changed: holder moves to someone else.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-antigravity', holderOnline: false }]]));
+    flush();
     expect(pill().classList.contains('sf-mention--self')).toBe(false);
   });
 
@@ -765,6 +770,22 @@ describe('Message', () => {
     expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
     document.body.dispatchEvent(pointer('pointerdown', 'touch'));
     expect(msgEl.classList.contains('sf-msg--touched')).toBe(false);
+  });
+
+  it('hears a tap on the row itself, even when an ancestor stops it from reaching the document', () => {
+    const el = renderInto(() => <Message from="alice" body="hello" sentAt="2026-12-12T10:00:00Z" />);
+    document.body.appendChild(el);
+    try {
+      // A non-Solid ancestor (a scroller, a dialog) that keeps pointerup to itself.
+      el.addEventListener('pointerup', (e) => e.stopPropagation());
+      const msgEl = el.querySelector('.sf-msg') as HTMLDivElement;
+      const tap = new Event('pointerup', { bubbles: true });
+      Object.defineProperty(tap, 'pointerType', { value: 'touch' });
+      msgEl.querySelector('.sf-msg__text')!.dispatchEvent(tap);
+      expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
+    } finally {
+      el.remove();
+    }
   });
 
   it('updates data-actions-pos on mouseenter/mouseleave in compact viewport', () => {

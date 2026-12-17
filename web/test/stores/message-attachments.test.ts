@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { createRoot } from 'solid-js';
+import { createRoot, flush } from 'solid-js';
 import type { Attachment, FeedMessage } from '@workfort/sharkfin-client';
 import { createMessageStore } from '../../src/stores/messages';
 import { createFeedStore } from '../../src/stores/feed';
@@ -60,12 +60,14 @@ describe('attachments in the message store', () => {
     for (const s of [store, feed]) {
       const before = s.messages();
       s.applyAttachmentUrls({ b: { url: '/new', urlExpiresAt: FUTURE }, other: { url: '/x', urlExpiresAt: FUTURE } });
+      flush();
       const after = s.messages();
       expect(after[0]!.attachments!.map((a) => a.url)).toEqual(['/media/a?sig=1', '/new']);
       expect(after[0]!.attachments![1]!.filename).toBe('b.png');
       expect(after[1]).toBe(before[1]);
       expect(after[2]).toBe(before[2]);
       s.applyAttachmentUrls({ other: { url: '/y', urlExpiresAt: FUTURE } });
+      flush();
       expect(s.messages()).toBe(after);
     }
   });

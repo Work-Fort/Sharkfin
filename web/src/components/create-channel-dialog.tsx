@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { Channel } from '@workfort/sharkfin-client';
+import { voidEvents } from '../lib/void-events';
 
 interface CreateChannelDialogProps {
   open: boolean;
@@ -19,12 +20,17 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
     return Boolean(p && !p.public);
   });
 
-  createEffect(() => {
-    const p = props.parentChannel;
-    if (props.open) {
-      setIsPublic(p ? p.public : true);
-    }
-  });
+  // Each time the dialog is open, default visibility to the parent's (or public).
+  createEffect(
+    () => {
+      if (!props.open) return undefined;
+      const p = props.parentChannel;
+      return p ? p.public : true;
+    },
+    (initialPublic) => {
+      if (initialPublic !== undefined) setIsPublic(initialPublic);
+    },
+  );
 
   const slugPreview = createMemo(() => {
     const p = parent();
@@ -49,7 +55,7 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+    <void-dialog size="sm" open={props.open || undefined} ref={voidEvents('void-dialog', { 'void-close': () => props.onClose() })}>
       <void-dialog-title>
         {parent() ? `New Sub-Channel in #${parent()!.name}` : 'Create Channel'}
       </void-dialog-title>
@@ -57,10 +63,10 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
         <void-stack gap="inside">
           <void-field label={parent() ? 'Sub-channel name' : 'Channel name'}>
             <void-input
-              attr:placeholder={parent() ? 'e.g. debug' : 'Channel name'}
+              placeholder={parent() ? 'e.g. debug' : 'Channel name'}
               value={name()}
-              on:void-input={(e: CustomEvent<{ value: string }>) => setName(e.detail.value)}
-              on:keydown={(e: KeyboardEvent) => {
+              ref={voidEvents('void-input', { 'void-input': (e) => setName(e.detail.value) })}
+              onKeyDown={(e) => {
                 if (e.key === 'Enter') handleCreate();
               }}
             />
@@ -74,18 +80,24 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
           </Show>
           <void-checkbox
             checked={isPublic() || undefined}
-            attr:disabled={lockedPrivate() ? '' : undefined}
-            on:void-change={(e: CustomEvent<{ checked: boolean }>) => {
-              if (!lockedPrivate()) setIsPublic(e.detail.checked);
-            }}
+            disabled={lockedPrivate() || undefined}
+            ref={voidEvents('void-checkbox', {
+              'void-change': (e) => {
+                if (!lockedPrivate()) setIsPublic(e.detail.checked);
+              },
+            })}
           >
             {lockedPrivate() ? 'Private (inherited from parent)' : 'Public channel'}
           </void-checkbox>
         </void-stack>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button variant="ghost" on:void-click={props.onClose}>Cancel</void-button>
-        <void-button variant="filled" on:void-click={handleCreate}>Create</void-button>
+        <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
+          Cancel
+        </void-button>
+        <void-button variant="filled" ref={voidEvents('void-button', { 'void-click': handleCreate })}>
+          Create
+        </void-button>
       </void-dialog-actions>
     </void-dialog>
   );

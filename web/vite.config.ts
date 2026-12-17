@@ -1,7 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import solid from 'vite-plugin-solid';
+import solid from '@solidjs/vite-plugin';
 import { federation } from '@module-federation/vite';
 
 const ortExternWasmEntry = resolve(
@@ -43,7 +43,6 @@ export default defineConfig(({ mode }) => {
           './index': './src/index.tsx',
         },
         shared: {
-          'solid-js': { singleton: true },
           '@voidable/ui': { singleton: true },
           '@workfort/auth': { singleton: true, import: false },
         },

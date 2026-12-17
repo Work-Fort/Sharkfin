@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
-import { MarkdownDocument } from '../../src/components/document-viewer';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render } from '@solidjs/web';
+import type { Attachment } from '@workfort/sharkfin-client';
+import DocumentViewer, { MarkdownDocument } from '../../src/components/document-viewer';
+import type { RefreshLink } from '../../src/components/attachments';
 import { flushPromises } from '../helpers';
 
 const disposers: Array<() => void> = [];
@@ -45,5 +47,79 @@ describe('MarkdownDocument', () => {
     await flushPromises();
     expect(el.querySelector('h1')?.textContent).toBe('Release notes');
     expect(el.querySelector('pre.sf-doc-raw')).toBeNull();
+  });
+});
+
+describe('DocumentViewer', () => {
+  const attachment: Attachment = {
+    id: 'd1',
+    filename: 'notes.md',
+    contentType: 'text/markdown',
+    sizeBytes: 10,
+    inline: false,
+    url: 'http://h/media/d1',
+  } as Attachment;
+  const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  function open(refreshLink: RefreshLink) {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, arrayBuffer: async () => new TextEncoder().encode('# Notes').buffer })),
+    );
+    const onClose = vi.fn();
+    const el = renderInto(() => (
+      <DocumentViewer attachment={attachment} kind="markdown" refreshLink={refreshLink} onClose={onClose} />
+    ));
+    return { el, onClose, dialog: el.querySelector('dialog')! };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('closes on a press outside the document, on Escape (cancel), and not on a press inside it', async () => {
+    const { dialog, onClose } = open(async () => ({ url: 'http://h/save', urlExpiresAt: iso(600_000) }));
+    await flushPromises();
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('h1')?.textContent).toBe('Notes');
+
+    dialog.querySelector('h1')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    dialog.querySelector('.void-image-viewer-body')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const cancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows Download only with the fresh link once the one it had has expired', async () => {
+    let n = 0;
+    const refreshLink = vi.fn<RefreshLink>(async (_id, _disposition, opts) =>
+      opts?.proxy
+        ? { url: 'http://h/proxy/d1' }
+        : // The first link is already about to expire; the next ones are good.
+          { url: `http://h/save?n=${++n}`, urlExpiresAt: n === 1 ? iso(1000) : iso(600_000) },
+    );
+    const { el } = open(refreshLink);
+    await flushPromises();
+    const save = el.querySelector<HTMLAnchorElement>('a.void-image-viewer-download')!;
+    expect(save.getAttribute('href')).toBe('http://h/save?n=1');
+
+    const followed: string[] = [];
+    el.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest('a');
+      if (!a) return;
+      if (!e.defaultPrevented) followed.push(a.getAttribute('href')!);
+      e.preventDefault();
+    });
+    save.click();
+    await flushPromises();
+    // Written and followed in one go: the anchor has to have the new link before it is clicked.
+    expect(followed).toEqual(['http://h/save?n=2']);
   });
 });

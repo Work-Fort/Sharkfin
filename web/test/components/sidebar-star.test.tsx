@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { render } from 'solid-js/web';
-import { createSignal } from 'solid-js';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 
@@ -55,12 +55,14 @@ describe('ChannelSidebar stars', () => {
 
     const betaRow = t.el.querySelector('void-list-item[data-channel="beta"]');
     t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
+    flush();
     expect(t.rows()).toEqual(['gamma', 'gamma-sub', 'beta', 'alpha']);
     // Unread changes move existing rows instead of rebuilding them.
     expect(t.el.querySelector('void-list-item[data-channel="beta"]')).toBe(betaRow);
 
     t.setUnreads([]);
     t.setChannels((prev) => prev.map((c) => (c.name === 'beta' ? { ...c, starred: false } : c)));
+    flush();
     expect(t.rows()).toEqual(['alpha', 'beta', 'gamma', 'gamma-sub']);
     t.cleanup();
   });

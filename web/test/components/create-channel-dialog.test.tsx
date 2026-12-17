@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { CreateChannelDialog } from '../../src/components/create-channel-dialog';
 
 function renderInto(component: () => any) {

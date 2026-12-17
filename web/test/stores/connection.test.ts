@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { flush } from 'solid-js';
 import { createMockClient, flushPromises } from '../helpers';
 
 // We need to mock the client module so initApp uses our mock.
@@ -183,6 +184,7 @@ describe('connection lifecycle', () => {
     expect(connectionState()).toBe('connected');
 
     resetStores();
+    flush();
     expect(loading()).toBe(true);
     expect(connectionState()).toBe('connecting');
     expect(() => getStores()).toThrow();

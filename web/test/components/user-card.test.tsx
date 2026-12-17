@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { createRoot } from 'solid-js';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { Message as Msg, User } from '@workfort/sharkfin-client';
 import { MessageArea } from '../../src/components/message-area';

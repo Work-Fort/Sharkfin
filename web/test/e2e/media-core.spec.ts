@@ -67,24 +67,23 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
     const png = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'));
     const big = new Uint8Array(20 * 1024 * 1024);
     // A removed upload is gone from the server too.
-    uploads.add('random', [new File(['x'], 'removed.txt')]);
-    const removed = uploads.items('random')[0]!;
+    // Store reads lag writes until Solid's next flush, so use the items add() returns.
+    const removed = uploads.add('random', [new File(['x'], 'removed.txt')]).added[0]!;
     await until('first upload', () => removed.state() === 'ready');
     const removedId = removed.attachment()!.id;
     uploads.remove('random', removed.id);
 
     // One file per message, so the two files go in two messages.
-    const { rejected } = uploads.add('random', [
+    const { added, rejected } = uploads.add('random', [
       new File([new Uint8Array(media.maxUploadBytes()! + 1)], 'huge.bin'),
       new File([png], 'image.png', { type: 'image/png' }),
       new File([big], 'big.bin'),
     ]);
-    const image = uploads.items('random')[0]!;
+    const image = added[0]!;
     const preview = image.previewUrl!;
     await until('image', () => uploads.canSend('random', ''));
     await uploads.send('random', '');
-    uploads.add('random', [new File([big], 'big.bin')]);
-    const file = uploads.items('random')[0]!;
+    const file = uploads.add('random', [new File([big], 'big.bin')]).added[0]!;
     const seen = new Set<number>();
     await until('big file', () => {
       seen.add(file.progress());
@@ -97,6 +96,8 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
     const live = sent();
 
     channels.setActiveChannel('lounge');
+    // Two switches in one tick would collapse into none: let the first one land.
+    await until('lounge', () => channels.activeChannel() === 'lounge');
     channels.setActiveChannel('random');
     await until('history', () => sent().length === 2 && sent()[0] !== live[0]);
     const loaded = sent();

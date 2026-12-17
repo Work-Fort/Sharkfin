@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { DMDialog } from '../../src/components/dm-dialog';
 import type { User } from '@workfort/sharkfin-client';
 

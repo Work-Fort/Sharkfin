@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 
+import { voidEvents } from '../lib/void-events';
+
 const CHANNEL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 interface RenameChannelDialogProps {
@@ -16,13 +18,16 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
 
-  createEffect(() => {
-    if (props.open) {
-      setName(props.channel);
+  // Reset the form each time the dialog opens (or the channel changes while open).
+  createEffect(
+    () => (props.open ? props.channel : undefined),
+    (channel) => {
+      if (channel === undefined) return;
+      setName(channel);
       setError('');
       setSaving(false);
-    }
-  });
+    },
+  );
 
   const trimmed = createMemo(() => name().trim().replace(/^#/, ''));
   const validFormat = createMemo(() => CHANNEL_NAME_RE.test(trimmed()));
@@ -50,7 +55,7 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
   }
 
   return (
-    <void-dialog size="sm" open={props.open || undefined} on:void-close={props.onClose}>
+    <void-dialog size="sm" open={props.open || undefined} ref={voidEvents('void-dialog', { 'void-close': () => props.onClose() })}>
       <void-dialog-title>Rename Channel</void-dialog-title>
       <void-dialog-body>
         <void-stack gap="inside">
@@ -63,11 +68,13 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
             <void-input
               placeholder="New channel name"
               value={name()}
-              on:void-input={(e: CustomEvent<{ value: string }>) => {
-                setName(e.detail.value);
-                if (error()) setError('');
-              }}
-              on:keydown={(e: KeyboardEvent) => {
+              ref={voidEvents('void-input', {
+                'void-input': (e) => {
+                  setName(e.detail.value);
+                  if (error()) setError('');
+                },
+              })}
+              onKeyDown={(e) => {
                 if (e.key === 'Enter') void handleSubmit();
               }}
             />
@@ -81,10 +88,18 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
         </void-stack>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button variant="ghost" disabled={saving() || undefined} on:void-click={props.onClose}>
+        <void-button
+          variant="ghost"
+          disabled={saving() || undefined}
+          ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}
+        >
           Cancel
         </void-button>
-        <void-button variant="filled" disabled={!canSubmit() || undefined} on:void-click={() => void handleSubmit()}>
+        <void-button
+          variant="filled"
+          disabled={!canSubmit() || undefined}
+          ref={voidEvents('void-button', { 'void-click': () => void handleSubmit() })}
+        >
           {saving() ? 'Renaming…' : 'Rename'}
         </void-button>
       </void-dialog-actions>

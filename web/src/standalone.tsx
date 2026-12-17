@@ -4,8 +4,8 @@ import '@voidable/theme/themes/aurora.css';
 import '@voidable/ui';
 import './styles/chat.css';
 
-import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
-import { render } from 'solid-js/web';
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
+import { render } from '@solidjs/web';
 import { ChannelSidebar } from './components/sidebar';
 import { SharkfinChat } from './components/chat';
 import { CreateChannelDialog } from './components/create-channel-dialog';
@@ -29,6 +29,7 @@ import {
   saveSidebarWidth,
 } from './lib/sidebar-width';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
+import { voidEvents } from './lib/void-events';
 
 export { buildLoginUrl };
 
@@ -72,7 +73,12 @@ type BootPhase =
   | { state: 'ready'; identity: SessionIdentity };
 
 function StandaloneWorkspace(props: { identity: SessionIdentity }) {
-  setCurrentUsername(props.identity.username);
+  createEffect(
+    () => props.identity.username,
+    (username) => {
+      setCurrentUsername(username);
+    },
+  );
   const { channels, users, unread, permissions } = getStores();
   const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
@@ -153,7 +159,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
       const target = parseDeepLink(window.location.href);
@@ -180,7 +186,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       }
     };
     window.addEventListener('popstate', onPopState);
-    onCleanup(() => window.removeEventListener('popstate', onPopState));
 
     const client = getClient();
     const onAlertMessage = (raw: unknown) => {
@@ -209,7 +214,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       };
     };
     client.on('message', onAlertMessage);
-    onCleanup(() => client.off('message', onAlertMessage));
 
     const mqlDesktop =
       typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 641px)') : null;
@@ -217,11 +221,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       if (mqlDesktop?.matches) setMobileNavOpen(false);
     };
     mqlDesktop?.addEventListener?.('change', onResizeDesktop);
-    onCleanup(() => mqlDesktop?.removeEventListener?.('change', onResizeDesktop));
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      client.off('message', onAlertMessage);
+      mqlDesktop?.removeEventListener?.('change', onResizeDesktop);
+    };
   });
 
-  createEffect(() => {
-    const update = updateAvailable();
+  createEffect(updateAvailable, (update) => {
     if (!update || typeof window === 'undefined') return;
     const tryReload = () => {
       if (!isUnsafeToReload()) {
@@ -231,76 +239,81 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     tryReload();
     const timer = window.setInterval(tryReload, 2000);
     window.addEventListener('focusout', tryReload);
-    onCleanup(() => {
+    return () => {
       window.clearInterval(timer);
       window.removeEventListener('focusout', tryReload);
-    });
+    };
   });
 
-  createEffect(() => {
-    const active = channels.activeChannel();
-    const dmList = channels.dms();
-    const activeDm = dmList.find((d) => d.channel === active);
-    const totalMentions = unread.totalMentions();
-    const totalUnread = unread.totalUnread();
-    const prefix = totalMentions > 0 ? `(@${totalMentions}) ` : totalUnread > 0 ? `(${totalUnread}) ` : '';
-    const baseTitle = !active
-      ? 'Sharkfin'
-      : activeDm
-        ? `@${dmPeerName(activeDm, props.identity.username)} — Sharkfin`
-        : `#${active} — Sharkfin`;
-    if (typeof document !== 'undefined') {
-      document.title = `${prefix}${baseTitle}`;
-    }
+  createEffect(
+    () => ({
+      active: channels.activeChannel(),
+      dmList: channels.dms(),
+      chList: channels.channels(),
+      totalMentions: unread.totalMentions(),
+      totalUnread: unread.totalUnread(),
+      me: props.identity.username,
+    }),
+    ({ active, dmList, chList, totalMentions, totalUnread, me }) => {
+      const activeDm = dmList.find((d) => d.channel === active);
+      const prefix = totalMentions > 0 ? `(@${totalMentions}) ` : totalUnread > 0 ? `(${totalUnread}) ` : '';
+      const baseTitle = !active
+        ? 'Sharkfin'
+        : activeDm
+          ? `@${dmPeerName(activeDm, me)} — Sharkfin`
+          : `#${active} — Sharkfin`;
+      if (typeof document !== 'undefined') {
+        document.title = `${prefix}${baseTitle}`;
+      }
 
-    if (!active || typeof window === 'undefined') {
-      return;
-    }
+      if (!active || typeof window === 'undefined') {
+        return;
+      }
 
-    const chList = channels.channels();
-    const chObj = chList.find((c) => c.name === active);
+      const chObj = chList.find((c) => c.name === active);
 
-    try {
-      sessionStorage.setItem(LAST_CHANNEL_KEY, chObj?.uuid || active);
-    } catch {
-      // Ignore storage failures.
-    }
+      try {
+        sessionStorage.setItem(LAST_CHANNEL_KEY, chObj?.uuid || active);
+      } catch {
+        // Ignore storage failures.
+      }
 
-    const currentTarget = parseDeepLink(window.location.href);
-    const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';
-    const keepMsgId =
-      currentTarget?.channel !== active
-        ? ''
-        : currentTarget.seq != null
-          ? `&seq=${currentTarget.seq}`
-          : currentTarget.messageId != null
-            ? `&message_id=${currentTarget.messageId}`
-            : '';
-    const nextUrl = `${basePath}?channel=${encodeURIComponent(active)}${keepMsgId}`;
-    const currentRelative = `${window.location.pathname}${window.location.search}`;
-    if (currentRelative === nextUrl) {
+      const currentTarget = parseDeepLink(window.location.href);
+      const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';
+      const keepMsgId =
+        currentTarget?.channel !== active
+          ? ''
+          : currentTarget.seq != null
+            ? `&seq=${currentTarget.seq}`
+            : currentTarget.messageId != null
+              ? `&message_id=${currentTarget.messageId}`
+              : '';
+      const nextUrl = `${basePath}?channel=${encodeURIComponent(active)}${keepMsgId}`;
+      const currentRelative = `${window.location.pathname}${window.location.search}`;
+      if (currentRelative === nextUrl) {
+        fromPopstate = false;
+        return;
+      }
+
+      const prevRef = currentTarget?.channel;
+      const prevStillExists =
+        prevRef != null &&
+        (chList.some((c) => c.name === prevRef || c.uuid === prevRef) ||
+          dmList.some((d) => d.channel === prevRef));
+      const shouldReplace =
+        fromPopstate ||
+        !prevRef ||
+        !prevStillExists ||
+        window.location.pathname.startsWith('/channels/') ||
+        window.location.pathname.startsWith('/c/');
       fromPopstate = false;
-      return;
-    }
-
-    const prevRef = currentTarget?.channel;
-    const prevStillExists =
-      prevRef != null &&
-      (chList.some((c) => c.name === prevRef || c.uuid === prevRef) ||
-        dmList.some((d) => d.channel === prevRef));
-    const shouldReplace =
-      fromPopstate ||
-      !prevRef ||
-      !prevStillExists ||
-      window.location.pathname.startsWith('/channels/') ||
-      window.location.pathname.startsWith('/c/');
-    fromPopstate = false;
-    if (shouldReplace) {
-      window.history.replaceState(null, '', nextUrl);
-    } else {
-      window.history.pushState(null, '', nextUrl);
-    }
-  });
+      if (shouldReplace) {
+        window.history.replaceState(null, '', nextUrl);
+      } else {
+        window.history.pushState(null, '', nextUrl);
+      }
+    },
+  );
 
   async function handleDMSelect(username: string) {
     setDmDialogOpen(false);
@@ -336,8 +349,10 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           size="sm"
           aria-label="Toggle conversations"
           open={mobileNavOpen() || undefined}
-          on:void-open={() => setMobileNavOpen(true)}
-          on:void-close={() => setMobileNavOpen(false)}
+          ref={voidEvents('void-hamburger', {
+            'void-open': () => setMobileNavOpen(true),
+            'void-close': () => setMobileNavOpen(false),
+          })}
         />
         <void-brand>
           <a href="/">Sharkfin</a>
@@ -354,7 +369,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <void-button
             variant="ghost"
             size="sm"
-            on:void-click={() => void requestNotifPermission()}
+            ref={voidEvents('void-button', { 'void-click': () => void requestNotifPermission() })}
           >
             Enable alerts
           </void-button>
@@ -369,9 +384,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           onClick={() => {
             window.location.href = '/auth/logout';
           }}
-          on:void-click={() => {
-            window.location.href = '/auth/logout';
-          }}
+          ref={voidEvents('void-button', {
+            'void-click': () => {
+              window.location.href = '/auth/logout';
+            },
+          })}
         >
           Sign out
         </void-button>
@@ -383,7 +400,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             A new version of Sharkfin is ready — refreshing automatically once idle.
           </void-banner-description>
           <void-banner-actions>
-            <void-button size="sm" variant="filled" on:void-click={() => window.location.reload()}>
+            <void-button
+              size="sm"
+              variant="filled"
+              ref={voidEvents('void-button', { 'void-click': () => window.location.reload() })}
+            >
               Refresh now
             </void-button>
           </void-banner-actions>
@@ -420,14 +441,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         </void-sidebar>
         <div class="sf-sidebar-resizer-region" role="region" aria-label="Sidebar width">
           <div
-            class={`sf-sidebar-resizer${resizingSidebar() ? ' sf-sidebar-resizer--active' : ''}`}
+            class={['sf-sidebar-resizer', { 'sf-sidebar-resizer--active': resizingSidebar() }]}
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize sidebar"
             aria-valuemin={MIN_SIDEBAR_WIDTH}
             aria-valuemax={MAX_SIDEBAR_WIDTH}
             aria-valuenow={sidebarWidth()}
-            tabIndex={0}
+            tabindex={0}
             title="Drag to resize sidebar (double-click to reset)"
             onPointerDown={handleResizeStart}
             onDblClick={handleResizeReset}
@@ -440,7 +461,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           side="left"
           size="sm"
           open={mobileNavOpen() || undefined}
-          on:void-close={() => setMobileNavOpen(false)}
+          ref={voidEvents('void-drawer', { 'void-close': () => setMobileNavOpen(false) })}
         >
           <void-drawer-title>Conversations</void-drawer-title>
           <void-drawer-body>
@@ -579,7 +600,7 @@ function StandaloneApp() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     void bootstrap();
   });
 
@@ -609,9 +630,11 @@ function StandaloneApp() {
                   onClick={() => {
                     window.location.href = buildLoginUrl();
                   }}
-                  on:void-click={() => {
-                    window.location.href = buildLoginUrl();
-                  }}
+                  ref={voidEvents('void-button', {
+                    'void-click': () => {
+                      window.location.href = buildLoginUrl();
+                    },
+                  })}
                 >
                   Sign in with SSO
                 </void-button>
@@ -638,9 +661,11 @@ function StandaloneApp() {
                     onClick={() => {
                       window.location.href = buildLoginUrl();
                     }}
-                    on:void-click={() => {
-                      window.location.href = buildLoginUrl();
-                    }}
+                    ref={voidEvents('void-button', {
+                      'void-click': () => {
+                        window.location.href = buildLoginUrl();
+                      },
+                    })}
                   >
                     Sign in again
                   </void-button>

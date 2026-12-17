@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import '@voidable/ui';
 import { QuickSwitcher } from '../../src/components/quick-switcher';
 
@@ -78,6 +79,36 @@ describe('QuickSwitcher', () => {
     stack.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(onSelect).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the selection on the last row when the list shrinks below it', () => {
+    const onSelect = vi.fn();
+    const [list, setList] = createSignal(channels);
+    const el = renderInto(() => (
+      <QuickSwitcher
+        open={true}
+        channels={list()}
+        dms={[]}
+        unreads={[]}
+        users={users}
+        activeChannel="general"
+        currentUsername="kazw"
+        onSelect={onSelect}
+        onClose={() => {}}
+      />
+    ));
+    const stack = el.querySelector('void-stack') as HTMLElement;
+    stack.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    stack.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(el.querySelectorAll('void-list-item')[2].hasAttribute('selected')).toBe(true);
+
+    setList(channels.filter((c) => c.name !== 'sharkfin'));
+    flush();
+    const rows = el.querySelectorAll('void-list-item');
+    expect(rows).toHaveLength(2);
+    expect(rows[1].hasAttribute('selected')).toBe(true);
+    stack.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith('infrastructure');
   });
 
   it('ranks mentions, starred, unread, joined, then unjoined when the query is empty', () => {
