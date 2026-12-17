@@ -262,3 +262,74 @@ test('in the Scope mount: the card loads and answers', async ({ page }) => {
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(errors).toEqual([]);
 });
+
+// Long option labels wrap inside the card instead of running past its border (#sharkfin#1460, #voidable#412).
+const LONG =
+  'Ship the release only after @workfort/very-long-package-name-for-overflow-check passes on every platform, then announce it in the release notes and tell Scope';
+
+/** Every button and checkbox in the card's surface stays inside the card's box. */
+async function staysInside(page: Page, what: string): Promise<void> {
+  const surface = card(page).locator('void-a2ui-surface');
+  const box = await surface.locator('void-card').first().boundingBox();
+  expect(box, `${what}: card`).not.toBeNull();
+  const controls = surface.locator('void-button, void-checkbox');
+  expect(await controls.count(), `${what}: controls`).toBeGreaterThan(0);
+  for (const control of await controls.all()) {
+    const b = await control.boundingBox();
+    if (!b) continue;
+    const name = (await control.textContent())?.trim().slice(0, 40);
+    expect(b.x + b.width, `${what}: "${name}" right edge inside the card`).toBeLessThanOrEqual(box!.x + box!.width + 1);
+    expect(b.x, `${what}: "${name}" left edge inside the card`).toBeGreaterThanOrEqual(box!.x - 1);
+  }
+}
+
+for (const width of [1280, 700, 375]) {
+  test(`long options wrap inside the card at ${width}px: one, several and pictures`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const channel = await newChannel();
+    await ask(channel, {
+      question: 'Which release plan?',
+      options: [{ label: LONG }, { label: 'Wait' }],
+      other: true,
+      for: [user('answerer')],
+    });
+    await open(page, channel, tokens().answerer);
+    const long = option(page, `A: ${LONG}`);
+    await expect(long).toBeVisible();
+    await settled(page);
+    await staysInside(page, 'one');
+    const longBox = (await card(page).locator('void-button').filter({ hasText: LONG }).boundingBox())!;
+    const shortBox = (await card(page).locator('void-button').filter({ hasText: 'B: Wait' }).boundingBox())!;
+    expect(longBox.height, 'the long option wraps onto more lines').toBeGreaterThan(shortBox.height + 4);
+    const [scroll, client] = await card(page)
+      .locator('void-button')
+      .filter({ hasText: LONG })
+      .evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    expect(scroll, 'no text hidden past the button').toBeLessThanOrEqual(client + 1);
+    await shot(page, `long-one-${width}`);
+
+    await ask(channel, { question: 'Which plans?', options: [{ label: LONG }, { label: 'Wait' }], multi: true, for: [user('answerer')] });
+    await expect(card(page).getByRole('checkbox', { name: `A: ${LONG}` })).toBeVisible();
+    await settled(page);
+    await staysInside(page, 'several');
+    await shot(page, `long-multi-${width}`);
+
+    await page.goto('about:blank');
+    const { daemonAddr } = getConfig();
+    const f = await png(page, 'cover.png', 640, 400, 'rgb(59,130,246)');
+    const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=cover.png`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
+      body: new Uint8Array(f.buffer),
+    });
+    expect(res.ok).toBe(true);
+    const id = ((await res.json()) as { attachment: { id: string } }).attachment.id;
+    await ask(channel, { question: 'Which cover?', options: [{ label: LONG, image: id }, { label: 'Wait' }], attachment_ids: [id], for: [user('answerer')] });
+    await open(page, channel, tokens().answerer);
+    await expect(option(page, `A: ${LONG}`)).toBeVisible();
+    await imageLoaded(card(page).locator('.sf-question__picture img').first());
+    await settled(page);
+    await staysInside(page, 'pictures');
+    await shot(page, `long-pictures-${width}`);
+  });
+}
