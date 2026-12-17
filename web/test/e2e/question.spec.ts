@@ -283,6 +283,18 @@ async function staysInside(page: Page, what: string): Promise<void> {
   }
 }
 
+/** The long option button is taller than the short one (it wrapped) and hides no text past its edge. */
+async function longWraps(page: Page): Promise<void> {
+  const longBox = (await card(page).locator('void-button').filter({ hasText: LONG }).boundingBox())!;
+  const shortBox = (await card(page).locator('void-button').filter({ hasText: 'B: Wait' }).boundingBox())!;
+  expect(longBox.height, 'the long option wraps onto more lines').toBeGreaterThan(shortBox.height + 4);
+  const [scroll, client] = await card(page)
+    .locator('void-button')
+    .filter({ hasText: LONG })
+    .evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  expect(scroll, 'no text hidden past the button').toBeLessThanOrEqual(client + 1);
+}
+
 for (const width of [1280, 700, 375]) {
   test(`long options wrap inside the card at ${width}px: one, several and pictures`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -298,14 +310,7 @@ for (const width of [1280, 700, 375]) {
     await expect(long).toBeVisible();
     await settled(page);
     await staysInside(page, 'one');
-    const longBox = (await card(page).locator('void-button').filter({ hasText: LONG }).boundingBox())!;
-    const shortBox = (await card(page).locator('void-button').filter({ hasText: 'B: Wait' }).boundingBox())!;
-    expect(longBox.height, 'the long option wraps onto more lines').toBeGreaterThan(shortBox.height + 4);
-    const [scroll, client] = await card(page)
-      .locator('void-button')
-      .filter({ hasText: LONG })
-      .evaluate((el) => [el.scrollWidth, el.clientWidth]);
-    expect(scroll, 'no text hidden past the button').toBeLessThanOrEqual(client + 1);
+    await longWraps(page);
     await shot(page, `long-one-${width}`);
 
     await ask(channel, { question: 'Which plans?', options: [{ label: LONG }, { label: 'Wait' }], multi: true, for: [user('answerer')] });
@@ -331,5 +336,33 @@ for (const width of [1280, 700, 375]) {
     await settled(page);
     await staysInside(page, 'pictures');
     await shot(page, `long-pictures-${width}`);
+  });
+}
+
+// In Scope, the host's @voidable/theme loads before the remote's lazy @voidable/a2ui/styles.css: the wrapping
+// rules must still win through the shared cascade layers (#voidable#412).
+for (const width of [1280, 375]) {
+  test(`in the Scope mount: long options wrap inside the card at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const channel = await newChannel();
+    await ask(channel, {
+      question: 'Which release plan?',
+      options: [{ label: LONG }, { label: 'Wait' }],
+      other: true,
+      for: [user('answerer')],
+    });
+    const errors = await openScopeHost(page, { token: tokens().answerer, channel });
+    await expect(option(page, `A: ${LONG}`)).toBeVisible();
+    await settled(page);
+    await staysInside(page, 'scope one');
+    await longWraps(page);
+    await shot(page, `scope-long-one-${width}`);
+
+    await ask(channel, { question: 'Which plans?', options: [{ label: LONG }, { label: 'Wait' }], multi: true, for: [user('answerer')] });
+    await expect(card(page).getByRole('checkbox', { name: `A: ${LONG}` })).toBeVisible();
+    await settled(page);
+    await staysInside(page, 'scope several');
+    await shot(page, `scope-long-multi-${width}`);
+    expect(errors).toEqual([]);
   });
 }

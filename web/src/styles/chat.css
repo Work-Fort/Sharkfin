@@ -1511,19 +1511,6 @@ void-compose-input-suggestions > void-option[active] {
   aspect-ratio: 3 / 2;
   object-fit: contain;
 }
-/* TODO(#voidable#412): delete once @voidable/a2ui wraps long button labels itself.
-   A long option wraps inside the card instead of running past its border. Only the option buttons (each in its
-   option's column, inside the options list): Submit and the Other row's Send keep Voidable's centred button. */
-.sf-question void-a2ui-surface .void-a2ui-column .void-a2ui-column > .void-a2ui-item > void-button {
-  justify-content: flex-start;
-  max-inline-size: 100%;
-  height: auto;
-  min-height: var(--void-button-height, var(--void-control-height));
-  padding-block: var(--void-space-1);
-  text-align: start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 
 /* ── Documents ──
    A Markdown, PDF or Word file: its card, with View and Download beside it, in the size and variant of the other
