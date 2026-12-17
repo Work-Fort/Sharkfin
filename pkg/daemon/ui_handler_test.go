@@ -2,13 +2,15 @@
 package daemon
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
+	"github.com/Work-Fort/Proto/wire"
 )
 
 func TestUIHealthReturnsManifest(t *testing.T) {
@@ -26,8 +28,8 @@ func TestUIHealthReturnsManifest(t *testing.T) {
 		t.Fatalf("expected application/json, got %s", ct)
 	}
 
-	var health uiHealthResponse
-	if err := json.NewDecoder(rec.Body).Decode(&health); err != nil {
+	var health commonv1.ServiceManifest
+	if err := wire.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatalf("decode health response: %v", err)
 	}
 	if health.Name != "sharkfin" {
@@ -39,14 +41,14 @@ func TestUIHealthReturnsManifest(t *testing.T) {
 	if health.Route != "/chat" {
 		t.Fatalf("expected route=/chat, got %s", health.Route)
 	}
-	if len(health.WSPaths) != 2 || health.WSPaths[0] != "/ws" || health.WSPaths[1] != "/presence" {
-		t.Fatalf("expected ws_paths=[/ws, /presence], got %v", health.WSPaths)
+	if len(health.WsPaths) != 2 || health.WsPaths[0] != "/ws" || health.WsPaths[1] != "/presence" {
+		t.Fatalf("expected ws_paths=[/ws, /presence], got %v", health.WsPaths)
 	}
-	if health.NotificationPath != "/notifications/subscribe" {
-		t.Fatalf("expected notification_path=/notifications/subscribe, got %s", health.NotificationPath)
+	if health.GetNotificationPath() != "/notifications/subscribe" {
+		t.Fatalf("expected notification_path=/notifications/subscribe, got %s", health.GetNotificationPath())
 	}
-	if health.Version != "v0.28.0" {
-		t.Fatalf("expected version=v0.28.0, got %s", health.Version)
+	if health.GetVersion() != "v0.28.0" {
+		t.Fatalf("expected version=v0.28.0, got %s", health.GetVersion())
 	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
 		t.Fatalf("expected Cache-Control=no-cache, got %q", cc)
@@ -120,11 +122,11 @@ func TestUIRootAndAssetsEmbeddedFS(t *testing.T) {
 	req := httptest.NewRequest("GET", "/ui/health", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	var health uiHealthResponse
-	if err := json.NewDecoder(rec.Body).Decode(&health); err != nil {
+	var health commonv1.ServiceManifest
+	if err := wire.Unmarshal(rec.Body.Bytes(), &health); err != nil {
 		t.Fatal(err)
 	}
-	if health.UIHash == "" {
+	if health.GetUiHash() == "" {
 		t.Fatalf("expected non-empty ui_hash when embedded dist exists")
 	}
 
