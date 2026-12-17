@@ -19,7 +19,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/sendermeta"
 	"github.com/Work-Fort/sharkfin/pkg/config"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 type sendOptions struct {
@@ -32,8 +34,10 @@ type sendOptions struct {
 	attach          []string
 	format          string
 	clientVersion   string
+	senderMetadata  string
 	stdin           io.Reader
 	out             io.Writer
+	errOut          io.Writer
 }
 
 // NewSendCmd creates the send subcommand for posting messages to a channel via REST.
@@ -88,6 +92,9 @@ EOF`,
 			if opts.out == nil {
 				opts.out = cmd.OutOrStdout()
 			}
+			if opts.errOut == nil {
+				opts.errOut = cmd.ErrOrStderr()
+			}
 			channel := strings.TrimSpace(args[0])
 			if channel == "" {
 				return errors.New("channel is required")
@@ -123,6 +130,7 @@ EOF`,
 	_ = flags.MarkHidden("thread")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
 	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption (argument or stdin) is optional when attaching.")
+	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 
 	return cmd
 }
@@ -135,6 +143,10 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if (opts.clientCert != "") != (opts.clientKey != "") {
 		return errors.New("--client-cert and --client-key must be set together")
+	}
+	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
+	if err != nil {
+		return err
 	}
 
 	token, err := resolveToken(opts)
@@ -167,6 +179,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if len(attachmentIDs) > 0 {
 		payload["attachment_ids"] = attachmentIDs
+	}
+	if senderMeta != nil {
+		payload["metadata"] = map[string]any{domain.SenderMetadataKey: senderMeta}
 	}
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {

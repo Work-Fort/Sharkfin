@@ -324,6 +324,7 @@ func newAskTool() mcp.Tool {
 		mcp.WithArray("for", mcp.Description("Usernames who may answer (default: any person in the channel)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.Description("Uploaded attachments to send with the question"), mcp.WithStringItems()),
 		mcp.WithArray("images", mcp.Description(`Option pictures as "ID=attachment_id" (the attachment must be in attachment_ids)`), mcp.WithStringItems()),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime for this question, replacing the identity's metadata (e.g. {"model":"...","harness":"..."})`)),
 	)
 }
 

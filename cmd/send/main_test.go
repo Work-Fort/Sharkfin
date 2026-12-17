@@ -20,6 +20,8 @@ var hostSharkfinEnv = []string{
 	"SHARKFIN_CREDENTIALS_FILE",
 	"SHARKFIN_TOKEN_FILE",
 	"SHARKFIN_TOKEN",
+	"SHARKFIN_SENDER_METADATA",
+	"SHARKFIN_SENDER_METADATA_FILE",
 }
 
 func TestMain(m *testing.M) {

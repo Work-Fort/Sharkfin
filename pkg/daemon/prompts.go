@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ type askRequest struct {
 	Other         bool                  `json:"other"`
 	For           []string              `json:"for"`
 	AttachmentIDs []string              `json:"attachment_ids"`
+	// SenderMetadata, when set, replaces the asker's identity metadata in
+	// the question's sender_metadata snapshot (per-process model/harness).
+	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
 }
 
 // askResult is the posted question.
@@ -128,7 +132,16 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	}
 
 	body := domain.PromptBody(prompt)
-	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
+	var override *string
+	if raw := bytes.TrimSpace(req.SenderMetadata); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		wrapped, err := json.Marshal(map[string]json.RawMessage{domain.SenderMetadataKey: raw})
+		if err != nil {
+			return nil, http.StatusBadRequest, fmt.Errorf("%s: %w: must be a JSON object", domain.SenderMetadataKey, domain.ErrInvalidIdentityMetadata)
+		}
+		w := string(wrapped)
+		override = &w
+	}
+	base, err := domain.StampSenderMetadata(override, identity.Metadata)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}

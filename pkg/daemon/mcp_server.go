@@ -1242,6 +1242,9 @@ func (s *SharkfinMCP) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*
 		For:           req.GetStringSlice("for", nil),
 		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
 	}
+	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
+		ask.SenderMetadata = json.RawMessage(sm)
+	}
 	for _, spec := range req.GetStringSlice("options", nil) {
 		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
 	}

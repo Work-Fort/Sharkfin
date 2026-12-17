@@ -41,6 +41,7 @@ func newMetadataEnv(t *testing.T) *metadataEnv {
 	e.mux.HandleFunc("PATCH /api/v1/me/metadata", rest.handlePatchMyMetadata)
 	e.mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 	e.mux.HandleFunc("GET /api/v1/channels/{channel}/messages", rest.handleListMessages)
+	e.mux.HandleFunc("POST /api/v1/channels/{channel}/ask", rest.handleAsk)
 	e.mcp = NewSharkfinMCP(ws.store, ws.hub, ws.presence, "test")
 	e.ws("channel_create", map[string]any{"name": "dev", "public": true})
 	return e

@@ -22,6 +22,8 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/Work-Fort/sharkfin/cmd/internal/authheader"
+	"github.com/Work-Fort/sharkfin/cmd/internal/sendermeta"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // NewMCPBridgeCmd creates the mcp-bridge subcommand.
@@ -146,6 +148,31 @@ type bridge struct {
 	sessionID     string
 	apiKey        string
 	notifications chan json.RawMessage
+	// stdin, stdout and stderr default to the process's own streams.
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+}
+
+func (b *bridge) in() io.Reader {
+	if b.stdin != nil {
+		return b.stdin
+	}
+	return os.Stdin
+}
+
+func (b *bridge) out() io.Writer {
+	if b.stdout != nil {
+		return b.stdout
+	}
+	return os.Stdout
+}
+
+func (b *bridge) errOut() io.Writer {
+	if b.stderr != nil {
+		return b.stderr
+	}
+	return os.Stderr
 }
 
 func (b *bridge) applyAuthHeader(h http.Header) {
@@ -231,7 +258,7 @@ func readResponseBody(resp *http.Response) ([][]byte, error) {
 }
 
 func (b *bridge) processStdin() error {
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(b.in())
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -241,6 +268,7 @@ func (b *bridge) processStdin() error {
 		if b.interceptWaitForMessages(line) {
 			continue
 		}
+		line = b.withSenderMetadata(line)
 
 		req, err := http.NewRequest("POST", b.mcpURL, strings.NewReader(line))
 		if err != nil {
@@ -267,8 +295,8 @@ func (b *bridge) processStdin() error {
 		}
 
 		for _, msg := range messages {
-			os.Stdout.Write(bytes.TrimRight(msg, "\n"))
-			os.Stdout.Write([]byte("\n"))
+			b.out().Write(bytes.TrimRight(msg, "\n"))
+			b.out().Write([]byte("\n"))
 		}
 	}
 	return scanner.Err()
@@ -413,8 +441,8 @@ func (b *bridge) respondToolResult(id json.RawMessage, text string) {
 		},
 	}
 	data, _ := json.Marshal(resp)
-	os.Stdout.Write(data)
-	os.Stdout.Write([]byte("\n"))
+	b.out().Write(data)
+	b.out().Write([]byte("\n"))
 }
 
 func (b *bridge) respondToolError(id json.RawMessage, msg string) {
@@ -429,6 +457,107 @@ func (b *bridge) respondToolError(id json.RawMessage, msg string) {
 		},
 	}
 	data, _ := json.Marshal(resp)
-	os.Stdout.Write(data)
-	os.Stdout.Write([]byte("\n"))
+	b.out().Write(data)
+	b.out().Write([]byte("\n"))
+}
+
+// withSenderMetadata adds the sender metadata from the environment (read
+// fresh for every line, so a worker that switches models is reflected on its
+// next call) to send_message and ask tool calls.
+func (b *bridge) withSenderMetadata(line string) string {
+	if !strings.Contains(line, `"tools/call"`) {
+		return line
+	}
+	m, _ := sendermeta.Resolve("", b.errOut()) // env and file only fail open
+	return injectSenderMetadata(line, m)
+}
+
+// injectSenderMetadata returns line, a JSON-RPC request, with m added to a
+// send_message call's metadata or an ask call's sender_metadata. Anything
+// else, including calls that already carry sender metadata, metadata that is
+// not a JSON object string, batches and notifications, is returned unchanged.
+func injectSenderMetadata(line string, m domain.IdentityMetadata) string {
+	if len(m) == 0 {
+		return line
+	}
+	var req map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(line), &req); err != nil {
+		return line
+	}
+	var method string
+	if err := json.Unmarshal(req["method"], &method); err != nil || method != "tools/call" {
+		return line
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(req["params"], &params); err != nil || params == nil {
+		return line
+	}
+	var name string
+	if err := json.Unmarshal(params["name"], &name); err != nil {
+		return line
+	}
+	var args map[string]json.RawMessage
+	if raw, ok := params["arguments"]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return line
+		}
+	}
+	if args == nil {
+		args = map[string]json.RawMessage{}
+	}
+
+	metaJSON := json.RawMessage(m.JSON())
+	switch name {
+	case "send_message":
+		obj := map[string]json.RawMessage{}
+		if raw, ok := args["metadata"]; ok {
+			var s string
+			if err := json.Unmarshal(raw, &s); err != nil {
+				return line // not a JSON string
+			}
+			if strings.TrimSpace(s) != "" {
+				if err := json.Unmarshal([]byte(s), &obj); err != nil || obj == nil {
+					return line // not a JSON object
+				}
+			}
+		}
+		if _, ok := obj[domain.SenderMetadataKey]; ok {
+			return line
+		}
+		obj[domain.SenderMetadataKey] = metaJSON
+		enc, err := json.Marshal(obj)
+		if err != nil {
+			return line
+		}
+		if args["metadata"], err = json.Marshal(string(enc)); err != nil {
+			return line
+		}
+	case "ask":
+		if raw, ok := args[domain.SenderMetadataKey]; ok {
+			var s string
+			if err := json.Unmarshal(raw, &s); err != nil || strings.TrimSpace(s) != "" {
+				return line
+			}
+		}
+		enc, err := json.Marshal(string(metaJSON))
+		if err != nil {
+			return line
+		}
+		args[domain.SenderMetadataKey] = enc
+	default:
+		return line
+	}
+
+	var err error
+	if params["arguments"], err = json.Marshal(args); err != nil {
+		return line
+	}
+	if req["params"], err = json.Marshal(params); err != nil {
+		return line
+	}
+	out, err := json.Marshal(req)
+	if err != nil {
+		return line
+	}
+	return string(out)
 }
