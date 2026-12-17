@@ -4,7 +4,7 @@ import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import '@voidable/ui';
 import type { Attachment } from '@workfort/sharkfin-client';
-import { MessageAttachments, type RefreshLink } from '../../src/components/attachments';
+import { MessageAttachments, QuestionImage, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
 import { UploadTray } from '../../src/components/upload-tray';
 import type { UploadItem } from '../../src/stores/uploads';
 import { flushPromises } from '../helpers';
@@ -340,6 +340,123 @@ describe('the large view of the images', () => {
       <MessageAttachments attachments={[image()]} group="message-1" refreshLink={links()} caption="  " />
     ));
     expect(el.querySelector('void-image-caption')).toBeNull();
+  });
+});
+
+describe('Download beside audio and video', () => {
+  const clips = () => [
+    image({ id: 'v', filename: 'holiday clip.mp4', contentType: 'video/mp4' }),
+    image({ id: 's', filename: 'voice note.mp3', contentType: 'audio/mpeg', width: undefined, height: undefined }),
+  ];
+  const follow = (el: HTMLElement) => {
+    const followed: HTMLAnchorElement[] = [];
+    el.addEventListener('click', (e) => {
+      const link = (e.target as Element).closest('a');
+      if (link) followed.push(link as HTMLAnchorElement);
+      e.preventDefault();
+    });
+    return followed;
+  };
+
+  it("turns off the browser's own download in the player's controls", () => {
+    const { el } = setup(clips());
+    const media = [...el.querySelectorAll('video, audio')];
+    expect(media).toHaveLength(2);
+    for (const m of media) expect(m.getAttribute('controlslist')).toBe('nodownload');
+  });
+
+  it('shows the name and a Download button below each player, as by a document', () => {
+    const { el } = setup(clips());
+    const boxes = [...el.querySelectorAll('.sf-media-player')];
+    expect(boxes).toHaveLength(2);
+    for (const [i, name] of ['holiday clip.mp4', 'voice note.mp3'].entries()) {
+      const box = boxes[i]!;
+      expect(box.querySelector(':scope > void-player')).not.toBeNull();
+      const meta = box.querySelector(':scope > .sf-media-player__meta')!;
+      expect(meta.querySelector('.sf-media-player__name')!.textContent).toBe(name);
+      const button = meta.querySelector('void-button')!;
+      expect(button.textContent?.trim()).toBe('Download');
+      expect(button.getAttribute('size')).toBe('sm');
+      expect(button.getAttribute('variant')).toBe('ghost');
+      expect(button.getAttribute('aria-label')).toBe(`Download ${name}`);
+    }
+  });
+
+  it('saves the file under its name from a fresh download link, in the same window', async () => {
+    const { el, refreshLink } = setup(clips());
+    const followed = follow(el);
+    for (const [i, [id, name]] of [['v', 'holiday clip.mp4'], ['s', 'voice note.mp3']].entries()) {
+      el.querySelectorAll('.sf-media-player__meta void-button')[i]!.dispatchEvent(new CustomEvent('void-click'));
+      await vi.waitFor(() => expect(followed).toHaveLength(i + 1));
+      expect(refreshLink).toHaveBeenCalledWith(id, 'attachment');
+      const a = followed[i]!;
+      expect(a.getAttribute('href')).toMatch(new RegExp(`^http://h/media/${id}\\?disp=attachment`));
+      expect(a.getAttribute('download')).toBe(name);
+      expect(a.hasAttribute('target')).toBe(false);
+    }
+    // The link is gone again once followed.
+    expect(el.querySelector('a[download]')).toBeNull();
+  });
+
+  it('says so when there is no link to be had, until a later press works', async () => {
+    let fail = true;
+    const inner = links();
+    const refreshLink = vi.fn<RefreshLink>(async (id, d, o) => (fail && d === 'attachment' ? null : inner(id, d, o)));
+    const { el } = setup([clips()[0]!], refreshLink);
+    const followed = follow(el);
+    const press = () => el.querySelector('.sf-media-player__meta void-button')!.dispatchEvent(new CustomEvent('void-click'));
+    press();
+    await vi.waitFor(() =>
+      expect(el.querySelector('.sf-media-player__error')?.textContent).toBe("Couldn't get this file. Try again."),
+    );
+    expect(followed).toHaveLength(0);
+    fail = false;
+    press();
+    await vi.waitFor(() => expect(followed).toHaveLength(1));
+    expect(el.querySelector('.sf-media-player__error')).toBeNull();
+  });
+
+  it('leaves the download to the failure card once a clip has failed', async () => {
+    const refreshLink = vi.fn<RefreshLink>(async () => null);
+    const { el } = setup([clips()[0]!], refreshLink);
+    el.querySelector('video')!.dispatchEvent(new Event('error'));
+    await flushPromises();
+    await flushPromises();
+    expect(el.querySelector('.sf-media-failed void-file-chip')).not.toBeNull();
+    expect(el.querySelector('.sf-media-player__meta')).toBeNull();
+    // Marked, so the player's size limits don't narrow the failure card.
+    expect(el.querySelector('.sf-media-player')!.hasAttribute('data-failed')).toBe(true);
+  });
+});
+
+describe("a question option's picture", () => {
+  it('saves from a fresh download link under its name when Download is pressed in the large view', async () => {
+    const refreshLink = links();
+    let box!: HTMLDivElement;
+    const el = renderInto(() => {
+      const gallery = createQuestionGallery(() => ['q1'], refreshLink, () => box);
+      return (
+        <div ref={box}>
+          <QuestionImage attachment={image({ id: 'q1', filename: 'Option A.png' })} group="q-1" gallery={gallery} refreshLink={refreshLink} />
+        </div>
+      );
+    });
+    const frame = el.querySelector('void-image')!;
+    frame.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    await vi.waitFor(() => expect(frame.getAttribute('download-src')).toMatch(/^http:\/\/h\/media\/q1\?disp=attachment/));
+    const followed: HTMLAnchorElement[] = [];
+    el.addEventListener('click', (e) => {
+      const link = (e.target as Element).closest('a');
+      if (link) followed.push(link as HTMLAnchorElement);
+      e.preventDefault();
+    });
+    const download = new CustomEvent('void-download', { detail: { href: frame.getAttribute('download-src') }, cancelable: true });
+    frame.dispatchEvent(download);
+    expect(download.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(followed).toHaveLength(1));
+    expect(followed[0]!.getAttribute('href')).toMatch(/^http:\/\/h\/media\/q1\?disp=attachment/);
+    expect(followed[0]!.getAttribute('download')).toBe('Option A.png');
+    expect(followed[0]!.hasAttribute('target')).toBe(false);
   });
 });
 

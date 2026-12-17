@@ -799,10 +799,44 @@ void-player.sf-media--unsized > video {
   aspect-ratio: 16 / 9;
   object-fit: contain;
 }
-.sf-media-audio {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 100%;
+/* A clip with its name and Download below it, as a document has them beside it. The box is as wide as the player:
+   it takes the player's limits, and the row below never widens it. A failed clip's card keeps its own width. */
+.sf-media-player {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.sf-media-player[data-kind='audio']:not([data-failed]) {
+  inline-size: 24rem;
+}
+.sf-media-player[data-kind='video']:not([data-failed]) {
+  max-inline-size: min(100%, 30rem, var(--sf-video-height) * var(--sf-media-ratio, 100));
+}
+.sf-media-player[data-kind='video']:not([data-failed]):has(> .sf-media--portrait) {
+  min-inline-size: min(100%, 13rem);
+  max-inline-size: min(100%, max(13rem, 24rem * var(--sf-media-ratio)));
+}
+.sf-media-player__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-xs);
+  /* As wide as the player above, whatever the length of the name. */
+  inline-size: 0;
+  min-inline-size: 100%;
+}
+.sf-media-player__name {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sf-media-player__meta > void-button {
+  flex: none;
+}
+.sf-media-player__error {
+  flex-basis: 100%;
 }
 .sf-media-failed {
   min-width: 0;
@@ -813,10 +847,8 @@ void-player.sf-media--unsized > video {
   align-items: center;
   gap: var(--void-space-xs);
 }
-.sf-media-audio__name {
-  overflow-wrap: anywhere;
-}
-.sf-media-audio__name,
+.sf-media-player__name,
+.sf-media-player__error,
 .sf-media-failed__note {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
@@ -1453,6 +1485,11 @@ void-compose-input-suggestions > void-option[active] {
 }
 .sf-question--pictures .sf-question__surface {
   max-width: 100%;
+}
+/* A question's pictures open in the same lightbox as a message's, which hides the conversation behind it. */
+.sf-question__image {
+  --void-lightbox-scrim: 1;
+  --void-image-scrim: 1;
 }
 .sf-question__picture,
 .sf-question__image {

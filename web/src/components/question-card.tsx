@@ -13,7 +13,7 @@ import {
   describeAnswer,
   type AnswerOutcome,
 } from '../lib/question';
-import { QuestionImage, type RefreshLink, type ViewerSender } from './attachments';
+import { QuestionImage, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
 
 type SurfaceModule = typeof import('@voidable/a2ui');
 type SurfaceElement = HTMLElement & {
@@ -75,6 +75,17 @@ export function QuestionCard(props: QuestionCardProps) {
 
   // Option pictures: Solid image components in hosts the surface's Image renderer hands back, kept per attachment.
   const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  // One viewer for all of them: Next from the first picture shows the second in the first one's dialog.
+  const pictureIds = createMemo(() =>
+    props.prompt.options.map((o) => o.image).filter((id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id))),
+  );
+  const gallery = createQuestionGallery(pictureIds, props.refreshLink, () => {
+    for (const p of pictures.values()) {
+      const open = p.node.querySelector('dialog[open]');
+      if (open) return open;
+    }
+    return host;
+  });
   onCleanup(() => {
     for (const p of pictures.values()) p.dispose();
     pictures.clear();
@@ -91,6 +102,7 @@ export function QuestionCard(props: QuestionCardProps) {
         <QuestionImage
           attachment={props.attachments?.find((a) => a.id === id) ?? attachment}
           group={props.group}
+          gallery={gallery}
           refreshLink={props.refreshLink}
           sender={props.sender}
           caption={description}

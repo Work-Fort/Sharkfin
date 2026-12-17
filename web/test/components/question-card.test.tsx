@@ -5,7 +5,7 @@ import { render } from 'solid-js/web';
 import '@voidable/ui';
 
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
-import type { Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { QuestionCard, loadQuestionSurface } from '../../src/components/question-card';
 
 const prompt: Prompt = {
@@ -125,5 +125,67 @@ describe('QuestionCard', () => {
     act(el, 'choose', { choice: 'A' });
     expect(onAnswer).not.toHaveBeenCalled();
     expect(el.textContent).toContain('B: Bundle');
+  });
+});
+
+describe('QuestionCard pictures', () => {
+  const later = () => new Date(Date.now() + 600_000).toISOString();
+  const pic = (id: string, filename: string): Attachment => ({
+    id,
+    filename,
+    contentType: 'image/png',
+    sizeBytes: 10,
+    width: 40,
+    height: 30,
+    inline: true,
+    url: `http://h/media/${id}?n=0`,
+    urlExpiresAt: later(),
+  });
+  const pictured: Prompt = {
+    kind: 'question',
+    mode: 'single',
+    question: 'Which cover?',
+    options: [
+      { id: 'A', label: 'Red', image: 'p1' },
+      { id: 'B', label: 'Blue', image: 'p2' },
+    ],
+    for: ['kazw'],
+  };
+
+  it("browsing to the second picture downloads that picture, inside the open viewer", async () => {
+    let n = 0;
+    const refreshLink = vi.fn(async (id: string, disposition?: string) => ({
+      url: `http://h/media/${id}?disp=${disposition}&n=${++n}`,
+      urlExpiresAt: later(),
+    }));
+    const el = await mount({
+      prompt: pictured,
+      attachments: [pic('p1', 'red.png'), pic('p2', 'blue.png')],
+      refreshLink,
+      onAnswer: vi.fn(),
+    });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-image')).toHaveLength(2));
+    const [first, second] = [...el.querySelectorAll('void-image')];
+    // The viewer opens on the first picture; Next shows the second in the same dialog.
+    first!.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    first!.appendChild(dialog);
+    await vi.waitFor(() => expect(second!.getAttribute('download-src')).toMatch(/^http:\/\/h\/media\/p2\?disp=attachment/));
+
+    const saved: Array<{ href: string | null; download: string | null; target: string | null; inDialog: boolean }> = [];
+    document.addEventListener('click', function grab(e) {
+      const a = (e.target as Element).closest?.('a[download]');
+      if (!a) return;
+      e.preventDefault();
+      saved.push({ href: a.getAttribute('href'), download: a.getAttribute('download'), target: a.getAttribute('target'), inDialog: dialog.contains(a) });
+      document.removeEventListener('click', grab, true);
+    }, true);
+    const download = new CustomEvent('void-download', { detail: { href: second!.getAttribute('download-src') }, cancelable: true });
+    second!.dispatchEvent(download);
+    expect(download.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ download: 'blue.png', target: null, inDialog: true });
+    expect(saved[0]!.href).toMatch(/^http:\/\/h\/media\/p2\?disp=attachment/);
   });
 });
