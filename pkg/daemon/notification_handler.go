@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Work-Fort/Proto/wire"
 	"github.com/charmbracelet/log"
 	"github.com/gorilla/websocket"
 
@@ -24,7 +25,9 @@ const (
 	maxNotifBodyRunes        = 200
 )
 
-// notificationPayload is the JSON envelope sent to notification subscribers.
+// notificationPayload is the in-process notification shape. It is emitted on
+// /notifications/subscribe as a workfort.common.v1.Notification (see
+// notificationToProto); the JSON tags are kept for legacy decoding only.
 type notificationPayload struct {
 	ID int64 `json:"id"`
 	// Seq is the per-channel message number (0 from pre-seq servers).
@@ -200,8 +203,14 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	}
 
 	writeNotif := func(n *notificationPayload) bool {
-		data, err := json.Marshal(n)
+		pn, err := notificationToProto(*n)
 		if err != nil {
+			log.Warn("notifications: convert notification failed", "user", username, "id", n.ID, "err", err)
+			return true
+		}
+		data, err := wire.Marshal(pn)
+		if err != nil {
+			log.Warn("notifications: marshal notification failed", "user", username, "id", n.ID, "err", err)
 			return true
 		}
 		conn.SetWriteDeadline(time.Now().Add(pingInterval))
@@ -234,13 +243,14 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		if channelName == "" || upTo <= lastDismissed[key] {
 			return true
 		}
-		dFrame, err := json.Marshal(dismissPayload{
+		dFrame, err := wire.Marshal(dismissToProto(dismissPayload{
 			Type:        "dismiss",
 			Channel:     channelName,
 			ChannelUUID: channelUUID,
 			UpToID:      upTo,
-		})
+		}))
 		if err != nil {
+			log.Warn("notifications: marshal dismiss failed", "user", username, "channel", channelName, "err", err)
 			return true
 		}
 		conn.SetWriteDeadline(time.Now().Add(pingInterval))

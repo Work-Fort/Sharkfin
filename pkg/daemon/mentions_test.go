@@ -174,8 +174,7 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 	defer aliceConn.Close()
 
 	bobConn.SetReadDeadline(time.Now().Add(time.Second))
-	var replay notificationPayload
-	require.NoError(t, bobConn.ReadJSON(&replay))
+	replay := readNotif(t, bobConn)
 	require.Equal(t, msgID, replay.ID)
 	require.Equal(t, "Mention in #eng", replay.Title)
 	require.Equal(t, "active", replay.Urgency)
@@ -191,15 +190,14 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 	}, liveMentionNames, nil, store, liveMentionIDs)
 
 	bobConn.SetReadDeadline(time.Now().Add(time.Second))
-	var live notificationPayload
-	require.NoError(t, bobConn.ReadJSON(&live))
+	live := readNotif(t, bobConn)
 	require.Equal(t, liveID, live.ID)
 	require.Equal(t, "Mention in #eng", live.Title)
 	require.Equal(t, "active", live.Urgency)
 
 	for name, c := range map[string]*websocket.Conn{"muted": mutedConn, "outsider": outsiderConn, "alice": aliceConn} {
 		c.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
-		var unexpected notificationPayload
+		var unexpected map[string]any
 		err := c.ReadJSON(&unexpected)
 		require.Error(t, err, "%s should not receive @all notification", name)
 	}

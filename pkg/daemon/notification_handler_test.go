@@ -198,8 +198,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, raw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var replayed notificationPayload
-	require.NoError(t, json.Unmarshal(raw, &replayed))
+	replayed := decodeNotifFrame(t, raw)
 	require.Equal(t, m2, replayed.ID)
 	require.Equal(t, "active", replayed.Urgency)
 	require.Equal(t, "agent", replayed.FromType)
@@ -228,8 +227,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, liveRaw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var live notificationPayload
-	require.NoError(t, json.Unmarshal(liveRaw, &live))
+	live := decodeNotifFrame(t, liveRaw)
 	require.Equal(t, m3, live.ID)
 	require.Equal(t, "passive", live.Urgency)
 	require.Equal(t, "live message", live.Body)
@@ -268,8 +266,7 @@ func TestNotificationSubscribeFullBody(t *testing.T) {
 	defaultConn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, defRaw, err := defaultConn.ReadMessage()
 	require.NoError(t, err)
-	var defNotif notificationPayload
-	require.NoError(t, json.Unmarshal(defRaw, &defNotif))
+	defNotif := decodeNotifFrame(t, defRaw)
 	require.Equal(t, m1, defNotif.ID)
 	require.Len(t, []rune(defNotif.Body), 200)
 
@@ -280,8 +277,7 @@ func TestNotificationSubscribeFullBody(t *testing.T) {
 	fullConn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, fullRaw, err := fullConn.ReadMessage()
 	require.NoError(t, err)
-	var fullNotif notificationPayload
-	require.NoError(t, json.Unmarshal(fullRaw, &fullNotif))
+	fullNotif := decodeNotifFrame(t, fullRaw)
 	require.Equal(t, m1, fullNotif.ID)
 	require.Equal(t, longBody, fullNotif.Body)
 }
@@ -364,8 +360,7 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, replayRaw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var replayed notificationPayload
-	require.NoError(t, json.Unmarshal(replayRaw, &replayed))
+	replayed := decodeNotifFrame(t, replayRaw)
 	require.Equal(t, "alerts", replayed.Channel)
 	require.Equal(t, "active", replayed.Urgency)
 	require.Equal(t, "Alert in #alerts", replayed.Title)
@@ -393,8 +388,7 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, liveRaw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var live notificationPayload
-	require.NoError(t, json.Unmarshal(liveRaw, &live))
+	live := decodeNotifFrame(t, liveRaw)
 	require.Equal(t, "alerts", live.Channel)
 	require.Equal(t, "active", live.Urgency)
 	require.Equal(t, "Alert in #alerts", live.Title)
@@ -524,14 +518,12 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, r1, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var p1 notificationPayload
-	require.NoError(t, json.Unmarshal(r1, &p1))
+	p1 := decodeNotifFrame(t, r1)
 	require.Equal(t, mMent, p1.ID)
 
 	_, r2, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var p2 notificationPayload
-	require.NoError(t, json.Unmarshal(r2, &p2))
+	p2 := decodeNotifFrame(t, r2)
 	require.Equal(t, mOwn, p2.ID)
 
 	// Live: unmentioned message in general is suppressed; DM wakes agent
@@ -554,8 +546,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, liveRaw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var live notificationPayload
-	require.NoError(t, json.Unmarshal(liveRaw, &live))
+	live := decodeNotifFrame(t, liveRaw)
 	require.Equal(t, mDM, live.ID)
 	require.Equal(t, "dm", live.ChannelType)
 	require.Equal(t, "active", live.Urgency)
@@ -666,8 +657,7 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	var replayed notificationPayload
-	require.NoError(t, conn.ReadJSON(&replayed))
+	replayed := readNotif(t, conn)
 	require.Equal(t, m2, replayed.ID)
 	require.Equal(t, "Mention in #chan-other", replayed.Title)
 	require.Equal(t, "active", replayed.Urgency)
@@ -681,8 +671,7 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 		ID: m2 + 2, From: "bob", FromType: "user", Body: "live ping @alice", CreatedAt: time.Now(),
 	}, []string{"alice"}, nil, store, []string{alice.ID})
 
-	var live notificationPayload
-	require.NoError(t, conn.ReadJSON(&live))
+	live := readNotif(t, conn)
 	require.Equal(t, m2+2, live.ID)
 	require.Equal(t, "Mention in #chan-other", live.Title)
 }
@@ -717,8 +706,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 
 	// Catch-up dismiss for the already-read message arrives on connect.
 	conn1.SetReadDeadline(time.Now().Add(1 * time.Second))
-	var catchUp1 dismissPayload
-	require.NoError(t, conn1.ReadJSON(&catchUp1))
+	catchUp1 := readDismiss(t, conn1)
 	require.Equal(t, "dismiss", catchUp1.Type)
 	require.Equal(t, "general", catchUp1.Channel)
 	require.Equal(t, chGen.UUID, catchUp1.ChannelUUID)
@@ -735,13 +723,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, markReadAndBroadcast(store, hub, chGen, alice.ID, "alice", "user", &mSuppressed))
 
 	conn1.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-	var frame1 struct {
-		Type    string `json:"type"`
-		ID      int64  `json:"id"`
-		Channel string `json:"channel"`
-		UpToID  int64  `json:"up_to_id"`
-	}
-	require.NoError(t, conn1.ReadJSON(&frame1))
+	frame1 := readDismiss(t, conn1)
 	require.Equal(t, "dismiss", frame1.Type)
 	require.Equal(t, "general", frame1.Channel)
 	require.Equal(t, mSuppressed, frame1.UpToID)
@@ -760,8 +742,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	defer conn2.Close()
 
 	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
-	var catchUp2 dismissPayload
-	require.NoError(t, conn2.ReadJSON(&catchUp2))
+	catchUp2 := readDismiss(t, conn2)
 	require.Equal(t, "dismiss", catchUp2.Type)
 	require.Equal(t, mSuppressed, catchUp2.UpToID)
 
@@ -772,15 +753,13 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	}, nil, nil, store)
 
 	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
-	var delivered notificationPayload
-	require.NoError(t, conn2.ReadJSON(&delivered))
+	delivered := readNotif(t, conn2)
 	require.Equal(t, mUnread, delivered.ID)
 	require.Equal(t, "general", delivered.Channel)
 
 	require.NoError(t, markReadAndBroadcast(store, hub, chGen, alice.ID, "alice", "user", &mUnread))
 	conn2.SetReadDeadline(time.Now().Add(1 * time.Second))
-	var frame2 dismissPayload
-	require.NoError(t, conn2.ReadJSON(&frame2))
+	frame2 := readDismiss(t, conn2)
 	require.Equal(t, "dismiss", frame2.Type)
 	require.Equal(t, "general", frame2.Channel)
 	require.Equal(t, chGen.UUID, frame2.ChannelUUID)
@@ -885,8 +864,7 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	var ids []int64
 	for i := 0; i < 3; i++ {
 		plain.SetReadDeadline(time.Now().Add(time.Second))
-		var n notificationPayload
-		require.NoError(t, plain.ReadJSON(&n))
+		n := readNotif(t, plain)
 		ids = append(ids, n.ID)
 	}
 	require.Equal(t, []int64{m1, m2, m3}, ids)
@@ -898,13 +876,11 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 	conn.SetReadDeadline(time.Now().Add(time.Second))
-	var n notificationPayload
-	require.NoError(t, conn.ReadJSON(&n))
+	n := readNotif(t, conn)
 	require.Equal(t, m3, n.ID)
 	require.Equal(t, ch.UUID, n.ChannelUUID)
 	conn.SetReadDeadline(time.Now().Add(time.Second))
-	var d dismissPayload
-	require.NoError(t, conn.ReadJSON(&d))
+	d := readDismiss(t, conn)
 	require.Equal(t, "dismiss", d.Type)
 	require.Equal(t, "room", d.Channel)
 	require.Equal(t, ch.UUID, d.ChannelUUID)
@@ -915,8 +891,7 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	require.NoError(t, err)
 	defer conn2.Close()
 	conn2.SetReadDeadline(time.Now().Add(time.Second))
-	var d2 dismissPayload
-	require.NoError(t, conn2.ReadJSON(&d2))
+	d2 := readDismiss(t, conn2)
 	require.Equal(t, "dismiss", d2.Type)
 	require.Equal(t, m2, d2.UpToID)
 
@@ -928,8 +903,7 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	require.NoError(t, markReadAndBroadcast(store, hub, renamed, alice.ID, "alice", "user", &m2))
 	require.NoError(t, markReadAndBroadcast(store, hub, renamed, alice.ID, "alice", "user", &m3))
 	conn2.SetReadDeadline(time.Now().Add(time.Second))
-	var d3 dismissPayload
-	require.NoError(t, conn2.ReadJSON(&d3))
+	d3 := readDismiss(t, conn2)
 	require.Equal(t, m3, d3.UpToID)
 	require.Equal(t, "room-renamed", d3.Channel)
 	require.Equal(t, ch.UUID, d3.ChannelUUID)
