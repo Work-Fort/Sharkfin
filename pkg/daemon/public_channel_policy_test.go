@@ -129,8 +129,7 @@ func TestPublicChannelPolicyFallback(t *testing.T) {
 	defer builderWS.Close()
 
 	builderWS.SetReadDeadline(time.Now().Add(time.Second))
-	var replayed notificationPayload
-	require.NoError(t, builderWS.ReadJSON(&replayed))
+	replayed := readNotif(t, builderWS)
 	require.Equal(t, "human-needed", replayed.Channel)
 	require.Contains(t, replayed.Body, "blocker")
 
@@ -141,13 +140,12 @@ func TestPublicChannelPolicyFallback(t *testing.T) {
 	// Live message on #human-needed delivers to builderWS and NOT phoneWS.
 	require.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/api/v1/channels/human-needed/messages", `{"body":"second blocker"}`, aliceAuth).Code)
 	builderWS.SetReadDeadline(time.Now().Add(time.Second))
-	var live notificationPayload
-	require.NoError(t, builderWS.ReadJSON(&live))
+	live := readNotif(t, builderWS)
 	require.Equal(t, "human-needed", live.Channel)
 	require.Equal(t, "second blocker", live.Body)
 
 	phoneWS.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
-	var unexpected notificationPayload
+	var unexpected map[string]any
 	require.Error(t, phoneWS.ReadJSON(&unexpected), "restricted test-devices account must not receive #human-needed notifications")
 
 	// 3. Management, private channels, explicitly restricted public channels, and read-only rules remain 403.

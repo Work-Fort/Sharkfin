@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -267,15 +268,19 @@ func TestE2E_OIDCSessionOfflineAndNotificationReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Frames are workfort.common.v1.Notification: id is a decimal string.
 	var notif struct {
-		ID       int64  `json:"id"`
+		ID       string `json:"id"`
 		From     string `json:"from"`
 		FromType string `json:"from_type"`
 		Body     string `json:"body"`
 		Urgency  string `json:"urgency"`
 	}
 	if err := json.Unmarshal(raw, &notif); err != nil {
-		t.Fatal(err)
+		t.Fatalf("decode common.v1 notification: %v (%s)", err, raw)
+	}
+	if id, err := strconv.ParseInt(notif.ID, 10, 64); err != nil || id <= 0 {
+		t.Fatalf("notification id %q is not a positive decimal string", notif.ID)
 	}
 	if notif.From != "bob" || notif.FromType != "user" || notif.Body != "offline resilience works" || notif.Urgency != "passive" {
 		t.Fatalf("unexpected notification payload: %+v", notif)

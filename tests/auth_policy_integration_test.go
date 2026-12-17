@@ -19,10 +19,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
+	"github.com/Work-Fort/Proto/wire"
 	"github.com/gorilla/websocket"
 	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jwk"
@@ -405,21 +408,17 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, raw, err := conn.ReadMessage()
 	require.NoError(t, err)
-	var notif struct {
-		ID       int64  `json:"id"`
-		From     string `json:"from"`
-		FromType string `json:"from_type"`
-		Channel  string `json:"channel"`
-		Body     string `json:"body"`
-		Urgency  string `json:"urgency"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &notif))
-	require.Greater(t, notif.ID, int64(0))
-	require.Equal(t, "agent-example", notif.From)
-	require.Equal(t, "agent", notif.FromType)
-	require.Equal(t, "general", notif.Channel)
-	require.Equal(t, "agent status ok", notif.Body)
-	require.Equal(t, "passive", notif.Urgency)
+	// Frames are workfort.common.v1.Notification (string id, snake_case).
+	var notif commonv1.Notification
+	require.NoError(t, wire.Unmarshal(raw, &notif))
+	notifID, err := strconv.ParseInt(notif.GetId(), 10, 64)
+	require.NoError(t, err)
+	require.Greater(t, notifID, int64(0))
+	require.Equal(t, "agent-example", notif.GetFrom())
+	require.Equal(t, "agent", notif.GetFromType())
+	require.Equal(t, "general", notif.GetChannel())
+	require.Equal(t, "agent status ok", notif.GetBody())
+	require.Equal(t, "passive", notif.GetUrgency())
 
 	// Once an admin marks it as a bot, the type survives later certificate
 	// logins and its messages still notify, mention, and count as unread.
@@ -434,11 +433,11 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		_, raw, err := conn.ReadMessage()
 		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(raw, &notif))
-		require.Equal(t, "service", notif.FromType)
-		require.Equal(t, body, notif.Body)
+		require.NoError(t, wire.Unmarshal(raw, &notif))
+		require.Equal(t, "service", notif.GetFromType())
+		require.Equal(t, body, notif.GetBody())
 	}
-	require.Equal(t, "active", notif.Urgency)
+	require.Equal(t, "active", notif.GetUrgency())
 
 	ident, err := store.GetIdentityByUsername("agent-example")
 	require.NoError(t, err)
