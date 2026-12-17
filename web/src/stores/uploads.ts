@@ -111,7 +111,9 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   let rateLimitedUntil = 0;
   let disposed = false;
 
-  const entries = (channel: string): readonly Entry[] => queues().get(channel) ?? [];
+  /** Skips removed entries: queues() lags their removal until the next flush. */
+  const entries = (channel: string): readonly Entry[] =>
+    (queues().get(channel) ?? []).filter((e) => !e.removed);
   /** Tracks sending() but answers from the plain copy, so a second send in the same tick sees the first. */
   const isSending = (e: Entry): boolean => {
     e.sending();

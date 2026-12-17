@@ -200,6 +200,18 @@ describe('upload queue', () => {
     expect(client.deletePendingAttachment).toHaveBeenCalledExactlyOnceWith('general', 'late');
   });
 
+  it('frees a removed file’s place for a file added in the same tick', () => {
+    const { uploads } = setup({ maxFiles: 1 });
+    uploads.add('general', [txt('1')]);
+    flush();
+    uploads.remove('general', uploads.items('general')[0]!.id);
+    // No flush: the removal must count before queues() catches up.
+    expect(uploads.items('general')).toEqual([]);
+    const { added, rejected } = uploads.add('general', [txt('2')]);
+    expect(rejected).toEqual([]);
+    expect(added.map((e) => e.name)).toEqual(['2']);
+  });
+
   it('never starts a file removed while waiting', async () => {
     const { uploads, calls } = setup();
     uploads.add('general', [txt('1'), txt('2'), txt('3'), txt('4'), txt('5')]);
