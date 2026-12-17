@@ -285,14 +285,14 @@ describe('QuestionCard pictures', () => {
     expect(writes).toHaveLength(0);
     expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('answered');
 
-    first.dispatchEvent(new CustomEvent('void-close'));
+    first.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
     flush();
     expect(writes).toHaveLength(1);
     expect(JSON.stringify(writes[0])).toContain('deleteSurface');
     // Closing again (nothing new) writes nothing more.
     first.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
     flush();
-    first.dispatchEvent(new CustomEvent('void-close'));
+    first.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
     flush();
     expect(writes).toHaveLength(1);
   });
