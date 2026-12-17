@@ -35,7 +35,12 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
-type notificationMsg struct {
+// Notification is one /notifications/subscribe frame as `sharkfin watch`
+// understands it. Decode frames with DecodeNotification, which accepts both
+// the legacy shape (numeric id, top-level seq/attachments) and the
+// workfort.common.v1.Notification shape (string id, seq and attachments in
+// metadata).
+type Notification struct {
 	ID int64 `json:"id"`
 	// Seq is the per-channel message number (0 from pre-seq servers). The
 	// resume cursor (--since, watch_state) stays on the global ID.
@@ -50,6 +55,8 @@ type notificationMsg struct {
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
 	Type        string `json:"type,omitempty"`
+	// UpToID is set on dismiss frames.
+	UpToID int64 `json:"up_to_id,omitempty"`
 	// Attachments carry metadata only; fetch with `sharkfin attachment get`.
 	Attachments []media.TagInfo `json:"attachments,omitempty"`
 }
@@ -817,7 +824,7 @@ func saveCursor(filePath string, id int64) error {
 	return os.Rename(tmpPath, filePath)
 }
 
-func matchesNotification(n notificationMsg, opts *watchOptions) bool {
+func matchesNotification(n Notification, opts *watchOptions) bool {
 	if opts.urgency != "all" && n.Urgency != opts.urgency {
 		return false
 	}
@@ -841,7 +848,7 @@ func matchesNotification(n notificationMsg, opts *watchOptions) bool {
 
 var lineCollapse = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
-func formatNotification(n notificationMsg, raw []byte, opts *watchOptions) string {
+func formatNotification(n Notification, raw []byte, opts *watchOptions) string {
 	if opts.format == "json" {
 		return strings.TrimSpace(string(raw))
 	}
@@ -1372,8 +1379,8 @@ func consumeStream(
 				return res
 			}
 
-			var n notificationMsg
-			if err := json.Unmarshal(item.data, &n); err != nil {
+			n, err := DecodeNotification(item.data)
+			if err != nil {
 				continue
 			}
 			if n.Type != "" || n.Channel == "" {
