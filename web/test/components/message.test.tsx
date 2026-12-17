@@ -888,3 +888,22 @@ describe('Message inline timestamps', () => {
     expect(render(['kazw']).querySelector('.sf-msg--mentioned')).toBeTruthy();
   });
 });
+
+describe('Message scoped package paths', () => {
+  it('does not render scoped packages as mention pills or highlight the message', () => {
+    const el = renderInto(() => (
+      <Message from="alice" body="update @kazw/auth and @voidable/ui@0.23.0" sentAt="2026-03-15T09:14:00Z" currentUsername="kazw" />
+    ));
+    expect(el.querySelector('.sf-mention')).toBeFalsy();
+    expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
+  });
+
+  it('still renders and highlights the real mention in mixed text', () => {
+    const el = renderInto(() => (
+      <Message from="alice" body="update @kazw/auth, @kazw" sentAt="2026-03-15T09:14:00Z" currentUsername="kazw" />
+    ));
+    expect(el.querySelectorAll('.sf-mention').length).toBe(1);
+    expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
+    expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
+  });
+});

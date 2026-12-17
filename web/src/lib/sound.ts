@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
-import { hasExplicitMentions } from './mentions';
+import { bodyMentionsUser, hasExplicitMentions } from './mentions';
 import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 
 export type NotificationSoundKind = 'message' | 'mention';
@@ -373,10 +373,9 @@ export function shouldPlayMessageSound(
   if (ctx.notifyLevel === 'none') return null;
 
   const isDM = msg.channelType === 'dm';
-  const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const isMention =
     (Array.isArray(msg.mentions) && msg.mentions.includes(me)) ||
-    (!hasExplicitMentions(msg) && Boolean(msg.body) && new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`).test(msg.body));
+    (!hasExplicitMentions(msg) && bodyMentionsUser(msg.body ?? '', me));
 
   if (isDM || isMention) {
     return 'mention';

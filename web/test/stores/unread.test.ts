@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRoot, createSignal } from 'solid-js';
-import { createUnreadStore } from '../../src/stores/unread';
+import { createUnreadStore, isMentioningUser } from '../../src/stores/unread';
 import { createMockClient, flushPromises } from '../helpers';
 import type { BroadcastMessage, UnreadCount } from '@workfort/sharkfin-client';
 
@@ -366,5 +366,17 @@ describe('createUnreadStore', () => {
       await store.markAllRead();
       expect(client.markRead).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('isMentioningUser scoped packages', () => {
+  const msg = (body: string) => ({ from: 'alice', body, channel: 'general' }) as unknown as BroadcastMessage;
+  it('does not count scoped package paths as mentions', () => {
+    expect(isMentioningUser(msg('update @workfort/auth'), 'workfort')).toBe(false);
+    expect(isMentioningUser(msg('bump @workfort/auth@0.23.0'), 'workfort')).toBe(false);
+  });
+  it('still counts real and mixed mentions', () => {
+    expect(isMentioningUser(msg('hey @workfort.'), 'workfort')).toBe(true);
+    expect(isMentioningUser(msg('update @workfort/auth, @workfort'), 'workfort')).toBe(true);
   });
 });

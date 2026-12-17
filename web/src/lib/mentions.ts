@@ -25,6 +25,35 @@ export type MessageSegment =
 const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
 const MAX_SUGGESTIONS = 10;
+const MENTION_CONT_RE = /^[A-Za-z0-9_/@-]$/;
+const ASCII_ALNUM_RE = /^[A-Za-z0-9]$/;
+
+/**
+ * Whether an @token ending at `endIdx` is a whole mention rather than part of a longer path,
+ * such as a scoped package (`@scope/pkg`, `@scope/pkg@1.0.0`) or a domain (`@example.com`).
+ * Trailing punctuation like `,` `:` `)` `'s` or a sentence-ending `.` still ends a mention.
+ * Mirrors `isMentionEnd` in `pkg/daemon/mentions.go`.
+ */
+export function isMentionEnd(body: string, endIdx: number): boolean {
+  if (endIdx >= body.length) return true;
+  const c = body[endIdx];
+  if (MENTION_CONT_RE.test(c)) return false;
+  if (c === '.' && endIdx + 1 < body.length && ASCII_ALNUM_RE.test(body[endIdx + 1])) return false;
+  return true;
+}
+
+/** Whether `body` mentions `@username` as a whole token (not inside an address or scoped package path). */
+export function bodyMentionsUser(body: string, username: string): boolean {
+  if (!body || !username) return false;
+  const needle = `@${username}`;
+  let idx = body.indexOf(needle);
+  while (idx !== -1) {
+    const leadingOk = idx === 0 || DELIM_CHAR_RE.test(body[idx - 1]);
+    if (leadingOk && isMentionEnd(body, idx + needle.length)) return true;
+    idx = body.indexOf(needle, idx + 1);
+  }
+  return false;
+}
 
 /**
  * Whether the sender supplied the mention list (`mentions_explicit` on the wire).
@@ -337,6 +366,7 @@ export function parseMessageSegments(
     if (!validBoundary) continue;
 
     if (match[1] != null) {
+      if (!isMentionEnd(body, idx + match[0].length)) continue;
       const name = match[1];
       const isBroadcast = BROADCAST_MENTIONS.has(name.toLowerCase());
       if (!isBroadcast && knownUsers && knownUsers.size > 0 && !knownUsers.has(name)) {

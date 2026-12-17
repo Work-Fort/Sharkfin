@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createEffect, createMemo, onCleanup, untrack, type Accessor } from 'solid-js';
 import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
-import { hasExplicitMentions } from '../lib/mentions';
+import { bodyMentionsUser, hasExplicitMentions } from '../lib/mentions';
 
 function isDocumentVisible(): boolean {
   return typeof document === 'undefined' || !document.hidden;
@@ -11,9 +11,7 @@ export function isMentioningUser(msg: BroadcastMessage, username: string): boole
   if (!username || msg.from === username) return false;
   if (Array.isArray(msg.mentions) && msg.mentions.includes(username)) return true;
   if (hasExplicitMentions(msg) || !msg.body) return false;
-  const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|[\\s(\\[{"'])@${escaped}(?=$|[^a-zA-Z0-9_-])`);
-  return re.test(msg.body);
+  return bodyMentionsUser(msg.body, username);
 }
 
 export function createUnreadStore(

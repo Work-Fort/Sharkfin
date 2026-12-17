@@ -202,3 +202,63 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 		require.Error(t, err, "%s should not receive @all notification", name)
 	}
 }
+
+func TestResolveMentions_IgnoresScopedPackages(t *testing.T) {
+	store, _, _ := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	voidable, err := store.UpsertIdentity("uuid-voidable", "voidable", "Voidable", "agent", "agent")
+	require.NoError(t, err)
+	workfort, err := store.UpsertIdentity("uuid-workfort", "workfort", "WorkFort", "agent", "agent")
+	require.NoError(t, err)
+	sharkfin, err := store.UpsertIdentity("uuid-sharkfin", "sharkfin", "Sharkfin", "agent", "agent")
+	require.NoError(t, err)
+	flow, err := store.UpsertIdentity("uuid-flow", "flow", "Flow", "agent", "agent")
+	require.NoError(t, err)
+
+	chID, err := store.CreateChannel("eng", true, []string{alice.ID, voidable.ID, workfort.ID, sharkfin.ID, flow.ID}, "channel")
+	require.NoError(t, err)
+
+	for _, body := range []string{
+		"@voidable/ui",
+		"use @workfort/auth now",
+		"bump @voidable/ui@0.23.0",
+		"bumped @voidable/ui.",
+		"@all/pkg",
+		"see @voidable.com",
+		"@sharkfin/@flow",
+	} {
+		ids, names := resolveMentions(store, chID, alice.ID, body)
+		require.Empty(t, ids, "expected no mentions for %q", body)
+		require.Empty(t, names, "expected no mention names for %q", body)
+	}
+
+	ids, names := resolveMentions(store, chID, alice.ID, "update @voidable/ui, @voidable")
+	require.Equal(t, []string{voidable.ID}, ids)
+	require.Equal(t, []string{"voidable"}, names)
+}
+
+func TestResolveMentions_TrailingPunctuation(t *testing.T) {
+	store, _, _ := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	voidable, err := store.UpsertIdentity("uuid-voidable", "voidable", "Voidable", "agent", "agent")
+	require.NoError(t, err)
+
+	chID, err := store.CreateChannel("eng", true, []string{alice.ID, voidable.ID}, "channel")
+	require.NoError(t, err)
+
+	for _, body := range []string{
+		"@voidable",
+		"@voidable, please",
+		"thanks @voidable.",
+		"@voidable: look",
+		"(@voidable)",
+		"@voidable's change",
+		"hmm @voidable...",
+	} {
+		ids, names := resolveMentions(store, chID, alice.ID, body)
+		require.Equal(t, []string{voidable.ID}, ids, "body=%q", body)
+		require.Equal(t, []string{"voidable"}, names, "body=%q", body)
+	}
+}

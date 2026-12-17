@@ -282,3 +282,20 @@ func TestHandles_BroadcastHandleChanged(t *testing.T) {
 	require.Equal(t, "handle.changed", typ)
 	require.Equal(t, HandleChange{Slug: "sharkfin", PreviousHolder: "agent-sharkfin-claude", Changed: true}, ch)
 }
+
+func TestMentionCandidates_IgnoresScopedPackages(t *testing.T) {
+	for _, body := range []string{
+		"@voidable/ui",
+		"use @workfort/auth now",
+		"bump @voidable/ui@0.23.0",
+		"bumped @voidable/ui.",
+		"see @voidable.com",
+		"@sharkfin/@flow",
+	} {
+		require.Empty(t, mentionCandidates(body), "body=%q", body)
+	}
+	require.Equal(t, []string{"voidable"}, mentionCandidates("update @voidable/ui, @voidable"))
+	for _, body := range []string{"@voidable", "@voidable,", "@voidable.", "@voidable:", "(@voidable)", "@voidable's", "@voidable..."} {
+		require.Equal(t, []string{"voidable"}, mentionCandidates(body), "body=%q", body)
+	}
+}
