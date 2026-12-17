@@ -937,7 +937,7 @@ async function playable(page: Page): Promise<{ video: TestFile; audio: TestFile 
   test.skip(!(await can('video', video.mimeType)) || !(await can('audio', audio.mimeType)), 'this browser build has no codec for it');
   const ext = (f: TestFile) => f.name.slice(f.name.lastIndexOf('.'));
   return {
-    video: { ...video, name: `Quarterly planning walkthrough – recorded on the seventeenth of December${ext(video)}` },
+    video: { ...video, name: `Quarterly planning walkthrough - recorded on the seventeenth of December${ext(video)}` },
     audio: { ...audio, name: `Voice note from the stand-up about the attachment download links${ext(audio)}` },
   };
 }

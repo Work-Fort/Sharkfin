@@ -198,6 +198,12 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   // Download in the viewer saves the original under its own name from a fresh link, in the same window.
   const save = viewer.getByRole('link', { name: 'Download image' });
   await expect(save).toHaveAttribute('href', /disp=attachment/);
+  // As dark behind it as a message's gallery: the conversation doesn't read through.
+  const scrim = await page.evaluate(() => {
+    const el = document.querySelector('.sf-question__image dialog[open], .sf-question__image .void-lightbox-viewer');
+    return el ? getComputedStyle(el).getPropertyValue('--void-scrim-strength').trim() : 'none';
+  });
+  expect(scrim).toBe('1');
   await shot(page, 'picture-viewer', viewer);
   const tabs: Page[] = [];
   page.context().on('page', (p) => tabs.push(p));
