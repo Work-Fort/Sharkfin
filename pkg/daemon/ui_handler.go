@@ -4,28 +4,17 @@ package daemon
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-)
 
-// uiHealthResponse is the JSON body the shell's service tracker expects
-// from GET /ui/health. The tracker decodes this to discover the service's
-// frontend manifest and WebSocket paths for proxying.
-type uiHealthResponse struct {
-	Status           string   `json:"status"`
-	Name             string   `json:"name"`
-	Label            string   `json:"label"`
-	Route            string   `json:"route"`
-	WSPaths          []string `json:"ws_paths"`
-	NotificationPath string   `json:"notification_path,omitempty"`
-	Version          string   `json:"version,omitempty"`
-	UIHash           string   `json:"ui_hash,omitempty"`
-}
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
+	"github.com/Work-Fort/Proto/wire"
+	"google.golang.org/protobuf/proto"
+)
 
 func computeUIHash(uiDir string, embeddedFS fs.FS) string {
 	candidates := []string{"index.html", "remoteEntry.js"}
@@ -61,6 +50,28 @@ func computeUIHash(uiDir string, embeddedFS fs.FS) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
+// uiHealthManifest is the workfort.common.v1.ServiceManifest served on
+// GET /ui/health. Scope's and Pylon's service trackers decode it to discover
+// the frontend route, WebSocket paths and notification endpoint. Empty
+// version and ui_hash are left unset so the wire encoding omits them.
+func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
+	m := &commonv1.ServiceManifest{
+		Status:           proto.String("ok"),
+		Name:             "sharkfin",
+		Label:            "Chat",
+		Route:            "/chat",
+		WsPaths:          []string{"/ws", "/presence"},
+		NotificationPath: proto.String("/notifications/subscribe"),
+	}
+	if version != "" {
+		m.Version = proto.String(version)
+	}
+	if uiHash != "" {
+		m.UiHash = proto.String(uiHash)
+	}
+	return m
+}
+
 // registerUIRoutes adds the /ui/health probe and static file serving.
 // If uiDir is set, files are served from disk (dev mode).
 // Otherwise, embeddedFS is used (production mode with go:embed).
@@ -70,16 +81,12 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 	mux.HandleFunc("GET /ui/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-cache")
-		json.NewEncoder(w).Encode(uiHealthResponse{
-			Status:           "ok",
-			Name:             "sharkfin",
-			Label:            "Chat",
-			Route:            "/chat",
-			WSPaths:          []string{"/ws", "/presence"},
-			NotificationPath: "/notifications/subscribe",
-			Version:          version,
-			UIHash:           uiHash,
-		})
+		body, err := wire.Marshal(uiHealthManifest(version, uiHash))
+		if err != nil {
+			http.Error(w, "manifest encode failed", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(body)
 	})
 
 	var fileServer http.Handler

@@ -90,7 +90,7 @@ func TestBuildWatchURL(t *testing.T) {
 }
 
 func TestMatchesNotification(t *testing.T) {
-	msg := notificationMsg{
+	msg := Notification{
 		ID:          10,
 		Channel:     "agent-alerts",
 		ChannelType: "channel",
@@ -118,7 +118,7 @@ func TestMatchesNotification(t *testing.T) {
 }
 
 func TestFormatNotification(t *testing.T) {
-	chMsg := notificationMsg{
+	chMsg := Notification{
 		Channel:     "general",
 		ChannelType: "channel",
 		From:        "alice",
@@ -131,7 +131,7 @@ func TestFormatNotification(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 
-	dmMsg := notificationMsg{
+	dmMsg := Notification{
 		Channel:     "dm-alice-bob",
 		ChannelType: "dm",
 		From:        "bob",
