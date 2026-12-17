@@ -231,12 +231,16 @@ test.describe('mention cards', () => {
   }
 
   let oneRequest: Awaited<ReturnType<typeof connect>>;
+  let viewerRequest: Awaited<ReturnType<typeof connect>>;
+  let twoRequest: Awaited<ReturnType<typeof connect>>;
 
   test.beforeAll(async () => {
     const admin = `Bearer ${getConfig().adminToken}`;
     const viewer = await connect(bearer('viewer'));
     oneRequest = await connect(bearer('one'));
     const two = await connect(bearer('two'));
+    viewerRequest = viewer;
+    twoRequest = two;
     await api('PUT', '/api/v1/me/metadata', bearer('one'), { model: 'model-one' });
     await api('PUT', '/api/v1/me/metadata', bearer('two'), { model: 'model-two' });
     await claim('one');
@@ -451,6 +455,64 @@ test.describe('mention cards', () => {
     await expect(row.locator('.sf-msg__channel-tag')).toBeVisible();
     await row.locator('.sf-mention', { hasText: ONE }).hover();
     await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+  });
+
+  /**
+   * Follows the hover card around `trigger` on every frame: a live update must neither close it nor
+   * put a new one in its place (#sharkfin#1507).
+   */
+  async function watchCard(trigger: Locator): Promise<() => Promise<{ frames: number; closed: number; detached: number }>> {
+    await trigger.evaluate((el) => {
+      const card = el.closest('void-hover-card') as (HTMLElement & { open: boolean }) | null;
+      const log = { frames: 0, closed: 0, detached: 0, stop: false };
+      (window as unknown as { sfCardWatch: typeof log }).sfCardWatch = log;
+      if (!card) return void (log.detached = 1);
+      card.addEventListener('void-close', () => log.closed++);
+      const tick = () => {
+        if (log.stop) return;
+        log.frames++;
+        if (!card.isConnected) log.detached++;
+        else if (!card.open) log.closed++;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    return () =>
+      trigger.page().evaluate(() => {
+        const log = (window as unknown as { sfCardWatch: { frames: number; closed: number; detached: number; stop: boolean } }).sfCardWatch;
+        log.stop = true;
+        return { frames: log.frames, closed: log.closed, detached: log.detached };
+      });
+  }
+
+  test('an open card stays open, without flicker, across a reaction and a presence change', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await openRoom(page, 'standalone');
+    const { messages } = await viewerRequest('history', { channel: ROOM, limit: 50 });
+    const target = messages.find((m: { body: string }) => m.body === PEOPLE);
+    const row = rowWith(page, 'please ask');
+    let reactions = 0;
+
+    // An @mention in the message's text, then the message's author.
+    for (const [what, trigger, who] of [
+      ['mention', mentionIn(page, 'please ask', ONE), ONE],
+      ['author', row.locator('.sf-msg__author'), TWO],
+    ] as const) {
+      await trigger.hover();
+      await expect(card(page).locator('.sf-user-card__name')).toHaveText(who);
+      const stop = await watchCard(trigger);
+      await viewerRequest('reaction_add', { message_id: target.id, emoji: ['🎉', '👀'][reactions++] });
+      await expect(row.locator('void-reaction')).toHaveCount(reactions);
+      await (what === 'mention' ? oneRequest : twoRequest)('set_state', { state: 'idle' });
+      await page.waitForTimeout(600);
+      const log = await stop();
+      expect(log.frames, `${what}: frames watched`).toBeGreaterThan(5);
+      expect(log, `${what}: the same card, open on every frame`).toMatchObject({ closed: 0, detached: 0 });
+      await expect(card(page)).toHaveCount(1);
+      await page.mouse.move(0, 0);
+      await expect(card(page)).toHaveCount(0);
+    }
+    await twoRequest('set_state', { state: 'working' });
   });
 
   for (const theme of ['dark', 'light'] as const) {

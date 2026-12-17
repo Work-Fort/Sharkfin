@@ -242,6 +242,109 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await expect(page.locator('.sf-msg').last().locator('void-attachment-list, .sf-attachments')).toHaveCount(0);
 });
 
+/** Uploads PNGs of these colours as the asker; returns their attachment ids. */
+async function uploadPictures(page: Page, channel: string, files: Record<string, readonly number[]>): Promise<string[]> {
+  await page.goto('about:blank');
+  const { daemonAddr } = getConfig();
+  const ids: string[] = [];
+  for (const [i, [name, rgb]] of Object.entries(files).entries()) {
+    const f = await png(page, name, 640 + i * 10, 400, `rgb(${rgb.join(',')})`);
+    const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
+      body: new Uint8Array(f.buffer),
+    });
+    expect(res.ok).toBe(true);
+    ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
+  }
+  return ids;
+}
+
+interface ViewerWatch {
+  frames: number;
+  /** Frames with no open viewer, or one below full opacity. */
+  dim: number;
+  minOpacity: number;
+  /** Option pictures (with the viewer inside) taken out of the card. */
+  removed: number;
+}
+
+/** Follows the open picture viewer on every frame, and the card's pictures, until read. */
+async function watchViewer(page: Page): Promise<() => Promise<ViewerWatch>> {
+  await card(page).evaluate((root) => {
+    const log = { frames: 0, dim: 0, minOpacity: 1, removed: 0, stop: false };
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.removedNodes) {
+          if (n instanceof Element && (n.matches('.sf-question__picture') || n.querySelector('.sf-question__picture'))) log.removed++;
+        }
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    const tick = () => {
+      if (log.stop) return observer.disconnect();
+      log.frames++;
+      const dialog = document.querySelector('dialog.void-lightbox-viewer[open]');
+      const opacity = dialog ? Number(getComputedStyle(dialog).opacity) : 0;
+      log.minOpacity = Math.min(log.minOpacity, opacity);
+      if (opacity < 0.999) log.dim++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    (window as unknown as { sfViewerWatch: typeof log }).sfViewerWatch = log;
+  });
+  return () =>
+    page.evaluate(() => {
+      const log = (window as unknown as { sfViewerWatch: ViewerWatch & { stop: boolean } }).sfViewerWatch;
+      log.stop = true;
+      return { frames: log.frames, dim: log.dim, minOpacity: log.minOpacity, removed: log.removed };
+    });
+}
+
+test('pictures: an open viewer does not flash on live updates, nor when the question is answered', async ({ page }) => {
+  const channel = await newChannel();
+  const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] });
+  const { id } = await ask(channel, {
+    question: 'Which cover, live?',
+    options: [{ label: 'Red', image: ids[0] }, { label: 'Blue', image: ids[1] }],
+    attachment_ids: ids,
+    for: [user('answerer')],
+  });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page).locator('.sf-question__picture img')).toHaveCount(2);
+  await imageLoaded(card(page).locator('.sf-question__picture img').first());
+  await card(page).getByRole('button', { name: /View image/ }).first().click();
+  const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+  await expect(viewer).toBeVisible();
+  await expect(page.locator('dialog.void-lightbox-viewer[open]')).toHaveCSS('opacity', '1');
+  await settled(page);
+
+  // A bystander's presence, a reaction to the question and a new message (#sharkfin#1507).
+  let stop = await watchViewer(page);
+  await request('set_state', { state: 'idle' }, tokens().bystander);
+  await request('reaction_add', { message_id: id, emoji: '🎉' }, tokens().bystander);
+  await request('send_message', { channel, body: 'a bystander speaks' }, tokens().bystander);
+  await expect(page.locator('.sf-msg', { hasText: 'a bystander speaks' })).toHaveCount(1);
+  await expect(page.locator('.sf-msg', { hasText: 'Which cover, live?' }).locator('void-reaction')).toHaveCount(1);
+  await page.waitForTimeout(500);
+  let log = await stop();
+  expect(log.frames, 'frames watched').toBeGreaterThan(5);
+  expect(log, 'the viewer stays fully shown and in place').toMatchObject({ dim: 0, minOpacity: 1, removed: 0 });
+
+  // Answered from another window while the viewer is open: no flash; the card locks once it closes.
+  stop = await watchViewer(page);
+  await request('a2ui_respond', { message_id: id, choices: ['B'] }, tokens().answerer);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await page.waitForTimeout(500);
+  log = await stop();
+  expect(log, 'answered: the viewer stays fully shown and in place').toMatchObject({ dim: 0, minOpacity: 1, removed: 0 });
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+  await expect(card(page)).toContainText('B: Blue (chosen)');
+  await expect(option(page, 'A: Red')).toHaveCount(0);
+  await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
+});
+
 test('keyboard: Tab reaches an option and Enter answers; names for screen readers', async ({ page }) => {
   const channel = await newChannel();
   await ask(channel, { question: 'Keyboard?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
