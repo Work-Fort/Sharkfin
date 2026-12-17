@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/sendermeta"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -58,6 +59,9 @@ message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 			if opts.out == nil {
 				opts.out = cmd.OutOrStdout()
 			}
+			if opts.errOut == nil {
+				opts.errOut = cmd.ErrOrStderr()
+			}
 			channel := strings.TrimSpace(args[0])
 			if channel == "" {
 				return errors.New("channel is required")
@@ -76,6 +80,7 @@ message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 	flags.BoolVar(&opts.multi, "multi", false, "Allow several choices")
 	flags.BoolVar(&opts.other, "other", false, "Allow a free text answer")
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
+	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 	return cmd
 }
 
@@ -131,6 +136,10 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	if err != nil {
 		return err
 	}
+	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
+	if err != nil {
+		return err
+	}
 	token, err := resolveToken(&opts.sendOptions)
 	if err != nil {
 		return err
@@ -163,6 +172,9 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	}
 	if len(attachmentIDs) > 0 {
 		payload["attachment_ids"] = attachmentIDs
+	}
+	if senderMeta != nil {
+		payload[domain.SenderMetadataKey] = senderMeta
 	}
 	reqBytes, _ := json.Marshal(payload)
 	endpoint, err := buildAPIURL(opts.addr, useTLS, "/api/v1/channels/"+url.PathEscape(channel)+"/ask")
