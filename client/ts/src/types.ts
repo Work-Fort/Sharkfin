@@ -22,6 +22,26 @@ export interface UserMetadata {
 export interface MessageMetadata {
   /** The sender's metadata as it was when the message was sent. */
   sender_metadata?: UserMetadata;
+  /** A slash command result shared to the channel (e.g. /quotas --share). */
+  command_card?: CommandCardMetadata;
+  [key: string]: unknown;
+}
+
+/** Snapshot of a slash command result, posted in message metadata (`command_card`). */
+export interface CommandCardMetadata {
+  version: number;
+  /** Command name without the slash (e.g. "quotas", "allot:quotas"). */
+  command: string;
+  /** Result kind ("quotas" | "markdown"). */
+  kind: string;
+  title?: string;
+  route?: string;
+  /** When the result was fetched, ISO 8601. */
+  fetched_at?: string;
+  /** Kind-specific payload (e.g. Allot GET /v1/pools for "quotas"). */
+  data?: unknown;
+  /** Markdown body (the markdown result, or the plain-text summary). */
+  body?: string;
   [key: string]: unknown;
 }
 
@@ -367,6 +387,8 @@ export interface SendOptions {
   threadId?: number;
   /** Pending upload ids (from uploadAttachment) to attach, in order. Body may be empty when set. */
   attachmentIds?: string[];
+  /** Message metadata: an object (JSON-encoded on send) or a JSON string. */
+  metadata?: MessageMetadata | string;
 }
 
 /** Result of sendMessageResult. */

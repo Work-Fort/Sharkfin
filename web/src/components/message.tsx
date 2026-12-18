@@ -34,6 +34,8 @@ import { isBotType } from '../lib/identity-type';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
+import { CommandCard } from './command-card';
+import { parseCommandCard, resultFromCard } from '../lib/commands';
 import { parseQuestion, questionMediaIds, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
@@ -328,6 +330,7 @@ export function Message(props: MessageProps) {
     </Show>
   );
   const question = createMemo(() => parseQuestion(props.metadata));
+  const commandCard = createMemo(() => parseCommandCard(props.metadata));
   const questionMedia = createMemo(() => questionMediaIds(question()));
   /** Files outside the question's pictures and videos (those sit in the card). */
   const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
@@ -602,7 +605,21 @@ export function Message(props: MessageProps) {
         <Show
           when={alert()}
           fallback={
-            <Show when={question()} fallback={renderText()}>
+            <Show when={question()} fallback={
+              <Show when={commandCard()} fallback={renderText()}>
+                {(card) => (
+                  <CommandCard
+                    command={card().command}
+                    result={resultFromCard(card())}
+                    snapshot
+                    snapshotAt={card().fetched_at ?? props.sentAt}
+                    renderText={renderRichText}
+                    renderCode={renderEntityCode}
+                    onNavigateDeepLink={props.onNavigateDeepLink}
+                  />
+                )}
+              </Show>
+            }>
               {(q) => (
                 <QuestionCard
                   messageId={props.messageId}

@@ -10,6 +10,14 @@ import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
 import { voidEvents } from '../lib/void-events';
+import type { JSX } from '@solidjs/web';
+
+/** Something shown among the messages that isn't one (a command card only you see), by time. */
+export interface EphemeralRow {
+  id: string;
+  /** ms since the epoch. */
+  at: number;
+}
 
 interface MessageAreaProps {
   channel?: string;
@@ -47,6 +55,10 @@ interface MessageAreaProps {
    * Shows a channel tag per message and never groups across channels.
    */
   feedMode?: boolean;
+  /** Rows only you see (command cards), placed among the messages by time. */
+  ephemeral?: readonly EphemeralRow[];
+  /** Renders an ephemeral row by ID (rows stay mounted while their content changes). */
+  renderEphemeral?: (id: string) => JSX.Element;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
@@ -386,6 +398,31 @@ export function MessageArea(props: MessageAreaProps) {
   const messagesByKey = createMemo(() => new Map<number | Msg, Msg>(props.messages.map((m) => [m.id ?? m, m])));
   const rows = createMemo(() => [...messagesByKey().keys()]);
 
+  /** Ephemeral rows by the message they follow (null: before every message). */
+  const ephemeralAfter = createMemo(() => {
+    const map = new Map<number | Msg | null, EphemeralRow[]>();
+    const list = props.ephemeral ?? [];
+    if (!list.length) return map;
+    const msgs = props.messages;
+    for (const e of [...list].sort((a, b) => a.at - b.at)) {
+      let key: number | Msg | null = null;
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const t = new Date(msgs[i].sentAt).getTime();
+        if (!Number.isFinite(t) || t <= e.at) {
+          key = msgs[i].id ?? msgs[i];
+          break;
+        }
+      }
+      const bucket = map.get(key);
+      if (bucket) bucket.push(e);
+      else map.set(key, [e]);
+    }
+    return map;
+  });
+  const renderEphemeralRows = (key: number | Msg | null) => (
+    <For each={(ephemeralAfter().get(key) ?? []).map((e) => e.id)}>{(id) => props.renderEphemeral?.(id)}</For>
+  );
+
   // Centre the target (or top-align one taller than the viewport) by setting
   // scrollTop directly, and anchor on it so later layout shifts keep it in place.
   // Returns false, having moved nothing, if the target or the pane has no size.
@@ -671,6 +708,7 @@ export function MessageArea(props: MessageAreaProps) {
               </Show>
             </div>
           </Show>
+          {renderEphemeralRows(null)}
           <For each={rows()}>
             {(key, i) => {
               // Keeps the last message while its key leaves the list (the row is about to go).
@@ -739,6 +777,7 @@ export function MessageArea(props: MessageAreaProps) {
                       {formatSeenBy(seenBy()!)}
                     </div>
                   </Show>
+                  {renderEphemeralRows(key)}
                 </>
               );
             }}

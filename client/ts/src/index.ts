@@ -25,6 +25,7 @@ export type {
   AnswerResult,
   Message,
   MessageMetadata,
+  CommandCardMetadata,
   BroadcastMessage,
   PresenceUpdate,
   PresenceEvent,

@@ -518,6 +518,9 @@ export class SharkfinClient extends Emitter {
     const d: Record<string, unknown> = { channel, body };
     if (opts?.threadId != null) d.thread_id = opts.threadId;
     if (opts?.attachmentIds?.length) d.attachment_ids = opts.attachmentIds;
+    if (opts?.metadata != null) {
+      d.metadata = typeof opts.metadata === "string" ? opts.metadata : JSON.stringify(opts.metadata);
+    }
     const data = (await this.request("send_message", d)) as { id: number; seq?: number };
     const result: SendMessageResult = { id: data.id };
     if (typeof data.seq === "number" && data.seq > 0) result.seq = data.seq;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
@@ -23,6 +23,18 @@ import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { formatMarkdown, formatShortcut, type FormatEdit, type FormatKind } from '../lib/markdown-format';
+import {
+  completionColor,
+  detectCommandTrigger,
+  filterCommands,
+  getCommandBridge,
+  parseSlashInput,
+  resolveCommand,
+  type CommandTrigger,
+  type SlashCommandCompletion,
+  type SlashCommandDescriptor,
+  type SlashCommandResult,
+} from '../lib/commands';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
 
@@ -40,7 +52,18 @@ interface InputBarProps {
   /** Attached files. Without these there is no way to attach any. */
   uploads?: UploadStore;
   media?: Pick<MediaStore, 'canUpload' | 'maxUploadBytes'>;
+  /** Slash commands from Scope's command bridge. Without onCommand, `/` is plain text. */
+  commands?: readonly SlashCommandDescriptor[];
+  onCommand?: (name: string, args: string, share: boolean) => Promise<SlashCommandResult | unknown> | void;
+  completeCommand?: (
+    name: string,
+    query: string,
+    ctx: { channel?: string; signal?: AbortSignal },
+  ) => Promise<readonly SlashCommandCompletion[]>;
 }
+
+/** How long typing pauses before argument completions are fetched. */
+export const COMPLETION_DEBOUNCE_MS = 150;
 
 /** Files that couldn't be attached, grouped by reason. */
 type Refusal = { message: string; names: string[] };
@@ -53,7 +76,9 @@ type AutocompleteItem =
   | { kind: '@'; label: string; value: string; user: User; status: MentionPresenceStatus }
   | { kind: '@'; label: string; value: string; broadcast: true; description: string }
   | { kind: '@'; label: string; value: string; handle: Handle; status: MentionPresenceStatus }
-  | { kind: '#'; label: string; value: string; channel: Channel };
+  | { kind: '#'; label: string; value: string; channel: Channel }
+  | { kind: '/'; label: string; value: string; command: SlashCommandDescriptor; alias?: string }
+  | { kind: 'arg'; label: string; value: string; completion: SlashCommandCompletion };
 
 /**
  * Returns true on primary touch devices (phones/tablets with virtual keyboards)
@@ -92,6 +117,13 @@ export function InputBar(props: InputBarProps) {
   /** props.channel as of the last channel change, for effect callbacks (which don't track what they read). */
   let activeChannel = '';
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
+  const [cmdTrigger, setCmdTrigger] = createSignal<CommandTrigger | null>(null);
+  /** Completions for one command and query (`key`), so stale ones never show for a newer query. */
+  const [completions, setCompletions] = createSignal<{ key: string; items: readonly SlashCommandCompletion[] }>({
+    key: '',
+    items: [],
+  });
+  const commandsEnabled = () => Boolean(props.onCommand && getCommandBridge());
   const [dismissedKey, setDismissedKey] = createSignal('');
   let lastSelection: { start: number; end: number } | null = null;
   let lastHandledInsertSeq = 0;
@@ -192,7 +224,46 @@ export function InputBar(props: InputBarProps) {
     );
   };
 
+  /** The command whose arguments are being typed, if it offers completions. */
+  const argCommand = createMemo(() => {
+    const t = cmdTrigger();
+    if (!t || t.mode !== 'args' || !commandsEnabled()) return undefined;
+    const cmd = resolveCommand(props.commands ?? [], t.name);
+    return cmd?.hasCompletions && props.completeCommand ? cmd : undefined;
+  });
+  /** The command popover is showing (command names or a command's completions), not @ or #. */
+  const commandMode = createMemo(() => {
+    const t = cmdTrigger();
+    if (!t || !commandsEnabled()) return false;
+    return t.mode === 'command' || argCommand() !== undefined;
+  });
+  const cmdKey = () => {
+    const t = cmdTrigger();
+    return t ? `/:${t.mode}:${t.mode === 'args' ? t.name : ''}` : '';
+  };
+  const completionKey = (name: string, query: string) => `${name}\u0000${query}`;
+
   const suggestions = createMemo<AutocompleteItem[]>(() => {
+    if (commandMode()) {
+      const t = cmdTrigger()!;
+      if (dismissedKey() === cmdKey()) return [];
+      if (t.mode === 'command') {
+        return filterCommands(props.commands ?? [], t.query).map((m) => ({
+          kind: '/',
+          label: m.command.name,
+          value: m.command.name,
+          command: m.command,
+          alias: m.alias,
+        }));
+      }
+      const cmd = argCommand()!;
+      const got = completions();
+      // The last list for this command stays up while the next query loads (no flicker).
+      if (!got.key.startsWith(completionKey(cmd.name, ''))) return [];
+      return got.items
+        .filter((c) => c && typeof c.id === 'string' && typeof c.label === 'string')
+        .map((c) => ({ kind: 'arg', label: c.label, value: c.id, completion: c }));
+    }
     const active = trigger();
     if (!active) return [];
     const key = `${active.kind}:${active.start}`;
@@ -223,7 +294,48 @@ export function InputBar(props: InputBarProps) {
     }));
   });
 
-  const isOpen = () => trigger() !== null && suggestions().length > 0;
+  const isOpen = () => (commandMode() || trigger() !== null) && suggestions().length > 0;
+
+  // Argument completions: fetched after a pause in typing; each keystroke, close or channel switch
+  // aborts the one in flight.
+  let completionTimer: ReturnType<typeof setTimeout> | undefined;
+  let completionAbort: AbortController | undefined;
+  const cancelCompletion = () => {
+    clearTimeout(completionTimer);
+    completionTimer = undefined;
+    completionAbort?.abort();
+    completionAbort = undefined;
+  };
+  onCleanup(cancelCompletion);
+  createEffect(
+    () => {
+      const cmd = argCommand();
+      const t = cmdTrigger();
+      return cmd && t?.mode === 'args' ? completionKey(cmd.name, t.query) : '';
+    },
+    (key) => {
+      cancelCompletion();
+      if (!key) return;
+      const [name, query] = key.split('\u0000');
+      const channel = activeChannel;
+      completionTimer = setTimeout(() => {
+        completionTimer = undefined;
+        const controller = new AbortController();
+        completionAbort = controller;
+        Promise.resolve(props.completeCommand?.(name, query, { channel, signal: controller.signal }))
+          .then((items) => {
+            if (controller.signal.aborted) return;
+            setCompletions({ key, items: Array.isArray(items) ? items : [] });
+          })
+          .catch(() => {
+            // AbortError, or the command has nothing to offer: no list.
+          })
+          .finally(() => {
+            if (completionAbort === controller) completionAbort = undefined;
+          });
+      }, COMPLETION_DEBOUNCE_MS);
+    },
+  );
 
   // Sync saved draft and focus composer when switching channels or when focusTrigger updates.
   const applyComposeValue = (value: string) => {
@@ -308,6 +420,9 @@ export function InputBar(props: InputBarProps) {
       if (previous) forgetCaret(previous);
       lastSelection = null;
       setTrigger(null);
+      setCmdTrigger(null);
+      cancelCompletion();
+      setCompletions({ key: '', items: [] });
       setDismissedKey('');
       const saved = ch ? loadDraft(ch) : '';
       const caret = ch ? recordedCaret(ch, saved) : null;
@@ -469,15 +584,82 @@ export function InputBar(props: InputBarProps) {
     const ta = getTextarea();
     const caret = explicitCaret ?? ta?.selectionStart ?? value.length;
     const next = detectTrigger(value, caret);
-    if (!next) {
-      setDismissedKey('');
-    } else if (`${next.kind}:${next.start}` !== dismissedKey() && dismissedKey() !== '') {
-      setDismissedKey('');
-    }
+    const nextCmd = commandsEnabled() ? detectCommandTrigger(value, caret) : null;
+    const nextCmdKey = nextCmd ? `/:${nextCmd.mode}:${nextCmd.mode === 'args' ? nextCmd.name : ''}` : '';
+    const keys = [next ? `${next.kind}:${next.start}` : '', nextCmdKey];
+    if (dismissedKey() !== '' && !keys.includes(dismissedKey())) setDismissedKey('');
     setTrigger(next);
+    setCmdTrigger(nextCmd);
+  };
+
+  /** Empties the composer after a command ran (its text is not a message). */
+  const clearComposer = () => {
+    cancelCompletion();
+    setCompletions({ key: '', items: [] });
+    setTrigger(null);
+    setCmdTrigger(null);
+    setDismissedKey('');
+    lastSelection = null;
+    draft = '';
+    clearDraft(activeChannel);
+    forgetCaret(activeChannel);
+    applyComposeValue('');
+  };
+
+  /** Runs a command typed or picked in the composer. */
+  const runCommand = (name: string, args: string, share: boolean) => {
+    clearComposer();
+    setRefusals([]);
+    void Promise.resolve(props.onCommand?.(name, args, share)).catch(() => {});
+  };
+
+  /** A picked command name: `/name ` in place of what was typed, or run it when it takes nothing. */
+  const selectCommand = (name: string) => {
+    const t = cmdTrigger();
+    const cmd = resolveCommand(props.commands ?? [], name);
+    if (!t || !cmd) return;
+    const currentText = composeEl?.value ?? draft;
+    const rest = currentText.slice(t.mode === 'command' ? t.end : 0).replace(/^\s+/, '');
+    if (!rest && !cmd.hasCompletions && !cmd.argPlaceholder && !cmd.usage) {
+      runCommand(cmd.name, '', false);
+      return;
+    }
+    const insertion = `/${cmd.name} `;
+    const text = `${insertion}${rest}`;
+    const caret = insertion.length;
+    setDismissedKey('');
+    draft = text;
+    saveDraft(activeChannel, text);
+    lastSelection = { start: caret, end: caret };
+    recordCaret(text, caret, caret);
+    if (typeof composeEl?.replaceRange === 'function') {
+      composeEl.replaceRange(0, currentText.length, text, 'preserve');
+      const ta = getTextarea();
+      ta?.setSelectionRange(caret, caret);
+    } else {
+      applyComposeValue(text);
+      const ta = getTextarea();
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(caret, caret);
+      }
+    }
+    // Straight into argument mode (a completing command fetches its recent items).
+    syncTrigger(text, caret);
   };
 
   const selectSuggestion = (value: string) => {
+    if (commandMode()) {
+      const t = cmdTrigger();
+      if (!t || !value) return;
+      if (t.mode === 'command') {
+        selectCommand(value);
+      } else {
+        const cmd = argCommand();
+        if (cmd) runCommand(cmd.name, value, false);
+      }
+      return;
+    }
     const active = trigger();
     if (!active || !value) return;
     const currentText = composeEl?.value ?? draft;
@@ -745,6 +927,13 @@ export function InputBar(props: InputBarProps) {
                 'void-close': (e) => {
                   // Also fired for a list that isOpen() closed itself.
                   const reason = e.detail?.reason;
+                  if (commandMode()) {
+                    if (!isOpen() || reason === 'select') return;
+                    cancelCompletion();
+                    if (reason === 'escape') setDismissedKey(cmdKey());
+                    else setCmdTrigger(null);
+                    return;
+                  }
                   const active = trigger();
                   // After "select", void-select still needs the trigger and clears it.
                   if (!active || !isOpen() || reason === 'select') return;
@@ -759,12 +948,20 @@ export function InputBar(props: InputBarProps) {
                     return;
                   }
                   const text = e.detail.value.trim();
+                  const slash = commandsEnabled() ? parseSlashInput(text) : null;
+                  const known = slash ? resolveCommand(props.commands ?? [], slash.name) : undefined;
+                  if (slash && known) {
+                    runCommand(known.name, slash.args, slash.share);
+                    return;
+                  }
                   setRefusals([]);
                   lastSelection = null;
                   draft = '';
                   clearDraft(props.channel);
                   forgetCaret(props.channel);
                   setTrigger(null);
+                  setCmdTrigger(null);
+                  cancelCompletion();
                   setDismissedKey('');
                   if (text || canSendFilesOnly()) props.onSend(text);
                 },
@@ -939,13 +1136,29 @@ export function InputBar(props: InputBarProps) {
               </void-button>
             </void-compose-input-actions>
             <void-compose-input-suggestions
-              aria-label={trigger()?.kind === '@' ? 'Mention person or agent' : 'Channels'}
+              aria-label={
+                commandMode()
+                  ? cmdTrigger()?.mode === 'command'
+                    ? 'Slash commands'
+                    : 'Command options'
+                  : trigger()?.kind === '@'
+                    ? 'Mention person or agent'
+                    : 'Channels'
+              }
             >
               <For each={suggestions()}>
                 {(item) => (
                   <void-option
                     value={item.value}
-                    label={item.kind === '@' ? `@${item.label}` : `#${item.label}`}
+                    label={
+                      item.kind === '@'
+                        ? `@${item.label}`
+                        : item.kind === '#'
+                          ? `#${item.label}`
+                          : item.kind === '/'
+                            ? `/${item.label}`
+                            : item.label
+                    }
                   >
                     <Switch>
                       <Match when={item.kind === '@' && 'user' in item && item}>
@@ -985,6 +1198,45 @@ export function InputBar(props: InputBarProps) {
                             <span class="sf-autocomplete__desc">{b().description}</span>
                           </>
                         )}
+                      </Match>
+                      <Match when={item.kind === '/' && item}>
+                        {(cItem) => {
+                          const c = () => cItem().command;
+                          const service = () => c().serviceLabel || c().service;
+                          return (
+                            <>
+                              <span class="sf-autocomplete__name">/{c().name}</span>
+                              <Show when={cItem().alias}>
+                                <span class="sf-autocomplete__desc sf-autocomplete__alias">/{cItem().alias}</span>
+                              </Show>
+                              <Show when={c().argPlaceholder}>
+                                <span class="sf-autocomplete__desc sf-autocomplete__arg">{c().argPlaceholder}</span>
+                              </Show>
+                              <Show when={service()}>
+                                <void-badge size="sm" variant="outline">{service()}</void-badge>
+                              </Show>
+                              <void-spacer />
+                              <span class="sf-autocomplete__desc" title={c().description}>{c().description}</span>
+                            </>
+                          );
+                        }}
+                      </Match>
+                      <Match when={item.kind === 'arg' && item}>
+                        {(aItem) => {
+                          const c = () => aItem().completion;
+                          return (
+                            <>
+                              <span class="sf-autocomplete__name">{c().label}</span>
+                              <Show when={c().badge}>
+                                <void-badge size="sm" variant="outline" color={completionColor(c().tone)}>{c().badge}</void-badge>
+                              </Show>
+                              <void-spacer />
+                              <Show when={c().subtitle}>
+                                <span class="sf-autocomplete__desc" title={c().subtitle}>{c().subtitle}</span>
+                              </Show>
+                            </>
+                          );
+                        }}
                       </Match>
                       <Match when={item.kind === '#' && item}>
                         {(chItem) => (
