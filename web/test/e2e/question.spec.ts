@@ -345,6 +345,49 @@ test('pictures: an open viewer does not flash on live updates, nor when the ques
   await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
 });
 
+// Voidable 0.36.1: moving an open overlay in the DOM must not replay its fade-in (#voidable#546).
+test('pictures: an open viewer moved in the DOM stays fully shown and still closes', async ({ page }) => {
+  const channel = await newChannel();
+  const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] });
+  await ask(channel, {
+    question: 'Which cover, moved?',
+    options: [{ label: 'Red', image: ids[0] }, { label: 'Blue', image: ids[1] }],
+    attachment_ids: ids,
+    for: [user('answerer')],
+  });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page).locator('.sf-question__picture img')).toHaveCount(2);
+  await imageLoaded(card(page).locator('.sf-question__picture img').first());
+  await card(page).getByRole('button', { name: /View image/ }).first().click();
+  const viewer = page.getByRole('dialog', { name: 'Image viewer' });
+  await expect(viewer).toBeVisible();
+  await expect(page.locator('dialog.void-lightbox-viewer[open]')).toHaveCSS('opacity', '1');
+  await settled(page);
+
+  const stop = await watchViewer(page);
+  // Reparent the open picture's host: out to a holder, then back to where it was.
+  await page.evaluate(async () => {
+    const host = document.querySelector('dialog.void-lightbox-viewer[open]')!.closest('void-image')!;
+    const [parent, next] = [host.parentNode!, host.nextSibling];
+    const holder = document.body.appendChild(document.createElement('div'));
+    holder.append(host);
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    parent.insertBefore(host, next);
+    holder.remove();
+  });
+  await page.waitForTimeout(500);
+  const log = await stop();
+  expect(log.frames, 'frames watched').toBeGreaterThan(5);
+  expect(log.dim, 'the moved viewer never fades in again').toBe(0);
+  expect(log.minOpacity, 'the moved viewer never fades in again').toBe(1);
+  await expect(viewer).toBeVisible();
+
+  // It still closes as usual afterwards.
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+  await expect(page.locator('dialog.void-lightbox-viewer[open]')).toHaveCount(0);
+});
+
 test('keyboard: Tab reaches an option and Enter answers; names for screen readers', async ({ page }) => {
   const channel = await newChannel();
   await ask(channel, { question: 'Keyboard?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
