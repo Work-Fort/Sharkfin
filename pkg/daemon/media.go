@@ -48,8 +48,8 @@ const (
 type MediaConfig struct {
 	Store      media.Store
 	MaxUpload  int64
-	ImageTTL   time.Duration
-	AVTTL      time.Duration
+	ImageTTL   time.Duration // image/* URLs
+	AVTTL      time.Duration // video, audio and all other file URLs
 	PendingTTL time.Duration
 	// S3Proxy streams objects through sharkfind's signed /media route even
 	// when the store can presign direct URLs (e.g. browsers can't reach S3).
@@ -138,11 +138,15 @@ func serveTimeout(size int64) time.Duration {
 	return max(mediaMinServeTimeout, media.TransferTimeout(size))
 }
 
+// ttlFor picks the signed/presigned URL lifetime for a content type. Only
+// images (small, usually re-fetched via history) use the short ImageTTL;
+// video, audio and every other file attachment (archives, APKs, documents)
+// use AVTTL so long, resumable Range downloads outlive their first request.
 func (m *MediaService) ttlFor(contentType string) time.Duration {
-	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/") {
-		return m.cfg.AVTTL
+	if strings.HasPrefix(contentType, "image/") {
+		return m.cfg.ImageTTL
 	}
-	return m.cfg.ImageTTL
+	return m.cfg.AVTTL
 }
 
 // expiryFor returns an expiry that stays constant within half-TTL windows so
@@ -717,8 +721,34 @@ func (m *MediaService) serveSeekable(w http.ResponseWriter, r *http.Request, s m
 	http.ServeContent(w, r, "", a.CreatedAt, f)
 }
 
+// serveRanged relays the store's ranged read. When the attachment has a
+// content hash it answers with the same validators as serveSeekable (strong
+// ETag of the SHA-256, Last-Modified of the upload time) and evaluates
+// If-None-Match and If-Range (RFC 9110 §13.1.5) locally, so resumable
+// downloads behave identically on every backend.
 func (m *MediaService) serveRanged(w http.ResponseWriter, r *http.Request, s media.RangeGetter, a *domain.Attachment) {
-	obj, err := s.Get(r.Context(), a.ObjectKey, r.Header.Get("Range"), r.Header.Get("If-None-Match"))
+	hdr := w.Header()
+	rangeHdr := r.Header.Get("Range")
+	inm := r.Header.Get("If-None-Match")
+	etag := ""
+	if a.SHA256 != "" {
+		etag = `"` + a.SHA256 + `"`
+		hdr.Set("ETag", etag)
+		if !a.CreatedAt.IsZero() {
+			hdr.Set("Last-Modified", a.CreatedAt.UTC().Format(http.TimeFormat))
+		}
+		if inm != "" && etagListMatches(inm, etag) {
+			hdr.Del("Content-Type")
+			hdr.Del("Content-Disposition")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		inm = ""
+		if rangeHdr != "" && !ifRangeMatches(r.Header.Get("If-Range"), etag, a.CreatedAt) {
+			rangeHdr = ""
+		}
+	}
+	obj, err := s.Get(r.Context(), a.ObjectKey, rangeHdr, inm)
 	if err != nil {
 		if errors.Is(err, media.ErrNotFound) {
 			http.NotFound(w, r)
@@ -731,8 +761,7 @@ func (m *MediaService) serveRanged(w http.ResponseWriter, r *http.Request, s med
 	if obj.Body != nil {
 		defer obj.Body.Close()
 	}
-	hdr := w.Header()
-	if obj.ETag != "" {
+	if etag == "" && obj.ETag != "" {
 		hdr.Set("ETag", obj.ETag)
 	}
 	if obj.ContentRange != "" {
@@ -759,6 +788,37 @@ func (m *MediaService) serveRanged(w http.ResponseWriter, r *http.Request, s med
 	if _, err := io.Copy(w, obj.Body); err != nil {
 		log.Debug("media: stream interrupted", "backend", m.cfg.Store.Backend(), "key", a.ObjectKey, "err", err)
 	}
+}
+
+// etagListMatches reports whether an If-None-Match list matches etag using
+// the weak comparison RFC 9110 §13.1.2 prescribes.
+func etagListMatches(list, etag string) bool {
+	want := strings.TrimPrefix(etag, "W/")
+	for _, tag := range strings.Split(list, ",") {
+		tag = strings.TrimSpace(tag)
+		if tag == "*" || strings.TrimPrefix(tag, "W/") == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ifRangeMatches evaluates an If-Range precondition (RFC 9110 §13.1.5): the
+// Range is honored only if the header is absent, equals the strong etag
+// exactly, or is an HTTP-date equal to the Last-Modified time. Weak tags,
+// stale validators and garbage all mean "send the full representation".
+func ifRangeMatches(ifRange, etag string, modified time.Time) bool {
+	if ifRange == "" {
+		return true
+	}
+	if strings.HasPrefix(ifRange, `"`) {
+		return ifRange == etag
+	}
+	if strings.HasPrefix(ifRange, "W/") || modified.IsZero() {
+		return false
+	}
+	t, err := http.ParseTime(ifRange)
+	return err == nil && t.Equal(modified.UTC().Truncate(time.Second))
 }
 
 // --- pending attachment sweeper ---
