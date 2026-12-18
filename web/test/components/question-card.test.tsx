@@ -147,6 +147,74 @@ describe('QuestionCard', () => {
   });
 });
 
+/** Enter in a single-line field: the surface's cancelable `void-a2ui-submit`. Returns the event. */
+function submit(el: HTMLElement, sourceComponentId: string, value: unknown): CustomEvent {
+  const e = new CustomEvent('void-a2ui-submit', {
+    detail: { surfaceId: 'question', sourceComponentId, path: '/other', value },
+    bubbles: true,
+    composed: true,
+    cancelable: true,
+  });
+  el.querySelector('void-a2ui-surface')!.dispatchEvent(e);
+  return e;
+}
+
+describe('QuestionCard: Enter in Other', () => {
+  it('sends the Other text and takes the Enter', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ onAnswer });
+    const e = submit(el, 'other', '  Next week ');
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith(7, { otherText: 'Next week' });
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it('ignores Enter in any other field', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ onAnswer });
+    const e = submit(el, 'something-else', 'Next week');
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it('empty or blank text asks for an answer and sends nothing', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ onAnswer });
+    submit(el, 'other', '   ');
+    flush();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Write an answer first.');
+    submit(el, 'other', '');
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('a second Enter while sending sends nothing more', async () => {
+    const onAnswer = vi.fn(() => new Promise(() => {}));
+    const el = await mount({ onAnswer: onAnswer as never });
+    submit(el, 'other', 'Next week');
+    submit(el, 'other', 'Next week');
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('sending');
+  });
+
+  it('does nothing when read-only', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ currentUsername: 'bob', onAnswer });
+    submit(el, 'other', 'Next week');
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('does nothing once answered', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({
+      onAnswer,
+      responses: [{ messageId: 7, responder: 'kazw', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' }],
+    });
+    submit(el, 'other', 'Next week');
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+});
+
 describe('QuestionCard pictures', () => {
   const later = () => new Date(Date.now() + 600_000).toISOString();
   const pic = (id: string, filename: string): Attachment => ({

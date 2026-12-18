@@ -8,6 +8,8 @@ export const QUESTION_SURFACE_ID = 'question';
 /** The component holding the options: a Row when they have pictures, which the card lays out as a grid. */
 export const QUESTION_OPTIONS_ID = 'options';
 /** URL scheme the card uses for a picture option; the surface's own Image refuses relative links. */
+/** The Other answer's text field. */
+export const OTHER_FIELD_ID = 'other';
 export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
 
 /** The question of a message with a card (`metadata.a2ui` and a valid `metadata.a2ui_prompt`), or null. */
@@ -132,7 +134,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
   }
   if (prompt.other && state.interactive) {
     components.push(
-      { id: 'other', component: 'TextField', label: 'Other', value: { path: '/other' } },
+      { id: OTHER_FIELD_ID, component: 'TextField', label: 'Other', value: { path: '/other' } },
       { id: 'other-send-text', component: 'Text', text: 'Send' },
       {
         id: 'other-send',
@@ -140,7 +142,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
         child: 'other-send-text',
         action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
       },
-      { id: 'other-row', component: 'Row', children: ['other', 'other-send'], align: 'end' },
+      { id: 'other-row', component: 'Row', children: [OTHER_FIELD_ID, 'other-send'], align: 'end' },
     );
     children.push('other-row');
   }
