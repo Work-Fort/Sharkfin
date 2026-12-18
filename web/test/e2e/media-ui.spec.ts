@@ -711,8 +711,8 @@ for (const kind of ['image', 'video', 'audio'] as const) {
 }
 
 // Commands from outside the page: media keys, and desktop tools such as dictation apps, reach a page's players
-// through the Media Session API. WebKitGTK offers even a clip nobody played to the desktop once Chat shows it again
-// after a channel switch, and starts it on a "play" from outside unless the page handles that action itself.
+// through the Media Session API. Chat claims the Media Session only while a clip plays or waits for the "play" that
+// resumes it after a "pause" from outside; a clip that is merely shown offers nothing to the desktop.
 test.describe('commands from outside the page', () => {
   /** Who posts the clips of these tests, so that they don't use up the other tests' uploads. */
   const remoteToken = () => getConfig().uploaderTokens[`${test.info().project.name}-remote`]!;
@@ -730,9 +730,11 @@ test.describe('commands from outside the page', () => {
     await page.addInitScript(() => {
       const handlers: Record<string, ((d: object) => void) | null> = {};
       (window as any).__remote = handlers;
+      (window as any).__remoteCalls = 0;
       if (typeof MediaSession === 'undefined') return;
       const original = MediaSession.prototype.setActionHandler;
       MediaSession.prototype.setActionHandler = function (action, handler) {
+        (window as any).__remoteCalls++;
         handlers[action] = handler as ((d: object) => void) | null;
         original.call(this, action, handler);
       };
@@ -741,6 +743,12 @@ test.describe('commands from outside the page', () => {
 
   const handler = (page: Page, action: Action) =>
     page.evaluate((a) => typeof (window as any).__remote[a] === 'function', action);
+
+  /** Chat has let go of the Media Session: none of its handlers, and nothing playing for the browser to offer. */
+  async function released(page: Page): Promise<void> {
+    for (const a of ['play', 'pause', 'stop'] as const) expect(await handler(page, a), `a handler for "${a}"`).toBe(false);
+    expect(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none')).toBe('none');
+  }
 
   /** Calls a handler the way the browser does for a command from outside. */
   async function command(page: Page, action: Action): Promise<void> {
@@ -806,9 +814,15 @@ test.describe('commands from outside the page', () => {
         expect(await paused(media)).toBe(true);
       };
 
-      test('never starts a clip that was never played', async ({ page }) => {
+      test('leaves the Media Session alone for a clip that is only shown, also in a channel shown again', async ({ page }) => {
         const media = await show(page);
-        await command(page, 'play');
+        await switchTo(page, other);
+        await expect(media).toHaveCount(0);
+        await switchTo(page, channel);
+        await expect(media).toHaveCount(1);
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
+        expect(await page.evaluate(() => (window as any).__remoteCalls)).toBe(0);
+        expect(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none')).toBe('none');
         await staysPaused(media);
         expect(await media.evaluate((el: HTMLMediaElement) => el.currentTime)).toBe(0);
       });
@@ -831,11 +845,9 @@ test.describe('commands from outside the page', () => {
         const media = await show(page);
         await playing(media);
         await pause(media);
-        await command(page, 'play');
-        await staysPaused(media);
-        // Nor after a pause from outside that found nothing playing.
-        await command(page, 'pause');
-        await command(page, 'play');
+        // Nothing of Chat's plays or waits, so the commands aren't Chat's.
+        await expect.poll(() => handler(page, 'play')).toBe(false);
+        await released(page);
         await staysPaused(media);
       });
 
@@ -847,7 +859,7 @@ test.describe('commands from outside the page', () => {
           el.currentTime = 1;
         });
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.seeking)).toBe(false);
-        await command(page, 'play');
+        await released(page);
         await staysPaused(media);
 
         // Played and paused again by the person.
@@ -855,7 +867,8 @@ test.describe('commands from outside the page', () => {
         await command(page, 'pause');
         await playing(media);
         await pause(media);
-        await command(page, 'play');
+        await expect.poll(() => handler(page, 'play')).toBe(false);
+        await released(page);
         await staysPaused(media);
       });
 
@@ -866,7 +879,8 @@ test.describe('commands from outside the page', () => {
           await el.play();
         });
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.ended), { timeout: 10_000 }).toBe(true);
-        await command(page, 'play');
+        await expect.poll(() => handler(page, 'play')).toBe(false);
+        await released(page);
         await staysPaused(media);
         // Nor when the pause from outside came just before it ended.
         await media.evaluate(async (el: HTMLMediaElement) => {
@@ -876,7 +890,8 @@ test.describe('commands from outside the page', () => {
         await command(page, 'pause');
         await media.evaluate((el: HTMLMediaElement) => el.play());
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.ended), { timeout: 10_000 }).toBe(true);
-        await command(page, 'play');
+        await expect.poll(() => handler(page, 'play')).toBe(false);
+        await released(page);
         await staysPaused(media);
       });
 
@@ -885,7 +900,7 @@ test.describe('commands from outside the page', () => {
         await playing(media);
         await command(page, 'stop');
         expect(await paused(media)).toBe(true);
-        await command(page, 'play');
+        await released(page);
         await staysPaused(media);
       });
 
@@ -901,7 +916,7 @@ test.describe('commands from outside the page', () => {
         await switchTo(page, channel);
         await expect(media).toHaveCount(1);
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
-        await command(page, 'play');
+        await released(page);
         await staysPaused(media);
       });
     });
