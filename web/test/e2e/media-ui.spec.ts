@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
+import { LONG_AUDIO, LONG_VIDEO, STEP, duration, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
@@ -943,6 +944,31 @@ test.describe('commands from outside the page', () => {
         await staysPaused(media);
       });
 
+      test('keeps the Media Session while the arrow keys seek a playing clip, and never resumes one seeked after a pause from outside', async ({ page }) => {
+        const media = await show(page);
+        await media.evaluate((el: HTMLMediaElement) => {
+          el.currentTime = 1;
+        });
+        await playing(media);
+        await media.focus();
+        await page.keyboard.press('ArrowRight');
+        // Sooner than it could play that far by itself.
+        await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.currentTime), { timeout: 1500 }).toBeGreaterThanOrEqual(1 + STEP);
+        expect(await paused(media)).toBe(false);
+        // Still Chat's to control, and playing.
+        expect(await handler(page, 'pause'), 'a handler for "pause"').toBe(true);
+        expect((await writes(page)).last).toBe('playing');
+
+        await command(page, 'pause');
+        expect(await paused(media)).toBe(true);
+        expect(await handler(page, 'play'), 'a handler for "play"').toBe(true);
+        // A seek by the person after the pause from outside: a later "play" from outside mustn't resume it.
+        await page.keyboard.press('ArrowLeft');
+        await expect.poll(() => handler(page, 'play')).toBe(false);
+        await released(page);
+        await staysPaused(media);
+      });
+
       test('never starts a clip in a channel shown again', async ({ page }) => {
         const media = await show(page);
         await playing(media);
@@ -1147,4 +1173,128 @@ test('at a phone width a clip stays inside the window, flush with the row below 
       expect(Math.abs(player!.x + player!.width - (row!.x + row!.width)), `${clip.name}: flush with its row`).toBeLessThanOrEqual(1);
     }
   }
+});
+
+// ArrowLeft and ArrowRight seek a clip 5 s back and on (Voidable's `<void-player>`), once a click on the clip's own
+// controls gave it the focus: never past its start or end, never with Alt, Control or Meta, and never in the message box.
+test.describe('ArrowLeft and ArrowRight in a clip', () => {
+  /** Who posts these clips, with uploads of their own. */
+  const seekToken = () => getConfig().uploaderTokens[`${test.info().project.name}-seek`]!;
+
+  async function show(page: Page, file: TestFile): Promise<{ player: Locator; media: Locator }> {
+    const channel = await newChannel();
+    await request('channel_join', { channel }, seekToken());
+    await post(channel, 'have a listen', [file], seekToken());
+    await open(page, channel);
+    const player = lastMessage(page).locator('.sf-media-player > void-player');
+    const media = player.locator(':is(audio, video)');
+    await expect(media).toHaveAttribute('aria-label', file.name);
+    test.skip(!(await media.evaluate((el: HTMLMediaElement, type) => el.canPlayType(type) !== '', file.mimeType)), 'this browser build has no codec for it');
+    await loaded(media);
+    expect(await duration(media)).toBeGreaterThanOrEqual(12);
+    await media.evaluate((el: HTMLMediaElement) => {
+      el.muted = true;
+    });
+    return { player, media };
+  }
+
+  for (const file of [LONG_VIDEO, LONG_AUDIO]) {
+    const kind = file === LONG_VIDEO ? 'video' : 'audio';
+
+    test(`${kind}: 5 s on and back from a click on its controls, clamped to the clip`, async ({ page }) => {
+      const { player, media } = await show(page, file);
+      await pressPlay(media);
+      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(false);
+      // The click leaves the focus with the clip, so the keys reach its player.
+      expect(await focusedIn(player)).toBe(true);
+      const end = await duration(media);
+
+      await pauseAt(media, 6);
+      await page.keyboard.press('ArrowRight');
+      await position(media).toBe(6 + STEP);
+      await page.keyboard.press('ArrowRight');
+      await position(media).toBe(6 + 2 * STEP);
+      await page.keyboard.press('ArrowLeft');
+      await position(media).toBe(6 + STEP);
+      await page.keyboard.press('ArrowLeft');
+      await position(media).toBe(6);
+      await page.keyboard.press('ArrowLeft');
+      await position(media).toBe(6 - STEP);
+      // Never before the start…
+      await page.keyboard.press('ArrowLeft');
+      await position(media).toBe(0);
+      // …nor past the end (an mp3's length may firm up as more of it loads).
+      await pauseAt(media, end - 2);
+      await page.keyboard.press('ArrowRight');
+      await expect
+        .poll(() => media.evaluate((el: HTMLMediaElement) => !el.seeking && Math.abs(el.currentTime - el.duration) < 0.05))
+        .toBe(true);
+      await pauseAt(media, 6);
+      await page.keyboard.press('ArrowLeft');
+      await position(media).toBe(6 - STEP);
+
+      // Playing, it carries on from 5 s further on.
+      await pauseAt(media, 2);
+      await media.evaluate((el: HTMLMediaElement) => el.play());
+      await page.keyboard.press('ArrowRight');
+      // Sooner than it could play that far by itself.
+      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.currentTime), { timeout: 1500 }).toBeGreaterThanOrEqual(2 + STEP);
+      expect(await media.evaluate((el: HTMLMediaElement) => el.currentTime)).toBeLessThan(2 + 2 * STEP);
+      expect(await media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(false);
+
+      // Paused again with the same button, the keys still seek it.
+      await pressPlay(media);
+      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(true);
+      await pauseAt(media, 6);
+      await page.keyboard.press('ArrowRight');
+      await position(media).toBe(6 + STEP);
+    });
+
+    test(`${kind}: leaves Alt, Control and Meta with an arrow to the browser`, async ({ page }) => {
+      const { player, media } = await show(page, file);
+      await pressPlay(media);
+      expect(await focusedIn(player)).toBe(true);
+      // Alt+ArrowLeft is the browser's Back: only Forward, which goes nowhere here, is pressed with Alt.
+      for (const key of ['Alt+ArrowRight', 'Control+ArrowRight', 'Control+ArrowLeft', 'Meta+ArrowRight', 'Meta+ArrowLeft']) {
+        await pauseAt(media, 6);
+        await page.keyboard.press(key);
+        await page.waitForTimeout(200);
+        const now = await media.evaluate((el: HTMLMediaElement) => el.currentTime);
+        expect([6 + STEP, 6 - STEP], key).not.toContain(Math.round(now * 100) / 100);
+      }
+    });
+  }
+
+  test("leaves the clip's controls to the keyboard that went into them", async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', "Shift+Tab into a clip goes into its controls in Chromium's");
+    const { player, media } = await show(page, LONG_AUDIO);
+    // Back from the Download button below it, into the clip: onto the last of its controls, not the clip itself.
+    await lastMessage(page).getByRole('button', { name: `Download ${LONG_AUDIO.name}` }).focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusedIn(player)).toBe(true);
+    await page.waitForTimeout(300);
+    expect(await media.evaluate((el) => [el.matches(':focus'), el.matches(':focus-within')])).toEqual([false, true]);
+  });
+
+  test('the arrows move the cursor in the message box while a clip plays', async ({ page }) => {
+    const { media } = await show(page, LONG_AUDIO);
+    await pressPlay(media);
+    await pauseAt(media, 2);
+    await media.evaluate((el: HTMLMediaElement) => el.play());
+    const box = page.locator('void-compose-input textarea');
+    await box.click();
+    await box.fill('hello world');
+    await box.press('End');
+    const before = await media.evaluate((el: HTMLMediaElement) => el.currentTime);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([8, 8]);
+    await page.keyboard.press('ArrowRight');
+    expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([9, 9]);
+    // The clip played on, unseeked.
+    const after = await media.evaluate((el: HTMLMediaElement) => [el.currentTime, el.paused] as const);
+    expect(after[1]).toBe(false);
+    expect(after[0]).toBeGreaterThanOrEqual(before);
+    expect(after[0]).toBeLessThan(before + STEP - 1);
+    await expect(box).toHaveValue('hello world');
+  });
 });

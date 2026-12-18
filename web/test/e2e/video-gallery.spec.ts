@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { archiveChannel, channelWith, drawnPng } from './image-viewer';
 import { fixture, post, type TestFile } from './files';
 import { getConfig } from './scope-host';
+import { LONG_VIDEO, STEP, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
 const BODY = 'A picture and a clip from the phone';
@@ -15,14 +16,14 @@ test.afterAll(async () => {
   for (const channel of channels.splice(0)) await archiveChannel(getConfig(), channel);
 });
 
-/** A picture and then a portrait video, in one message. */
-async function postClip(page: Page): Promise<string> {
+/** A picture and then a video (a portrait one unless another is given), in one message. */
+async function postClip(page: Page, video: TestFile = PORTRAIT): Promise<string> {
   const { reader, poster } = tokens();
   const channel = await channelWith(getConfig(), 'video', [reader, poster]);
   channels.push(channel);
   await page.goto('about:blank');
   const picture = await drawnPng(page, 'sunset.png', 640, 400, 30);
-  await post(channel, BODY, [picture, PORTRAIT], poster);
+  await post(channel, BODY, [picture, video], poster);
   return channel;
 }
 
@@ -230,5 +231,45 @@ test.describe('videos in the gallery', () => {
     } finally {
       await context.close();
     }
+  });
+
+  test('ArrowLeft and ArrowRight seek the video 5 s while it has the focus, and browse the gallery from its buttons', async ({ page }) => {
+    const channel = await postClip(page, LONG_VIDEO);
+    const msg = await openChannel(page, channel);
+    await msg.getByRole('button', { name: `Expand ${LONG_VIDEO.name}` }).click();
+    const box = lightbox(page);
+    const count = box.locator('.void-lightbox-viewer-count');
+    await expect(count).toHaveText('2 / 2');
+    const video = big(page);
+    await expect(video).toHaveCount(1);
+    test.skip(!(await video.evaluate((v: HTMLVideoElement, type) => v.canPlayType(type) !== '', LONG_VIDEO.mimeType)), 'this browser build has no codec for it');
+    await loaded(video);
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.muted = true;
+    });
+    await expect.poll(() => box.evaluate((d) => getComputedStyle(d).opacity)).toBe('1');
+
+    // A click on the video's play button leaves the focus with its player: the arrows seek it and stay on its slide.
+    await pressPlay(video);
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+    expect(await focusedIn(page.locator('.sf-video-lightbox void-player'))).toBe(true);
+    await pauseAt(video, 6);
+    await page.keyboard.press('ArrowRight');
+    await position(video).toBe(6 + STEP);
+    await page.keyboard.press('ArrowLeft');
+    await position(video).toBe(6);
+    await page.keyboard.press('ArrowLeft');
+    await position(video).toBe(6 - STEP);
+    await expect(count).toHaveText('2 / 2');
+    await expect(video).toHaveCount(1);
+
+    // From the gallery's own buttons the arrows browse it, and leave the video alone.
+    await box.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(count).toHaveText('1 / 2');
+    await expect(big(page)).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText('2 / 2');
+    await expect(big(page)).toHaveCount(1);
   });
 });
