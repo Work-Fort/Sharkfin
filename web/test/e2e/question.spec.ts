@@ -593,6 +593,10 @@ async function bothWidths(page: Page, what: string): Promise<void> {
 }
 
 test('pictures: options line up in shared columns, open, several and answered', async ({ page }) => {
+  // Alerts not yet allowed (WebKit's default): the nav bar shows Enable alerts and must still fit a phone's width.
+  await page.addInitScript(() => {
+    if ('Notification' in window) Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+  });
   await page.setViewportSize({ width: 1280, height: 900 });
   const channel = await newChannel();
   await askGrid(page, channel, { other: true });

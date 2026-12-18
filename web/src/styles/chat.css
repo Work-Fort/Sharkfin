@@ -1065,6 +1065,12 @@ void-compose-input-suggestions > void-option > void-status-dot {
   display: none;
 }
 
+/* Nav-bar actions show their word on wide windows and only their icon on narrow ones, so the bar never makes the
+   page scroll sideways. */
+.sf-standalone__nav-icon {
+  display: none;
+}
+
 /* Responsive — mobile viewport */
 @media (max-width: 640px) {
   .sf-standalone__menu-btn {
@@ -1077,8 +1083,13 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-standalone__username,
-  .sf-standalone__sound-label {
+  .sf-standalone__sound-label,
+  .sf-standalone__nav-label {
     display: none;
+  }
+
+  .sf-standalone__nav-icon {
+    display: block;
   }
 
   .sf-main__header {
