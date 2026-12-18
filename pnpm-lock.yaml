@@ -30,14 +30,14 @@ importers:
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
       '@voidable/a2ui':
-        specifier: 0.39.0
-        version: 0.39.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.39.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.40.0
+        version: 0.40.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.40.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/theme':
-        specifier: 0.39.0
-        version: 0.39.0
+        specifier: 0.40.0
+        version: 0.40.0
       '@voidable/ui':
-        specifier: 0.39.0
-        version: 0.39.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+        specifier: 0.40.0
+        version: 0.40.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       '@workfort/auth':
         specifier: ^0.1.0
         version: 0.1.1
@@ -1035,18 +1035,18 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
-  '@voidable/a2ui@0.39.0':
-    resolution: {integrity: sha512-HulnVGQDwDEgARzW9zoLgZ3Ed6Xhyz8bNe2H/ibm64NrnSEOdJ2srPSQPOoZJ+QBw09ZEkmbeH9SBk9Eb7Eqqg==}
+  '@voidable/a2ui@0.40.0':
+    resolution: {integrity: sha512-pSJD2+m91nTX1gDRULiZ6yaANPoEFMe59cA+VTXfh96PlVv+3A43k57J7CHKurRaIYisqNsZMOMF5Bldkkuvlg==}
     peerDependencies:
       '@a2ui/web_core': '>=0.18.0 <1.0.0'
-      '@voidable/ui': 0.39.0
+      '@voidable/ui': 0.40.0
       lit: ^3.3.0
 
   '@voidable/theme@0.28.0':
     resolution: {integrity: sha512-zph8cXDTDRXrkF3mXGkuZ2LZtNmIqHOerFGk19sVbzmnN4M1J9nQ10N7+NfQj6PC1bVQR/YXAoEaLJryUXcJgA==}
 
-  '@voidable/theme@0.39.0':
-    resolution: {integrity: sha512-g7K1p48VT+GtDuvojBDaLTAS/cgbhasBPqakB+xMSKORDNLbz8O4SGLs0UepSQHmP7C3AKX3EqGARnkgzcrIiA==}
+  '@voidable/theme@0.40.0':
+    resolution: {integrity: sha512-NfUnyx7SuGK/sKhjXR1nZBQbHDBj4NDtKpWDGg2axFaTSke+wV14I0HXnTTaKYp7Hu6Mf8vKOoC4H5OEitma7A==}
 
   '@voidable/ui@0.28.0':
     resolution: {integrity: sha512-wS8z7vtpSZ2ZUbq7Hx0UDSIYgcftwHhv3JFVw3aeFNOSMkAmD0nzDXDzZly2kgoitJdTjXe9zEDtyBBkHsK9og==}
@@ -1072,8 +1072,8 @@ packages:
       vue:
         optional: true
 
-  '@voidable/ui@0.39.0':
-    resolution: {integrity: sha512-Xq7QlcKQud2hvVfKNzGs5X2V87cWYwbOk+zDYvIbIbgewhnDoPX937I8+bL9PgdhzCuVcxgyvrXzhfZOmy5EjQ==}
+  '@voidable/ui@0.40.0':
+    resolution: {integrity: sha512-BxmCW23bXoEiNDw9pM/DVRfTErQ3LUDldTqW/MzkqguODB9J1exPykvDhjg2dmcV6u+Q0zpe1Be+canNFollAw==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -2790,15 +2790,15 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@voidable/a2ui@0.39.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.39.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/a2ui@0.40.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.40.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
       '@a2ui/web_core': 0.18.0
-      '@voidable/ui': 0.39.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.40.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       lit: 3.3.3
 
   '@voidable/theme@0.28.0': {}
 
-  '@voidable/theme@0.39.0': {}
+  '@voidable/theme@0.40.0': {}
 
   '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
@@ -2806,7 +2806,7 @@ snapshots:
     optionalDependencies:
       solid-js: 2.0.5
 
-  '@voidable/ui@0.39.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
+  '@voidable/ui@0.40.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:

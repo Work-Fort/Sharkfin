@@ -22,7 +22,6 @@ declare module '@solidjs/web' {
       'void-row': JSX.HTMLAttributes<HTMLElement>;
       'void-row-text': JSX.HTMLAttributes<HTMLElement>;
       'void-rows': JSX.HTMLAttributes<HTMLElement>;
-      'void-toolbar': JSX.HTMLAttributes<HTMLElement>;
       'void-brand': JSX.HTMLAttributes<HTMLElement>;
       'void-reaction-bar': JSX.HTMLAttributes<HTMLElement>;
       'void-prose': JSX.HTMLAttributes<HTMLElement> & {
