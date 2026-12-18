@@ -9,6 +9,7 @@ import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { IdentityBadge } from './identity-badge';
+import type { RenderCode, RenderText } from './markdown-content';
 
 /**
  * Gets a fresh signed link, or null if there is none to be had. Never rejects. With `proxy`, a link through the
@@ -229,7 +230,8 @@ type DownloadHandler = (e: CustomEvent<{ href: unknown }>) => void;
 interface DocumentFileProps extends FileProps {
   kind: DocumentKind;
   sender?: ViewerSender;
-  renderText?: (text: string) => JSX.Element;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   /** The message's gallery, when the page's Voidable can show a document in it. */
   gallery?: {
@@ -388,8 +390,8 @@ function DocumentFile(props: DocumentFileProps) {
               <void-lightbox-content
                 class="sf-doc-lightbox"
                 ref={domEvent('click', (e) => {
-                  // A link to a channel has taken the reader there: the lightbox goes with the message list.
-                  if ((e.target as Element).closest('.sf-channel-ref--link')) closeLightbox(e.currentTarget as Element);
+                  // A link to a channel or an entity has taken the reader there: the lightbox goes with the message list.
+                  if ((e.target as Element).closest('.sf-channel-ref--link, .sf-entity-pill')) closeLightbox(e.currentTarget as Element);
                 })}
               >
                 <Show when={shown() && viewer()}>
@@ -400,6 +402,7 @@ function DocumentFile(props: DocumentFileProps) {
                       kind={props.kind}
                       refreshLink={props.refreshLink}
                       renderText={props.renderText}
+                      renderCode={props.renderCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}
                       onDownload={() => void download()}
                       onLeave={() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox)}
@@ -429,6 +432,7 @@ function DocumentFile(props: DocumentFileProps) {
             sender={props.sender}
             refreshLink={props.refreshLink}
             renderText={props.renderText}
+            renderCode={props.renderCode}
             onNavigateDeepLink={props.onNavigateDeepLink}
             onClose={hide}
           />
@@ -860,7 +864,8 @@ interface MessageAttachmentsProps {
   /** The message text, shown below an image in the large view. */
   caption?: string;
   /** How a Markdown file in the document viewer shows mentions and channels, as the message text does. */
-  renderText?: (text: string) => JSX.Element;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
 
@@ -920,6 +925,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                       refreshLink={props.refreshLink}
                       sender={props.sender}
                       renderText={props.renderText}
+                      renderCode={props.renderCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}
                       gallery={{
                         group: props.group,
