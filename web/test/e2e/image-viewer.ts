@@ -14,7 +14,7 @@ interface Daemon {
   adminToken: string;
 }
 
-async function request(daemon: Daemon, token: string, type: string, d: object): Promise<any> {
+export async function request(daemon: Daemon, token: string, type: string, d: object): Promise<any> {
   const ws = new WebSocket(`ws://${daemon.daemonAddr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
   try {
     return await new Promise((resolve, reject) => {

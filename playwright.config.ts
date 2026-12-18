@@ -25,9 +25,9 @@ export default defineConfig({
       },
     },
     {
-      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount, sidebar hover and starred section, files, the document viewer, narrow-window message actions, user cards, image sizes, the Settings dialog and its notification preferences, sidebar tooltips, sub-channel order, entity pills, Back/Forward history, videos in the gallery, videos in questions, typing, the message box's formatting toolbar, everyday actions there and the Mark all as read button.
+      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount, sidebar hover and starred section, files, the document viewer, narrow-window message actions, user cards, image sizes, the Settings dialog and its notification preferences, sidebar tooltips, sub-channel order, entity pills, Back/Forward history, videos in the gallery, videos in questions, typing, the message box's formatting toolbar, everyday actions there, the Mark all as read button and touch-sized message actions.
       name: 'webkit',
-      testMatch: /(compose-toolbar|channel-aliases|sidebar-subchannel-order|history-nav|entity-pills|question|sidebar-hover|scroll-lock|scope-mfe|media-ui|user-card|sidebar-tooltip|mention-completion|team-group|everyday|image-size|settings-dialog|notification-preferences|document-viewer|narrow-action-bar|latest-view-in-channel|mixed-gallery|video-gallery|question-video|slash-commands|mark-all-read)\.spec\.ts/,
+      testMatch: /(compose-toolbar|channel-aliases|sidebar-subchannel-order|history-nav|entity-pills|question|sidebar-hover|scroll-lock|scope-mfe|media-ui|user-card|sidebar-tooltip|mention-completion|team-group|everyday|image-size|settings-dialog|notification-preferences|document-viewer|narrow-action-bar|latest-view-in-channel|mixed-gallery|video-gallery|question-video|slash-commands|mark-all-read|touch-targets)\.spec\.ts/,
       use: { ...devices['Desktop Safari'] },
     },
   ],
