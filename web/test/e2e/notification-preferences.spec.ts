@@ -67,3 +67,31 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
 
   expect(errors).toEqual([]);
 });
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`Notifications next to Image size in the ${theme} theme`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'screenshots once');
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/`);
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+      document.documentElement.dataset.voidTheme = 'aurora';
+    }, theme);
+    const dialog = await openPreferences(page);
+    const mobile = page.getByRole('combobox', { name: 'Mobile notifications' });
+    await expect(mobile).toHaveValue('starred_mentions');
+    // The longest label has to show in full: the select is at least as wide as its text.
+    const fits = await mobile.evaluate((el: HTMLSelectElement) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(300);
+    await dialog.screenshot({ path: `/tmp/settings-notifications-${theme}.png` });
+    // On a phone-sized window the two selects stack instead of clipping the long label.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const desktopBox = await page.getByRole('combobox', { name: 'Desktop notifications' }).boundingBox();
+    const mobileBox = await mobile.boundingBox();
+    expect(mobileBox!.y).toBeGreaterThan(desktopBox!.y + desktopBox!.height);
+    await dialog.screenshot({ path: `/tmp/settings-notifications-${theme}-narrow.png` });
+  });
+}

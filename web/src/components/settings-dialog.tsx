@@ -700,7 +700,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </void-stack>
                 }
               >
-                <div class="sf-settings__grid">
+                <div class="sf-settings__grid sf-settings__grid--wide">
                   <For
                     each={
                       [
