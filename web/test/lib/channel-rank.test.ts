@@ -114,11 +114,26 @@ describe('channel ranking', () => {
       ch(`${parent}-${short}`, { parentName: parent, ...extra });
     const channels = [ch('aaa'), ch('mmm'), ch('zzz'), child('zzz', 'a'), child('zzz', 'b'), child('zzz', 'c')];
     expect(order(channels, [])).toEqual(['aaa', 'mmm', 'zzz', 'zzz-a', 'zzz-b', 'zzz-c']);
+    // The parent rises to its busiest child's tier, but sub-channels stay A-Z.
     expect(order(channels, [unread('zzz-c', 1, 1), unread('mmm', 1)])).toEqual([
-      'zzz', 'zzz-c', 'zzz-a', 'zzz-b', 'mmm', 'aaa',
+      'zzz', 'zzz-a', 'zzz-b', 'zzz-c', 'mmm', 'aaa',
     ]);
     // Search keeps the ranking across matching groups.
     expect(order(channels, [unread('mmm', 1)], 'm')).toEqual(['mmm']);
+  });
+
+  it('keeps sub-channels A-Z by short name whatever their unread state (#sharkfin#1787)', () => {
+    const sr = 'kazatronics-showrunner';
+    const channels = [
+      ch(sr),
+      ch(`${sr}-editor`, { parentName: sr, displayName: 'editor' }),
+      ch(`${sr}-writersroom`, { parentName: sr, displayName: 'writersroom' }),
+      ch(`${sr}-screening-room`, { parentName: sr, displayName: 'screening-room' }),
+    ];
+    const unreads = [unread(`${sr}-writersroom`, 4), unread(`${sr}-screening-room`, 1, 1)];
+    const expected = [sr, `${sr}-editor`, `${sr}-screening-room`, `${sr}-writersroom`];
+    expect(order(channels, unreads)).toEqual(expected);
+    expect(sidebarChannelOrder(channels, unreadLookup(unreads)).map((c) => c.name)).toEqual(expected);
   });
 
   it('gives the keyboard order of the sidebar: starred, then the tree', () => {
