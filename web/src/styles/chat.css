@@ -1499,6 +1499,11 @@ body,
   gap: var(--void-space-sm);
 }
 
+/* Notification selects hold long option labels ("Starred channels, DMs & @mentions"): stack them before they clip. */
+.sf-settings__grid--wide {
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+}
+
 .sf-policy__meta {
   display: flex;
   align-items: center;

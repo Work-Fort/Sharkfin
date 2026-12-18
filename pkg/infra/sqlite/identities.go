@@ -199,22 +199,23 @@ func (s *Store) IsEmpty() (bool, error) {
 
 // validWipeTables is the allowlist of tables that WipeAll may truncate.
 var validWipeTables = map[string]bool{
-	"mention_group_members": true,
-	"mention_groups":        true,
-	"attachments":           true,
-	"message_reactions":     true,
-	"message_mentions":      true,
-	"read_cursors":          true,
-	"messages":              true,
-	"channel_stars":         true,
-	"channel_members":       true,
-	"channel_aliases":       true,
-	"channels":              true,
-	"settings":              true,
-	"hive_team_snapshot":    true,
-	"identity_webhooks":     true,
-	"sessions":              true,
-	"identities":            true,
+	"mention_group_members":             true,
+	"mention_groups":                    true,
+	"attachments":                       true,
+	"message_reactions":                 true,
+	"message_mentions":                  true,
+	"read_cursors":                      true,
+	"messages":                          true,
+	"channel_stars":                     true,
+	"channel_members":                   true,
+	"channel_aliases":                   true,
+	"channels":                          true,
+	"settings":                          true,
+	"hive_team_snapshot":                true,
+	"identity_webhooks":                 true,
+	"sessions":                          true,
+	"identity_notification_preferences": true,
+	"identities":                        true,
 }
 
 // WipeAll deletes all user data, preserving schema and built-in RBAC seeds.
@@ -235,6 +236,7 @@ func (s *Store) WipeAll() error {
 		"hive_team_snapshot",
 		"identity_webhooks",
 		"sessions",
+		"identity_notification_preferences",
 		"identities",
 	}
 	for _, t := range tables {

@@ -215,6 +215,7 @@ func (s *Store) WipeAll() error {
 		"hive_team_snapshot",
 		"identity_webhooks",
 		"sessions",
+		"identity_notification_preferences",
 		"identities",
 	}
 	for _, t := range tables {

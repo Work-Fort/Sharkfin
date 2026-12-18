@@ -41,6 +41,38 @@ interface AdminIdentityInfo {
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
+/** Per-surface notification mode (server: /api/v1/me/notification-preferences). */
+export type NotificationMode = 'all' | 'starred_mentions' | 'mentions' | 'none';
+
+export interface NotificationPreferences {
+  desktop_mode: NotificationMode;
+  mobile_mode: NotificationMode;
+}
+
+export const NOTIFICATION_MODES: ReadonlyArray<{ value: NotificationMode; label: string }> = [
+  { value: 'all', label: 'All messages' },
+  { value: 'starred_mentions', label: 'Starred channels, DMs & @mentions' },
+  { value: 'mentions', label: 'DMs & @mentions only' },
+  { value: 'none', label: 'Nothing (paused)' },
+];
+
+const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  desktop_mode: 'all',
+  mobile_mode: 'starred_mentions',
+};
+
+function isNotificationMode(v: unknown): v is NotificationMode {
+  return NOTIFICATION_MODES.some((m) => m.value === v);
+}
+
+function parseNotificationPreferences(raw: unknown): NotificationPreferences {
+  const r = (raw ?? {}) as Partial<Record<keyof NotificationPreferences, unknown>>;
+  return {
+    desktop_mode: isNotificationMode(r.desktop_mode) ? r.desktop_mode : DEFAULT_NOTIFICATION_PREFERENCES.desktop_mode,
+    mobile_mode: isNotificationMode(r.mobile_mode) ? r.mobile_mode : DEFAULT_NOTIFICATION_PREFERENCES.mobile_mode,
+  };
+}
+
 /** Parses server auto_join_channels string into structured entries. Defaults to general:all when unset. */
 export function parseAutoJoinSetting(raw: string | undefined): AutoJoinEntry[] {
   if (raw === undefined) {
@@ -72,7 +104,7 @@ export function serializeAutoJoinSetting(entries: AutoJoinEntry[]): string {
 
 interface SettingsDialogProps {
   open: boolean;
-  /** Shows the server's settings too. Without it there are only this device's preferences, and nothing is loaded. */
+  /** Shows the server's settings too. Without it there are only the caller's own preferences. */
   canAdminister?: boolean;
   channels: Channel[];
   onViewArchivedChannel?: (channel: Channel) => void;
@@ -91,6 +123,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [error, setError] = createSignal('');
   const [newChannel, setNewChannel] = createSignal('');
   const [newLevel, setNewLevel] = createSignal<NotifyLevel>('all');
+
+  // Notification preferences (the caller's own, available to everyone).
+  const [notifPrefs, setNotifPrefs] = createSignal<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [notifLoading, setNotifLoading] = createSignal(false);
+  const [notifSaving, setNotifSaving] = createSignal(false);
+  const [notifError, setNotifError] = createSignal('');
 
   // Dynamic runtime overrides (persisted in DB settings; empty falls back to startup flag).
   const [sessionTTL, setSessionTTL] = createSignal('');
@@ -366,6 +404,61 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
+  async function loadNotificationPreferences() {
+    if (typeof fetch !== 'function') return;
+    setNotifLoading(true);
+    setNotifError('');
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/me/notification-preferences`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      setNotifPrefs(parseNotificationPreferences(await res.json()));
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : 'Failed to load notification preferences.');
+    } finally {
+      setNotifLoading(false);
+    }
+  }
+
+  async function saveNotificationMode(key: keyof NotificationPreferences, value: string) {
+    if (!isNotificationMode(value) || notifSaving()) return;
+    const previous = notifPrefs();
+    if (previous[key] === value) return;
+    setNotifPrefs({ ...previous, [key]: value });
+    setNotifSaving(true);
+    setNotifError('');
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/me/notification-preferences`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: value }),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      setNotifPrefs(parseNotificationPreferences(await res.json()));
+    } catch (err) {
+      setNotifPrefs(previous);
+      setNotifError(err instanceof Error ? err.message : 'Failed to save notification preferences.');
+    } finally {
+      setNotifSaving(false);
+    }
+  }
+
+  // Reload the caller's notification preferences each time the dialog opens.
+  createEffect(
+    () => props.open,
+    (isOpen) => {
+      if (isOpen) loadNotificationPreferences();
+    },
+  );
+
   // Reload the server settings each time the dialog opens for an administrator.
   createEffect(
     () => props.open && canAdminister(),
@@ -585,6 +678,60 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </For>
                 </void-segmented-control>
               </void-field>
+
+              <h4 class="sf-settings__section-title">Notifications</h4>
+              <div class="sf-settings__desc">
+                What wakes this account on each kind of device. Muted channels stay muted; DMs, @mentions and
+                alerts always notify unless set to Nothing. Changes apply at once, also to devices already connected.
+              </div>
+
+              <Show when={notifError()}>
+                <void-alert color="error">
+                  <void-alert-description>{notifError()}</void-alert-description>
+                </void-alert>
+              </Show>
+
+              <Show
+                when={!notifLoading()}
+                fallback={
+                  <void-stack gap="tight">
+                    <void-skeleton shape="text" />
+                    <void-skeleton shape="text" />
+                  </void-stack>
+                }
+              >
+                <div class="sf-settings__grid sf-settings__grid--wide">
+                  <For
+                    each={
+                      [
+                        { key: 'desktop_mode', label: 'Desktop notifications', helper: 'Browser and desktop app.' },
+                        { key: 'mobile_mode', label: 'Mobile notifications', helper: 'Phone and tablet app.' },
+                      ] as const
+                    }
+                  >
+                    {(surface) => (
+                      <void-field label={surface.label} helper={surface.helper}>
+                        <void-select
+                          size="sm"
+                          aria-label={surface.label}
+                          value={notifPrefs()[surface.key]}
+                          ref={voidEvents('void-select', {
+                            'void-change': (e) => {
+                              void saveNotificationMode(surface.key, e.detail.value);
+                            },
+                          })}
+                        >
+                          <select value={notifPrefs()[surface.key]} disabled={notifSaving()}>
+                            <For each={NOTIFICATION_MODES}>
+                              {(mode) => <option value={mode.value}>{mode.label}</option>}
+                            </For>
+                          </select>
+                        </void-select>
+                      </void-field>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </void-stack>
           </void-tabs-content>
 

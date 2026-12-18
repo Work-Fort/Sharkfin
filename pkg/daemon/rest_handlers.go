@@ -62,7 +62,8 @@ type RESTHandler struct {
 	media     *MediaService
 	wake      *wakeStreams
 
-	metadataMu sync.Mutex // serializes identity metadata updates
+	metadataMu   sync.Mutex // serializes identity metadata updates
+	notifPrefsMu sync.Mutex // serializes notification preference updates
 }
 
 // SetMedia enables attachment endpoints and URL issuance on payloads.

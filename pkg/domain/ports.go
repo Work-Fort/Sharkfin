@@ -235,6 +235,7 @@ type Store interface {
 	PolicyStore
 	SeedStore
 	TeamDirectoryStore
+	NotificationPreferenceStore
 	Close() error
 }
 

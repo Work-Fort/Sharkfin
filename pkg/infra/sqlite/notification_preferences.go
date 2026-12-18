@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+package sqlite
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+// GetNotificationPreferences returns identityID's notification modes, or the
+// defaults when none are stored.
+func (s *Store) GetNotificationPreferences(identityID string) (domain.NotificationPreferences, error) {
+	var p domain.NotificationPreferences
+	err := s.db.QueryRow(
+		"SELECT desktop_mode, mobile_mode FROM identity_notification_preferences WHERE identity_id = ?",
+		identityID,
+	).Scan(&p.DesktopMode, &p.MobileMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.DefaultNotificationPreferences(), nil
+	}
+	if err != nil {
+		return domain.NotificationPreferences{}, fmt.Errorf("get notification preferences: %w", err)
+	}
+	return p, nil
+}
+
+// SetNotificationPreferences validates and upserts identityID's modes.
+func (s *Store) SetNotificationPreferences(identityID string, prefs domain.NotificationPreferences) error {
+	if err := prefs.Validate(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO identity_notification_preferences (identity_id, desktop_mode, mobile_mode, updated_at)
+		VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(identity_id) DO UPDATE SET
+			desktop_mode = excluded.desktop_mode,
+			mobile_mode = excluded.mobile_mode,
+			updated_at = CURRENT_TIMESTAMP`,
+		identityID, prefs.DesktopMode, prefs.MobileMode)
+	if err != nil {
+		return fmt.Errorf("set notification preferences: %w", err)
+	}
+	return nil
+}

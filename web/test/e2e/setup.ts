@@ -156,6 +156,11 @@ export default async function globalSetup() {
     chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
     webkit: await signJWT('typist-2-id', 'typist-webkit', 'Typist', 'user'),
   };
+  // The notification preferences spec changes its user's own modes, so each browser has a fresh one.
+  const notifTokens = {
+    chromium: await signJWT('notif-1-id', 'notif-chromium', 'Notif', 'user'),
+    webkit: await signJWT('notif-2-id', 'notif-webkit', 'Notif', 'user'),
+  };
   // The everyday actions spec: who reads and who writes to them, in each browser.
   const everydayTokens: Record<string, { reader: string; writer: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
@@ -301,7 +306,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, docTokens, videoTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, docTokens, videoTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
