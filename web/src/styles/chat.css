@@ -2113,3 +2113,114 @@ void-compose-input-suggestions > void-option[active] {
 .sf-quotas__empty {
   padding-block: var(--void-space-xs);
 }
+.sf-armory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  min-width: 0;
+}
+.sf-armory__controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  min-width: 0;
+}
+.sf-armory__search {
+  width: 100%;
+  min-width: 0;
+}
+.sf-armory__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
+}
+.sf-armory__apps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sf-armory__app {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-sm);
+  padding-block: var(--void-space-xs);
+  min-width: 0;
+}
+.sf-armory__app + .sf-armory__app {
+  border-top: 1px solid var(--void-color-border);
+}
+.sf-armory__figure {
+  flex: none;
+  display: flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+}
+.sf-armory__icon {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  object-fit: contain;
+  border-radius: var(--void-radius-sm, 4px);
+}
+.sf-armory__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sf-armory__identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
+  min-width: 0;
+}
+.sf-armory__name {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  color: var(--void-color-text);
+  overflow-wrap: anywhere;
+}
+.sf-armory__version {
+  font-size: var(--void-text-xs);
+  font-family: var(--void-font-mono);
+  color: var(--void-color-text-secondary);
+}
+.sf-armory__tagline {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text);
+  overflow-wrap: anywhere;
+}
+.sf-armory__meta,
+.sf-armory__reason {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+  overflow-wrap: anywhere;
+}
+.sf-armory__cmds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-xs);
+  padding-top: 2px;
+}
+.sf-armory__cmd {
+  font-family: var(--void-font-mono);
+}
+.sf-armory__side {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.sf-armory__empty {
+  font-size: var(--void-text-sm);
+  padding-block: var(--void-space-xs);
+}
+.sf-armory__store a {
+  color: inherit;
+  text-decoration: none;
+}

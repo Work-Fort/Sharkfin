@@ -1,5 +1,5 @@
 // Slash commands through Scope's command bridge: the / list, /wi completions, the /quotas pacing card
-// only you see, and sharing it to the channel (#workfort#1416).
+// only you see, sharing it to the channel (#workfort#1416), and the /armory card (#workfort#1484).
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -75,6 +75,15 @@ async function installBridge(page: Page) {
         ],
       },
     });
+    w.__nav = [] as string[];
+    w.__WORKFORT_ENTITIES__ = {
+      async resolve() {
+        return null;
+      },
+      navigate(route: string) {
+        w.__nav.push(route);
+      },
+    };
     w.__WORKFORT_COMMANDS__ = {
       async list() {
         w.__cmd.list++;
@@ -84,6 +93,7 @@ async function installBridge(page: Page) {
           { name: 'hive:docs', description: 'Search Hive memory docs', service: 'hive', serviceLabel: 'Hive', argPlaceholder: '<query>' },
           { name: 'private', description: 'A result that cannot be shared' },
           { name: 'broken', description: 'Always fails' },
+          { name: 'armory', description: 'Equip your Fort', service: 'scope', serviceLabel: 'Scope', argPlaceholder: '<query>' },
         ];
       },
       subscribe() {
@@ -106,6 +116,49 @@ async function installBridge(page: Page) {
         if (name === 'workitem') return { ok: true, kind: 'navigate', route: `/forts/home/flow/work-items/${args}` };
         if (name === 'quotas') return quotas('LLM quotas');
         if (name === 'private') return quotas('Private quotas', false);
+        if (name === 'armory') {
+          w.__cmd.equipped ??= false;
+          const icon = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#6d5dfc"/><path d="M9 16h14M16 9v14" stroke="#fff" stroke-width="3"/></svg>');
+          return {
+            ok: true,
+            kind: 'armory',
+            query: args,
+            categories: ['Workflow', 'Ops', 'Media'],
+            storeRoute: '/forts/home/armory',
+            ...(args === 'share-me' ? { shareable: true } : {}),
+            apps: [
+              {
+                id: 'flow', name: 'flow', label: 'Flow', version: '1.4.0', tagline: 'Work items, SDLC pipelines and gates', category: 'Workflow',
+                author: 'WorkFort', license: 'Apache-2.0', iconUrl: '/ui/armory-icons/flow.svg', status: 'installed', compatible: true,
+                openRoute: '/forts/home/flow', installRoute: '/forts/home/armory/flow',
+                commands: [{ name: 'workitem', description: 'Open a Flow work item', usage: '/workitem <id>' }],
+              },
+              {
+                id: 'allot', name: 'allot', label: 'Allot', version: 'v0.3.0', tagline: 'LLM quota tracking and pacing (headless)', category: 'Ops',
+                author: 'Kazatronics', license: 'MIT', status: 'installed', compatible: true, installRoute: '/forts/home/armory/allot',
+                commands: [{ name: 'quotas', description: 'LLM pool headroom and pacing' }],
+              },
+              {
+                id: 'showrunner', name: 'showrunner', label: 'Show Runner', version: '2.0.0', tagline: 'Render and review episode cuts', category: 'Media',
+                author: 'Kazatronics', license: 'Proprietary', iconUrl: 'https://icons.invalid/showrunner.png',
+                status: w.__cmd.equipped ? 'installed' : 'available', compatible: true,
+                ...(w.__cmd.equipped ? { openRoute: '/forts/home/showrunner' } : {}),
+                installRoute: '/forts/home/armory/showrunner',
+                commands: [{ name: 'render', description: 'Render a cut', usage: '/render <episode>' }, { name: 'cut', description: 'Review a cut' }],
+              },
+              {
+                id: 'legacy-pager', name: 'legacy-pager', label: 'Legacy Pager', version: '0.1.0', tagline: 'Old paging bridge', category: 'Ops',
+                author: 'Someone', license: 'MIT', iconUrl: 'javascript:alert(1)', status: 'available', compatible: false,
+                incompatibleReason: 'Needs Scope v0.30 or later', installRoute: '/forts/home/armory/legacy-pager',
+              },
+              {
+                id: 'hive', name: 'hive', label: 'Hive', version: '3.2.1', tagline: 'Orgs, teams, roles and shared memory', category: 'Workflow',
+                author: 'WorkFort', license: 'Apache-2.0', iconUrl: icon, status: 'available', compatible: true,
+                installRoute: '/forts/home/armory/hive',
+              },
+            ],
+          };
+        }
         if (name === 'broken') return { ok: false, code: 'unavailable', message: 'Allot is not connected in this fort.' };
         return { ok: true, kind: 'markdown', title: 'Docs', body: `Results for **${args}**` };
       },
@@ -142,7 +195,7 @@ for (const theme of ['dark', 'light']) {
     await box(page).click();
     await page.keyboard.type('/');
     await expect(list(page)).toBeVisible();
-    await expect(options(page)).toHaveCount(5);
+    await expect(options(page)).toHaveCount(6);
     await expect(options(page).nth(0).locator('.sf-autocomplete__name')).toHaveText('/quotas');
     await expect(options(page).nth(0).locator('void-badge')).toHaveText('Allot');
     await expect(options(page).nth(2).locator('.sf-autocomplete__name')).toHaveText('/hive:docs');
@@ -259,5 +312,101 @@ for (const theme of ['dark', 'light']) {
     await expect(cards(page).nth(1).locator('.sf-command-card__error')).toContainText('Allot is not connected');
     await expect(snapshots).toHaveCount(before + 1);
     await shot(page, 'e-error-and-private', theme);
+  });
+
+  test(`/armory shows an Equip your Fort card only you see (${theme})`, async ({ page }) => {
+    await installBridge(page);
+    // A same-origin icon that loads, so the first row shows a real image.
+    await page.route('**/ui/armory-icons/flow.svg', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0ea5e9"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>',
+      }),
+    );
+    await open(page, theme);
+    const messages = page.locator('.sf-msg:not(.sf-msg--ephemeral)');
+    const before = await messages.count();
+    await box(page).click();
+    await page.keyboard.type('/armory --share');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await expect(cards(page)).toHaveCount(1);
+    const card = cards(page).first();
+    // --share is ignored: the card stays ephemeral and nothing reaches the channel.
+    await expect(card).toHaveClass(/sf-command-card--ephemeral/);
+    await expect(card.locator('.sf-command-card__title')).toHaveText('Equip your Fort');
+    await expect(card.locator('.sf-command-card__note')).toHaveText('Only visible to you');
+    await expect(card.locator('.sf-command-card__share')).toHaveCount(0);
+    expect(await messages.count()).toBe(before);
+
+    const rows = card.locator('.sf-armory__app');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0).locator('img.sf-armory__icon')).toHaveJSProperty('complete', true);
+    expect(await rows.nth(0).locator('img.sf-armory__icon').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    // A broken icon falls back to a monogram; unsafe and data: icons never load.
+    await expect(rows.nth(2).locator('void-avatar')).toHaveAttribute('initials', 'SR');
+    await expect(rows.nth(2).locator('img')).toHaveCount(0);
+    await expect(rows.nth(3).locator('img')).toHaveCount(0);
+    await expect(rows.nth(3).locator('void-avatar')).toHaveAttribute('initials', 'LP');
+    await expect(rows.nth(4).locator('img')).toHaveCount(0);
+    await expect(rows.nth(1).locator('void-avatar')).toHaveAttribute('initials', 'A');
+
+    // Row states: Open, headless Installed, Equip, disabled Equip.
+    await expect(rows.nth(0).locator('.sf-armory__action')).toHaveText('Open');
+    await expect(rows.nth(1).locator('.sf-armory__status')).toHaveText('Installed');
+    await expect(rows.nth(1).locator('.sf-armory__action')).toHaveCount(0);
+    await expect(rows.nth(2).locator('.sf-armory__action')).toHaveText('Equip');
+    await expect(rows.nth(2).locator('.sf-armory__cmd')).toHaveText(['/render', '/cut']);
+    await expect(rows.nth(2).locator('.sf-armory__cmd').first()).toHaveAttribute('title', '/render <episode> — Render a cut');
+    await expect(rows.nth(4).locator('.sf-armory__cmds')).toHaveCount(0);
+    await expect(rows.nth(3).locator('.sf-armory__action')).toHaveAttribute('disabled', '');
+    await expect(rows.nth(3).locator('.sf-armory__reason')).toHaveText('Needs Scope v0.30 or later');
+    await expect(rows.nth(1).locator('.sf-armory__version')).toHaveText('v0.3.0');
+
+    // No horizontal overflow at the chat's width.
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await shot(page, 'f-armory', theme);
+    if (test.info().project.name === 'chromium') await card.screenshot({ path: join(SHOTS, `g-armory-card-${theme}.png`) });
+
+    await rows.nth(0).locator('.sf-armory__action').click();
+    await rows.nth(2).locator('.sf-armory__action').click();
+    await rows.nth(3).locator('.sf-armory__action').click({ force: true });
+    await card.locator('.sf-armory__store a').click();
+    expect(await page.evaluate(() => (window as any).__nav)).toEqual([
+      '/forts/home/flow',
+      '/forts/home/armory/showrunner',
+      '/forts/home/armory',
+    ]);
+
+    // Live search (by command name too) and category chips.
+    const search = card.locator('.sf-armory__search input');
+    await search.fill('render');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.sf-armory__name')).toHaveText('Show Runner');
+    await search.fill('');
+    await card.locator('.sf-armory__chip', { hasText: 'Ops' }).click();
+    await expect(card.locator('.sf-armory__chip', { hasText: 'Ops' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows).toHaveCount(2);
+    await search.fill('zzz');
+    await expect(card.locator('.sf-armory__empty')).toHaveText('No matching apps.');
+    await search.fill('');
+    await card.locator('.sf-armory__chip', { hasText: 'All' }).click();
+    await expect(rows).toHaveCount(5);
+
+    // Refresh re-runs with the search typed in the card and shows Show Runner equipped.
+    await page.evaluate(() => ((window as any).__cmd.equipped = true));
+    await search.fill('show');
+    await card.locator('.sf-command-card__refresh').click();
+    await expect.poll(() => page.evaluate(() => (window as any).__cmd.execute.at(-1))).toEqual(['armory', 'show']);
+    await expect(card.locator('.sf-command-card__command')).toHaveText('/armory show');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('.sf-armory__status')).toHaveText('Installed');
+    await expect(rows.first().locator('.sf-armory__action')).toHaveText('Open');
+    await expect(search).toHaveValue('show');
+    await expect(card.locator('.sf-command-card__share')).toHaveCount(0);
+    expect(await messages.count()).toBe(before);
+
+    await card.locator('.sf-command-card__dismiss').click();
+    await expect(cards(page)).toHaveCount(0);
   });
 }

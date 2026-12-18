@@ -4,7 +4,14 @@ import { render } from '@solidjs/web';
 import { CommandCard, CommandCardRow } from '../../src/components/command-card';
 import { Message } from '../../src/components/message';
 import { formatLocalizedTimestamp } from '../../src/lib/date';
-import { buildCommandCardMetadata, quotasSummary, type QuotasResult } from '../../src/lib/commands';
+import { createSignal, flush } from 'solid-js';
+import {
+  buildCommandCardMetadata,
+  quotasSummary,
+  type ArmoryApp,
+  type ArmoryResult,
+  type QuotasResult,
+} from '../../src/lib/commands';
 
 const disposers: Array<() => void> = [];
 function renderInto(component: () => any) {
@@ -156,5 +163,207 @@ describe('Message with metadata.command_card', () => {
     const metadata = buildCommandCardMetadata('help', { ok: true, kind: 'markdown', title: 'Help', body: '**bold** text' }, 'x');
     const el = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-18T10:01:00Z" metadata={metadata} />);
     expect(el.querySelector('.sf-command-card__md strong')?.textContent).toBe('bold');
+  });
+});
+
+const ARMORY_APPS: ArmoryApp[] = [
+  {
+    id: 'flow', name: 'flow', label: 'Flow', version: '1.4.0', tagline: 'Work items and pipelines', category: 'Workflow',
+    author: 'WorkFort', license: 'Apache-2.0', iconUrl: '/icons/flow.svg', status: 'installed', compatible: true,
+    openRoute: '/forts/home/flow', installRoute: '/forts/home/armory/flow',
+    commands: [{ name: 'workitem', description: 'Open a work item', usage: '/workitem <id>' }],
+  },
+  {
+    id: 'allot', name: 'allot', version: 'v0.3.0', tagline: 'LLM quota tracking', category: 'Ops', author: 'Kazatronics',
+    license: 'MIT', status: 'installed', compatible: true, installRoute: '/forts/home/armory/allot', commands: [],
+  },
+  {
+    id: 'showrunner', name: 'showrunner', label: 'Show Runner', version: '2.0.0', tagline: 'Render episodes', category: 'Media',
+    author: 'Kazatronics', license: 'Proprietary', iconUrl: 'javascript:alert(1)', status: 'available', compatible: true,
+    installRoute: '/forts/home/armory/showrunner', commands: [{ name: 'render', description: 'Render a cut' }],
+  },
+  {
+    id: 'legacy', name: 'legacy', version: '0.1.0', tagline: 'Old thing', category: 'Ops', author: 'Someone', license: 'MIT',
+    status: 'available', compatible: false, incompatibleReason: 'Needs Scope v0.30+', installRoute: '/forts/home/armory/legacy',
+  },
+];
+const ARMORY: ArmoryResult = {
+  ok: true, kind: 'armory', query: '', categories: ['Workflow', 'Ops', 'Media'], storeRoute: '/forts/home/armory', apps: ARMORY_APPS,
+};
+
+describe('CommandCard /armory', () => {
+  const rows = (el: Element) => [...el.querySelectorAll('.sf-armory__app')];
+  const names = (el: Element) => rows(el).map((r) => r.querySelector('.sf-armory__name')?.textContent);
+  const typeSearch = (el: Element, value: string) => {
+    const input = el.querySelector('.sf-armory__search') as HTMLElement & { value: string };
+    input.value = value;
+    input.dispatchEvent(new CustomEvent('void-input', { detail: { value }, bubbles: true }));
+  };
+  const chip = (el: Element, label: string) =>
+    [...el.querySelectorAll('.sf-armory__chip')].find((c) => c.textContent?.trim() === label) as HTMLElement;
+  function withBridge() {
+    const navigate = vi.fn();
+    (window as any).__WORKFORT_ENTITIES__ = { resolve: async () => ({}), navigate };
+    return navigate;
+  }
+
+  it('defaults the title to Equip your Fort and keeps a given one', () => {
+    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
+    expect(el.querySelector('.sf-command-card__title')?.textContent).toBe('Equip your Fort');
+    expect(el.querySelector('.sf-command-card--ephemeral')).toBeTruthy();
+    const el2 = renderInto(() => <CommandCard command="armory" result={{ ...ARMORY, title: 'Armory' }} />);
+    expect(el2.querySelector('.sf-command-card__title')?.textContent).toBe('Armory');
+  });
+
+  it('renders rows with name, version, category and status badges, tagline and author · license', () => {
+    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
+    expect(names(el)).toEqual(['Flow', 'allot', 'Show Runner', 'legacy']);
+    const flow = rows(el)[0];
+    expect(flow.querySelector('.sf-armory__version')?.textContent).toBe('v1.4.0');
+    expect(rows(el)[1].querySelector('.sf-armory__version')?.textContent).toBe('v0.3.0');
+    expect(flow.querySelector('.sf-armory__category')?.textContent).toBe('Workflow');
+    const status = flow.querySelector('.sf-armory__status')!;
+    expect(status.textContent).toBe('Installed');
+    expect(status.getAttribute('color')).toBe('success');
+    expect(rows(el)[2].querySelector('.sf-armory__status')?.textContent).toBe('Available');
+    expect(rows(el)[2].querySelector('.sf-armory__status')?.getAttribute('color')).toBe('default');
+    expect(flow.querySelector('.sf-armory__tagline')?.textContent).toBe('Work items and pipelines');
+    expect(flow.querySelector('.sf-armory__meta')?.textContent).toBe('WorkFort · Apache-2.0');
+  });
+
+  it('shows command pills when present and omits them when absent or empty', () => {
+    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
+    const pills = (i: number) => [...rows(el)[i].querySelectorAll('.sf-armory__cmd')];
+    expect(pills(0).map((p) => p.textContent)).toEqual(['/workitem']);
+    expect(pills(0)[0].getAttribute('title')).toBe('/workitem <id> — Open a work item');
+    expect(pills(2)[0].getAttribute('title')).toBe('Render a cut');
+    expect(rows(el)[1].querySelector('.sf-armory__cmds')).toBeNull();
+    expect(rows(el)[3].querySelector('.sf-armory__cmds')).toBeNull();
+  });
+
+  it('has the four row action states', () => {
+    const navigate = withBridge();
+    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
+    const action = (i: number) => rows(el)[i].querySelector('.sf-armory__action') as HTMLElement | null;
+    // installed + openRoute: Open.
+    expect(action(0)?.textContent?.trim()).toBe('Open');
+    expect(action(0)?.getAttribute('variant')).toBe('outline');
+    action(0)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(navigate).toHaveBeenLastCalledWith('/forts/home/flow');
+    // installed headless: no button.
+    expect(action(1)).toBeNull();
+    // available + compatible: Equip.
+    expect(action(2)?.textContent?.trim()).toBe('Equip');
+    expect(action(2)?.getAttribute('variant')).toBe('filled');
+    expect(action(2)?.hasAttribute('disabled')).toBe(false);
+    action(2)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(navigate).toHaveBeenLastCalledWith('/forts/home/armory/showrunner');
+    // available + incompatible: disabled Equip with the reason.
+    expect(action(3)?.textContent?.trim()).toBe('Equip');
+    expect(action(3)?.hasAttribute('disabled')).toBe(true);
+    expect(action(3)?.getAttribute('title')).toBe('Needs Scope v0.30+');
+    expect(rows(el)[3].querySelector('.sf-armory__reason')?.textContent).toBe('Needs Scope v0.30+');
+    action(3)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(navigate).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects unsafe routes', () => {
+    withBridge();
+    const apps: ArmoryApp[] = [
+      { ...ARMORY_APPS[0], openRoute: 'javascript:alert(1)' },
+      { ...ARMORY_APPS[2], installRoute: '//evil.example/x' },
+    ];
+    const el = renderInto(() => <CommandCard command="armory" result={{ ...ARMORY, storeRoute: 'javascript:x', apps }} />);
+    expect(rows(el)[0].querySelector('.sf-armory__action')).toBeNull();
+    expect(rows(el)[1].querySelector('.sf-armory__action')).toBeNull();
+    expect(el.querySelector('.sf-armory__store')).toBeNull();
+  });
+
+  it('shows a safe icon, falls back to a monogram on error, and never loads an unsafe one', () => {
+    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
+    const img = rows(el)[0].querySelector('img.sf-armory__icon') as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('/icons/flow.svg');
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(rows(el)[0].querySelector('void-avatar')).toBeNull();
+    img.dispatchEvent(new Event('error'));
+    expect(rows(el)[0].querySelector('img')).toBeNull();
+    const avatar = rows(el)[0].querySelector('void-avatar')!;
+    expect(avatar.getAttribute('initials')).toBe('F');
+    expect(avatar.getAttribute('alt')).toBe('Flow');
+    // Unsafe and missing icons: monogram, no <img>.
+    expect(rows(el)[2].querySelector('img')).toBeNull();
+    expect(rows(el)[2].querySelector('void-avatar')?.getAttribute('initials')).toBe('SR');
+    expect(rows(el)[1].querySelector('void-avatar')?.getAttribute('initials')).toBe('A');
+  });
+
+  it('pre-fills the search, filters live (incl. command names), combines with category chips, and shows an empty state', () => {
+    const el = renderInto(() => <CommandCard command="armory" result={{ ...ARMORY, query: 'kazatronics' }} />);
+    const input = el.querySelector('.sf-armory__search') as any;
+    expect(input.tagName.toLowerCase()).toBe('void-input');
+    expect(input.getAttribute('size')).toBe('sm');
+    expect(input.value).toBe('kazatronics');
+    expect(names(el)).toEqual(['allot', 'Show Runner']);
+    typeSearch(el, 'WORKITEM');
+    expect(names(el)).toEqual(['Flow']);
+    typeSearch(el, '');
+    expect(names(el)).toHaveLength(4);
+
+    const chips = [...el.querySelectorAll('.sf-armory__chip')];
+    expect(chips.map((c) => c.textContent?.trim())).toEqual(['All', 'Workflow', 'Ops', 'Media']);
+    expect(chip(el, 'All').getAttribute('aria-pressed')).toBe('true');
+    expect(chip(el, 'Ops').getAttribute('aria-pressed')).toBe('false');
+    expect(chip(el, 'Ops').getAttribute('variant')).toBe('ghost');
+    chip(el, 'Ops').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(chip(el, 'Ops').getAttribute('aria-pressed')).toBe('true');
+    expect(chip(el, 'Ops').getAttribute('variant')).not.toBe('ghost');
+    expect(names(el)).toEqual(['allot', 'legacy']);
+    typeSearch(el, 'old');
+    expect(names(el)).toEqual(['legacy']);
+    typeSearch(el, 'flow');
+    expect(names(el)).toEqual([]);
+    expect(el.querySelector('.sf-armory__empty')?.textContent).toBe('No matching apps.');
+    chip(el, 'All').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(names(el)).toEqual(['Flow']);
+  });
+
+  it('has Open full Armory, Refresh with the current search, Dismiss, and never Share', () => {
+    const navigate = withBridge();
+    const onRefresh = vi.fn();
+    const onShare = vi.fn();
+    const el = renderInto(() => (
+      <CommandCardRow id="a1" command="armory" result={{ ...ARMORY, shareable: true } as any} onRefresh={onRefresh} onDismiss={() => {}} onShare={onShare} />
+    ));
+    expect(el.querySelector('.sf-command-card__note')?.textContent).toBe('Only visible to you');
+    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
+      'Open full Armory', 'Refresh', 'Dismiss',
+    ]);
+    expect(el.querySelector('.sf-command-card__share')).toBeNull();
+    expect(el.querySelector('a.sf-command-card__route')).toBeNull();
+    const store = el.querySelector('.sf-armory__store') as HTMLElement;
+    expect(store.getAttribute('variant')).toBe('ghost');
+    const link = store.querySelector('a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/forts/home/armory');
+    // A modified click is left to the browser (new tab); a plain one navigates in Scope.
+    const ctrl = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+    link.dispatchEvent(ctrl);
+    expect(ctrl.defaultPrevented).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(true);
+    expect(navigate).toHaveBeenCalledWith('/forts/home/armory');
+    typeSearch(el, 'allot');
+    el.querySelector('.sf-command-card__refresh')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onRefresh).toHaveBeenCalledWith('allot');
+  });
+
+  it('syncs the search box to a refreshed result', () => {
+    const [result, setResult] = createSignal<ArmoryResult>({ ...ARMORY, query: 'flow' });
+    const el = renderInto(() => <CommandCard command="armory" result={result()} />);
+    expect((el.querySelector('.sf-armory__search') as any).value).toBe('flow');
+    setResult({ ...ARMORY, query: 'allot', apps: ARMORY_APPS.map((a) => (a.id === 'showrunner' ? { ...a, status: 'installed' as const, openRoute: '/forts/home/sr' } : a)) });
+    flush();
+    expect((el.querySelector('.sf-armory__search') as any).value).toBe('allot');
+    expect(names(el)).toEqual(['allot']);
   });
 });

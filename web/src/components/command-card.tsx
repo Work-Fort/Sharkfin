@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // The result of a slash command: only visible to you (with Refresh, Share to channel and Dismiss),
-// or a snapshot shared to the channel (message metadata `command_card`).
-import { For, Match, Show, Switch } from 'solid-js';
+// or a snapshot shared to the channel (message metadata `command_card`). /armory ("Equip your Fort")
+// is always only visible to you.
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
 import { getEntityBridge, isSafeEntityRoute } from '../lib/entities';
 import {
+  appInitials,
+  armoryAppName,
+  filterArmoryApps,
   formatPaceDelta,
+  formatVersion,
+  isSafeIconUrl,
   isShareable,
   paceColor,
   paceTarget,
   toIsoUtc,
   windowLabel,
+  type ArmoryApp,
+  type ArmoryResult,
   type QuotasPool,
   type QuotasResult,
   type QuotasWindow,
@@ -31,7 +39,8 @@ export interface CommandCardProps {
   snapshotAt?: string;
   sharing?: boolean;
   shareError?: string;
-  onRefresh?: () => void;
+  /** Runs the command again; /armory passes the search typed in the card as the new args. */
+  onRefresh?: (args?: string) => void;
   onDismiss?: () => void;
   onShare?: () => void;
   renderText?: RenderText;
@@ -107,14 +116,218 @@ function QuotasBody(props: { result: QuotasResult }) {
   );
 }
 
+/** A navigation in Scope: unmodified primary clicks only, so Ctrl/Cmd-click still opens a tab. */
+function navigateClick(route: string) {
+  return (e: MouseEvent) => {
+    const bridge = getEntityBridge();
+    if (!bridge || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    bridge.navigate(route);
+  };
+}
+
+const ARMORY_TITLE = 'Equip your Fort';
+
+function ArmoryIcon(props: { app: ArmoryApp }) {
+  const [failed, setFailed] = createSignal(false);
+  const name = () => armoryAppName(props.app);
+  const src = () => (!failed() && isSafeIconUrl(props.app.iconUrl) ? props.app.iconUrl : undefined);
+  return (
+    <Show
+      when={src()}
+      fallback={<void-avatar class="sf-armory__avatar" size="sm" initials={appInitials(name())} alt={name()} />}
+    >
+      {(url) => (
+        <img
+          class="sf-armory__icon"
+          src={url()}
+          alt={name()}
+          width={32}
+          height={32}
+          loading="lazy"
+          referrerpolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </Show>
+  );
+}
+
+function ArmoryAction(props: { app: ArmoryApp }) {
+  const go = (route: string) => getEntityBridge()?.navigate(route);
+  return (
+    <Switch>
+      <Match when={props.app.status === 'installed' && isSafeEntityRoute(props.app.openRoute) && props.app.openRoute}>
+        {(route) => (
+          <void-button
+            size="sm"
+            variant="outline"
+            class="sf-armory__action"
+            aria-label={`Open ${armoryAppName(props.app)}`}
+            ref={voidEvents('void-button', { 'void-click': () => go(route()) })}
+          >
+            Open
+          </void-button>
+        )}
+      </Match>
+      <Match when={props.app.status === 'available' && !props.app.compatible}>
+        <void-button
+          size="sm"
+          variant="outline"
+          class="sf-armory__action"
+          disabled
+          title={props.app.incompatibleReason || undefined}
+          aria-label={`Equip ${armoryAppName(props.app)} (not compatible)`}
+        >
+          Equip
+        </void-button>
+      </Match>
+      <Match when={props.app.status === 'available' && isSafeEntityRoute(props.app.installRoute) && props.app.installRoute}>
+        {(route) => (
+          <void-button
+            size="sm"
+            variant="filled"
+            class="sf-armory__action"
+            aria-label={`Equip ${armoryAppName(props.app)}`}
+            ref={voidEvents('void-button', { 'void-click': () => go(route()) })}
+          >
+            Equip
+          </void-button>
+        )}
+      </Match>
+    </Switch>
+  );
+}
+
+function ArmoryRow(props: { app: ArmoryApp }) {
+  const app = () => props.app;
+  const installed = () => app().status === 'installed';
+  const meta = () => [app().author, app().license].filter(Boolean).join(' · ');
+  const commands = () => (Array.isArray(app().commands) ? app().commands!.filter((c) => c && c.name) : []);
+  return (
+    <li class="sf-armory__app" data-app={app().id} data-status={app().status}>
+      <div class="sf-armory__figure">
+        <ArmoryIcon app={app()} />
+      </div>
+      <div class="sf-armory__main">
+        <div class="sf-armory__identity">
+          <span class="sf-armory__name">{armoryAppName(app())}</span>
+          <Show when={formatVersion(app().version)}>
+            <span class="sf-armory__version">{formatVersion(app().version)}</span>
+          </Show>
+          <Show when={app().category}>
+            <void-badge class="sf-armory__category" size="sm" variant="outline">{app().category}</void-badge>
+          </Show>
+          <void-badge class="sf-armory__status" size="sm" variant="outline" color={installed() ? 'success' : 'default'}>
+            {installed() ? 'Installed' : 'Available'}
+          </void-badge>
+        </div>
+        <Show when={app().tagline}>
+          <div class="sf-armory__tagline">{app().tagline}</div>
+        </Show>
+        <Show when={meta()}>
+          <div class="sf-armory__meta">{meta()}</div>
+        </Show>
+        <Show when={commands().length > 0}>
+          <div class="sf-armory__cmds">
+            <For each={commands()}>
+              {(cmd) => (
+                <void-badge
+                  class="sf-armory__cmd"
+                  size="sm"
+                  variant="outline"
+                  title={cmd.usage ? `${cmd.usage} — ${cmd.description}` : cmd.description}
+                >
+                  /{cmd.name}
+                </void-badge>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={app().status === 'available' && !app().compatible && app().incompatibleReason}>
+          <div class="sf-armory__reason">{app().incompatibleReason}</div>
+        </Show>
+      </div>
+      <div class="sf-armory__side">
+        <ArmoryAction app={app()} />
+      </div>
+    </li>
+  );
+}
+
+function ArmoryBody(props: { result: ArmoryResult; query: string; onQuery: (q: string) => void }) {
+  const [category, setCategory] = createSignal('');
+  const apps = () => (Array.isArray(props.result.apps) ? props.result.apps : []);
+  const categories = () =>
+    Array.isArray(props.result.categories) ? props.result.categories.filter((c) => typeof c === 'string' && c) : [];
+  const shown = createMemo(() => filterArmoryApps(apps(), props.query, category() || undefined));
+  const chip = (label: string, value: string) => {
+    const pressed = () => category() === value;
+    return (
+      <void-button
+        size="sm"
+        variant={pressed() ? 'outline' : 'ghost'}
+        class="sf-armory__chip"
+        aria-pressed={pressed() ? 'true' : 'false'}
+        ref={voidEvents('void-button', { 'void-click': () => setCategory(value) })}
+      >
+        {label}
+      </void-button>
+    );
+  };
+  return (
+    <div class="sf-armory">
+      <div class="sf-armory__controls">
+        <void-input
+          class="sf-armory__search"
+          size="sm"
+          type="search"
+          placeholder="Search apps and commands"
+          aria-label="Search the Armory"
+          prop:value={props.query}
+          ref={voidEvents('void-input', { 'void-input': (e) => props.onQuery(e.detail.value ?? '') })}
+        />
+        <Show when={categories().length > 0}>
+          <div class="sf-armory__chips" role="group" aria-label="Categories">
+            {chip('All', '')}
+            <For each={categories()}>{(c) => chip(c, c)}</For>
+          </div>
+        </Show>
+      </div>
+      <Show when={shown().length > 0} fallback={<div class="sf-muted sf-armory__empty">No matching apps.</div>}>
+        <ul class="sf-armory__apps">
+          <For each={shown()}>{(app) => <ArmoryRow app={app} />}</For>
+        </ul>
+      </Show>
+    </div>
+  );
+}
+
 export function CommandCard(props: CommandCardProps) {
   const ok = () => (props.result?.ok && props.result.kind !== 'navigate' ? props.result : null);
   const error = () => (props.result && !props.result.ok ? props.result : null);
-  const title = () => ok()?.title;
-  const route = () => {
-    const r = ok()?.route;
-    return isSafeEntityRoute(r) ? r : undefined;
+  const armory = () => {
+    const r = ok();
+    return r?.kind === 'armory' ? r : null;
   };
+  const title = () => ok()?.title || (armory() ? ARMORY_TITLE : undefined);
+  const route = () => {
+    const r = ok();
+    const value = r && r.kind !== 'armory' ? r.route : undefined;
+    return isSafeEntityRoute(value) ? value : undefined;
+  };
+  const storeRoute = () => {
+    const value = armory()?.storeRoute;
+    return isSafeEntityRoute(value) ? value : undefined;
+  };
+  /** The search typed in an /armory card; follows the query of each new result. */
+  const [query, setQuery] = createSignal('');
+  createEffect(
+    () => armory()?.query,
+    (q) => {
+      setQuery(typeof q === 'string' ? q : '');
+    },
+  );
   const fetched = () => {
     if (props.snapshot) return localTime(props.snapshotAt);
     const r = ok();
@@ -163,6 +376,9 @@ export function CommandCard(props: CommandCardProps) {
           <Match when={ok()?.kind === 'quotas' && (ok() as QuotasResult)}>
             {(r) => <QuotasBody result={r()} />}
           </Match>
+          <Match when={armory()}>
+            {(r) => <ArmoryBody result={r()} query={query()} onQuery={setQuery} />}
+          </Match>
           <Match when={ok()?.kind === 'markdown' && ok()}>
             {(r) => (
               <MarkdownContent
@@ -179,7 +395,7 @@ export function CommandCard(props: CommandCardProps) {
       <Show when={props.shareError}>
         <div class="sf-command-card__share-error" role="alert">{props.shareError}</div>
       </Show>
-      <Show when={route() || !props.snapshot}>
+      <Show when={route() || storeRoute() || !props.snapshot}>
         <div class="sf-command-card__foot">
           <Show when={!props.snapshot}>
             <span class="sf-command-card__note">Only visible to you</span>
@@ -189,15 +405,19 @@ export function CommandCard(props: CommandCardProps) {
               <a
                 class="sf-command-card__route"
                 href={r()}
-                onClick={(e: MouseEvent) => {
-                  const bridge = getEntityBridge();
-                  if (!bridge || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  bridge.navigate(r());
-                }}
+                onClick={navigateClick(r())}
               >
                 Open
               </a>
+            )}
+          </Show>
+          <Show when={storeRoute()}>
+            {(r) => (
+              <void-button size="sm" variant="ghost" class="sf-command-card__route sf-armory__store">
+                <a href={r()} onClick={navigateClick(r())}>
+                  Open full Armory
+                </a>
+              </void-button>
             )}
           </Show>
           <void-spacer />
@@ -208,7 +428,7 @@ export function CommandCard(props: CommandCardProps) {
                 variant="ghost"
                 class="sf-command-card__refresh"
                 disabled={props.loading || undefined}
-                ref={voidEvents('void-button', { 'void-click': () => props.onRefresh?.() })}
+                ref={voidEvents('void-button', { 'void-click': () => props.onRefresh?.(armory() ? query() : undefined) })}
               >
                 {props.loading && props.result ? 'Refreshing…' : 'Refresh'}
               </void-button>

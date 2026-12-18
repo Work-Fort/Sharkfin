@@ -111,4 +111,33 @@ describe('command store', () => {
     await store.shareCard(id);
     expect(store.cardsFor('dev')[0]).toMatchObject({ sharing: false, shareError: 'offline' });
   });
+  it('refresh with an args override re-runs with the new args and keeps them on the card', async () => {
+    const armory = (query: string, status: 'installed' | 'available') => ({
+      ok: true, kind: 'armory', query, categories: [], storeRoute: '/forts/home/armory',
+      apps: [{ id: 'allot', name: 'allot', version: '1.0.0', tagline: 't', category: 'Ops', author: 'a', license: 'MIT', status, compatible: true, installRoute: '/i' }],
+    }) as SlashCommandResult;
+    const { store, execute } = setup((_n, args) => armory(args, args === 'allot' ? 'installed' : 'available'));
+    await store.runCommand({ channel: 'dev', name: 'armory', args: 'quota' });
+    const id = store.cardsFor('dev')[0].id;
+    await store.refreshCard(id, 'allot');
+    expect(execute).toHaveBeenLastCalledWith('armory', 'allot', expect.objectContaining({ channel: 'dev' }));
+    expect(store.cardsFor('dev')[0]).toMatchObject({ args: 'allot', loading: false });
+    expect((store.cardsFor('dev')[0].result as any).apps[0].status).toBe('installed');
+    // No override: the card's current args.
+    await store.refreshCard(id);
+    expect(execute).toHaveBeenLastCalledWith('armory', 'allot', expect.anything());
+    // An empty override clears them.
+    await store.refreshCard(id, '');
+    expect(execute).toHaveBeenLastCalledWith('armory', '', expect.anything());
+    expect(store.cardsFor('dev')[0].args).toBe('');
+  });
+
+  it('/armory --share never posts', async () => {
+    const { store, send } = setup([{ ok: true, kind: 'armory', query: '', categories: [], storeRoute: '/a', apps: [], shareable: true } as unknown as SlashCommandResult]);
+    await store.runCommand({ channel: 'dev', name: 'armory', args: '', share: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(store.cardsFor('dev')).toHaveLength(1);
+    await store.shareCard(store.cardsFor('dev')[0].id);
+    expect(send).not.toHaveBeenCalled();
+  });
 });
