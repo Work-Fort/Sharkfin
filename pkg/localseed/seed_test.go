@@ -152,6 +152,31 @@ func TestSeededPolicyLetsOnlyAdminsManageChannels(t *testing.T) {
 	}
 }
 
+func TestSeededPolicyWake(t *testing.T) {
+	seed, err := Load(writeSeed(t, validSeed()))
+	require.NoError(t, err)
+	raw, err := seed.policyJSON()
+	require.NoError(t, err)
+	pol, err := policy.Parse([]byte(raw))
+	require.NoError(t, err)
+
+	// Flow (seeded API key in group admin) subscribes; the local human, by
+	// subject, does not need to but may as super_admin.
+	require.True(t, pol.CanSubscribeWake("key:flow", "flow", []string{"admin"}))
+	require.True(t, pol.CanSubscribeWake("human-sub", "jane.doe", nil))
+	require.False(t, pol.CanSubscribeWake("key:local-worker-wi-1", "local-worker-wi-1", []string{"agent-build"}))
+	require.False(t, pol.CanSubscribeWake("", "local-worker-wi-2", nil))
+
+	require.True(t, pol.CanTriggerWake("human-sub", "jane.doe", nil), "seeded human (super_admin)")
+	require.True(t, pol.CanTriggerWake("", "someone", []string{"super_admin"}))
+	require.True(t, pol.CanTriggerWake("key:flow", "flow", []string{"admin"}))
+	require.True(t, pol.CanTriggerWake("", "person", []string{"human"}))
+	require.False(t, pol.CanTriggerWake("key:local-worker-wi-1", "local-worker-wi-1", []string{"agent-build"}))
+	require.False(t, pol.CanTriggerWake("", "local-worker-wi-2", nil))
+
+	require.True(t, pol.CanWakeTarget("", "local-worker-wi-1", "agent"))
+}
+
 func TestImportSeedIsAtomic(t *testing.T) {
 	store := openStore(t)
 	key := auth.APIKeyRecord(testKey, "", "k", []string{"admin"}, domain.NoExpiry)

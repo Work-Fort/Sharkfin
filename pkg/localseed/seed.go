@@ -176,7 +176,8 @@ func (s *Seed) validate() error {
 // policyJSON builds the initial policy: the human by subject, workers by
 // username prefix, default access to public channels and direct messages, and
 // channel management (including creation) for admins. Direct messages
-// additionally require membership.
+// additionally require membership. Admins subscribe to wake events, which
+// people and admins (not workers) trigger.
 func (s *Seed) policyJSON() (string, error) {
 	_, humanGroup, err := portableRole(s.Human.Role)
 	if err != nil {
@@ -192,6 +193,12 @@ func (s *Seed) policyJSON() (string, error) {
 		"channels": []map[string]any{
 			{"channel": "dm-*", "read": everyone, "write": everyone},
 			{"channel": "*", "manage": []string{"group:admin"}},
+		},
+		// Flow (admin) follows offline_mention wake events; only people and
+		// admins wake offline identities, never workers.
+		"wake": map[string]any{
+			"subscribers": []string{"group:admin"},
+			"callers":     []string{"group:super_admin", "group:admin", "group:human"},
 		},
 	}, "", "  ")
 	if err != nil {
