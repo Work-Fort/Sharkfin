@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+package client
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// maxWakeEventBytes bounds one SSE line (message bodies can be long).
+const maxWakeEventBytes = 4 << 20
+
+// WakeEventOfflineMention is the SSE event name of offline_mention events.
+const WakeEventOfflineMention = "offline_mention"
+
+// StreamWakeEvents follows GET /api/v1/wake/events and calls onEvent for each
+// offline_mention event until ctx is done, the server closes the stream, or
+// onEvent returns an error (which is returned). The caller must be a wake
+// subscriber under the server policy; otherwise a *ServerError (403) is
+// returned. A cancelled ctx returns nil. The client's request timeout does
+// not apply to the stream.
+func (c *RESTClient) StreamWakeEvents(ctx context.Context, onEvent func(WakeEvent) error) error {
+	t := &c.transport
+	if t.initErr != nil {
+		return t.initErr
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.baseURL+"/api/v1/wake/events", nil)
+	if err != nil {
+		return fmt.Errorf("client: new request: %w", err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	setAuth(req.Header, t.apiKey)
+
+	hc := *t.httpClient
+	hc.Timeout = 0
+	resp, err := hc.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("client: http: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return responseError(resp)
+	}
+
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), maxWakeEventBytes)
+	var event string
+	var data []string
+	dispatch := func() error {
+		defer func() { event, data = "", nil }()
+		if len(data) == 0 || (event != "" && event != WakeEventOfflineMention) {
+			return nil
+		}
+		var ev WakeEvent
+		if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &ev); err != nil {
+			return fmt.Errorf("client: decode wake event: %w", err)
+		}
+		if event == "" && ev.Event != WakeEventOfflineMention {
+			return nil
+		}
+		return onEvent(ev)
+	}
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "":
+			if err := dispatch(); err != nil {
+				return err
+			}
+		case strings.HasPrefix(line, ":"):
+			// Comment (": connected", ": keepalive").
+		default:
+			field, value, _ := strings.Cut(line, ":")
+			value = strings.TrimPrefix(value, " ")
+			switch field {
+			case "event":
+				event = value
+			case "data":
+				data = append(data, value)
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return fmt.Errorf("client: read wake stream: %w", err)
+	}
+	return nil
+}

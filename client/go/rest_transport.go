@@ -90,20 +90,7 @@ func (t *restTransport) send(hc *http.Client, req *http.Request, out any) (int, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(resp.Body)
-		msg := strings.TrimSpace(string(b))
-		serr := &ServerError{Message: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, msg), Status: resp.StatusCode}
-		switch resp.StatusCode {
-		case http.StatusBadRequest:
-			serr.wrapped = ErrBadRequest
-		case http.StatusUnauthorized:
-			serr.wrapped = ErrUnauthorized
-		case http.StatusNotFound:
-			serr.wrapped = ErrNotFound
-		case http.StatusConflict:
-			serr.wrapped = ErrConflict
-		}
-		return resp.StatusCode, serr
+		return resp.StatusCode, responseError(resp)
 	}
 
 	if out != nil && resp.StatusCode != http.StatusNoContent {
@@ -153,4 +140,23 @@ func deriveBaseURL(wsURL string) string {
 		return "https://" + base[len("wss://"):]
 	}
 	return base
+}
+
+// responseError builds the *ServerError for a 4xx/5xx response, wrapping the
+// matching sentinel error when there is one.
+func responseError(resp *http.Response) *ServerError {
+	b, _ := io.ReadAll(resp.Body)
+	msg := strings.TrimSpace(string(b))
+	serr := &ServerError{Message: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, msg), Status: resp.StatusCode}
+	switch resp.StatusCode {
+	case http.StatusBadRequest:
+		serr.wrapped = ErrBadRequest
+	case http.StatusUnauthorized:
+		serr.wrapped = ErrUnauthorized
+	case http.StatusNotFound:
+		serr.wrapped = ErrNotFound
+	case http.StatusConflict:
+		serr.wrapped = ErrConflict
+	}
+	return serr
 }
