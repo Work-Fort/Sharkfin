@@ -109,7 +109,7 @@ describe('videos in the message gallery', () => {
     expect(buttons[0]!.getAttribute('aria-label')).toBe('Expand phone clip.mp4');
     for (const b of buttons) {
       expect(b.getAttribute('size')).toBe('sm');
-      expect(b.getAttribute('variant')).toBe('ghost');
+      expect(b.getAttribute('variant')).toBe('outline');
     }
     expect(buttons[0]!.parentElement!.localName).toBe('void-lightbox-trigger');
     // One group, as a document's View and Download.

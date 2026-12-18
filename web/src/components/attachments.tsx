@@ -345,7 +345,7 @@ function DocumentFile(props: DocumentFileProps) {
         voidEvents('void-button', { 'void-click': () => !gallery && show() }),
       ]}
       size="sm"
-      variant="ghost"
+      variant="outline"
       aria-haspopup="dialog"
       aria-label={`View ${props.attachment.filename}`}
     >
@@ -420,7 +420,7 @@ function DocumentFile(props: DocumentFileProps) {
         )}
         <void-button
           size="sm"
-          variant="ghost"
+          variant="outline"
           aria-label={`Download ${props.attachment.filename}`}
           ref={voidEvents('void-button', { 'void-click': () => void download() })}
         >
@@ -833,7 +833,7 @@ function PlayerAttachment(props: PlayerProps) {
       download-src={props.gallery!.downloadLink?.url ?? ''}
     >
       <void-lightbox-trigger>
-        <void-button size="sm" variant="ghost" aria-label={`Expand ${props.attachment.filename}`}>
+        <void-button size="sm" variant="outline" aria-label={`Expand ${props.attachment.filename}`}>
           Expand
         </void-button>
       </void-lightbox-trigger>
@@ -930,7 +930,7 @@ function PlayerAttachment(props: PlayerProps) {
               {gallery ? expand() : null}
               <void-button
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 aria-label={`Download ${props.attachment.filename}`}
                 ref={voidEvents('void-button', { 'void-click': () => void download() })}
               >

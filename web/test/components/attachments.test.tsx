@@ -81,7 +81,7 @@ describe('MessageAttachments', () => {
       expect(buttons.map((b) => b.textContent?.trim())).toEqual(['View', 'Download']);
       for (const b of buttons) {
         expect(b.getAttribute('size')).toBe('sm');
-        expect(b.getAttribute('variant')).toBe('ghost');
+        expect(b.getAttribute('variant')).toBe('outline');
       }
       // The name doesn't download: it opens the viewer.
       await (card.querySelector('void-file-chip') as any).updateComplete;
@@ -383,7 +383,7 @@ describe('Download beside audio and video', () => {
       const button = meta.querySelector('.sf-media-player__actions > void-button')!;
       expect(button.textContent?.trim()).toBe('Download');
       expect(button.getAttribute('size')).toBe('sm');
-      expect(button.getAttribute('variant')).toBe('ghost');
+      expect(button.getAttribute('variant')).toBe('outline');
       expect(button.getAttribute('aria-label')).toBe(`Download ${name}`);
     }
   });
