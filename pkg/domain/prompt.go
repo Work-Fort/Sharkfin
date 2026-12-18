@@ -57,6 +57,17 @@ type PromptOption struct {
 	Label string `json:"label"`
 	// Image is the ID of an attachment of the question message.
 	Image string `json:"image,omitempty"`
+	// Media is the ID of an attachment (picture or video) of the question
+	// message. An option has an Image or Media, not both.
+	Media string `json:"media,omitempty"`
+}
+
+// MediaID returns the option's attachment: Media, else Image.
+func (o PromptOption) MediaID() string {
+	if o.Media != "" {
+		return o.Media
+	}
+	return o.Image
 }
 
 // Prompt is the stored a2ui_prompt of a question message.
@@ -67,6 +78,21 @@ type Prompt struct {
 	Options  []PromptOption `json:"options"`
 	For      []string       `json:"for,omitempty"`
 	Other    bool           `json:"other,omitempty"`
+	// Media is the ID of an attachment shown above the options.
+	Media string `json:"media,omitempty"`
+	// OtherLabel names the free text answer (default "Other").
+	OtherLabel string `json:"other_label,omitempty"`
+}
+
+// DefaultOtherLabel names the free text answer when OtherLabel is empty.
+const DefaultOtherLabel = "Other"
+
+// OtherName is the label of the free text answer.
+func (p Prompt) OtherName() string {
+	if p.OtherLabel != "" {
+		return p.OtherLabel
+	}
+	return DefaultOtherLabel
 }
 
 // PromptResponse is a stored answer to a question.
@@ -115,8 +141,26 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 	if !utf8.ValidString(p.Question) || len(p.Question) > MaxPromptQuestionLen {
 		return bad("question must be valid UTF-8 of at most %d bytes", MaxPromptQuestionLen)
 	}
-	if len(p.Options) < MinPromptOptions || len(p.Options) > MaxPromptOptions {
-		return bad("%d to %d options are required", MinPromptOptions, MaxPromptOptions)
+	minOptions := MinPromptOptions
+	if p.Other {
+		// A single option plus the free text answer, e.g. Approve or Notes.
+		minOptions = 1
+	}
+	if len(p.Options) < minOptions || len(p.Options) > MaxPromptOptions {
+		return bad("%d to %d options are required", minOptions, MaxPromptOptions)
+	}
+	p.Media = strings.TrimSpace(p.Media)
+	if p.Media != "" && !slices.Contains(attachmentIDs, p.Media) {
+		return bad("media %q is not an attachment of the question", p.Media)
+	}
+	p.OtherLabel = strings.TrimSpace(p.OtherLabel)
+	if p.OtherLabel != "" {
+		if !p.Other {
+			return bad("other_label needs other")
+		}
+		if !utf8.ValidString(p.OtherLabel) || len(p.OtherLabel) > MaxPromptLabelLen || strings.ContainsAny(p.OtherLabel, "\r\n") {
+			return bad("other_label must be one line of at most %d bytes", MaxPromptLabelLen)
+		}
 	}
 	opts := make([]PromptOption, len(p.Options))
 	seen := map[string]bool{}
@@ -137,8 +181,15 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 		if o.Label == "" || !utf8.ValidString(o.Label) || len(o.Label) > MaxPromptLabelLen || strings.ContainsAny(o.Label, "\r\n") {
 			return bad("option %s needs a one-line label of at most %d bytes", o.ID, MaxPromptLabelLen)
 		}
+		o.Image, o.Media = strings.TrimSpace(o.Image), strings.TrimSpace(o.Media)
+		if o.Image != "" && o.Media != "" {
+			return bad("option %s has both image and media", o.ID)
+		}
 		if o.Image != "" && !slices.Contains(attachmentIDs, o.Image) {
 			return bad("option %s image %q is not an attachment of the question", o.ID, o.Image)
+		}
+		if o.Media != "" && !slices.Contains(attachmentIDs, o.Media) {
+			return bad("option %s media %q is not an attachment of the question", o.ID, o.Media)
 		}
 		opts[i] = o
 	}
@@ -178,14 +229,20 @@ func PromptBody(p Prompt) string {
 		b.WriteString("@" + u + " ")
 	}
 	b.WriteString(p.Question)
+	if p.Media != "" {
+		b.WriteString(" (media)")
+	}
 	for _, o := range p.Options {
 		fmt.Fprintf(&b, "\n- %s: %s", o.ID, o.Label)
-		if o.Image != "" {
+		switch {
+		case o.Media != "":
+			b.WriteString(" (media)")
+		case o.Image != "":
 			b.WriteString(" (picture)")
 		}
 	}
 	if p.Other {
-		b.WriteString("\n- Other: free text answer")
+		b.WriteString("\n- " + p.OtherName() + ": free text answer")
 	}
 	if p.Mode == PromptModeMulti {
 		b.WriteString("\n(several choices allowed)")
@@ -213,7 +270,7 @@ func PromptA2UI(p Prompt) []map[string]any {
 	}
 	if p.Other {
 		components = append(components,
-			map[string]any{"id": "other", "component": "TextField", "label": "Other", "value": map[string]any{"path": "/other"}},
+			map[string]any{"id": "other", "component": "TextField", "label": p.OtherName(), "value": map[string]any{"path": "/other"}},
 			map[string]any{"id": "other-send-text", "component": "Text", "text": "Send"},
 			map[string]any{
 				"id": "other-send", "component": "Button", "child": "other-send-text",
@@ -320,7 +377,7 @@ func AnswerSummary(p Prompt, choices []string, other *string) string {
 		}
 	}
 	if other != nil {
-		parts = append(parts, "Other - "+strings.ReplaceAll(*other, "\n", " "))
+		parts = append(parts, p.OtherName()+" - "+strings.ReplaceAll(*other, "\n", " "))
 	}
 	return strings.Join(parts, ", ")
 }

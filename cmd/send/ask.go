@@ -23,11 +23,13 @@ import (
 
 type askOptions struct {
 	sendOptions
-	options []string
-	images  []string
-	multi   bool
-	other   bool
-	forWho  []string
+	options    []string
+	images     []string
+	media      []string
+	multi      bool
+	other      bool
+	otherLabel string
+	forWho     []string
 }
 
 // NewAskCmd creates the ask subcommand: post a question with options.
@@ -36,19 +38,31 @@ func NewAskCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ask <channel> <question...>",
 		Short: "Ask a question with options that people answer by clicking",
-		Long: `Posts a question with 2 to 10 options using POST /api/v1/channels/{channel}/ask.
+		Long: `Posts a question with 2 to 10 options using POST /api/v1/channels/{channel}/ask
+(1 option is enough with --other, e.g. Approve plus free text notes).
 The web app shows it as a card; the first answer locks it and is posted as a
 message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 'sharkfin watch' wakes you up. ask does not wait for the answer.
 
 --option takes "ID:Label" or "Label" (then A, B, C... are assigned).
 --image ID=path attaches a picture to an option (uploaded like send --attach).
+--video/--media ID=path attaches a video (or picture) to an option; a bare
+path shows it above the options (one at most), e.g. a cut to review.
+--other allows a free text answer; --other-label names it (default "Other").
 --for limits who may answer (repeatable); without it any person may answer
 (agents only when listed in --for).`,
 		Example: `  sharkfin ask sharkfin "Where should the emoji button go?" \
     --option "A:Beside Send" --option "B:Inside a + menu" --option "C:Only while typing" \
     --image A=/tmp/a.png --image B=/tmp/b.png --image C=/tmp/c.png \
-    --for kazw --other`,
+    --for kazw --other
+
+  # Review a single cut: approve, or answer with notes.
+  sharkfin ask sharkfin "Review this cut" --video /tmp/cut.mp4 \
+    --option "A:Approve" --other --other-label "Notes" --for kazw
+
+  # Pick between videos.
+  sharkfin ask sharkfin "Which intro?" --option "A:Fast" --option "B:Slow" \
+    --video A=/tmp/fast.mp4 --video B=/tmp/slow.mp4 --for kazw`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.addr = viper.GetString("daemon")
@@ -75,52 +89,108 @@ message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 	flags.StringVar(&opts.clientKey, "client-key", "", "Client TLS private key PEM path for mTLS")
 	flags.StringVar(&opts.caCert, "ca-cert", "", "CA certificate PEM path for server verification")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
-	flags.StringArrayVar(&opts.options, "option", nil, `An option, "ID:Label" or "Label" (2 to 10, repeatable)`)
+	flags.StringArrayVar(&opts.options, "option", nil, `An option, "ID:Label" or "Label" (2 to 10, or 1 with --other; repeatable)`)
 	flags.StringArrayVar(&opts.images, "image", nil, "A picture for an option, ID=path (repeatable)")
+	flags.StringArrayVar(&opts.media, "video", nil, "A video for an option, ID=path, or a bare path to show above the options (repeatable)")
+	flags.StringArrayVar(&opts.media, "media", nil, "Same as --video (videos or pictures)")
 	flags.BoolVar(&opts.multi, "multi", false, "Allow several choices")
 	flags.BoolVar(&opts.other, "other", false, "Allow a free text answer")
+	flags.StringVar(&opts.otherLabel, "other-label", "", `Label of the free text answer (default "Other"), e.g. "Notes"`)
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 	return cmd
 }
 
-// buildAskOptions parses --option and --image into options and the files to
-// upload, in upload order.
-func buildAskOptions(specs, images []string) ([]domain.PromptOption, []string, map[string]int, error) {
-	if len(specs) < domain.MinPromptOptions || len(specs) > domain.MaxPromptOptions {
-		return nil, nil, nil, fmt.Errorf("%d to %d --option flags are required", domain.MinPromptOptions, domain.MaxPromptOptions)
+// askPlan is the parsed --option, --image and --video flags: the options and
+// the files to upload, in upload order.
+type askPlan struct {
+	options []domain.PromptOption
+	files   []string
+	// imageFor and mediaFor map an option ID to its index in files.
+	imageFor map[string]int
+	mediaFor map[string]int
+	// promptMedia is the index in files of the media shown above the
+	// options, or -1.
+	promptMedia int
+}
+
+// buildAskPlan parses --option, --image and --video/--media.
+func buildAskPlan(specs, images, media []string, other bool) (*askPlan, error) {
+	minOptions := domain.MinPromptOptions
+	if other {
+		minOptions = 1
 	}
-	opts := make([]domain.PromptOption, len(specs))
+	if len(specs) < minOptions || len(specs) > domain.MaxPromptOptions {
+		if other {
+			return nil, fmt.Errorf("1 to %d --option flags are required", domain.MaxPromptOptions)
+		}
+		return nil, fmt.Errorf("%d to %d --option flags are required (or 1 with --other)", domain.MinPromptOptions, domain.MaxPromptOptions)
+	}
+	plan := &askPlan{
+		options:     make([]domain.PromptOption, len(specs)),
+		imageFor:    map[string]int{},
+		mediaFor:    map[string]int{},
+		promptMedia: -1,
+	}
 	for i, s := range specs {
-		opts[i] = domain.ParseOptionSpec(s)
-		if opts[i].ID == "" {
-			opts[i].ID = string(rune('A' + i))
+		plan.options[i] = domain.ParseOptionSpec(s)
+		if plan.options[i].ID == "" {
+			plan.options[i].ID = string(rune('A' + i))
 		}
 	}
-	var files []string
-	fileFor := map[string]int{} // option index -> files index, keyed by option ID
+	optionID := func(flag, spec, id string) (string, error) {
+		for _, o := range plan.options {
+			if strings.EqualFold(o.ID, id) {
+				_, hasImage := plan.imageFor[o.ID]
+				_, hasMedia := plan.mediaFor[o.ID]
+				if hasImage || hasMedia {
+					return "", fmt.Errorf("%s %q: option %q already has a picture or video", flag, spec, id)
+				}
+				return o.ID, nil
+			}
+		}
+		return "", fmt.Errorf("%s %q: no option %q", flag, spec, id)
+	}
 	for _, img := range images {
 		id, path, ok := strings.Cut(img, "=")
 		id, path = strings.TrimSpace(id), strings.TrimSpace(path)
 		if !ok || id == "" || path == "" {
-			return nil, nil, nil, fmt.Errorf("--image %q: want ID=path", img)
+			return nil, fmt.Errorf("--image %q: want ID=path", img)
 		}
-		idx := -1
-		for i, o := range opts {
-			if strings.EqualFold(o.ID, id) {
-				idx = i
-			}
+		oid, err := optionID("--image", img, id)
+		if err != nil {
+			return nil, err
 		}
-		if idx < 0 {
-			return nil, nil, nil, fmt.Errorf("--image %q: no option %q", img, id)
-		}
-		if _, dup := fileFor[opts[idx].ID]; dup {
-			return nil, nil, nil, fmt.Errorf("--image: option %q has two pictures", id)
-		}
-		fileFor[opts[idx].ID] = len(files)
-		files = append(files, path)
+		plan.imageFor[oid] = len(plan.files)
+		plan.files = append(plan.files, path)
 	}
-	return opts, files, fileFor, nil
+	for _, m := range media {
+		id, path, ok := strings.Cut(m, "=")
+		id, path = strings.TrimSpace(id), strings.TrimSpace(path)
+		if !ok {
+			// A bare path: shown above the options.
+			path = strings.TrimSpace(m)
+			if path == "" {
+				return nil, fmt.Errorf("--video %q: want ID=path or path", m)
+			}
+			if plan.promptMedia >= 0 {
+				return nil, errors.New("--video: only one video can be shown above the options (use ID=path for options)")
+			}
+			plan.promptMedia = len(plan.files)
+			plan.files = append(plan.files, path)
+			continue
+		}
+		if id == "" || path == "" {
+			return nil, fmt.Errorf("--video %q: want ID=path or path", m)
+		}
+		oid, err := optionID("--video", m, id)
+		if err != nil {
+			return nil, err
+		}
+		plan.mediaFor[oid] = len(plan.files)
+		plan.files = append(plan.files, path)
+	}
+	return plan, nil
 }
 
 func runAsk(ctx context.Context, opts *askOptions, channel, question string) error {
@@ -132,10 +202,14 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	if (opts.clientCert != "") != (opts.clientKey != "") {
 		return errors.New("--client-cert and --client-key must be set together")
 	}
-	options, files, fileFor, err := buildAskOptions(opts.options, opts.images)
+	plan, err := buildAskPlan(opts.options, opts.images, opts.media, opts.other)
 	if err != nil {
 		return err
 	}
+	if strings.TrimSpace(opts.otherLabel) != "" && !opts.other {
+		return errors.New("--other-label needs --other")
+	}
+	options := plan.options
 	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
 	if err != nil {
 		return err
@@ -149,15 +223,22 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 		return err
 	}
 	var attachmentIDs []string
-	if len(files) > 0 {
-		opts.attach = files
+	var promptMedia string
+	if len(plan.files) > 0 {
+		opts.attach = plan.files
 		if attachmentIDs, err = uploadAttachments(ctx, &opts.sendOptions, useTLS, token, channel); err != nil {
 			return err
 		}
 		for i := range options {
-			if fi, ok := fileFor[options[i].ID]; ok {
+			if fi, ok := plan.imageFor[options[i].ID]; ok {
 				options[i].Image = attachmentIDs[fi]
 			}
+			if fi, ok := plan.mediaFor[options[i].ID]; ok {
+				options[i].Media = attachmentIDs[fi]
+			}
+		}
+		if plan.promptMedia >= 0 {
+			promptMedia = attachmentIDs[plan.promptMedia]
 		}
 	}
 
@@ -172,6 +253,12 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	}
 	if len(attachmentIDs) > 0 {
 		payload["attachment_ids"] = attachmentIDs
+	}
+	if promptMedia != "" {
+		payload["media"] = promptMedia
+	}
+	if label := strings.TrimSpace(opts.otherLabel); label != "" {
+		payload["other_label"] = label
 	}
 	if senderMeta != nil {
 		payload[domain.SenderMetadataKey] = senderMeta

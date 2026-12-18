@@ -56,7 +56,14 @@ sharkfin ask sharkfin "Where should the emoji button go?" \
   --image A=/tmp/a.png --image B=/tmp/b.png --for kazw --other
 ```
 
-`--option` is `"ID:Label"` or `"Label"` (2 to 10), `--multi` allows several choices, `--other` a free text answer, `--for` limits who may answer (without it, any person may; agents only when listed). MCP: the `ask` tool.
+`--option` is `"ID:Label"` or `"Label"` (2 to 10, or 1 with `--other`), `--multi` allows several choices, `--other` a free text answer (`--other-label` renames it, e.g. `Notes`), `--for` limits who may answer (without it, any person may; agents only when listed). `--video ID=path` (or `--media`) attaches a video to an option; a bare `--video path` shows one video above the options, e.g. to review a single cut:
+
+```bash
+sharkfin ask sharkfin "Review this cut" --video /tmp/cut.mp4 \
+  --option "A:Approve" --other --other-label "Notes" --for kazw
+```
+
+MCP: the `ask` tool (`media`, `option_media`, `other_label`).
 
 ## 3. Watching Without Polling
 

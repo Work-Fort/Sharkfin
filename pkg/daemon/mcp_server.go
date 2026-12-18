@@ -1236,40 +1236,9 @@ func (s *SharkfinMCP) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
-	ask := askRequest{
-		Channel:       req.GetString("channel", ""),
-		Question:      req.GetString("question", ""),
-		Multi:         req.GetBool("multi", false),
-		Other:         req.GetBool("other", false),
-		For:           req.GetStringSlice("for", nil),
-		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
-	}
-	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
-		ask.SenderMetadata = json.RawMessage(sm)
-	}
-	for _, spec := range req.GetStringSlice("options", nil) {
-		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
-	}
-	for i := range ask.Options {
-		if ask.Options[i].ID == "" {
-			ask.Options[i].ID = string(rune('A' + i))
-		}
-	}
-	for _, img := range req.GetStringSlice("images", nil) {
-		id, att, ok := strings.Cut(img, "=")
-		if !ok {
-			return mcp.NewToolResultError("images must be ID=attachment_id"), nil
-		}
-		found := false
-		for i := range ask.Options {
-			if strings.EqualFold(ask.Options[i].ID, strings.TrimSpace(id)) {
-				ask.Options[i].Image = strings.TrimSpace(att)
-				found = true
-			}
-		}
-		if !found {
-			return mcp.NewToolResultError(fmt.Sprintf("image for unknown option %q", id)), nil
-		}
+	ask, errText := mcpAskRequest(req.GetArguments())
+	if errText != "" {
+		return mcp.NewToolResultError(errText), nil
 	}
 	res, status, err := s.prompts().Ask(callerFromCtx(ctx), identity, ask)
 	if err != nil {
@@ -1303,4 +1272,58 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+// mcpAskRequest reads the ask tool's arguments. errText is set for bad
+// image or option_media specs.
+func mcpAskRequest(args map[string]any) (askRequest, string) {
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = args
+	ask := askRequest{
+		Channel:       req.GetString("channel", ""),
+		Question:      req.GetString("question", ""),
+		Multi:         req.GetBool("multi", false),
+		Other:         req.GetBool("other", false),
+		For:           req.GetStringSlice("for", nil),
+		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
+		Media:         strings.TrimSpace(req.GetString("media", "")),
+		OtherLabel:    req.GetString("other_label", ""),
+	}
+	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
+		ask.SenderMetadata = json.RawMessage(sm)
+	}
+	for _, spec := range req.GetStringSlice("options", nil) {
+		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
+	}
+	for i := range ask.Options {
+		if ask.Options[i].ID == "" {
+			ask.Options[i].ID = string(rune('A' + i))
+		}
+	}
+	link := func(arg, what string, set func(o *domain.PromptOption, att string)) string {
+		for _, spec := range req.GetStringSlice(arg, nil) {
+			id, att, ok := strings.Cut(spec, "=")
+			if !ok {
+				return arg + " must be ID=attachment_id"
+			}
+			found := false
+			for i := range ask.Options {
+				if strings.EqualFold(ask.Options[i].ID, strings.TrimSpace(id)) {
+					set(&ask.Options[i], strings.TrimSpace(att))
+					found = true
+				}
+			}
+			if !found {
+				return fmt.Sprintf("%s for unknown option %q", what, id)
+			}
+		}
+		return ""
+	}
+	if e := link("images", "image", func(o *domain.PromptOption, att string) { o.Image = att }); e != "" {
+		return ask, e
+	}
+	if e := link("option_media", "media", func(o *domain.PromptOption, att string) { o.Media = att }); e != "" {
+		return ask, e
+	}
+	return ask, ""
 }
