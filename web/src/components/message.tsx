@@ -144,6 +144,13 @@ export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
 
 /** Height of the compact action bar when it can't be measured (one row of small buttons plus its border). */
 export const COMPACT_ACTIONS_HEIGHT = 40;
+/** The same on a touch screen, whose bar has thumb-sized buttons: a 44px button, 4px padding each side, the border. */
+export const COMPACT_TOUCH_ACTIONS_HEIGHT = 54;
+
+/** The compact bar's height when it can't be measured, for a coarse (touch) or a fine (mouse) pointer. */
+export function compactActionsFallbackHeight(coarsePointer: boolean): number {
+  return coarsePointer ? COMPACT_TOUCH_ACTIONS_HEIGHT : COMPACT_ACTIONS_HEIGHT;
+}
 
 /**
  * Where the compact action bar floats: just below the message if it fits inside the list there, else just above it,
@@ -218,7 +225,8 @@ export function Message(props: MessageProps) {
           return;
         }
         const barHeight =
-          msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height || COMPACT_ACTIONS_HEIGHT;
+          msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height ||
+          compactActionsFallbackHeight(window.matchMedia?.('(pointer: coarse)').matches ?? false);
         const pos = computeCompactActionsPlacement(msgRect, scrollerRect, barHeight);
         setActionsPos(pos);
         if (pos === 'overlay') {
@@ -776,7 +784,12 @@ export function Message(props: MessageProps) {
                   variant="ghost"
                   aria-label="Reply options"
                 >
-                  {copiedAction() === 'link' ? 'Copied' : 'Reply ▾'}
+                  <Show when={copiedAction() !== 'link'} fallback="Copied">
+                    Reply
+                    <svg class="sf-msg__chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+                    </svg>
+                  </Show>
                 </void-button>
               </void-popover-trigger>
               <void-popover-content>

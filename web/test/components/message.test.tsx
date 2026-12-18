@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import { computeCompactActionsPlacement, Message } from '../../src/components/message';
+import { compactActionsFallbackHeight, computeCompactActionsPlacement, Message } from '../../src/components/message';
 import {
   formatFullTimestamp,
   formatLocalizedTimestamp,
@@ -328,6 +328,9 @@ describe('Message', () => {
       expect(copyBtn).toBeTruthy();
       expect(replyBtn).toBeTruthy();
       expect(replyPopover).toBeTruthy();
+      // The chevron is a drawn icon, not a font glyph that a phone may lack.
+      expect(replyBtn.textContent?.trim()).toBe('Reply');
+      expect(replyBtn.querySelector('svg.sf-msg__chevron[aria-hidden="true"]')).toBeTruthy();
 
       copyBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(writeText).toHaveBeenCalledWith('copy me please');
@@ -526,7 +529,7 @@ describe('Message', () => {
       expect(btn!.getAttribute('size')).toBe('sm');
       expect(btn!.getAttribute('variant')).toBe('ghost');
       expect(btn!.textContent!.trim()).toBe('View');
-      // After Reply ▾, the last item in the bar.
+      // After Reply, the last item in the bar.
       expect(el.querySelector('.sf-msg__actions')!.lastElementChild).toBe(btn);
       btn!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: 1442, messageId: undefined });
@@ -780,6 +783,11 @@ describe('Message', () => {
     expect(computeCompactActionsPlacement({ top: 60, bottom: 700 }, scroller, bar)).toBe('overlay');
     // Tall message spanning the whole list -> overlay.
     expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller, bar)).toBe('overlay');
+  });
+
+  it('assumes the thumb-sized bar height on a touch screen when the bar cannot be measured', () => {
+    expect(compactActionsFallbackHeight(false)).toBe(40);
+    expect(compactActionsFallbackHeight(true)).toBe(54);
   });
 
   it('keeps the bar of a tapped message until the next tap elsewhere', () => {
