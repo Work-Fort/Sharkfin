@@ -943,6 +943,49 @@ void-player.sf-media--unsized > video {
   color: var(--void-color-danger, #dc2626);
   border-color: var(--void-color-danger, #dc2626);
 }
+/* Aa: opens the formatting toolbar. Same box as the attach button; green while the bar is open. */
+.sf-format-btn {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  line-height: 1;
+}
+.sf-format-btn--active,
+.sf-format-btn--active:hover {
+  color: var(--void-color-success);
+  border-color: var(--void-color-success);
+  background: var(--void-color-success-subtle);
+}
+/* Toolbar tools: ghost buttons, the mic in the bar drops its border while idle. */
+.sf-format-tool__glyph {
+  display: inline-block;
+  min-width: 1rem;
+  font-size: var(--void-text-md, 1rem);
+  line-height: 1;
+  text-align: center;
+}
+.sf-format-tool__glyph--bold {
+  font-weight: 700;
+}
+.sf-format-tool__glyph--italic {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+}
+.sf-format-tool__glyph--strike {
+  text-decoration: line-through;
+}
+.sf-format-tool__icon {
+  width: 1rem;
+  height: 1rem;
+  display: block;
+}
+.sf-voice-btn--tool:not(.sf-voice-btn--listening, .sf-voice-btn--error) {
+  border-color: transparent;
+  background: transparent;
+}
+.sf-voice-btn--tool:hover:not(:disabled, .sf-voice-btn--listening, .sf-voice-btn--error) {
+  border-color: transparent;
+  background: var(--void-color-bg-hover);
+}
 .sf-attach-btn__icon,
 .sf-voice-btn__icon {
   width: 1rem;

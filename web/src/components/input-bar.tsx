@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
@@ -21,6 +22,7 @@ import {
 import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
 import { domEvent, voidEvents } from '../lib/void-events';
+import { formatMarkdown, formatShortcut, type FormatEdit, type FormatKind } from '../lib/markdown-format';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
 
@@ -109,6 +111,10 @@ export function InputBar(props: InputBarProps) {
     const state = voiceStatus()?.state;
     return state === 'downloading' || state === 'loading' || state === 'transcribing';
   };
+  /** Dictation is doing something the user must see (and be able to stop) even with the toolbar closed. */
+  const dictationActive = () => isListening() || isBusy() || voiceStatus()?.state === 'error';
+  const [toolbarOpen, setToolbarOpen] = createSignal(false);
+  const [emojiOpen, setEmojiOpen] = createSignal(false);
   const voiceButtonLabel = () => {
     switch (voiceStatus()?.state) {
       case 'listening':
@@ -377,6 +383,74 @@ export function InputBar(props: InputBarProps) {
     },
   );
 
+  /** The draft and selection as the textarea has them now (the last known ones if it has none). */
+  const currentSelection = () => {
+    const value = composeEl?.value ?? draft;
+    const ta = getTextarea();
+    const start =
+      typeof composeEl?.selectionStart === 'number'
+        ? composeEl.selectionStart
+        : typeof ta?.selectionStart === 'number'
+          ? ta.selectionStart
+          : lastSelection?.start ?? value.length;
+    const end =
+      typeof composeEl?.selectionEnd === 'number'
+        ? composeEl.selectionEnd
+        : typeof ta?.selectionEnd === 'number'
+          ? ta.selectionEnd
+          : lastSelection?.end ?? start;
+    return { value, start: Math.min(start, end), end: Math.max(start, end) };
+  };
+
+  /**
+   * Applies one edit through replaceRange(), which keeps it on the browser's undo stack and
+   * returns focus to the text, then selects what the edit asks for and records draft and caret.
+   */
+  const applyComposerEdit = (edit: FormatEdit) => {
+    const { value } = currentSelection();
+    const nextText = `${value.slice(0, edit.start)}${edit.text}${value.slice(edit.end)}`;
+    setTrigger(null);
+    setDismissedKey('');
+    if (typeof composeEl?.replaceRange === 'function') {
+      composeEl.replaceRange(edit.start, edit.end, edit.text, 'end');
+    } else {
+      applyComposeValue(nextText);
+    }
+    const sel = { start: edit.selectionStart, end: edit.selectionEnd };
+    const select = () => {
+      const ta = getTextarea();
+      if (!ta || ta.value !== nextText) return;
+      if (typeof document !== 'undefined' && document.activeElement !== ta && !hasOpenModal()) {
+        ta.focus({ preventScroll: true });
+      }
+      if (ta.selectionStart !== sel.start || ta.selectionEnd !== sel.end) ta.setSelectionRange(sel.start, sel.end);
+    };
+    select();
+    draft = nextText;
+    saveDraft(activeChannel, nextText);
+    lastSelection = { ...sel };
+    recordCaret(nextText, sel.start, sel.end);
+    return select;
+  };
+
+  const applyFormat = (kind: FormatKind) => {
+    applyComposerEdit(formatMarkdown(kind, currentSelection()));
+  };
+
+  const insertEmoji = (emoji: string) => {
+    // The picker has focus, but the textarea keeps its selection while blurred.
+    const { value, start, end } = currentSelection();
+    const caret = start + emoji.length;
+    const select = applyComposerEdit({ start, end, text: emoji, selectionStart: caret, selectionEnd: caret });
+    // The popover hands focus back to its trigger as it closes: take it back for the text.
+    const refocus = () => {
+      if (draft !== value.slice(0, start) + emoji + value.slice(end)) return;
+      select();
+    };
+    queueMicrotask(refocus);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refocus);
+  };
+
   const syncTrigger = (value: string, explicitCaret?: number) => {
     const ta = getTextarea();
     const caret = explicitCaret ?? ta?.selectionStart ?? value.length;
@@ -466,6 +540,65 @@ export function InputBar(props: InputBarProps) {
       unsubscribeVoice?.();
     };
   });
+
+  const formatTool = (kind: FormatKind, label: string, title: string, glyph: JSX.Element) => (
+    <void-button
+      class="sf-format-tool"
+      variant="ghost"
+      size="sm"
+      aria-label={label}
+      title={title}
+      onMouseDown={(e: MouseEvent) => e.preventDefault()}
+      ref={voidEvents('void-button', { 'void-click': () => applyFormat(kind) })}
+    >
+      {glyph}
+    </void-button>
+  );
+
+  const renderMic = (inBar: boolean) => (
+    <button
+      type="button"
+      class={`sf-voice-btn${inBar ? ' sf-voice-btn--tool' : ''}${
+        isListening()
+          ? ' sf-voice-btn--listening'
+          : isBusy()
+            ? ' sf-voice-btn--busy'
+            : voiceStatus()?.state === 'error'
+              ? ' sf-voice-btn--error'
+              : ''
+      }`}
+      aria-label={voiceButtonLabel()}
+      aria-pressed={isListening() ? 'true' : 'false'}
+      disabled={isBusy()}
+      onMouseDown={(e: MouseEvent) => e.preventDefault()}
+      onClick={() => voiceApi?.toggle({ target: composeEl })}
+    >
+      <Show
+        when={isListening()}
+        fallback={
+          <Show
+            when={isBusy()}
+            fallback={
+              <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+                <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+            }
+          >
+            <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="4" cy="8" r="1.25" fill="currentColor" />
+              <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+              <circle cx="12" cy="8" r="1.25" fill="currentColor" />
+            </svg>
+          </Show>
+        }
+      >
+        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+        </svg>
+      </Show>
+    </button>
+  );
 
   return (
     <div
@@ -622,6 +755,14 @@ export function InputBar(props: InputBarProps) {
                   if (text || canSendFilesOnly()) props.onSend(text);
                 },
               }),
+              domEvent('keydown', (e) => {
+                const kind = formatShortcut(e);
+                // Only in the text itself: not in the emoji picker's search box, which sits inside the composer.
+                if (!kind || e.composedPath()[0] !== getTextarea()) return;
+                e.preventDefault();
+                e.stopPropagation();
+                applyFormat(kind);
+              }),
               // Native on the element, as before: ahead of the dropzone's own paste handling further up.
               domEvent('paste', (e) => {
                 const pasted = e.clipboardData?.getData('text/plain') ?? '';
@@ -659,7 +800,91 @@ export function InputBar(props: InputBarProps) {
             allow-empty={canSendFilesOnly()}
             prop:keys={isTouchInput() ? { send: [] } : null}
           >
+            <void-compose-input-toolbar hidden={!toolbarOpen()}>
+              <void-toolbar label="Formatting" orientation="horizontal">
+                {formatTool('bold', 'Bold', 'Bold (Ctrl+B)', <span class="sf-format-tool__glyph sf-format-tool__glyph--bold">B</span>)}
+                {formatTool('italic', 'Italic', 'Italic (Ctrl+I)', <span class="sf-format-tool__glyph sf-format-tool__glyph--italic">I</span>)}
+                {formatTool(
+                  'strike',
+                  'Strikethrough',
+                  'Strikethrough (Ctrl+Shift+X)',
+                  <span class="sf-format-tool__glyph sf-format-tool__glyph--strike">S</span>,
+                )}
+                <void-divider orientation="vertical" />
+                {formatTool(
+                  'link',
+                  'Link',
+                  'Link (Ctrl+Shift+U)',
+                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.6.6M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.1 2.1a2.75 2.75 0 0 0 3.9 3.9l.6-.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>,
+                )}
+                {formatTool(
+                  'list',
+                  'Bulleted list',
+                  'Bulleted list',
+                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="2.75" cy="4" r="1" fill="currentColor" />
+                    <circle cx="2.75" cy="8" r="1" fill="currentColor" />
+                    <circle cx="2.75" cy="12" r="1" fill="currentColor" />
+                    <path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>,
+                )}
+                {formatTool(
+                  'code',
+                  'Code',
+                  'Code',
+                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M5.5 4 1.75 8l3.75 4M10.5 4l3.75 4-3.75 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>,
+                )}
+                <void-divider orientation="vertical" />
+                <void-popover
+                  class="sf-format-emoji"
+                  side="top"
+                  align="start"
+                  close-on-select
+                  ref={voidEvents('void-popover', {
+                    'void-open': () => setEmojiOpen(true),
+                    'void-close': () => setEmojiOpen(false),
+                  })}
+                >
+                  <void-popover-trigger>
+                    <void-button
+                      class="sf-format-tool"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Emoji"
+                      title="Emoji"
+                      onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                    >
+                      <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5" />
+                        <circle cx="6" cy="6.75" r="0.9" fill="currentColor" />
+                        <circle cx="10" cy="6.75" r="0.9" fill="currentColor" />
+                        <path d="M5.5 9.75a3 3 0 0 0 5 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                      </svg>
+                    </void-button>
+                  </void-popover-trigger>
+                  <void-popover-content>
+                    <Show when={emojiOpen()}>
+                      <void-emoji-picker
+                        size="sm"
+                        ref={voidEvents('void-emoji-picker', {
+                          'void-select': (e) => {
+                            const emoji = e.detail?.value;
+                            if (emoji) insertEmoji(emoji);
+                          },
+                        })}
+                      />
+                    </Show>
+                  </void-popover-content>
+                </void-popover>
+                <Show when={voiceAvailable()}>{renderMic(true)}</Show>
+              </void-toolbar>
+            </void-compose-input-toolbar>
             <void-compose-input-actions>
+              <Show when={voiceAvailable() && !toolbarOpen() && dictationActive()}>{renderMic(false)}</Show>
               <Show when={canAttach()}>
                 <void-dropzone-trigger>
                   <button
@@ -675,50 +900,18 @@ export function InputBar(props: InputBarProps) {
                   </button>
                 </void-dropzone-trigger>
               </Show>
-              <Show when={voiceAvailable()}>
-                <button
-                  type="button"
-                  class={`sf-voice-btn${
-                    isListening()
-                      ? ' sf-voice-btn--listening'
-                      : isBusy()
-                        ? ' sf-voice-btn--busy'
-                        : voiceStatus()?.state === 'error'
-                          ? ' sf-voice-btn--error'
-                          : ''
-                  }`}
-                  aria-label={voiceButtonLabel()}
-                  aria-pressed={isListening() ? 'true' : 'false'}
-                  disabled={isBusy()}
-                  onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                  onClick={() => voiceApi?.toggle({ target: composeEl })}
-                >
-                  <Show
-                    when={isListening()}
-                    fallback={
-                      <Show
-                        when={isBusy()}
-                        fallback={
-                          <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                            <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
-                            <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                          </svg>
-                        }
-                      >
-                        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                          <circle cx="4" cy="8" r="1.25" fill="currentColor" />
-                          <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-                          <circle cx="12" cy="8" r="1.25" fill="currentColor" />
-                        </svg>
-                      </Show>
-                    }
-                  >
-                    <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-                    </svg>
-                  </Show>
-                </button>
-              </Show>
+              <button
+                type="button"
+                class={`sf-attach-btn sf-format-btn${toolbarOpen() ? ' sf-format-btn--active' : ''}`}
+                aria-label="Toggle formatting toolbar"
+                title="Formatting"
+                aria-expanded={toolbarOpen() ? 'true' : 'false'}
+                aria-pressed={toolbarOpen() ? 'true' : 'false'}
+                onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                onClick={() => setToolbarOpen((open) => !open)}
+              >
+                Aa
+              </button>
               <void-button
                 type="submit"
                 variant="filled"
