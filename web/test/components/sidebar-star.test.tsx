@@ -72,17 +72,21 @@ function setup(initial?: Channel[], activeChannel = 'alpha') {
 const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
 describe('ChannelSidebar starred section', () => {
-  it('shows starred channels above New channel and the rest below, each once', () => {
+  it('shows New channel first, then starred channels, a divider and the labelled rest, each once', () => {
     const t = setup();
     expect(t.starred()).toEqual(['beta']);
     expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
     const section = t.panel().querySelector('[data-section="starred"]')!;
     expect(section.querySelector('.sf-sidebar__section-head h3')?.textContent).toBe('Starred channels');
+    const channels = t.panel().querySelector('[data-section="channels"]')!;
+    expect(channels.querySelector('.sf-sidebar__section-head h3')?.textContent).toBe('Channels');
+    expect(channels.contains(t.channelList())).toBe(true);
     const newBtn = t.panel().querySelector('.sf-sidebar__tab-action')!;
     const divider = t.panel().querySelector('void-divider')!;
+    expect(t.panel().firstElementChild).toBe(newBtn);
+    expect(before(newBtn, section)).toBe(-1);
     expect(before(t.starredList()!, divider)).toBe(-1);
-    expect(before(divider, newBtn)).toBe(-1);
-    expect(before(newBtn, t.channelList()!)).toBe(-1);
+    expect(before(divider, channels)).toBe(-1);
     expect(t.el.querySelectorAll('void-list-item[data-channel="beta"]').length).toBe(1);
     t.cleanup();
   });
@@ -108,7 +112,7 @@ describe('ChannelSidebar starred section', () => {
     s.cleanup();
   });
 
-  it('keeps an unstarred channel with mentions below New channel', () => {
+  it('keeps an unstarred channel with mentions in the Channels section', () => {
     const t = setup();
     t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
     flush();
