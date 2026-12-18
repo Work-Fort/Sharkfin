@@ -161,12 +161,16 @@ export function createCommandStore(opts: CommandStoreOptions = {}) {
     return result;
   }
 
-  /** Runs a card's command again and shows the new result in its place. */
-  async function refreshCard(id: string): Promise<void> {
+  /**
+   * Runs a card's command again and shows the new result in its place. `argsOverride` replaces the
+   * card's args (/armory refreshes with the search typed in the card).
+   */
+  async function refreshCard(id: string, argsOverride?: string): Promise<void> {
     const card = find(id);
     if (!card || card.loading) return;
-    update(id, { loading: true, shareError: undefined });
-    const result = await execute(card.command, card.args, card.channel);
+    const args = argsOverride ?? card.args;
+    update(id, { loading: true, shareError: undefined, args });
+    const result = await execute(card.command, args, card.channel);
     if (!find(id)) return;
     if (result.ok && result.kind === 'navigate') {
       remove(id);

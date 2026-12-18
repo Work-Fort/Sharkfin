@@ -16,6 +16,12 @@ import {
   resolveCommand,
   type SlashCommandDescriptor,
   type QuotasResult,
+  type ArmoryApp,
+  type ArmoryResult,
+  appInitials,
+  filterArmoryApps,
+  formatVersion,
+  isSafeIconUrl,
 } from '../../src/lib/commands';
 
 const LIST: SlashCommandDescriptor[] = [
@@ -176,5 +182,59 @@ describe('sharing', () => {
     expect(parseCommandCard({ command_card: { version: 1, command: 'x', kind: 'markdown', body: 'ok' } })).not.toBeNull();
     expect(parseCommandCard({ command_card: 'x' })).toBeNull();
     expect(parseCommandCard(undefined)).toBeNull();
+  });
+});
+
+describe('/armory results', () => {
+  const ARMORY: ArmoryResult = {
+    ok: true,
+    kind: 'armory',
+    query: '',
+    categories: ['Chat'],
+    storeRoute: '/forts/home/armory',
+    apps: [],
+  };
+  it('are never shareable, even when the bridge says so', () => {
+    expect(isShareable(ARMORY)).toBe(false);
+    expect(isShareable({ ...ARMORY, shareable: true } as unknown as ArmoryResult)).toBe(false);
+  });
+  it('isSafeIconUrl allows http(s) and rooted paths only', () => {
+    expect(isSafeIconUrl('https://cdn.example/icon.png')).toBe(true);
+    expect(isSafeIconUrl('http://cdn.example/icon.png')).toBe(true);
+    expect(isSafeIconUrl('/armory/icons/flow.svg')).toBe(true);
+    for (const bad of ['javascript:alert(1)', 'data:image/png;base64,AAAA', 'blob:https://x/1', '//evil.example/x.png',
+      '/x\\y', 'icon.png', '', ' https://x/y', 'https://x/ y', undefined, null, 42]) {
+      expect(isSafeIconUrl(bad as unknown)).toBe(false);
+    }
+  });
+  it('filterArmoryApps matches name, label, tagline, category, author and commands, case-insensitively', () => {
+    const apps: ArmoryApp[] = [
+      { id: 'flow', name: 'flow', label: 'Flow', version: '1.0.0', tagline: 'Work items', category: 'Workflow', author: 'WorkFort', license: 'Apache-2.0', status: 'installed', compatible: true, installRoute: '/i/flow', commands: [{ name: 'workitem', description: 'Open a work item' }] },
+      { id: 'allot', name: 'allot', version: '0.3.0', tagline: 'LLM quotas', category: 'Ops', author: 'Kazatronics', license: 'MIT', status: 'available', compatible: true, installRoute: '/i/allot' },
+    ];
+    const ids = (q: string, cat?: string) => filterArmoryApps(apps, q, cat).map((a) => a.id);
+    expect(ids('')).toEqual(['flow', 'allot']);
+    expect(ids('FLOW')).toEqual(['flow']);
+    expect(ids('quotas')).toEqual(['allot']);
+    expect(ids('kazatron')).toEqual(['allot']);
+    expect(ids('workit')).toEqual(['flow']);
+    expect(ids('open a work')).toEqual(['flow']);
+    expect(ids('ops')).toEqual(['allot']);
+    expect(ids('', 'Workflow')).toEqual(['flow']);
+    expect(ids('allot', 'Workflow')).toEqual([]);
+    expect(ids('  ')).toEqual(['flow', 'allot']);
+  });
+  it('formatVersion adds one v', () => {
+    expect(formatVersion('1.2.3')).toBe('v1.2.3');
+    expect(formatVersion('v1.2.3')).toBe('v1.2.3');
+    expect(formatVersion('V1.2.3')).toBe('V1.2.3');
+    expect(formatVersion('nightly')).toBe('nightly');
+    expect(formatVersion('')).toBe('');
+  });
+  it('appInitials makes a one- or two-letter monogram', () => {
+    expect(appInitials('Flow')).toBe('F');
+    expect(appInitials('show runner')).toBe('SR');
+    expect(appInitials('hive-docs')).toBe('HD');
+    expect(appInitials('')).toBe('?');
   });
 });

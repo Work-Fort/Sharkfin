@@ -107,8 +107,47 @@ export interface CommandError {
   message: string;
 }
 
-export type SlashCommandResult = QuotasResult | MarkdownResult | NavigateResult | CommandError;
-/** A result that shows as a card. */
+export interface ArmoryCommandPreview {
+  name: string;
+  description: string;
+  usage?: string;
+}
+
+/** An app in the Armory, Scope's store of apps to equip a fort with. */
+export interface ArmoryApp {
+  id: string;
+  name: string;
+  label?: string;
+  version: string;
+  tagline: string;
+  category: string;
+  author: string;
+  license: string;
+  iconUrl?: string;
+  status: 'installed' | 'available';
+  compatible: boolean;
+  incompatibleReason?: string;
+  /** Where an installed app opens; absent for headless services. */
+  openRoute?: string;
+  installRoute: string;
+  commands?: readonly ArmoryCommandPreview[];
+}
+
+/** /armory: the Armory's apps. Only ever visible to you (never shared). */
+export interface ArmoryResult {
+  ok: true;
+  kind: 'armory';
+  title?: string;
+  query: string;
+  categories: readonly string[];
+  storeRoute: string;
+  apps: readonly ArmoryApp[];
+  markdown?: string;
+  shareable?: false;
+}
+
+export type SlashCommandResult = QuotasResult | MarkdownResult | ArmoryResult | NavigateResult | CommandError;
+/** A result that may be shared to the channel as a card. */
 export type CardResult = QuotasResult | MarkdownResult;
 
 export interface WorkFortCommandBridge {
@@ -284,6 +323,54 @@ export function isShareable(result: SlashCommandResult): result is CardResult {
   if (!result.ok) return false;
   if (result.kind !== 'quotas' && result.kind !== 'markdown') return false;
   return result.shareable !== false;
+}
+
+/** Whether an icon URL is safe to load: http(s), or a rooted path on this origin. */
+export function isSafeIconUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || !url) return false;
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return false;
+  }
+  if (url.startsWith('/')) return !url.startsWith('//') && !url.includes('\\');
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function armoryAppName(app: ArmoryApp): string {
+  return app.label || app.name;
+}
+
+/** Apps matching a search (name, label, tagline, category, author, commands) and a category. */
+export function filterArmoryApps(apps: readonly ArmoryApp[], query: string, category?: string): ArmoryApp[] {
+  const q = query.trim().toLowerCase();
+  const has = (v: unknown) => typeof v === 'string' && v.toLowerCase().includes(q);
+  return apps.filter((app) => {
+    if (!app || typeof app !== 'object') return false;
+    if (category && app.category !== category) return false;
+    if (!q) return true;
+    return (
+      has(app.name) || has(app.label) || has(app.tagline) || has(app.category) || has(app.author) ||
+      (Array.isArray(app.commands) && app.commands.some((c) => has(c?.name) || has(c?.description)))
+    );
+  });
+}
+
+/** `1.2.3` as `v1.2.3`; anything already starting with v, or not starting with a digit, as given. */
+export function formatVersion(version: string | undefined): string {
+  if (!version) return '';
+  return /^\d/.test(version) ? `v${version}` : version;
+}
+
+/** A one- or two-letter monogram for an app without an icon. */
+export function appInitials(name: string): string {
+  const words = name.split(/[\s_.:-]+/).filter(Boolean);
+  if (!words.length) return '?';
+  return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
 
 /** Plain-text summary of a /quotas result for CLI/MCP readers. */

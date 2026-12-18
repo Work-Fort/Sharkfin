@@ -424,7 +424,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             loading={c().loading}
             sharing={c().sharing}
             shareError={c().shareError}
-            onRefresh={() => void commandStore.refreshCard(id)}
+            onRefresh={(args) => void commandStore.refreshCard(id, args)}
             onDismiss={() => commandStore.dismissCard(id)}
             onShare={canSend() ? () => void commandStore.shareCard(id) : undefined}
             onNavigateDeepLink={navigateToDeepLink}
