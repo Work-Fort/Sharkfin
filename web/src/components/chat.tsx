@@ -7,6 +7,7 @@ import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/de
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
+import { buildChannelAliasMap, resolveChannelAlias } from '../lib/mentions';
 import { parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
 import { listenNavPopState, navEntryFromState, navEntryFromUrl, sameNavEntry, writeNavEntry, type NavEntry } from '../lib/nav-history';
@@ -234,13 +235,18 @@ function ChatContent(props: { route?: string; username?: string }) {
     setHighlight((cur) => (cur === stale ? null : cur));
   });
 
+  /** Former channel names (lowercase) -> live name, so links to renamed channels keep working. */
+  const channelAliases = createMemo(() => buildChannelAliasMap(channels.channels()));
+
   const resolveChannelRef = (ref: string): string | null => {
     const norm = ref.replace(/^#/, '').trim();
     if (!norm) return null;
     const ch = channels.channels().find((c) => c.uuid === norm || c.name === norm);
     if (ch) return ch.name;
     const dm = channels.dms().find((d) => d.channel === norm);
-    return dm ? dm.channel : null;
+    if (dm) return dm.channel;
+    // A former name of a renamed channel (#old-name, /c/<old-name>/<seq>).
+    return resolveChannelAlias(channelAliases(), norm) ?? null;
   };
 
   /** What applyDeepLink needs from the stores, read where it is called. */
@@ -938,6 +944,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 usersByName={usersByName()}
                 handlesBySlug={handlesBySlug()}
                 knownChannels={knownChannels()}
+                channelAliases={channelAliases()}
                 onSelectChannel={(ch) => channels.setActiveChannel(ch)}
                 onNavigateDeepLink={navigateToDeepLink}
                 onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
@@ -1148,6 +1155,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   usersByName={usersByName()}
                   handlesBySlug={handlesBySlug()}
                   knownChannels={knownChannels()}
+                  channelAliases={channelAliases()}
                   onSelectChannel={(ch) => channels.setActiveChannel(ch)}
                   onNavigateDeepLink={navigateToDeepLink}
                   onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}

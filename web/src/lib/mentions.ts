@@ -18,9 +18,10 @@ export interface AutocompleteTrigger {
 export type MessageSegment =
   | { type: 'text'; value: string }
   | { type: 'mention'; value: string }
-  | { type: 'channel'; value: string; navigable: boolean }
+  /** `canonical` is set when `value` is a former name (alias) of a renamed channel. */
+  | { type: 'channel'; value: string; navigable: boolean; canonical?: string }
   /** `#channel#N` / `#channel/N`: N is the per-channel message seq. */
-  | { type: 'message-ref'; channel: string; seq: number; label: string; navigable: boolean };
+  | { type: 'message-ref'; channel: string; seq: number; label: string; navigable: boolean; canonical?: string };
 
 const TOKEN_CHAR_RE = /^[a-zA-Z0-9_-]$/;
 const DELIM_CHAR_RE = /^[\s(\[{"']$/;
@@ -337,11 +338,37 @@ export function filterChannels(channels: Channel[], query: string): Channel[] {
   return matches.slice(0, MAX_SUGGESTIONS);
 }
 
+/**
+ * Maps each channel alias (a former name, lowercase) to its live channel name, so historical
+ * `#old-name` / `#old-name#seq` links and `/c/<old-name>/<seq>` URLs keep resolving after a
+ * rename. A live channel name always wins over an alias of the same name.
+ */
+export function buildChannelAliasMap(channels: readonly Channel[]): Map<string, string> {
+  const live = new Set(channels.map((c) => c.name.toLowerCase()));
+  const map = new Map<string, string>();
+  for (const ch of channels) {
+    for (const alias of ch.aliases ?? []) {
+      const key = alias.toLowerCase();
+      if (!live.has(key)) map.set(key, ch.name);
+    }
+  }
+  return map;
+}
+
+/** The live channel an alias (former name) resolves to, case-insensitively, or undefined. */
+export function resolveChannelAlias(
+  aliases: ReadonlyMap<string, string> | undefined,
+  name: string,
+): string | undefined {
+  return aliases?.get(name.toLowerCase());
+}
+
 /** Splits a message body into plain text, @mention, and #channel segments. */
 export function parseMessageSegments(
   body: string,
   knownUsers?: ReadonlySet<string>,
   knownChannels?: ReadonlySet<string>,
+  channelAliases?: ReadonlyMap<string, string>,
 ): MessageSegment[] {
   if (!body) return [{ type: 'text', value: '' }];
 
@@ -378,10 +405,13 @@ export function parseMessageSegments(
     } else {
       const name = match[2]!;
       const msgRefRaw = match[3];
-      if (knownChannels && knownChannels.size > 0 && !knownChannels.has(name)) {
+      const isLive = Boolean(knownChannels?.has(name));
+      const canonical = isLive ? undefined : resolveChannelAlias(channelAliases, name);
+      if (knownChannels && knownChannels.size > 0 && !isLive && !canonical) {
         continue;
       }
-      const navigable = knownChannels ? knownChannels.has(name) : false;
+      const navigable = isLive || Boolean(canonical);
+      const alias = canonical ? { canonical } : {};
       pushText(body.slice(lastIndex, idx));
       if (msgRefRaw) {
         const seq = Number(msgRefRaw);
@@ -392,6 +422,7 @@ export function parseMessageSegments(
             seq,
             label: match[0],
             navigable,
+            ...alias,
           });
           lastIndex = idx + match[0].length;
           continue;
@@ -401,6 +432,7 @@ export function parseMessageSegments(
         type: 'channel',
         value: name,
         navigable,
+        ...alias,
       });
       lastIndex = idx + match[0].length;
     }

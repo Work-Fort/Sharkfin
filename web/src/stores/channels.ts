@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup } from 'solid-js';
-import type { SharkfinClient, Channel, ChannelArchived, ChannelRenamed, ChannelStarred, DM } from '@workfort/sharkfin-client';
+import type {
+  SharkfinClient,
+  Channel,
+  ChannelAliasesUpdated,
+  ChannelArchived,
+  ChannelRenamed,
+  ChannelStarred,
+  DM,
+} from '@workfort/sharkfin-client';
+
+/**
+ * A channel's aliases after a rename from `oldName` to `newName`: the old name joins the list and
+ * the new one leaves it (a round trip a -> b -> a), deduplicated. A server-supplied list wins.
+ */
+function renamedAliases(ch: Channel, ev: ChannelRenamed): string[] {
+  if (Array.isArray(ev.aliases)) return ev.aliases;
+  const newKey = ev.newName.toLowerCase();
+  const oldKey = ev.oldName.toLowerCase();
+  const next = (ch.aliases ?? []).filter((a) => a.toLowerCase() !== newKey);
+  if (oldKey !== newKey && !next.some((a) => a.toLowerCase() === oldKey)) next.push(oldKey);
+  return next.sort();
+}
 
 export function createChannelStore(client: SharkfinClient) {
   const [channels, setRawChannels] = createSignal<Channel[]>([]);
@@ -127,7 +148,7 @@ export function createChannelStore(client: SharkfinClient) {
     setRawChannels((prev) =>
       prev.map((ch) =>
         (ev.uuid && ch.uuid === ev.uuid) || ch.name === ev.oldName
-          ? { ...ch, name: ev.newName, uuid: ev.uuid || ch.uuid }
+          ? { ...ch, name: ev.newName, uuid: ev.uuid || ch.uuid, aliases: renamedAliases(ch, ev) }
           : ch,
       ),
     );
@@ -154,16 +175,27 @@ export function createChannelStore(client: SharkfinClient) {
     }
     client.channels().then(setChannels).catch(() => {});
   };
+  const onAliases = (raw: unknown) => {
+    const ev = raw as ChannelAliasesUpdated;
+    const aliases = Array.isArray(ev.aliases) ? ev.aliases : [];
+    setRawChannels((prev) =>
+      prev.map((ch) =>
+        (ev.uuid && ch.uuid === ev.uuid) || (!ev.uuid && ch.name === ev.name) ? { ...ch, aliases } : ch,
+      ),
+    );
+  };
   const onStarred = (raw: unknown) => {
     const ev = raw as ChannelStarred;
     applyStar(ev, ev.starred);
   };
   client.on?.('channel.starred', onStarred);
   client.on?.('channel.renamed', onRenamed);
+  client.on?.('channel.aliases', onAliases);
   client.on?.('channel.archived', onArchived);
   onCleanup(() => {
     client.off?.('channel.starred', onStarred);
     client.off?.('channel.renamed', onRenamed);
+    client.off?.('channel.aliases', onAliases);
     client.off?.('channel.archived', onArchived);
   });
 

@@ -19,6 +19,7 @@ interface MessageAreaProps {
   usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
+  channelAliases?: ReadonlyMap<string, string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   onInsertReference?: (ref: string) => void;
@@ -726,6 +727,7 @@ export function MessageArea(props: MessageAreaProps) {
                     usersByName={props.usersByName}
                     handlesBySlug={props.handlesBySlug}
                     knownChannels={props.knownChannels}
+                    channelAliases={props.channelAliases}
                     onSelectChannel={props.onSelectChannel}
                     onNavigateDeepLink={props.onNavigateDeepLink}
                     onInsertReference={props.onInsertReference}

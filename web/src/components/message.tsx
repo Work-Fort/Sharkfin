@@ -122,6 +122,8 @@ interface MessageProps {
   usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
+  /** Former channel names (lowercase) -> live name, for links to renamed channels. */
+  channelAliases?: ReadonlyMap<string, string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   onInsertReference?: (ref: string) => void;
@@ -411,7 +413,7 @@ export function Message(props: MessageProps) {
     // knownUsers is a new set on every presence event. Keep the rendered segments
     // when they come out the same, or an open mention card would be torn down.
     const segments = createMemo(
-      () => parseMessageSegments(text, props.knownUsers, props.knownChannels),
+      () => parseMessageSegments(text, props.knownUsers, props.knownChannels, props.channelAliases),
       { equals: sameSegments },
     );
     return (
@@ -463,7 +465,8 @@ export function Message(props: MessageProps) {
                 <button
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link"
-                  onClick={() => props.onSelectChannel?.(seg.value)}
+                  title={seg.canonical ? `Renamed to #${seg.canonical}` : undefined}
+                  onClick={() => props.onSelectChannel?.(seg.canonical ?? seg.value)}
                 >
                   #{seg.value}
                 </button>
@@ -479,7 +482,8 @@ export function Message(props: MessageProps) {
                 <button
                   type="button"
                   class="sf-channel-ref sf-channel-ref--link"
-                  onClick={() => props.onNavigateDeepLink?.({ channel: seg.channel, seq: seg.seq })}
+                  title={seg.canonical ? `Renamed to #${seg.canonical}` : undefined}
+                  onClick={() => props.onNavigateDeepLink?.({ channel: seg.canonical ?? seg.channel, seq: seg.seq })}
                 >
                   {seg.label}
                 </button>

@@ -9,6 +9,7 @@ import {
   filterUsers,
   bodyMentionsUser,
   parseMessageSegments,
+  buildChannelAliasMap,
 } from '../../src/lib/mentions';
 
 describe('detectTrigger', () => {
@@ -313,5 +314,52 @@ describe('bodyMentionsUser', () => {
   it('escapes regex characters in usernames', () => {
     expect(bodyMentionsUser('hi @a.b', 'a.b')).toBe(true);
     expect(bodyMentionsUser('hi @axb', 'a.b')).toBe(false);
+  });
+});
+
+describe('channel aliases (renamed channels)', () => {
+  const channels: Channel[] = [
+    { uuid: 'u1', name: 'sharkfin', public: true, member: true, aliases: ['agent-sharkfin', 'sf-old'] },
+    { uuid: 'u2', name: 'general', public: true, member: true },
+  ];
+
+  it('maps lowercase aliases to canonical live names', () => {
+    const map = buildChannelAliasMap(channels);
+    expect(map.get('agent-sharkfin')).toBe('sharkfin');
+    expect(map.get('sf-old')).toBe('sharkfin');
+    expect(map.has('general')).toBe(false);
+  });
+
+  it('a live name wins over an alias of the same name', () => {
+    const map = buildChannelAliasMap([
+      ...channels,
+      { uuid: 'u3', name: 'sf-old', public: true, member: true },
+    ]);
+    expect(map.has('sf-old')).toBe(false);
+  });
+
+  it('resolves #alias and #alias#seq to the canonical channel, keeping the written text', () => {
+    const knownChannels = new Set(['sharkfin', 'general']);
+    const segs = parseMessageSegments(
+      'See #agent-sharkfin, #Agent-Sharkfin#12, #sf-old/3, #general and #nope#4',
+      undefined,
+      knownChannels,
+      buildChannelAliasMap(channels),
+    );
+    expect(segs).toEqual([
+      { type: 'text', value: 'See ' },
+      { type: 'channel', value: 'agent-sharkfin', navigable: true, canonical: 'sharkfin' },
+      { type: 'text', value: ', ' },
+      { type: 'message-ref', channel: 'Agent-Sharkfin', seq: 12, label: '#Agent-Sharkfin#12', navigable: true, canonical: 'sharkfin' },
+      { type: 'text', value: ', ' },
+      { type: 'message-ref', channel: 'sf-old', seq: 3, label: '#sf-old/3', navigable: true, canonical: 'sharkfin' },
+      { type: 'text', value: ', ' },
+      { type: 'channel', value: 'general', navigable: true },
+      { type: 'text', value: ' and #nope#4' },
+    ]);
+  });
+
+  it('does not offer aliases in # autocomplete', () => {
+    expect(filterChannels(channels, 'agent').map((c) => c.name)).toEqual([]);
   });
 });

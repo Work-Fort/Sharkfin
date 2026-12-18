@@ -83,10 +83,49 @@ describe('createChannelStore', () => {
     });
 
     expect(store.channels()).toEqual([
-      { uuid: 'uuid-1', name: 'ops', public: true, member: true },
+      { uuid: 'uuid-1', name: 'ops', public: true, member: true, aliases: ['agent-ops'] },
       { uuid: 'uuid-2', name: 'general', public: true, member: true },
     ]);
     expect(store.activeChannel()).toBe('ops');
+  });
+
+  it('records the old name as an alias on channel.renamed and drops a reused one', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'agent-ops', public: true, member: true, aliases: ['ops'] },
+    ]);
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    await flushPromises();
+
+    // a -> b -> a: the new name leaves the alias list, the old one joins it.
+    client._emit('channel.renamed', { id: 1, uuid: 'uuid-1', oldName: 'agent-ops', newName: 'ops' });
+    expect(store.channels()[0]).toEqual({
+      uuid: 'uuid-1', name: 'ops', public: true, member: true, aliases: ['agent-ops'],
+    });
+    client._emit('channel.renamed', { id: 1, uuid: 'uuid-1', oldName: 'ops', newName: 'Infra-Ops' });
+    expect(store.channels()[0].aliases).toEqual(['agent-ops', 'ops']);
+    // A server-supplied list wins.
+    client._emit('channel.renamed', { id: 1, uuid: 'uuid-1', oldName: 'Infra-Ops', newName: 'infra', aliases: ['x', 'infra-ops'] });
+    expect(store.channels()[0].aliases).toEqual(['x', 'infra-ops']);
+  });
+
+  it('replaces aliases on channel.aliases', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'ops', public: true, member: true },
+    ]);
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    await flushPromises();
+    client._emit('channel.aliases', { id: 1, uuid: 'uuid-1', name: 'ops', aliases: ['agent-ops'] });
+    expect(store.channels()[0].aliases).toEqual(['agent-ops']);
+    client._emit('channel.aliases', { id: 1, uuid: 'uuid-1', name: 'ops', aliases: [] });
+    expect(store.channels()[0].aliases).toEqual([]);
   });
 
   it('resolves offline-renamed active channel by UUID on setChannels and falls back when removed', async () => {
