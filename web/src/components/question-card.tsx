@@ -3,7 +3,11 @@
 import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
 import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
-import { formatFullTimestamp, formatTime } from '../lib/date';
+import { formatFullTimestamp, formatLocalizedTimestamp, formatTime } from '../lib/date';
+import type { DeepLinkTarget } from '../lib/deeplink';
+import { parseMarkdown } from '../lib/markdown';
+import { parseMessageSegments } from '../lib/mentions';
+import { splitTimestamps } from '../lib/timestamps';
 import {
   ATTACHMENT_SCHEME,
   QUESTION_SURFACE_ID,
@@ -14,20 +18,26 @@ import {
   type AnswerOutcome,
 } from '../lib/question';
 import { QuestionImage, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { InlineNodes, MarkdownContent } from './markdown-content';
 
-type SurfaceModule = typeof import('@voidable/a2ui');
+type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox');
 type SurfaceElement = HTMLElement & {
   payload: unknown;
   strict: boolean;
   allowPasswordFields: boolean;
   renderers?: Record<string, unknown>;
+  markdownRenderer?: (text: string, node: { componentId: string }) => Node;
   updateComplete?: Promise<unknown>;
 };
 
 let loading: Promise<SurfaceModule> | null = null;
 /** Loads the A2UI surface the first time a question is on screen, so Chat doesn't open more slowly. */
 export function loadQuestionSurface(): Promise<SurfaceModule> {
-  loading ??= Promise.all([import('@voidable/a2ui'), import('@voidable/a2ui/styles.css')]).then(([m]) => m);
+  loading ??= Promise.all([
+    import('@voidable/a2ui'),
+    import('../lib/question-checkbox'),
+    import('@voidable/a2ui/styles.css'),
+  ]).then(([m, checkbox]) => ({ ...m, ...checkbox }));
   loading.catch(() => {
     loading = null;
   });
@@ -48,7 +58,75 @@ export interface QuestionCardProps {
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
   /** The plain text, shown until the card has loaded, or if it can't be shown. */
   fallback: JSX.Element;
+  /** Message's rich text (mentions, #channel refs, timestamps) for text runs of the question and locked options. */
+  renderText?: (text: string) => JSX.Element;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
+
+/**
+ * Mentions, #channel and #channel#seq refs and timestamps drawn as in a message, but none of them
+ * interactive: for an option's text inside its button or checkbox, which must hold no other control.
+ */
+function inertRichText(text: string): JSX.Element {
+  return parseMessageSegments(text).map((seg) => {
+    if (seg.type === 'mention') return <span class="sf-mention">@{seg.value}</span>;
+    if (seg.type === 'channel') return <span class="sf-channel-ref">#{seg.value}</span>;
+    if (seg.type === 'message-ref') return <span class="sf-channel-ref">{seg.label}</span>;
+    return splitTimestamps(seg.value).map((part) =>
+      part.type === 'timestamp' ? (
+        <time class="sf-timestamp" datetime={part.value}>
+          {formatLocalizedTimestamp(part.value)}
+        </time>
+      ) : (
+        part.value
+      ),
+    );
+  }) as unknown as JSX.Element;
+}
+
+/** The answer in the card's note, its options' Markdown formatted as on the card. */
+function AnswerText(props: { text: string; renderText?: (text: string) => JSX.Element; onNavigateDeepLink?: (target: DeepLinkTarget) => void }) {
+  const blocks = createMemo(() => parseMarkdown(props.text));
+  return (
+    <Show when={blocks().length === 1 && blocks()[0]!.type === 'paragraph' && blocks()[0]} fallback={props.text}>
+      {(b) => (
+        <span class="sf-question__md">
+          <InlineNodes
+            nodes={(b() as Extract<ReturnType<typeof parseMarkdown>[number], { type: 'paragraph' }>).children}
+            renderText={props.renderText}
+            onNavigateDeepLink={props.onNavigateDeepLink}
+          />
+        </span>
+      )}
+    </Show>
+  );
+}
+
+/** Component IDs whose text sits inside a control: a Button's child, a CheckBox's label. */
+function controlTextIds(payload: unknown[]): Set<string> {
+  const ids = new Set<string>();
+  for (const m of payload as { updateComponents?: { components?: Record<string, unknown>[] } }[]) {
+    for (const c of m.updateComponents?.components ?? []) {
+      if (c.component === 'Button' && typeof c.child === 'string') ids.add(c.child);
+      if (c.component === 'CheckBox' && typeof c.id === 'string') ids.add(c.id);
+    }
+  }
+  return ids;
+}
+
+/** Keys of the texts a payload shows, to drop rendered text that is no longer on the card. */
+function textKeys(payload: unknown[]): Set<string> {
+  const inert = controlTextIds(payload);
+  const keys = new Set<string>();
+  for (const m of payload as { updateComponents?: { components?: Record<string, unknown>[] } }[]) {
+    for (const c of m.updateComponents?.components ?? []) {
+      const text = c.component === 'Text' ? c.text : c.component === 'CheckBox' ? c.label : undefined;
+      if (typeof text === 'string') keys.add(textKey(c.id as string, text, inert.has(c.id as string)));
+    }
+  }
+  return keys;
+}
+const textKey = (id: string, text: string, inert: boolean) => `${inert ? 'i' : 'r'}\u0000${id}\u0000${text}`;
 
 function errorText(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -121,6 +199,49 @@ export function QuestionCard(props: QuestionCardProps) {
     return node;
   }
 
+  // Markdown of the question and options: Solid roots in hosts the surface's markdownRenderer hands back,
+  // kept per component and text so a re-render reuses them, disposed once their text leaves the card.
+  const texts = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  onCleanup(() => {
+    for (const t of texts.values()) t.dispose();
+    texts.clear();
+  });
+  let inertIds = new Set<string>();
+  function markdown(text: string, node: { componentId: string }): Node {
+    const inert = inertIds.has(node.componentId);
+    const key = textKey(node.componentId, text, inert);
+    const cached = texts.get(key);
+    if (cached) return cached.node;
+    const blocks = parseMarkdown(text);
+    const inline = blocks.length === 0 || (blocks.length === 1 && blocks[0]!.type === 'paragraph');
+    const host = document.createElement(inline || inert ? 'span' : 'div');
+    host.className = 'sf-question__md';
+    const dispose = render(() => {
+      if (inline) {
+        const nodes = blocks[0]?.type === 'paragraph' ? blocks[0].children : [];
+        return inert ? (
+          <InlineNodes nodes={nodes} renderText={inertRichText} inert />
+        ) : (
+          <InlineNodes nodes={nodes} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+        );
+      }
+      // Inside a control only a line fits: anything more stays as written.
+      if (inert) return text;
+      return <MarkdownContent content={text} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />;
+    }, host);
+    texts.set(key, { node: host, dispose });
+    return host;
+  }
+  /** Disposes rendered text the shown payload no longer has. */
+  function pruneTexts(p: unknown[]): void {
+    const keep = textKeys(p);
+    for (const [key, t] of texts) {
+      if (keep.has(key)) continue;
+      t.dispose();
+      texts.delete(key);
+    }
+  }
+
   let surface: SurfaceElement | undefined;
   // The payload the surface shows now.
   let applied: unknown[] | undefined;
@@ -140,7 +261,9 @@ export function QuestionCard(props: QuestionCardProps) {
             }
             return mod.defaultRenderers.Image(node as never, ctx as never, depth);
           },
+          CheckBox: mod.markdownCheckBox,
         };
+        el.markdownRenderer = markdown;
         el.addEventListener('void-a2ui-error', () => setFailed(true));
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
@@ -148,6 +271,7 @@ export function QuestionCard(props: QuestionCardProps) {
         });
         surface = el;
         applied = payload();
+        inertIds = controlTextIds(applied);
         el.payload = applied;
         host.appendChild(el);
         void Promise.resolve(el.updateComplete).then(() => setReady(true));
@@ -162,8 +286,13 @@ export function QuestionCard(props: QuestionCardProps) {
       // A change that came meanwhile is applied when the viewer closes.
       if (!surface || open || p === applied) return;
       applied = p;
+      inertIds = controlTextIds(p);
       // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
       surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
+      const shown = surface;
+      void Promise.resolve(shown.updateComplete).then(() => {
+        if (surface === shown && applied === p) pruneTexts(p);
+      });
     },
   );
 
@@ -229,7 +358,7 @@ export function QuestionCard(props: QuestionCardProps) {
                   at {formatTime(r().respondedAt)}
                 </time>
               </Show>
-              : {describeAnswer(props.prompt, r())}
+              : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
             </p>
           )}
         </Show>

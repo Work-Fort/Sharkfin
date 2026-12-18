@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createSignal, flush } from 'solid-js';
+import { createSignal, flush, onCleanup } from 'solid-js';
 import { render } from '@solidjs/web';
 import '@voidable/ui';
 
@@ -295,5 +295,125 @@ describe('QuestionCard pictures', () => {
     first.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
     flush();
     expect(writes).toHaveLength(1);
+  });
+});
+
+// Markdown in questions and options (#sharkfin#1460): formatted like messages, not raw backticks.
+describe('QuestionCard Markdown', () => {
+  const md: Prompt = {
+    kind: 'question',
+    mode: 'single',
+    question: 'Ship `@workfort/proto` **now** or _later_? See [notes](https://example.com/notes), #general#12 and @ann.',
+    options: [
+      { id: 'A', label: 'Ship `@workfort/proto` **first**' },
+      { id: 'B', label: 'Read [the notes](https://example.com/x) in #general' },
+    ],
+    for: ['kazw'],
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const question = (el: HTMLElement) => el.querySelector('.sf-question__surface p.void-a2ui-text')!;
+  const optionButton = (el: HTMLElement, id: string) =>
+    [...el.querySelectorAll('void-button')].find((b) => b.textContent?.trim().startsWith(`${id}:`))!;
+  /** A stand-in for Message's rich text: wraps each text run so the test can see where it is used. */
+  const renderText = (text: string) => <span class="rich">{text}</span>;
+
+  it('renders the question with inline code, bold, italic and safe links (interactive single choice)', async () => {
+    const el = await mount({ prompt: md, onAnswer: vi.fn(), renderText });
+    await vi.waitFor(() => expect(question(el)?.querySelector('code')).not.toBeNull());
+    const q = question(el);
+    expect(q.querySelector('code')!.textContent).toBe('@workfort/proto');
+    expect(q.querySelector('strong')!.textContent).toBe('now');
+    expect(q.querySelector('em')!.textContent).toBe('later');
+    const a = q.querySelector('a')!;
+    expect(a.getAttribute('href')).toBe('https://example.com/notes');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(q.textContent).not.toContain('`');
+    expect(q.textContent).not.toContain('**');
+    // Message's rich text (mentions, #channel refs, timestamps) runs on the question's text.
+    expect(q.querySelector('.rich')).not.toBeNull();
+  });
+
+  it('formats option labels inside buttons without nested links or buttons, and a click still chooses', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ prompt: md, onAnswer, renderText });
+    await vi.waitFor(() => expect(optionButton(el, 'A')?.querySelector('code')).toBeTruthy());
+    const a = optionButton(el, 'A');
+    expect(a.querySelector('code')!.textContent).toBe('@workfort/proto');
+    expect(a.querySelector('strong')!.textContent).toBe('first');
+    expect(a.textContent).not.toContain('`');
+    const b = optionButton(el, 'B');
+    expect(b.textContent).toContain('the notes');
+    expect(b.textContent).not.toContain('](');
+    for (const btn of [a, b]) expect(btn.querySelector('a, button, [tabindex], .rich')).toBeNull();
+    expect(b.querySelector('.sf-channel-ref')?.textContent).toBe('#general');
+    // Clicking the formatted text inside the button chooses the option.
+    (a.querySelector('code') as HTMLElement).click();
+    await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] }));
+  });
+
+  it('formats checkbox labels (several)', async () => {
+    const el = await mount({ prompt: { ...md, mode: 'multi' }, onAnswer: vi.fn(), renderText });
+    await vi.waitFor(() => expect(el.querySelector('void-checkbox code')).not.toBeNull());
+    const boxes = [...el.querySelectorAll('void-checkbox')];
+    expect(boxes[0]!.querySelector('code')!.textContent).toBe('@workfort/proto');
+    expect(boxes[0]!.textContent).not.toContain('`');
+    for (const box of boxes) expect(box.querySelector('a, button')).toBeNull();
+  });
+
+  it('formats read-only and answered options', async () => {
+    const el = await mount({
+      prompt: md,
+      onAnswer: vi.fn(),
+      renderText,
+      responses: [{ messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' }],
+    });
+    await vi.waitFor(() => expect(el.querySelectorAll('.sf-question__surface code').length).toBeGreaterThanOrEqual(2));
+    const surface = el.querySelector('.sf-question__surface')!;
+    expect(surface.textContent).toContain('(chosen)');
+    expect(surface.textContent).not.toContain('`');
+    expect(surface.querySelector('void-button')).toBeNull();
+    // The note under the card shows the chosen option formatted too.
+    expect(el.querySelector('[role="status"] code')?.textContent).toBe('@workfort/proto');
+    expect(el.querySelector('[role="status"]')!.textContent).not.toContain('`');
+    const ro = await (async () => {
+      dispose?.();
+      document.body.innerHTML = '';
+      return mount({ prompt: md, currentUsername: 'bob', onAnswer: vi.fn(), renderText });
+    })();
+    await vi.waitFor(() => expect(ro.querySelectorAll('.sf-question__surface code').length).toBeGreaterThanOrEqual(2));
+    expect(ro.querySelector('.sf-question__surface')!.textContent).not.toContain('`');
+  });
+
+  it('keeps unsafe links and raw HTML inert', async () => {
+    const xss: Prompt = {
+      ...md,
+      question: 'Click [me](javascript:alert(1)) <img src=x onerror="window.__xss=1"> <script>window.__xss=2</script>',
+      options: [
+        { id: 'A', label: '[data](data:text/html,<script>alert(1)</script>) <img src=x onerror="window.__xss=3">' },
+        { id: 'B', label: 'Fine' },
+      ],
+    };
+    const el = await mount({ prompt: xss, onAnswer: vi.fn(), renderText });
+    await vi.waitFor(() => expect(question(el)?.textContent).toContain('Click'));
+    await settle();
+    const surface = el.querySelector('.sf-question__surface')!;
+    expect(surface.querySelector('img, script')).toBeNull();
+    for (const a of surface.querySelectorAll('a')) expect(a.getAttribute('href') ?? '').not.toMatch(/^(javascript|data):/i);
+    expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+  });
+
+  it('disposes the rendered text when the card goes away', async () => {
+    let live = 0;
+    const counting = (text: string) => {
+      live++;
+      onCleanup(() => live--);
+      return <span>{text}</span>;
+    };
+    const el = await mount({ prompt: md, onAnswer: vi.fn(), renderText: counting });
+    await vi.waitFor(() => expect(question(el)?.querySelector('code')).not.toBeNull());
+    expect(live).toBeGreaterThan(0);
+    dispose?.();
+    dispose = undefined;
+    expect(live).toBe(0);
   });
 });
