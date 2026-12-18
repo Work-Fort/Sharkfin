@@ -63,8 +63,8 @@ async function expectJumped(page: Page, inScope = false) {
   const target = page.locator(`.sf-msg[data-message-seq="${targetSeq}"]`);
   await expect(page.locator('.sf-feed__header')).toHaveCount(0);
   if (inScope) {
-    // Scope keeps /forts/<fort>/chat clean: a deep link left there would replay on reload (#scope#924).
-    await expect(page).toHaveURL(/\/forts\/[^/?#]+\/chat$/);
+    // Under Scope only ?channel= stays: a message link left there would replay on reload (#scope#924, #sharkfin#1686).
+    await expect(page).toHaveURL(new RegExp(`/forts/[^/?#]+/chat\\?channel=${TARGET}$`));
   } else {
     await expect(page).toHaveURL(new RegExp(`[?&]channel=${TARGET}&seq=${targetSeq}`));
   }

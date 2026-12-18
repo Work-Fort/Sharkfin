@@ -132,6 +132,8 @@ describe('SharkfinChat', () => {
     while (disposers.length > 0) {
       disposers.pop()?.();
     }
+    // Chat keeps the page URL in step with where the reader is (lib/nav-history): start each test clean.
+    window.history.replaceState(null, '', '/');
   });
 
   beforeEach(() => {

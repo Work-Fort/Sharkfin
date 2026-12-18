@@ -113,8 +113,8 @@ test('a remount of the chat by Scope does not replay the deep link it was opened
   await expect(page.getByText('the other channel')).toBeVisible();
   await expect(page.locator('.sf-msg--highlighted')).toHaveCount(0);
 
-  // Scope keeps /forts/<fort>/chat clean: the applied deep link is gone from the page URL (#scope#924).
-  expect(new URL(page.url()).search).not.toMatch(/seq=|channel=|message_id=/);
+  // Under Scope the applied message link is gone from the page URL; only the open channel stays (#scope#924, #sharkfin#1686).
+  expect(new URL(page.url()).search).toBe(`?channel=${second}`);
   // Scope remounts the chat with the same route.
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -140,7 +140,8 @@ test('a remount of the chat by Scope does not replay the deep link it was opened
   await expect(page.locator('void-compose-input')).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page.locator('.sf-msg--highlighted')).toHaveCount(0);
-  expect(new URL(page.url()).search).not.toMatch(/seq=|channel=|message_id=/);
+  await expect(page.getByText('the other channel')).toBeVisible();
+  expect(new URL(page.url()).search).toBe(`?channel=${second}`);
 });
 
 // The caret stays where the writer put it (#sharkfin#1571): live messages here and elsewhere and a

@@ -322,26 +322,32 @@ export function scopeChatBasePath(pathname?: string): string | null {
   return match ? match[1] : null;
 }
 
-const DEEP_LINK_PARAMS = ['channel', 'seq', 'message_id', 'messageId'];
+/** One-shot message params: under Scope they never stay in the page URL (`?channel=` does). */
+const MESSAGE_LINK_PARAMS = ['seq', 'message_id', 'messageId'];
 
 /**
- * The page URL under Scope's chat mount without its deep link (`?channel=`, `&seq=`,
- * `&message_id=`, a `/c/<channel>/<seq>` path or a `#msg-<id>` hash), or null when the page is
- * not under Scope or carries no deep link. Scope keeps `/forts/<fort>/chat` clean: a deep link left
- * there would be replayed by a full reload (#scope#924).
+ * The page URL under Scope's chat mount without its one-shot message link (`&seq=`,
+ * `&message_id=`, a `/c/<channel>/<seq>` path or a `#msg-<id>` hash), or null when the page is not
+ * under Scope or carries none. `?channel=` stays (a `/c/<channel>/<seq>` path becomes it), so a
+ * reload reopens the conversation, but a reload must never jump back to an old message
+ * (#scope#924, #sharkfin#1686); the message lives on in Chat's history state instead.
  */
 export function scopeCleanUrl(loc: Pick<Location, 'pathname' | 'search' | 'hash'>): string | null {
   const base = scopeChatBasePath(loc.pathname);
   if (!base) return null;
   let changed = false;
   let pathname = loc.pathname;
-  const rest = pathname.slice(base.length);
-  if (rest && rest !== '/' && parseRouteString(pathname)) {
-    pathname = base;
-    changed = true;
-  }
   const params = new URLSearchParams(loc.search);
-  for (const key of DEEP_LINK_PARAMS) {
+  const rest = pathname.slice(base.length);
+  if (rest && rest !== '/') {
+    const pathTarget = parseRouteString(pathname);
+    if (pathTarget) {
+      pathname = base;
+      changed = true;
+      if (pathTarget.channel && !params.has('channel')) params.set('channel', pathTarget.channel);
+    }
+  }
+  for (const key of MESSAGE_LINK_PARAMS) {
     if (params.has(key)) {
       params.delete(key);
       changed = true;
