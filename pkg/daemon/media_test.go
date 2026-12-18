@@ -643,3 +643,119 @@ func TestMediaUploadRemovesTempFile(t *testing.T) {
 		require.Zero(t, tempFiles())
 	})
 }
+
+func TestMediaNonImageAttachmentsUseAVTTL(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	binary := make([]byte, 256)
+	for i := range binary {
+		binary[i] = byte(i)
+	}
+	for _, tc := range []struct {
+		name, ct string
+		data     []byte
+	}{
+		{"blob.bin", "application/octet-stream", binary},
+		{"notes.txt", "text/plain", bytes.Repeat([]byte("sharkfin "), 64)},
+	} {
+		code, att := f.upload(t, "alice", "open", tc.name, tc.ct, tc.data)
+		require.Equal(t, http.StatusCreated, code, tc.name)
+		exp, err := time.Parse(time.RFC3339, att.URLExpiresAt)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, time.Until(exp), DefaultMediaAVTTL-time.Minute, "%s (%s)", tc.name, att.ContentType)
+	}
+	_, img := f.upload(t, "alice", "open", "a.png", "image/png", testPNG(t, 2, 2))
+	exp, err := time.Parse(time.RFC3339, img.URLExpiresAt)
+	require.NoError(t, err)
+	require.Less(t, time.Until(exp), DefaultMediaAVTTL, "images stay on the short TTL")
+
+	m := &MediaService{cfg: MediaConfig{ImageTTL: DefaultMediaImageTTL, AVTTL: DefaultMediaAVTTL}}
+	for _, ct := range []string{"application/octet-stream", "application/pdf", "application/zip",
+		"application/vnd.android.package-archive", "text/plain", "video/mp4", "audio/ogg", ""} {
+		require.Equal(t, DefaultMediaAVTTL, m.ttlFor(ct), ct)
+	}
+	for _, ct := range []string{"image/png", "image/jpeg", "image/gif", "image/webp"} {
+		require.Equal(t, DefaultMediaImageTTL, m.ttlFor(ct), ct)
+	}
+}
+
+// checkIfRange exercises Range/If-Range/If-None-Match against a served URL.
+func checkIfRange(t *testing.T, f *mediaFixture, u string, data []byte) {
+	t.Helper()
+	rec := f.do("", http.MethodGet, u, nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	etag := rec.Header().Get("ETag")
+	lastMod := rec.Header().Get("Last-Modified")
+	require.True(t, strings.HasPrefix(etag, `"`), "strong ETag, got %q", etag)
+	require.NotEmpty(t, lastMod, "Last-Modified")
+
+	partial := func(name string, hdr map[string]string) {
+		t.Helper()
+		rec := f.do("", http.MethodGet, u, nil, hdr)
+		require.Equal(t, http.StatusPartialContent, rec.Code, name)
+		require.Equal(t, data[2:6], rec.Body.Bytes(), name)
+		require.Equal(t, fmt.Sprintf("bytes 2-5/%d", len(data)), rec.Header().Get("Content-Range"), name)
+		require.Equal(t, etag, rec.Header().Get("ETag"), name)
+	}
+	full := func(name string, hdr map[string]string) {
+		t.Helper()
+		rec := f.do("", http.MethodGet, u, nil, hdr)
+		require.Equal(t, http.StatusOK, rec.Code, name)
+		require.Equal(t, data, rec.Body.Bytes(), name)
+		require.Empty(t, rec.Header().Get("Content-Range"), name)
+		require.Equal(t, etag, rec.Header().Get("ETag"), name)
+	}
+
+	partial("range only", map[string]string{"Range": "bytes=2-5"})
+	partial("matching etag", map[string]string{"Range": "bytes=2-5", "If-Range": etag})
+	full("stale etag", map[string]string{"Range": "bytes=2-5", "If-Range": `"stale"`})
+	full("weak etag", map[string]string{"Range": "bytes=2-5", "If-Range": "W/" + etag})
+	partial("matching date", map[string]string{"Range": "bytes=2-5", "If-Range": lastMod})
+	full("stale date", map[string]string{"Range": "bytes=2-5", "If-Range": "Mon, 02 Jan 2006 15:04:05 GMT"})
+	full("garbage", map[string]string{"Range": "bytes=2-5", "If-Range": "not-a-validator"})
+
+	rec = f.do("", http.MethodGet, u, nil, map[string]string{"If-None-Match": etag})
+	require.Equal(t, http.StatusNotModified, rec.Code)
+	require.Equal(t, etag, rec.Header().Get("ETag"))
+	require.Empty(t, rec.Header().Get("Content-Type"))
+	require.Empty(t, rec.Body.Bytes())
+}
+
+func TestMediaIfRangeFS(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	data := bytes.Repeat([]byte("0123456789"), 50)
+	code, att := f.upload(t, "alice", "open", "big.bin", "application/octet-stream", data)
+	require.Equal(t, http.StatusCreated, code)
+	checkIfRange(t, f, att.URL, data)
+}
+
+func TestMediaIfRangeS3(t *testing.T) {
+	backend := s3mem.New()
+	require.NoError(t, backend.CreateBucket("media"))
+	srv := httptest.NewServer(gofakes3.New(backend).Server())
+	t.Cleanup(srv.Close)
+	s3store, err := media.NewS3Store(media.S3Config{Config: s3util.Config{
+		Bucket: "media", Region: "us-east-1", Endpoint: srv.URL, AccessKey: "AKIATEST", SecretKey: "secret",
+	}})
+	require.NoError(t, err)
+
+	t.Run("proxy", func(t *testing.T) {
+		f := newMediaFixture(t, s3store, MediaConfig{S3Proxy: true})
+		data := bytes.Repeat([]byte("0123456789"), 50)
+		code, att := f.upload(t, "alice", "open", "big.bin", "application/octet-stream", data)
+		require.Equal(t, http.StatusCreated, code)
+		require.True(t, strings.HasPrefix(att.URL, "/media/"))
+		checkIfRange(t, f, att.URL, data)
+	})
+
+	t.Run("presigned non-image uses AV TTL", func(t *testing.T) {
+		f := newMediaFixture(t, s3store, MediaConfig{})
+		code, att := f.upload(t, "alice", "open", "app.bin", "application/octet-stream", bytes.Repeat([]byte("x"), 100))
+		require.Equal(t, http.StatusCreated, code)
+		u, err := url.Parse(att.URL)
+		require.NoError(t, err)
+		var secs int
+		_, err = fmt.Sscanf(u.Query().Get("X-Amz-Expires"), "%d", &secs)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, secs, int(DefaultMediaAVTTL/time.Second))
+	})
+}
