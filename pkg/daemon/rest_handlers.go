@@ -237,6 +237,53 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+// channelResp is the metadata-only JSON shape of a channel shared by
+// GET /api/v1/channels and GET /api/v1/channels/{channel}.
+type channelResp struct {
+	ID          int64    `json:"id"`
+	UUID        string   `json:"uuid"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name,omitempty"`
+	ParentID    *int64   `json:"parent_id,omitempty"`
+	ParentUUID  string   `json:"parent_uuid,omitempty"`
+	ParentName  string   `json:"parent_name,omitempty"`
+	Public      bool     `json:"public"`
+	Member      bool     `json:"member"`
+	NotifyLevel string   `json:"notify_level,omitempty"`
+	Archived    bool     `json:"archived"`
+	ArchivedAt  string   `json:"archived_at,omitempty"`
+	ArchivedBy  string   `json:"archived_by,omitempty"`
+	Starred     bool     `json:"starred,omitempty"`
+	Aliases     []string `json:"aliases,omitempty"`
+}
+
+func newChannelResp(ch domain.ChannelWithMembership) channelResp {
+	nl := ""
+	if ch.Member {
+		nl = ch.NotifyLevel
+	}
+	item := channelResp{
+		ID:          ch.ID,
+		UUID:        ch.UUID,
+		Name:        ch.Name,
+		DisplayName: ch.DisplayName,
+		ParentID:    ch.ParentID,
+		ParentUUID:  ch.ParentUUID,
+		ParentName:  ch.ParentName,
+		Public:      ch.Public,
+		Member:      ch.Member,
+		NotifyLevel: nl,
+		Archived:    ch.IsArchived(),
+		ArchivedBy:  ch.ArchivedBy,
+		Starred:     ch.Starred,
+		Aliases:     ch.Aliases,
+	}
+	if ch.ArchivedAt != nil {
+		item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
+	}
+	return item
+}
+
 // --- GET /api/v1/channels ---
 
 func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request) {
@@ -251,23 +298,6 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list channels failed", http.StatusInternalServerError)
 		return
 	}
-	type channelResp struct {
-		ID          int64    `json:"id"`
-		UUID        string   `json:"uuid"`
-		Name        string   `json:"name"`
-		DisplayName string   `json:"display_name,omitempty"`
-		ParentID    *int64   `json:"parent_id,omitempty"`
-		ParentUUID  string   `json:"parent_uuid,omitempty"`
-		ParentName  string   `json:"parent_name,omitempty"`
-		Public      bool     `json:"public"`
-		Member      bool     `json:"member"`
-		NotifyLevel string   `json:"notify_level,omitempty"`
-		Archived    bool     `json:"archived,omitempty"`
-		ArchivedAt  string   `json:"archived_at,omitempty"`
-		ArchivedBy  string   `json:"archived_by,omitempty"`
-		Starred     bool     `json:"starred,omitempty"`
-		Aliases     []string `json:"aliases,omitempty"`
-	}
 	out := []channelResp{}
 	for _, ch := range channels {
 		if ch.IsArchived() && !includeArchived {
@@ -281,29 +311,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		nl := ""
-		if ch.Member {
-			nl = ch.NotifyLevel
-		}
-		item := channelResp{
-			ID:          ch.ID,
-			UUID:        ch.UUID,
-			Name:        ch.Name,
-			DisplayName: ch.DisplayName,
-			ParentID:    ch.ParentID,
-			ParentUUID:  ch.ParentUUID,
-			ParentName:  ch.ParentName,
-			Public:      ch.Public,
-			Member:      ch.Member,
-			NotifyLevel: nl,
-			Archived:    ch.IsArchived(),
-			ArchivedBy:  ch.ArchivedBy,
-			Starred:     ch.Starred,
-			Aliases:     ch.Aliases,
-		}
-		if ch.ArchivedAt != nil {
-			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
-		}
+		item := newChannelResp(ch)
 		out = append(out, item)
 	}
 	if out == nil {
@@ -346,6 +354,76 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusCreated, res)
+}
+
+// --- GET /api/v1/channels/{channel} ---
+
+// handleGetChannel returns one channel's metadata (never message content),
+// resolved by UUID, name or rename alias. Under an active policy, channel
+// "read" or "manage" is enough; without one, public channels, members and
+// holders of rename_channel may look it up.
+func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	ref := strings.TrimPrefix(strings.TrimSpace(r.PathValue("channel")), "#")
+	if ref == "" {
+		http.Error(w, "channel is required", http.StatusBadRequest)
+		return
+	}
+	ch, err := h.store.GetChannelByRef(ref)
+	if err != nil {
+		if errors.Is(err, domain.ErrChannelNotFound) {
+			http.Error(w, "channel not found", http.StatusNotFound)
+			return
+		}
+		log.Error("rest: get channel", "err", err)
+		http.Error(w, "get channel failed", http.StatusInternalServerError)
+		return
+	}
+	if ch.Type != "channel" {
+		http.Error(w, "channel not found", http.StatusNotFound)
+		return
+	}
+	isMember, notifyLevel, err := h.store.GetChannelNotifyLevel(ch.ID, identity.ID)
+	if err != nil {
+		log.Error("rest: get channel membership", "err", err)
+		http.Error(w, "get channel failed", http.StatusInternalServerError)
+		return
+	}
+	allowed := false
+	if h.policy != nil && h.policy.Current() != nil {
+		allowed = checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") ||
+			checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "manage")
+	} else {
+		allowed = ch.Public || isMember
+		if !allowed {
+			ok, err := h.store.HasPermission(identity.Username, "rename_channel")
+			if err != nil {
+				log.Error("rest: get channel permission", "err", err)
+				http.Error(w, "get channel failed", http.StatusInternalServerError)
+				return
+			}
+			allowed = ok
+		}
+	}
+	if !allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	starred, err := h.store.IsChannelStarred(ch.ID, identity.ID)
+	if err != nil {
+		log.Error("rest: get channel star", "err", err)
+		http.Error(w, "get channel failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, newChannelResp(domain.ChannelWithMembership{
+		Channel:     *ch,
+		Member:      isMember,
+		NotifyLevel: notifyLevel,
+		Starred:     starred,
+	}))
 }
 
 // --- PATCH /api/v1/channels/{channel} ---

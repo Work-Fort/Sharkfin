@@ -630,6 +630,18 @@ func (s *Store) SetChannelStarred(channelID int64, identityID string, starred bo
 	return nil
 }
 
+// IsChannelStarred reports whether identityID has starred channelID.
+func (s *Store) IsChannelStarred(channelID int64, identityID string) (bool, error) {
+	var n int
+	if err := s.db.QueryRow(
+		"SELECT COUNT(*) FROM channel_stars WHERE identity_id = $1 AND channel_id = $2",
+		identityID, channelID,
+	).Scan(&n); err != nil {
+		return false, fmt.Errorf("is channel starred: %w", err)
+	}
+	return n > 0, nil
+}
+
 // ListDMsForUser returns all DM channels the identity is a member of,
 // with the other participant's info.
 func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {

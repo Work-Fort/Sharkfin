@@ -630,3 +630,45 @@ func TestSendOptsIdempotencyAndMentions(t *testing.T) {
 		}
 	}
 }
+
+func TestRESTClientGetChannel(t *testing.T) {
+	var gotChannel string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/channels/{channel}", func(w http.ResponseWriter, r *http.Request) {
+		gotChannel = r.PathValue("channel")
+		if gotChannel == "missing" {
+			http.Error(w, "channel not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"id": 7, "uuid": "0b9f1c4e-8f2d-4c3a-9a51-6a7b2c1d0e3f", "name": "infra",
+			"public": false, "member": true, "notify_level": "mentions",
+			"archived": true, "archived_at": "2026-12-18T09:00:00Z", "archived_by": "alice",
+			"starred": true, "aliases": []string{"agent-infra"},
+			"parent_id": 3, "parent_uuid": "p-uuid", "parent_name": "ops", "display_name": "Infra",
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	ch, err := c.GetChannel(context.Background(), "agent infra/x")
+	if err != nil {
+		t.Fatalf("GetChannel: %v", err)
+	}
+	if gotChannel != "agent infra/x" {
+		t.Errorf("server saw channel %q", gotChannel)
+	}
+	if ch.ID != 7 || ch.UUID == "" || ch.Name != "infra" || ch.Public || !ch.Member ||
+		ch.NotifyLevel != "mentions" || !ch.Archived || ch.ArchivedAt != "2026-12-18T09:00:00Z" ||
+		ch.ArchivedBy != "alice" || !ch.Starred || len(ch.Aliases) != 1 || ch.Aliases[0] != "agent-infra" ||
+		ch.ParentID == nil || *ch.ParentID != 3 || ch.ParentUUID != "p-uuid" || ch.ParentName != "ops" ||
+		ch.DisplayName != "Infra" {
+		t.Errorf("channel = %+v", ch)
+	}
+
+	if _, err := c.GetChannel(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing: err = %v, want ErrNotFound", err)
+	}
+}

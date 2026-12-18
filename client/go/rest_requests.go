@@ -32,6 +32,18 @@ func (c *RESTClient) Channels(ctx context.Context) ([]Channel, error) {
 	return out, nil
 }
 
+// GetChannel returns one channel's metadata (no message content), resolved by
+// name, UUID or rename alias; the canonical name and UUID are returned. Errors
+// wrap ErrNotFound for unknown channels and DMs.
+func (c *RESTClient) GetChannel(ctx context.Context, channel string) (*Channel, error) {
+	var out Channel
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CreateChannel creates a new channel.
 func (c *RESTClient) CreateChannel(ctx context.Context, name string, public bool) error {
 	body := map[string]any{"name": name, "public": public}
