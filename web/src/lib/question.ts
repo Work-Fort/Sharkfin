@@ -5,6 +5,8 @@ import type { MessageMetadata, Prompt, PromptOption, PromptResponse } from '@wor
 /** The basic catalog Voidable's surface renders (v0.9). */
 export const QUESTION_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
 export const QUESTION_SURFACE_ID = 'question';
+/** The component holding the options: a Row when they have pictures, which the card lays out as a grid. */
+export const QUESTION_OPTIONS_ID = 'options';
 /** URL scheme the card uses for a picture option; the surface's own Image refuses relative links. */
 export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
 
@@ -110,11 +112,11 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
   }
   const hasPictures = prompt.options.some((o) => o.image);
   components.push({
-    id: 'options',
+    id: QUESTION_OPTIONS_ID,
     component: hasPictures ? 'Row' : 'Column',
     children: optionIds,
   });
-  const children = ['question', 'options'];
+  const children = ['question', QUESTION_OPTIONS_ID];
   if (multi && state.interactive) {
     components.push(
       { id: 'submit-text', component: 'Text', text: 'Submit' },

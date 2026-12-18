@@ -2,10 +2,13 @@
 // A question in chat: an A2UI card (the strict Voidable A2UI surface) built from the message's `a2ui_prompt`.
 import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
+import { html } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatTime } from '../lib/date';
 import {
   ATTACHMENT_SCHEME,
+  QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
   answerFromAction,
   buildQuestionSurface,
@@ -23,6 +26,11 @@ type SurfaceElement = HTMLElement & {
   renderers?: Record<string, unknown>;
   updateComplete?: Promise<unknown>;
 };
+
+/** A resolved A2UI component node, as the surface hands it to a renderer. */
+type ChildNode = { id: unknown; componentId: string; type: string };
+const isChildNode = (v: unknown): v is ChildNode =>
+  typeof v === 'object' && v !== null && typeof (v as ChildNode).componentId === 'string' && typeof (v as ChildNode).type === 'string';
 
 let loading: Promise<SurfaceModule> | null = null;
 /** Loads the A2UI surface the first time a question is on screen, so Chat doesn't open more slowly. */
@@ -139,6 +147,16 @@ export function QuestionCard(props: QuestionCardProps) {
               return picture(url.slice(ATTACHMENT_SCHEME.length), mod.unwrapString(props.description)) ?? '';
             }
             return mod.defaultRenderers.Image(node as never, ctx as never, depth);
+          },
+          // Picture options in shared grid tracks, so their columns line up across rows (#voidable#506);
+          // every other row (Other and its Send button) as the surface draws it.
+          Row: (node: { componentId: string }, ctx: { renderNode: (n: unknown, depth?: number) => unknown }, depth: number) => {
+            if (node.componentId !== QUESTION_OPTIONS_ID) return mod.defaultRenderers.Row(node as never, ctx as never, depth);
+            const children = mod.unwrapValue<unknown[]>(mod.readProps(node as never).children);
+            const nodes = Array.isArray(children) ? children.filter(isChildNode) : [];
+            return html`<void-card-grid class="sf-question__options">
+              ${nodes.map((child) => keyed(child.id, ctx.renderNode(child, depth + 1)))}
+            </void-card-grid>`;
           },
         };
         el.addEventListener('void-a2ui-error', () => setFailed(true));

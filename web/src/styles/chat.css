@@ -1491,10 +1491,14 @@ void-compose-input-suggestions > void-option[active] {
   --void-lightbox-scrim: 1;
   --void-image-scrim: 1;
 }
+/* Picture options in shared columns: two side by side in the card, one in a narrow window (#voidable#506). */
+.sf-question__options {
+  --void-card-grid-min: 14rem;
+}
 .sf-question__picture,
 .sf-question__image {
   display: block;
-  width: 12rem;
+  width: 100%;
   max-width: 100%;
 }
 .sf-question__note,

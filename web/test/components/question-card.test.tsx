@@ -171,6 +171,35 @@ describe('QuestionCard pictures', () => {
     for: ['kazw'],
   };
 
+  it('lays picture options out in a card grid; the Other row stays a plain surface row', async () => {
+    const el = await mount({
+      prompt: { ...pictured, other: true },
+      attachments: [pic('p1', 'red.png'), pic('p2', 'blue.png')],
+      onAnswer: vi.fn(),
+    });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-image')).toHaveLength(2));
+    const grid = el.querySelector('void-a2ui-surface void-card-grid.sf-question__options')!;
+    expect(grid).not.toBeNull();
+    // One grid cell per option, each its option's column (picture, then button), in option order.
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(2);
+    expect(cells.every((c) => c.classList.contains('void-a2ui-column'))).toBe(true);
+    expect(cells.map((c) => c.querySelector('.sf-question__picture void-image img')?.getAttribute('alt'))).toEqual(['red.png', 'blue.png']);
+    expect(cells.map((c) => c.querySelector('void-button')?.textContent?.trim())).toEqual(['A: Red', 'B: Blue']);
+    // Other and its Send button: the surface's own Row, not a grid.
+    const other = el.querySelector('void-a2ui-surface .void-a2ui-row')!;
+    expect(other).not.toBeNull();
+    expect(other.closest('void-card-grid')).toBeNull();
+    expect(other.textContent).toContain('Send');
+    expect(el.querySelectorAll('void-a2ui-surface void-card-grid')).toHaveLength(1);
+  });
+
+  it('options without pictures stay a column, with no grid', async () => {
+    const el = await mount({ onAnswer: vi.fn() });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-a2ui-surface void-button')).not.toHaveLength(0));
+    expect(el.querySelector('void-card-grid')).toBeNull();
+  });
+
   it("browsing to the second picture downloads that picture, inside the open viewer", async () => {
     let n = 0;
     const refreshLink = vi.fn(async (id: string, disposition?: string) => ({
