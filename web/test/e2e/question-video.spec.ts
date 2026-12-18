@@ -4,8 +4,9 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
 import { fixture, png, request, type TestFile } from './files';
+import { LONG_VIDEO, STEP, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
-const tokens = () => getConfig().askTokens[test.info().project.name]!;
+const tokens = () => getConfig().askVideoTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
 
 const LANDSCAPE: TestFile = { name: 'cut-16x9.webm', mimeType: 'video/webm', buffer: fixture('clip.webm'), size: [160, 90] };
@@ -23,7 +24,7 @@ test.afterAll(async () => {
   for (const channel of created.splice(0)) await request('channel_archive', { channel }, getConfig().adminToken);
 });
 
-const answerer = () => `answerer-${test.info().project.name}`;
+const answerer = () => `askv-answerer-${test.info().project.name}`;
 
 async function upload(channel: string, f: TestFile): Promise<string> {
   const { daemonAddr } = getConfig();
@@ -253,7 +254,7 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(lightbox(page)).toContainText('A: Fast');
   await expect(lightbox(page)).toContainText('1 / 4');
   // The header: who asked, and the file.
-  await expect(lightbox(page)).toContainText(`asker-${test.info().project.name}`);
+  await expect(lightbox(page)).toContainText(`askv-asker-${test.info().project.name}`);
   await expect(lightbox(page)).toContainText('fast.webm');
   expect(await paused(lightbox(page).locator('video'))).toBe(false);
   await settled(page);
@@ -282,4 +283,103 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(card(page).getByRole('status')).toContainText('B: Tall');
   await expect(grid.locator('void-player video')).toHaveCount(3);
   await shot(page, 'question-video-options-answered');
+});
+
+/** A question with two long videos as options (one gallery), for the seek keys. */
+async function askWithLongVideos(page: Page): Promise<string> {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const channel = await newChannel();
+  const ids = [await upload(channel, { ...LONG_VIDEO, name: 'first long.webm' }), await upload(channel, { ...LONG_VIDEO, name: 'second long.webm' })];
+  await request(
+    'ask',
+    {
+      channel,
+      question: 'Which take?',
+      options: [
+        { id: 'A', label: 'First', media: ids[0] },
+        { id: 'B', label: 'Second', media: ids[1] },
+      ],
+      attachment_ids: ids,
+      for: [answerer()],
+    },
+    tokens().asker,
+  );
+  await open(page, channel);
+  return channel;
+}
+
+const playable = (video: Locator) => video.evaluate((v: HTMLVideoElement, type) => v.canPlayType(type) !== '', LONG_VIDEO.mimeType);
+
+/** After a click on the video's own play button, ArrowRight and ArrowLeft seek it 5 s on and back. */
+async function seeksAfterPlay(page: Page, video: Locator, player: Locator): Promise<void> {
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.muted = true;
+  });
+  await expectPaused(video, false, await pressPlay(video));
+  expect(await focusedIn(player), 'the focus stays with the player after a click on its play button').toBe(true);
+  await pauseAt(video, 6);
+  await page.keyboard.press('ArrowRight');
+  await position(video).toBe(6 + STEP);
+  await page.keyboard.press('ArrowLeft');
+  await position(video).toBe(6);
+  await page.keyboard.press('ArrowLeft');
+  await position(video).toBe(6 - STEP);
+}
+
+test('ArrowLeft and ArrowRight seek an inline question video 5 s after a click on its play button', async ({ page }) => {
+  await askWithLongVideos(page);
+  const grid = card(page).locator('void-card-grid.sf-question__options');
+  const player = grid.locator('void-player').first();
+  const video = player.locator('video');
+  await expect(video).toHaveCount(1);
+  test.skip(!(await playable(video)), 'this browser build has no codec for it');
+  await loaded(video);
+  await seeksAfterPlay(page, video, player);
+  // Seeking answers nothing.
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+});
+
+/** Opens the gallery on option A's video, in the lightbox, once it can seek. */
+async function expandFirst(page: Page): Promise<{ box: Locator; video: Locator }> {
+  const grid = card(page).locator('void-card-grid.sf-question__options');
+  await expect(grid.locator('void-player video')).toHaveCount(2);
+  test.skip(!(await playable(grid.locator('void-player video').first())), 'this browser build has no codec for it');
+  await grid.getByRole('button', { name: /Expand/ }).first().click();
+  const box = lightbox(page);
+  await expect(box).toBeVisible();
+  await expect(box).toContainText('1 / 2');
+  await expect(box).toContainText('A: First');
+  const video = box.locator('video');
+  await expect(video).toHaveCount(1);
+  await loaded(video);
+  await expect.poll(() => box.evaluate((d) => getComputedStyle(d).opacity)).toBe('1');
+  return { box, video };
+}
+
+test('ArrowLeft and ArrowRight seek a question video in the lightbox after a click on its play button', async ({ page, browserName }) => {
+  // Chromium paints no control bar on a paused clip that <void-player> has moved into its lightbox, also on hover,
+  // until its controls attribute is set again: there is no play button to click. Seeking itself works there.
+  test.fixme(browserName === 'chromium', "Voidable: Chromium hides the native controls of a clip <void-player> moved into its lightbox");
+  await askWithLongVideos(page);
+  const { box, video } = await expandFirst(page);
+  await video.evaluate((v: HTMLVideoElement) => v.pause());
+  // The arrows seek the video and stay on its slide. The dialog is inside the player.
+  await seeksAfterPlay(page, video, page.locator('void-player').filter({ has: box }));
+  await expect(box).toContainText('1 / 2');
+  await expect(box).toContainText('A: First');
+});
+
+test('from the lightbox buttons of a question, ArrowLeft and ArrowRight browse its videos', async ({ page }) => {
+  await askWithLongVideos(page);
+  const { box } = await expandFirst(page);
+  await box.getByRole('button', { name: 'Close' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(box).toContainText('2 / 2');
+  await expect(box).toContainText('B: Second');
+  await page.keyboard.press('ArrowLeft');
+  await expect(box).toContainText('1 / 2');
+  await expect(box).toContainText('A: First');
+  await page.keyboard.press('Escape');
+  await expect(lightbox(page)).toHaveCount(0);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 });
