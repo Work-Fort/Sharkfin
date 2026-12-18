@@ -45,6 +45,49 @@ describe('rollout monitor', () => {
     expect(isUnsafeToReload()).toBe(true);
   });
 
+  it('marks reload unsafe while a question card field holds unsent text, through open shadow roots', () => {
+    const card = document.createElement('div');
+    card.className = 'sf-question';
+    const surface = document.createElement('void-a2ui-surface');
+    const surfaceRoot = surface.attachShadow({ mode: 'open' });
+    const field = document.createElement('void-input');
+    const fieldRoot = field.attachShadow({ mode: 'open' });
+    const input = document.createElement('input');
+    fieldRoot.appendChild(input);
+    surfaceRoot.appendChild(field);
+    const choice = document.createElement('input');
+    choice.type = 'radio';
+    choice.value = 'A';
+    choice.checked = true;
+    surfaceRoot.appendChild(choice);
+    card.appendChild(surface);
+    document.body.appendChild(card);
+
+    // A picked option is not unsent text.
+    expect(isUnsafeToReload()).toBe(false);
+
+    input.value = 'my other answer';
+    expect(isUnsafeToReload()).toBe(true);
+
+    input.value = '  ';
+    expect(isUnsafeToReload()).toBe(false);
+
+    const textarea = document.createElement('textarea');
+    textarea.value = 'light DOM draft';
+    card.appendChild(textarea);
+    expect(isUnsafeToReload()).toBe(true);
+  });
+
+  it('marks reload unsafe for a bare A2UI surface outside a card', () => {
+    const surface = document.createElement('void-a2ui-surface');
+    const root = surface.attachShadow({ mode: 'open' });
+    const area = document.createElement('textarea');
+    area.value = 'draft';
+    root.appendChild(area);
+    document.body.appendChild(surface);
+    expect(isUnsafeToReload()).toBe(true);
+  });
+
   it('emits workfort:update-available on reconnect when /ui/health fingerprint changes', async () => {
     const fetchMock = vi
       .fn()

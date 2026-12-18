@@ -68,7 +68,23 @@ function formatSeenBy(readers: string[]): string {
 }
 
 const READER_INPUTS = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
-const MODIFIER_KEYS = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
+// Keys that scroll the list. Any other key (typing, Alt+Tab back to the window) does not.
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar']);
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+// Question cards (A2UI surfaces): their buttons and fields are answered, not scrolled.
+const CARD_SELECTOR = '.sf-question, void-a2ui-surface';
+
+/** The event comes from a field or from inside a question card, through open shadow roots too. */
+function fromFieldOrCard(ev: Event): boolean {
+  const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+  const nodes = path.length > 0 ? path : [ev.target];
+  for (const node of nodes) {
+    if (!(node instanceof Element)) continue;
+    if (node.matches(EDITABLE_SELECTOR) || node.matches(CARD_SELECTOR)) return true;
+    if ((node as HTMLElement).isContentEditable) return true;
+  }
+  return false;
+}
 // How long after the reader's own input a scroll is still taken as theirs (a fling or a smooth scroll goes on).
 const READER_SCROLL_MS = 1000;
 
@@ -135,9 +151,20 @@ export function MessageArea(props: MessageAreaProps) {
     unplacedJump = null;
   }
 
+  /** Input by which the reader moves the list, as opposed to typing in or clicking on its contents. */
+  function isReaderScrollInput(ev: Event): boolean {
+    if (ev.type === 'keydown') {
+      return SCROLL_KEYS.has((ev as KeyboardEvent).key) && !fromFieldOrCard(ev);
+    }
+    if (ev.type === 'pointerdown') {
+      // Only on the list itself, which is its scrollbar; a press on a row or a card is not a scroll.
+      return ev.target === messagesEl && !fromFieldOrCard(ev);
+    }
+    return true;
+  }
+
   function onReaderInput(ev: Event) {
-    // Alt+Tab back to the window is not the reader moving the list.
-    if (ev instanceof KeyboardEvent && MODIFIER_KEYS.has(ev.key)) return;
+    if (!isReaderScrollInput(ev)) return;
     lastReaderInput = performance.now();
     if (isHolding()) endJump();
   }
@@ -575,6 +602,14 @@ export function MessageArea(props: MessageAreaProps) {
             // pane, smaller images), before the ResizeObserver runs; taking the row now at the top as the
             // new anchor would keep the place it moved to (#sharkfin#1193).
             restoreScrollAnchor(messagesEl);
+            recordScrollMetrics(messagesEl);
+            return;
+          }
+          if (!pinnedToBottom && !loadingOlderInFlight && lastScrollHeight > 0 && messagesEl.scrollHeight < lastScrollHeight) {
+            // The list got shorter and the browser clamped scrollTop, perhaps down to the bottom. That is
+            // not the reader going back to the tail, whatever they did just before: never re-pin here.
+            // Keep the anchor so the ResizeObserver puts the list back once it grows again (#sharkfin#1557).
+            if (scrollAnchor) restoreScrollAnchor(messagesEl);
             recordScrollMetrics(messagesEl);
             return;
           }

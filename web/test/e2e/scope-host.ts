@@ -139,6 +139,8 @@ export interface HostOptions {
   /** Who is signed in; alice by default. */
   token?: string;
   channel?: string;
+  /** A message in the channel to open, as a deep link in the page URL (`&seq=`). */
+  seq?: number;
   /** A host whose Voidable is older than void-image, void-player and void-file-chip: its theme has no rules for them. */
   oldTheme?: boolean;
   /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
@@ -150,7 +152,7 @@ export interface HostOptions {
 /** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
-  const { token = aliceToken, channel = 'lounge', oldTheme = false, oldVoidable = false, notificationsMuted = false } = options;
+  const { token = aliceToken, channel = 'lounge', seq, oldTheme = false, oldVoidable = false, notificationsMuted = false } = options;
   const origin = `http://${daemonAddr}`;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -180,7 +182,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
     route.fulfill({ contentType: 'text/html', body: hostHtml(oldVoidable, notificationsMuted) }),
   );
 
-  await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}`);
+  await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}${seq != null ? `&seq=${seq}` : ''}`);
   if (channel === 'lounge') await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
   else await expect(page.locator('void-compose-input')).toBeVisible();
   return errors;
