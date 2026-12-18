@@ -227,12 +227,13 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	}
 
 	type channelInfo struct {
-		UUID        string `json:"uuid"`
-		Name        string `json:"name"`
-		DisplayName string `json:"display_name,omitempty"`
-		ParentUUID  string `json:"parent_uuid,omitempty"`
-		ParentName  string `json:"parent_name,omitempty"`
-		Public      bool   `json:"public"`
+		UUID        string   `json:"uuid"`
+		Name        string   `json:"name"`
+		DisplayName string   `json:"display_name,omitempty"`
+		ParentUUID  string   `json:"parent_uuid,omitempty"`
+		ParentName  string   `json:"parent_name,omitempty"`
+		Public      bool     `json:"public"`
+		Aliases     []string `json:"aliases,omitempty"`
 	}
 	caller := callerFromCtx(ctx)
 	list := []channelInfo{}
@@ -250,6 +251,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 			ParentUUID:  ch.ParentUUID,
 			ParentName:  ch.ParentName,
 			Public:      ch.Public,
+			Aliases:     ch.Aliases,
 		})
 	}
 

@@ -492,10 +492,38 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 			"uuid":     channelUUID,
 			"old_name": oldName,
 			"new_name": newName,
+			"aliases":  channelAliasList(store, channelID),
 		},
 	}
 	data, _ := json.Marshal(event)
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
+}
+
+// BroadcastChannelAliases tells readers of a channel its alias list changed.
+func (h *Hub) BroadcastChannelAliases(ch *domain.Channel, store domain.Store) {
+	event := wsEnvelope{
+		Type: domain.EventChannelAliases,
+		D: map[string]interface{}{
+			"id":      ch.ID,
+			"uuid":    ch.UUID,
+			"name":    ch.Name,
+			"aliases": channelAliasList(store, ch.ID),
+		},
+	}
+	data, _ := json.Marshal(event)
+	h.broadcastChannelEvent(ch.ID, ch.UUID, ch.Public, ch.Name, ch.Name, data, store)
+}
+
+// channelAliasList returns a channel's current aliases, never nil.
+func channelAliasList(store domain.Store, channelID int64) []string {
+	if store == nil {
+		return []string{}
+	}
+	ch, err := store.GetChannelByID(channelID)
+	if err != nil || ch.Aliases == nil {
+		return []string{}
+	}
+	return ch.Aliases
 }
 
 // BroadcastToRole sends a pre-encoded event to all connected clients whose identity has the given role.

@@ -487,19 +487,20 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	}
 	dbElapsed := time.Since(t0)
 	type channelInfo struct {
-		UUID        string `json:"uuid"`
-		Name        string `json:"name"`
-		DisplayName string `json:"display_name,omitempty"`
-		ParentID    *int64 `json:"parent_id,omitempty"`
-		ParentUUID  string `json:"parent_uuid,omitempty"`
-		ParentName  string `json:"parent_name,omitempty"`
-		Public      bool   `json:"public"`
-		Member      bool   `json:"member"`
-		NotifyLevel string `json:"notify_level,omitempty"`
-		Archived    bool   `json:"archived,omitempty"`
-		ArchivedAt  string `json:"archived_at,omitempty"`
-		ArchivedBy  string `json:"archived_by,omitempty"`
-		Starred     bool   `json:"starred,omitempty"`
+		UUID        string   `json:"uuid"`
+		Name        string   `json:"name"`
+		DisplayName string   `json:"display_name,omitempty"`
+		ParentID    *int64   `json:"parent_id,omitempty"`
+		ParentUUID  string   `json:"parent_uuid,omitempty"`
+		ParentName  string   `json:"parent_name,omitempty"`
+		Public      bool     `json:"public"`
+		Member      bool     `json:"member"`
+		NotifyLevel string   `json:"notify_level,omitempty"`
+		Archived    bool     `json:"archived,omitempty"`
+		ArchivedAt  string   `json:"archived_at,omitempty"`
+		ArchivedBy  string   `json:"archived_by,omitempty"`
+		Starred     bool     `json:"starred,omitempty"`
+		Aliases     []string `json:"aliases,omitempty"`
 	}
 	list := []channelInfo{}
 	for _, ch := range channels {
@@ -531,6 +532,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 			Archived:    ch.IsArchived(),
 			ArchivedBy:  ch.ArchivedBy,
 			Starred:     ch.Starred,
+			Aliases:     ch.Aliases,
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -959,7 +961,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 			Metadata:         m.Metadata,
 		})
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"channel": d.Channel, "messages": list})
+	sendReply(sendCh, ref, true, map[string]interface{}{"channel": ch.Name, "messages": list})
 }
 
 func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {

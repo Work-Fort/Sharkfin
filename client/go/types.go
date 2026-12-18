@@ -46,6 +46,8 @@ type Channel struct {
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Member bool   `json:"member"`
+	// Aliases are former names that still resolve to this channel.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // Message represents a message in history or unread_messages responses.
@@ -143,6 +145,26 @@ type ChannelRenamedEvent struct {
 	UUID    string `json:"uuid"`
 	OldName string `json:"old_name"`
 	NewName string `json:"new_name"`
+	// Aliases is the channel's alias list after the rename.
+	Aliases []string `json:"aliases,omitempty"`
+}
+
+// ChannelAliasesEvent is the payload of a channel.aliases server push, sent
+// after an admin adds or removes an alias.
+type ChannelAliasesEvent struct {
+	ID      int64    `json:"id"`
+	UUID    string   `json:"uuid"`
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases"`
+}
+
+// ChannelAlias maps a former (or admin-seeded) name to a live channel.
+type ChannelAlias struct {
+	Alias       string `json:"alias"`
+	ChannelID   int64  `json:"channel_id"`
+	ChannelUUID string `json:"channel_uuid"`
+	ChannelName string `json:"channel_name"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // ReadCursor represents a member's read cursor in a channel.

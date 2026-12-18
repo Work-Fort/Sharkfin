@@ -284,7 +284,7 @@ func (s *handleService) WarnUnattended(ch *domain.Channel, senderUsername string
 // announce posts a holder-change notice in the handle's project channel: the
 // existing public channel named like the handle. No channel, no notice.
 func (s *handleService) announce(slug, text string) {
-	ch, err := s.store.GetChannelByName(slug)
+	ch, err := s.store.GetChannelByRef(slug)
 	if err != nil || ch == nil || !ch.Public || ch.IsArchived() {
 		return
 	}

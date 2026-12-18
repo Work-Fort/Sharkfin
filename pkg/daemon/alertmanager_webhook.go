@@ -171,7 +171,7 @@ func (h *alertmanagerWebhookHandler) authorize(r *http.Request) bool {
 }
 
 func ensurePublicChannelWithMember(store domain.Store, channelName, identityID string) (*domain.Channel, error) {
-	ch, err := store.GetChannelByName(channelName)
+	ch, err := store.GetChannelByRef(channelName)
 	if err != nil {
 		var members []string
 		if identityID != "" {
@@ -179,7 +179,7 @@ func ensurePublicChannelWithMember(store domain.Store, channelName, identityID s
 		}
 		if _, createErr := store.CreateChannel(channelName, true, members, "channel"); createErr != nil {
 			// Concurrent creation may beat us; retry lookup before failing.
-			chRetry, retryErr := store.GetChannelByName(channelName)
+			chRetry, retryErr := store.GetChannelByRef(channelName)
 			if retryErr != nil {
 				return nil, createErr
 			}
@@ -325,7 +325,7 @@ func seedInitialChannels(store domain.Store, polRel *policy.Reloader, explicit [
 			return
 		}
 		seen[name] = true
-		if _, err := store.GetChannelByName(name); err == nil {
+		if _, err := store.GetChannelByRef(name); err == nil {
 			return
 		}
 		if _, err := store.CreateChannel(name, true, nil, "channel"); err != nil {
