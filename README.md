@@ -113,6 +113,20 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+### Outbound webhooks (`--webhook-*`)
+
+Services register webhooks with `POST /api/v1/webhooks`. Besides `message.new`, an answered question card sends `a2ui.responded` to the webhooks of the identity that asked it (even when it never joined the channel) and of the channel's service members, once per webhook:
+
+```json
+{"event":"a2ui.responded","channel_id":12,"channel_uuid":"…","channel_name":"design","channel_type":"public",
+ "question_message_id":123,"question_seq":45,"reply_message_id":124,"reply_seq":46,
+ "responder":"kazw","responder_type":"user","selected_ids":["A"],"other_text":"…","responded_at":"2026-12-18T09:00:00Z"}
+```
+
+`selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
+
+With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
+
 ### Hive teams (`--hive-url`)
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
@@ -257,6 +271,8 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Hive CA bundle | `--hive-ca-cert` | `SHARKFIN_HIVE_CA_CERT` | system roots |
 | Hive client cert/key | `--hive-client-cert` / `--hive-client-key` | `SHARKFIN_HIVE_CLIENT_CERT` / `_KEY` | — |
 | Hive poll interval | `--hive-poll-interval` | `SHARKFIN_HIVE_POLL_INTERVAL` | `30s` |
+| Webhook CA bundle | `--webhook-ca-cert` | `SHARKFIN_WEBHOOK_CA_CERT` | system roots |
+| Webhook client cert/key (mTLS) | `--webhook-client-cert` / `--webhook-client-key` | `SHARKFIN_WEBHOOK_CLIENT_CERT` / `_KEY` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
 | mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
 | mTLS client CA / SAN | `--mtls-client-ca` / `--mtls-san-suffix` | `SHARKFIN_MTLS_CLIENT_CA` / `_SAN_SUFFIX` | — |
