@@ -440,4 +440,85 @@ describe('ChannelSidebar', () => {
     const tabs = el.querySelector('void-tabs.sf-sidebar__tabs') as any;
     expect(tabs.value ?? tabs.getAttribute('value')).toBe('dms');
   });
+  describe('Mark all as read button', () => {
+    const markBtn = (el: HTMLElement) => el.querySelector('void-button.sf-mark-all-read') as HTMLElement | null;
+    const caughtUp: UnreadCount[] = [
+      { channel: 'general', type: 'public', unreadCount: 0, mentionCount: 0 },
+    ];
+    const renderWith = (opts: { unreads: UnreadCount[]; channels?: Channel[]; onMarkAllRead?: () => void; hideTitle?: boolean }) =>
+      renderInto(() => (
+        <ChannelSidebar
+          channels={opts.channels ?? channels} dms={dms} unreads={opts.unreads} users={users}
+          activeChannel="general" onSelectChannel={() => {}}
+          currentUsername="me" onMarkAllRead={opts.onMarkAllRead}
+          hideTitle={opts.hideTitle}
+        />
+      ));
+
+    it('is absent without onMarkAllRead', () => {
+      expect(markBtn(renderWith({ unreads }))).toBeNull();
+    });
+
+    it('renders in both header layouts with a Shift+Escape tooltip and no native title', () => {
+      for (const hideTitle of [false, true]) {
+        const el = renderWith({ unreads, onMarkAllRead: () => {}, hideTitle });
+        const btn = markBtn(el);
+        expect(btn).not.toBeNull();
+        expect(btn!.getAttribute('aria-label')).toBe('Mark all as read');
+        expect(btn!.hasAttribute('title')).toBe(false);
+        const tooltip = btn!.closest('void-tooltip')!;
+        expect(tooltip).not.toBeNull();
+        expect(tooltip.querySelector('void-tooltip-content')?.textContent).toBe('Mark all as read (Shift+Escape)');
+        // Placed before the Settings button.
+        const settings = el.querySelector('void-button[aria-label="Settings"]');
+        if (settings) {
+          expect(tooltip.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+      }
+    });
+
+    it('is aria-disabled and inert when caught up', () => {
+      const onMarkAllRead = vi.fn();
+      const btn = markBtn(renderWith({ unreads: caughtUp, onMarkAllRead }))!;
+      expect(btn.getAttribute('aria-disabled')).toBe('true');
+      expect(btn.hasAttribute('disabled')).toBe(false);
+      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onMarkAllRead).not.toHaveBeenCalled();
+    });
+
+    it('ignores unreads in channels the user has not joined', () => {
+      const onMarkAllRead = vi.fn();
+      const btn = markBtn(
+        renderWith({
+          channels: [{ name: 'general', public: true, member: false }],
+          unreads: [{ channel: 'general', type: 'public', unreadCount: 4, mentionCount: 0 }],
+          onMarkAllRead,
+        }),
+      )!;
+      expect(btn.getAttribute('aria-disabled')).toBe('true');
+      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onMarkAllRead).not.toHaveBeenCalled();
+    });
+
+    it('is enabled and calls onMarkAllRead when a member channel has unreads', () => {
+      const onMarkAllRead = vi.fn();
+      const btn = markBtn(renderWith({ unreads, onMarkAllRead }))!;
+      expect(btn.hasAttribute('aria-disabled')).toBe(false);
+      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onMarkAllRead).toHaveBeenCalledOnce();
+    });
+
+    it('is enabled when only a DM has a mention', () => {
+      const onMarkAllRead = vi.fn();
+      const btn = markBtn(
+        renderWith({
+          unreads: [...caughtUp, { channel: 'dm-1', type: 'dm', unreadCount: 0, mentionCount: 1 }],
+          onMarkAllRead,
+        }),
+      )!;
+      expect(btn.hasAttribute('aria-disabled')).toBe(false);
+      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(onMarkAllRead).toHaveBeenCalledOnce();
+    });
+  });
 });

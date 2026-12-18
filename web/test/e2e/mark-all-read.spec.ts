@@ -131,3 +131,117 @@ test('Latest feed keeps badges until Shift+Escape clears them', async ({ page })
   await expect(badges(ONE)).toHaveCount(0);
   await expect(page.locator('.sf-feed__header')).toBeVisible();
 });
+
+// The sidebar header's Mark all as read button: the same action as Shift+Escape (#sharkfin#1988).
+async function seedUnreads() {
+  const { daemonAddr, adminToken, aliceToken } = getConfig();
+  // Start from read channels so each test sees exactly these unreads, whichever ran before.
+  const alice = await session(daemonAddr, aliceToken);
+  try {
+    for (const channel of [HOME, ONE, TWO]) await alice.request('mark_read', { channel });
+  } finally {
+    alice.close();
+  }
+  const admin = await session(daemonAddr, adminToken);
+  try {
+    await admin.request('send_message', { channel: ONE, body: 'button unread one' });
+    await admin.request('send_message', { channel: ONE, body: 'button unread two' });
+    await admin.request('send_message', { channel: TWO, body: 'button @alice' });
+  } finally {
+    admin.close();
+  }
+}
+
+async function serverUnreads(): Promise<number> {
+  const { daemonAddr, aliceToken } = getConfig();
+  const alice = await session(daemonAddr, aliceToken);
+  try {
+    const counts: Array<{ channel: string; unread_count: number; mention_count: number }> =
+      (await alice.request('unread_counts', {})).counts ?? [];
+    return counts
+      .filter((c) => c.channel === ONE || c.channel === TWO)
+      .reduce((n, c) => n + c.unread_count + c.mention_count, 0);
+  } finally {
+    alice.close();
+  }
+}
+
+const markButton = (page: import('@playwright/test').Page) =>
+  page.locator('void-button.sf-mark-all-read').filter({ visible: true });
+const tooltipText = (page: import('@playwright/test').Page) =>
+  page.locator('void-tooltip-content').filter({ hasText: 'Mark all as read (Shift+Escape)', visible: true });
+
+test('Mark all as read button shows its shortcut, clears badges and then rests caught up', async ({ page }) => {
+  const { daemonAddr, aliceToken } = getConfig();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await seedUnreads();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
+  await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
+
+  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true });
+  const badges = (name: string) => row(name).locator('void-badge');
+  await expect(badges(ONE)).toHaveText('2');
+  await expect(badges(TWO)).toHaveText('@1');
+
+  const button = markButton(page);
+  await expect(button).toHaveCount(1);
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(button).not.toHaveAttribute('title', /.*/);
+
+  await button.hover();
+  const tip = tooltipText(page);
+  await expect(tip).toBeVisible();
+  // Not clipped by the viewport's top or left edge.
+  const box = (await tip.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+
+  await button.click();
+  await expect(badges(ONE)).toHaveCount(0);
+  await expect(badges(TWO)).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await expect.poll(serverUnreads).toBe(0);
+
+  await page.reload();
+  await expect(row(ONE)).toBeVisible();
+  await expect(badges(ONE)).toHaveCount(0);
+  await expect(badges(TWO)).toHaveCount(0);
+  await expect(markButton(page)).toHaveAttribute('aria-disabled', 'true');
+
+  // Caught up, the hint still shows on hover.
+  await page.mouse.move(0, 400);
+  await markButton(page).hover();
+  await expect(tooltipText(page)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Mark all as read in the mobile drawer clears badges and keeps the drawer open', async ({ page }) => {
+  const { daemonAddr, aliceToken } = getConfig();
+  await seedUnreads();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
+  await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
+  await expect(page.locator('.sf-main__channel-name')).toContainText(HOME);
+
+  await page.locator('void-hamburger.sf-standalone__menu-btn').click();
+  const drawer = page.locator('void-drawer.sf-standalone__drawer');
+  const row = (name: string) => drawer.locator(`void-list-item[data-channel="${name}"]`);
+  await expect(row(ONE)).toBeVisible();
+  await expect(row(ONE).locator('void-badge')).toHaveText('2');
+  await expect(row(TWO).locator('void-badge')).toHaveText('@1');
+
+  const button = drawer.locator('void-button.sf-mark-all-read');
+  await expect(button).toBeVisible();
+  await button.click();
+
+  await expect(row(ONE).locator('void-badge')).toHaveCount(0);
+  await expect(row(TWO).locator('void-badge')).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await expect(row(ONE)).toBeVisible();
+  await expect(drawer).toHaveAttribute('open', /.*/);
+  await expect.poll(serverUnreads).toBe(0);
+});
