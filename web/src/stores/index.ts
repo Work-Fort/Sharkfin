@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createRoot, onCleanup } from 'solid-js';
 import { resetDeepLinkGuard } from '../lib/deeplink-guard';
+import { resetCaretMemory } from '../lib/caret-memory';
 import { getClient } from '../client';
 import { createChannelStore } from './channels';
 import { createMessageStore } from './messages';
@@ -245,4 +246,5 @@ export function resetStores(): void {
   resetSessionIdentity();
   resetSoundListener();
   resetDeepLinkGuard();
+  resetCaretMemory();
 }
