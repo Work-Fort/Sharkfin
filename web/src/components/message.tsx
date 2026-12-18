@@ -37,6 +37,7 @@ import { QuestionCard } from './question-card';
 import { parseQuestion, questionImageIds, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
+import { renderEntityCode, renderEntityText } from './entity-pill';
 import { MentionHoverCard, UserHoverCard } from './user-card';
 
 let nextTtsFallbackId = 0;
@@ -315,7 +316,12 @@ export function Message(props: MessageProps) {
   const renderText = () => (
     <Show when={hasText()}>
       <div class="sf-msg__text">
-        <MarkdownContent content={props.body} renderText={renderRichText} onNavigateDeepLink={props.onNavigateDeepLink} />
+        <MarkdownContent
+          content={props.body}
+          renderText={renderRichText}
+          renderCode={renderEntityCode}
+          onNavigateDeepLink={props.onNavigateDeepLink}
+        />
       </div>
     </Show>
   );
@@ -401,7 +407,7 @@ export function Message(props: MessageProps) {
     return bodyMentionsUser(props.body, me);
   });
 
-  const renderRichText = (text: string): JSX.Element => {
+  const renderRichText = (text: string, ctx?: { inLink?: boolean }): JSX.Element => {
     // knownUsers is a new set on every presence event. Keep the rendered segments
     // when they come out the same, or an open mention card would be torn down.
     const segments = createMemo(
@@ -482,7 +488,15 @@ export function Message(props: MessageProps) {
           }
           return (
             <For each={splitTimestamps(seg.value)}>
-              {(part) => (part.type === 'timestamp' ? <InlineTimestamp value={part.value} /> : <>{part.value}</>)}
+              {(part) =>
+                part.type === 'timestamp' ? (
+                  <InlineTimestamp value={part.value} />
+                ) : ctx?.inLink ? (
+                  <>{part.value}</>
+                ) : (
+                  renderEntityText(part.value)
+                )
+              }
             </For>
           );
         }}
@@ -598,6 +612,7 @@ export function Message(props: MessageProps) {
                   sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
                   onAnswer={props.onAnswer}
                   renderText={renderRichText}
+                  renderCode={renderEntityCode}
                   onNavigateDeepLink={props.onNavigateDeepLink}
                   fallback={renderText()}
                 />
@@ -633,6 +648,7 @@ export function Message(props: MessageProps) {
             sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
             caption={alert() ? undefined : props.body}
             renderText={renderRichText}
+            renderCode={renderEntityCode}
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </Show>

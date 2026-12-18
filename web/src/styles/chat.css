@@ -1054,6 +1054,71 @@ void-compose-input-suggestions > void-option > void-status-dot {
   border-color: var(--void-color-info, var(--void-color-accent));
 }
 
+/* WorkFort entity references (work items, Hive docs), resolved by Scope: a link pill like .sf-channel-ref--link. */
+.sf-entity-tooltip {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+.sf-entity-pill {
+  --sf-entity-color: var(--void-color-info, var(--void-color-accent));
+  --sf-entity-bg: var(--void-color-info-subtle, var(--void-color-bg-accent));
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: var(--void-radius-sm, 4px);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  vertical-align: baseline;
+  background: var(--sf-entity-bg);
+  color: var(--sf-entity-color);
+  border: 1px solid color-mix(in srgb, var(--sf-entity-color) 45%, transparent);
+  cursor: pointer;
+}
+.sf-entity-pill--success {
+  --sf-entity-color: var(--void-color-success, var(--void-color-accent));
+  --sf-entity-bg: var(--void-color-success-subtle, var(--void-color-bg-accent));
+}
+.sf-entity-pill--warning {
+  --sf-entity-color: var(--void-color-warning, var(--void-color-accent));
+  --sf-entity-bg: var(--void-color-warning-subtle, var(--void-color-bg-accent));
+}
+.sf-entity-pill--danger {
+  --sf-entity-color: var(--void-color-error, var(--void-color-accent));
+  --sf-entity-bg: var(--void-color-error-subtle, var(--void-color-bg-accent));
+}
+.sf-entity-pill:hover {
+  background: var(--sf-entity-color);
+  color: var(--void-color-text-on-accent, #fff);
+  border-color: var(--sf-entity-color);
+  text-decoration: none;
+}
+.sf-entity-pill:focus-visible {
+  outline: var(--void-focus-ring-width, 2px) solid var(--void-focus-ring-color, var(--sf-entity-color));
+  outline-offset: var(--void-focus-ring-offset, 1px);
+}
+.sf-entity-pill__title {
+  display: block;
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-entity-tooltip void-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sf-entity-tooltip__title {
+  font-weight: 600;
+}
+.sf-entity-tooltip__id {
+  font-family: var(--void-font-mono, monospace);
+}
+
 .sf-timestamp-tooltip {
   display: inline-block;
 }

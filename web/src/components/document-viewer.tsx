@@ -10,12 +10,13 @@ import { isLinkExpired } from '../lib/attachments';
 import { domEvent, voidEvents } from '../lib/void-events';
 import type { DocumentKind } from '../lib/documents';
 import type { OpenPdf, PDFDocumentProxy, PDFPageProxy, RenderTask } from '../lib/pdf';
-import { MarkdownContent } from './markdown-content';
+import { MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 import { ViewerHeader, type RefreshLink, type ViewerSender } from './attachments';
 
 /** What the viewer shows a Markdown file's text with: the message's own rich text (mentions, channels). */
 export interface TextRendering {
-  renderText?: (text: string) => JSX.Element;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
 
@@ -46,6 +47,7 @@ export function MarkdownDocument(props: { text: string } & TextRendering) {
                 content={props.text}
                 compact={false}
                 renderText={props.renderText}
+                renderCode={props.renderCode}
                 onNavigateDeepLink={props.onNavigateDeepLink}
               />
             }
@@ -419,6 +421,7 @@ export function DocumentContent(props: DocumentContentProps) {
               <MarkdownDocument
                 text={new TextDecoder('utf-8').decode(data())}
                 renderText={props.renderText}
+                renderCode={props.renderCode}
                 onNavigateDeepLink={
                   props.onNavigateDeepLink &&
                   ((target) => {
@@ -509,8 +512,8 @@ export default function DocumentViewer(props: DocumentViewerProps) {
           const target = e.target as Element;
           // Outside the document, as in the image viewer.
           if (target.matches('.void-image-viewer-body')) close();
-          // A link to a channel has taken the reader there: the viewer goes with the message list.
-          else if (target.closest('.sf-channel-ref--link')) close();
+          // A link to a channel or an entity has taken the reader there: the viewer goes with the message list.
+          else if (target.closest('.sf-channel-ref--link, .sf-entity-pill')) close();
         }),
       ]}
     >
@@ -549,6 +552,7 @@ export default function DocumentViewer(props: DocumentViewerProps) {
           kind={props.kind}
           refreshLink={props.refreshLink}
           renderText={props.renderText}
+          renderCode={props.renderCode}
           onNavigateDeepLink={props.onNavigateDeepLink}
           onDownload={() => void saveFile()}
           onLeave={close}

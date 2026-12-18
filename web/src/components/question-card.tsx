@@ -21,7 +21,7 @@ import {
   type AnswerOutcome,
 } from '../lib/question';
 import { QuestionImage, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
-import { InlineNodes, MarkdownContent } from './markdown-content';
+import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
 type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox');
 type SurfaceElement = HTMLElement & {
@@ -67,7 +67,8 @@ export interface QuestionCardProps {
   /** The plain text, shown until the card has loaded, or if it can't be shown. */
   fallback: JSX.Element;
   /** Message's rich text (mentions, #channel refs, timestamps) for text runs of the question and locked options. */
-  renderText?: (text: string) => JSX.Element;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
 }
 
@@ -93,7 +94,12 @@ function inertRichText(text: string): JSX.Element {
 }
 
 /** The answer in the card's note, its options' Markdown formatted as on the card. */
-function AnswerText(props: { text: string; renderText?: (text: string) => JSX.Element; onNavigateDeepLink?: (target: DeepLinkTarget) => void }) {
+function AnswerText(props: {
+  text: string;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+}) {
   const blocks = createMemo(() => parseMarkdown(props.text));
   return (
     <Show when={blocks().length === 1 && blocks()[0]!.type === 'paragraph' && blocks()[0]} fallback={props.text}>
@@ -102,6 +108,7 @@ function AnswerText(props: { text: string; renderText?: (text: string) => JSX.El
           <InlineNodes
             nodes={(b() as Extract<ReturnType<typeof parseMarkdown>[number], { type: 'paragraph' }>).children}
             renderText={props.renderText}
+            renderCode={props.renderCode}
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </span>
@@ -230,12 +237,12 @@ export function QuestionCard(props: QuestionCardProps) {
         return inert ? (
           <InlineNodes nodes={nodes} renderText={inertRichText} inert />
         ) : (
-          <InlineNodes nodes={nodes} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+          <InlineNodes nodes={nodes} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
         );
       }
       // Inside a control only a line fits: anything more stays as written.
       if (inert) return text;
-      return <MarkdownContent content={text} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />;
+      return <MarkdownContent content={text} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />;
     }, host);
     texts.set(key, { node: host, dispose });
     return host;
@@ -376,7 +383,7 @@ export function QuestionCard(props: QuestionCardProps) {
                   at {formatTime(r().respondedAt)}
                 </time>
               </Show>
-              : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+              : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
             </p>
           )}
         </Show>

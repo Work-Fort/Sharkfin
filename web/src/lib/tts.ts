@@ -3,6 +3,8 @@ import { formatTimestampForSpeech } from './date';
 import { splitTimestamps } from './timestamps';
 import { createSignal } from 'solid-js';
 import { getApiBaseUrl } from '../client';
+import { activePrefixes, matchEntityCode, splitEntities } from './entities';
+import { getCachedEntity } from '../stores/entities';
 
 export interface TTSManifest {
   available: boolean;
@@ -98,17 +100,35 @@ export function isTtsSupported(): boolean {
   return isNeuralSupported() || isWebSpeechSupported();
 }
 
-/** Rewrites prose timestamps as local time, leaving inline code as written. */
+/** An entity ID's cached title, or the ID itself: speech never fetches. */
+function spokenEntity(id: string): string {
+  return getCachedEntity(id)?.title ?? id;
+}
+
+/**
+ * Rewrites prose timestamps as local time and entity IDs whose title is cached as that title, leaving
+ * inline code as written unless it is exactly one entity ID.
+ */
 function localizeTimestampsForSpeech(text: string): string {
+  const prefixes = activePrefixes();
   return text
     .split(/(`[^`]+`)/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : splitTimestamps(part, { markdown: true })
-            .map((s) => (s.type === 'timestamp' ? formatTimestampForSpeech(s.value) : s.value))
-            .join(''),
-    )
+    .map((part, i) => {
+      if (i % 2) {
+        const id = matchEntityCode(part.slice(1, -1), prefixes);
+        const title = id ? getCachedEntity(id)?.title : undefined;
+        return title ?? part;
+      }
+      return splitEntities(part, prefixes)
+        .map((seg) =>
+          seg.type === 'entity'
+            ? spokenEntity(seg.id)
+            : splitTimestamps(seg.value, { markdown: true })
+                .map((s) => (s.type === 'timestamp' ? formatTimestampForSpeech(s.value) : s.value))
+                .join(''),
+        )
+        .join('');
+    })
     .join('');
 }
 
