@@ -512,3 +512,116 @@ for (const width of [1280, 375]) {
     expect(errors).toEqual([]);
   });
 }
+
+// Option buttons fill their column, so a short option is as wide as a long one that wraps (#sharkfin#1593).
+interface OptionBox {
+  name: string;
+  width: number;
+  right: number;
+  column: number;
+  columnRight: number;
+}
+
+/** Each option button's box and the box of the column it sits in. */
+async function optionBoxes(page: Page): Promise<OptionBox[]> {
+  const buttons = card(page).locator('void-button').filter({ hasText: /^\s*[A-Z]: / });
+  expect(await buttons.count(), 'option buttons').toBeGreaterThan(1);
+  return Promise.all(
+    (await buttons.all()).map((b) =>
+      b.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const c = el.closest('.void-a2ui-column')!.getBoundingClientRect();
+        return { name: el.textContent!.trim().slice(0, 24), width: r.width, right: r.right, column: c.width, columnRight: c.right };
+      }),
+    ),
+  );
+}
+
+function sameWidth(boxes: OptionBox[], what: string, columnsMatch = true): void {
+  const [first] = boxes;
+  for (const b of boxes) {
+    expect(Math.abs(b.width - b.column), `${what}: "${b.name}" fills its column (${b.width} of ${b.column})`).toBeLessThanOrEqual(1);
+    expect(Math.abs(b.right - b.columnRight), `${what}: "${b.name}" right edge on its column's`).toBeLessThanOrEqual(1);
+    if (!columnsMatch) continue;
+    expect(Math.abs(b.width - first!.width), `${what}: "${b.name}" as wide as "${first!.name}"`).toBeLessThanOrEqual(1);
+    expect(Math.abs(b.right - first!.right), `${what}: "${b.name}" right edge lines up`).toBeLessThanOrEqual(1);
+  }
+}
+
+const MIXED = [
+  { label: 'Ship it' },
+  { label: 'Bundle the A2UI work with the next Voidable release once Scope has picked it up and the lockstep check passes' },
+  { label: 'Wait a week for the WebKit runners to come back, then ship both the web and desktop builds together' },
+  { label: 'Hold the release until every Lead has confirmed the rollout plan in their own channel and on the board' },
+];
+
+for (const width of [1280, 375]) {
+  test(`option buttons share one full width at ${width}px: mixed, short; Send and Submit keep theirs`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const channel = await newChannel();
+    await ask(channel, { question: 'Which release plan, mixed?', options: MIXED, other: true, for: [user('answerer')] });
+    await open(page, channel, tokens().answerer);
+    await expect(option(page, 'A: Ship it')).toBeVisible();
+    await settled(page);
+    sameWidth(await optionBoxes(page), 'mixed');
+    await staysInside(page, 'mixed');
+    // Send keeps its own width beside the Other field.
+    const send = card(page).locator('void-button').filter({ hasText: /^\s*Send\s*$/ });
+    const [sendBox, otherBox] = await send.evaluate((el) => {
+      const row = el.closest('.void-a2ui-row')!;
+      return [el.getBoundingClientRect().width, row.getBoundingClientRect().width];
+    });
+    expect(sendBox, 'Send narrower than the Other row').toBeLessThan(otherBox / 2);
+    const optionWidth = (await optionBoxes(page))[0]!.width;
+    expect(sendBox, 'Send not stretched like an option').toBeLessThan(optionWidth / 2);
+    await shot(page, `uniform-mixed-${width}`);
+
+    await ask(channel, { question: 'Ready, short?', options: [{ label: 'Yes' }, { label: 'No' }, { label: 'Later' }], for: [user('answerer')] });
+    await expect(option(page, 'C: Later')).toBeVisible();
+    await settled(page);
+    const short = await optionBoxes(page);
+    sameWidth(short, 'short');
+    const cardBox = (await card(page).locator('void-a2ui-surface void-card').first().boundingBox())!;
+    expect(short[0]!.width, 'short options fill the card, not their text').toBeGreaterThan(cardBox.width / 2);
+    await shot(page, `uniform-short-${width}`);
+
+    await ask(channel, { question: 'Which platforms, several?', options: [{ label: 'Linux' }, { label: 'macOS' }], multi: true, for: [user('answerer')] });
+    await expect(card(page).getByRole('checkbox', { name: 'A: Linux' })).toBeVisible();
+    await settled(page);
+    const submit = card(page).locator('void-button').filter({ hasText: /^\s*Submit\s*$/ });
+    const [submitWidth, bodyWidth] = await submit.evaluate((el) => [
+      el.getBoundingClientRect().width,
+      el.closest('.void-a2ui-column')!.getBoundingClientRect().width,
+    ]);
+    expect(submitWidth, 'Submit keeps its own width').toBeLessThan(bodyWidth / 2);
+    await shot(page, `uniform-multi-${width}`);
+  });
+}
+
+test('in the Scope mount: option buttons share one full width', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const channel = await newChannel();
+  await ask(channel, { question: 'Which release plan, in Scope?', options: MIXED, for: [user('answerer')] });
+  const errors = await openScopeHost(page, { token: tokens().answerer, channel });
+  await expect(option(page, 'A: Ship it')).toBeVisible();
+  await settled(page);
+  sameWidth(await optionBoxes(page), 'scope mixed');
+  expect(errors).toEqual([]);
+});
+
+test('pictures: each option button fills its own column', async ({ page }) => {
+  const channel = await newChannel();
+  const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] });
+  await ask(channel, {
+    question: 'Which cover, wide?',
+    options: [{ label: 'Red', image: ids[0] }, { label: 'Blue, the one from the second round of mock-ups', image: ids[1] }],
+    attachment_ids: ids,
+    for: [user('answerer')],
+  });
+  await open(page, channel, tokens().answerer);
+  await imageLoaded(card(page).locator('.sf-question__picture img').first());
+  await settled(page);
+  sameWidth(await optionBoxes(page), 'pictures', false);
+  await staysInside(page, 'pictures');
+  await shot(page, 'uniform-pictures');
+});
