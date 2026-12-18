@@ -63,6 +63,7 @@ var downloadTypes = map[string]bool{
 	"application/vnd.oasis.opendocument.spreadsheet":                            true,
 	"application/vnd.oasis.opendocument.presentation":                           true,
 	"application/epub+zip": true,
+	apkType:                true,
 	"image/bmp":            true,
 	"image/tiff":           true,
 	"image/heic":           true,
@@ -72,6 +73,11 @@ var downloadTypes = map[string]bool{
 	"video/x-matroska":     true,
 	"audio/midi":           true,
 }
+
+// apkType is the Android package type. Android DownloadManager/WebView only
+// saves a download as an installable .apk when it is served with this type;
+// it is always a download, never inline.
+const apkType = "application/vnd.android.package-archive"
 
 // aliases normalizes alternate spellings of inline types.
 var aliases = map[string]string{
@@ -123,6 +129,13 @@ func Sniff(head []byte, declared string) (contentType string, inline bool) {
 			return "audio/mp4", true
 		}
 		return "video/mp4", true
+	case "application/zip", "application/java-archive":
+		// APKs are ZIPs whose Android entries may sit past the sniffed head
+		// (or behind a v1 JAR signature's META-INF), so the declared type
+		// picks the APK sibling once the bytes confirmed a ZIP container.
+		if decl == apkType {
+			return apkType, false
+		}
 	case "audio/ogg", "video/ogg":
 		if detected == "video/ogg" || strings.HasPrefix(decl, "video/") {
 			return OctetStream, false
