@@ -830,6 +830,8 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		CreatedAt:   time.Now(),
 		From:        username,
 		FromType:    senderType,
+		FromSubject: caller.ID,
+		FromGroups:  caller.Groups,
 		Metadata:    metadata,
 		Attachments: attachments,
 	}

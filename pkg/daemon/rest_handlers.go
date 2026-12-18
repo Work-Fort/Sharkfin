@@ -60,6 +60,7 @@ type RESTHandler struct {
 	bootstrap *auth.BootstrapSuperAdmins
 	presence  listenChecker
 	media     *MediaService
+	wake      *wakeStreams
 
 	metadataMu sync.Mutex // serializes identity metadata updates
 }
@@ -79,7 +80,7 @@ func (h *RESTHandler) handles() *handleService {
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
-	return &RESTHandler{store: store, hub: hub, bus: bus}
+	return &RESTHandler{store: store, hub: hub, bus: bus, wake: newWakeStreams()}
 }
 
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.
@@ -775,6 +776,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			Attachments: attachments,
 
 			MentionsExplicit: explicitMentions,
+			FromSubject:      caller.ID,
+			FromGroups:       caller.Groups,
 		}
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
 		h.handles().WarnUnattended(ch, identity.Username, mentionNames)
@@ -794,6 +797,9 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				SentAt:             sentAt,
 				Mentions:           mentionUsernames,
 				MentionIdentityIDs: mentionIDs,
+				MentionsExplicit:   explicitMentions,
+				FromSubject:        caller.ID,
+				FromGroups:         caller.Groups,
 				ThreadID:           req.ThreadID,
 				Metadata:           metadataStr,
 				Attachments:        attachments,
