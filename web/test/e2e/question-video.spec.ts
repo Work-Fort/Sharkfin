@@ -6,7 +6,7 @@ import { getConfig } from './scope-host';
 import { fixture, png, request, type TestFile } from './files';
 import { LONG_VIDEO, STEP, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
-const tokens = () => getConfig().askTokens[test.info().project.name]!;
+const tokens = () => getConfig().askVideoTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
 
 const LANDSCAPE: TestFile = { name: 'cut-16x9.webm', mimeType: 'video/webm', buffer: fixture('clip.webm'), size: [160, 90] };
@@ -24,7 +24,7 @@ test.afterAll(async () => {
   for (const channel of created.splice(0)) await request('channel_archive', { channel }, getConfig().adminToken);
 });
 
-const answerer = () => `answerer-${test.info().project.name}`;
+const answerer = () => `askv-answerer-${test.info().project.name}`;
 
 async function upload(channel: string, f: TestFile): Promise<string> {
   const { daemonAddr } = getConfig();
@@ -254,7 +254,7 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(lightbox(page)).toContainText('A: Fast');
   await expect(lightbox(page)).toContainText('1 / 4');
   // The header: who asked, and the file.
-  await expect(lightbox(page)).toContainText(`asker-${test.info().project.name}`);
+  await expect(lightbox(page)).toContainText(`askv-asker-${test.info().project.name}`);
   await expect(lightbox(page)).toContainText('fast.webm');
   expect(await paused(lightbox(page).locator('video'))).toBe(false);
   await settled(page);

@@ -290,7 +290,7 @@ async function uploadPictures(page: Page, channel: string, files: Record<string,
       headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
       body: new Uint8Array(f.buffer),
     });
-    expect(res.ok).toBe(true);
+    expect(res.ok, `upload ${name}: ${res.status}`).toBe(true);
     ids.push(((await res.json()) as { attachment: { id: string } }).attachment.id);
   }
   return ids;
