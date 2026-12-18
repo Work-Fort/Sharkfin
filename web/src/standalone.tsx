@@ -377,6 +377,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
             onJoinChannel={handleJoinChannel}
             onOpenSettings={() => setSettingsOpen(true)}
+            onMarkAllRead={() => void unread.markAllRead()}
             can={(p) => permissions.can(p)}
             hideTitle={true}
           />
@@ -450,6 +451,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                 setMobileNavOpen(false);
                 setSettingsOpen(true);
               }}
+              onMarkAllRead={() => void unread.markAllRead()}
               can={(p) => permissions.can(p)}
               hideTitle={true}
             />

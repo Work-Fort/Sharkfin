@@ -172,6 +172,7 @@ function SidebarLoaded() {
         onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
         onJoinChannel={handleJoinChannel}
         onOpenSettings={() => setSettingsOpen(true)}
+        onMarkAllRead={() => void unread.markAllRead()}
         soundEnabled={soundEnabled()}
         onToggleSound={isAndroidShell() ? undefined : () => toggleSound()}
         can={permissions.can}
