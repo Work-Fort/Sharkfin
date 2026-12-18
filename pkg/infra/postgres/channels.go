@@ -26,6 +26,12 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 	}
 	defer tx.Rollback()
 
+	if channelType == "channel" {
+		if err := rejectAliasName(tx, name); err != nil {
+			return 0, err
+		}
+	}
+
 	var chID int64
 	err = tx.QueryRow(
 		"INSERT INTO channels (uuid, name, public, type) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -77,6 +83,10 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 	}
 	if pArchivedAt.Valid {
 		return 0, domain.ErrChannelArchived
+	}
+
+	if err := rejectAliasName(tx, name); err != nil {
+		return 0, err
 	}
 
 	var chID int64
@@ -154,7 +164,7 @@ func (s *Store) GetChannelByID(id int64) (*domain.Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get channel: %w", err)
 	}
-	return &ch, nil
+	return s.withAliases(&ch)
 }
 
 // GetChannelByUUID returns a channel by its immutable UUID.
@@ -170,7 +180,7 @@ func (s *Store) GetChannelByUUID(chUUID string) (*domain.Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get channel by uuid: %w", err)
 	}
-	return &ch, nil
+	return s.withAliases(&ch)
 }
 
 // GetChannelByName returns a channel by its name.
@@ -186,10 +196,11 @@ func (s *Store) GetChannelByName(name string) (*domain.Channel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get channel: %w", err)
 	}
-	return &ch, nil
+	return s.withAliases(&ch)
 }
 
-// GetChannelByRef resolves a channel by UUID (when ref parses as a UUID) or by name.
+// GetChannelByRef resolves a channel by UUID (when ref parses as a UUID), by
+// live name, then by alias (a former name, matched case-insensitively).
 func (s *Store) GetChannelByRef(ref string) (*domain.Channel, error) {
 	if _, err := uuid.Parse(ref); err == nil {
 		ch, err := s.GetChannelByUUID(ref)
@@ -200,7 +211,11 @@ func (s *Store) GetChannelByRef(ref string) (*domain.Channel, error) {
 			return nil, err
 		}
 	}
-	return s.GetChannelByName(ref)
+	ch, err := s.GetChannelByName(ref)
+	if err == nil || !errors.Is(err, domain.ErrChannelNotFound) {
+		return ch, err
+	}
+	return s.getChannelByAlias(ref)
 }
 
 // SetChannelUUID updates a channel's stored UUID (used by backup restore).
@@ -262,6 +277,10 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 		return fmt.Errorf("check target channel name: %w", err)
 	}
 
+	if err := renameAliases(tx, id, oldName, newName); err != nil {
+		return err
+	}
+
 	newDisplayName := ""
 	if parentName.Valid && parentName.String != "" {
 		if strings.HasPrefix(newName, parentName.String+"-") && len(newName) > len(parentName.String)+1 {
@@ -277,6 +296,9 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 			return fmt.Errorf("%w: %s", domain.ErrChannelExists, newName)
 		}
 		return fmt.Errorf("rename channel: %w", err)
+	}
+	if err := recordOldNameAlias(tx, id, oldName, newName); err != nil {
+		return err
 	}
 
 	var autoJoinRaw string
@@ -370,7 +392,14 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		}
 		channels = append(channels, ch)
 	}
-	return channels, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := s.hydrateListAliases(channels); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // ListAllChannelsWithMembership returns all non-DM channels with membership status for the given identity.
@@ -410,7 +439,14 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		}
 		channels = append(channels, ch)
 	}
-	return channels, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := s.hydrateListAliases(channels); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // AddChannelMember adds an identity to a channel. Sub-channel members default to mentions-only.

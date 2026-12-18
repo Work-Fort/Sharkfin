@@ -131,6 +131,15 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		channelIDByName[ch.Name] = chID
 	}
 
+	// 4b. Channel aliases (after every channel exists so collisions are real).
+	for _, ch := range b.Channels {
+		for _, alias := range ch.Aliases {
+			if err := s.AddChannelAlias(channelIDByName[ch.Name], alias); err != nil {
+				return fmt.Errorf("restore channel alias %q for %q: %w", alias, ch.Name, err)
+			}
+		}
+	}
+
 	// 5. DMs
 	for _, dm := range b.DMs {
 		identity1ID, ok1 := identityIDByName[dm.User1]

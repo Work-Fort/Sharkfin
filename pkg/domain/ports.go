@@ -40,6 +40,14 @@ type ChannelStore interface {
 	GetChannelByName(name string) (*Channel, error)
 	GetChannelByRef(ref string) (*Channel, error)
 	RenameChannel(id int64, newName string) error
+	// AddChannelAlias records alias as a name that resolves to channelID.
+	// It is idempotent for the same channel and returns ErrChannelExists when
+	// alias is a live channel name or another channel's alias.
+	AddChannelAlias(channelID int64, alias string) error
+	// RemoveChannelAlias deletes an alias, freeing the name for reuse.
+	RemoveChannelAlias(alias string) error
+	// ListChannelAliases returns all aliases ordered by channel name, then alias.
+	ListChannelAliases() ([]ChannelAlias, error)
 	SetChannelArchived(id int64, archived bool, archivedBy string) (*Channel, error)
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)

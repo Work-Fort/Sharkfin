@@ -2,6 +2,7 @@
 package backup_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -21,7 +22,9 @@ func populateSource(t *testing.T, s domain.Store) {
 	s.SetUserType("bob", "agent")
 
 	devID, _ := s.CreateChannel("dev", true, []string{alice.ID, bob.ID}, "channel")
-	s.CreateChannel("secret", false, []string{alice.ID}, "channel")
+	secretID, _ := s.CreateChannel("old-secret", false, []string{alice.ID}, "channel")
+	s.RenameChannel(secretID, "secret")
+	s.AddChannelAlias(devID, "agent-dev")
 
 	parentID, _, _ := s.SendMessage(devID, alice.ID, "hello @bob", nil, []string{bob.ID}, nil)
 	s.SendMessage(devID, bob.ID, "reply to alice", &parentID, nil, nil)
@@ -178,6 +181,59 @@ func TestImportDataRoundtrip(t *testing.T) {
 	// Settings
 	if reimported.Settings["motd"] != exported.Settings["motd"] {
 		t.Errorf("motd: got %q, want %q", reimported.Settings["motd"], exported.Settings["motd"])
+	}
+}
+
+func TestImportDataRoundtripChannelAliases(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	exported, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	got := map[string][]string{}
+	for _, ch := range exported.Channels {
+		got[ch.Name] = ch.Aliases
+	}
+	if strings.Join(got["secret"], ",") != "old-secret" || strings.Join(got["dev"], ",") != "agent-dev" {
+		t.Fatalf("exported aliases = %v", got)
+	}
+
+	dst := newTestStore(t)
+	dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+	if err := backup.ImportData(dst, exported, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	ch, err := dst.GetChannelByRef("old-secret")
+	if err != nil {
+		t.Fatalf("resolve alias after import: %v", err)
+	}
+	if ch.Name != "secret" {
+		t.Fatalf("alias resolved to %q, want secret", ch.Name)
+	}
+	ch, err = dst.GetChannelByRef("agent-dev")
+	if err != nil || ch.Name != "dev" {
+		t.Fatalf("resolve agent-dev: %v %v", ch, err)
+	}
+}
+
+func TestImportDataWithoutAliasesField(t *testing.T) {
+	// Backups taken before channel aliases existed have no "aliases" key.
+	raw := `{"version":1,"users":[{"username":"alice","role":"user","type":"user"}],"channels":[{"name":"dev","public":true,"type":"channel"}],"channel_members":{"dev":["alice"]}}`
+	var b backup.Backup
+	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	s := newTestStore(t)
+	if err := backup.ImportData(s, &b, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	ch, err := s.GetChannelByName("dev")
+	if err != nil {
+		t.Fatalf("get dev: %v", err)
+	}
+	if len(ch.Aliases) != 0 {
+		t.Fatalf("aliases = %v, want none", ch.Aliases)
 	}
 }
 
