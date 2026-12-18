@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled, untrack } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
 import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
+import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { buildCanonicalHistoryUrl, parseDeepLink, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
+import { buildCanonicalHistoryUrl, parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
+import { loadLastChannel, saveLastChannel } from '../lib/last-channel';
 import { acquireSoundListener } from '../lib/sound-listener';
 import { restoreDraft } from '../lib/drafts';
 import { SendBlockedError } from '../stores/uploads';
@@ -268,14 +270,37 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (pending) setPendingMessageTarget(pending);
   }
 
+  /**
+   * Under Scope's chat mount (`/forts/<fort>/chat`), takes a deep link Chat has acted on out of the
+   * page URL: Scope keeps that URL clean, and a link left there would be replayed by a full reload
+   * (Force Refresh, a rollout) and pull the reader back to an old message (#scope#924). Both the
+   * key the link came with and the cleaned one count as consumed, so a remount replays neither.
+   * Standalone keeps its own `?channel=` URL sync.
+   */
+  function stripScopeDeepLink(route: string | undefined) {
+    if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') return;
+    const clean = scopeCleanUrl(window.location);
+    if (clean == null) return;
+    markDeepLinkConsumed(deepLinkKey(route));
+    window.history.replaceState(window.history.state, '', clean);
+    markDeepLinkConsumed(deepLinkKey(route));
+  }
+
+  const underScope = () => typeof window !== 'undefined' && scopeChatBasePath(window.location.pathname) != null;
+
   function navigateToDeepLink(target: DeepLinkTarget) {
     applyDeepLink(target);
-    if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
+    if (underScope()) {
+      // Never write ?channel=&seq= into Scope's /forts/<fort>/chat.
+      stripScopeDeepLink(props.route);
+    } else if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
       const nextUrl = buildCanonicalHistoryUrl(target);
       if (nextUrl) {
         window.history.replaceState(window.history.state, '', nextUrl);
       }
     }
+    // The page URL now carries this link (or none): a remount must not replay it.
+    markDeepLinkConsumed(deepLinkKey(props.route));
   }
 
   function handleInsertReference(ref: string) {
@@ -284,12 +309,19 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   onSettled(() => {
     if (typeof window === 'undefined') return;
-    const onOpenChannel = (e: Event) => {
+    // Explicit host requests always apply, even to an already-seen message. The host may
+    // have put the same link in its route or the page URL: a remount must not replay it.
+    const onHostDeepLink = (e: Event) => {
       applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
+      markDeepLinkConsumed(deepLinkKey(props.route));
+      stripScopeDeepLink(props.route);
+      queueMicrotask(() => {
+        markDeepLinkConsumed(deepLinkKey(props.route));
+        stripScopeDeepLink(props.route);
+      });
     };
-    const onDeepLink = (e: Event) => {
-      applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
-    };
+    const onOpenChannel = onHostDeepLink;
+    const onDeepLink = onHostDeepLink;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -394,8 +426,11 @@ function ChatContent(props: { route?: string; username?: string }) {
         return;
       }
       if (chs.length > 0 && !active && !feed) {
+        // Under Scope the page URL carries no channel: a reload reopens the one last open here.
+        const last = underScope() ? loadLastChannel() : null;
+        const reopened = last ? resolveChannelRef(last) : null;
         const joined = chs.find(c => c.member);
-        channels.setActiveChannel((joined ?? chs[0]).name);
+        channels.setActiveChannel(reopened ?? (joined ?? chs[0]).name);
       }
     },
   );
@@ -409,22 +444,69 @@ function ChatContent(props: { route?: string; username?: string }) {
   // remount on channel B never marks the previously active channel A read.
   // The compute also resolves the target against the channel list; a rerun
   // for a channel-list change alone (same route) is ignored.
+  //
+  // The initial deep link already acted on is remembered across remounts (the
+  // host can remount Chat with its route or the page URL still holding it), so a
+  // remount keeps the reader's current channel instead of replaying the old link
+  // and re-highlighting a message they have seen (#sharkfin#1564, #sharkfin#1565).
   let appliedRoute: { route: string | undefined } | null = null;
   createEffect(
     () => {
       const route = props.route;
-      const target = appliedRoute
-        ? (route ? parseDeepLink(route) : null)
-        : parseDeepLink({
-            serviceRoute: route,
-            rawRoute: typeof window !== 'undefined' ? window.location.href : undefined,
-          });
-      return { route, target, ctx: deepLinkContext(target) };
+      const initial = !appliedRoute;
+      const href = typeof window !== 'undefined' ? window.location.href : undefined;
+      const target = initial
+        ? parseDeepLink({ serviceRoute: route, rawRoute: href })
+        : (route ? parseDeepLink(route) : null);
+      return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target) };
     },
-    ({ route, target, ctx }) => {
+    ({ route, initial, key, target, ctx }) => {
       if (appliedRoute && appliedRoute.route === route) return;
       appliedRoute = { route };
-      applyDeepLink(target, ctx);
+      if (!(initial && isDeepLinkConsumed(key))) {
+        markDeepLinkConsumed(key);
+        applyDeepLink(target, ctx);
+      }
+      // Applied (or already seen): under Scope it must not stay in the page URL.
+      stripScopeDeepLink(route);
+    },
+  );
+
+  // Under Scope, a reader's own channel switch leaves no stale ?channel=&seq= / ?message_id= in
+  // the page URL, whoever put it there: a full reload would pull them back to it (#scope#924).
+  createEffect(
+    () => channels.activeChannel(),
+    (active) => {
+      if (!underScope()) return;
+      stripScopeDeepLink(untrack(() => props.route));
+      if (active) {
+        const ch = untrack(() => channels.channels().find((c) => c.name === active));
+        saveLastChannel(ch?.uuid || active);
+      }
+    },
+    { defer: true },
+  );
+
+  // A channel the reader picks while a deep link still waits for its channel or
+  // its message wins: the old link must not fire later and pull them back.
+  let prevActiveForPending: string | undefined;
+  createEffect(
+    () => ({
+      active: channels.activeChannel(),
+      pendingCh: pendingChannelRef(),
+      pending: pendingMessageTarget(),
+    }),
+    ({ active, pendingCh, pending }) => {
+      const prev = prevActiveForPending;
+      prevActiveForPending = active;
+      if (!prev || prev === active) return;
+      if (pendingCh) {
+        if (resolveChannelRef(pendingCh) === active) return;
+        setPendingChannelRef('');
+        setPendingMessageTarget(null);
+        return;
+      }
+      if (pending && pending.channel != null && pending.channel !== active) setPendingMessageTarget(null);
     },
   );
 

@@ -59,10 +59,15 @@ async function openFeed(page: Page): Promise<Locator> {
   return msg;
 }
 
-async function expectJumped(page: Page) {
+async function expectJumped(page: Page, inScope = false) {
   const target = page.locator(`.sf-msg[data-message-seq="${targetSeq}"]`);
   await expect(page.locator('.sf-feed__header')).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`[?&]channel=${TARGET}&seq=${targetSeq}`));
+  if (inScope) {
+    // Scope keeps /forts/<fort>/chat clean: a deep link left there would replay on reload (#scope#924).
+    await expect(page).toHaveURL(/\/forts\/[^/?#]+\/chat$/);
+  } else {
+    await expect(page).toHaveURL(new RegExp(`[?&]channel=${TARGET}&seq=${targetSeq}`));
+  }
   // On a narrow window the sidebar is in a closed drawer.
   await expect(page.locator('.sf-sidebar void-list-item[selected]', { hasText: TARGET }).first()).toBeAttached();
   await expect(target).toHaveClass(/sf-msg--highlighted/);
@@ -104,7 +109,7 @@ test('View works in the Scope mount', async ({ page }) => {
   const errors = await openScopeHost(page, { channel: HOME });
   const msg = await openFeed(page);
   await msg.locator('.sf-msg__actions').getByRole('button', { name: 'View in channel' }).click();
-  await expectJumped(page);
+  await expectJumped(page, true);
   expect(errors).toEqual([]);
 });
 

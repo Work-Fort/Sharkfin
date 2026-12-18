@@ -677,6 +677,190 @@ describe('MessageArea', () => {
     });
   });
 
+  describe('typing in a question card while scrolled up (#sharkfin#1549, #sharkfin#1557)', () => {
+    let resized: () => void;
+    const origResizeObserver = globalThis.ResizeObserver;
+
+    beforeEach(() => {
+      const callbacks: Array<() => void> = [];
+      resized = () => callbacks.forEach((cb) => cb());
+      globalThis.ResizeObserver = class {
+        constructor(cb: () => void) {
+          callbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+      globalThis.ResizeObserver = origResizeObserver;
+      vi.restoreAllMocks();
+    });
+
+    /**
+     * 50 rows of 100px in a 500px pane, scrolled up to 4000 (1000px above the bottom), with a
+     * question card holding an "Other" field in the list. `shrink` takes height off the bottom
+     * of the list, as when a card or image below the viewport lays out again for a frame.
+     */
+    async function scrolledUpWithCard() {
+      const [msgs, setMsgs] = createSignal<Msg[]>(numbered(101, 50));
+      const el = renderInto(() => <MessageArea channel="general" messages={msgs()} />);
+      document.body.appendChild(el);
+      const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+      const state = { top: 0, shrink: 0 };
+      const height = () => msgs().length * 100 - state.shrink;
+      const rect = (top: number, h: number) =>
+        ({ top, bottom: top + h, height: h, left: 0, right: 800, width: 800, x: 0, y: top, toJSON: () => {} }) as DOMRect;
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 500 });
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: height });
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        get: () => state.top,
+        set: (v: number) => {
+          state.top = Math.max(0, Math.min(v, height() - 500));
+        },
+      });
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this === scroller) return rect(0, 500);
+        const idx = Array.from(scroller.querySelectorAll('.sf-msg')).indexOf(this);
+        return idx < 0 ? rect(0, 0) : rect(idx * 100 - state.top, 100);
+      });
+      await settle();
+      state.top = 4000;
+      scroller.dispatchEvent(new Event('scroll'));
+
+      const card = document.createElement('div');
+      card.className = 'sf-question';
+      const field = document.createElement('input');
+      card.appendChild(field);
+      scroller.querySelector('.sf-messages__content')!.appendChild(card);
+
+      /** The list shrinks for a frame (the browser clamps scrollTop and scrolls), then grows back. */
+      const shrinkAndRestore = () => {
+        state.shrink = 1200;
+        state.top = Math.min(state.top, height() - 500);
+        scroller.dispatchEvent(new Event('scroll'));
+        resized();
+        state.shrink = 0;
+        resized();
+      };
+      const newMessage = (id: number) => {
+        setMsgs([...msgs(), ...numbered(id, 1)]);
+        flush();
+        resized();
+      };
+      /** A new message arrives and the browser scrolls before the ResizeObserver runs. */
+      const growThenScrollTo = (top: number) => {
+        setMsgs([...msgs(), ...numbered(900, 1)]);
+        flush();
+        state.top = top;
+        scroller.dispatchEvent(new Event('scroll'));
+      };
+      return { el, scroller, state, card, field, shrinkAndRestore, newMessage, growThenScrollTo };
+    }
+
+    it('a keydown in a card field is not the reader scrolling: the list stays where it was', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.field.focus();
+        t.field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }));
+        t.shrinkAndRestore();
+        expect(t.state.top).toBe(4000);
+        expect(document.activeElement).toBe(t.field);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('a pointerdown in a card field is not the reader scrolling', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.field.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+        t.shrinkAndRestore();
+        expect(t.state.top).toBe(4000);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('a keydown from a field inside a shadow root of a card is not the reader scrolling', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        const host = document.createElement('void-a2ui-surface');
+        const root = host.attachShadow({ mode: 'open' });
+        const inner = document.createElement('textarea');
+        root.appendChild(inner);
+        t.card.appendChild(host);
+        inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, composed: true }));
+        t.shrinkAndRestore();
+        expect(t.state.top).toBe(4000);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('never re-pins on a shrink of the list, even right after the reader scrolled', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.scroller.dispatchEvent(new Event('wheel'));
+        t.shrinkAndRestore();
+        expect(t.state.top).toBe(4000);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('new messages do not move the list after typing in a card', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }));
+        t.shrinkAndRestore();
+        t.newMessage(500);
+        t.newMessage(501);
+        expect(t.state.top).toBe(4000);
+        expect(t.el.querySelector('.sf-jump-latest')).not.toBeNull();
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('PageDown on the list still counts as the reader scrolling', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+        // The list grows while the reader pages down; their scroll is kept.
+        t.growThenScrollTo(4100);
+        expect(t.state.top).toBe(4100);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('a letter typed on the list itself is not the reader scrolling', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        t.growThenScrollTo(4100);
+        expect(t.state.top).toBe(4000);
+      } finally {
+        t.el.remove();
+      }
+    });
+
+    it('a pointerdown on the scroller itself (its scrollbar) counts as the reader scrolling', async () => {
+      const t = await scrolledUpWithCard();
+      try {
+        t.scroller.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        t.growThenScrollTo(4100);
+        expect(t.state.top).toBe(4100);
+      } finally {
+        t.el.remove();
+      }
+    });
+  });
+
   describe('while a linked message is highlighted', () => {
     let resized: () => void;
     const origResizeObserver = globalThis.ResizeObserver;
