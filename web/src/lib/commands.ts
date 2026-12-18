@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: Apache-2.0
+// Slash commands typed in the composer, and Scope's window.__WORKFORT_COMMANDS__ bridge that lists,
+// completes and runs them (#workfort#1416). Absent in standalone mode: `/` is then plain text.
+import type { CommandCardMetadata, MessageMetadata } from '@workfort/sharkfin-client';
+import { currentFort } from './entities';
+
+/** The fort commands run in: the active one. */
+export const currentFortForCommands = currentFort;
+
+export interface SlashCommandDescriptor {
+  name: string;
+  description: string;
+  usage?: string;
+  service?: string;
+  serviceLabel?: string;
+  aliases?: readonly string[];
+  argPlaceholder?: string;
+  hasCompletions?: boolean;
+  shareable?: boolean;
+}
+
+export interface SlashCommandCompletion {
+  id: string;
+  label: string;
+  subtitle?: string;
+  badge?: string;
+  tone?: string;
+}
+
+export interface SlashCommandContext {
+  fort?: string;
+  channel?: string;
+  signal?: AbortSignal;
+}
+
+export type PaceStatus = 'idle' | 'under' | 'on' | 'over' | 'critical';
+
+export interface QuotasWindow {
+  window: string;
+  label?: string;
+  shortLabel?: string;
+  primary?: boolean;
+  percent: number;
+  remaining?: number;
+  lengthSeconds?: number | null;
+  active?: boolean;
+  startedAt?: number | null;
+  resetsAt?: number | string | null;
+  at?: number | string;
+  pacePercent?: number | null;
+  paceDelta?: number | null;
+  paceStatus?: PaceStatus | null;
+}
+
+export interface QuotasPool {
+  id: string;
+  provider: string;
+  account: string;
+  headroom?: number;
+  tightest?: string;
+  updatedAt?: number | string;
+  fresh?: boolean;
+  stale?: boolean;
+  ageSeconds?: number;
+  windows?: readonly QuotasWindow[];
+}
+
+/** Allot GET /v1/pools. */
+export interface QuotasPoolsResponse {
+  at?: number | string;
+  freshForSeconds?: number;
+  recommended?: string;
+  pools?: readonly QuotasPool[];
+}
+
+export interface QuotasResult {
+  ok: true;
+  kind: 'quotas';
+  title: string;
+  route?: string;
+  fetchedAt: string;
+  data: QuotasPoolsResponse;
+  markdown?: string;
+  shareable?: boolean;
+}
+
+export interface MarkdownResult {
+  ok: true;
+  kind: 'markdown';
+  title?: string;
+  body: string;
+  route?: string;
+  markdown?: string;
+  shareable?: boolean;
+}
+
+export interface NavigateResult {
+  ok: true;
+  kind: 'navigate';
+  route: string;
+  shareable?: boolean;
+}
+
+export interface CommandError {
+  ok: false;
+  code: 'unavailable' | 'forbidden' | 'invalid' | 'not_found' | 'failed' | (string & {});
+  message: string;
+}
+
+export type SlashCommandResult = QuotasResult | MarkdownResult | NavigateResult | CommandError;
+/** A result that shows as a card. */
+export type CardResult = QuotasResult | MarkdownResult;
+
+export interface WorkFortCommandBridge {
+  list(opts?: { fort?: string }): Promise<readonly SlashCommandDescriptor[]>;
+  /** Called when list() would change (fort switch, service connect, Armory equip). Returns unsubscribe. */
+  subscribe(cb: () => void): () => void;
+  complete?(name: string, query: string, ctx?: SlashCommandContext): Promise<readonly SlashCommandCompletion[]>;
+  execute(name: string, args: string, ctx?: SlashCommandContext): Promise<SlashCommandResult>;
+}
+
+declare global {
+  interface Window {
+    /** Set by Scope when Sharkfin is mounted in it. Absent in standalone mode. */
+    __WORKFORT_COMMANDS__?: WorkFortCommandBridge;
+  }
+}
+
+/** Scope's command bridge, or undefined in standalone mode. */
+export function getCommandBridge(): WorkFortCommandBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const bridge = window.__WORKFORT_COMMANDS__;
+  return bridge && typeof bridge.list === 'function' && typeof bridge.execute === 'function' ? bridge : undefined;
+}
+
+const NAME_CHARS = /^[A-Za-z0-9_:.-]*$/;
+const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_:.-]*$/;
+
+export type CommandTrigger =
+  /** Typing the command name: `/query`. `end` is where the name ends. */
+  | { mode: 'command'; query: string; end: number }
+  /** Typing arguments: `/name query`. `start`..`end` is the argument text. */
+  | { mode: 'args'; name: string; query: string; start: number; end: number };
+
+/** A slash command being typed: `/` at the very start of the first line. */
+export function detectCommandTrigger(text: string, caret: number): CommandTrigger | null {
+  if (!text.startsWith('/')) return null;
+  // Multi-line text is a message, not a command.
+  if (text.includes('\n')) return null;
+  const firstLine = text;
+  const space = firstLine.search(/\s/);
+  const nameEnd = space === -1 ? firstLine.length : space;
+  const name = firstLine.slice(1, nameEnd);
+  if (!NAME_CHARS.test(name) || name.startsWith(':')) return null;
+  if (name.length > 0 && !NAME_RE.test(name)) return null;
+  if (caret <= nameEnd) {
+    return { mode: 'command', query: firstLine.slice(1, Math.max(1, caret)), end: nameEnd };
+  }
+  if (!name) return null;
+  let start = nameEnd;
+  while (start < firstLine.length && /\s/.test(firstLine[start])) start++;
+  const end = firstLine.length;
+  return { mode: 'args', name, query: firstLine.slice(start, end), start, end };
+}
+
+export interface CommandMatch {
+  command: SlashCommandDescriptor;
+  /** The alias the query matched, when it matched an alias and not the name. */
+  alias?: string;
+}
+
+/** Commands matching a query by name, alias, service or service label (name prefix first). */
+export function filterCommands(list: readonly SlashCommandDescriptor[], query: string): CommandMatch[] {
+  const q = query.trim().toLowerCase();
+  const ranked: { match: CommandMatch; rank: number; i: number }[] = [];
+  list.forEach((command, i) => {
+    if (!command || typeof command.name !== 'string') return;
+    if (!q) {
+      ranked.push({ match: { command }, rank: 0, i });
+      return;
+    }
+    const name = command.name.toLowerCase();
+    const alias = (command.aliases ?? []).find((a) => a.toLowerCase().startsWith(q))
+      ?? (command.aliases ?? []).find((a) => a.toLowerCase().includes(q));
+    let rank = -1;
+    if (name.startsWith(q)) rank = 0;
+    else if (alias && alias.toLowerCase().startsWith(q)) rank = 1;
+    else if (name.includes(q)) rank = 2;
+    else if (alias) rank = 3;
+    else if (command.service?.toLowerCase().includes(q) || command.serviceLabel?.toLowerCase().includes(q)) rank = 4;
+    if (rank < 0) return;
+    ranked.push({ match: rank === 1 || rank === 3 ? { command, alias } : { command }, rank, i });
+  });
+  ranked.sort((a, b) => a.rank - b.rank || a.i - b.i);
+  return ranked.map((r) => r.match);
+}
+
+/** The command a typed name means, by name or alias (case-insensitive). */
+export function resolveCommand(
+  list: readonly SlashCommandDescriptor[],
+  name: string,
+): SlashCommandDescriptor | undefined {
+  const n = name.toLowerCase();
+  return (
+    list.find((c) => c.name.toLowerCase() === n) ??
+    list.find((c) => (c.aliases ?? []).some((a) => a.toLowerCase() === n))
+  );
+}
+
+export interface ParsedSlash {
+  name: string;
+  args: string;
+  /** `--share` was given (it is removed from args). */
+  share: boolean;
+}
+
+/** Splits `/name args` into its parts and takes out a `--share` flag. Null for anything else. */
+export function parseSlashInput(text: string): ParsedSlash | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('/') || trimmed.includes('\n')) return null;
+  const m = trimmed.match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
+  if (!m || !NAME_RE.test(m[1])) return null;
+  const tokens = (m[2] ?? '').split(/\s+/).filter(Boolean);
+  const share = tokens.includes('--share');
+  return { name: m[1], args: tokens.filter((t) => t !== '--share').join(' '), share };
+}
+
+export type VoidColor = 'default' | 'error' | 'warning' | 'success' | 'info';
+
+const PACE_COLORS: Record<PaceStatus, VoidColor> = {
+  idle: 'default',
+  under: 'success',
+  on: 'info',
+  over: 'warning',
+  critical: 'error',
+};
+
+/** The progress bar colour for a window's pace status. */
+export function paceColor(status: PaceStatus | null | undefined): VoidColor {
+  return (status && PACE_COLORS[status]) || 'default';
+}
+
+const TONE_COLORS: Record<string, VoidColor> = {
+  neutral: 'default',
+  danger: 'error',
+  info: 'info',
+  success: 'success',
+  warning: 'warning',
+};
+
+/** The badge colour for a completion's tone. */
+export function completionColor(tone: string | undefined): VoidColor {
+  return (tone && TONE_COLORS[tone]) || 'default';
+}
+
+/** The pace mark on the bar: only for an active window with a known pace. */
+export function paceTarget(w: QuotasWindow): number | undefined {
+  return w.active !== false && typeof w.pacePercent === 'number' && Number.isFinite(w.pacePercent)
+    ? w.pacePercent
+    : undefined;
+}
+
+/** `+8% vs pace`, or '' when there is no delta. */
+export function formatPaceDelta(delta: number | null | undefined): string {
+  if (typeof delta !== 'number' || !Number.isFinite(delta)) return '';
+  const r = Math.round(delta);
+  return `${r > 0 ? '+' : r < 0 ? '-' : '±'}${Math.abs(r)}% vs pace`;
+}
+
+/** A timestamp (epoch ms or ISO string) as ISO 8601 UTC, or '' when it isn't one. */
+export function toIsoUtc(value: number | string | null | undefined): string {
+  if (value == null || value === '') return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().replace(/\.000Z$/, 'Z');
+}
+
+export function windowLabel(w: QuotasWindow): string {
+  return w.shortLabel || w.label || w.window;
+}
+
+/** Whether a result may be posted to the channel. */
+export function isShareable(result: SlashCommandResult): result is CardResult {
+  if (!result.ok) return false;
+  if (result.kind !== 'quotas' && result.kind !== 'markdown') return false;
+  return result.shareable !== false;
+}
+
+/** Plain-text summary of a /quotas result for CLI/MCP readers. */
+export function quotasSummary(result: QuotasResult): string {
+  const lines = [`**${result.title}**`];
+  const pools = result.data?.pools ?? [];
+  if (!pools.length) lines.push('', 'No pools.');
+  for (const pool of pools) {
+    lines.push('', `${pool.provider} / ${pool.account}${pool.stale ? ' (stale)' : ''}`);
+    for (const w of pool.windows ?? []) {
+      const pace: string[] = [];
+      const target = paceTarget(w);
+      if (target !== undefined) pace.push(`pace ${Math.round(target)}%`);
+      const delta = formatPaceDelta(w.paceDelta);
+      if (delta) pace.push(delta);
+      if (w.paceStatus) pace.push(w.paceStatus);
+      const resets = toIsoUtc(w.resetsAt);
+      lines.push(
+        `- ${windowLabel(w)}: ${Math.round(w.percent)}%${pace.length ? ` (${pace.join(', ')})` : ''}${resets ? `, resets ${resets}` : ''}`,
+      );
+    }
+  }
+  const at = toIsoUtc(result.fetchedAt);
+  if (at) lines.push('', `Fetched ${at}`);
+  return lines.join('\n');
+}
+
+/** The message body for a shared result: the bridge's markdown, else a summary. */
+export function shareBody(result: CardResult): string {
+  if (result.markdown) return result.markdown;
+  if (result.kind === 'markdown') return result.title ? `**${result.title}**\n\n${result.body}` : result.body;
+  return quotasSummary(result);
+}
+
+export interface CommandCardEnvelope extends MessageMetadata {
+  command_card: CommandCardMetadata;
+}
+
+/** Message metadata carrying a shared command result. */
+export function buildCommandCardMetadata(command: string, result: CardResult, body: string): CommandCardEnvelope {
+  const card: CommandCardMetadata = {
+    version: 1,
+    command,
+    kind: result.kind,
+    fetched_at: result.kind === 'quotas' ? result.fetchedAt : new Date().toISOString(),
+    data: result.kind === 'quotas' ? result.data : undefined,
+    // A markdown card renders the result itself; the message body (title included) is for CLI/MCP readers.
+    body: result.kind === 'markdown' ? result.body : body,
+  };
+  if (result.title) card.title = result.title;
+  if (result.route) card.route = result.route;
+  if (card.data === undefined) delete card.data;
+  return { command_card: card };
+}
+
+/** A well-formed command card in message metadata, or null (render the body instead). */
+export function parseCommandCard(metadata: MessageMetadata | undefined | null): CommandCardMetadata | null {
+  const card = metadata?.command_card as unknown;
+  if (!card || typeof card !== 'object' || Array.isArray(card)) return null;
+  const c = card as CommandCardMetadata;
+  if (typeof c.command !== 'string' || typeof c.kind !== 'string') return null;
+  if (c.body !== undefined && typeof c.body !== 'string') return null;
+  if (c.kind === 'quotas') {
+    const data = c.data as QuotasPoolsResponse | undefined;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (data.pools !== undefined && !Array.isArray(data.pools)) return null;
+    return c;
+  }
+  if (c.kind === 'markdown') return typeof c.body === 'string' ? c : null;
+  return null;
+}
+
+/** Rebuilds a card result from a shared snapshot. */
+export function resultFromCard(card: CommandCardMetadata): CardResult {
+  if (card.kind === 'quotas') {
+    return {
+      ok: true,
+      kind: 'quotas',
+      title: card.title ?? `/${card.command}`,
+      route: card.route,
+      fetchedAt: card.fetched_at ?? '',
+      data: card.data as QuotasPoolsResponse,
+    };
+  }
+  return { ok: true, kind: 'markdown', title: card.title, body: card.body ?? '', route: card.route };
+}

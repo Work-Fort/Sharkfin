@@ -91,4 +91,18 @@ describe("metadata", () => {
       { username: "a", metadata: null },
     ]);
   });
+
+  it("sends metadata on send_message as a JSON string (object or string input)", async () => {
+    const seen: unknown[] = [];
+    const url = await startServer((req) => {
+      if (req.type === "send_message") seen.push(req.d?.metadata);
+      return { id: 7, seq: 3 };
+    });
+    const c = await connect(url);
+    const card = { command_card: { version: 1, command: "quotas", kind: "quotas", data: { pools: [] } } };
+    expect(await c.sendMessageResult("dev", "hi", { metadata: card })).toEqual({ id: 7, seq: 3 });
+    await c.sendMessageResult("dev", "hi", { metadata: '{"a":1}' });
+    await c.sendMessageResult("dev", "hi");
+    expect(seen).toEqual([JSON.stringify(card), '{"a":1}', undefined]);
+  });
 });

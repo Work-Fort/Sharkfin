@@ -22,6 +22,8 @@ import { MessageArea } from './message-area';
 import { MessageInfoPanel } from './message-info-panel';
 import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
+import { CommandCardRow } from './command-card';
+import { getCommandStore } from '../stores/commands';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { QuickSwitcher } from './quick-switcher';
@@ -392,6 +394,45 @@ function ChatContent(props: { route?: string; username?: string }) {
     if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.refresh();
     setSendScrollSeq((n) => n + 1);
   }
+
+  const commandStore = getCommandStore();
+  onSettled(() => {
+    commandStore.setSender((channel, body, metadata) => getClient().sendMessageResult(channel, body, { metadata }));
+    return commandStore.watchCommands();
+  });
+  const commandCards = () => commandStore.cardsFor(channels.activeChannel());
+
+  async function handleCommand(name: string, args: string, share: boolean) {
+    setSendError('');
+    clearHighlight();
+    setSendScrollSeq((n) => n + 1);
+    const result = await commandStore.runCommand({ channel: channels.activeChannel(), name, args, share });
+    setSendScrollSeq((n) => n + 1);
+    return result;
+  }
+
+  const renderCommandCard = (id: string) => {
+    const card = () => commandStore.cards().find((c) => c.id === id);
+    return (
+      <Show when={card()}>
+        {(c) => (
+          <CommandCardRow
+            id={id}
+            command={c().command}
+            args={c().args}
+            result={c().result}
+            loading={c().loading}
+            sharing={c().sharing}
+            shareError={c().shareError}
+            onRefresh={() => void commandStore.refreshCard(id)}
+            onDismiss={() => commandStore.dismissCard(id)}
+            onShare={canSend() ? () => void commandStore.shareCard(id) : undefined}
+            onNavigateDeepLink={navigateToDeepLink}
+          />
+        )}
+      </Show>
+    );
+  };
 
   function handleInsertReference(ref: string) {
     setInsertRequest((cur) => ({ text: ref, seq: (cur?.seq ?? 0) + 1 }));
@@ -940,6 +981,8 @@ function ChatContent(props: { route?: string; username?: string }) {
               <MessageArea
                 channel={channels.activeChannel()}
                 messages={messages.messages()}
+                ephemeral={commandCards()}
+                renderEphemeral={renderCommandCard}
                 knownUsers={knownUsers()}
                 usersByName={usersByName()}
                 handlesBySlug={handlesBySlug()}
@@ -1049,6 +1092,9 @@ function ChatContent(props: { route?: string; username?: string }) {
                 focusTrigger={focusComposerSeq()}
                 insertRequest={insertRequest()}
                 onSend={(body) => void handleSend(body)}
+                commands={commandStore.commands()}
+                onCommand={handleCommand}
+                completeCommand={commandStore.complete}
                 users={users.users()}
                 handles={handles()}
                 channels={channels.channels()}
