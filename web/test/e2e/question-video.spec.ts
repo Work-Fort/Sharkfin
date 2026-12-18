@@ -252,6 +252,9 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(lightbox(page)).toBeVisible();
   await expect(lightbox(page)).toContainText('A: Fast');
   await expect(lightbox(page)).toContainText('1 / 4');
+  // The header: who asked, and the file.
+  await expect(lightbox(page)).toContainText(`asker-${test.info().project.name}`);
+  await expect(lightbox(page)).toContainText('fast.webm');
   expect(await paused(lightbox(page).locator('video'))).toBe(false);
   await settled(page);
   await inViewport(page, lightbox(page).locator('video'), 'A in the lightbox');
