@@ -42,10 +42,21 @@ type PresenceListOptions struct {
 
 // Channel represents a channel returned by channel_list.
 type Channel struct {
-	UUID   string `json:"uuid,omitempty"`
-	Name   string `json:"name"`
-	Public bool   `json:"public"`
-	Member bool   `json:"member"`
+	ID          int64  `json:"id,omitempty"`
+	UUID        string `json:"uuid,omitempty"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	ParentID    *int64 `json:"parent_id,omitempty"`
+	ParentUUID  string `json:"parent_uuid,omitempty"`
+	ParentName  string `json:"parent_name,omitempty"`
+	Public      bool   `json:"public"`
+	Member      bool   `json:"member"`
+	NotifyLevel string `json:"notify_level,omitempty"`
+	Archived    bool   `json:"archived,omitempty"`
+	// ArchivedAt is RFC 3339 UTC; empty unless archived.
+	ArchivedAt string `json:"archived_at,omitempty"`
+	ArchivedBy string `json:"archived_by,omitempty"`
+	Starred    bool   `json:"starred,omitempty"`
 	// Aliases are former names that still resolve to this channel.
 	Aliases []string `json:"aliases,omitempty"`
 }
