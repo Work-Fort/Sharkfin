@@ -180,6 +180,33 @@ describe('SharkfinChat browser Back/Forward (#sharkfin#1684)', () => {
       expect(active()).toBe('general');
     });
 
+    it("Back from the Latest feed to the same channel's tail leaves a detached message jump", async () => {
+      await mountAt('/?channel=sharkfin');
+      expect(el!.textContent).toContain('latest message');
+      getStores().channels.openLatestFeed();
+      await tick();
+      expect(here()).toBe('/?view=feed');
+      linkTo('#sharkfin#3027').click();
+      await tick();
+      expect(active()).toBe('sharkfin');
+      expect(highlightedSeq()).toBe('3027');
+      expect(getStores().messages.detachedFromTail()).toBe(true);
+
+      await back();
+      expect(view()).toBe('feed');
+      expect(active()).toBe('sharkfin');
+
+      history.mockClear();
+      await back();
+      expect(view()).toBe('channel');
+      expect(active()).toBe('sharkfin');
+      expect(here()).toBe('/?channel=sharkfin');
+      expect(highlightedSeq()).toBeNull();
+      expect(history).toHaveBeenCalledWith('sharkfin', { limit: 50 });
+      expect(getStores().messages.detachedFromTail()).toBe(false);
+      expect(el!.textContent).toContain('latest message');
+    });
+
     it('opens the Latest feed from a ?view=feed URL', async () => {
       await mountAt('/?view=feed');
       expect(view()).toBe('feed');

@@ -357,6 +357,8 @@ function ChatContent(props: { route?: string; username?: string }) {
       if (!feed) return;
       setPendingChannelRef('');
       setPendingMessageTarget(null);
+      // Cancel a message jump still loading so it does not finish behind the feed.
+      deepLinkLoadSeq++;
       channels.openLatestFeed?.();
       return;
     }
@@ -374,10 +376,13 @@ function ChatContent(props: { route?: string; username?: string }) {
       applyDeepLink({ channel: entry.channel });
       return;
     }
-    if (resolved !== channels.activeChannel() || feedActive()) {
+    if (resolved !== channels.activeChannel()) {
       channels.setActiveChannel(resolved);
       return;
     }
+    // Same channel, maybe behind the Latest feed: leave the feed, and still return to the live
+    // tail if a message jump detached it (the active channel does not change, so nothing reloads).
+    if (feedActive()) channels.setActiveChannel(resolved);
     if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.refresh();
     setSendScrollSeq((n) => n + 1);
   }
