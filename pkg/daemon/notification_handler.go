@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Work-Fort/Proto/wire"
@@ -120,6 +121,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	delay := parseNotifDelay(r)
 	wantDismiss := delay > 0 || r.URL.Query().Get("dismiss") == "true" || r.URL.Query().Get("dismiss") == "1"
 	fullBody := r.URL.Query().Get("full_body") == "true" || r.URL.Query().Get("full_body") == "1"
+	surface, levelOverride := parseNotifSurface(r)
 
 	// Subscribe BEFORE upgrading to WebSocket so events published immediately
 	// after the client receives HTTP 101 cannot race ahead of subscription.
@@ -147,7 +149,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	untrackWatcher := h.hub.TrackWatcher(username)
 	defer untrackWatcher()
 
-	log.Info("notifications: connect", "user", username, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
+	log.Info("notifications: connect", "user", username, "surface", surface, "level", levelOverride, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
 	defer func() {
 		log.Info("notifications: disconnect", "user", username)
 	}()
@@ -193,6 +195,20 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			p.timer.Stop()
 		}
 	}()
+
+	// effectiveMode resolves the notification mode per message so Settings
+	// changes apply to open streams without reconnecting.
+	effectiveMode := func() string {
+		if levelOverride != "" {
+			return levelOverride
+		}
+		prefs, err := h.store.GetNotificationPreferences(identityID)
+		if err != nil {
+			log.Warn("notifications: load preferences failed", "user", username, "err", err)
+			prefs = domain.DefaultNotificationPreferences()
+		}
+		return prefs.ModeFor(surface)
+	}
 
 	isAlreadyRead := func(channelID, msgID int64) bool {
 		if msgID <= 0 || channelID <= 0 {
@@ -295,7 +311,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					Metadata:           nm.Metadata,
 					Attachments:        nm.Attachments,
 				}
-				n, chID := h.classifyNotificationWithChannel(evt, username, identityID, fullBody)
+				n, chID := h.classifyNotificationForMode(evt, username, identityID, effectiveMode(), fullBody)
 				if n == nil {
 					continue
 				}
@@ -373,7 +389,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				continue
 			}
 
-			notification, chID := h.classifyNotificationWithChannel(msg, username, identityID, fullBody)
+			notification, chID := h.classifyNotificationForMode(msg, username, identityID, effectiveMode(), fullBody)
 			if notification == nil {
 				continue
 			}
@@ -455,6 +471,20 @@ func parseSinceID(r *http.Request) (int64, bool) {
 	return id, true
 }
 
+// parseNotifSurface returns the ?surface= (mobile or desktop, the default)
+// and a valid ?level= override ("" when absent or invalid).
+func parseNotifSurface(r *http.Request) (surface, level string) {
+	q := r.URL.Query()
+	surface = domain.NotifySurfaceDesktop
+	if strings.EqualFold(strings.TrimSpace(q.Get("surface")), domain.NotifySurfaceMobile) {
+		surface = domain.NotifySurfaceMobile
+	}
+	if l := q.Get("level"); domain.ValidNotificationMode(l) {
+		level = l
+	}
+	return surface, level
+}
+
 func parseNotifKeepalive(r *http.Request) (pingInterval, pongTimeout time.Duration) {
 	pingInterval = defaultNotifPingInterval
 	pongTimeout = defaultNotifPongTimeout
@@ -507,7 +537,19 @@ func (h *WSHandler) classifyNotification(msg domain.MessageEvent, username, iden
 }
 
 func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, username, identityID string, fullBody ...bool) (*notificationPayload, int64) {
-	wantFull := len(fullBody) > 0 && fullBody[0]
+	return h.classifyNotificationForMode(msg, username, identityID, domain.NotifyModeAll, len(fullBody) > 0 && fullBody[0])
+}
+
+// classifyNotificationForMode classifies msg under the subscriber's
+// notification mode (see domain.NotifyMode*). Mode "all" keeps the
+// per-channel-level behavior; "starred_mentions" drops regular messages in
+// unstarred channels; "mentions" drops all regular messages; "none" drops
+// everything. DMs, @mentions and alerts stay active unless the mode is none
+// or the channel is muted.
+func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+	if mode == domain.NotifyModeNone {
+		return nil, 0
+	}
 	body := msg.Body
 	if body == "" {
 		// Attachment-only messages still need a readable notification preview.
@@ -634,6 +676,15 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 				SentAt:      sentAt.UTC().Format(time.RFC3339),
 				Attachments: attachmentBriefs(msg.Attachments),
 			}, ch.ID
+		}
+		switch mode {
+		case domain.NotifyModeMentions:
+			return nil, 0
+		case domain.NotifyModeStarredMentions:
+			starred, err := h.store.IsChannelStarred(ch.ID, identityID)
+			if err != nil || !starred {
+				return nil, 0
+			}
 		}
 		return &notificationPayload{
 			ID:          msg.MessageID,

@@ -13,6 +13,7 @@ interface Config {
   aliceToken: string;
   uploaderTokens: Record<string, string>;
   typistTokens: Record<string, string>;
+  notifTokens: Record<string, string>;
   deskLeadToken: string;
   everydayTokens: Record<string, { reader: string; writer: string }>;
   viewerTokens: Record<string, { reader: string; poster: string }>;

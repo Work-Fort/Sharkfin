@@ -38,7 +38,7 @@ func newTestStore(t *testing.T) *Store {
 			"read_cursors", "message_prompt_responses", "message_reactions", "message_mentions", "messages",
 			"channel_stars", "channel_members", "channel_aliases", "channels",
 			"role_permissions", "permissions", "roles",
-			"settings", "identities",
+			"settings", "identity_notification_preferences", "identities",
 		} {
 			s.db.Exec("DELETE FROM " + tbl)
 		}
@@ -64,7 +64,7 @@ func newTestStore(t *testing.T) *Store {
 		"read_cursors", "message_prompt_responses", "message_reactions", "message_mentions", "messages",
 		"channel_stars", "channel_members", "channel_aliases", "channels",
 		"role_permissions", "permissions", "roles",
-		"settings", "identities",
+		"settings", "identity_notification_preferences", "identities",
 	} {
 		s.db.Exec("DELETE FROM " + tbl)
 	}

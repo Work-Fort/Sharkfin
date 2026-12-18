@@ -123,7 +123,9 @@ describe('SettingsDialog', () => {
     expect(el.querySelectorAll('void-tabs-content')).toHaveLength(1);
     expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
     expect((mockClient as any).getSettings).not.toHaveBeenCalled();
-    expect(globalThis.fetch).not.toHaveBeenCalled();
+    // Only the caller's own notification preferences are loaded.
+    const fetched = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u));
+    expect(fetched).toEqual(['/api/v1/me/notification-preferences']);
 
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);
@@ -506,5 +508,133 @@ describe('SettingsDialog', () => {
       expect(el.textContent).toContain('No users match the filter.');
       expect(el.textContent).toContain('use the Users tab');
     });
+  });
+});
+
+describe('SettingsDialog notification preferences', () => {
+  const originalFetch = globalThis.fetch;
+  let stored: { desktop_mode: string; mobile_mode: string };
+  let failPut: boolean;
+  let resolvePut: (() => void) | null;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  beforeEach(() => {
+    mockClient = createMockClient();
+    (mockClient as any).getSettings = vi.fn().mockResolvedValue({});
+    stored = { desktop_mode: 'all', mobile_mode: 'starred_mentions' };
+    failPut = false;
+    resolvePut = null;
+    fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/me/notification-preferences')) {
+        if (init?.method === 'PUT') {
+          if (resolvePut === null) {
+            await new Promise<void>((r) => {
+              resolvePut = r;
+            });
+          }
+          if (failPut) return new Response('boom', { status: 500 });
+          stored = { ...stored, ...JSON.parse(String(init.body)) };
+          return json(stored);
+        }
+        return json(stored);
+      }
+      if (url.endsWith('/api/v1/admin/roles')) return json({ roles: [] });
+      return json({});
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    while (disposers.length > 0) {
+      disposers.pop()?.();
+    }
+  });
+
+  const selectFor = (el: HTMLElement, label: string) =>
+    el.querySelector(`void-select[aria-label="${label}"]`) as (HTMLElement & { value?: string }) | null;
+  const valueOf = (sel: HTMLElement & { value?: string }) => sel.getAttribute('value') ?? sel.value;
+  const isDisabled = (sel: HTMLElement) => sel.querySelector('select')!.disabled;
+
+  for (const admin of [false, true]) {
+    it(`renders both selects with the stored modes for ${admin ? 'admins' : 'non-admins'}`, async () => {
+      stored = { desktop_mode: 'mentions', mobile_mode: 'none' };
+      const el = renderInto(() => (
+        <SettingsDialog open={true} canAdminister={admin} channels={[]} onClose={() => {}} />
+      ));
+      await flushPromises();
+      const desktop = selectFor(el, 'Desktop notifications')!;
+      const mobile = selectFor(el, 'Mobile notifications')!;
+      expect(desktop).not.toBeNull();
+      expect(mobile).not.toBeNull();
+      expect(valueOf(desktop)).toBe('mentions');
+      expect(valueOf(mobile)).toBe('none');
+      const options = Array.from(desktop.querySelectorAll('option'), (o) => [o.value, o.textContent]);
+      expect(options).toEqual([
+        ['all', 'All messages'],
+        ['starred_mentions', 'Starred channels, DMs & @mentions'],
+        ['mentions', 'DMs & @mentions only'],
+        ['none', 'Nothing (paused)'],
+      ]);
+      expect(el.querySelector('void-tabs-content[value="preferences"]')!.textContent).toContain('Notifications');
+    });
+  }
+
+  it('reloads the preferences each time the dialog opens', async () => {
+    const [open, setOpen] = createSignal(false);
+    renderInto(() => <SettingsDialog open={open()} channels={[]} onClose={() => {}} />);
+    await flushPromises();
+    const loads = () =>
+      fetchMock.mock.calls.filter(([u, init]) => String(u).endsWith('/notification-preferences') && !init?.method).length;
+    expect(loads()).toBe(0);
+    setOpen(true);
+    await flushPromises();
+    expect(loads()).toBe(1);
+    setOpen(false);
+    await flushPromises();
+    setOpen(true);
+    await flushPromises();
+    expect(loads()).toBe(2);
+  });
+
+  it('saves a change at once with PUT, disabling the selects while in flight', async () => {
+    const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+    await flushPromises();
+    const mobile = selectFor(el, 'Mobile notifications')!;
+    const desktop = selectFor(el, 'Desktop notifications')!;
+    expect(isDisabled(mobile)).toBe(false);
+
+    mobile.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value: 'mentions' } }));
+    await flushPromises();
+    expect(isDisabled(mobile)).toBe(true);
+    expect(isDisabled(desktop)).toBe(true);
+    expect(valueOf(mobile)).toBe('mentions');
+
+    resolvePut!();
+    await flushPromises();
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(String(put[0])).toBe('/api/v1/me/notification-preferences');
+    expect(JSON.parse(String(put[1]!.body))).toEqual({ mobile_mode: 'mentions' });
+    expect(isDisabled(mobile)).toBe(false);
+    expect(valueOf(mobile)).toBe('mentions');
+    expect(el.querySelector('void-alert[color="error"]')).toBeNull();
+  });
+
+  it('rolls back and shows an error when saving fails', async () => {
+    failPut = true;
+    resolvePut = () => {};
+    const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+    await flushPromises();
+    const desktop = selectFor(el, 'Desktop notifications')!;
+    desktop.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value: 'none' } }));
+    await flushPromises();
+    expect(valueOf(desktop)).toBe('all');
+    expect(isDisabled(desktop)).toBe(false);
+    const alert = el.querySelector('void-tabs-content[value="preferences"] void-alert[color="error"]');
+    expect(alert?.textContent).toContain('boom');
   });
 });
