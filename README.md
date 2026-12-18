@@ -236,6 +236,24 @@ The optional `autocomplete` policy section shortens the list the web UI suggests
 - **Live updates:** open web clients update when a handle is claimed, released or fails over, and when an admin changes an identity's type through the API. A policy edit reaches them the next time the window regains focus or reconnects.
 - **API:** the WebSocket `user_list` marks hidden identities with `autocomplete_hidden: true`.
 
+## Wake Events (policy `wake`, `GET /api/v1/wake/events`)
+
+An orchestrator such as Flow can follow a Server-Sent Events stream of `offline_mention` events to start offline agents when someone needs them. The optional `wake` policy section decides who may follow it and whose messages produce events:
+
+```hujson
+"wake": {
+  "subscribers": ["group:admin"],                 // may open the stream (super_admin always may)
+  "callers": ["group:human", "group:admin"],      // whose mentions and DMs wake identities
+  "targets": ["type:agent"]                       // optional: who may be woken (default: everyone)
+}
+```
+
+- **Principals:** exact subjects or usernames, a trailing-`*` username prefix, `group:<name>` (policy or login-token groups) and `team:<slug>`. A bare `*` is rejected in `subscribers` and `callers`; `targets` also accepts `type:user|agent|service` and `*`.
+- **Fails closed:** without a `wake` section, or with no `callers`, no events are produced (super admins are not implicit callers). Without a policy, only super admins and `manage_roles` holders may open the stream, and it stays silent.
+- **What produces an event:** a message from a caller that mentions an identity directly (`@name`, or a role handle such as `@anvil`, reported as the holder with `resolved_handle`), or any message in a DM, when that identity is offline (no `/ws`, watcher or `/presence` connection), active, allowed by `targets`, and can read the channel. `@all`, broadcast mention groups, mentions inside code, self-mentions and unmentioned messages never produce events. One event per target and message.
+- **Stream:** `: connected` once subscribed, `: keepalive` every 25 s, and per target `id: <message_id>:<target>`, `event: offline_mention` and a JSON `data:` line with `target`, `target_id`, `target_type`, `resolved_handle`, `from`, `from_type`, `channel`, `channel_uuid`, `channel_type`, `seq`, `message_id`, `body` and `sent_at`. Policy edits apply immediately; a subscriber whose access is revoked is disconnected. The Go client follows it with `RESTClient.StreamWakeEvents`.
+- **Local mode:** the seeded policy lets admins (Flow) subscribe, and the human and admins (not workers) trigger events.
+
 ## Notification Watcher (`sharkfin watch`)
 
 `sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), server-side per-channel notification levels (`all`, `mentions`, `none`), automatic DMs, urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--credentials-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):

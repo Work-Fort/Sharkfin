@@ -23,6 +23,7 @@ type Policy struct {
 	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
 	Handles        []HandleRule        `json:"handles,omitempty"`
 	Autocomplete   *AutocompleteRule   `json:"autocomplete,omitempty"`
+	Wake           *WakeRule           `json:"wake,omitempty"`
 
 	teams TeamMatcher
 }
@@ -59,6 +60,9 @@ func (p *Policy) TeamRefs() []string {
 	}
 	for _, r := range p.Handles {
 		lists = append(lists, r.Claim)
+	}
+	if p.Wake != nil {
+		lists = append(lists, p.Wake.Subscribers, p.Wake.Callers, p.Wake.Targets)
 	}
 	var out []string
 	for _, list := range lists {
@@ -181,6 +185,16 @@ func Parse(data []byte) (*Policy, error) {
 		}
 		p.Autocomplete = &rule
 	}
+
+	if rawWake, ok := top["wake"]; ok && !bytes.Equal(bytes.TrimSpace(rawWake), []byte("null")) {
+		wDec := json.NewDecoder(bytes.NewReader(rawWake))
+		wDec.DisallowUnknownFields()
+		var rule WakeRule
+		if err := wDec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy wake: %w", err)
+		}
+		p.Wake = &rule
+	}
 	if err := p.validatePrincipals(); err != nil {
 		return nil, err
 	}
@@ -274,6 +288,11 @@ func (p *Policy) validatePrincipals() error {
 			if err := check("public_channels", list); err != nil {
 				return err
 			}
+		}
+	}
+	if p.Wake != nil {
+		if err := p.Wake.validate(); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -218,6 +218,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 	rest.SetPresence(presenceHandler)
+	// Ends open wake event streams on shutdown, before the HTTP servers wait
+	// for active requests.
+	closers = append(closers, rest.wake)
 
 	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
 		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +289,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/api-keys", mw(http.HandlerFunc(rest.handleCreateAPIKey)))
 		mux.Handle("GET /api/v1/api-keys", mw(http.HandlerFunc(rest.handleListAPIKeys)))
 		mux.Handle("DELETE /api/v1/api-keys/{id}", mw(http.HandlerFunc(rest.handleRevokeAPIKey)))
+		mux.Handle("GET /api/v1/wake/events", mw(http.HandlerFunc(rest.handleWakeEvents)))
 		mux.Handle("GET /api/v1/presence", mw(http.HandlerFunc(rest.handleListPresence)))
 		mux.Handle("GET /api/v1/presence/{target}", mw(http.HandlerFunc(rest.handleGetPresence)))
 		mux.Handle("PUT /api/v1/me/state", mw(http.HandlerFunc(rest.handleSetMyState)))

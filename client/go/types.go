@@ -397,3 +397,24 @@ type AnswerResult struct {
 	Summary   string         `json:"summary,omitempty"`
 	Response  PromptResponse `json:"response"`
 }
+
+// WakeEvent is an offline_mention event from GET /api/v1/wake/events: a wake
+// caller mentioned Target directly (or wrote to it in a DM) while it was
+// offline. ResolvedHandle is set when the mention was of an exclusive role
+// handle that Target holds.
+type WakeEvent struct {
+	Event          string `json:"event"`
+	Target         string `json:"target"`
+	TargetID       string `json:"target_id"`
+	TargetType     string `json:"target_type"`
+	ResolvedHandle string `json:"resolved_handle,omitempty"`
+	From           string `json:"from"`
+	FromType       string `json:"from_type"`
+	Channel        string `json:"channel"`
+	ChannelUUID    string `json:"channel_uuid"`
+	ChannelType    string `json:"channel_type"`
+	Seq            int64  `json:"seq"`
+	MessageID      int64  `json:"message_id"`
+	Body           string `json:"body"`
+	SentAt         string `json:"sent_at"`
+}

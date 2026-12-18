@@ -318,8 +318,12 @@ type Message struct {
 	// MentionsExplicit means the sender supplied the mention list, so text in
 	// Body that looks like a mention is not one.
 	MentionsExplicit bool
-	Reactions        []ReactionGroup
-	Metadata         *string // JSON string, nullable
+	// FromSubject and FromGroups are the authenticated sender's subject and
+	// login-token groups at send time (live sends only; never stored).
+	FromSubject string   `json:"-"`
+	FromGroups  []string `json:"-"`
+	Reactions   []ReactionGroup
+	Metadata    *string // JSON string, nullable
 	// PromptResponses are the answers to a question message (hydrated on
 	// read paths; empty for other messages).
 	PromptResponses []PromptResponse
@@ -570,9 +574,16 @@ type MessageEvent struct {
 	SentAt             time.Time
 	Mentions           []string
 	MentionIdentityIDs []string
-	ThreadID           *int64
-	Metadata           *string // JSON string, opaque
-	Attachments        []Attachment
+	// MentionsExplicit means Mentions is the sender's explicit list, so text
+	// in Body that looks like a mention is not one.
+	MentionsExplicit bool
+	// FromSubject is the authenticated sender's subject when known.
+	FromSubject string
+	// FromGroups are the authenticated sender's login-token groups when known.
+	FromGroups  []string
+	ThreadID    *int64
+	Metadata    *string // JSON string, opaque
+	Attachments []Attachment
 }
 
 // SeqMapEntry maps a message's global id to its per-channel seq.

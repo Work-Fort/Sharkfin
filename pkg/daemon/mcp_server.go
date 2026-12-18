@@ -431,6 +431,8 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		CreatedAt:   time.Now(),
 		From:        usernameFromCtx(ctx),
 		FromType:    sender.Type,
+		FromSubject: callerFromCtx(ctx).ID,
+		FromGroups:  callerFromCtx(ctx).Groups,
 		Metadata:    metadata,
 		Attachments: attachments,
 	}

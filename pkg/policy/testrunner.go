@@ -10,6 +10,11 @@ import (
 	"github.com/tailscale/hujson"
 )
 
+const (
+	actionWakeSubscribe = "wake_subscribe"
+	actionWakeTrigger   = "wake_trigger"
+)
+
 // TestSuite represents a HuJSON/JSON file containing policy assertion test cases.
 type TestSuite struct {
 	Tests []TestCase `json:"tests"`
@@ -24,7 +29,7 @@ type TestCase struct {
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
 	Public      bool     `json:"public,omitempty"`
-	Action      string   `json:"action"`
+	Action      string   `json:"action"` // read, write, manage, wake_subscribe or wake_trigger
 	Expect      string   `json:"expect"` // "allow" or "deny"
 }
 
@@ -55,8 +60,10 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 
 	results := make([]TestResult, 0, len(suite.Tests))
 	for i, tc := range suite.Tests {
-		if tc.Action != "read" && tc.Action != "write" && tc.Action != "manage" {
-			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, or manage)", i, tc.Name, tc.Action)
+		switch tc.Action {
+		case "read", "write", "manage", actionWakeSubscribe, actionWakeTrigger:
+		default:
+			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, manage, wake_subscribe or wake_trigger)", i, tc.Name, tc.Action)
 		}
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)
@@ -65,7 +72,15 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 		if channelUUID == "" {
 			channelUUID = tc.Channel
 		}
-		allowed := pol.CanChannelAccess(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Public, tc.Action)
+		var allowed bool
+		switch tc.Action {
+		case actionWakeSubscribe:
+			allowed = pol.CanSubscribeWake(tc.Subject, tc.Username, tc.Groups)
+		case actionWakeTrigger:
+			allowed = pol.CanTriggerWake(tc.Subject, tc.Username, tc.Groups)
+		default:
+			allowed = pol.CanChannelAccess(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Public, tc.Action)
+		}
 		got := "deny"
 		if allowed {
 			got = "allow"
