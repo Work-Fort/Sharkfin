@@ -362,11 +362,13 @@ describe('Download beside audio and video', () => {
     return followed;
   };
 
-  it("turns off the browser's own download in the player's controls", () => {
+  it("turns off the browser's own download in the player's controls, and a desktop video's fullscreen", () => {
     const { el } = setup(clips());
     const media = [...el.querySelectorAll('video, audio')];
-    expect(media).toHaveLength(2);
-    for (const m of media) expect(m.getAttribute('controlslist')).toBe('nodownload');
+    expect(media.map((m) => [m.localName, m.getAttribute('controlslist')])).toEqual([
+      ['video', 'nodownload nofullscreen'],
+      ['audio', 'nodownload'],
+    ]);
   });
 
   it('shows the name and a Download button below each player, as by a document', () => {
@@ -378,7 +380,7 @@ describe('Download beside audio and video', () => {
       expect(box.querySelector(':scope > void-player')).not.toBeNull();
       const meta = box.querySelector(':scope > .sf-media-player__meta')!;
       expect(meta.querySelector('.sf-media-player__name')!.textContent).toBe(name);
-      const button = meta.querySelector('void-button')!;
+      const button = meta.querySelector('.sf-media-player__actions > void-button')!;
       expect(button.textContent?.trim()).toBe('Download');
       expect(button.getAttribute('size')).toBe('sm');
       expect(button.getAttribute('variant')).toBe('ghost');
@@ -390,7 +392,7 @@ describe('Download beside audio and video', () => {
     const { el, refreshLink } = setup(clips());
     const followed = follow(el);
     for (const [i, [id, name]] of [['v', 'holiday clip.mp4'], ['s', 'voice note.mp3']].entries()) {
-      el.querySelectorAll('.sf-media-player__meta void-button')[i]!.dispatchEvent(new CustomEvent('void-click'));
+      el.querySelectorAll('.sf-media-player__actions > void-button')[i]!.dispatchEvent(new CustomEvent('void-click'));
       await vi.waitFor(() => expect(followed).toHaveLength(i + 1));
       expect(refreshLink).toHaveBeenCalledWith(id, 'attachment');
       const a = followed[i]!;
@@ -408,7 +410,7 @@ describe('Download beside audio and video', () => {
     const refreshLink = vi.fn<RefreshLink>(async (id, d, o) => (fail && d === 'attachment' ? null : inner(id, d, o)));
     const { el } = setup([clips()[0]!], refreshLink);
     const followed = follow(el);
-    const press = () => el.querySelector('.sf-media-player__meta void-button')!.dispatchEvent(new CustomEvent('void-click'));
+    const press = () => el.querySelector('.sf-media-player__actions > void-button')!.dispatchEvent(new CustomEvent('void-click'));
     press();
     await vi.waitFor(() =>
       expect(el.querySelector('.sf-media-player__error')?.textContent).toBe("Couldn't get this file. Try again."),

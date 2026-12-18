@@ -1042,10 +1042,11 @@ test('saves every kind of file of a message under its own name from a fresh down
   const msg = lastMessage(page);
   await imageLoaded(msg.locator('void-image > img'));
 
-  // The players' own menus don't offer a download of their own.
+  // The players' own menus don't offer a download of their own, nor, on a desktop, a video's fullscreen.
   const media = msg.locator('void-player > :is(video, audio)');
   await expect(media).toHaveCount(2);
-  for (const m of await media.all()) await expect(m).toHaveAttribute('controlslist', 'nodownload');
+  await expect(media.nth(0)).toHaveAttribute('controlslist', 'nodownload nofullscreen');
+  await expect(media.nth(1)).toHaveAttribute('controlslist', 'nodownload');
   await expect(msg.locator('.sf-media-player__meta')).toHaveCount(2);
   await mediaShots(page, msg, 'all-kinds');
 

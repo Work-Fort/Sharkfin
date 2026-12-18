@@ -187,6 +187,14 @@ export default async function globalSetup() {
       poster: await signJWT(`doc-poster-${i}-id`, `doc-poster-${browser}`, 'Dana Poster', 'user'),
     };
   }
+  // Videos in the gallery of their message: who reads them and who posts them, in each browser.
+  const videoTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    videoTokens[browser] = {
+      reader: await signJWT(`video-reader-${i}-id`, `video-reader-${browser}`, 'Video Reader', 'user'),
+      poster: await signJWT(`video-poster-${i}-id`, `video-poster-${browser}`, 'Vera Poster', 'user'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -283,7 +291,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, docTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, docTokens, videoTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
