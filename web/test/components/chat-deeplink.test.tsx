@@ -329,7 +329,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
       expect(first.querySelector('.sf-msg--highlighted')).toBeNull();
     });
 
-    describe("under Scope's chat mount, the page URL keeps no consumed deep link (#scope#924)", () => {
+    describe("under Scope's chat mount, the page URL keeps no consumed message link (#scope#924)", () => {
       const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
       it('strips the initial deep link from the page URL once applied, so a full reload does not replay it', async () => {
@@ -337,7 +337,8 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
         const first = await mountAt('/chat');
         expect(getStores().channels.activeChannel()).toBe('sharkfin');
         expect(highlightedSeq(first)).toBe('3027');
-        expect(here()).toBe('/forts/home/chat?tab=1');
+        // ?channel= stays (a reload reopens the conversation), the message does not (#sharkfin#1686).
+        expect(here()).toBe('/forts/home/chat?tab=1&channel=sharkfin');
 
         // A full page reload (Force Refresh, a rollout): module state is gone, the URL is what is left.
         dispose?.();
@@ -373,7 +374,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
         const first = await mountAt('/chat');
         expect(getStores().channels.activeChannel()).toBe('sharkfin');
         expect(highlightedSeq(first)).toBe('3027');
-        expect(here()).toBe('/forts/home/chat');
+        expect(here()).toBe('/forts/home/chat?channel=sharkfin');
       });
 
       it('a remount after the strip keeps the current channel', async () => {
@@ -386,14 +387,14 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
         expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
       });
 
-      it('an in-app link click does not write ?channel=&seq= into the page URL', async () => {
+      it('an in-app link click writes ?channel= but no &seq= into the page URL', async () => {
         window.history.replaceState(null, '', '/forts/home/chat');
         const first = await mountAt('/chat');
         expect(getStores().channels.activeChannel()).toBe('general');
         (first.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();
         await tick();
         expect(getStores().channels.activeChannel()).toBe('sharkfin');
-        expect(here()).toBe('/forts/home/chat');
+        expect(here()).toBe('/forts/home/chat?channel=sharkfin');
       });
 
       it('a host deep-link event is applied and leaves no deep link in the page URL', async () => {
@@ -406,7 +407,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
         await tick();
         expect(getStores().channels.activeChannel()).toBe('sharkfin');
         expect(highlightedSeq(first)).toBe('3027');
-        expect(here()).toBe('/forts/home/chat');
+        expect(here()).toBe('/forts/home/chat?channel=sharkfin');
       });
 
       it('a manual channel switch strips a stale deep link left in the page URL', async () => {
@@ -415,7 +416,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
         window.history.replaceState(null, '', '/forts/home/chat?channel=general&message_id=5000#msg-5000');
         getStores().channels.setActiveChannel('sharkfin');
         await tick();
-        expect(here()).toBe('/forts/home/chat');
+        expect(here()).toBe('/forts/home/chat?channel=sharkfin');
       });
     });
 

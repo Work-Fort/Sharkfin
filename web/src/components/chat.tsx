@@ -7,8 +7,9 @@ import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/de
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { buildCanonicalHistoryUrl, parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
+import { parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
+import { listenNavPopState, navEntryFromState, navEntryFromUrl, sameNavEntry, writeNavEntry, type NavEntry } from '../lib/nav-history';
 import { loadLastChannel, saveLastChannel } from '../lib/last-channel';
 import { acquireSoundListener } from '../lib/sound-listener';
 import { restoreDraft } from '../lib/drafts';
@@ -287,19 +288,98 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   const underScope = () => typeof window !== 'undefined' && scopeChatBasePath(window.location.pathname) != null;
 
-  function navigateToDeepLink(target: DeepLinkTarget) {
-    applyDeepLink(target);
-    if (underScope()) {
-      // Never write ?channel=&seq= into Scope's /forts/<fort>/chat.
-      stripScopeDeepLink(props.route);
-    } else if (typeof window !== 'undefined' && typeof window.history?.replaceState === 'function') {
-      const nextUrl = buildCanonicalHistoryUrl(target);
-      if (nextUrl) {
-        window.history.replaceState(window.history.state, '', nextUrl);
+  // Browser history (#sharkfin#1684): every place the reader goes (a conversation, a message in
+  // one, the Latest feed) is an entry Back/Forward returns to. `navCurrent` is the place the
+  // current history entry stands for; the first one rewrites the entry Chat was opened on.
+  let navCurrent: NavEntry | null = null;
+  let navBaseline: 'none' | 'scheduled' | 'done' = 'none';
+  let navBaselineTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(navBaselineTimer));
+
+  function recordNav(entry: NavEntry, mode: 'push' | 'replace') {
+    navCurrent = entry;
+    if (navBaseline !== 'done') {
+      // Past the synchronous mount: Scope strips one-shot params with a replace right after
+      // mount() returns, which would clobber an entry written now (#sharkfin#1686).
+      if (navBaseline === 'none') {
+        navBaseline = 'scheduled';
+        navBaselineTimer = setTimeout(() => {
+          navBaseline = 'done';
+          if (navCurrent) commitNav(navCurrent, 'replace');
+        }, 0);
       }
+      return;
     }
-    // The page URL now carries this link (or none): a remount must not replay it.
+    commitNav(entry, mode);
+  }
+
+  function commitNav(entry: NavEntry, mode: 'push' | 'replace') {
+    writeNavEntry(entry, mode);
+    // The page URL now names this place: a remount must not replay it as a fresh deep link.
     markDeepLinkConsumed(deepLinkKey(props.route));
+  }
+
+  function navEntryFor(target: DeepLinkTarget): NavEntry | null {
+    const channel = (target.channel ? resolveChannelRef(target.channel) ?? target.channel : '') ||
+      channels.activeChannel();
+    if (!channel) return null;
+    return {
+      view: 'channel',
+      channel,
+      ...(target.seq != null ? { seq: target.seq } : target.messageId != null ? { messageId: target.messageId } : {}),
+    };
+  }
+
+  /** Goes where a link points and records it in history (push), or rewrites the current entry. */
+  function goToDeepLink(target: DeepLinkTarget | null, mode: 'push' | 'replace') {
+    if (!target) return;
+    applyDeepLink(target);
+    const entry = navEntryFor(target);
+    if (entry) recordNav(entry, mode);
+    // Under Scope the message part never stays in the page URL (#scope#924).
+    stripScopeDeepLink(props.route);
+    markDeepLinkConsumed(deepLinkKey(props.route));
+  }
+
+  function navigateToDeepLink(target: DeepLinkTarget) {
+    goToDeepLink(target, 'push');
+  }
+
+  /** Back/Forward landed on `entry`: show it without recording a new entry. */
+  function restoreNav(entry: NavEntry) {
+    navCurrent = entry;
+    if (navBaseline !== 'done') {
+      clearTimeout(navBaselineTimer);
+      navBaseline = 'done';
+    }
+    markDeepLinkConsumed(deepLinkKey(props.route));
+    if (entry.view === 'feed') {
+      if (!feed) return;
+      setPendingChannelRef('');
+      setPendingMessageTarget(null);
+      channels.openLatestFeed?.();
+      return;
+    }
+    if (entry.seq != null || entry.messageId != null) {
+      applyDeepLink({ channel: entry.channel, seq: entry.seq, messageId: entry.messageId });
+      return;
+    }
+    // A conversation without a message: its live tail. Drop any jump still loading or shown.
+    setPendingChannelRef('');
+    setPendingMessageTarget(null);
+    deepLinkLoadSeq++;
+    clearHighlight();
+    const resolved = resolveChannelRef(entry.channel);
+    if (!resolved) {
+      applyDeepLink({ channel: entry.channel });
+      return;
+    }
+    if (resolved !== channels.activeChannel() || feedActive()) {
+      channels.setActiveChannel(resolved);
+      return;
+    }
+    if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.refresh();
+    setSendScrollSeq((n) => n + 1);
   }
 
   function handleInsertReference(ref: string) {
@@ -310,10 +390,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (typeof window === 'undefined') return;
     // Explicit host requests always apply, even to an already-seen message. The host may
     // have put the same link in its route or the page URL: a remount must not replay it.
+    // Each is a navigation of its own (Back returns to where the reader was), unless the host has
+    // already put the link in the page URL itself, i.e. made the history entry for it.
     const onHostDeepLink = (e: Event) => {
-      applyDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail));
-      markDeepLinkConsumed(deepLinkKey(props.route));
-      stripScopeDeepLink(props.route);
+      const hostMadeEntry = underScope() && scopeCleanUrl(window.location) != null;
+      goToDeepLink(parseDeepLink((e as CustomEvent<DeepLinkDetail>).detail), hostMadeEntry ? 'replace' : 'push');
       queueMicrotask(() => {
         markDeepLinkConsumed(deepLinkKey(props.route));
         stripScopeDeepLink(props.route);
@@ -386,6 +467,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     window.addEventListener('workfort:open-channel', onOpenChannel);
     window.addEventListener('workfort:deep-link', onDeepLink);
     window.addEventListener('keydown', onKeyDown, true);
+    const stopNavPopState = listenNavPopState(restoreNav);
 
     const releaseSound = acquireSoundListener();
     const stopRollout = startRolloutMonitor(getClient());
@@ -394,6 +476,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       window.removeEventListener('workfort:open-channel', onOpenChannel);
       window.removeEventListener('workfort:deep-link', onDeepLink);
       window.removeEventListener('keydown', onKeyDown, true);
+      stopNavPopState();
       releaseSound();
       stopRollout();
     };
@@ -424,7 +507,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         return;
       }
       if (chs.length > 0 && !active && !feed) {
-        // Under Scope the page URL carries no channel: a reload reopens the one last open here.
+        // Under Scope, a page URL without ?channel= reopens the conversation last open here.
         const last = underScope() ? loadLastChannel() : null;
         const reopened = last ? resolveChannelRef(last) : null;
         const joined = chs.find(c => c.member);
@@ -456,14 +539,23 @@ function ChatContent(props: { route?: string; username?: string }) {
       const target = initial
         ? parseDeepLink({ serviceRoute: route, rawRoute: href })
         : (route ? parseDeepLink(route) : null);
-      return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target) };
+      const feedLink =
+        initial && !target && typeof window !== 'undefined' && navEntryFromUrl(window.location)?.view === 'feed';
+      return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target), feedLink };
     },
-    ({ route, initial, key, target, ctx }) => {
+    ({ route, initial, key, target, ctx, feedLink }) => {
       if (appliedRoute && appliedRoute.route === route) return;
       appliedRoute = { route };
       if (!(initial && isDeepLinkConsumed(key))) {
         markDeepLinkConsumed(key);
-        applyDeepLink(target, ctx);
+        if (feedLink && feed) {
+          channels.openLatestFeed?.();
+        } else {
+          applyDeepLink(target, ctx);
+          // The entry the reader arrived on (initial) or the host made (a route change).
+          const entry = target ? navEntryFor(target) : null;
+          if (entry) recordNav(entry, 'replace');
+        }
       }
       // Applied (or already seen): under Scope it must not stay in the page URL.
       stripScopeDeepLink(route);
@@ -483,6 +575,39 @@ function ChatContent(props: { route?: string; username?: string }) {
       }
     },
     { defer: true },
+  );
+
+  // A conversation or the Latest feed the reader opens (sidebar, quick switcher, Alt+arrows, a
+  // DM, the feed) is a new history entry. Places already recorded (a link, Back/Forward) match
+  // navCurrent and are skipped; a channel renamed or removed under the reader rewrites the entry.
+  createEffect(
+    () => (feedActive() ? { view: 'feed' as const } : { view: 'channel' as const, channel: channels.activeChannel() }),
+    (place) => {
+      if (place.view === 'channel' && !place.channel) return;
+      const cur = navCurrent;
+      if (cur && cur.view === place.view && (place.view === 'feed' || (cur.view === 'channel' && cur.channel === place.channel))) return;
+      if (place.view === 'feed') {
+        recordNav({ view: 'feed' }, cur ? 'push' : 'replace');
+        return;
+      }
+      if (cur?.view === 'channel') {
+        const curResolved = resolveChannelRef(cur.channel);
+        const curGone = !curResolved;
+        if (curResolved === place.channel || curGone) {
+          // A link waiting for its channel (keep its message) or a renamed/removed channel.
+          recordNav(curResolved === place.channel ? { ...cur, channel: place.channel } : { view: 'channel', channel: place.channel }, 'replace');
+          return;
+        }
+      }
+      let entry: NavEntry = { view: 'channel', channel: place.channel };
+      if (!cur && typeof window !== 'undefined') {
+        // A remount on an entry Chat recorded earlier keeps its message for Back/Forward.
+        const kept = navEntryFromState(window.history.state);
+        if (kept?.view === 'channel' && kept.channel === place.channel) entry = kept;
+      }
+      if (sameNavEntry(cur, entry)) return;
+      recordNav(entry, cur ? 'push' : 'replace');
+    },
   );
 
   // A channel the reader picks while a deep link still waits for its channel or

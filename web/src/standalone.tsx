@@ -31,6 +31,7 @@ import {
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { voidEvents } from './lib/void-events';
 import { loadLastChannel, saveLastChannel } from './lib/last-channel';
+import { navEntryFromUrl } from './lib/nav-history';
 
 export { buildLoginUrl };
 
@@ -39,6 +40,8 @@ function getInitialStandaloneRoute(): string | undefined {
   if (parseDeepLink(window.location.href)) {
     return `${window.location.pathname}${window.location.search}${window.location.hash}`;
   }
+  // ?view=feed: Chat opens the Latest feed from the page URL.
+  if (navEntryFromUrl(window.location)?.view === 'feed') return undefined;
   const saved = loadLastChannel();
   return saved ? `/?channel=${encodeURIComponent(saved)}` : undefined;
 }
@@ -84,7 +87,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const [notifPermission, setNotifPermission] = createSignal<NotificationPermission | 'unsupported'>(
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
-  let fromPopstate = false;
   let stopResizeDrag: (() => void) | null = null;
 
   onCleanup(() => {
@@ -153,31 +155,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
 
   onSettled(() => {
     if (typeof window === 'undefined') return;
-    const onPopState = () => {
-      const target = parseDeepLink(window.location.href);
-      if (!target) return;
-      if (target.channel) {
-        const ch = channels.channels().find((c) => c.uuid === target.channel || c.name === target.channel);
-        const dm = channels.dms().find((d) => d.channel === target.channel);
-        const resolved = ch?.name ?? dm?.channel;
-        if (resolved && channels.activeChannel() !== resolved) {
-          fromPopstate = true;
-          channels.setActiveChannel(resolved);
-        }
-      }
-      if (target.seq != null || target.messageId != null) {
-        window.dispatchEvent(
-          new CustomEvent('workfort:deep-link', {
-            detail: {
-              rawRoute: window.location.href,
-              channel: target.channel,
-              ...(target.seq != null ? { seq: target.seq } : { messageId: target.messageId }),
-            },
-          }),
-        );
-      }
-    };
-    window.addEventListener('popstate', onPopState);
 
     const client = getClient();
     const onAlertMessage = (raw: unknown) => {
@@ -215,7 +192,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     mqlDesktop?.addEventListener?.('change', onResizeDesktop);
 
     return () => {
-      window.removeEventListener('popstate', onPopState);
       client.off('message', onAlertMessage);
       mqlDesktop?.removeEventListener?.('change', onResizeDesktop);
     };
@@ -262,44 +238,9 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         return;
       }
 
+      // The page URL and browser history are kept by Chat (lib/nav-history).
       const chObj = chList.find((c) => c.name === active);
-
       saveLastChannel(chObj?.uuid || active);
-
-      const currentTarget = parseDeepLink(window.location.href);
-      const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';
-      const keepMsgId =
-        currentTarget?.channel !== active
-          ? ''
-          : currentTarget.seq != null
-            ? `&seq=${currentTarget.seq}`
-            : currentTarget.messageId != null
-              ? `&message_id=${currentTarget.messageId}`
-              : '';
-      const nextUrl = `${basePath}?channel=${encodeURIComponent(active)}${keepMsgId}`;
-      const currentRelative = `${window.location.pathname}${window.location.search}`;
-      if (currentRelative === nextUrl) {
-        fromPopstate = false;
-        return;
-      }
-
-      const prevRef = currentTarget?.channel;
-      const prevStillExists =
-        prevRef != null &&
-        (chList.some((c) => c.name === prevRef || c.uuid === prevRef) ||
-          dmList.some((d) => d.channel === prevRef));
-      const shouldReplace =
-        fromPopstate ||
-        !prevRef ||
-        !prevStillExists ||
-        window.location.pathname.startsWith('/channels/') ||
-        window.location.pathname.startsWith('/c/');
-      fromPopstate = false;
-      if (shouldReplace) {
-        window.history.replaceState(null, '', nextUrl);
-      } else {
-        window.history.pushState(null, '', nextUrl);
-      }
     },
   );
 

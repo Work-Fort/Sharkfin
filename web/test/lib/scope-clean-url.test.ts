@@ -16,14 +16,15 @@ describe('scopeCleanUrl (#scope#924)', () => {
     expect(scopeChatBasePath('/')).toBeNull();
   });
 
-  it('drops channel, seq and message_id, keeping other params', () => {
-    expect(scopeCleanUrl(at('/forts/home/chat?channel=general&seq=3&tab=x'))).toBe('/forts/home/chat?tab=x');
-    expect(scopeCleanUrl(at('/forts/home/chat?channel=general&message_id=9'))).toBe('/forts/home/chat');
+  it('drops seq and message_id, keeping ?channel= and other params (#sharkfin#1686)', () => {
+    expect(scopeCleanUrl(at('/forts/home/chat?channel=general&seq=3&tab=x'))).toBe('/forts/home/chat?channel=general&tab=x');
+    expect(scopeCleanUrl(at('/forts/home/chat?channel=general&message_id=9'))).toBe('/forts/home/chat?channel=general');
+    expect(scopeCleanUrl(at('/forts/home/chat?channel=general'))).toBeNull();
     expect(scopeCleanUrl(at('/forts/home/chat?messageId=9'))).toBe('/forts/home/chat');
   });
 
-  it('drops a /c/<channel>/<seq> path and a #msg- hash', () => {
-    expect(scopeCleanUrl(at('/forts/home/chat/c/general/3'))).toBe('/forts/home/chat');
+  it('turns a /c/<channel>/<seq> path into ?channel= and drops a #msg- hash', () => {
+    expect(scopeCleanUrl(at('/forts/home/chat/c/general/3'))).toBe('/forts/home/chat?channel=general');
     expect(scopeCleanUrl(at('/forts/home/chat#msg-12'))).toBe('/forts/home/chat');
     expect(scopeCleanUrl(at('/forts/home/chat#settings'))).toBeNull();
   });
