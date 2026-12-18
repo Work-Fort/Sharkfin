@@ -77,9 +77,10 @@ export async function sweepHover(page: Page, scope: Locator, context: string) {
 }
 
 /**
- * While `starChannel` is starred: the "Starred channels" section sits above
- * "+ New channel" and the unstarred Channels list below it, the heading lines
- * up with the rows' "#", and nothing scrolls sideways.
+ * While `starChannel` is starred: "+ New channel" sits at the top, the
+ * "Starred channels" section below it, then the divider and the "Channels"
+ * section (same heading) with the unstarred rows. The headings line up with
+ * the rows' "#", and nothing scrolls sideways.
  */
 export async function checkStarredSection(sidebar: Locator, starChannel: string) {
   const section = sidebar.locator('[data-section="starred"]').filter({ visible: true });
@@ -89,20 +90,33 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
   const starredList = section.locator('void-list[aria-label="Starred channels"]');
   const starredRow = starredList.locator(`.sf-channel-item[data-channel="${starChannel}"]`);
   await expect(starredRow).toHaveCount(1);
-  const channelList = sidebar.locator('void-list[aria-label="Channels"]').filter({ visible: true });
+  const channelSection = sidebar.locator('[data-section="channels"]').filter({ visible: true });
+  await expect(channelSection).toHaveCount(1);
+  const channelHeading = channelSection.locator('.sf-sidebar__section-head h3');
+  await expect(channelHeading).toHaveText('Channels');
+  const channelList = channelSection.locator('void-list[aria-label="Channels"]');
+  await expect(channelList).toHaveCount(1);
   // Listed once: not also in the Channels list below.
   await expect(channelList.locator(`.sf-channel-item[data-channel="${starChannel}"]`)).toHaveCount(0);
 
+  // Both headings look the same.
+  const headStyle = (h: Locator) =>
+    h.evaluate((n) => {
+      const cs = getComputedStyle(n);
+      return [cs.fontSize, cs.fontWeight, cs.textTransform, cs.letterSpacing, cs.color].join('|');
+    });
+  expect(await headStyle(channelHeading), 'Channels heading matches Starred channels').toBe(await headStyle(heading));
+
   const sectionBox = (await section.boundingBox())!;
   const dividerBox = (await sidebar.locator('.sf-sidebar__panel > void-divider').filter({ visible: true }).boundingBox())!;
+  const channelBox = (await channelSection.boundingBox())!;
   const listBox = (await channelList.boundingBox())!;
   expect(dividerBox.y, 'divider below the starred section').toBeGreaterThanOrEqual(sectionBox.y + sectionBox.height - 0.5);
-  expect(listBox.y, 'Channels list below the divider').toBeGreaterThanOrEqual(dividerBox.y + dividerBox.height - 0.5);
+  expect(channelBox.y, 'Channels section below the divider').toBeGreaterThanOrEqual(dividerBox.y + dividerBox.height - 0.5);
   const newBtn = sidebar.locator('.sf-sidebar__tab-action').filter({ visible: true });
   if (await newBtn.count()) {
     const btnBox = (await newBtn.boundingBox())!;
-    expect(btnBox.y, '+ New channel below the starred section').toBeGreaterThanOrEqual(sectionBox.y + sectionBox.height - 0.5);
-    expect(listBox.y, 'Channels list below + New channel').toBeGreaterThanOrEqual(btnBox.y + btnBox.height - 0.5);
+    expect(sectionBox.y, 'Starred channels below + New channel').toBeGreaterThanOrEqual(btnBox.y + btnBox.height - 0.5);
   }
   const unstarred = await channelList.locator('.sf-channel-item').evaluateAll((rows) =>
     rows.map((r) => r.getBoundingClientRect().y),
@@ -118,9 +132,15 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
   });
   const hashX = (await starredRow.locator('.sf-channel__hash').boundingBox())!.x;
   expect(Math.abs(headX - hashX), 'heading inset matches the rows').toBeLessThan(1.5);
+  const channelHeadX = await channelHeading.evaluate((h) => {
+    const range = document.createRange();
+    range.selectNodeContents(h);
+    return range.getBoundingClientRect().x;
+  });
+  expect(Math.abs(channelHeadX - headX), 'Channels heading inset matches Starred channels').toBeLessThan(0.5);
 
   // The sidebar container (Scope's aside or the standalone nav) and the panel.
-  const boxes = [sidebar.filter({ visible: true }).first(), channelList.locator('xpath=..')];
+  const boxes = [sidebar.filter({ visible: true }).first(), channelSection.locator('xpath=..')];
   for (const el of boxes) {
     const [scroll, client] = await el.evaluate((n) => [n.scrollWidth, n.clientWidth]);
     expect(scroll, 'no sideways overflow').toBeLessThanOrEqual(client);
