@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
-import { channelShortName, type ChannelTreeNode } from './channel-tree';
+import { buildChannelTree, channelShortName, type ChannelTreeNode } from './channel-tree';
 import { dmPeerName } from './dm';
 
-/** Channel tiers, highest priority first. */
-export const CHANNEL_TIER = { mentions: 0, starred: 1, unread: 2, other: 3 } as const;
+/**
+ * Channel tiers, highest priority first. Stars do not rank a channel: starred
+ * channels have a sidebar section of their own (rankStarredChannels).
+ */
+export const CHANNEL_TIER = { mentions: 0, unread: 1, other: 2 } as const;
 /** DM tiers, highest priority first. */
 export const DM_TIER = { unread: 0, starred: 1, other: 2 } as const;
 
@@ -22,7 +25,6 @@ export function compareNames(a: string, b: string): number {
 export function channelTier(ch: Channel, unreads: UnreadLookup): number {
   const u = unreads.get(ch.name);
   if ((u?.mentionCount ?? 0) > 0) return CHANNEL_TIER.mentions;
-  if (ch.starred) return CHANNEL_TIER.starred;
   if ((u?.unreadCount ?? 0) > 0) return CHANNEL_TIER.unread;
   return CHANNEL_TIER.other;
 }
@@ -53,6 +55,44 @@ export function rankChannelTree(nodes: ChannelTreeNode[], unreads: UnreadLookup)
   return [...nodes].sort(
     (a, b) => tier(a) - tier(b) || compareNames(a.channel.name, b.channel.name),
   );
+}
+
+/** True when the search term (any case) is part of the channel's full or short name. */
+export function channelMatchesSearch(ch: Channel, searchTerm: string): boolean {
+  const term = searchTerm.trim().toLowerCase();
+  return !term || ch.name.toLowerCase().includes(term) || channelShortName(ch).toLowerCase().includes(term);
+}
+
+/**
+ * The starred channels matching the search, flat (a starred sub-channel is
+ * listed on its own), by mentions, unread, then full name.
+ */
+export function rankStarredChannels(channels: Channel[], unreads: UnreadLookup, searchTerm = ''): Channel[] {
+  return channels
+    .filter((ch) => ch.starred && channelMatchesSearch(ch, searchTerm))
+    .sort((a, b) => channelTier(a, unreads) - channelTier(b, unreads) || compareNames(a.name, b.name));
+}
+
+/**
+ * The channel tree without the starred channels. A sub-channel whose parent is
+ * starred becomes a top-level row.
+ */
+export function unstarredChannelTree(channels: Channel[], searchTerm = ''): ChannelTreeNode[] {
+  return buildChannelTree(
+    channels.filter((ch) => !ch.starred),
+    searchTerm,
+  );
+}
+
+/** Every channel in sidebar order: the starred section, then the ranked tree. */
+export function sidebarChannelOrder(channels: Channel[], unreads: UnreadLookup): Channel[] {
+  return [
+    ...rankStarredChannels(channels, unreads),
+    ...rankChannelTree(unstarredChannelTree(channels), unreads).flatMap((node) => [
+      node.channel,
+      ...rankChildren(node.children, unreads),
+    ]),
+  ];
 }
 
 export function rankDms(dms: DM[], unreads: UnreadLookup, currentUsername?: string): DM[] {

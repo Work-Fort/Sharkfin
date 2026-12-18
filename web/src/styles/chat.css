@@ -4,6 +4,8 @@
 /* Sidebar */
 .sf-sidebar {
   padding: var(--void-space-sm);
+  /* Where a channel row's "#" starts; section headings line up with it. */
+  --sf-channel-row-inset: calc(var(--void-space-4) + var(--void-space-0h));
 }
 .sf-sidebar__head {
   display: flex;
@@ -34,6 +36,15 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--void-color-text-muted);
+}
+.sf-sidebar__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+}
+.sf-sidebar__section > .sf-sidebar__section-head {
+  /* Plus the 1px border a list item draws before its padding. */
+  padding-inline-start: calc(var(--sf-channel-row-inset) + 1px);
 }
 .sf-sidebar__tabs void-tabs-trigger {
   display: inline-flex;
@@ -108,7 +119,7 @@
 }
 void-list-item.sf-channel-item {
   gap: var(--void-space-xs, 0.25rem);
-  padding-left: 1.125rem;
+  padding-left: var(--sf-channel-row-inset, 1.125rem);
 }
 void-list-item.sf-channel-item--parent {
   padding-left: 0.125rem;

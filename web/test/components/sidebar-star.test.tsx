@@ -165,7 +165,7 @@ describe('ChannelSidebar starred section', () => {
     t.setChannels((prev) => prev.map((c) => ({ ...c, starred: false })));
     flush();
     expect(t.starredList()).toBeNull();
-    expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    expect(t.rows()).toEqual(['alpha', 'beta', 'gamma', 'gamma-sub']);
     expect(t.onSelect).not.toHaveBeenCalled();
     expect(tab()).toBe('channels');
     t.cleanup();

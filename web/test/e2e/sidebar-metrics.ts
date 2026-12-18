@@ -77,6 +77,57 @@ export async function sweepHover(page: Page, scope: Locator, context: string) {
 }
 
 /**
+ * While `starChannel` is starred: the "Starred channels" section sits above
+ * "+ New channel" and the unstarred Channels list below it, the heading lines
+ * up with the rows' "#", and nothing scrolls sideways.
+ */
+export async function checkStarredSection(sidebar: Locator, starChannel: string) {
+  const section = sidebar.locator('[data-section="starred"]').filter({ visible: true });
+  await expect(section).toHaveCount(1);
+  const heading = section.locator('.sf-sidebar__section-head h3');
+  await expect(heading).toHaveText(/starred channels/i);
+  const starredList = section.locator('void-list[aria-label="Starred channels"]');
+  const starredRow = starredList.locator(`.sf-channel-item[data-channel="${starChannel}"]`);
+  await expect(starredRow).toHaveCount(1);
+  const channelList = sidebar.locator('void-list[aria-label="Channels"]').filter({ visible: true });
+  // Listed once: not also in the Channels list below.
+  await expect(channelList.locator(`.sf-channel-item[data-channel="${starChannel}"]`)).toHaveCount(0);
+
+  const sectionBox = (await section.boundingBox())!;
+  const dividerBox = (await sidebar.locator('.sf-sidebar__panel > void-divider').filter({ visible: true }).boundingBox())!;
+  const listBox = (await channelList.boundingBox())!;
+  expect(dividerBox.y, 'divider below the starred section').toBeGreaterThanOrEqual(sectionBox.y + sectionBox.height - 0.5);
+  expect(listBox.y, 'Channels list below the divider').toBeGreaterThanOrEqual(dividerBox.y + dividerBox.height - 0.5);
+  const newBtn = sidebar.locator('.sf-sidebar__tab-action').filter({ visible: true });
+  if (await newBtn.count()) {
+    const btnBox = (await newBtn.boundingBox())!;
+    expect(btnBox.y, '+ New channel below the starred section').toBeGreaterThanOrEqual(sectionBox.y + sectionBox.height - 0.5);
+    expect(listBox.y, 'Channels list below + New channel').toBeGreaterThanOrEqual(btnBox.y + btnBox.height - 0.5);
+  }
+  const unstarred = await channelList.locator('.sf-channel-item').evaluateAll((rows) =>
+    rows.map((r) => r.getBoundingClientRect().y),
+  );
+  expect(unstarred.length, 'unstarred channels listed').toBeGreaterThan(0);
+  for (const y of unstarred) expect(y).toBeGreaterThanOrEqual(listBox.y - 0.5);
+
+  // The heading text starts where the rows' "#" does.
+  const headX = await heading.evaluate((h) => {
+    const range = document.createRange();
+    range.selectNodeContents(h);
+    return range.getBoundingClientRect().x;
+  });
+  const hashX = (await starredRow.locator('.sf-channel__hash').boundingBox())!.x;
+  expect(Math.abs(headX - hashX), 'heading inset matches the rows').toBeLessThan(1.5);
+
+  // The sidebar container (Scope's aside or the standalone nav) and the panel.
+  const boxes = [sidebar.filter({ visible: true }).first(), channelList.locator('xpath=..')];
+  for (const el of boxes) {
+    const [scroll, client] = await el.evaluate((n) => [n.scrollWidth, n.clientWidth]);
+    expect(scroll, 'no sideways overflow').toBeLessThanOrEqual(client);
+  }
+}
+
+/**
  * Full channel + DM check. Stars `starChannel` by clicking (then unstars it
  * again), so the sweep covers starred, unstarred, parent ("+" when the user
  * may create channels) and selected rows.
@@ -105,6 +156,7 @@ export async function checkSidebarHoverStable(
     const starred = (await measureRows(sidebar)).find((r) => r.label === starChannel)!;
     expect(Math.abs(starred.height - unstarredHeight), 'starred row height').toBeLessThan(0.5);
     await expect(star).toBeVisible();
+    await checkStarredSection(sidebar, starChannel);
 
     // Channels: starred, unstarred, parent with "+", selected.
     // "+ sub-channel" only renders for users allowed to create channels.
@@ -120,6 +172,9 @@ export async function checkSidebarHoverStable(
     await star.click();
   }
   await expect(star).not.toHaveClass(/sf-star--on/);
+  // Unstarred again: the section is gone (the e2e users star nothing else).
+  await expect(sidebar.locator('[data-section="starred"]')).toHaveCount(0);
+  await expect(sidebar.locator('.sf-sidebar__panel > void-divider')).toHaveCount(0);
   // A mouse click must not leave the action pinned once the pointer leaves.
   await rest(page);
   await expect(star).toHaveCSS('visibility', 'hidden');
