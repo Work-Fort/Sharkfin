@@ -725,21 +725,59 @@ test.describe('commands from outside the page', () => {
    * script sees: WebKit doesn't keep that JS object alive when only its own property points back to it, so after a
    * garbage collection `navigator.mediaSession` hands the page a new object without the wrapper and the page's
    * handlers would go to the browser unseen.
+   *
+   * It also counts every `playbackState` the page writes (`__remoteStateWrites`, the last in `__remoteLastState`), so a
+   * test tells Chat's writes apart from the browser's own: WebKit sets `playbackState` to "paused" by itself when an
+   * unplayed clip loads in a channel shown again, without the page writing anything.
    */
   async function catchHandlers(page: Page): Promise<void> {
     await page.addInitScript(() => {
       const handlers: Record<string, ((d: object) => void) | null> = {};
-      (window as any).__remote = handlers;
-      (window as any).__remoteCalls = 0;
+      const w = window as any;
+      w.__remote = handlers;
+      w.__remoteCalls = 0;
+      w.__remoteStateWrites = 0;
+      w.__remoteLastState = null;
       if (typeof MediaSession === 'undefined') return;
       const original = MediaSession.prototype.setActionHandler;
       MediaSession.prototype.setActionHandler = function (action, handler) {
-        (window as any).__remoteCalls++;
+        w.__remoteCalls++;
         handlers[action] = handler as ((d: object) => void) | null;
         original.call(this, action, handler);
       };
+      const state = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'playbackState');
+      if (!state?.set || !state.get) return;
+      Object.defineProperty(MediaSession.prototype, 'playbackState', {
+        ...state,
+        set(value: MediaSessionPlaybackState) {
+          w.__remoteStateWrites++;
+          w.__remoteLastState = value;
+          state.set!.call(this, value);
+        },
+      });
     });
   }
+
+  /** What Chat has done to the Media Session so far: its `setActionHandler` calls and `playbackState` writes. */
+  const writes = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as any;
+      return { calls: w.__remoteCalls as number, states: w.__remoteStateWrites as number, last: w.__remoteLastState as string | null };
+    });
+  /** Forgets what Chat has done so far, so a test counts only what comes next. */
+  const resetWrites = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as any;
+      w.__remoteCalls = 0;
+      w.__remoteStateWrites = 0;
+      w.__remoteLastState = null;
+    });
+  /**
+   * The `playbackState` the browser reports while Chat has left the Media Session alone. Chromium keeps "none"; WebKit
+   * reports "paused" by itself once an unplayed clip loads in a channel shown again (#sharkfin#1099), which Scope
+   * handles at the desktop (MPRIS) layer. Either way, Chat wrote nothing: the tests check that with `writes`.
+   */
+  const idleStates = () => (test.info().project.name === 'webkit' ? ['none', 'paused'] : ['none']);
 
   const handler = (page: Page, action: Action) =>
     page.evaluate((a) => typeof (window as any).__remote[a] === 'function', action);
@@ -821,9 +859,10 @@ test.describe('commands from outside the page', () => {
         await switchTo(page, channel);
         await expect(media).toHaveCount(1);
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
-        expect(await page.evaluate(() => (window as any).__remoteCalls)).toBe(0);
-        expect(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none')).toBe('none');
         await staysPaused(media);
+        // Chat neither registered a handler nor wrote a playbackState.
+        expect(await writes(page)).toEqual({ calls: 0, states: 0, last: null });
+        expect(idleStates()).toContain(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none'));
         expect(await media.evaluate((el: HTMLMediaElement) => el.currentTime)).toBe(0);
       });
 
@@ -910,14 +949,19 @@ test.describe('commands from outside the page', () => {
         await command(page, 'pause');
         await switchTo(page, other);
         await expect(media).toHaveCount(0);
-        // Without a player, Chat leaves the commands to the rest of the page.
-        expect(await handler(page, 'play')).toBe(false);
-        expect(await handler(page, 'pause')).toBe(false);
+        // Without a player, Chat leaves the commands to the rest of the page, and says nothing plays.
+        await released(page);
+        expect((await writes(page)).last).toBe('none');
+        await resetWrites(page);
+
         await switchTo(page, channel);
         await expect(media).toHaveCount(1);
         await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.readyState)).toBeGreaterThan(0);
-        await released(page);
         await staysPaused(media);
+        // The clip shown again claims nothing: no handler, no playbackState from Chat.
+        expect(await writes(page)).toEqual({ calls: 0, states: 0, last: null });
+        for (const a of ['play', 'pause', 'stop'] as const) expect(await handler(page, a), `a handler for "${a}"`).toBe(false);
+        expect(idleStates()).toContain(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none'));
       });
     });
   }

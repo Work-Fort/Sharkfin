@@ -71,13 +71,35 @@ describe('trackPlayer', () => {
   });
 
   it('leaves the session alone while players are only shown', () => {
-    const { session, setActionHandler } = fakeSession();
+    const { session, setActionHandler, log } = fakeSession();
     const untrackA = trackPlayer(player());
     const untrackB = trackPlayer(player());
     untrackA();
     untrackB();
     expect(setActionHandler).not.toHaveBeenCalled();
+    // Not even a playbackState of "none": an unclaimed session isn't Chat's to write.
+    expect(log).toEqual([]);
     expect(session.playbackState).toBe('none');
+  });
+
+  it('writes nothing for a clip shown again after the session was released', async () => {
+    const { log, call } = fakeSession();
+    const media = player();
+    const untrack = trackPlayer(media);
+    await media.play();
+    call('pause');
+    log.length = 0;
+    untrack();
+    // Letting go clears every handler and says so explicitly with "none".
+    expect(log).toEqual(['play:null', 'pause:null', 'stop:null', 'state:none']);
+
+    log.length = 0;
+    const again = player();
+    const untrackAgain = trackPlayer(again);
+    again.dispatchEvent(new Event('pause'));
+    again.dispatchEvent(new Event('loadedmetadata'));
+    untrackAgain();
+    expect(log).toEqual([]);
   });
 
   it('claims the session once a clip plays', async () => {
