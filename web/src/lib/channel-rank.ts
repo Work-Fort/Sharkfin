@@ -35,13 +35,14 @@ export function dmTier(dm: DM, unreads: UnreadLookup): number {
   return dm.starred ? DM_TIER.starred : DM_TIER.other;
 }
 
-/** Orders sub-channels within their parent. Returns the same channel objects. */
-export function rankChildren(children: Channel[], unreads: UnreadLookup): Channel[] {
-  return [...children].sort(
-    (a, b) =>
-      channelTier(a, unreads) - channelTier(b, unreads) ||
-      compareNames(channelShortName(a), channelShortName(b)),
-  );
+/**
+ * Orders sub-channels within their parent: strictly A–Z by short name, so they
+ * keep their place whatever their unread state (#sharkfin#1787). Their parent
+ * group still rises with them (rankChannelTree). Returns the same channel
+ * objects. `unreads` is unused and kept so callers rank every level alike.
+ */
+export function rankChildren(children: Channel[], _unreads?: UnreadLookup): Channel[] {
+  return [...children].sort((a, b) => compareNames(channelShortName(a), channelShortName(b)));
 }
 
 /**
