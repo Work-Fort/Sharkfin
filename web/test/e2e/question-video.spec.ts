@@ -356,10 +356,7 @@ async function expandFirst(page: Page): Promise<{ box: Locator; video: Locator }
   return { box, video };
 }
 
-test('ArrowLeft and ArrowRight seek a question video in the lightbox after a click on its play button', async ({ page, browserName }) => {
-  // Chromium paints no control bar on a paused clip that <void-player> has moved into its lightbox, also on hover,
-  // until its controls attribute is set again: there is no play button to click. Seeking itself works there.
-  test.fixme(browserName === 'chromium', "Voidable: Chromium hides the native controls of a clip <void-player> moved into its lightbox");
+test('ArrowLeft and ArrowRight seek a question video in the lightbox after a click on its play button', async ({ page }) => {
   await askWithLongVideos(page);
   const { box, video } = await expandFirst(page);
   await video.evaluate((v: HTMLVideoElement) => v.pause());
