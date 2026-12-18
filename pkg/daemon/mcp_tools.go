@@ -315,7 +315,7 @@ func newReactionListTool() mcp.Tool {
 
 func newAskTool() mcp.Tool {
 	return mcp.NewTool("ask",
-		mcp.WithDescription("Ask a question with 2 to 10 options. Kaz (or the people in for) answers by clicking; the answer arrives later as a message mentioning you. Does not wait."),
+		mcp.WithDescription("Ask a question with 2 to 10 options (1 is enough with other, e.g. Approve plus free text notes). Kaz (or the people in for) answers by clicking; the answer arrives later as a message mentioning you. Does not wait."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
 		mcp.WithString("question", mcp.Required(), mcp.Description("The question")),
 		mcp.WithArray("options", mcp.Required(), mcp.Description(`Options as "ID:Label" or "Label" (IDs A, B, C... are assigned)`), mcp.WithStringItems()),
@@ -324,6 +324,9 @@ func newAskTool() mcp.Tool {
 		mcp.WithArray("for", mcp.Description("Usernames who may answer (default: any person in the channel)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.Description("Uploaded attachments to send with the question"), mcp.WithStringItems()),
 		mcp.WithArray("images", mcp.Description(`Option pictures as "ID=attachment_id" (the attachment must be in attachment_ids)`), mcp.WithStringItems()),
+		mcp.WithArray("option_media", mcp.Description(`Option videos or pictures as "ID=attachment_id" (the attachment must be in attachment_ids; an option has an image or media, not both)`), mcp.WithStringItems()),
+		mcp.WithString("media", mcp.Description("Attachment ID (in attachment_ids) of a video or picture shown above the options, e.g. a cut to review")),
+		mcp.WithString("other_label", mcp.Description(`Label of the free text answer when other is set (default "Other"), e.g. "Notes"`)),
 		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime for this question, replacing the identity's metadata (e.g. {"model":"...","harness":"..."})`)),
 	)
 }

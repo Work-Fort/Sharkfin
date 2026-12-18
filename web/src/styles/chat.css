@@ -1646,6 +1646,54 @@ void-compose-input-suggestions > void-option[active] {
   width: 100%;
   max-width: 100%;
 }
+/* A question's videos: its own between the question and the options, and the options' in the card grid. Their height
+   is capped (Voidable's --void-player-height caps a player with a lightbox through its width and the video's ratio), so
+   a portrait 9:16 clip never makes the card tall and a landscape 16:9 one fits its column without clipping. Like the
+   pictures, they open in the message's lightbox, which hides the conversation behind it. */
+.sf-question__player {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+.sf-question__video {
+  --void-lightbox-scrim: 1;
+  --void-player-height: 20rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--void-space-xs);
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+/* In the options' grid a video takes the 3:2 box a picture option has, centred in it, so the buttons of a row line up
+   whatever the shapes above them: a 16:9 clip as wide as its column, a 9:16 one as tall as the box. */
+.sf-question__options .sf-question__player {
+  container-type: inline-size;
+}
+.sf-question__options .sf-question__video {
+  --void-player-height: calc(100cqi * 2 / 3);
+  justify-content: center;
+  align-items: center;
+  block-size: calc(100cqi * 2 / 3);
+}
+/* As large as the cap allows, whatever the file's own resolution: as wide as the card (or column), no taller than
+   --void-player-height. The same caps hold with an older Voidable, whose player has no lightbox. */
+.sf-question__video > void-player:has(> video) {
+  inline-size: 100%;
+  max-inline-size: min(100%, var(--void-player-height) * var(--sf-media-ratio, 1.7778));
+}
+.sf-question__video > void-player > video {
+  inline-size: 100%;
+  max-block-size: var(--void-player-height);
+  object-fit: contain;
+}
+.sf-question__video > void-player.sf-media--unsized > video {
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+}
+.sf-question__video > .sf-media-failed {
+  max-inline-size: 100%;
+}
 .sf-question__note,
 .sf-question__error {
   margin: var(--void-space-xs) 0 0;

@@ -395,6 +395,141 @@ describe('QuestionCard pictures', () => {
   });
 });
 
+describe('QuestionCard videos', () => {
+  const later = () => new Date(Date.now() + 600_000).toISOString();
+  const clip = (id: string, filename: string, width = 1920, height = 1080): Attachment => ({
+    id,
+    filename,
+    contentType: 'video/mp4',
+    sizeBytes: 10,
+    width,
+    height,
+    inline: true,
+    url: `http://h/media/${id}?n=0`,
+    urlExpiresAt: later(),
+  });
+  const pic = (id: string, filename: string): Attachment => ({ ...clip(id, filename, 40, 30), contentType: 'image/png' });
+  const review: Prompt = {
+    kind: 'question',
+    mode: 'single',
+    question: 'Review this cut',
+    options: [{ id: 'A', label: 'Approve' }],
+    for: ['kazw'],
+    other: true,
+    otherLabel: 'Notes',
+    media: 'cut',
+  };
+  const choose: Prompt = {
+    kind: 'question',
+    mode: 'single',
+    question: 'Which intro?',
+    options: [
+      { id: 'A', label: 'Fast', media: 'v1' },
+      { id: 'B', label: 'Slow', media: 'v2' },
+      { id: 'C', label: 'Still', image: 'p1' },
+    ],
+    for: ['kazw'],
+  };
+
+  it('single-cut review: the video between the question and Approve, and a Notes field', async () => {
+    const onAnswer = vi.fn(async () => ({}));
+    const el = await mount({ prompt: review, attachments: [clip('cut', 'cut.mp4', 1080, 1920)], onAnswer: onAnswer as never });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-player')).toHaveLength(1));
+    const player = el.querySelector('.sf-question__player void-player')!;
+    expect(player.getAttribute('lightbox-group')).toBe('message-7');
+    expect(player.getAttribute('label')).toBe('Review this cut');
+    expect(player.closest('.sf-question__video')?.getAttribute('data-orientation')).toBe('portrait');
+    const video = player.querySelector('video')!;
+    expect(video.getAttribute('src')).toBe('http://h/media/cut?n=0');
+    expect(video.getAttribute('playsinline')).not.toBeNull();
+    expect(player.querySelector('void-player-caption')?.textContent).toContain('Review this cut');
+    // Order in the card: question, video, then the option.
+    const surfaceText = el.querySelector('void-a2ui-surface')!;
+    const order = [surfaceText.querySelector('.sf-question__player'), surfaceText.querySelector('void-button')];
+    expect(order[0]!.compareDocumentPosition(order[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('void-a2ui-surface')!.textContent).toContain('Notes');
+    act(el, 'other', { other_text: ' trim the intro ' });
+    expect(onAnswer).toHaveBeenCalledWith(7, { otherText: 'trim the intro' });
+  });
+
+  it('option videos and a picture in one grid and one gallery; Download saves inside the open viewer', async () => {
+    let n = 0;
+    const refreshLink = vi.fn(async (id: string, disposition?: string) => ({
+      url: `http://h/media/${id}?disp=${disposition}&n=${++n}`,
+      urlExpiresAt: later(),
+    }));
+    const el = await mount({
+      prompt: choose,
+      attachments: [clip('v1', 'fast.mp4'), clip('v2', 'slow.mp4'), pic('p1', 'still.png')],
+      refreshLink,
+      onAnswer: vi.fn(),
+    });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-player')).toHaveLength(2));
+    const grid = el.querySelector('void-a2ui-surface void-card-grid.sf-question__options')!;
+    expect(grid).not.toBeNull();
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(3);
+    expect(cells.map((c) => (c.querySelector('void-player, void-image') as HTMLElement | null)?.tagName.toLowerCase())).toEqual([
+      'void-player',
+      'void-player',
+      'void-image',
+    ]);
+    const [first, second] = [...el.querySelectorAll('void-player')];
+    expect([first, second, el.querySelector('void-image')].map((x) => x!.getAttribute('lightbox-group'))).toEqual(['message-7', 'message-7', 'message-7']);
+    expect(second!.querySelector('void-player-caption')?.textContent).toContain('B: Slow');
+
+    first!.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    first!.appendChild(dialog);
+    // While the viewer is open every item of the gallery has a download link.
+    await vi.waitFor(() => expect(second!.getAttribute('download-src')).toMatch(/^http:\/\/h\/media\/v2\?disp=attachment/));
+    await vi.waitFor(() => expect(el.querySelector('void-image')!.getAttribute('download-src')).toMatch(/p1\?disp=attachment/));
+    const saved: Array<{ download: string | null; inDialog: boolean }> = [];
+    document.addEventListener('click', function grab(e) {
+      const a = (e.target as Element).closest?.('a[download]');
+      if (!a) return;
+      e.preventDefault();
+      saved.push({ download: a.getAttribute('download'), inDialog: dialog.contains(a) });
+      document.removeEventListener('click', grab, true);
+    }, true);
+    const download = new CustomEvent('void-download', { detail: { href: '' }, cancelable: true });
+    second!.dispatchEvent(download);
+    expect(download.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ download: 'slow.mp4', inDialog: true });
+  });
+
+  it('defers a rebuild while a video viewer is open, and keeps the same player afterwards', async () => {
+    const [responses, setResponses] = createSignal<PromptResponse[] | undefined>();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(
+      () => (
+        <QuestionCard messageId={7} prompt={choose} responses={responses()} currentUsername="kazw" currentUserType="user"
+          attachments={[clip('v1', 'fast.mp4'), clip('v2', 'slow.mp4'), pic('p1', 'still.png')]} group="g" onAnswer={vi.fn()} fallback={<p>plain</p>} />
+      ),
+      el,
+    );
+    await loadQuestionSurface();
+    await vi.waitFor(() => expect(el.querySelectorAll('void-player')).toHaveLength(2));
+    const player = el.querySelector('void-player')!;
+    const video = player.querySelector('video')!;
+    player.dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+    flush();
+    setResponses([{ messageId: 7, responder: 'kazw', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' }]);
+    flush();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(el.querySelector('void-a2ui-surface')!.textContent).not.toContain('(chosen)');
+    player.dispatchEvent(new CustomEvent('void-close', { detail: { reason: 'escape' } }));
+    flush();
+    await vi.waitFor(() => expect(el.querySelector('void-a2ui-surface')!.textContent).toContain('B: Slow (chosen)'));
+    // The rebuilt card shows the same player and video element: nothing reloaded.
+    expect(el.querySelector('void-player')).toBe(player);
+    expect(player.querySelector('video')).toBe(video);
+  });
+});
+
 // Markdown in questions and options (#sharkfin#1460): formatted like messages, not raw backticks.
 describe('QuestionCard Markdown', () => {
   const md: Prompt = {

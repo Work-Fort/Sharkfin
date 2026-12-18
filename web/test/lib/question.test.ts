@@ -7,6 +7,8 @@ import {
   describeAnswer,
   parseQuestion,
   questionImageIds,
+  questionMediaIds,
+  QUESTION_OPTIONS_ID,
   sendAnswer,
   withPromptResponse,
 } from '../../src/lib/question';
@@ -124,5 +126,87 @@ describe('sendAnswer', () => {
   it('other errors are thrown', async () => {
     const client = { a2uiRespond: vi.fn().mockRejectedValue(new Error('offline')), history: vi.fn() };
     await expect(sendAnswer(client, 'c', 5, { choices: ['A'] }, vi.fn())).rejects.toThrow('offline');
+  });
+});
+
+describe('questions with videos', () => {
+  const review = parseQuestion(
+    meta({
+      kind: 'question',
+      mode: 'single',
+      question: 'Review this cut',
+      options: [{ id: 'A', label: 'Approve' }],
+      for: ['kazw'],
+      other: true,
+      other_label: 'Notes',
+      media: 'att_cut',
+    }) as never,
+  )!;
+  const gallery = parseQuestion(
+    meta({
+      kind: 'question',
+      mode: 'single',
+      question: 'Which intro?',
+      options: [
+        { id: 'A', label: 'Fast', media: 'att_a' },
+        { id: 'B', label: 'Slow', media: 'att_b' },
+        { id: 'C', label: 'Still', image: 'att_c' },
+      ],
+    }) as never,
+  )!;
+  const kinds = (id: string) => (id === 'att_c' || id === 'att_img' ? 'image' : 'video') as 'image' | 'video';
+  type C = { id: string; component: string; children?: string[]; label?: string; [k: string]: unknown };
+  const comps = (msgs: unknown[]) => (msgs[1] as { updateComponents: { components: C[] } }).updateComponents.components;
+
+  it('parses media and the other label (snake or camel case)', () => {
+    expect(review.media).toBe('att_cut');
+    expect(review.otherLabel).toBe('Notes');
+    expect(review.options).toHaveLength(1);
+    expect(gallery.options[0].media).toBe('att_a');
+    expect(parseQuestion(meta({ ...single, otherLabel: 'Why' }) as never)!.otherLabel).toBe('Why');
+    expect(parseQuestion(meta({ ...single, media: 7 }) as never)).toBeNull();
+    expect(parseQuestion(meta({ ...single, options: [{ id: 'A', label: 'a', media: 3 }] }) as never)).toBeNull();
+  });
+
+  it('lists every embedded attachment', () => {
+    expect([...questionMediaIds(review)]).toEqual(['att_cut']);
+    expect([...questionMediaIds(gallery)].sort()).toEqual(['att_a', 'att_b', 'att_c']);
+    expect([...questionImageIds(gallery)].sort()).toEqual(['att_a', 'att_b', 'att_c']);
+  });
+
+  it('prompt-level video between the question and the options, strict Video props only', () => {
+    const c = comps(buildQuestionSurface(review, { interactive: true, chosen: new Set() }, kinds));
+    const video = c.find((x) => x.id === 'prompt-media')!;
+    expect(video.component).toBe('Video');
+    expect(video.url).toBe('sharkfin-attachment:att_cut');
+    expect(Object.keys(video).sort()).toEqual(['accessibility', 'component', 'id', 'url']);
+    expect(c.find((x) => x.id === 'body')!.children!.slice(0, 3)).toEqual(['question', 'prompt-media', QUESTION_OPTIONS_ID]);
+    expect(c.find((x) => x.id === 'other')!.label).toBe('Notes');
+    // Without pictures or videos on options the options stay a column.
+    expect(c.find((x) => x.id === QUESTION_OPTIONS_ID)!.component).toBe('Column');
+  });
+
+  it('a prompt-level picture is an Image', () => {
+    const c = comps(buildQuestionSurface({ ...review, media: 'att_img' }, { interactive: true, chosen: new Set() }, kinds));
+    expect(c.find((x) => x.id === 'prompt-media')!.component).toBe('Image');
+  });
+
+  it('option videos and pictures in the grid row', () => {
+    const c = comps(buildQuestionSurface(gallery, { interactive: true, chosen: new Set() }, kinds));
+    expect(c.find((x) => x.id === 'opt-A-media')!.component).toBe('Video');
+    expect(c.find((x) => x.id === 'opt-B-media')!.component).toBe('Video');
+    expect(c.find((x) => x.id === 'opt-C-img')!.component).toBe('Image');
+    expect(c.find((x) => x.id === QUESTION_OPTIONS_ID)!.component).toBe('Row');
+    for (const v of c.filter((x) => x.component === 'Video')) {
+      expect(Object.keys(v).every((k) => ['id', 'component', 'url', 'accessibility', 'weight'].includes(k))).toBe(true);
+    }
+    // The media sits above the option's button, outside it.
+    expect(c.find((x) => x.id === 'opt-A')!.children).toEqual(['opt-A-media', 'opt-A-pick']);
+  });
+
+  it('describes a free text answer with the other label', () => {
+    expect(describeAnswer(review, { messageId: 1, responder: 'kazw', choices: [], otherText: 'tighten', respondedAt: '' })).toBe(
+      'Notes: tighten',
+    );
   });
 });

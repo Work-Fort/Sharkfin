@@ -389,3 +389,105 @@ func TestPrompt_PicturesLinkToOptions(t *testing.T) {
 	require.Equal(t, ids[1], p.Options[1].Image)
 	require.Contains(t, msg.Body, "- A: one (picture)")
 }
+
+func (f *promptFixture) attachments(t *testing.T, kinds ...string) []string {
+	t.Helper()
+	f.svc.mediaEnabled = true
+	ids := make([]string, len(kinds))
+	for i, ct := range kinds {
+		ids[i] = media.NewAttachmentID()
+		ext := ".png"
+		if strings.HasPrefix(ct, "video/") {
+			ext = ".mp4"
+		}
+		w, h := 16, 9
+		require.NoError(t, f.store.CreateAttachment(&domain.Attachment{
+			ID: ids[i], UploaderIdentityID: f.asker.ID, ChannelID: f.chID, Backend: "fs",
+			ObjectKey: "media/" + ids[i], Filename: ids[i] + ext, ContentType: ct,
+			SizeBytes: 1, SHA256: "x", Width: &w, Height: &h, CreatedAt: time.Now(),
+		}))
+	}
+	return ids
+}
+
+func TestPrompt_SingleCutReviewWithPromptMedia(t *testing.T) {
+	f := newPromptFixture(t)
+	ids := f.attachments(t, "video/mp4")
+	q := f.ask(askRequest{
+		Channel: "design", Question: "Review this cut", For: []string{"kazw"},
+		Options: []domain.PromptOption{{Label: "Approve"}}, Other: true, OtherLabel: "Notes",
+		Media: ids[0], AttachmentIDs: ids,
+	})
+	msg, err := f.store.GetMessageByID(q.ID)
+	require.NoError(t, err)
+	require.Equal(t, "@kazw Review this cut (media)\n- A: Approve\n- Notes: free text answer", msg.Body)
+	p, ok := domain.ParsePrompt(msg.Metadata)
+	require.True(t, ok)
+	require.Equal(t, ids[0], p.Media)
+	require.Equal(t, "Notes", p.OtherLabel)
+	require.Contains(t, *msg.Metadata, `"label":"Notes"`)
+
+	res, status, err := f.answer(f.kaz, q.ID, nil, strp("tighten the intro"))
+	require.NoError(t, err, "status %d", status)
+	require.Equal(t, "Notes - tighten the intro", res.Summary)
+}
+
+func TestPrompt_OptionMediaAndRefusals(t *testing.T) {
+	f := newPromptFixture(t)
+	ids := f.attachments(t, "video/mp4", "image/png", "video/mp4")
+	q := f.ask(askRequest{
+		Channel: "design", Question: "Which cut?",
+		Options:       []domain.PromptOption{{Label: "One", Media: ids[0]}, {Label: "Two", Image: ids[1]}},
+		AttachmentIDs: ids[:2],
+	})
+	msg, err := f.store.GetMessageByID(q.ID)
+	require.NoError(t, err)
+	require.Contains(t, msg.Body, "- A: One (media)")
+	require.Contains(t, msg.Body, "- B: Two (picture)")
+
+	for name, req := range map[string]askRequest{
+		"one option without other":  {Channel: "design", Question: "q", Options: []domain.PromptOption{{Label: "x"}}},
+		"media not attached":        {Channel: "design", Question: "q", Options: []domain.PromptOption{{Label: "x"}, {Label: "y"}}, Media: ids[2], AttachmentIDs: ids[:1]},
+		"image and media":           {Channel: "design", Question: "q", Options: []domain.PromptOption{{Label: "x", Image: ids[1], Media: ids[0]}, {Label: "y"}}, AttachmentIDs: ids[:2]},
+		"other label without other": {Channel: "design", Question: "q", Options: []domain.PromptOption{{Label: "x"}, {Label: "y"}}, OtherLabel: "Notes"},
+	} {
+		_, status, err := f.svc.Ask(f.authOf(f.asker), f.asker, req)
+		require.Error(t, err, name)
+		require.Equal(t, http.StatusBadRequest, status, name)
+	}
+}
+
+func TestPrompt_REST_MediaAndOtherLabel(t *testing.T) {
+	f := newPromptFixture(t)
+	ids := f.attachments(t, "video/mp4")
+	rec := f.doReq(f.asker, http.MethodPost, "/api/v1/channels/design/ask",
+		`{"question":"Review","options":[{"label":"Approve"}],"other":true,"other_label":"Notes","media":"`+ids[0]+`","attachment_ids":["`+ids[0]+`"]}`)
+	// The REST fixture runs without a media backend.
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	rec = f.doReq(f.asker, http.MethodPost, "/api/v1/channels/design/ask",
+		`{"question":"Review","options":[{"label":"Approve"}],"other":true,"other_label":"Notes"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var asked askResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &asked))
+	require.Equal(t, "Notes", asked.Prompt.OtherLabel)
+	require.Equal(t, "Review\n- A: Approve\n- Notes: free text answer", asked.Body)
+}
+
+func TestPrompt_MCPAskRequest(t *testing.T) {
+	ask, errText := mcpAskRequest(map[string]any{
+		"channel": "design", "question": "Which cut?", "options": []any{"A:One", "Two", "C:Three"},
+		"other": true, "other_label": "Notes", "media": "att_p",
+		"images": []any{"A=att_i"}, "option_media": []any{"b=att_v", "C=att_w"},
+	})
+	require.Empty(t, errText)
+	require.Equal(t, "att_p", ask.Media)
+	require.Equal(t, "Notes", ask.OtherLabel)
+	require.Equal(t, "att_i", ask.Options[0].Image)
+	require.Equal(t, "att_v", ask.Options[1].Media)
+	require.Equal(t, "att_w", ask.Options[2].Media)
+
+	_, errText = mcpAskRequest(map[string]any{"channel": "d", "question": "q", "options": []any{"A:x"}, "option_media": []any{"Z=att"}})
+	require.Contains(t, errText, "unknown option")
+	_, errText = mcpAskRequest(map[string]any{"channel": "d", "question": "q", "options": []any{"A:x"}, "option_media": []any{"att"}})
+	require.Contains(t, errText, "ID=attachment_id")
+}

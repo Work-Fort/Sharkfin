@@ -463,8 +463,10 @@ export interface PromptOption {
   /** Letter or short name; empty assigns A, B, C... */
   id?: string;
   label: string;
-  /** ID of one of the question's attachments. */
+  /** ID of one of the question's attachments (a picture). */
   image?: string;
+  /** ID of one of the question's attachments (a video or picture); an option has image or media, not both. */
+  media?: string;
 }
 
 /** Options for SharkfinClient.ask. */
@@ -475,6 +477,10 @@ export interface AskOptions {
   /** Usernames who may answer; empty means any person in the channel. */
   for?: string[];
   attachmentIds?: string[];
+  /** ID of one of attachmentIds shown above the options (e.g. a cut to review). */
+  media?: string;
+  /** Label of the free text answer when `other` is set (default "Other"). */
+  otherLabel?: string;
 }
 
 /** A question as stored by the server (metadata key `a2ui_prompt`). */
@@ -485,6 +491,10 @@ export interface Prompt {
   options: PromptOption[];
   for?: string[];
   other?: boolean;
+  /** ID of an attachment shown above the options. */
+  media?: string;
+  /** Label of the free text answer (default "Other"). */
+  otherLabel?: string;
 }
 
 /** Result of SharkfinClient.ask. */

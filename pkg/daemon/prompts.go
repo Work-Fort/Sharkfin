@@ -34,6 +34,10 @@ type askRequest struct {
 	Other         bool                  `json:"other"`
 	For           []string              `json:"for"`
 	AttachmentIDs []string              `json:"attachment_ids"`
+	// Media is an attachment shown above the options (e.g. a cut to review).
+	Media string `json:"media,omitempty"`
+	// OtherLabel names the free text answer (default "Other").
+	OtherLabel string `json:"other_label,omitempty"`
 	// SenderMetadata, when set, replaces the asker's identity metadata in
 	// the question's sender_metadata snapshot (per-process model/harness).
 	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
@@ -123,6 +127,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	}
 	prompt, err := domain.NormalizePrompt(domain.Prompt{
 		Mode: mode, Question: req.Question, Options: req.Options, For: req.For, Other: req.Other,
+		Media: req.Media, OtherLabel: req.OtherLabel,
 	}, req.AttachmentIDs)
 	if err != nil {
 		return nil, http.StatusBadRequest, err

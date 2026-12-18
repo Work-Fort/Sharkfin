@@ -20,6 +20,7 @@ import type {
   AskOptions,
   AskResult,
   AnswerResult,
+  Prompt,
   PromptResponse,
   Message,
   MessageMetadata,
@@ -819,8 +820,12 @@ export class SharkfinClient extends Emitter {
       other: opts.other ?? false,
       for: opts.for ?? [],
       attachment_ids: opts.attachmentIds ?? [],
+      ...(opts.media ? { media: opts.media } : {}),
+      ...(opts.otherLabel ? { other_label: opts.otherLabel } : {}),
     })) as unknown;
-    return toCamel<AskResult>(data);
+    const res = toCamel<AskResult>(data);
+    if (res && typeof res.prompt === "object" && res.prompt !== null) res.prompt = toCamel<Prompt>(res.prompt);
+    return res;
   }
 
   /** Answer a question. The server checks choices against its stored options. */

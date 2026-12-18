@@ -96,3 +96,42 @@ describe("questions (a2ui)", () => {
     expect(msgs[0].promptResponses).toEqual([camelResponse]);
   });
 });
+
+describe("questions with media", () => {
+  it("sends prompt media, option media and the other label", async () => {
+    let got: unknown;
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (req.type !== "ask") return;
+        got = req.d;
+        ws.send(JSON.stringify({
+          type: "reply", ref: req.ref, ok: true,
+          d: { id: 5, seq: 3, channel: "design", body: "Review", prompt: { kind: "question", other_label: "Notes", media: "att_v" } },
+        }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const asked = await client.ask("design", "Review", {
+      options: [{ id: "A", label: "Approve", media: "att_o" }],
+      other: true,
+      otherLabel: "Notes",
+      media: "att_v",
+      attachmentIds: ["att_v", "att_o"],
+    });
+    expect(got).toEqual({
+      channel: "design",
+      question: "Review",
+      options: [{ id: "A", label: "Approve", media: "att_o" }],
+      multi: false,
+      other: true,
+      for: [],
+      attachment_ids: ["att_v", "att_o"],
+      media: "att_v",
+      other_label: "Notes",
+    });
+    expect(asked.prompt.otherLabel).toBe("Notes");
+    expect(asked.prompt.media).toBe("att_v");
+  });
+});

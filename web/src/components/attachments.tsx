@@ -218,11 +218,23 @@ function hasLightbox(): boolean {
   return !!image && !!lightbox && Object.getPrototypeOf(image) === Object.getPrototypeOf(lightbox);
 }
 
+/**
+ * Whether a video can open in the gallery of its message by itself: the page's `void-player` is a lightbox element as
+ * `void-lightbox` is (Voidable 0.42 and later), so `<void-player lightbox-group>` browses with the group's pictures and
+ * documents. An older Scope's Voidable has a `void-player` that only plays.
+ */
+export function hasPlayerLightbox(): boolean {
+  if (typeof customElements === 'undefined') return false;
+  const player = customElements.get('void-player');
+  const lightbox = customElements.get('void-lightbox');
+  return !!player && !!lightbox && Object.getPrototypeOf(player) === Object.getPrototypeOf(lightbox);
+}
+
 type LightboxHost = HTMLElement & { open: boolean };
 
 /** Closes the lightbox an element is shown in, whichever element of the gallery it was opened from. */
 function closeLightbox(inside: Element): void {
-  const host = inside.closest('dialog')?.parentElement?.closest<LightboxHost>('void-image, void-lightbox');
+  const host = inside.closest('dialog')?.parentElement?.closest<LightboxHost>('void-image, void-lightbox, void-player');
   if (host) host.open = false;
 }
 
@@ -476,7 +488,7 @@ export interface ViewerSender {
 }
 
 /** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
-export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?: 'image' | 'lightbox' }) {
+export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?: 'image' | 'lightbox' | 'player' }) {
   const when = () => {
     const day = formatDateLabel(props.sender.sentAt);
     const time = formatTime(props.sender.sentAt);
@@ -650,6 +662,112 @@ export function QuestionImage(props: {
           void props.gallery.save(props.attachment);
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * A question's video (the question's own, or an option's): a player that plays where it is and, with Voidable 0.42's
+ * `<void-player lightbox-group>`, opens large in the question's gallery with its pictures and other videos. The video
+ * element itself moves into the lightbox and back, so it goes on playing from the same place.
+ */
+export function QuestionVideo(props: {
+  attachment: Attachment;
+  group: string;
+  gallery: QuestionGallery;
+  refreshLink?: RefreshLink;
+  sender?: ViewerSender;
+  caption?: string;
+}) {
+  let player!: LightboxHost;
+  let video!: HTMLVideoElement;
+  const nativeFullscreen = prefersNativeVideoFullscreen();
+  const controlsList = videoControlsList(nativeFullscreen);
+  // Fixed for the player's life: with an older Scope's Voidable the player has no lightbox.
+  const lightbox = hasPlayerLightbox();
+  const state = createInlineLink(() => props.attachment, props.refreshLink, () => video.load());
+  const [open, setOpen] = createSignal(false);
+  onSettled(() => trackPlayer(video));
+  // On a desktop, fullscreen from the player (a double click, a WebKit without controlsList) opens the gallery
+  // instead: in Scope it would take the whole window, and WebKitGTK froze the video there.
+  onSettled(() => {
+    if (nativeFullscreen) return;
+    return redirectVideoFullscreen(video, () => {
+      if (lightbox) player.open = true;
+    });
+  });
+  const ratio = () => {
+    const { width, height } = props.attachment;
+    return width && height ? width / height : undefined;
+  };
+  // Inside a hidden element an open lightbox would be invisible and still hold the page.
+  const showFailed = () => state.failed() && !open();
+  const label = () => props.caption || props.attachment.filename;
+  return (
+    <div
+      class="sf-question__video"
+      data-orientation={(ratio() ?? 16 / 9) < 1 ? 'portrait' : 'landscape'}
+      style={{ '--sf-media-ratio': ratio() }}
+    >
+      <void-player
+        ref={[
+          (el: HTMLElement) => {
+            player = el as LightboxHost;
+          },
+          voidEvents('void-player', {
+            'void-expire': (e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring()),
+            'void-open': () => {
+              setOpen(true);
+              props.gallery.setOpen(true);
+            },
+            'void-close': () => {
+              setOpen(false);
+              props.gallery.setOpen(false);
+            },
+            'void-download': (e) => {
+              // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
+              e.preventDefault();
+              void props.gallery.save(props.attachment);
+            },
+          }),
+        ]}
+        class={ratio() ? undefined : 'sf-media--unsized'}
+        style={{ display: showFailed() ? 'none' : undefined }}
+        lightbox-group={lightbox ? props.group : undefined}
+        label={label()}
+        data-attachment={props.attachment.id}
+        download-src={props.gallery.link(props.attachment.id)?.url ?? ''}
+        expires={state.link().urlExpiresAt ?? ''}
+      >
+        <video
+          ref={(el) => {
+            video = el;
+          }}
+          controls
+          controlslist={controlsList}
+          playsinline
+          preload="metadata"
+          aria-label={label()}
+          width={props.attachment.width}
+          height={props.attachment.height}
+          onLoadedMetadata={() => state.loaded()}
+          onError={() => state.loadFailed()}
+          src={state.link().url}
+        />
+        <Show when={props.sender}>
+          {(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} part="player" />}
+        </Show>
+        <Show when={props.caption}>
+          {(caption) => (
+            <void-player-caption class="sf-viewer-caption">
+              <span class="sf-viewer-caption__text">{caption()}</span>
+            </void-player-caption>
+          )}
+        </Show>
+      </void-player>
+      <Show when={showFailed()}>
+        <MediaFailed kind="video" attachment={props.attachment} refreshLink={props.refreshLink} onRetry={() => void state.retry()} />
+      </Show>
     </div>
   );
 }
