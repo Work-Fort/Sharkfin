@@ -55,6 +55,9 @@ func notificationToProto(p notificationPayload) (*commonv1.Notification, error) 
 		Urgency:     p.Urgency,
 		Route:       p.Route,
 	}
+	if p.Sound != "" {
+		n.Sound = proto.String(p.Sound)
+	}
 	if p.SentAt != "" {
 		t, err := time.Parse(time.RFC3339Nano, p.SentAt)
 		if err != nil {

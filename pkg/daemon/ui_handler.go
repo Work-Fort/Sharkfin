@@ -17,7 +17,7 @@ import (
 )
 
 func computeUIHash(uiDir string, embeddedFS fs.FS) string {
-	candidates := []string{"index.html", "remoteEntry.js"}
+	candidates := []string{"index.html", "remoteEntry.js", "sounds/default.wav", "sounds/urgent.wav"}
 	h := sha256.New()
 	hashedAny := false
 	for _, name := range candidates {
@@ -62,6 +62,10 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 		Route:            "/chat",
 		WsPaths:          []string{"/ws", "/presence"},
 		NotificationPath: proto.String("/notifications/subscribe"),
+		NotificationSounds: map[string]string{
+			"default": "/ui/sounds/default.wav",
+			"urgent":  "/ui/sounds/urgent.wav",
+		},
 	}
 	if version != "" {
 		m.Version = proto.String(version)
@@ -133,6 +137,11 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 func cacheControl(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
+		// Pin the WAV type: Go's built-in MIME table has no .wav entry, so it
+		// would otherwise depend on the host's mime.types (often audio/x-wav).
+		if strings.HasSuffix(path, ".wav") {
+			w.Header().Set("Content-Type", "audio/wav")
+		}
 		if strings.HasPrefix(path, "assets/") || strings.HasPrefix(path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {

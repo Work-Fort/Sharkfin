@@ -65,7 +65,19 @@ func decodeNotifFrame(t *testing.T, raw []byte) notificationPayload {
 		Body:        pn.GetBody(),
 		Urgency:     pn.GetUrgency(),
 		Route:       pn.GetRoute(),
+		Sound:       pn.GetSound(),
 	}
+	// Notification.sound names a ServiceManifest.notification_sounds key:
+	// "urgent" for active, "default" for passive notifications.
+	switch p.Urgency {
+	case "active":
+		require.Equal(t, "urgent", p.Sound, "active notification sound: %s", raw)
+	case "passive":
+		require.Equal(t, "default", p.Sound, "passive notification sound: %s", raw)
+	}
+	var sound string
+	require.NoError(t, json.Unmarshal(top["sound"], &sound), "sound must be a top-level string: %s", raw)
+	require.Equal(t, p.Sound, sound)
 	if pn.GetSentAt() != nil {
 		p.SentAt = pn.GetSentAt().AsTime().Format(time.RFC3339Nano)
 	}
@@ -162,6 +174,7 @@ func TestNotificationSubscribe_CommonV1WireFormat(t *testing.T) {
 	require.Equal(t, "bob", replayed.From)
 	require.Equal(t, "user", replayed.FromType)
 	require.Equal(t, "active", replayed.Urgency)
+	require.Equal(t, "urgent", replayed.Sound)
 	require.NotEmpty(t, replayed.SentAt)
 	require.NotEmpty(t, replayed.Route)
 
