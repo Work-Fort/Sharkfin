@@ -23,8 +23,7 @@ import { InputBar } from './input-bar';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { QuickSwitcher } from './quick-switcher';
-import { buildChannelTree } from '../lib/channel-tree';
-import { rankChannelTree, rankChildren, rankDms, unreadLookup } from '../lib/channel-rank';
+import { rankDms, sidebarChannelOrder, unreadLookup } from '../lib/channel-rank';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
 
 type FeedStore = ReturnType<typeof createFeedStore>;
@@ -341,8 +340,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Same order as the sidebar.
         const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...rankChannelTree(buildChannelTree(channels.channels()), unreads)
-            .flatMap((node) => [node.channel, ...rankChildren(node.children, unreads)])
+          ...sidebarChannelOrder(channels.channels(), unreads)
             .filter((c) => c.member || c.public)
             .map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),

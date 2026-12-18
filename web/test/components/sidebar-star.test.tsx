@@ -5,13 +5,15 @@ import { createSignal, flush } from 'solid-js';
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 
-function setup() {
-  const [channels, setChannels] = createSignal<Channel[]>([
-    { name: 'alpha', public: true, member: true },
-    { name: 'beta', public: true, member: true, starred: true },
-    { name: 'gamma', public: true, member: true },
-    { name: 'gamma-sub', public: true, member: true, parentName: 'gamma' },
-  ]);
+function setup(initial?: Channel[], activeChannel = 'alpha') {
+  const [channels, setChannels] = createSignal<Channel[]>(
+    initial ?? [
+      { name: 'alpha', public: true, member: true },
+      { name: 'beta', public: true, member: true, starred: true },
+      { name: 'gamma', public: true, member: true },
+      { name: 'gamma-sub', public: true, member: true, parentName: 'gamma' },
+    ],
+  );
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
   const dms: DM[] = [{ channel: 'dm-1', participants: ['amy', 'me'] }];
   const onSelect = vi.fn();
@@ -22,21 +24,39 @@ function setup() {
     () => (
       <ChannelSidebar
         channels={channels()} dms={dms} unreads={unreads()} users={[]}
-        activeChannel="alpha" onSelectChannel={onSelect} onToggleStar={onStar}
+        activeChannel={activeChannel} onSelectChannel={onSelect} onToggleStar={onStar}
+        onNewChannel={() => {}} onNewSubChannel={() => {}}
         currentUsername="me"
       />
     ),
     el,
   );
-  const rows = () =>
-    Array.from(el.querySelectorAll('void-list')[0].querySelectorAll('void-list-item')).map((r) =>
-      r.getAttribute('data-channel'),
-    );
+  const panel = () => el.querySelector('void-tabs-content[value="channels"] .sf-sidebar__panel')!;
+  const names = (list: Element | null) =>
+    list
+      ? Array.from(list.querySelectorAll('void-list-item')).map((r) => r.getAttribute('data-channel'))
+      : null;
+  const starredList = () => panel().querySelector('void-list[aria-label="Starred channels"]');
+  const channelList = () => panel().querySelector('void-list[aria-label="Channels"]');
+  const label = (name: string) =>
+    el.querySelector(`void-list-item[data-channel="${name}"] .sf-channel__name`)?.textContent;
   const button = (label: string) => el.querySelector(`void-button[aria-label="${label}"]`) as HTMLElement;
+  const search = (value: string) => {
+    el.querySelector('void-input[type="search"]')!.dispatchEvent(
+      new CustomEvent('void-input', { bubbles: true, detail: { value } }),
+    );
+    flush();
+  };
   return {
     el,
-    rows,
+    panel,
+    starred: () => names(starredList()),
+    rows: () => names(channelList()),
+    starredList,
+    channelList,
+    label,
     button,
+    search,
     setChannels,
     setUnreads,
     onSelect,
@@ -48,25 +68,120 @@ function setup() {
   };
 }
 
-describe('ChannelSidebar stars', () => {
-  it('reorders rows without duplicating them', () => {
+/** Document order of two nodes: negative when a comes first. */
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+
+describe('ChannelSidebar starred section', () => {
+  it('shows starred channels above New channel and the rest below, each once', () => {
     const t = setup();
-    expect(t.rows()).toEqual(['beta', 'alpha', 'gamma', 'gamma-sub']);
-
-    const betaRow = t.el.querySelector('void-list-item[data-channel="beta"]');
-    t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
-    flush();
-    expect(t.rows()).toEqual(['gamma', 'gamma-sub', 'beta', 'alpha']);
-    // Unread changes move existing rows instead of rebuilding them.
-    expect(t.el.querySelector('void-list-item[data-channel="beta"]')).toBe(betaRow);
-
-    t.setUnreads([]);
-    t.setChannels((prev) => prev.map((c) => (c.name === 'beta' ? { ...c, starred: false } : c)));
-    flush();
-    expect(t.rows()).toEqual(['alpha', 'beta', 'gamma', 'gamma-sub']);
+    expect(t.starred()).toEqual(['beta']);
+    expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    const section = t.panel().querySelector('[data-section="starred"]')!;
+    expect(section.querySelector('.sf-sidebar__section-head h3')?.textContent).toBe('Starred channels');
+    const newBtn = t.panel().querySelector('.sf-sidebar__tab-action')!;
+    const divider = t.panel().querySelector('void-divider')!;
+    expect(before(t.starredList()!, divider)).toBe(-1);
+    expect(before(divider, newBtn)).toBe(-1);
+    expect(before(newBtn, t.channelList()!)).toBe(-1);
+    expect(t.el.querySelectorAll('void-list-item[data-channel="beta"]').length).toBe(1);
     t.cleanup();
   });
 
+  it('hides the heading, list and divider when nothing starred matches', () => {
+    const t = setup([
+      { name: 'alpha', public: true, member: true },
+      { name: 'beta', public: true, member: true },
+    ]);
+    expect(t.panel().querySelector('[data-section="starred"]')).toBeNull();
+    expect(t.panel().querySelector('void-divider')).toBeNull();
+    expect(t.rows()).toEqual(['alpha', 'beta']);
+    t.cleanup();
+
+    const s = setup();
+    s.search('alp');
+    expect(s.panel().querySelector('[data-section="starred"]')).toBeNull();
+    expect(s.panel().querySelector('void-divider')).toBeNull();
+    expect(s.rows()).toEqual(['alpha']);
+    s.search('bet');
+    expect(s.starred()).toEqual(['beta']);
+    expect(s.rows()).toEqual([]);
+    s.cleanup();
+  });
+
+  it('keeps an unstarred channel with mentions below New channel', () => {
+    const t = setup();
+    t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
+    flush();
+    expect(t.starred()).toEqual(['beta']);
+    expect(t.rows()).toEqual(['gamma', 'gamma-sub', 'alpha']);
+    t.cleanup();
+  });
+
+  it('ranks starred channels by mentions, unread, then name', () => {
+    const t = setup([
+      { name: 'zed', public: true, member: true, starred: true },
+      { name: 'bee', public: true, member: true, starred: true },
+      { name: 'ant', public: true, member: true, starred: true },
+      { name: 'plain', public: true, member: true },
+    ]);
+    expect(t.starred()).toEqual(['ant', 'bee', 'zed']);
+    const beeRow = t.el.querySelector('void-list-item[data-channel="bee"]');
+    t.setUnreads([
+      { channel: 'zed', type: 'channel', unreadCount: 2, mentionCount: 0 },
+      { channel: 'bee', type: 'channel', unreadCount: 1, mentionCount: 1 },
+    ]);
+    flush();
+    expect(t.starred()).toEqual(['bee', 'zed', 'ant']);
+    // Unread changes move existing rows instead of rebuilding them.
+    expect(t.el.querySelector('void-list-item[data-channel="bee"]')).toBe(beeRow);
+    t.cleanup();
+  });
+
+  it('shows full names for a starred sub-channel and for an orphaned unstarred one', () => {
+    const t = setup([
+      { name: 'gamma', public: true, member: true, starred: true },
+      { name: 'gamma-sub', public: true, member: true, parentName: 'gamma' },
+      { name: 'delta', public: true, member: true },
+      { name: 'delta-x', public: true, member: true, parentName: 'delta', starred: true },
+    ]);
+    expect(t.starred()).toEqual(['delta-x', 'gamma']);
+    expect(t.rows()).toEqual(['delta', 'gamma-sub']);
+    expect(t.label('delta-x')).toBe('delta-x');
+    expect(t.label('gamma-sub')).toBe('gamma-sub');
+    // Starred rows keep the row's controls: gamma can still get a sub-channel.
+    expect(t.button('New sub-channel in #gamma')).toBeTruthy();
+    expect(t.button('New sub-channel in #delta-x')).toBeNull();
+    t.cleanup();
+  });
+
+  it('moves rows between sections on star changes without selecting or switching tabs', () => {
+    const t = setup();
+    const tabs = t.el.querySelector('void-tabs') as HTMLElement & { value?: string };
+    const tab = () => tabs.value ?? tabs.getAttribute('value');
+    t.setChannels((prev) => prev.map((c) => (c.name === 'gamma' ? { ...c, starred: true } : c)));
+    flush();
+    expect(t.starred()).toEqual(['beta', 'gamma']);
+    expect(t.rows()).toEqual(['alpha', 'gamma-sub']);
+    t.setChannels((prev) => prev.map((c) => ({ ...c, starred: false })));
+    flush();
+    expect(t.starredList()).toBeNull();
+    expect(t.rows()).toEqual(['alpha', 'beta', 'gamma', 'gamma-sub']);
+    expect(t.onSelect).not.toHaveBeenCalled();
+    expect(tab()).toBe('channels');
+    t.cleanup();
+  });
+
+  it('marks the active starred row once', () => {
+    const t = setup(undefined, 'beta');
+    const current = t.el.querySelectorAll('[aria-current="page"]');
+    expect(current.length).toBe(1);
+    expect(current[0].getAttribute('data-channel')).toBe('beta');
+    expect(current[0].closest('void-list')?.getAttribute('aria-label')).toBe('Starred channels');
+    t.cleanup();
+  });
+});
+
+describe('ChannelSidebar stars', () => {
   it('toggles stars without opening the row', () => {
     const t = setup();
     expect(t.button('Unstar #beta').getAttribute('aria-pressed')).toBe('true');
