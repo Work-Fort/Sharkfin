@@ -535,6 +535,10 @@ type PromptRespondedEvent struct {
 	MessageID     int64
 	MessageSeq    int64
 	Response      PromptResponse
+	// QuestionIdentityID is the identity that asked the question.
+	QuestionIdentityID string
+	// ResponderType is the identity type of whoever answered.
+	ResponderType string
 }
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.

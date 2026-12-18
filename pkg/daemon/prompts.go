@@ -83,8 +83,10 @@ func (p *promptService) canSend(identity *domain.Identity) (int, error) {
 
 // Ask posts a question as identity.
 func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req askRequest) (*askResult, int, error) {
-	if identity.Type != domain.IdentityTypeUser && identity.Type != domain.IdentityTypeAgent {
-		return nil, http.StatusForbidden, errors.New("only people and agents can ask questions")
+	switch identity.Type {
+	case domain.IdentityTypeUser, domain.IdentityTypeAgent, domain.IdentityTypeService:
+	default:
+		return nil, http.StatusForbidden, errors.New("only people, agents and services can ask questions")
 	}
 	if status, err := p.canSend(identity); err != nil {
 		return nil, status, err
@@ -267,6 +269,10 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		MessageID:     msg.ID,
 		MessageSeq:    msg.Seq,
 		Response:      resp,
+		// QuestionIdentityID lets the asker's webhooks hear the answer even
+		// when the asker is not a channel member.
+		QuestionIdentityID: msg.IdentityID,
+		ResponderType:      identity.Type,
 	}
 	if p.hub != nil {
 		p.hub.BroadcastPromptResponse(ev, p.store)

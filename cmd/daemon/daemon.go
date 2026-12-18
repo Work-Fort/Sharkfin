@@ -190,6 +190,14 @@ func NewDaemonCmd(version string) *cobra.Command {
 					hiveCfg.PollInterval = every
 				}
 			}
+			webhookTLS := &pkgdaemon.WebhookTLSConfig{
+				CertFile: viper.GetString("webhook-client-cert"),
+				KeyFile:  viper.GetString("webhook-client-key"),
+				CAFile:   viper.GetString("webhook-ca-cert"),
+			}
+			if err := webhookTLS.Validate(); err != nil {
+				return fmt.Errorf("--webhook-client-cert/--webhook-client-key: %w", err)
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -212,6 +220,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				RequirePolicy:             localMode,
 				Media:                     mediaCfg,
 				Hive:                      hiveCfg,
+				WebhookTLS:                webhookTLS,
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -296,6 +305,9 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"hive-client-cert", "", "Client certificate PEM path for Hive (required with --hive-url)"},
 		{"hive-client-key", "", "Client private key PEM path for Hive (required with --hive-url)"},
 		{"hive-poll-interval", "30s", "How often to ask Hive for team changes"},
+		{"webhook-client-cert", "", "Client certificate PEM path for outbound webhooks (mTLS; reloaded when it changes)"},
+		{"webhook-client-key", "", "Client private key PEM path for outbound webhooks (required with --webhook-client-cert)"},
+		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
 		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},

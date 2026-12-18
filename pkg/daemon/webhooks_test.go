@@ -25,6 +25,13 @@ func testStore(t *testing.T) domain.Store {
 	return store
 }
 
+func testWebhookClient(t *testing.T) *webhookHTTPClient {
+	t.Helper()
+	hc, err := newWebhookHTTPClient(nil)
+	require.NoError(t, err)
+	return hc
+}
+
 func TestFireWebhooks_SendsPayloadPerRecipient(t *testing.T) {
 	var mu sync.Mutex
 	var received []WebhookPayload
@@ -43,7 +50,7 @@ func TestFireWebhooks_SendsPayloadPerRecipient(t *testing.T) {
 	defer srv.Close()
 
 	sentAt := time.Date(2026, 2, 27, 12, 0, 0, 0, time.UTC)
-	fireWebhooks(srv.URL, WebhookEvent{
+	testWebhookClient(t).fireWebhooks(srv.URL, WebhookEvent{
 		ChannelName: "chat-ux",
 		ChannelType: "channel",
 		From:        "alice",
@@ -101,7 +108,7 @@ func TestFireWebhooks_NoRecipientsNoRequests(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fireWebhooks(srv.URL, WebhookEvent{
+	testWebhookClient(t).fireWebhooks(srv.URL, WebhookEvent{
 		ChannelName: "chat-ux",
 		ChannelType: "channel",
 		From:        "alice",
@@ -123,7 +130,7 @@ func TestFireWebhooks_ServerDown(t *testing.T) {
 	srv.Close()
 
 	// Should not panic.
-	fireWebhooks(srv.URL, WebhookEvent{
+	testWebhookClient(t).fireWebhooks(srv.URL, WebhookEvent{
 		ChannelName: "chat-ux",
 		ChannelType: "channel",
 		From:        "alice",
@@ -221,7 +228,7 @@ func TestFirePerIdentityWebhooks_PostsToRegisteredURL(t *testing.T) {
 		Active:     true,
 	}
 
-	firePerIdentityWebhook(hook, WebhookPayload{
+	testWebhookClient(t).firePerIdentityWebhook(hook, WebhookPayload{
 		Event:       "message.new",
 		ChannelID:   1,
 		Channel:     "general",

@@ -2,9 +2,6 @@
 package daemon
 
 import (
-	"bytes"
-	"encoding/json"
-	"net/http"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -47,11 +44,9 @@ type WebhookEvent struct {
 	Recipients  []string // for legacy global webhook
 }
 
-var webhookClient = &http.Client{Timeout: 5 * time.Second}
-
 // fireWebhooks POSTs a notification to webhookURL for each recipient.
 // Each POST runs in its own goroutine. Failures are logged and ignored.
-func fireWebhooks(webhookURL string, evt WebhookEvent) {
+func (hc *webhookHTTPClient) fireWebhooks(webhookURL string, evt WebhookEvent) {
 	for _, recipient := range evt.Recipients {
 		payload := WebhookPayload{
 			Event:       "message.new",
@@ -63,41 +58,29 @@ func fireWebhooks(webhookURL string, evt WebhookEvent) {
 			SentAt:      evt.SentAt.UTC().Format(time.RFC3339),
 		}
 		go func() {
-			body, err := json.Marshal(payload)
-			if err != nil {
-				log.Error("webhook: marshal", "err", err)
-				return
-			}
-			resp, err := webhookClient.Post(webhookURL, "application/json", bytes.NewReader(body))
+			status, err := hc.postJSON(webhookURL, payload)
 			if err != nil {
 				log.Warn("webhook: post failed", "recipient", payload.Recipient, "err", err)
 				return
 			}
-			resp.Body.Close()
-			if resp.StatusCode >= 400 {
-				log.Warn("webhook: bad status", "recipient", payload.Recipient, "status", resp.StatusCode)
+			if status >= 400 {
+				log.Warn("webhook: bad status", "recipient", payload.Recipient, "status", status)
 			}
 		}()
 	}
 }
 
-// firePerIdentityWebhook POSTs a per-identity webhook payload.
+// firePerIdentityWebhook POSTs payload to a per-identity webhook.
 // Runs in its own goroutine. Failures are logged and ignored.
-func firePerIdentityWebhook(hook domain.IdentityWebhook, payload WebhookPayload) {
+func (hc *webhookHTTPClient) firePerIdentityWebhook(hook domain.IdentityWebhook, payload any) {
 	go func() {
-		body, err := json.Marshal(payload)
-		if err != nil {
-			log.Error("webhook: marshal per-identity payload", "err", err)
-			return
-		}
-		resp, err := webhookClient.Post(hook.URL, "application/json", bytes.NewReader(body))
+		status, err := hc.postJSON(hook.URL, payload)
 		if err != nil {
 			log.Warn("webhook: per-identity post failed", "identity_id", hook.IdentityID, "url", hook.URL, "err", err)
 			return
 		}
-		resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			log.Warn("webhook: per-identity bad status", "identity_id", hook.IdentityID, "status", resp.StatusCode)
+		if status >= 400 {
+			log.Warn("webhook: per-identity bad status", "identity_id", hook.IdentityID, "status", status)
 		}
 	}()
 }
@@ -152,26 +135,49 @@ func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.St
 	return recipients
 }
 
-// WebhookSubscriber listens for message events and fires webhooks.
+// WebhookSubscriber listens for message and answer events and fires webhooks.
 type WebhookSubscriber struct {
 	store domain.Store
 	sub   domain.Subscription
+	hc    *webhookHTTPClient
 }
 
-// NewWebhookSubscriber creates a subscriber that fires webhooks on new messages.
+// NewWebhookSubscriber creates a subscriber that fires webhooks on new
+// messages and answered questions, without a client certificate.
 func NewWebhookSubscriber(bus domain.EventBus, store domain.Store) *WebhookSubscriber {
+	ws, err := NewWebhookSubscriberWithTLS(bus, store, nil)
+	if err != nil {
+		// Unreachable: a nil TLS config has no files to load.
+		panic(err)
+	}
+	return ws
+}
+
+// NewWebhookSubscriberWithTLS is NewWebhookSubscriber with outbound TLS
+// settings (client certificate for mTLS and a CA bundle). The files are
+// loaded up front, so bad settings fail here, and reloaded when they change.
+func NewWebhookSubscriberWithTLS(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig) (*WebhookSubscriber, error) {
+	hc, err := newWebhookHTTPClient(tlsCfg)
+	if err != nil {
+		return nil, err
+	}
 	ws := &WebhookSubscriber{
 		store: store,
-		sub:   bus.Subscribe(domain.EventMessageNew),
+		sub:   bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded),
+		hc:    hc,
 	}
 	go ws.run()
-	return ws
+	return ws, nil
 }
 
 func (ws *WebhookSubscriber) run() {
 	for evt := range ws.sub.Events() {
-		msg := evt.Payload.(domain.MessageEvent)
-		ws.handleMessage(msg)
+		switch p := evt.Payload.(type) {
+		case domain.MessageEvent:
+			ws.handleMessage(p)
+		case domain.PromptRespondedEvent:
+			ws.handlePromptResponded(p)
+		}
 	}
 }
 
@@ -191,7 +197,7 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 	if err == nil && webhookURL != "" {
 		recipients := computeRecipients(msg, ch.ID, ws.store)
 		if len(recipients) > 0 {
-			fireWebhooks(webhookURL, WebhookEvent{
+			ws.hc.fireWebhooks(webhookURL, WebhookEvent{
 				ChannelName: msg.ChannelName,
 				ChannelType: msg.ChannelType,
 				From:        msg.From,
@@ -232,7 +238,87 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 	}
 
 	for _, hook := range hooks {
-		firePerIdentityWebhook(hook, payload)
+		ws.hc.firePerIdentityWebhook(hook, payload)
+	}
+}
+
+// PromptRespondedWebhookPayload is the JSON body POSTed for a2ui.responded.
+type PromptRespondedWebhookPayload struct {
+	Event             string `json:"event"`
+	ChannelID         int64  `json:"channel_id"`
+	ChannelUUID       string `json:"channel_uuid"`
+	ChannelName       string `json:"channel_name"`
+	ChannelType       string `json:"channel_type"` // public, private or dm
+	QuestionMessageID int64  `json:"question_message_id"`
+	QuestionSeq       int64  `json:"question_seq"`
+	ReplyMessageID    int64  `json:"reply_message_id"`
+	ReplySeq          int64  `json:"reply_seq"`
+	Responder         string `json:"responder"`
+	ResponderType     string `json:"responder_type"`
+	// SelectedIDs is always an array: [] when only free text was given.
+	SelectedIDs []string `json:"selected_ids"`
+	OtherText   *string  `json:"other_text,omitempty"`
+	RespondedAt string   `json:"responded_at"`
+}
+
+// webhookChannelType names a channel's visibility for webhook payloads.
+func webhookChannelType(chType string, public bool) string {
+	switch {
+	case chType == "dm":
+		return "dm"
+	case public:
+		return "public"
+	default:
+		return "private"
+	}
+}
+
+// handlePromptResponded tells the question's author and the channel's
+// service members that a question was answered. Each webhook gets one POST.
+func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEvent) {
+	resp := ev.Response
+	payload := PromptRespondedWebhookPayload{
+		Event:             domain.EventPromptResponded,
+		ChannelID:         ev.ChannelID,
+		ChannelUUID:       ev.ChannelUUID,
+		ChannelName:       ev.ChannelName,
+		ChannelType:       webhookChannelType(ev.ChannelType, ev.ChannelPublic),
+		QuestionMessageID: ev.MessageID,
+		QuestionSeq:       ev.MessageSeq,
+		Responder:         resp.Responder,
+		ResponderType:     ev.ResponderType,
+		SelectedIDs:       append(make([]string, 0, len(resp.Choices)), resp.Choices...),
+		OtherText:         resp.OtherText,
+		RespondedAt:       resp.RespondedAt.UTC().Format(time.RFC3339),
+	}
+	if resp.ReplyMessageID != nil {
+		payload.ReplyMessageID = *resp.ReplyMessageID
+	}
+	if resp.ReplySeq != nil {
+		payload.ReplySeq = *resp.ReplySeq
+	}
+
+	var hooks []domain.IdentityWebhook
+	if ev.QuestionIdentityID != "" {
+		h, err := ws.store.GetActiveWebhooksForIdentity(ev.QuestionIdentityID)
+		if err != nil {
+			log.Warn("webhook: get asker hooks", "identity_id", ev.QuestionIdentityID, "err", err)
+		}
+		hooks = append(hooks, h...)
+	}
+	h, err := ws.store.GetWebhooksForChannel(ev.ChannelID)
+	if err != nil {
+		log.Warn("webhook: get channel hooks", "channel", ev.ChannelName, "err", err)
+	}
+	hooks = append(hooks, h...)
+
+	seen := make(map[string]bool, len(hooks))
+	for _, hook := range hooks {
+		if seen[hook.ID] {
+			continue
+		}
+		seen[hook.ID] = true
+		ws.hc.firePerIdentityWebhook(hook, payload)
 	}
 }
 

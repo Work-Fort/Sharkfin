@@ -136,7 +136,6 @@ func TestPrompt_AskRefusals(t *testing.T) {
 		{"long label", f.asker, func(r *askRequest) { r.Options[0].Label = strings.Repeat("x", 201) }, http.StatusBadRequest},
 		{"unknown for", f.asker, func(r *askRequest) { r.For = []string{"nobody"} }, http.StatusBadRequest},
 		{"image not attached", f.asker, func(r *askRequest) { r.Options[0].Image = media.NewAttachmentID() }, http.StatusBadRequest},
-		{"service asks", f.svcAcct, func(r *askRequest) {}, http.StatusForbidden},
 		{"archived", f.asker, func(r *askRequest) { r.Channel = "old" }, http.StatusConflict},
 		{"private non-member", f.outsider, func(r *askRequest) { r.Channel = "secret" }, http.StatusForbidden},
 	}

@@ -47,6 +47,9 @@ type ServerConfig struct {
 	Hive *teams.Config
 	// Media enables attachments; nil disables upload endpoints.
 	Media *MediaConfig
+	// WebhookTLS sets the client certificate (mTLS) and CA bundle for
+	// outbound webhooks; nil uses plain TLS with the system roots.
+	WebhookTLS *WebhookTLSConfig
 }
 
 type Server struct {
@@ -78,6 +81,9 @@ func NewServer(ctx context.Context, addr string, store domain.Store, pongTimeout
 // NewServerWithConfig initializes the HTTP server (and optional mTLS listener),
 // OIDC/Passport validators, persistent sessions, and hot-reloaded policy engine.
 func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error) {
+	if err := cfg.WebhookTLS.Validate(); err != nil {
+		return nil, err
+	}
 	if cfg.WebhookURL != "" {
 		cfg.Store.SetSetting("webhook_url", cfg.WebhookURL)
 	}
@@ -169,7 +175,12 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler.SetHub(hub)
 
 	if cfg.Bus != nil {
-		closers = append(closers, NewWebhookSubscriber(cfg.Bus, cfg.Store))
+		webhooks, err := NewWebhookSubscriberWithTLS(cfg.Bus, cfg.Store, cfg.WebhookTLS)
+		if err != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("init webhook TLS: %w", err)
+		}
+		closers = append(closers, webhooks)
 		closers = append(closers, NewPresenceNotifier(cfg.Bus, presenceHandler, cfg.Store))
 	}
 
