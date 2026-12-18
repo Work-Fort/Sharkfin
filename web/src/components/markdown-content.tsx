@@ -22,10 +22,15 @@ export interface MarkdownContentProps {
 
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
-function InlineNodes(props: {
+/**
+ * Inline Markdown (code, bold, italic, strikethrough, links). `inert` draws links as plain text, for text
+ * inside a control (an option button or checkbox), which must hold no other interactive element.
+ */
+export function InlineNodes(props: {
   nodes: InlineNode[];
   renderText?: (text: string) => JSX.Element;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  inert?: boolean;
 }) {
   return (
     <For each={props.nodes}>
@@ -43,22 +48,29 @@ function InlineNodes(props: {
           <Match when={node.type === 'strong' && node}>
             {(n) => (
               <strong>
-                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} inert={props.inert} />
               </strong>
             )}
           </Match>
           <Match when={node.type === 'em' && node}>
             {(n) => (
               <em>
-                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} inert={props.inert} />
               </em>
             )}
           </Match>
           <Match when={node.type === 'strike' && node}>
             {(n) => (
               <del>
-                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} />
+                <InlineNodes nodes={n().children} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} inert={props.inert} />
               </del>
+            )}
+          </Match>
+          <Match when={node.type === 'link' && props.inert && node}>
+            {(n) => (
+              <span class="sf-md-inert-link">
+                <InlineNodes nodes={n().children} renderText={props.renderText} inert />
+              </span>
             )}
           </Match>
           <Match when={node.type === 'link' && node}>
