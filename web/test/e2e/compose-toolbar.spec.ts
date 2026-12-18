@@ -187,12 +187,34 @@ for (const [where, open] of Object.entries(mounts)) {
 
       await tool(page, 'Emoji').click();
       await expect(picker(page)).toBeVisible();
+      // One frame: the popover adds no border, padding, fill or shadow of its own around the picker's.
+      const frame = await page.locator('.sf-format-emoji > void-popover-content').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return [cs.borderTopWidth, cs.paddingTop, cs.backgroundColor, cs.boxShadow].join(' ');
+      });
+      expect(frame).toBe('0px 0px rgba(0, 0, 0, 0) none');
       await picker(page).getByRole('searchbox').fill('tada');
       await picker(page).locator('[role="gridcell"], button').filter({ hasText: '🎉' }).first().click();
       await expect(picker(page)).toBeHidden();
       await expectBox(page, 'a🎉|b');
       await page.keyboard.press('ControlOrMeta+z');
       await expect.poll(() => box(page).inputValue()).toBe('ab');
+    });
+
+    test('closing Aa while the emoji picker is open closes the picker too', async ({ page }) => {
+      await page.keyboard.type('ab');
+      await aa(page).click();
+      await tool(page, 'Emoji').click();
+      await expect(picker(page)).toBeVisible();
+      await aa(page).click();
+      await expect(band(page)).toBeHidden();
+      await expect(picker(page)).toHaveCount(0);
+      await expect(page.locator('void-popover.sf-format-emoji')).not.toHaveAttribute('open', /.*/);
+      // Opening the bar again does not bring the picker back with it.
+      await aa(page).click();
+      await expect(bar(page)).toBeVisible();
+      await expect(picker(page)).toHaveCount(0);
+      await expect(box(page)).toHaveValue('ab');
     });
   });
 }
@@ -235,6 +257,53 @@ const listeningVoice = () => {
   };
 };
 
+/** A WorkFortVoice bridge that is ready and idle, as Scope gives it. */
+const idleVoice = () => {
+  const status = {
+    state: 'idle', model: 'tiny.en', models: ['tiny.en'], modelReady: true, progress: 0,
+    elapsedMs: 0, level: 0, error: null, permissionGranted: true,
+  };
+  (window as any).WorkFortVoice = {
+    available: () => true,
+    getStatus: () => status,
+    subscribe: () => () => {},
+    toggle: () => {},
+    cancel: () => {},
+  };
+};
+
+test('an idle mic is tucked into the bar, lines up with the tools and is reached by End', async ({ page }) => {
+  await page.addInitScript(idleVoice);
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  await expect(box(page)).toBeVisible();
+  const actions = page.locator('void-compose-input-actions');
+  await expect(actions.getByRole('button', { name: 'Start voice dictation' })).toHaveCount(0);
+  await aa(page).click();
+  const mic = bar(page).getByRole('button', { name: 'Start voice dictation' });
+  await expect(mic).toBeVisible();
+  // Same height and centre line as the formatting tools next to it.
+  const micBox = (await mic.boundingBox())!;
+  const emojiBox = (await tool(page, 'Emoji').boundingBox())!;
+  expect(Math.abs(micBox.height - emojiBox.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(micBox.y + micBox.height / 2 - (emojiBox.y + emojiBox.height / 2))).toBeLessThanOrEqual(1);
+  expect(micBox.x).toBeGreaterThan(emojiBox.x);
+  // Roving focus: End and ArrowRight from Emoji reach the mic, ArrowRight wraps back to Bold, Home goes home.
+  await tool(page, 'Bold').focus();
+  await page.keyboard.press('End');
+  await expect(mic).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'Bold')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(mic).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tool(page, 'Emoji')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(mic).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(tool(page, 'Bold')).toBeFocused();
+});
+
 test('a running dictation shows its stop button beside Aa while the bar is closed', async ({ page }) => {
   await page.addInitScript(listeningVoice);
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
@@ -263,6 +332,8 @@ for (const theme of ['dark', 'light'] as const) {
         clip: { x: 0, y: top, width: page.viewportSize()!.width, height: compose.y + compose.height - top + 8 },
       });
     };
+    // An idle WorkFortVoice, so the open bar shows the mic at its end (version 1 of the mock-up).
+    await page.addInitScript(idleVoice);
     await page.setViewportSize({ width: 1100, height: 760 });
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
     await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
@@ -270,6 +341,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shoot('closed');
     await aa(page).click();
     await expect(bar(page)).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: 'Start voice dictation' })).toBeVisible();
     await shoot('open');
     await tool(page, 'Emoji').click();
     await expect(picker(page)).toBeVisible();

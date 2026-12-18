@@ -115,6 +115,20 @@ export function InputBar(props: InputBarProps) {
   const dictationActive = () => isListening() || isBusy() || voiceStatus()?.state === 'error';
   const [toolbarOpen, setToolbarOpen] = createSignal(false);
   const [emojiOpen, setEmojiOpen] = createSignal(false);
+  let emojiPopover: (HTMLElement & { open?: boolean }) | undefined;
+  /** Opens or closes the Aa bar; closing it also closes the emoji picker so no popover stays above a hidden bar. */
+  const toggleToolbar = () => {
+    const open = !toolbarOpen();
+    if (!open) {
+      if (emojiPopover?.open) emojiPopover.open = false;
+      setEmojiOpen(false);
+    }
+    setToolbarOpen(open);
+  };
+  const emojiPopoverEvents = voidEvents('void-popover', {
+    'void-open': () => setEmojiOpen(true),
+    'void-close': () => setEmojiOpen(false),
+  });
   const voiceButtonLabel = () => {
     switch (voiceStatus()?.state) {
       case 'listening':
@@ -844,10 +858,10 @@ export function InputBar(props: InputBarProps) {
                   side="top"
                   align="start"
                   close-on-select
-                  ref={voidEvents('void-popover', {
-                    'void-open': () => setEmojiOpen(true),
-                    'void-close': () => setEmojiOpen(false),
-                  })}
+                  ref={(el: HTMLElement & { open?: boolean }) => {
+                    emojiPopover = el;
+                    emojiPopoverEvents(el as never);
+                  }}
                 >
                   <void-popover-trigger>
                     <void-button
@@ -908,7 +922,7 @@ export function InputBar(props: InputBarProps) {
                 aria-expanded={toolbarOpen() ? 'true' : 'false'}
                 aria-pressed={toolbarOpen() ? 'true' : 'false'}
                 onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                onClick={() => setToolbarOpen((open) => !open)}
+                onClick={toggleToolbar}
               >
                 Aa
               </button>

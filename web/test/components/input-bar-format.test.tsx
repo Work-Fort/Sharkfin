@@ -217,6 +217,34 @@ describe('InputBar formatting toolbar', () => {
     expect(loadDraft('general')).toBe('a🎉b');
   });
 
+  it('closes an open emoji picker when Aa closes the bar', async () => {
+    const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+    const compose = el.querySelector('void-compose-input') as any;
+    formatToggle(el).click();
+    await setDraft(compose, 'ab', 1);
+    const popover = el.querySelector('void-toolbar void-popover') as any;
+    popover.open = true;
+    popover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    solidFlush();
+    await settle(popover);
+    expect(popover.querySelector('void-emoji-picker')).toBeTruthy();
+
+    formatToggle(el).click();
+    solidFlush();
+    await settle(popover);
+    expect(toolbarBand(el).hidden).toBe(true);
+    expect(popover.open).toBe(false);
+    expect(popover.querySelector('void-emoji-picker')).toBeNull();
+
+    // Opening the bar again does not bring the picker back.
+    formatToggle(el).click();
+    solidFlush();
+    await settle(popover);
+    expect(popover.open).toBe(false);
+    expect(popover.querySelector('void-emoji-picker')).toBeNull();
+    expect(compose.value).toBe('ab');
+  });
+
   it('keeps an idle mic in the toolbar and shows active dictation inline while the bar is closed', () => {
     let listener: ((s: DictationStatus) => void) | null = null;
     const toggle = vi.fn();
