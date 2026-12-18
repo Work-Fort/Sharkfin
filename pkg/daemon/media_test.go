@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -204,6 +206,41 @@ func TestMediaActiveContentIsForcedDownload(t *testing.T) {
 	code, svg := f.upload(t, "alice", "open", "x.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
 	require.Equal(t, http.StatusCreated, code)
 	require.False(t, svg.Inline)
+}
+
+// TestMediaAPKUploadIsInstallableDownload keeps Android packages typed as
+// APKs so Android DownloadManager/WebView saves them as installable .apk files.
+func TestMediaAPKUploadIsInstallableDownload(t *testing.T) {
+	const apk = "application/vnd.android.package-archive"
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for _, name := range []string{"AndroidManifest.xml", "classes.dex", "resources.arsc"} {
+		w, err := z.Create(name)
+		require.NoError(t, err)
+		_, _ = w.Write([]byte("x"))
+	}
+	require.NoError(t, z.Close())
+	apkBytes := buf.Bytes()
+
+	f := newMediaFixture(t, nil, MediaConfig{})
+	for _, declared := range []string{media.OctetStream, apk} {
+		code, att := f.upload(t, "alice", "open", "scope-v1.0.0.apk", declared, apkBytes)
+		require.Equal(t, http.StatusCreated, code, declared)
+		require.Equal(t, "scope-v1.0.0.apk", att.Filename)
+		require.Equal(t, apk, att.ContentType, declared)
+		require.False(t, att.Inline)
+		require.Contains(t, att.URL, "disp=attachment")
+
+		rec := f.do("", http.MethodGet, att.URL, nil, nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, apkBytes, rec.Body.Bytes())
+		require.Equal(t, apk, rec.Header().Get("Content-Type"))
+		disp, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+		require.NoError(t, err)
+		require.Equal(t, "attachment", disp)
+		require.Equal(t, "scope-v1.0.0.apk", params["filename"])
+		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	}
 }
 
 func TestMediaUploadAccessAndLimits(t *testing.T) {

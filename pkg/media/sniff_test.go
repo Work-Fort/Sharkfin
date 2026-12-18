@@ -224,3 +224,58 @@ func TestSniffOfficeOpenXML(t *testing.T) {
 		}
 	}
 }
+
+// zipOf builds a ZIP archive holding the named entries, in order.
+func zipOf(t *testing.T, names ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, name := range names {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("x"))
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestSniffAPK keeps Android packages downloadable as installable APKs.
+func TestSniffAPK(t *testing.T) {
+	const apk = "application/vnd.android.package-archive"
+	apkBytes := zipOf(t, "AndroidManifest.xml", "classes.dex", "resources.arsc")
+	plainZip := zipOf(t, "assets/data.bin", "lib/arm64-v8a/libapp.so")
+	// v1 (JAR) signed APKs often lead with META-INF, which sniffs as a JAR.
+	jarFirst := zipOf(t, "META-INF/MANIFEST.MF", "META-INF/CERT.RSA")
+
+	cases := []struct {
+		name     string
+		head     []byte
+		declared string
+		want     string
+	}{
+		{"apk magic, declared octet-stream", apkBytes, OctetStream, apk},
+		{"apk magic, no declared type", apkBytes, "", apk},
+		{"apk magic, declared apk", apkBytes, apk, apk},
+		{"plain zip, declared apk", plainZip, apk, apk},
+		{"plain zip, declared apk with params", plainZip, apk + "; charset=binary", apk},
+		{"plain zip, declared zip", plainZip, "application/zip", "application/zip"},
+		{"jar-first zip, declared apk", jarFirst, apk, apk},
+		{"jar-first zip, declared octet-stream", jarFirst, OctetStream, OctetStream},
+		{"html, declared apk", []byte("<!DOCTYPE html><html><body>x</body></html>"), apk, OctetStream},
+		{"elf, declared apk", pad([]byte("\x7fELF\x02\x01\x01"), 64), apk, OctetStream},
+		{"text, declared apk", []byte("just some plain text\n"), apk, "text/plain"},
+	}
+	for _, tc := range cases {
+		ct, inline := Sniff(tc.head, tc.declared)
+		if ct != tc.want || inline {
+			t.Errorf("%s: Sniff = %q, %v; want %q, false", tc.name, ct, inline, tc.want)
+		}
+	}
+	if InlineTypes[apk] {
+		t.Errorf("%s must never be an inline type", apk)
+	}
+}
