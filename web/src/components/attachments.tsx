@@ -6,6 +6,7 @@ import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachme
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
+import { keepSeekKeys } from '../lib/media-keys';
 import { trackPlayer } from '../lib/media-remote';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
@@ -684,11 +685,13 @@ function GalleryVideo(props: {
   onSettled(() => {
     props.onMedia(video);
     const untrackPlayer = trackPlayer(video);
+    const unkeep = keepSeekKeys(video);
     // On a desktop the gallery is the large view: fullscreen from here would take the whole window.
     const unredirect = props.nativeFullscreen ? undefined : redirectVideoFullscreen(video);
     if (video.readyState >= 1) begin();
     return () => {
       untrackPlayer();
+      unkeep();
       unredirect?.();
       props.onMedia(undefined);
     };
@@ -750,6 +753,8 @@ function PlayerAttachment(props: PlayerProps) {
     return () => observer.disconnect();
   });
   onSettled(() => trackPlayer(media));
+  // After a click on the clip's own controls, ArrowLeft and ArrowRight still reach its player.
+  onSettled(() => keepSeekKeys(media));
   // On a desktop, fullscreen from the inline player (a double click, a WebKit without controlsList) opens the
   // gallery instead: in Scope it would take the whole window, and WebKitGTK froze the video there.
   onSettled(() => {
