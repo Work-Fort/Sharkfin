@@ -949,9 +949,11 @@ test.describe('commands from outside the page', () => {
         await command(page, 'pause');
         await switchTo(page, other);
         await expect(media).toHaveCount(0);
-        // Without a player, Chat leaves the commands to the rest of the page, and says nothing plays.
-        await released(page);
+        // Without a player, Chat leaves the commands to the rest of the page, and says nothing plays: its last write is
+        // "none". WebKit may still report "paused" by itself once the paused clip leaves the page (#sharkfin#1099).
+        for (const a of ['play', 'pause', 'stop'] as const) expect(await handler(page, a), `a handler for "${a}"`).toBe(false);
         expect((await writes(page)).last).toBe('none');
+        expect(idleStates()).toContain(await page.evaluate(() => navigator.mediaSession?.playbackState ?? 'none'));
         await resetWrites(page);
 
         await switchTo(page, channel);
