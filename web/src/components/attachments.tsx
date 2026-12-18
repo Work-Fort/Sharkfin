@@ -7,6 +7,7 @@ import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
+import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { IdentityBadge } from './identity-badge';
 import type { RenderCode, RenderText } from './markdown-content';
@@ -227,6 +228,15 @@ function closeLightbox(inside: Element): void {
 /** What a gallery item does with a press on the lightbox's Download while it is on show. */
 type DownloadHandler = (e: CustomEvent<{ href: unknown }>) => void;
 
+/** What an item of a message's gallery other than a picture (a document, a video) gets from the message. */
+interface MessageGallery {
+  group: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  downloadLink?: Link;
+  onDownload: DownloadHandler;
+}
+
 interface DocumentFileProps extends FileProps {
   kind: DocumentKind;
   sender?: ViewerSender;
@@ -234,13 +244,7 @@ interface DocumentFileProps extends FileProps {
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
   /** The message's gallery, when the page's Voidable can show a document in it. */
-  gallery?: {
-    group: string;
-    open: boolean;
-    onOpen: (open: boolean) => void;
-    downloadLink?: Link;
-    onDownload: DownloadHandler;
-  };
+  gallery?: MessageGallery;
 }
 
 /** The header of the large view of a document: who sent it, and the file; without a sender, the file alone. */
@@ -649,9 +653,86 @@ export function QuestionImage(props: {
   );
 }
 
-function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
+/** Where a video starts in the gallery: where the inline player was, and whether it was playing. */
+interface PlaybackStart {
+  time: number;
+  playing: boolean;
+}
+
+/** The large player of a video in the message's gallery. It exists only while its slide is on show. */
+function GalleryVideo(props: {
+  attachment: Attachment;
+  link: Link;
+  controlsList: string;
+  nativeFullscreen: boolean;
+  start: PlaybackStart | null;
+  onMedia: (video: HTMLVideoElement | undefined) => void;
+  onExpire: (e: CustomEvent<{ reason: string }>) => void;
+  onError: () => void;
+}) {
+  let video!: HTMLVideoElement;
+  let started = false;
+  // Once it can seek: on to where the inline player was, and playing if that was.
+  const begin = () => {
+    if (started) return;
+    started = true;
+    const start = props.start;
+    if (!start) return;
+    if (start.time > 0) video.currentTime = start.time;
+    if (start.playing) void Promise.resolve(video.play()).catch(() => {});
+  };
+  onSettled(() => {
+    props.onMedia(video);
+    const untrackPlayer = trackPlayer(video);
+    // On a desktop the gallery is the large view: fullscreen from here would take the whole window.
+    const unredirect = props.nativeFullscreen ? undefined : redirectVideoFullscreen(video);
+    if (video.readyState >= 1) begin();
+    return () => {
+      untrackPlayer();
+      unredirect?.();
+      props.onMedia(undefined);
+    };
+  });
+  return (
+    <void-player
+      ref={voidEvents('void-player', { 'void-expire': (e) => props.onExpire(e) })}
+      expires={props.link.urlExpiresAt ?? ''}
+    >
+      <video
+        ref={(el) => {
+          video = el;
+        }}
+        controls
+        controlslist={props.controlsList}
+        playsinline
+        preload="metadata"
+        aria-label={props.attachment.filename}
+        width={props.attachment.width}
+        height={props.attachment.height}
+        onLoadedMetadata={begin}
+        onError={() => props.onError()}
+        src={props.link.url}
+      />
+    </void-player>
+  );
+}
+
+interface PlayerProps extends FileProps {
+  kind: 'video' | 'audio';
+  /** The message's gallery: a video is an item of it where the page's Voidable can show it there. */
+  gallery?: MessageGallery;
+  sender?: ViewerSender;
+  caption?: string;
+}
+
+function PlayerAttachment(props: PlayerProps) {
   let player!: HTMLElement;
   let media!: HTMLMediaElement;
+  let lightbox: LightboxHost | undefined;
+  // Fixed for the player's life: whether the device keeps the player's own fullscreen, and whether it is in the gallery.
+  const nativeFullscreen = prefersNativeVideoFullscreen();
+  const controlsList = props.kind === 'video' ? videoControlsList(nativeFullscreen) : 'nodownload';
+  const gallery = props.kind === 'video' && untrack(() => !!props.gallery) && hasLightbox();
   const [near, setNear] = createSignal(typeof IntersectionObserver === 'undefined');
   // Not "metadata" while a clip is far away: WebKitGTK keeps the wrong length, even after a change to "auto".
   const preload = () => (!needsFullPreload(props.attachment) ? 'metadata' : near() ? 'auto' : 'none');
@@ -669,6 +750,14 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
     return () => observer.disconnect();
   });
   onSettled(() => trackPlayer(media));
+  // On a desktop, fullscreen from the inline player (a double click, a WebKit without controlsList) opens the
+  // gallery instead: in Scope it would take the whole window, and WebKitGTK froze the video there.
+  onSettled(() => {
+    if (props.kind !== 'video' || nativeFullscreen) return;
+    return redirectVideoFullscreen(media as HTMLVideoElement, () => {
+      if (gallery && lightbox) lightbox.open = true;
+    });
+  });
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => media.load());
   const ratio = () => {
     const { width, height } = props.attachment;
@@ -697,6 +786,83 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
     if (!r) return 'sf-media sf-media--unsized';
     return r < 1 ? 'sf-media sf-media--portrait' : 'sf-media';
   };
+
+  /** In the gallery: whether this video's slide is on show, and with it its large player. */
+  const [shown, setShown] = createSignal(false);
+  let start: PlaybackStart | null = null;
+  let big: HTMLVideoElement | undefined;
+  /** The gallery shows the video: it carries on there from where the inline player was, which pauses. */
+  function showLarge(): void {
+    if (shown()) return;
+    start = { time: media.currentTime || 0, playing: !media.paused && !media.ended };
+    if (start.playing) media.pause();
+    setShown(true);
+  }
+  /** The gallery browsed away or closed: the large player goes, and the inline one is left where it was. */
+  function hideLarge(): void {
+    if (!shown()) return;
+    if (big) {
+      const time = big.currentTime;
+      big.pause();
+      if (Number.isFinite(time)) media.currentTime = time;
+    }
+    start = null;
+    setShown(false);
+  }
+
+  const expand = () => (
+    <void-lightbox
+      ref={[
+        (el: HTMLElement) => {
+          lightbox = el as LightboxHost;
+        },
+        voidEvents('void-lightbox', {
+          'void-open': () => props.gallery!.onOpen(true),
+          'void-close': () => {
+            hideLarge();
+            props.gallery!.onOpen(false);
+          },
+          'void-show': () => showLarge(),
+          'void-hide': () => hideLarge(),
+          'void-download': (e) => props.gallery!.onDownload(e),
+        }),
+      ]}
+      lightbox-group={props.gallery!.group}
+      label={props.attachment.filename}
+      data-attachment={props.attachment.id}
+      download-src={props.gallery!.downloadLink?.url ?? ''}
+    >
+      <void-lightbox-trigger>
+        <void-button size="sm" variant="ghost" aria-label={`Expand ${props.attachment.filename}`}>
+          Expand
+        </void-button>
+      </void-lightbox-trigger>
+      <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" />
+      <void-lightbox-content class="sf-video-lightbox">
+        <Show when={shown()}>
+          <GalleryVideo
+            attachment={props.attachment}
+            link={state.link()}
+            controlsList={controlsList}
+            nativeFullscreen={nativeFullscreen}
+            start={start}
+            onMedia={(v) => {
+              big = v;
+            }}
+            onExpire={(e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring())}
+            onError={() => state.loadFailed()}
+          />
+        </Show>
+      </void-lightbox-content>
+      <Show when={props.caption}>
+        {(caption) => (
+          <void-lightbox-caption class="sf-viewer-caption">
+            <span class="sf-viewer-caption__text">{caption()}</span>
+          </void-lightbox-caption>
+        )}
+      </Show>
+    </void-lightbox>
+  );
 
   return (
     <div
@@ -727,7 +893,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
                 media = el;
               }}
               controls
-              controlslist="nodownload"
+              controlslist={controlsList}
               preload={preload()}
               aria-label={props.attachment.filename}
               onLoadedMetadata={() => state.loaded()}
@@ -741,7 +907,7 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
               media = el;
             }}
             controls
-            controlslist="nodownload"
+            controlslist={controlsList}
             playsinline
             preload="metadata"
             aria-label={props.attachment.filename}
@@ -759,14 +925,18 @@ function PlayerAttachment(props: FileProps & { kind: 'video' | 'audio' }) {
         fallback={
           <div class="sf-media-player__meta">
             <span class="sf-media-player__name">{props.attachment.filename}</span>
-            <void-button
-              size="sm"
-              variant="ghost"
-              aria-label={`Download ${props.attachment.filename}`}
-              ref={voidEvents('void-button', { 'void-click': () => void download() })}
-            >
-              Download
-            </void-button>
+            {/* Together, as a document's View and Download: in a narrow portrait player they wrap as one. */}
+            <span class="sf-media-player__actions">
+              {gallery ? expand() : null}
+              <void-button
+                size="sm"
+                variant="ghost"
+                aria-label={`Download ${props.attachment.filename}`}
+                ref={voidEvents('void-button', { 'void-click': () => void download() })}
+              >
+                Download
+              </void-button>
+            </span>
             <Show when={error()}>
               <span class="sf-media-player__error" role="status">
                 {error()}
@@ -875,13 +1045,27 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
   const [galleryOpen, setGalleryOpen] = createSignal(false);
   // Keyed by ID: a fresh link gives a new object, and a new element would stop playback and close the lightbox.
   const byId = createMemo(() => new Map(props.attachments.map((a) => [a.id, a])));
-  // What the gallery shows: the pictures, and the documents too where the page's Voidable can show them in it.
+  // What the gallery shows: the pictures, and the documents and videos too where the page's Voidable can show them in it.
   const documentsInGallery = hasLightbox();
-  const galleryIds = createMemo(() =>
-    props.attachments
-      .filter((a) => a.url && (attachmentKind(a) === 'image' || (documentsInGallery && attachmentKind(a) === 'file' && viewableKind(a))))
-      .map((a) => a.id),
-  );
+  const inGallery = (a: Attachment): boolean => {
+    const kind = attachmentKind(a);
+    if (kind === 'image') return true;
+    if (!documentsInGallery) return false;
+    return kind === 'video' || (kind === 'file' && !!viewableKind(a));
+  };
+  const galleryIds = createMemo(() => props.attachments.filter((a) => a.url && inGallery(a)).map((a) => a.id));
+  /** The gallery as a document or a video of the message gets it. */
+  const galleryFor = (id: string): MessageGallery => ({
+    group: props.group,
+    get open() {
+      return galleryOpen();
+    },
+    onOpen: setGalleryOpen,
+    get downloadLink() {
+      return downloads.link(id);
+    },
+    onDownload: (e) => onDownload(e, id),
+  });
   const downloads = createDownloadLinks(galleryIds, galleryOpen, props.refreshLink);
   const caption = () => props.caption?.trim() || undefined;
 
@@ -927,17 +1111,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                       renderText={props.renderText}
                       renderCode={props.renderCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}
-                      gallery={{
-                        group: props.group,
-                        get open() {
-                          return galleryOpen();
-                        },
-                        onOpen: setGalleryOpen,
-                        get downloadLink() {
-                          return downloads.link(id);
-                        },
-                        onDownload: (e) => onDownload(e, id),
-                      }}
+                      gallery={galleryFor(id)}
                     />
                   )}
                 </Match>
@@ -955,7 +1129,14 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                   />
                 </Match>
                 <Match when={kind() === 'video'}>
-                  <PlayerAttachment kind="video" attachment={attachment()} refreshLink={props.refreshLink} />
+                  <PlayerAttachment
+                    kind="video"
+                    attachment={attachment()}
+                    refreshLink={props.refreshLink}
+                    gallery={galleryFor(id)}
+                    sender={props.sender}
+                    caption={caption()}
+                  />
                 </Match>
                 <Match when={kind() === 'audio'}>
                   <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
