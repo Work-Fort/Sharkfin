@@ -10,6 +10,10 @@ export const QUESTION_OPTIONS_ID = 'options';
 /** URL scheme the card uses for a picture option; the surface's own Image refuses relative links. */
 /** The Other answer's text field. */
 export const OTHER_FIELD_ID = 'other';
+/** The question's own video or picture, between the question and the options. */
+export const PROMPT_MEDIA_ID = 'prompt-media';
+/** The free text answer's name when the question gives none. */
+export const DEFAULT_OTHER_LABEL = 'Other';
 export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
 
 /** The question of a message with a card (`metadata.a2ui` and a valid `metadata.a2ui_prompt`), or null. */
@@ -24,14 +28,29 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
   const options: PromptOption[] = [];
   for (const o of p.options as unknown[]) {
     if (!o || typeof o !== 'object') return null;
-    const { id, label, image } = o as PromptOption;
+    const { id, label, image, media } = o as PromptOption;
     if (typeof id !== 'string' || id === '' || typeof label !== 'string' || ids.has(id)) return null;
     if (image !== undefined && typeof image !== 'string') return null;
+    if (media !== undefined && typeof media !== 'string') return null;
     ids.add(id);
-    options.push({ id, label, ...(image ? { image } : {}) });
+    options.push({ id, label, ...(image ? { image } : {}), ...(media ? { media } : {}) });
   }
   const forUsers = Array.isArray(p.for) ? p.for.filter((u): u is string => typeof u === 'string') : [];
-  return { kind: 'question', mode: p.mode, question: p.question, options, for: forUsers, other: p.other === true };
+  // The server stores snake_case (`other_label`); a client-built prompt has camelCase.
+  const raw = p as Partial<Prompt> & { other_label?: unknown };
+  const media = raw.media;
+  if (media !== undefined && typeof media !== 'string') return null;
+  const otherLabel = typeof raw.other_label === 'string' ? raw.other_label : typeof raw.otherLabel === 'string' ? raw.otherLabel : '';
+  return {
+    kind: 'question',
+    mode: p.mode,
+    question: p.question,
+    options,
+    for: forUsers,
+    other: p.other === true,
+    ...(media ? { media } : {}),
+    ...(otherLabel.trim() ? { otherLabel: otherLabel.trim() } : {}),
+  };
 }
 
 /** Whether `username` (of identity `type`) may answer: someone in `for`, or any person when `for` is empty. */
@@ -41,10 +60,37 @@ export function canAnswerQuestion(prompt: Prompt, username: string | undefined, 
   return type === undefined || type === 'user';
 }
 
-/** Attachment IDs a question shows as option pictures (not again in the message's file list). */
-export function questionImageIds(prompt: Prompt | null): Set<string> {
-  return new Set((prompt?.options ?? []).map((o) => o.image).filter((id): id is string => Boolean(id)));
+/** An option's picture or video: its media, else its image. */
+export function optionMediaId(o: PromptOption): string | undefined {
+  return o.media || o.image || undefined;
 }
+
+/**
+ * Attachment IDs a question shows on its card (the question's own media, the options' pictures and videos), which
+ * the message's file list doesn't show again.
+ */
+export function questionMediaIds(prompt: Prompt | null): Set<string> {
+  const ids = new Set<string>();
+  if (prompt?.media) ids.add(prompt.media);
+  for (const o of prompt?.options ?? []) {
+    const id = optionMediaId(o);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/** @deprecated The same as questionMediaIds: every attachment the card shows. */
+export const questionImageIds = questionMediaIds;
+
+/** The free text answer's name. */
+export function otherLabel(prompt: Prompt): string {
+  return prompt.otherLabel || DEFAULT_OTHER_LABEL;
+}
+
+/** What an attachment on the card is drawn as. */
+export type QuestionMediaKind = 'image' | 'video';
+/** Whether an attachment is a picture or a video; unknown attachments are treated by how they are linked. */
+export type QuestionMediaKindOf = (id: string) => QuestionMediaKind | undefined;
 
 /** Readable summary of an answer, e.g. "A: Ship it, Other: later". */
 export function describeAnswer(prompt: Prompt, response: PromptResponse): string {
@@ -52,7 +98,7 @@ export function describeAnswer(prompt: Prompt, response: PromptResponse): string
     const o = prompt.options.find((x) => x.id === c);
     return o ? `${o.id}: ${o.label}` : c;
   });
-  if (response.otherText) parts.push(`Other: ${response.otherText}`);
+  if (response.otherText) parts.push(`${otherLabel(prompt)}: ${response.otherText}`);
   return parts.join(', ');
 }
 
@@ -68,14 +114,21 @@ type Component = Record<string, unknown> & { id: string; component: string };
 /**
  * The card's A2UI messages: one button per option (pick one), checkboxes and Submit (several),
  * and a text field with its own Send button (other). A picture sits above its option's button,
- * outside it, so looking at it never chooses.
+ * outside it, so looking at it never chooses. A video is a strict v0.9 `Video` (url and accessibility only), which
+ * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures.
  */
-export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unknown[] {
+export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindOf?: QuestionMediaKindOf): unknown[] {
   const multi = prompt.mode === 'multi';
   const components: Component[] = [
     { id: 'root', component: 'Card', child: 'body' },
     { id: 'question', component: 'Text', text: prompt.question, variant: 'body' },
   ];
+  /** A picture or a video of the card; an option's image is always a picture. */
+  const mediaComponent = (id: string, attachment: string, label: string, picture: boolean): Component =>
+    !picture && kindOf?.(attachment) !== 'image'
+      ? { id, component: 'Video', url: ATTACHMENT_SCHEME + attachment, accessibility: { label } }
+      : { id, component: 'Image', url: ATTACHMENT_SCHEME + attachment, description: label };
+  if (prompt.media) components.push(mediaComponent(PROMPT_MEDIA_ID, prompt.media, prompt.question, false));
   const optionIds: string[] = [];
   for (const o of prompt.options) {
     const id = o.id!;
@@ -83,13 +136,11 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
     const chosen = state.chosen.has(id);
     const text = `${id}: ${o.label}${chosen ? ' (chosen)' : ''}`;
     const parts: string[] = [];
-    if (o.image) {
-      components.push({
-        id: `${key}-img`,
-        component: 'Image',
-        url: ATTACHMENT_SCHEME + o.image,
-        description: `${id}: ${o.label}`,
-      });
+    if (o.media) {
+      components.push(mediaComponent(`${key}-media`, o.media, `${id}: ${o.label}`, false));
+      parts.push(`${key}-media`);
+    } else if (o.image) {
+      components.push(mediaComponent(`${key}-img`, o.image, `${id}: ${o.label}`, true));
       parts.push(`${key}-img`);
     }
     if (multi && state.interactive) {
@@ -112,13 +163,13 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
     components.push({ id: key, component: 'Column', children: parts });
     optionIds.push(key);
   }
-  const hasPictures = prompt.options.some((o) => o.image);
+  const hasMedia = prompt.options.some((o) => optionMediaId(o));
   components.push({
     id: QUESTION_OPTIONS_ID,
-    component: hasPictures ? 'Row' : 'Column',
+    component: hasMedia ? 'Row' : 'Column',
     children: optionIds,
   });
-  const children = ['question', QUESTION_OPTIONS_ID];
+  const children = prompt.media ? ['question', PROMPT_MEDIA_ID, QUESTION_OPTIONS_ID] : ['question', QUESTION_OPTIONS_ID];
   if (multi && state.interactive) {
     components.push(
       { id: 'submit-text', component: 'Text', text: 'Submit' },
@@ -134,7 +185,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState): unkn
   }
   if (prompt.other && state.interactive) {
     components.push(
-      { id: OTHER_FIELD_ID, component: 'TextField', label: 'Other', value: { path: '/other' } },
+      { id: OTHER_FIELD_ID, component: 'TextField', label: otherLabel(prompt), value: { path: '/other' } },
       { id: 'other-send-text', component: 'Text', text: 'Send' },
       {
         id: 'other-send',

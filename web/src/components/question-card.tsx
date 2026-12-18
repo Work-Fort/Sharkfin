@@ -11,18 +11,22 @@ import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
 import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
+import { attachmentKind } from '../lib/attachments';
 import {
   ATTACHMENT_SCHEME,
   OTHER_FIELD_ID,
+  PROMPT_MEDIA_ID,
   QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
   answerFromAction,
   buildQuestionSurface,
   canAnswerQuestion,
   describeAnswer,
+  optionMediaId,
   type AnswerOutcome,
+  type QuestionMediaKind,
 } from '../lib/question';
-import { QuestionImage, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
 type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox');
@@ -62,7 +66,7 @@ export interface QuestionCardProps {
   currentUserType?: string;
   attachments?: Attachment[];
   refreshLink?: RefreshLink;
-  /** Lightbox group: the message's, so option pictures open with its other images. */
+  /** Lightbox group: the message's, so the card's pictures and videos open with its other images. */
   group: string;
   sender?: ViewerSender;
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
@@ -171,27 +175,66 @@ export function QuestionCard(props: QuestionCardProps) {
   const chosen = createMemo(() => new Set(response()?.choices ?? []), {
     equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
   });
-  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }), {
+  /** Whether an attachment of the card is a picture or a video (anything else plays as a video, or offers the file). */
+  const kindOf = (id: string): QuestionMediaKind | undefined => {
+    const a = props.attachments?.find((x) => x.id === id);
+    return a ? (attachmentKind(a) === 'image' ? 'image' : 'video') : undefined;
+  };
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }, kindOf), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
-  // Option pictures: Solid image components in hosts the surface's Image renderer hands back, kept per attachment.
+  // The card's pictures and videos: Solid components in hosts the surface's Image and Video renderers hand back, kept
+  // per attachment, so a rebuild of the surface never reloads them or closes their viewer.
   const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
-  // One viewer for all of them: Next from the first picture shows the second in the first one's dialog.
-  const pictureIds = createMemo(() =>
-    props.prompt.options.map((o) => o.image).filter((id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id))),
+  const videos = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  // One viewer for all of them, in the card's order: Next from the first shows the second in the first one's dialog.
+  const mediaIds = createMemo(() =>
+    [props.prompt.media, ...props.prompt.options.map(optionMediaId)].filter(
+      (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id)),
+    ),
   );
-  const gallery = createQuestionGallery(pictureIds, props.refreshLink, () => {
-    for (const p of pictures.values()) {
+  const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => {
+    for (const p of [...pictures.values(), ...videos.values()]) {
       const open = p.node.querySelector('dialog[open]');
       if (open) return open;
     }
     return host;
   });
   onCleanup(() => {
-    for (const p of pictures.values()) p.dispose();
+    for (const p of [...pictures.values(), ...videos.values()]) p.dispose();
     pictures.clear();
+    videos.clear();
   });
+  /** The caption of a card video: the question for its own, "A: label" for an option's. */
+  function mediaCaption(componentId: string): string {
+    if (componentId === PROMPT_MEDIA_ID) return props.prompt.question;
+    const o = props.prompt.options.find((x) => componentId === `opt-${x.id}-media`);
+    return o ? `${o.id}: ${o.label}` : '';
+  }
+  function video(id: string, caption: string): HTMLElement | null {
+    const cached = videos.get(id);
+    if (cached) return cached.node;
+    const attachment = props.attachments?.find((a) => a.id === id);
+    if (!attachment) return null;
+    const node = document.createElement('div');
+    node.className = 'sf-question__player';
+    const dispose = render(
+      () => (
+        <QuestionVideo
+          attachment={props.attachments?.find((a) => a.id === id) ?? attachment}
+          group={props.group}
+          gallery={gallery}
+          refreshLink={props.refreshLink}
+          sender={props.sender}
+          caption={caption}
+        />
+      ),
+      node,
+    );
+    videos.set(id, { node, dispose });
+    return node;
+  }
   function picture(id: string, description: string): HTMLElement | null {
     const cached = pictures.get(id);
     if (cached) return cached.node;
@@ -278,6 +321,14 @@ export function QuestionCard(props: QuestionCardProps) {
             }
             return mod.defaultRenderers.Image(node as never, ctx as never, depth);
           },
+          Video: (node: { componentId: string; properties?: Record<string, unknown> }, ctx: unknown, depth: number) => {
+            const props = mod.readProps(node as never) as Record<string, unknown>;
+            const url = mod.unwrapString(props.url);
+            if (url.startsWith(ATTACHMENT_SCHEME)) {
+              return video(url.slice(ATTACHMENT_SCHEME.length), mediaCaption(node.componentId)) ?? '';
+            }
+            return mod.defaultRenderers.Video(node as never, ctx as never, depth);
+          },
           // Picture options in shared grid tracks, so their columns line up across rows (#voidable#506);
           // every other row (Other and its Send button) as the surface draws it.
           Row: (node: { componentId: string }, ctx: { renderNode: (n: unknown, depth?: number) => unknown }, depth: number) => {
@@ -316,15 +367,20 @@ export function QuestionCard(props: QuestionCardProps) {
   createEffect(
     () => ({ p: payload(), open: gallery.open() }),
     ({ p, open }) => {
-      // Not while a picture's viewer is open: the rebuild would move its dialog and replay its fade-in.
+      // Not while a picture's or video's viewer is open: the rebuild would move its dialog and replay its fade-in.
       // A change that came meanwhile is applied when the viewer closes.
       if (!surface || open || p === applied) return;
       applied = p;
       inertIds = controlTextIds(p);
-      // Rebuild the surface: strict mode refuses components a state change leaves unreachable.
+      // Rebuild the surface: strict mode refuses components a state change leaves unreachable. The rebuild moves the
+      // card's videos, and a video taken out of the page pauses: those that were playing go on afterwards.
+      const playing = [...videos.values()]
+        .map((v) => v.node.querySelector('video'))
+        .filter((v): v is HTMLVideoElement => Boolean(v && !v.paused && !v.ended));
       surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
       const shown = surface;
       void Promise.resolve(shown.updateComplete).then(() => {
+        for (const v of playing) if (v.isConnected && v.paused) void Promise.resolve(v.play()).catch(() => {});
         if (surface === shown && applied === p) pruneTexts(p);
       });
     },
@@ -366,7 +422,8 @@ export function QuestionCard(props: QuestionCardProps) {
         {
           'sf-question--locked': Boolean(response()),
           'sf-question--readonly': !allowed(),
-          'sf-question--pictures': props.prompt.options.some((o) => o.image),
+          'sf-question--pictures': props.prompt.options.some((o) => optionMediaId(o)),
+          'sf-question--media': Boolean(props.prompt.media),
         },
       ]}
       data-question-state={response() ? 'answered' : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}

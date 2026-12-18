@@ -34,7 +34,7 @@ import { isBotType } from '../lib/identity-type';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
-import { parseQuestion, questionImageIds, type AnswerOutcome } from '../lib/question';
+import { parseQuestion, questionMediaIds, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { renderEntityCode, renderEntityText } from './entity-pill';
@@ -328,9 +328,9 @@ export function Message(props: MessageProps) {
     </Show>
   );
   const question = createMemo(() => parseQuestion(props.metadata));
-  const questionImages = createMemo(() => questionImageIds(question()));
-  /** Files outside the question's option pictures (those sit in the card). */
-  const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionImages().has(a.id)));
+  const questionMedia = createMemo(() => questionMediaIds(question()));
+  /** Files outside the question's pictures and videos (those sit in the card). */
+  const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();
   const alert = createMemo(() => parseAlertBody(props.body));
