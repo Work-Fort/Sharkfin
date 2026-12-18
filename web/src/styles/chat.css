@@ -1511,6 +1511,27 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__error {
   color: var(--void-color-error, var(--void-color-text));
 }
+/* Markdown in a question and its options (#sharkfin#1460): the chips and links of a message, kept inline so an
+   option's text stays on its button's line. */
+.sf-question__md code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm);
+  background: var(--void-color-surface);
+  font-family: var(--void-type-code-family);
+  font-size: 0.875em;
+  font-weight: var(--void-type-code-weight);
+  font-variant-numeric: var(--void-type-code-numeric);
+  overflow-wrap: anywhere;
+}
+.sf-question__md a {
+  color: var(--void-color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.sf-question__md :is(.sf-mention, .sf-channel-ref) {
+  display: inline;
+}
 .sf-question__picture img {
   width: 100%;
   aspect-ratio: 3 / 2;

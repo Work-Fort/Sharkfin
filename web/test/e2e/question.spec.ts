@@ -513,6 +513,147 @@ for (const width of [1280, 375]) {
   });
 }
 
+// Markdown in questions and options, formatted like messages instead of raw backticks (#sharkfin#1460).
+const mdQuestion = (channel: string) =>
+  `Ship \`@workfort/proto\` **now** or _later_? See [the notes](https://example.com/notes), #${channel}#1, #${channel}, @${user('answerer')} before 2026-12-20T09:00:00Z.`;
+const mdOptions = (channel: string) => [
+  { label: 'Ship `@workfort/proto` **first**' },
+  { label: `Read [the notes](https://example.com/x) in #${channel}` },
+  { label: `Ask @${user('bystander')} after 2026-12-20T09:00:00Z` },
+];
+const optA = 'A: Ship @workfort/proto first';
+
+/** The card's text has no raw Markdown left in it. */
+async function noRawMarkdown(page: Page): Promise<void> {
+  const text = (await card(page).locator('.sf-question__surface').textContent()) ?? '';
+  expect(text).not.toContain('`');
+  expect(text).not.toContain('**');
+  expect(text).not.toContain('](');
+}
+
+/** Option buttons and checkboxes hold no link or button of their own. */
+async function noNestedControls(page: Page): Promise<void> {
+  const nested = await card(page)
+    .locator('void-button, void-checkbox')
+    .evaluateAll((els) => els.flatMap((el) => [...el.querySelectorAll('a, button, [tabindex]:not([data-void-chrome])')].map((n) => n.outerHTML)));
+  expect(nested).toEqual([]);
+}
+
+test('markdown: the question and options are formatted; links work; a formatted option still answers', async ({ page }) => {
+  const channel = await newChannel();
+  // A normal message with the same Markdown, for comparison (and the target of #channel#1).
+  await request('send_message', { channel, body: mdQuestion(channel) }, tokens().asker);
+  await ask(channel, { question: mdQuestion(channel), options: mdOptions(channel), other: true, for: [user('answerer')] });
+  await open(page, channel, tokens().answerer);
+  await expect(option(page, optA)).toBeVisible();
+
+  const q = card(page).locator('.sf-question__surface p.void-a2ui-text').first();
+  await expect(q.locator('code')).toHaveText('@workfort/proto');
+  await expect(q.locator('strong')).toHaveText('now');
+  await expect(q.locator('em')).toHaveText('later');
+  await expect(q.locator('a[href="https://example.com/notes"]')).toHaveText('the notes');
+  await expect(q.locator('.sf-channel-ref--link', { hasText: `#${channel}#1` })).toBeVisible();
+  await expect(q.locator('.sf-channel-ref', { hasText: new RegExp(`^#${channel}$`) })).toBeVisible();
+  await expect(q.locator('.sf-mention', { hasText: `@${user('answerer')}` })).toBeVisible();
+  await expect(q.locator('time.sf-timestamp')).toHaveAttribute('datetime', '2026-12-20T09:00:00Z');
+  await expect(option(page, optA).locator('code')).toHaveText('@workfort/proto');
+  await expect(option(page, optA).locator('strong')).toHaveText('first');
+  await expect(option(page, /^B: Read the notes in/).locator('.sf-channel-ref')).toHaveText(`#${channel}`);
+  await expect(option(page, /^C: Ask/).locator('.sf-mention')).toHaveText(`@${user('bystander')}`);
+  await expect(option(page, /^C: Ask/).locator('time.sf-timestamp')).toBeVisible();
+  await noRawMarkdown(page);
+  await noNestedControls(page);
+  // The chip matches a message's inline code.
+  const chip = (l: Locator) => l.evaluate((el) => { const s = getComputedStyle(el); return [s.fontFamily, s.borderTopStyle, s.backgroundColor]; });
+  const msgCode = page.locator('.sf-msg__text code').first();
+  expect(await chip(q.locator('code'))).toEqual(await chip(msgCode));
+  await shot(page, 'markdown-open', page.locator('.sf-messages-wrap'));
+
+  // A #channel#seq link in the question jumps to that message and does not answer.
+  await q.locator('.sf-channel-ref--link', { hasText: `#${channel}#1` }).click();
+  await expect(page.locator('.sf-msg--highlighted')).toHaveCount(1);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+
+  // Clicking the formatted text inside an option button answers with that option.
+  await option(page, optA).locator('code').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  const status = card(page).getByRole('status');
+  await expect(status).toContainText(optA);
+  await expect(status.locator('code')).toHaveText('@workfort/proto');
+  await expect(card(page).locator('.sf-question__surface code').first()).toBeVisible();
+  await expect(card(page)).toContainText('(chosen)');
+  await noRawMarkdown(page);
+  await shot(page, 'markdown-answered', page.locator('.sf-messages-wrap'));
+});
+
+test('markdown: several (checkboxes) and read-only cards are formatted', async ({ page, browser }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: mdQuestion(channel), options: mdOptions(channel), multi: true, for: [user('answerer')] });
+  await open(page, channel, tokens().answerer);
+  const box = card(page).getByRole('checkbox', { name: optA });
+  await expect(box).toBeVisible();
+  await expect(card(page).locator('void-checkbox code').first()).toHaveText('@workfort/proto');
+  await noRawMarkdown(page);
+  await noNestedControls(page);
+  await shot(page, 'markdown-multi');
+  await card(page).locator('void-checkbox code').first().click();
+  await expect(box).toBeChecked();
+  await card(page).getByRole('button', { name: 'Submit' }).click();
+  await expect(card(page).getByRole('status')).toContainText(optA);
+
+  const other = await browser.newPage();
+  await ask(channel, { question: mdQuestion(channel), options: mdOptions(channel), for: [user('answerer')] });
+  await open(other, channel, tokens().bystander);
+  await expect(card(other)).toHaveAttribute('data-question-state', 'readonly');
+  await expect(card(other).locator('.sf-question__surface code')).toHaveCount(2);
+  await noRawMarkdown(other);
+  await shot(other, 'markdown-readonly');
+  await other.close();
+});
+
+test('markdown: unsafe links and raw HTML stay inert', async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on('dialog', (d) => {
+    dialogs.push(d.message());
+    void d.dismiss();
+  });
+  const channel = await newChannel();
+  await ask(channel, {
+    question: 'Click [me](javascript:alert(1)) or [data](data:text/html,<script>alert(2)</script>) <img src=x onerror="window.__xss=1"> <script>window.__xss=2</script>',
+    options: [{ label: '[go](javascript:alert(3)) <img src=x onerror="window.__xss=3">' }, { label: 'Fine' }],
+    for: [user('answerer')],
+  });
+  await open(page, channel, tokens().answerer);
+  await expect(option(page, 'B: Fine')).toBeVisible();
+  const surface = card(page).locator('.sf-question__surface');
+  await expect(surface.locator('img, script')).toHaveCount(0);
+  for (const href of await surface.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''))) {
+    expect(href).not.toMatch(/^\s*(javascript|data):/i);
+  }
+  // Shown as text, not run: the raw HTML reads as written.
+  await expect(surface.locator('p.void-a2ui-text').first()).toContainText('<img src=x');
+  await surface.locator('p.void-a2ui-text').first().click();
+  await option(page, /^A:/).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
+  expect(dialogs).toEqual([]);
+});
+
+test('markdown: in the Scope mount the card is formatted and answers', async ({ page }) => {
+  const channel = await newChannel();
+  await ask(channel, { question: mdQuestion(channel), options: mdOptions(channel), for: [user('answerer')] });
+  const errors = await openScopeHost(page, { token: tokens().answerer, channel });
+  await expect(option(page, optA)).toBeVisible();
+  await expect(card(page).locator('.sf-question__surface p.void-a2ui-text code').first()).toHaveText('@workfort/proto');
+  await expect(option(page, optA).locator('code')).toHaveText('@workfort/proto');
+  await noRawMarkdown(page);
+  await noNestedControls(page);
+  await option(page, optA).locator('code').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page).getByRole('status').locator('code')).toHaveText('@workfort/proto');
+  expect(errors).toEqual([]);
+});
+
 // Option buttons fill their column, so a short option is as wide as a long one that wraps (#sharkfin#1593).
 interface OptionBox {
   name: string;

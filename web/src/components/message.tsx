@@ -597,6 +597,8 @@ export function Message(props: MessageProps) {
                   group={`message-${props.messageId ?? fallbackKey}`}
                   sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
                   onAnswer={props.onAnswer}
+                  renderText={renderRichText}
+                  onNavigateDeepLink={props.onNavigateDeepLink}
                   fallback={renderText()}
                 />
               )}
