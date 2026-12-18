@@ -40,6 +40,8 @@ interface SidebarProps {
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  /** Mark every joined channel and DM read (the Shift+Escape action). */
+  onMarkAllRead?: () => void;
   can?: (permission: string) => boolean;
   hideTitle?: boolean;
   /** True while the Latest feed view is shown (no conversation row is active). */
@@ -101,6 +103,16 @@ export function ChannelSidebar(props: SidebarProps) {
       total += unreadFor(dm.channel)?.unreadCount ?? 0;
     }
     return total;
+  });
+
+  // Matches unread.markAllRead()'s targets: joined channels and DMs with unreads or mentions.
+  const hasUnread = createMemo(() => {
+    const targets = new Set<string>();
+    for (const ch of props.channels) if (ch.member) targets.add(ch.name);
+    for (const dm of props.dms) targets.add(dm.channel);
+    return props.unreads.some(
+      (u) => targets.has(u.channel) && (u.unreadCount > 0 || u.mentionCount > 0),
+    );
   });
 
   const userStatus = (username: string) =>
@@ -229,6 +241,31 @@ export function ChannelSidebar(props: SidebarProps) {
 
   const renderActionButtons = () => (
     <>
+      <Show when={props.onMarkAllRead}>
+        {/* aria-disabled, not disabled: the caught-up button keeps its hover hint. */}
+        <void-tooltip side="bottom" align="end" class="sf-mark-all-read__tooltip">
+          <void-tooltip-trigger>
+            <void-button
+              size="sm"
+              variant="ghost"
+              class="sf-mark-all-read"
+              aria-label="Mark all as read"
+              aria-disabled={!hasUnread() ? 'true' : undefined}
+              ref={voidEvents('void-button', {
+                'void-click': () => {
+                  if (hasUnread()) props.onMarkAllRead?.();
+                },
+              })}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12.5l4.5 4.5L17 6.5" />
+                <path d="M12 16l1 1L23.5 6.5" />
+              </svg>
+            </void-button>
+          </void-tooltip-trigger>
+          <void-tooltip-content>Mark all as read (Shift+Escape)</void-tooltip-content>
+        </void-tooltip>
+      </Show>
       <Show when={props.onToggleSound}>
         <SoundToggleButton
           enabled={props.soundEnabled ?? true}

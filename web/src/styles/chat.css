@@ -15,6 +15,10 @@
 .sf-sidebar__head--compact {
   gap: var(--void-space-xs);
 }
+.sf-mark-all-read[aria-disabled="true"] {
+  color: var(--void-color-text-muted);
+  opacity: 0.6;
+}
 .sf-sidebar__search {
   flex: 1;
   min-width: 0;
