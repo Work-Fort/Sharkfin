@@ -53,6 +53,7 @@ func NewAdminCmd() *cobra.Command {
 		newPolicyCmd(),
 		newUserCmd(),
 		newChannelCmd(),
+		newAliasCmd(),
 		newSeqMapCmd(),
 		newRewriteRefsCmd(),
 		newRewriteTextCmd(),

@@ -497,6 +497,54 @@ func TestRESTClientRenameChannel(t *testing.T) {
 	}
 }
 
+func TestRESTClientChannelAliases(t *testing.T) {
+	var added, removed, listed string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/channels/{channel}/aliases", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Alias string `json:"alias"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		added = r.PathValue("channel") + "<-" + body.Alias
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"alias": body.Alias, "channel_id": 3, "channel_name": r.PathValue("channel")})
+	})
+	mux.HandleFunc("GET /api/v1/channel-aliases", func(w http.ResponseWriter, r *http.Request) {
+		listed = r.URL.Query().Get("channel")
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]map[string]any{{"alias": "agent-ops", "channel_id": 3, "channel_name": "ops", "channel_uuid": "u"}})
+	})
+	mux.HandleFunc("DELETE /api/v1/channel-aliases/{alias}", func(w http.ResponseWriter, r *http.Request) {
+		removed = r.PathValue("alias")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	a, err := c.AddChannelAlias(context.Background(), "ops", "agent-ops")
+	if err != nil {
+		t.Fatalf("AddChannelAlias: %v", err)
+	}
+	if added != "ops<-agent-ops" || a.ChannelName != "ops" || a.Alias != "agent-ops" {
+		t.Errorf("add: got %q %+v", added, a)
+	}
+	list, err := c.ListChannelAliases(context.Background(), "ops")
+	if err != nil {
+		t.Fatalf("ListChannelAliases: %v", err)
+	}
+	if listed != "ops" || len(list) != 1 || list[0].Alias != "agent-ops" {
+		t.Errorf("list: got %q %+v", listed, list)
+	}
+	if err := c.RemoveChannelAlias(context.Background(), "agent-ops"); err != nil {
+		t.Fatalf("RemoveChannelAlias: %v", err)
+	}
+	if removed != "agent-ops" {
+		t.Errorf("remove: got %q", removed)
+	}
+}
+
 func TestRESTClientReadCursorsAndMarkRead(t *testing.T) {
 	var gotReadID int64
 	mux := http.NewServeMux()

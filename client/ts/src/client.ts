@@ -7,6 +7,7 @@ import type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
   CreateChannelResult,
@@ -220,6 +221,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
+            break;
+          case "channel.aliases":
+            this.emit("channel.aliases", toCamel<ChannelAliasesUpdated>(env.d));
             break;
           case "channel.archived":
             this.emit("channel.archived", toCamel<ChannelArchived>(env.d));

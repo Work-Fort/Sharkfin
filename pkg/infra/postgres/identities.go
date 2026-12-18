@@ -209,6 +209,7 @@ func (s *Store) WipeAll() error {
 		"messages",
 		"channel_stars",
 		"channel_members",
+		"channel_aliases",
 		"channels",
 		"settings",
 		"hive_team_snapshot",

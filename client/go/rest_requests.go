@@ -53,6 +53,37 @@ func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string)
 	return err
 }
 
+// ListChannelAliases lists channel aliases (admin). A non-empty channel
+// (name, alias or UUID) limits the list to that channel.
+func (c *RESTClient) ListChannelAliases(ctx context.Context, channel string) ([]ChannelAlias, error) {
+	path := "/api/v1/channel-aliases"
+	if channel != "" {
+		path += "?channel=" + url.QueryEscape(channel)
+	}
+	var out []ChannelAlias
+	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AddChannelAlias records alias as a name that resolves to channel (admin).
+func (c *RESTClient) AddChannelAlias(ctx context.Context, channel, alias string) (*ChannelAlias, error) {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/aliases"
+	var out ChannelAlias
+	if _, err := c.transport.do(ctx, http.MethodPost, path, map[string]string{"alias": alias}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RemoveChannelAlias deletes an alias, freeing the name for reuse (admin).
+func (c *RESTClient) RemoveChannelAlias(ctx context.Context, alias string) error {
+	path := "/api/v1/channel-aliases/" + url.PathEscape(alias)
+	_, err := c.transport.do(ctx, http.MethodDelete, path, nil, nil)
+	return err
+}
+
 // ReadCursors retrieves member read cursors for a channel or DM.
 func (c *RESTClient) ReadCursors(ctx context.Context, channel string) (*ChannelReadCursors, error) {
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/read-cursors"

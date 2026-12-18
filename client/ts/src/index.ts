@@ -8,6 +8,7 @@ export type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
   ReadCursor,

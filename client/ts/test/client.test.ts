@@ -441,6 +441,32 @@ describe("SharkfinClient", () => {
     ]);
   });
 
+  it("channels carries aliases and channel.aliases push is emitted camelCased", async () => {
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_list");
+        ws.send(JSON.stringify({
+          type: "channel.aliases",
+          d: { id: 4, uuid: "u-4", name: "ops", aliases: ["agent-ops"] },
+        }));
+        ws.send(JSON.stringify({
+          type: "reply",
+          ref: req.ref,
+          ok: true,
+          d: { channels: [{ uuid: "u-4", name: "ops", public: true, member: true, aliases: ["agent-ops"] }] },
+        }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const events: unknown[] = [];
+    client.on("channel.aliases", (ev) => events.push(ev));
+    const chs = await client.channels();
+    expect(chs[0].aliases).toEqual(["agent-ops"]);
+    expect(events).toEqual([{ id: 4, uuid: "u-4", name: "ops", aliases: ["agent-ops"] }]);
+  });
+
   it("readCursors converts nested cursor fields and emits read_cursor.updated", async () => {
     const url = await startServer((ws) => {
       ws.once("message", (data) => {

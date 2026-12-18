@@ -252,20 +252,21 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	type channelResp struct {
-		ID          int64  `json:"id"`
-		UUID        string `json:"uuid"`
-		Name        string `json:"name"`
-		DisplayName string `json:"display_name,omitempty"`
-		ParentID    *int64 `json:"parent_id,omitempty"`
-		ParentUUID  string `json:"parent_uuid,omitempty"`
-		ParentName  string `json:"parent_name,omitempty"`
-		Public      bool   `json:"public"`
-		Member      bool   `json:"member"`
-		NotifyLevel string `json:"notify_level,omitempty"`
-		Archived    bool   `json:"archived,omitempty"`
-		ArchivedAt  string `json:"archived_at,omitempty"`
-		ArchivedBy  string `json:"archived_by,omitempty"`
-		Starred     bool   `json:"starred,omitempty"`
+		ID          int64    `json:"id"`
+		UUID        string   `json:"uuid"`
+		Name        string   `json:"name"`
+		DisplayName string   `json:"display_name,omitempty"`
+		ParentID    *int64   `json:"parent_id,omitempty"`
+		ParentUUID  string   `json:"parent_uuid,omitempty"`
+		ParentName  string   `json:"parent_name,omitempty"`
+		Public      bool     `json:"public"`
+		Member      bool     `json:"member"`
+		NotifyLevel string   `json:"notify_level,omitempty"`
+		Archived    bool     `json:"archived,omitempty"`
+		ArchivedAt  string   `json:"archived_at,omitempty"`
+		ArchivedBy  string   `json:"archived_by,omitempty"`
+		Starred     bool     `json:"starred,omitempty"`
+		Aliases     []string `json:"aliases,omitempty"`
 	}
 	out := []channelResp{}
 	for _, ch := range channels {
@@ -298,6 +299,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 			Archived:    ch.IsArchived(),
 			ArchivedBy:  ch.ArchivedBy,
 			Starred:     ch.Starred,
+			Aliases:     ch.Aliases,
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)

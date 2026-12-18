@@ -19,6 +19,9 @@ var (
 	ErrMentionGroupNotExclusive = errors.New("mention group is not a claimable (exclusive) handle")
 	// ErrChannelExists is returned when a target channel name is already taken.
 	ErrChannelExists = errors.New("channel name already exists")
+
+	// ErrChannelAliasNotFound is returned when a channel alias does not exist.
+	ErrChannelAliasNotFound = errors.New("channel alias not found")
 	// ErrCannotRenameDM is returned when attempting to rename a direct message channel.
 	ErrCannotRenameDM = errors.New("cannot rename a direct message")
 	// ErrCannotArchiveDM is returned when attempting to archive a direct message channel.
@@ -237,6 +240,23 @@ type Channel struct {
 	CreatedAt   time.Time
 	ArchivedAt  *time.Time
 	ArchivedBy  string
+	// Aliases are prior names (lowercase, sorted) that still resolve to this
+	// channel so historical #name and #name#seq links keep working.
+	Aliases []string
+}
+
+// ChannelAlias maps a former (or admin-seeded) channel name to a live channel.
+type ChannelAlias struct {
+	Alias       string
+	ChannelID   int64
+	ChannelUUID string
+	ChannelName string
+	CreatedAt   time.Time
+}
+
+// NormalizeChannelAlias returns the canonical stored form of an alias.
+func NormalizeChannelAlias(name string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "#"))
 }
 
 // ShortName returns the sub-channel display label when available, otherwise Name.
@@ -492,9 +512,12 @@ type MentionGroup struct {
 
 // Event type constants.
 const (
-	EventMessageNew        = "message.new"
-	EventPresenceUpdate    = "presence.update"
-	EventChannelRenamed    = "channel.renamed"
+	EventMessageNew     = "message.new"
+	EventPresenceUpdate = "presence.update"
+	EventChannelRenamed = "channel.renamed"
+	// EventChannelAliases carries a channel's full alias list after an admin
+	// adds or removes an alias.
+	EventChannelAliases    = "channel.aliases"
 	EventChannelArchived   = "channel.archived"
 	EventReadCursorUpdated = "read_cursor.updated"
 	EventReactionAdded     = "reaction.added"

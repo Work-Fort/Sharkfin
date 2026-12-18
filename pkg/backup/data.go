@@ -41,6 +41,9 @@ type BackupChannel struct {
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Type   string `json:"type"`
+	// Aliases are former names that still resolve to this channel. Absent in
+	// backups taken before channel aliases existed.
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 // BackupMessage represents a message in the backup.

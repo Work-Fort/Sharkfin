@@ -178,6 +178,37 @@ describe('Message', () => {
     expect(onSelectChannel).toHaveBeenCalledWith('general');
   });
 
+  it('renders an alias #old-name link like any channel link, titled with and navigating to the canonical name', () => {
+    const onSelectChannel = vi.fn();
+    const onNavigateDeepLink = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        from="alice"
+        body="see #agent-sharkfin, #agent-sharkfin#42 and #general"
+        sentAt="2026-03-15T09:14:00Z"
+        knownChannels={new Set(['sharkfin', 'general'])}
+        channelAliases={new Map([['agent-sharkfin', 'sharkfin']])}
+        onSelectChannel={onSelectChannel}
+        onNavigateDeepLink={onNavigateDeepLink}
+      />
+    ));
+    const btns = [...el.querySelectorAll('button.sf-channel-ref.sf-channel-ref--link')] as HTMLButtonElement[];
+    expect(btns.map((b) => b.textContent)).toEqual(['#agent-sharkfin', '#agent-sharkfin#42', '#general']);
+    expect(btns.map((b) => b.getAttribute('type'))).toEqual(['button', 'button', 'button']);
+    expect(btns.map((b) => b.className)).toEqual([
+      'sf-channel-ref sf-channel-ref--link',
+      'sf-channel-ref sf-channel-ref--link',
+      'sf-channel-ref sf-channel-ref--link',
+    ]);
+    expect(btns[0].getAttribute('title')).toBe('Renamed to #sharkfin');
+    expect(btns[1].getAttribute('title')).toBe('Renamed to #sharkfin');
+    expect(btns[2].hasAttribute('title')).toBe(false);
+    btns[0].click();
+    expect(onSelectChannel).toHaveBeenCalledWith('sharkfin');
+    btns[1].click();
+    expect(onNavigateDeepLink).toHaveBeenCalledWith({ channel: 'sharkfin', seq: 42 });
+  });
+
   it('renders GFM markdown while preserving mentions/channels outside code and leaving code literal', () => {
     const onSelectChannel = vi.fn();
     const el = renderInto(() => (

@@ -10,6 +10,7 @@ import { render } from '@solidjs/web';
 const gate = vi.hoisted(() => ({
   tail: null as Promise<void> | null,
   generalSeqCollision: false,
+  aliasBody: false,
 }));
 
 const history = vi.hoisted(() =>
@@ -21,6 +22,7 @@ const history = vi.hoisted(() =>
       id, seq, channel, from: 'kazw', body, sentAt: '2026-12-13T09:00:00Z',
     });
     if (channel === 'general') {
+      if (gate.aliasBody) return [msg(5000, 1, 'see #agent-sharkfin#3027')];
       return gate.generalSeqCollision
         ? [msg(4000, 3027, 'general row with seq 3027'), msg(5000, 3028, 'see #sharkfin#3027')]
         : [msg(5000, 1, 'see #sharkfin#3027')];
@@ -37,7 +39,7 @@ const history = vi.hoisted(() =>
 vi.mock('../../src/client', () => {
   const channels = [
     { uuid: 'uuid-gen', name: 'general', public: true, member: true },
-    { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+    { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true, aliases: ['agent-sharkfin'] },
   ];
   const client: Record<string, unknown> = {
     history,
@@ -64,6 +66,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
   afterEach(() => {
     gate.tail = null;
     gate.generalSeqCollision = false;
+    gate.aliasBody = false;
     history.mockClear();
     dispose?.();
     resetStores();
@@ -94,6 +97,32 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     expect(history).toHaveBeenCalledWith('sharkfin', { afterSeq: 3027, limit: 25 });
     expect(highlightedSeq(el)).toBe('3027');
     expect(highlighted(el)).toBe('9027');
+  });
+
+  it('a #old-name#seq link of a renamed channel opens the canonical channel at that message', async () => {
+    gate.aliasBody = true;
+    const el = await mount();
+    const btn = el.querySelector('button.sf-channel-ref--link') as HTMLButtonElement;
+    expect(btn.textContent).toBe('#agent-sharkfin#3027');
+    expect(btn.title).toBe('Renamed to #sharkfin');
+    btn.click();
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(history).not.toHaveBeenCalledWith('agent-sharkfin', expect.anything());
+    expect(highlightedSeq(el)).toBe('3027');
+  });
+
+  it('a /c/<old-name>/<seq> deep link of a renamed channel resolves to the canonical channel', async () => {
+    const el = await mount();
+    window.dispatchEvent(
+      new CustomEvent('workfort:deep-link', {
+        detail: { rawRoute: '/c/agent-sharkfin/3027' },
+      }),
+    );
+    await tick();
+    expect(getStores().channels.activeChannel()).toBe('sharkfin');
+    expect(history).toHaveBeenCalledWith('sharkfin', { beforeSeq: 3028, limit: 25 });
+    expect(highlightedSeq(el)).toBe('3027');
   });
 
   it('still resolves legacy message_id deep links by global id', async () => {

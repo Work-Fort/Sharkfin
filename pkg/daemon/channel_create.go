@@ -69,7 +69,7 @@ func executeChannelCreate(
 		}
 		chID, err := store.CreateChannel(cleanName, public, memberIDs, "channel")
 		if err != nil {
-			if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			if errors.Is(err, domain.ErrChannelExists) || strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return nil, &channelRenameError{status: http.StatusConflict, message: fmt.Sprintf("channel name already exists: %s", cleanName)}
 			}
 			return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}

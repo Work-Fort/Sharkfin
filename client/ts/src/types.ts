@@ -58,6 +58,8 @@ export interface Channel {
   archivedAt?: string;
   archivedBy?: string;
   starred?: boolean;
+  /** Former names (lowercase) that still resolve to this channel. */
+  aliases?: string[];
 }
 
 /** Result of channel_star RPC, and payload of the channel.starred push. */
@@ -235,6 +237,16 @@ export interface ChannelRenamed {
   uuid: string;
   oldName: string;
   newName: string;
+  /** The channel's alias list after the rename (newer daemons). */
+  aliases?: string[];
+}
+
+/** Payload of a channel.aliases broadcast: an admin added or removed an alias. */
+export interface ChannelAliasesUpdated {
+  id: number;
+  uuid: string;
+  name: string;
+  aliases: string[];
 }
 
 /** Payload of a channel.archived broadcast or RPC reply. */
