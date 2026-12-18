@@ -1480,6 +1480,11 @@ void-compose-input-suggestions > void-option[active] {
   max-width: 40rem;
   margin-block: var(--void-space-xs);
 }
+/* Option buttons fill their option's column, so short and wrapping options share one width (#sharkfin#1593).
+   Only buttons in a column nested in the body column: not Send (in the Other row) nor Submit (in the body column). */
+.sf-question void-a2ui-surface .void-a2ui-column .void-a2ui-column > .void-a2ui-item > void-button {
+  inline-size: 100%;
+}
 .sf-question__surface[hidden] {
   display: none;
 }

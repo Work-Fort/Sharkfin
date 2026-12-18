@@ -30,25 +30,17 @@ import {
 } from './lib/sidebar-width';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { voidEvents } from './lib/void-events';
+import { loadLastChannel, saveLastChannel } from './lib/last-channel';
 
 export { buildLoginUrl };
-
-const LAST_CHANNEL_KEY = 'sharkfin:last-channel';
 
 function getInitialStandaloneRoute(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   if (parseDeepLink(window.location.href)) {
     return `${window.location.pathname}${window.location.search}${window.location.hash}`;
   }
-  try {
-    const saved = sessionStorage.getItem(LAST_CHANNEL_KEY);
-    if (saved) {
-      return `/?channel=${encodeURIComponent(saved)}`;
-    }
-  } catch {
-    // Ignore storage access failures.
-  }
-  return undefined;
+  const saved = loadLastChannel();
+  return saved ? `/?channel=${encodeURIComponent(saved)}` : undefined;
 }
 
 interface SessionIdentity {
@@ -272,11 +264,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
 
       const chObj = chList.find((c) => c.name === active);
 
-      try {
-        sessionStorage.setItem(LAST_CHANNEL_KEY, chObj?.uuid || active);
-      } catch {
-        // Ignore storage failures.
-      }
+      saveLastChannel(chObj?.uuid || active);
 
       const currentTarget = parseDeepLink(window.location.href);
       const basePath = window.location.pathname.startsWith('/ui/') ? '/ui/' : '/';

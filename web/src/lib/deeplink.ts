@@ -315,3 +315,44 @@ export function buildLoginUrl(loc?: Pick<Location, 'pathname' | 'search' | 'hash
   const safe = raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : '/';
   return `/auth/login?return_to=${encodeURIComponent(safe)}`;
 }
+
+/** Scope's chat mount (`/forts/<fort>/chat`) when the path is under it, else null. */
+export function scopeChatBasePath(pathname?: string): string | null {
+  const match = /^(\/forts\/[^/]+\/chat)(?:\/|$)/.exec(pathname ?? '');
+  return match ? match[1] : null;
+}
+
+const DEEP_LINK_PARAMS = ['channel', 'seq', 'message_id', 'messageId'];
+
+/**
+ * The page URL under Scope's chat mount without its deep link (`?channel=`, `&seq=`,
+ * `&message_id=`, a `/c/<channel>/<seq>` path or a `#msg-<id>` hash), or null when the page is
+ * not under Scope or carries no deep link. Scope keeps `/forts/<fort>/chat` clean: a deep link left
+ * there would be replayed by a full reload (#scope#924).
+ */
+export function scopeCleanUrl(loc: Pick<Location, 'pathname' | 'search' | 'hash'>): string | null {
+  const base = scopeChatBasePath(loc.pathname);
+  if (!base) return null;
+  let changed = false;
+  let pathname = loc.pathname;
+  const rest = pathname.slice(base.length);
+  if (rest && rest !== '/' && parseRouteString(pathname)) {
+    pathname = base;
+    changed = true;
+  }
+  const params = new URLSearchParams(loc.search);
+  for (const key of DEEP_LINK_PARAMS) {
+    if (params.has(key)) {
+      params.delete(key);
+      changed = true;
+    }
+  }
+  let hash = loc.hash;
+  if (hash && parseHashMessageId(hash) != null) {
+    hash = '';
+    changed = true;
+  }
+  if (!changed) return null;
+  const search = params.toString();
+  return `${pathname}${search ? `?${search}` : ''}${hash}`;
+}

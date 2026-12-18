@@ -4,6 +4,7 @@ import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
 import { clearDraft, loadDraft, restoredDraft, saveDraft } from '../lib/drafts';
+import { forgetCaret, recordedCaret, rememberCaret } from '../lib/caret-memory';
 import {
   formatElapsed,
   getWorkFortVoice,
@@ -207,6 +208,10 @@ export function InputBar(props: InputBarProps) {
   // Sync saved draft and focus composer when switching channels or when focusTrigger updates.
   const applyComposeValue = (value: string) => {
     draft = value;
+    // Leave an unchanged composer alone: rewriting its value, attribute and render gains nothing and
+    // is one more chance for the caret to land at the end (#sharkfin#1571).
+    const current = getTextarea();
+    if (composeEl && composeEl.value === value && (!current || current.value === value)) return;
     if (composeEl) {
       if (!value && composeEl.clear) {
         composeEl.clear();
@@ -245,19 +250,53 @@ export function InputBar(props: InputBarProps) {
     queueMicrotask(focusNow);
   };
 
+  /** Records where the caret is, so a remount onto this channel and draft can put it back. */
+  const recordCaret = (value: string, start: number, end: number) => {
+    if (!activeChannel) return;
+    rememberCaret({ channel: activeChannel, value, start, end });
+  };
+
+  /**
+   * Puts back the caret recorded for this channel and draft (a host remount), once the element's
+   * textarea exists: on a fresh mount it may only render after a frame. The caret is read before
+   * the draft is written back, which itself reports a caret at the end.
+   */
+  const restoreRecordedCaret = (ch: string, saved: string, caret: { start: number; end: number } | null) => {
+    if (!caret) return;
+    const apply = () => {
+      if (activeChannel !== ch || draft !== saved) return;
+      const ta = getTextarea();
+      if (!ta || ta.value !== saved) return;
+      if (ta.selectionStart !== caret.start || ta.selectionEnd !== caret.end) {
+        ta.setSelectionRange(caret.start, caret.end);
+      }
+      lastSelection = { ...caret };
+    };
+    apply();
+    void Promise.resolve((composeEl as { updateComplete?: Promise<unknown> } | undefined)?.updateComplete).then(apply);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+  };
+
   createEffect(
     () => props.channel,
     (ch) => {
+      // Only a real channel change resets the composer: never the same channel again.
+      if (ch === activeChannel) return;
+      const previous = activeChannel;
       activeChannel = ch;
+      // A caret belongs to the draft it was recorded in: leaving the channel forgets it.
+      if (previous) forgetCaret(previous);
       lastSelection = null;
       setTrigger(null);
       setDismissedKey('');
       const saved = ch ? loadDraft(ch) : '';
+      const caret = ch ? recordedCaret(ch, saved) : null;
       applyComposeValue(saved);
       queueMicrotask(() => {
         if (activeChannel === ch && draft === saved) {
           applyComposeValue(saved);
           focusComposer();
+          restoreRecordedCaret(ch, saved, caret);
         }
       });
     },
@@ -307,6 +346,7 @@ export function InputBar(props: InputBarProps) {
     draft = nextText;
     saveDraft(activeChannel, nextText);
     lastSelection = { start: nextCaret, end: nextCaret };
+    recordCaret(nextText, nextCaret, nextCaret);
 
     if (typeof composeEl?.replaceRange === 'function') {
       composeEl.replaceRange(start, end, insertion, 'end');
@@ -360,6 +400,7 @@ export function InputBar(props: InputBarProps) {
     draft = text;
     saveDraft(props.channel, text);
     lastSelection = { start: caret, end: caret };
+    recordCaret(text, caret, caret);
 
     if (typeof composeEl?.replaceRange === 'function') {
       const hasSpace = currentText.slice(active.end).startsWith(' ');
@@ -538,6 +579,7 @@ export function InputBar(props: InputBarProps) {
                         ? ta.selectionEnd
                         : caret;
                   lastSelection = { start: caret, end: selEnd };
+                  recordCaret(val, caret, selEnd);
                   if (e.detail.composing) return;
                   syncTrigger(val, caret);
                 },
@@ -547,6 +589,7 @@ export function InputBar(props: InputBarProps) {
                     start: e.detail.selectionStart,
                     end: e.detail.selectionEnd ?? e.detail.selectionStart,
                   };
+                  recordCaret(val, lastSelection.start, lastSelection.end);
                   syncTrigger(val, e.detail.selectionStart);
                 },
                 'void-select': (e) => {
@@ -573,6 +616,7 @@ export function InputBar(props: InputBarProps) {
                   lastSelection = null;
                   draft = '';
                   clearDraft(props.channel);
+                  forgetCaret(props.channel);
                   setTrigger(null);
                   setDismissedKey('');
                   if (text || canSendFilesOnly()) props.onSend(text);
