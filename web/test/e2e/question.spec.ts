@@ -513,6 +513,129 @@ for (const width of [1280, 375]) {
   });
 }
 
+// Picture options sit in shared grid tracks: A and C, B and D line up, each picture fills its column, and a narrow
+// window shows one column (#voidable#506, #voidable#493).
+const GRID_OPTIONS = [
+  { label: 'Red', file: 'red.png', rgb: [0xef, 0x44, 0x44] },
+  { label: 'Blue, the calmer cover with the long tagline under the title', file: 'blue.png', rgb: [0x3b, 0x82, 0xf6] },
+  { label: 'Green with the logo moved to the corner', file: 'green.png', rgb: [0x22, 0xc5, 0x5e] },
+  { label: 'Gold', file: 'gold.png', rgb: [0xea, 0xb3, 0x08] },
+] as const;
+
+async function askGrid(page: Page, channel: string, extra: Record<string, unknown>): Promise<{ id: number }> {
+  const ids = await uploadPictures(page, channel, Object.fromEntries(GRID_OPTIONS.map((o) => [o.file, o.rgb])));
+  return ask(channel, {
+    question: 'Which cover goes on the release page?',
+    options: GRID_OPTIONS.map((o, i) => ({ label: o.label, image: ids[i] })),
+    attachment_ids: ids,
+    for: [user('answerer')],
+    ...extra,
+  });
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Each option's cell (the column holding its picture and its control) and its picture, in option order. */
+async function optionCells(page: Page): Promise<Array<{ cell: Box; picture: Box }>> {
+  const pics = card(page).locator('.sf-question__picture');
+  await expect(pics).toHaveCount(GRID_OPTIONS.length);
+  for (const img of await card(page).locator('.sf-question__picture img').all()) await imageLoaded(img);
+  await settled(page);
+  return pics.evaluateAll((els) =>
+    els.map((el) => {
+      const cell = el.closest('.void-a2ui-column')!.getBoundingClientRect();
+      const picture = el.getBoundingClientRect();
+      const box = (r: DOMRect) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
+      return { cell: box(cell), picture: box(picture) };
+    }),
+  );
+}
+
+/** Two aligned columns (wide) or one (narrow); pictures fill their column; nothing runs past the card. */
+async function alignedGrid(page: Page, what: string, columns: 1 | 2): Promise<void> {
+  const cells = await optionCells(page);
+  const box = (await card(page).locator('void-a2ui-surface void-card').first().boundingBox())!;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  for (const [i, { cell, picture }] of cells.entries()) {
+    const id = String.fromCharCode(65 + i);
+    expect(near(picture.x, cell.x) && near(picture.width, cell.width), `${what}: ${id} picture fills its column (${JSON.stringify({ cell, picture })})`).toBe(true);
+    expect(cell.x + cell.width, `${what}: ${id} inside the card`).toBeLessThanOrEqual(box.x + box.width + 1);
+    expect(cell.x, `${what}: ${id} inside the card`).toBeGreaterThanOrEqual(box.x - 1);
+  }
+  const [a, b, c, d] = cells.map((x) => x.cell) as [Box, Box, Box, Box];
+  if (columns === 2) {
+    expect(near(a.y, b.y), `${what}: A and B on one row`).toBe(true);
+    expect(near(c.y, d.y), `${what}: C and D on one row`).toBe(true);
+    expect(c.y, `${what}: C below A`).toBeGreaterThan(a.y + a.height - 1);
+    expect([c.x, c.width], `${what}: C lines up with A`).toEqual([expect.closeTo(a.x, 0), expect.closeTo(a.width, 0)]);
+    expect([d.x, d.width], `${what}: D lines up with B`).toEqual([expect.closeTo(b.x, 0), expect.closeTo(b.width, 0)]);
+    expect(near(a.width, b.width), `${what}: both columns as wide`).toBe(true);
+  } else {
+    for (const [i, cell] of [b, c, d].entries()) {
+      expect([cell.x, cell.width], `${what}: ${String.fromCharCode(66 + i)} in the one column`).toEqual([
+        expect.closeTo(a.x, 0),
+        expect.closeTo(a.width, 0),
+      ]);
+    }
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow, `${what}: no sideways scroll`).toBeLessThanOrEqual(0);
+}
+
+/** The grid at desktop width (two columns) and at a phone's (one). */
+async function bothWidths(page: Page, what: string): Promise<void> {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await alignedGrid(page, `${what} 1280px`, 2);
+  await page.setViewportSize({ width: 375, height: 900 });
+  await alignedGrid(page, `${what} 375px`, 1);
+  await page.setViewportSize(size);
+}
+
+test('pictures: options line up in shared columns, open, several and answered', async ({ page }) => {
+  // Alerts not yet allowed (WebKit's default): the nav bar shows Enable alerts and must still fit a phone's width.
+  await page.addInitScript(() => {
+    if ('Notification' in window) Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const channel = await newChannel();
+  await askGrid(page, channel, { other: true });
+  await open(page, channel, tokens().answerer);
+  await expect(option(page, 'A: Red')).toBeVisible();
+  await bothWidths(page, 'open');
+  await shot(page, 'grid-open');
+  // The Other row is no grid: its field and Send button stay on one line.
+  const [field, send] = [await card(page).getByRole('textbox', { name: 'Other' }).boundingBox(), await card(page).getByRole('button', { name: 'Send' }).boundingBox()];
+  expect(Math.abs(field!.y + field!.height - (send!.y + send!.height)), 'Other and Send on one row').toBeLessThan(field!.height);
+
+  await option(page, 'C: Green with the logo moved to the corner').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page)).toContainText('C: Green with the logo moved to the corner (chosen)');
+  await bothWidths(page, 'answered');
+  await shot(page, 'grid-answered');
+
+  await askGrid(page, channel, { multi: true });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page).getByRole('checkbox', { name: 'A: Red' })).toBeVisible();
+  await bothWidths(page, 'several');
+  await shot(page, 'grid-multi');
+  await card(page).getByRole('checkbox', { name: 'A: Red' }).click();
+  await card(page).getByRole('checkbox', { name: 'D: Gold' }).click();
+  await card(page).getByRole('button', { name: 'Submit' }).click();
+  await expect(card(page).getByRole('status')).toContainText('A: Red, D: Gold');
+});
+
+test('in the Scope mount: picture options line up in shared columns', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const channel = await newChannel();
+  await askGrid(page, channel, {});
+  const errors = await openScopeHost(page, { token: tokens().answerer, channel });
+  await expect(option(page, 'A: Red')).toBeVisible();
+  await bothWidths(page, 'scope');
+  await shot(page, 'scope-grid-open');
+  expect(errors).toEqual([]);
+});
+
 // Markdown in questions and options, formatted like messages instead of raw backticks (#sharkfin#1460).
 const mdQuestion = (channel: string) =>
   `Ship \`@workfort/proto\` **now** or _later_? See [the notes](https://example.com/notes), #${channel}#1, #${channel}, @${user('answerer')} before 2026-12-20T09:00:00Z.`;
