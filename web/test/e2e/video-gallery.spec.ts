@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { archiveChannel, channelWith, drawnPng } from './image-viewer';
 import { fixture, post, type TestFile } from './files';
 import { getConfig } from './scope-host';
-import { LONG_VIDEO, STEP, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
+import { LONG_VIDEO, STEP, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
 const BODY = 'A picture and a clip from the phone';
@@ -250,8 +250,7 @@ test.describe('videos in the gallery', () => {
     await expect.poll(() => box.evaluate((d) => getComputedStyle(d).opacity)).toBe('1');
 
     // A click on the video's play button leaves the focus with its player: the arrows seek it and stay on its slide.
-    await pressPlay(video);
-    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+    await expectPaused(video, false, await pressPlay(video));
     expect(await focusedIn(page.locator('.sf-video-lightbox void-player'))).toBe(true);
     await pauseAt(video, 6);
     await page.keyboard.press('ArrowRight');

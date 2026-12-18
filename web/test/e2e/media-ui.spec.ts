@@ -4,7 +4,7 @@ import { readFileSync } from 'fs';
 import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
-import { LONG_AUDIO, LONG_VIDEO, STEP, duration, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
+import { LONG_AUDIO, LONG_VIDEO, STEP, duration, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
 
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
@@ -1203,8 +1203,7 @@ test.describe('ArrowLeft and ArrowRight in a clip', () => {
 
     test(`${kind}: 5 s on and back from a click on its controls, clamped to the clip`, async ({ page }) => {
       const { player, media } = await show(page, file);
-      await pressPlay(media);
-      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(false);
+      await expectPaused(media, false, await pressPlay(media));
       // The click leaves the focus with the clip, so the keys reach its player.
       expect(await focusedIn(player)).toBe(true);
       const end = await duration(media);
@@ -1243,8 +1242,7 @@ test.describe('ArrowLeft and ArrowRight in a clip', () => {
       expect(await media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(false);
 
       // Paused again with the same button, the keys still seek it.
-      await pressPlay(media);
-      await expect.poll(() => media.evaluate((el: HTMLMediaElement) => el.paused)).toBe(true);
+      await expectPaused(media, true, await pressPlay(media));
       await pauseAt(media, 6);
       await page.keyboard.press('ArrowRight');
       await position(media).toBe(6 + STEP);
