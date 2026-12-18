@@ -190,4 +190,142 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     await tick();
     expect(highlighted(el)).toBeNull();
   });
+
+  describe('stale deep-link replay across remounts (#sharkfin#1564, #sharkfin#1565)', () => {
+    afterEach(() => {
+      window.history.replaceState(null, '', '/');
+    });
+
+    async function mountAt(route?: string) {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      dispose = render(() => <SharkfinChat connected={true} route={route} />, el);
+      await tick();
+      await tick();
+      return el;
+    }
+
+    async function remount(prev: Element, route?: string) {
+      dispose?.();
+      dispose = undefined;
+      prev.remove();
+      return mountAt(route);
+    }
+
+    it('a remount with the same page URL keeps the current channel and highlights nothing', async () => {
+      window.history.replaceState(null, '', '/?channel=sharkfin&seq=3027');
+      const first = await mountAt();
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      expect(highlightedSeq(first)).toBe('3027');
+
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      history.mockClear();
+
+      const el = await remount(first);
+      expect(getStores().channels.activeChannel()).toBe('general');
+      expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
+      expect(history).not.toHaveBeenCalledWith('sharkfin', { beforeSeq: 3028, limit: 25 });
+    });
+
+    it('a remount with the same host route keeps the current channel', async () => {
+      const first = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      getStores().channels.setActiveChannel('general');
+      await tick();
+
+      const el = await remount(first, '/chat?channel=uuid-sf&seq=3027');
+      expect(getStores().channels.activeChannel()).toBe('general');
+      expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
+    });
+
+    it('a remount in the same channel does not re-highlight the already-seen message', async () => {
+      const first = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      expect(highlightedSeq(first)).toBe('3027');
+      await new Promise((r) => setTimeout(r, 3600));
+      expect(highlighted(first)).toBeNull();
+
+      const el = await remount(first, '/chat?channel=uuid-sf&seq=3027');
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
+    }, 10_000);
+
+    it('a remount with a new route still navigates and highlights', async () => {
+      const first = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      const el = await remount(first, '/chat?channel=uuid-gen&seq=1');
+      expect(getStores().channels.activeChannel()).toBe('general');
+      expect(highlighted(el)).toBe('5000');
+    });
+
+    it('a workfort:deep-link event still applies to an already-seen message, and is not replayed on remount', async () => {
+      const first = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      window.dispatchEvent(
+        new CustomEvent('workfort:deep-link', { detail: { serviceRoute: '/chat?channel=uuid-sf&seq=3027' } }),
+      );
+      await tick();
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      expect(highlightedSeq(first)).toBe('3027');
+
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      const el = await remount(first, '/chat?channel=uuid-sf&seq=3027');
+      expect(getStores().channels.activeChannel()).toBe('general');
+      expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
+    });
+
+    it('an in-app link click is not replayed on remount after switching away', async () => {
+      const first = await mountAt();
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      (first.querySelector('button.sf-channel-ref--link') as HTMLButtonElement).click();
+      await tick();
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      const el = await remount(first);
+      expect(getStores().channels.activeChannel()).toBe('general');
+      expect(el.querySelector('.sf-msg--highlighted')).toBeNull();
+    });
+
+    it('resetStores() clears the guard', async () => {
+      const first = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      dispose?.();
+      dispose = undefined;
+      first.remove();
+      resetStores();
+      await tick();
+      const el = await mountAt('/chat?channel=uuid-sf&seq=3027');
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      expect(highlightedSeq(el)).toBe('3027');
+    });
+
+    it('a manual channel switch drops a deep link still waiting for its channel', async () => {
+      const first = await mountAt();
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      window.dispatchEvent(
+        new CustomEvent('workfort:deep-link', { detail: { serviceRoute: '/chat?channel=later&seq=7' } }),
+      );
+      await tick();
+      expect(getStores().channels.activeChannel()).toBe('general');
+
+      getStores().channels.setActiveChannel('sharkfin');
+      await tick();
+      getStores().channels.setChannels?.([
+        { uuid: 'uuid-gen', name: 'general', public: true, member: true },
+        { uuid: 'uuid-sf', name: 'sharkfin', public: true, member: true },
+        { uuid: 'uuid-later', name: 'later', public: true, member: true },
+      ] as never);
+      await tick();
+      expect(getStores().channels.activeChannel()).toBe('sharkfin');
+      expect(first.querySelector('.sf-msg--highlighted')).toBeNull();
+    });
+  });
 });

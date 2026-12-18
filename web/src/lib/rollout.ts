@@ -76,6 +76,41 @@ export function hasFingerprintChanged(
   return false;
 }
 
+// Input types that hold typed text (a checked radio or checkbox is a pick, not unsent text).
+const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'number']);
+
+function holdsText(el: Element): boolean {
+  if (el instanceof HTMLTextAreaElement) return el.value.trim().length > 0;
+  if (el instanceof HTMLInputElement) {
+    return TEXT_INPUT_TYPES.has((el.getAttribute('type') ?? '').toLowerCase()) && el.value.trim().length > 0;
+  }
+  if ((el as HTMLElement).isContentEditable || el.getAttribute('contenteditable') === 'true') {
+    return (el.textContent ?? '').trim().length > 0;
+  }
+  return false;
+}
+
+/** A field under `root` (through open shadow roots, where Voidable renders its fields) holds text. */
+function hasUnsentText(root: ParentNode, depth = 0): boolean {
+  if (depth > 8) return false;
+  for (const el of root.querySelectorAll('*')) {
+    if (holdsText(el)) return true;
+    if (el.shadowRoot && hasUnsentText(el.shadowRoot, depth + 1)) return true;
+  }
+  return false;
+}
+
+/** An answer typed into a question card (A2UI surface) and not yet sent. */
+function hasUnsentCardAnswer(doc: Document): boolean {
+  const cards = doc.querySelectorAll('.sf-question, void-a2ui-surface');
+  for (const card of cards) {
+    if (holdsText(card)) return true;
+    if (hasUnsentText(card)) return true;
+    if (card.shadowRoot && hasUnsentText(card.shadowRoot)) return true;
+  }
+  return false;
+}
+
 let queuedFiles = 0;
 
 /** Files attached to unsent messages, in any channel. They are kept in memory only, so a reload loses them. */
@@ -84,8 +119,8 @@ export function setQueuedFiles(count: number): void {
 }
 
 /**
- * Returns true while reloading the page would disrupt the user (unsent text or files, playing media,
- * open modal/drawer, or active voice dictation).
+ * Returns true while reloading the page would disrupt the user (unsent text or files, an answer typed
+ * into a question card, playing media, open modal/drawer, or active voice dictation).
  */
 export function isUnsafeToReload(): boolean {
   if (queuedFiles > 0) return true;
@@ -109,6 +144,7 @@ export function isUnsafeToReload(): boolean {
         return true;
       }
     }
+    if (hasUnsentCardAnswer(document)) return true;
     const activeEl = document.activeElement as HTMLElement | null;
     if (
       activeEl &&
