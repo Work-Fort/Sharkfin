@@ -4,6 +4,7 @@ import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } fr
 import { render, type JSX } from '@solidjs/web';
 import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import type { VoidA2uiSubmitDetail } from '@voidable/a2ui';
 import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, formatTime } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
@@ -12,6 +13,7 @@ import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import {
   ATTACHMENT_SCHEME,
+  OTHER_FIELD_ID,
   QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
   answerFromAction,
@@ -293,6 +295,13 @@ export function QuestionCard(props: QuestionCardProps) {
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
           void answer(detail.name, detail.context ?? {});
+        });
+        // Enter in the Other field sends it, as its Send button does (same guards and validation).
+        el.addEventListener('void-a2ui-submit', (e) => {
+          const detail = (e as CustomEvent<VoidA2uiSubmitDetail>).detail;
+          if (detail?.sourceComponentId !== OTHER_FIELD_ID) return;
+          e.preventDefault();
+          void answer('other', { other_text: detail.value });
         });
         surface = el;
         applied = payload();

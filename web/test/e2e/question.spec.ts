@@ -140,6 +140,42 @@ test('several: checkboxes and Submit; other: its own send button', async ({ page
   await expect(card(page).getByRole('status')).toContainText('Other: Next week');
 });
 
+test('other: Enter in the field sends it; blank Enter asks for an answer; Shift+Enter does not send', async ({ page }) => {
+  const channel = await newChannel();
+  const sent: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', (f) => String(f.payload).includes('"a2ui_respond"') && sent.push(String(f.payload))));
+  await ask(channel, { question: 'Anything else?', options: [{ label: 'No' }, { label: 'Maybe' }], other: true, for: [user('answerer')] });
+  await open(page, channel, tokens().answerer);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  const field = card(page).getByRole('textbox', { name: 'Other' });
+
+  // Blank: the card asks for an answer and stays open.
+  await field.fill('   ');
+  await field.press('Enter');
+  await expect(card(page).getByRole('alert')).toHaveText('Write an answer first.');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+
+  // Shift+Enter: no answer.
+  await field.fill('Next week');
+  await field.press('Shift+Enter');
+  await page.waitForTimeout(300);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  expect(sent).toHaveLength(0);
+  await shot(page, 'other-typed');
+
+  // Enter: typed (not filled), so the field's live value is what is sent.
+  await field.fill('');
+  await field.pressSequentially('Next week');
+  await field.press('Enter');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  expect(sent).toHaveLength(1);
+  await expect(card(page).getByRole('status')).toContainText('Other: Next week');
+  await expect(card(page).getByRole('textbox', { name: 'Other' })).toHaveCount(0);
+  // The reply is posted to the channel.
+  await expect(page.locator('.sf-msg').filter({ hasNotText: 'Anything else?' }).last()).toContainText('Next week');
+  await shot(page, 'other-entered');
+});
+
 test('pictures: each option shows its image; opening it never chooses', async ({ page }) => {
   // The links the page presses to save a file, as Scope sees them.
   await page.addInitScript(() => {

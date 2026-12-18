@@ -14,9 +14,9 @@
   "dependencies": {
     "@a2ui/web_core": "^0.18.0",
     "@solidjs/web": "^2.0.5",
-    "@voidable/a2ui": "0.36.1",
-    "@voidable/theme": "0.36.1",
-    "@voidable/ui": "0.36.1",
+    "@voidable/a2ui": "0.39.0",
+    "@voidable/theme": "0.39.0",
+    "@voidable/ui": "0.39.0",
     "@workfort/auth": "^0.1.0",
     "@workfort/sharkfin-client": "workspace:*",
     "dompurify": "^3.5.1",
