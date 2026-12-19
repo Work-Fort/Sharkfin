@@ -1,5 +1,5 @@
 // The formatting toolbar of the message box (Aa): Markdown buttons and shortcuts that keep undo, the emoji
-// picker, keyboard moves inside the bar, the dictation guard and a narrow window, on its own page and in Scope.
+// picker, keyboard moves inside the bar, no built-in dictation and a narrow window, on its own page and in Scope.
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig, openScopeHost } from './scope-host';
@@ -242,7 +242,7 @@ test('a Scope host on an older Voidable mounts the message box without errors', 
   expect(errors).toEqual([]);
 });
 
-/** A WorkFortVoice bridge that is already listening, as Scope gives it. */
+/** A WorkFortVoice bridge that is already listening, as Scope gives it. Chat no longer offers dictation. */
 const listeningVoice = () => {
   const status = {
     state: 'listening', model: 'tiny.en', models: ['tiny.en'], modelReady: true, progress: 0,
@@ -257,62 +257,21 @@ const listeningVoice = () => {
   };
 };
 
-/** A WorkFortVoice bridge that is ready and idle, as Scope gives it. */
-const idleVoice = () => {
-  const status = {
-    state: 'idle', model: 'tiny.en', models: ['tiny.en'], modelReady: true, progress: 0,
-    elapsedMs: 0, level: 0, error: null, permissionGranted: true,
-  };
-  (window as any).WorkFortVoice = {
-    available: () => true,
-    getStatus: () => status,
-    subscribe: () => () => {},
-    toggle: () => {},
-    cancel: () => {},
-  };
-};
-
-test('an idle mic is tucked into the bar, lines up with the tools and is reached by End', async ({ page }) => {
-  await page.addInitScript(idleVoice);
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-  await expect(box(page)).toBeVisible();
-  const actions = page.locator('void-compose-input-actions');
-  await expect(actions.getByRole('button', { name: 'Start voice dictation' })).toHaveCount(0);
-  await aa(page).click();
-  const mic = bar(page).getByRole('button', { name: 'Start voice dictation' });
-  await expect(mic).toBeVisible();
-  // Same height and centre line as the formatting tools next to it.
-  const micBox = (await mic.boundingBox())!;
-  const emojiBox = (await tool(page, 'Emoji').boundingBox())!;
-  expect(Math.abs(micBox.height - emojiBox.height)).toBeLessThanOrEqual(1);
-  expect(Math.abs(micBox.y + micBox.height / 2 - (emojiBox.y + emojiBox.height / 2))).toBeLessThanOrEqual(1);
-  expect(micBox.x).toBeGreaterThan(emojiBox.x);
-  // Roving focus: End and ArrowRight from Emoji reach the mic, ArrowRight wraps back to Bold, Home goes home.
-  await tool(page, 'Bold').focus();
-  await page.keyboard.press('End');
-  await expect(mic).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(tool(page, 'Bold')).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await expect(mic).toBeFocused();
-  await page.keyboard.press('ArrowLeft');
-  await expect(tool(page, 'Emoji')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect(mic).toBeFocused();
-  await page.keyboard.press('Home');
-  await expect(tool(page, 'Bold')).toBeFocused();
-});
-
-test('a running dictation shows its stop button beside Aa while the bar is closed', async ({ page }) => {
+test('the message box has no dictation button, even when Scope offers a voice bridge', async ({ page }) => {
   await page.addInitScript(listeningVoice);
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-  const actions = page.locator('void-compose-input-actions');
-  await expect(actions.getByRole('button', { name: 'Stop dictation' })).toBeVisible();
+  await expect(box(page)).toBeVisible();
+  const input = page.locator('.sf-input');
+  await expect(input.getByRole('button', { name: /dictation/i })).toHaveCount(0);
+  await expect(page.locator('.sf-voice-btn, .sf-voice-status')).toHaveCount(0);
   await aa(page).click();
-  await expect(actions.getByRole('button', { name: 'Stop dictation' })).toHaveCount(0);
-  await expect(bar(page).getByRole('button', { name: 'Stop dictation' })).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  await expect(bar(page).getByRole('button', { name: /dictation/i })).toHaveCount(0);
+  // The last tool in the bar is Emoji now.
+  await tool(page, 'Bold').focus();
+  await page.keyboard.press('End');
+  await expect(tool(page, 'Emoji')).toBeFocused();
 });
 
 for (const theme of ['dark', 'light'] as const) {
@@ -332,8 +291,6 @@ for (const theme of ['dark', 'light'] as const) {
         clip: { x: 0, y: top, width: page.viewportSize()!.width, height: compose.y + compose.height - top + 8 },
       });
     };
-    // An idle WorkFortVoice, so the open bar shows the mic at its end (version 1 of the mock-up).
-    await page.addInitScript(idleVoice);
     await page.setViewportSize({ width: 1100, height: 760 });
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
     await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
@@ -341,29 +298,10 @@ for (const theme of ['dark', 'light'] as const) {
     await shoot('closed');
     await aa(page).click();
     await expect(bar(page)).toBeVisible();
-    await expect(bar(page).getByRole('button', { name: 'Start voice dictation' })).toBeVisible();
     await shoot('open');
     await tool(page, 'Emoji').click();
     await expect(picker(page)).toBeVisible();
     await shoot('emoji', true);
     await page.keyboard.press('Escape');
-
-    const voice = await page.context().newPage();
-    await voice.addInitScript(listeningVoice);
-    await voice.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
-    await voice.setViewportSize({ width: 1100, height: 760 });
-    await voice.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-    await expect(voice.locator('void-compose-input-actions').getByRole('button', { name: 'Stop dictation' })).toBeVisible();
-    await voice.evaluate((t) => {
-      document.documentElement.dataset.theme = t;
-      document.documentElement.dataset.voidTheme = 'aurora';
-    }, theme);
-    await voice.mouse.move(0, 0);
-    await voice.waitForTimeout(400);
-    const compose = (await voice.locator('.sf-input').boundingBox())!;
-    await voice.screenshot({
-      path: `/tmp/sf-compose-dictation-${theme}.png`,
-      clip: { x: 0, y: compose.y - 8, width: 1100, height: compose.height + 16 },
-    });
   });
 }

@@ -1,25 +1,11 @@
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import solid from '@solidjs/vite-plugin';
 import { federation } from '@module-federation/vite';
 
-const ortExternWasmEntry = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  'node_modules/onnxruntime-web/dist/ort.wasm.min.mjs',
-);
-
 export default defineConfig(({ mode }) => {
-  const resolveConfig = {
-    alias: {
-      'onnxruntime-web/wasm': ortExternWasmEntry,
-    },
-  };
-
   if (mode === 'standalone') {
     return {
       base: './',
-      resolve: resolveConfig,
       plugins: [solid()],
       build: {
         target: 'esnext',
@@ -33,7 +19,6 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    resolve: resolveConfig,
     plugins: [
       solid(),
       federation({

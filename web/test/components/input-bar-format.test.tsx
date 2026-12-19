@@ -5,7 +5,6 @@ import { flush as solidFlush } from 'solid-js';
 import '@voidable/ui';
 import { InputBar } from '../../src/components/input-bar';
 import { loadDraft, resetDrafts } from '../../src/lib/drafts';
-import type { DictationStatus } from '../../src/lib/voice';
 
 const disposers: Array<() => void> = [];
 
@@ -34,18 +33,6 @@ async function setDraft(compose: any, value: string, start: number, end = start)
   return textarea;
 }
 
-const idle: DictationStatus = {
-  state: 'idle',
-  model: 'tiny.en',
-  models: ['tiny.en'],
-  modelReady: true,
-  progress: 0,
-  elapsedMs: 0,
-  level: 0,
-  error: null,
-  permissionGranted: true,
-};
-
 describe('InputBar formatting toolbar', () => {
   beforeAll(() => {
     if (!HTMLElement.prototype.showPopover) HTMLElement.prototype.showPopover = function () {};
@@ -63,7 +50,6 @@ describe('InputBar formatting toolbar', () => {
   afterEach(() => {
     while (disposers.length > 0) disposers.pop()?.();
     resetDrafts();
-    delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
   });
 
   const formatToggle = (el: HTMLElement) =>
@@ -245,43 +231,21 @@ describe('InputBar formatting toolbar', () => {
     expect(compose.value).toBe('ab');
   });
 
-  it('keeps an idle mic in the toolbar and shows active dictation inline while the bar is closed', () => {
-    let listener: ((s: DictationStatus) => void) | null = null;
-    const toggle = vi.fn();
+  it('has no dictation mic in the formatting toolbar or the actions, even with a WorkFortVoice bridge', () => {
     (window as { WorkFortVoice?: unknown }).WorkFortVoice = {
       available: () => true,
-      getStatus: () => idle,
-      subscribe: (cb: (s: DictationStatus) => void) => {
-        listener = cb;
-        return () => {};
-      },
-      toggle,
+      getStatus: () => ({ state: 'listening' }),
+      subscribe: () => () => {},
+      toggle: vi.fn(),
     };
-    const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-    const actionsMic = () => el.querySelector('void-compose-input-actions .sf-voice-btn') as HTMLButtonElement | null;
-    const barMic = () => el.querySelector('void-toolbar[label="Formatting"] .sf-voice-btn') as HTMLButtonElement | null;
-
-    expect(actionsMic()).toBeNull();
-    expect(barMic()).toBeTruthy();
-
-    for (const state of ['listening', 'transcribing', 'error'] as const) {
-      listener!({ ...idle, state, error: state === 'error' ? 'denied' : null });
-      solidFlush();
-      expect(actionsMic()).toBeTruthy();
+    try {
+      const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+      expect(el.querySelector('.sf-voice-btn')).toBeNull();
+      formatToggle(el).click();
+      expect(el.querySelector('void-toolbar[label="Formatting"] .sf-voice-btn')).toBeNull();
+      expect(el.querySelector('[aria-label*="dictation" i]')).toBeNull();
+    } finally {
+      delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
     }
-    listener!({ ...idle, state: 'listening' });
-    solidFlush();
-    actionsMic()!.click();
-    expect(toggle).toHaveBeenCalledTimes(1);
-
-    // Open: the mic lives in the bar only.
-    formatToggle(el).click();
-    expect(actionsMic()).toBeNull();
-    expect(barMic()?.getAttribute('aria-label')).toBe('Stop dictation');
-
-    formatToggle(el).click();
-    listener!(idle);
-    solidFlush();
-    expect(actionsMic()).toBeNull();
   });
 });

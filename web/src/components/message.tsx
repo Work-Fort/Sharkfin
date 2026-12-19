@@ -22,15 +22,6 @@ import {
 import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
 import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
-import {
-  formatMessageForSpeech,
-  isTtsSupported,
-  speakingMessageKey,
-  stopSpeaking,
-  toggleSpeakMessage,
-  ttsError,
-  ttsLoadingMessageKey,
-} from '../lib/tts';
 import { isBotType } from '../lib/identity-type';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
@@ -43,7 +34,8 @@ import { MarkdownContent } from './markdown-content';
 import { renderEntityCode, renderEntityText } from './entity-pill';
 import { MentionHoverCard, UserHoverCard } from './user-card';
 
-let nextTtsFallbackId = 0;
+/** Unique per rendered message without an id, so its media gallery group stays its own. */
+let nextFallbackId = 0;
 
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
 const QUICK_REACTIONS = ['👍', '👀', '🎉', '❤️', '🚀', '✅'];
@@ -263,59 +255,10 @@ export function Message(props: MessageProps) {
       seq: props.messageSeq,
       messageId: props.messageSeq ? undefined : props.messageId,
     });
-  const fallbackKey = `msg-${++nextTtsFallbackId}`;
-  const ttsKey = createMemo(() =>
-    props.messageId != null ? `${props.channel ?? ''}:${props.messageId}` : fallbackKey,
-  );
-  const canSpeak = createMemo(() => isTtsSupported() && formatMessageForSpeech(props.body).length > 0);
-  const isSpeaking = createMemo(() => speakingMessageKey() === ttsKey());
-  const isLoadingTts = createMemo(() => ttsLoadingMessageKey() === ttsKey());
-  const localTtsError = createMemo(() => {
-    const err = ttsError();
-    return err && err.key === ttsKey() ? err.message : '';
-  });
+  const fallbackKey = `msg-${++nextFallbackId}`;
 
-  const renderTtsControl = () => (
-    <Show when={canSpeak()}>
-      <void-button
-        class={`sf-msg__tts-btn${isSpeaking() ? ' sf-msg__tts-btn--active' : ''}${
-          isLoadingTts() ? ' sf-msg__tts-btn--loading' : ''
-        }`}
-        size="sm"
-        variant={isSpeaking() ? 'outline' : 'ghost'}
-        aria-label={
-          isLoadingTts()
-            ? 'Cancel loading voice'
-            : isSpeaking()
-              ? 'Stop reading message'
-              : 'Read message aloud'
-        }
-        aria-pressed={isSpeaking() ? 'true' : 'false'}
-        title={isLoadingTts() ? 'Cancel loading voice' : isSpeaking() ? 'Stop reading aloud' : 'Read aloud'}
-        ref={voidEvents('void-button', { 'void-click': () => toggleSpeakMessage(ttsKey(), props.body) })}
-      >
-        <svg class="sf-msg__tts-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <Show
-            when={isSpeaking()}
-            fallback={<path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.25 4.75a.75.75 0 0 1 0 1.28l-7.25 4.75A.75.75 0 0 1 4.5 12.75v-9.5Z" />}
-          >
-            <rect x="4" y="4" width="8" height="8" rx="1.25" />
-          </Show>
-        </svg>
-        <Show when={isSpeaking()}>
-          <span>{isLoadingTts() ? 'Loading...' : 'Stop'}</span>
-        </Show>
-      </void-button>
-    </Show>
-  );
-
-  // Teardown in onSettled's cleanup, not onCleanup: stopSpeaking() writes the TTS signals,
-  // which Solid refuses inside an owned scope's cleanup.
   onSettled(() => () => {
     clearTimeout(copiedTimer);
-    if (speakingMessageKey() === ttsKey()) {
-      stopSpeaking();
-    }
   });
 
   function copyWithFeedback(kind: 'text' | 'link', value: string) {
@@ -604,14 +547,6 @@ export function Message(props: MessageProps) {
               </Show>
             </Show>
             {renderTimestamp()}
-            {renderTtsControl()}
-            <Show when={localTtsError()}>
-              {(msg) => (
-                <span class="sf-msg__tts-err" role="status">
-                  {msg()}
-                </span>
-              )}
-            </Show>
           </div>
         </Show>
         <Show
@@ -687,13 +622,6 @@ export function Message(props: MessageProps) {
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </Show>
-        <Show when={props.continuation && localTtsError()}>
-          {(msg) => (
-            <div class="sf-msg__tts-err" role="status">
-              {msg()}
-            </div>
-          )}
-        </Show>
         <Show when={(props.reactions?.length ?? 0) > 0}>
           <void-reaction-bar class="sf-msg__reactions">
             <For each={props.reactions ?? []}>
@@ -748,7 +676,6 @@ export function Message(props: MessageProps) {
         }
       >
         <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
-          <Show when={props.continuation}>{renderTtsControl()}</Show>
           <Show when={canInteractReactions()}>
             {renderReactionPicker(
               actionPickerOpen,

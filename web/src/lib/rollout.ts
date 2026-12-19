@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
 import type { SharkfinClient } from '@workfort/sharkfin-client';
-import { getWorkFortVoice } from './voice';
 
 /** Derive the /ui/health URL for checking build version and UI hash. */
 export function getUIHealthUrl(): string {
@@ -120,7 +119,7 @@ export function setQueuedFiles(count: number): void {
 
 /**
  * Returns true while reloading the page would disrupt the user (unsent text or files, an answer typed
- * into a question card, playing media, open modal/drawer, or active voice dictation).
+ * into a question card, playing media, or open modal/drawer).
  */
 export function isUnsafeToReload(): boolean {
   if (queuedFiles > 0) return true;
@@ -153,11 +152,6 @@ export function isUnsafeToReload(): boolean {
       const val = (activeEl as HTMLTextAreaElement).value ?? '';
       if (val.trim().length > 0) return true;
     }
-  }
-
-  const voiceState = getWorkFortVoice()?.getStatus()?.state;
-  if (voiceState && voiceState !== 'idle') {
-    return true;
   }
   return false;
 }
@@ -254,10 +248,9 @@ const BUSY_FALLBACK_MS = 1_000;
 /**
  * Mirrors `isUnsafeToReload()` onto `el` as `data-wf-busy="true"` (removed when safe), so a
  * host shell such as Scope can defer auto-reload while the user has unsent text, an open
- * dialog/drawer, or active dictation. Re-evaluates on input/focus/submit events, on dialog
- * `open` and DOM mutations anywhere in the document (sidebar dialogs included), on voice
- * status changes, and on a slow fallback timer for state the events can't see (programmatic
- * composer clears, a voice bridge that appears after mount). Returns a cleanup function that
+ * or an open dialog/drawer. Re-evaluates on input/focus/submit events, on dialog `open` and
+ * DOM mutations anywhere in the document (sidebar dialogs included), and on a slow fallback
+ * timer for state the events can't see (programmatic composer clears). Returns a cleanup function that
  * removes every listener/observer/timer and the attribute.
  */
 export function syncMfeBusyAttribute(
@@ -266,7 +259,6 @@ export function syncMfeBusyAttribute(
 ): () => void {
   let disposed = false;
   let scheduled = false;
-  let voiceUnsub: (() => void) | null = null;
 
   const apply = () => {
     scheduled = false;
@@ -284,17 +276,6 @@ export function syncMfeBusyAttribute(
     queueMicrotask(apply);
   };
 
-  const subscribeVoice = () => {
-    if (voiceUnsub) return;
-    const voice = getWorkFortVoice();
-    if (!voice || typeof voice.subscribe !== 'function') return;
-    try {
-      voiceUnsub = voice.subscribe(() => schedule());
-    } catch {
-      voiceUnsub = null;
-    }
-  };
-
   const events = ['input', 'change', 'submit', 'keyup', 'focusin', 'focusout', 'close', 'cancel'];
   const doc = typeof document !== 'undefined' ? document : null;
   for (const name of events) doc?.addEventListener(name, schedule, true);
@@ -310,11 +291,7 @@ export function syncMfeBusyAttribute(
     });
   }
 
-  subscribeVoice();
-  const timer = setInterval(() => {
-    subscribeVoice();
-    schedule();
-  }, opts?.fallbackMs ?? BUSY_FALLBACK_MS);
+  const timer = setInterval(schedule, opts?.fallbackMs ?? BUSY_FALLBACK_MS);
 
   apply();
 
@@ -323,8 +300,6 @@ export function syncMfeBusyAttribute(
     clearInterval(timer);
     observer?.disconnect();
     for (const name of events) doc?.removeEventListener(name, schedule, true);
-    voiceUnsub?.();
-    voiceUnsub = null;
     el.removeAttribute(BUSY_ATTR);
   };
 }

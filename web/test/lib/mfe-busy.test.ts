@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { syncMfeBusyAttribute } from '../../src/lib/rollout';
-import type { DictationStatus, WorkFortVoiceAPI } from '../../src/lib/voice';
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -15,7 +14,6 @@ describe('syncMfeBusyAttribute', () => {
   });
 
   afterEach(() => {
-    delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
     vi.useRealTimers();
     document.body.innerHTML = '';
   });
@@ -61,38 +59,6 @@ describe('syncMfeBusyAttribute', () => {
     await settle();
     expect(root.getAttribute('data-wf-busy')).toBe('true');
     stop();
-  });
-
-  it('follows voice dictation status via subscribe', async () => {
-    let status: DictationStatus = { state: 'idle' } as DictationStatus;
-    const subs = new Set<(s: DictationStatus) => void>();
-    const voice: WorkFortVoiceAPI = {
-      available: () => true,
-      getStatus: () => status,
-      subscribe: (cb) => {
-        subs.add(cb);
-        return () => subs.delete(cb);
-      },
-      toggle: () => {},
-    };
-    (window as { WorkFortVoice?: WorkFortVoiceAPI }).WorkFortVoice = voice;
-
-    const stop = syncMfeBusyAttribute(root);
-    expect(subs.size).toBe(1);
-    expect(root.hasAttribute('data-wf-busy')).toBe(false);
-
-    status = { state: 'recording' } as DictationStatus;
-    subs.forEach((cb) => cb(status));
-    await settle();
-    expect(root.getAttribute('data-wf-busy')).toBe('true');
-
-    status = { state: 'idle' } as DictationStatus;
-    subs.forEach((cb) => cb(status));
-    await settle();
-    expect(root.hasAttribute('data-wf-busy')).toBe(false);
-
-    stop();
-    expect(subs.size).toBe(0);
   });
 
   it('fallback timer catches programmatic composer clears', async () => {
