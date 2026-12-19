@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, createEffect, createMemo, onCleanup, type Accessor } from 'solid-js';
-import type { SharkfinClient, UnreadCount, BroadcastMessage, ChannelRenamed } from '@workfort/sharkfin-client';
+import type {
+  SharkfinClient,
+  UnreadCount,
+  BroadcastMessage,
+  ChannelRenamed,
+  ReadCursorUpdated,
+} from '@workfort/sharkfin-client';
 import { bodyMentionsUser, hasExplicitMentions } from '../lib/mentions';
 
 function isDocumentVisible(): boolean {
@@ -14,6 +20,9 @@ export function isMentioningUser(msg: BroadcastMessage, username: string): boole
   return bodyMentionsUser(msg.body, username);
 }
 
+/** Debounce for refetching counts after this identity's own read_cursor.updated events. */
+export const READ_SYNC_DEBOUNCE_MS = 250;
+
 export function createUnreadStore(
   client: SharkfinClient,
   activeChannel: Accessor<string>,
@@ -26,8 +35,15 @@ export function createUnreadStore(
   // retrigger the mark-read effect.
   const viewing = createMemo(() => (viewActive ? viewActive() : true));
   const isReading = () => viewing() && isDocumentVisible();
-  const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
+  const [unreads, setRawUnreads] = createSignal<UnreadCount[]>([]);
   const [entryUnread, setEntryUnread] = createSignal<{ channel: string; count: number } | null>(null);
+  // Bumped on every local change to the counts, so a refetch that started
+  // before a newer message, markRead or markAllRead never overwrites it.
+  let generation = 0;
+  const setUnreads = (next: UnreadCount[] | ((prev: UnreadCount[]) => UnreadCount[])) => {
+    generation++;
+    return setRawUnreads(next as never);
+  };
 
   function markChannelRead(ch: string): void {
     if (!ch) return;
@@ -62,23 +78,68 @@ export function createUnreadStore(
     }
   }
 
+  const zeroActive = (counts: UnreadCount[]): UnreadCount[] => {
+    const ch = activeChannel();
+    return ch && isReading()
+      ? counts.map((u) => (u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u))
+      : counts;
+  };
+
   client.unreadCounts().then((counts) => {
     const ch = activeChannel();
-    const reading = isReading();
-    if (ch && reading) {
+    if (ch && isReading()) {
       const activeEntry = counts.find((u) => u.channel === ch);
       if (activeEntry && activeEntry.unreadCount > 0) {
         setEntryUnread({ channel: ch, count: activeEntry.unreadCount });
       }
     }
-    setUnreads(
-      ch && reading
-        ? counts.map((u) =>
-            u.channel === ch ? { ...u, unreadCount: 0, mentionCount: 0 } : u,
-          )
-        : counts,
-    );
+    setUnreads(zeroActive(counts));
   }).catch(() => {});
+
+  // Another session of this identity read a channel (or ran Mark all as read):
+  // refetch the server's counts once per burst so this session's badges follow.
+  let disposed = false;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  // A refetch overtaken by a local change is dropped and retried, a few times per burst.
+  const MAX_SYNC_RETRIES = 3;
+  let syncRetries = 0;
+  function scheduleResync(): void {
+    if (syncTimer !== undefined) clearTimeout(syncTimer);
+    syncTimer = setTimeout(resync, READ_SYNC_DEBOUNCE_MS);
+  }
+  function resync(): void {
+    syncTimer = undefined;
+    if (disposed) return;
+    const startedAt = generation;
+    client
+      .unreadCounts()
+      .then((counts) => {
+        if (disposed) return;
+        if (generation !== startedAt) {
+          if (syncTimer === undefined && syncRetries < MAX_SYNC_RETRIES) {
+            syncRetries++;
+            scheduleResync();
+          }
+          return;
+        }
+        setUnreads(zeroActive(counts));
+      })
+      .catch(() => {});
+  }
+  const onCursorUpdated = (raw: unknown) => {
+    const ev = raw as ReadCursorUpdated;
+    const me = currentUsername?.() ?? '';
+    if (!me || !ev || ev.username !== me) return;
+    syncRetries = 0;
+    scheduleResync();
+  };
+  client.on?.('read_cursor.updated', onCursorUpdated);
+  onCleanup(() => {
+    disposed = true;
+    if (syncTimer !== undefined) clearTimeout(syncTimer);
+    syncTimer = undefined;
+    client.off?.('read_cursor.updated', onCursorUpdated);
+  });
 
   // Advance cursor when visible on active channel; otherwise increment unread/mention counts.
   const handler = (raw: unknown) => {

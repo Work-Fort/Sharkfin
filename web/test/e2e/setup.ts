@@ -151,6 +151,15 @@ export default async function globalSetup() {
     peer: await signJWT('tooltip-2-id', 'tooltip-peer-long-name', 'Peer', 'user'),
   };
 
+  // The multi-device unread sync spec: one user signed in twice, and who sends them unreads, in each browser.
+  const syncTokens: Record<string, { viewer: string; peer: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    syncTokens[browser] = {
+      viewer: await signJWT(`sync-viewer-${i}-id`, `sync-viewer-${browser}`, 'Sync Viewer', 'user'),
+      peer: await signJWT(`sync-peer-${i}-id`, `sync-peer-${browser}`, 'Sync Peer', 'user'),
+    };
+  }
+
   // Who types in the name completion spec.
   const typistTokens = {
     chromium: await signJWT('typist-1-id', 'typist-chromium', 'Typist', 'user'),
@@ -315,7 +324,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
