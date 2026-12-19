@@ -5,7 +5,7 @@ import { render, type JSX } from '@solidjs/web';
 import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { VoidA2uiSubmitDetail } from '@voidable/a2ui';
-import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import type { Attachment, Prompt, PromptOption, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, formatTime } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
@@ -37,6 +37,7 @@ type SurfaceElement = HTMLElement & {
   renderers?: Record<string, unknown>;
   markdownRenderer?: (text: string, node: { componentId: string }) => Node;
   updateComplete?: Promise<unknown>;
+  processPayload?: (messages: unknown) => void;
 };
 
 /** A resolved A2UI component node, as the surface hands it to a renderer. */
@@ -184,6 +185,117 @@ export function QuestionCard(props: QuestionCardProps) {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
+  // Several answers: the options ticked so far, the same picks as the card's checkboxes (`/choices/<id>` in the
+  // surface's data model) and the gallery's Select buttons, kept in step both ways.
+  const [picks, setPicks] = createSignal<ReadonlySet<string>>(new Set(), {
+    equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
+  });
+  /** The picks as the data model holds them, every option present. */
+  const picksModel = (set: ReadonlySet<string>): Record<string, boolean> =>
+    Object.fromEntries(props.prompt.options.map((o) => [o.id!, set.has(o.id!)]));
+  /** Follows a card checkbox (`opt-<id>-pick`) that was ticked or unticked. */
+  function cardPick(componentId: string | null | undefined, checked: boolean): void {
+    const id = /^opt-(.+)-pick$/.exec(componentId ?? '')?.[1];
+    if (!id || !props.prompt.options.some((o) => o.id === id)) return;
+    const next = new Set(picks());
+    if (checked) next.add(id);
+    else next.delete(id);
+    setPicks(next);
+  }
+  /** Ticks or unticks an option from the gallery, and its checkbox on the card with it. */
+  function togglePick(id: string): void {
+    if (!interactive()) return;
+    const next = new Set(picks());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPicks(next);
+    surface?.processPayload?.([
+      { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: `/choices/${id}`, value: next.has(id) } },
+    ]);
+  }
+  /** The option a picture or video of the card answers from the gallery: its own, or the only one for the question's. */
+  function galleryOption(attachmentId: string): PromptOption | undefined {
+    const own = props.prompt.options.find((o) => optionMediaId(o) === attachmentId);
+    if (own) return own;
+    return attachmentId === props.prompt.media && props.prompt.options.length === 1 ? props.prompt.options[0] : undefined;
+  }
+
+  /**
+   * The controls below a picture or video in the open gallery (inside its `<void-*-caption>`, which Voidable moves into
+   * the viewer): Select for one answer, a toggle and Submit (N) for several, and once answered a locked badge. Answering
+   * keeps the gallery open; the card itself is rebuilt when it closes.
+   */
+  function GalleryActions(p: { attachmentId: string }) {
+    const option = () => galleryOption(p.attachmentId);
+    const multi = () => props.prompt.mode === 'multi';
+    const isChosen = () => {
+      const o = option();
+      return Boolean(o && chosen().has(o.id!));
+    };
+    return (
+      <Show when={response() || (allowed() && option())}>
+        <div class="sf-gallery-actions" data-question-state={response() ? 'answered' : sending() ? 'sending' : 'open'}>
+          <Show
+            when={!response()}
+            fallback={
+              <void-badge size="sm" color={isChosen() ? 'success' : 'default'}>
+                {isChosen() ? `Answered: ${option()!.id}` : 'Answered'}
+              </void-badge>
+            }
+          >
+            <Show when={option()}>
+              {(o) => (
+                <Show
+                  when={multi()}
+                  fallback={
+                    <void-button
+                      variant="filled"
+                      size="sm"
+                      disabled={sending()}
+                      aria-busy={sending() ? 'true' : undefined}
+                      onClick={() => void answer('choose', { choice: o().id })}
+                    >
+                      {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
+                    </void-button>
+                  }
+                >
+                  <void-button
+                    size="sm"
+                    color={picks().has(o().id!) ? 'success' : 'default'}
+                    aria-pressed={picks().has(o().id!) ? 'true' : 'false'}
+                    disabled={sending()}
+                    onClick={() => togglePick(o().id!)}
+                  >
+                    <Show when={picks().has(o().id!)} fallback={`Select ${o().id}`}>
+                      Selected
+                      <svg class="sf-gallery-actions__check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </Show>
+                  </void-button>
+                  <void-button
+                    variant="filled"
+                    size="sm"
+                    disabled={picks().size === 0 || sending()}
+                    aria-busy={sending() ? 'true' : undefined}
+                    onClick={() => void answer('submit', { choices: picksModel(picks()) })}
+                  >
+                    {`Submit (${picks().size})`}
+                  </void-button>
+                </Show>
+              )}
+            </Show>
+          </Show>
+          <Show when={allowed() && error()}>
+            <span class="sf-gallery-actions__error" role="alert">
+              {error()}
+            </span>
+          </Show>
+        </div>
+      </Show>
+    );
+  }
+
   // The card's pictures and videos: Solid components in hosts the surface's Image and Video renderers hand back, kept
   // per attachment, so a rebuild of the surface never reloads them or closes their viewer.
   const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
@@ -228,6 +340,7 @@ export function QuestionCard(props: QuestionCardProps) {
           refreshLink={props.refreshLink}
           sender={props.sender}
           caption={caption}
+          actions={() => <GalleryActions attachmentId={id} />}
         />
       ),
       node,
@@ -251,6 +364,7 @@ export function QuestionCard(props: QuestionCardProps) {
           refreshLink={props.refreshLink}
           sender={props.sender}
           caption={description}
+          actions={() => <GalleryActions attachmentId={id} />}
         />
       ),
       node,
@@ -343,6 +457,12 @@ export function QuestionCard(props: QuestionCardProps) {
         };
         el.markdownRenderer = markdown;
         el.addEventListener('void-a2ui-error', () => setFailed(true));
+        // A card checkbox changed: the gallery's toggles follow.
+        el.addEventListener('void-change', (e) => {
+          const box = (e.target as Element | null)?.closest?.('void-checkbox[data-component-id]');
+          if (!box) return;
+          cardPick(box.getAttribute('data-component-id'), Boolean((e as CustomEvent<{ checked?: boolean }>).detail?.checked));
+        });
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
           void answer(detail.name, detail.context ?? {});
@@ -377,7 +497,11 @@ export function QuestionCard(props: QuestionCardProps) {
       const playing = [...videos.values()]
         .map((v) => v.node.querySelector('video'))
         .filter((v): v is HTMLVideoElement => Boolean(v && !v.paused && !v.ended));
-      surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p];
+      // The rebuild resets the data model: the options ticked so far (on the card or in the gallery) stay ticked.
+      const kept = props.prompt.mode === 'multi' && picks().size > 0
+        ? [{ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/choices', value: picksModel(picks()) } }]
+        : [];
+      surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p, ...kept];
       const shown = surface;
       void Promise.resolve(shown.updateComplete).then(() => {
         for (const v of playing) if (v.isConnected && v.paused) void Promise.resolve(v.play()).catch(() => {});

@@ -194,6 +194,15 @@ export default async function globalSetup() {
       answerer: await signJWT(`askv-answerer-${i}-id`, `askv-answerer-${browser}`, 'Answerer', 'user'),
     };
   }
+  // Answering from a question's gallery: an asker of its own for its uploads (per-minute upload limit), an answerer and a bystander.
+  const askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    askGalleryTokens[browser] = {
+      asker: await signJWT(`askg-asker-${i}-id`, `askg-asker-${browser}`, 'Asker', 'agent'),
+      answerer: await signJWT(`askg-answerer-${i}-id`, `askg-answerer-${browser}`, 'Answerer', 'user'),
+      bystander: await signJWT(`askg-bystander-${i}-id`, `askg-bystander-${browser}`, 'Bystander', 'user'),
+    };
+  }
   // The document viewer: who reads the files and who posts them, in each browser, with uploads of their own.
   const docTokens: Record<string, { reader: string; poster: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
@@ -306,7 +315,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, docTokens, videoTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

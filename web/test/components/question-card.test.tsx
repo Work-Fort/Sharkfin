@@ -253,7 +253,9 @@ describe('QuestionCard pictures', () => {
     expect(cells).toHaveLength(2);
     expect(cells.every((c) => c.classList.contains('void-a2ui-column'))).toBe(true);
     expect(cells.map((c) => c.querySelector('.sf-question__picture void-image img')?.getAttribute('alt'))).toEqual(['red.png', 'blue.png']);
-    expect(cells.map((c) => c.querySelector('void-button')?.textContent?.trim())).toEqual(['A: Red', 'B: Blue']);
+    // The option's own button, not the gallery's Select in the picture's viewer caption.
+    const own = (c: Element) => [...c.querySelectorAll('void-button')].find((b) => !b.closest('.sf-gallery-actions'));
+    expect(cells.map((c) => own(c)?.textContent?.trim())).toEqual(['A: Red', 'B: Blue']);
     // Other and its Send button: the surface's own Row, not a grid.
     const other = el.querySelector('void-a2ui-surface .void-a2ui-row')!;
     expect(other).not.toBeNull();
@@ -647,5 +649,183 @@ describe('QuestionCard Markdown', () => {
     dispose?.();
     dispose = undefined;
     expect(live).toBe(0);
+  });
+});
+
+describe('QuestionCard gallery actions', () => {
+  const later = () => new Date(Date.now() + 600_000).toISOString();
+  const file = (id: string, filename: string, contentType = 'image/png'): Attachment => ({
+    id,
+    filename,
+    contentType,
+    sizeBytes: 10,
+    width: 40,
+    height: 30,
+    inline: true,
+    url: `http://h/media/${id}?n=0`,
+    urlExpiresAt: later(),
+  });
+  const files = [file('p1', 'red.png'), file('p2', 'blue.png'), file('p3', 'green.png')];
+  const single: Prompt = {
+    kind: 'question',
+    mode: 'single',
+    question: 'Which cover?',
+    options: [
+      { id: 'A', label: 'Red', image: 'p1' },
+      { id: 'B', label: 'Blue', image: 'p2' },
+    ],
+    for: ['kazw'],
+  };
+  const multi: Prompt = {
+    ...single,
+    mode: 'multi',
+    options: [...single.options, { id: 'C', label: 'Green', image: 'p3' }],
+  };
+
+  /** The viewer bar of the option whose picture is `id`: what the gallery shows below that slide. */
+  const bar = (el: HTMLElement, id: string) =>
+    el.querySelector(`[data-attachment="${id}"] > void-image-caption, [data-attachment="${id}"] > void-player-caption`) as HTMLElement;
+  const button = (scope: Element, name: string | RegExp) =>
+    [...scope.querySelectorAll('void-button')].find((b) =>
+      typeof name === 'string' ? b.textContent!.trim() === name : name.test(b.textContent!.trim()),
+    ) as HTMLElement | undefined;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('single: each option slide has Select <ID>; a click answers; the bar then shows a locked badge', async () => {
+    let resolve!: (v: unknown) => void;
+    const onAnswer = vi.fn(() => new Promise((r) => (resolve = r)));
+    const el = await mount({ prompt: single, attachments: files, onAnswer: onAnswer as never });
+    await vi.waitFor(() => expect(bar(el, 'p1')).not.toBeNull());
+    expect(bar(el, 'p1').textContent).toContain('A: Red');
+    const select = button(bar(el, 'p1'), 'Select A')!;
+    expect(select).toBeDefined();
+    expect(select.getAttribute('variant')).toBe('filled');
+    expect(select.getAttribute('size')).toBe('sm');
+    expect(button(bar(el, 'p2'), 'Select B')).toBeDefined();
+    select.click();
+    select.click();
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
+    flush();
+    expect(button(bar(el, 'p1'), 'Select A')!.hasAttribute('disabled')).toBe(true);
+    resolve({ response: { messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' } });
+    await tick();
+    flush();
+    expect(bar(el, 'p1').querySelector('void-button')).toBeNull();
+    expect(bar(el, 'p1').querySelector('void-badge')?.textContent).toBe('Answered: A');
+    expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
+  });
+
+  it('single: a failed or conflicting answer shows why in the bar', async () => {
+    const won: PromptResponse = { messageId: 7, responder: 'ann', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' };
+    const onAnswer = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ response: won, conflict: true });
+    const el = await mount({ prompt: single, attachments: files, onAnswer });
+    await vi.waitFor(() => expect(button(bar(el, 'p1'), 'Select A')).toBeDefined());
+    button(bar(el, 'p1'), 'Select A')!.click();
+    await tick();
+    flush();
+    expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toContain('offline');
+    button(bar(el, 'p1'), 'Select A')!.click();
+    await tick();
+    flush();
+    expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toBe('Someone else answered first.');
+    expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered: B');
+  });
+
+  it('multi: toggles and Submit (N) in the bar, synced both ways with the card checkboxes', async () => {
+    const onAnswer = vi.fn(async () => ({}));
+    const el = await mount({ prompt: multi, attachments: files, onAnswer: onAnswer as never });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-checkbox')).toHaveLength(3));
+    const toggle = (id: string) => bar(el, id).querySelector('void-button[aria-pressed]') as HTMLElement;
+    const submit = (id: string) => button(bar(el, id), /^Submit/)!;
+    expect(toggle('p1').textContent!.trim()).toBe('Select A');
+    expect(toggle('p1').getAttribute('aria-pressed')).toBe('false');
+    expect(submit('p1').textContent!.trim()).toBe('Submit (0)');
+    expect(submit('p1').hasAttribute('disabled')).toBe(true);
+
+    // Gallery -> card.
+    toggle('p1').click();
+    flush();
+    expect(toggle('p1').getAttribute('aria-pressed')).toBe('true');
+    expect(toggle('p1').textContent!.trim()).toBe('Selected');
+    expect(toggle('p1').querySelector('svg.sf-gallery-actions__check[aria-hidden="true"]')).not.toBeNull();
+    expect(submit('p2').textContent!.trim()).toBe('Submit (1)');
+    expect(submit('p2').hasAttribute('disabled')).toBe(false);
+    const boxes = () => [...el.querySelectorAll('void-checkbox')] as (HTMLElement & { checked: boolean })[];
+    await vi.waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([true, false, false]));
+
+    // Card -> gallery.
+    boxes()[2]!.dispatchEvent(new CustomEvent('void-change', { detail: { checked: true }, bubbles: true, composed: true }));
+    flush();
+    expect(toggle('p3').getAttribute('aria-pressed')).toBe('true');
+    expect(submit('p1').textContent!.trim()).toBe('Submit (2)');
+
+    // Untoggle in the gallery.
+    toggle('p1').click();
+    flush();
+    await vi.waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([false, false, true]));
+    toggle('p2').click();
+    flush();
+    submit('p2').click();
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['B', 'C'] });
+  });
+
+  it('multi: picks survive a rebuild of the card (closing the gallery after a failed send)', async () => {
+    const onAnswer = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const el = await mount({ prompt: multi, attachments: files, onAnswer });
+    await vi.waitFor(() => expect(el.querySelectorAll('void-checkbox')).toHaveLength(3));
+    (bar(el, 'p2').querySelector('void-button[aria-pressed]') as HTMLElement).click();
+    flush();
+    button(bar(el, 'p2'), /^Submit/)!.click();
+    await tick();
+    flush();
+    await vi.waitFor(() => expect(el.querySelectorAll('void-checkbox')).toHaveLength(3));
+    const boxes = () => [...el.querySelectorAll('void-checkbox')] as (HTMLElement & { checked: boolean })[];
+    await vi.waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([false, true, false]));
+    expect(bar(el, 'p2').querySelector('void-button[aria-pressed]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('read-only: no action controls in the bar, only the caption', async () => {
+    const el = await mount({ prompt: single, attachments: files, currentUsername: 'ann', onAnswer: vi.fn() });
+    await vi.waitFor(() => expect(bar(el, 'p1')).not.toBeNull());
+    expect(bar(el, 'p1').textContent).toContain('A: Red');
+    expect(bar(el, 'p1').querySelector('void-button')).toBeNull();
+    expect(bar(el, 'p1').querySelector('void-badge')).toBeNull();
+  });
+
+  it('answered elsewhere: the bar shows whether this option was chosen, with no buttons', async () => {
+    const responses: PromptResponse[] = [{ messageId: 7, responder: 'kazw', choices: ['A', 'C'], respondedAt: '2026-12-16T12:00:00Z' }];
+    const el = await mount({ prompt: multi, attachments: files, responses, onAnswer: vi.fn() });
+    await vi.waitFor(() => expect(bar(el, 'p1')).not.toBeNull());
+    expect(bar(el, 'p1').querySelector('void-badge')?.textContent).toBe('Answered: A');
+    expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
+    expect(el.querySelector('void-image-caption void-button')).toBeNull();
+  });
+
+  it("the question's own video with one option (Approve + Notes): the option's label answers from the bar", async () => {
+    const onAnswer = vi.fn(async () => ({}));
+    const review: Prompt = { kind: 'question', mode: 'single', question: 'Review this cut', options: [{ id: 'A', label: 'Approve' }], for: ['kazw'], other: true, otherLabel: 'Notes', media: 'cut' };
+    const el = await mount({ prompt: review, attachments: [file('cut', 'cut.mp4', 'video/mp4')], onAnswer: onAnswer as never });
+    await vi.waitFor(() => expect(bar(el, 'cut')).not.toBeNull());
+    expect(bar(el, 'cut').textContent).toContain('Review this cut');
+    button(bar(el, 'cut'), 'Approve')!.click();
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
+  });
+
+  it("the question's own picture with several options: caption only", async () => {
+    const el = await mount({ prompt: { ...single, media: 'p3' }, attachments: files, onAnswer: vi.fn() });
+    await vi.waitFor(() => expect(bar(el, 'p3')).not.toBeNull());
+    expect(bar(el, 'p3').querySelector('void-button')).toBeNull();
+    expect(button(bar(el, 'p1'), 'Select A')).toBeDefined();
+  });
+
+  it('option video slides have the same controls', async () => {
+    const onAnswer = vi.fn(async () => ({}));
+    const prompt: Prompt = { ...single, options: [{ id: 'A', label: 'Fast', media: 'v1' }, { id: 'B', label: 'Still', image: 'p1' }] };
+    const el = await mount({ prompt, attachments: [file('v1', 'fast.mp4', 'video/mp4'), files[0]!], onAnswer: onAnswer as never });
+    await vi.waitFor(() => expect(bar(el, 'v1')).not.toBeNull());
+    expect(bar(el, 'v1').tagName.toLowerCase()).toBe('void-player-caption');
+    button(bar(el, 'v1'), 'Select A')!.click();
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
   });
 });

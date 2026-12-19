@@ -521,7 +521,26 @@ interface ImageProps extends FileProps {
   downloadLink?: Link;
   sender?: ViewerSender;
   caption?: string;
+  /** Controls the viewer shows beside the caption (a question's Select and Submit): see {@link ViewerCaption}. */
+  actions?: () => JSX.Element;
   onDownload?: DownloadHandler;
+}
+
+/**
+ * What the viewer shows below a picture or video: its caption and, for a question's option, the controls that answer
+ * from the gallery. Voidable moves the caption element itself into the open viewer and back, so the controls keep their
+ * state and handlers while the gallery is browsed.
+ */
+function ViewerCaption(props: { caption?: string; actions?: () => JSX.Element }) {
+  const text = () => <span class="sf-viewer-caption__text">{props.caption}</span>;
+  return props.actions ? (
+    <div class="sf-viewer-caption__row">
+      {text()}
+      {props.actions()}
+    </div>
+  ) : (
+    text()
+  );
 }
 
 function ImageAttachment(props: ImageProps) {
@@ -585,12 +604,10 @@ function ImageAttachment(props: ImageProps) {
         />
         {/* With the file's name, as a document's: the bar stays where it is while the gallery is browsed. */}
         <Show when={props.sender}>{(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} />}</Show>
-        <Show when={props.caption}>
-          {(caption) => (
-            <void-image-caption class="sf-viewer-caption">
-              <span class="sf-viewer-caption__text">{caption()}</span>
-            </void-image-caption>
-          )}
+        <Show when={props.caption || props.actions}>
+          <void-image-caption class="sf-viewer-caption">
+            <ViewerCaption caption={props.caption} actions={props.actions} />
+          </void-image-caption>
         </Show>
       </void-image>
       <Show when={showFailed()}>
@@ -643,6 +660,8 @@ export function QuestionImage(props: {
   refreshLink?: RefreshLink;
   sender?: ViewerSender;
   caption?: string;
+  /** Controls beside the caption in the viewer: Select or Submit for the option this is the media of. */
+  actions?: () => JSX.Element;
 }) {
   return (
     <div class="sf-question__image">
@@ -655,6 +674,7 @@ export function QuestionImage(props: {
         downloadLink={props.gallery.link(props.attachment.id)}
         sender={props.sender}
         caption={props.caption}
+        actions={props.actions}
         onDownload={(e) => {
           // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
           e.preventDefault();
@@ -677,6 +697,8 @@ export function QuestionVideo(props: {
   refreshLink?: RefreshLink;
   sender?: ViewerSender;
   caption?: string;
+  /** Controls beside the caption in the viewer: Select or Submit for the option this is the media of. */
+  actions?: () => JSX.Element;
 }) {
   let player!: LightboxHost;
   let video!: HTMLVideoElement;
@@ -756,12 +778,10 @@ export function QuestionVideo(props: {
         <Show when={props.sender}>
           {(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} part="player" />}
         </Show>
-        <Show when={props.caption}>
-          {(caption) => (
-            <void-player-caption class="sf-viewer-caption">
-              <span class="sf-viewer-caption__text">{caption()}</span>
-            </void-player-caption>
-          )}
+        <Show when={props.caption || props.actions}>
+          <void-player-caption class="sf-viewer-caption">
+            <ViewerCaption caption={props.caption} actions={props.actions} />
+          </void-player-caption>
         </Show>
       </void-player>
       <Show when={showFailed()}>
