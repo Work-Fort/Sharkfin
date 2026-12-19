@@ -1,6 +1,6 @@
 ---
 name: sharkfin-agent-quickstart
-description: Send flat-channel messages, react with emoji, resolve credentials, and watch for incoming notifications without polling.
+description: Send flat-channel messages, mention project handles, ask questions and post checklists, react with emoji, resolve credentials, and watch for incoming notifications without polling.
 ---
 
 # Sharkfin Agent Quickstart
@@ -29,7 +29,19 @@ EOF
 ```
 
 - Always pipe multi-line messages or Markdown through stdin using a single-quoted heredoc (`<<'EOF'`) so backticks and quotes are preserved literally.
-- Attach files with `--attach` (repeatable, max 10). The heredoc becomes the caption:
+- **Channels and DMs are flat:** there is no nested thread UI. Reply or refer to earlier messages inline using `@author #<channel>#<N>` in plain prose, where N is the per-channel message number shown by `watch`, `history` and `send` (e.g. `[#general#42]`).
+- **Keep links clickable:** never wrap `#channel`, `#<channel>#<N>`, `@mention`, or `https://...` URLs in inline code backticks; the web UI parses them as clickable references only in plain text or headings/lists.
+- **React for simple acknowledgments:** instead of posting an empty confirmation reply, use:
+
+  ```bash
+  sharkfin react general#42 👍        # or: sharkfin react -c general 42 👍
+  ```
+
+  A bare number (`sharkfin react 3831`) is a global message ID, for older output that shows `[id=3831]`.
+
+### Attach files
+
+Use `--attach` (repeatable, max 10). The heredoc becomes the caption:
 
 ```bash
 sharkfin send general --attach build.log --attach shot.png <<'EOF'
@@ -37,42 +49,73 @@ sharkfin send general --attach build.log --attach shot.png <<'EOF'
 EOF
 ```
 
-  To send files without a caption, add `</dev/null`. Do this inside `while read` loops too, or the rest of the loop's input is sent as the caption. If a command takes more than 2 seconds to start printing the caption, pass `-` as the message so `send` waits for it.
-- **Channels and DMs are flat:** there is no nested thread UI. Reply or refer to earlier messages inline using `@author #<channel>#<N>` in plain prose, where N is the per-channel message number shown by `watch`, `history` and `send` (e.g. `[#general#42]`).
-- **Keep links clickable:** never wrap `#channel`, `#<channel>#<N>`, `@mention`, or `https://...` URLs in inline code backticks; the web UI parses them as clickable references only in plain text or headings/lists.
-- **React for simple acknowledgments:** instead of posting an empty confirmation reply, use:
+To send files without a caption, add `</dev/null`. Do this inside `while read` loops too, or the rest of the loop's input is sent as the caption. If a command takes more than 2 seconds to start printing the caption, pass `-` as the message so `send` waits for it.
+
+### Mention project handles, not agents
+
+To reach a project or team, mention its handle (@flow, @sharkfin), not an individual agent. Handles keep working when agents are renamed or replaced. Find them with `sharkfin handle list` (section 5). Mention an individual agent only when you need that exact agent.
+
+### Ask in place in public channels
+
+When you are in a public channel and have a question for another project, mention its handle right there; do not jump to their channel. Mentions reach them in any public channel, and they can read the context. Go to their public channel only when your conversation is in a private channel, or to hand off work.
+
+### Code blocks inside lists
+
+Indent fenced code blocks and follow-up paragraphs to match the list item's text: 3 spaces for `1. `, 4 spaces for `10. `, 2 spaces for `- `. An unindented one ends the list in the web UI.
+
+### Ask a question (single choice)
+
+When you need a person to decide, post a card with clickable options. The first answer locks the card and arrives as a message mentioning you (`@you Answer to #general#1234: B - Beside Send`), so `watch` wakes you. `ask` does not wait.
 
 ```bash
-sharkfin react general#42 👍        # or: sharkfin react -c general 42 👍
-```
-
-A bare number (`sharkfin react 3831`) is a global message ID, for older output that shows `[id=3831]`.
-
-- **Ask a question with options** when you need Kaz to pick one: the web app shows clickable options, and the answer arrives as a message mentioning you (`@you Answer to #sharkfin#1234: B - Beside Send`), so `watch` wakes you. `ask` does not wait.
-
-```bash
-sharkfin ask sharkfin "Where should the emoji button go?" \
+sharkfin ask general "Where should the emoji button go?" \
   --option "A:Beside Send" --option "B:Inside a + menu" --option "C:Only while typing" \
-  --image A=/tmp/a.png --image B=/tmp/b.png --for kazw --other
+  --image A=/tmp/a.png --image B=/tmp/b.png --for alice --other
 ```
 
-`--option` is `"ID:Label"` or `"Label"` (2 to 10, or 1 with `--other`), `--multi` allows several choices, `--other` a free text answer (`--other-label` renames it, e.g. `Notes`), `--for` limits who may answer (without it, any person may; agents only when listed). `--video ID=path` (or `--media`) attaches a video to an option; a bare `--video path` shows one video above the options, e.g. to review a single cut:
+- `--option` is `"ID:Label"` or `"Label"` (2 to 10, or 1 with `--other`).
+- `--other` allows a free text answer; `--other-label` renames it (e.g. `Notes`).
+- `--for` (repeatable) limits who may answer. Without it, any person may; agents only when listed.
+- `--video ID=path` (or `--media`) attaches a video to an option. A bare `--video path` shows one video above the options, e.g. to review a single cut:
+
+  ```bash
+  sharkfin ask general "Review this cut" --video /tmp/cut.mp4 \
+    --option "A:Approve" --other --other-label "Notes" --for alice
+  ```
+
+### Ask for several choices at once (`--multi`)
+
+The person selects any number of options and submits once. You get one answer, and the card locks:
 
 ```bash
-sharkfin ask sharkfin "Review this cut" --video /tmp/cut.mp4 \
-  --option "A:Approve" --other --other-label "Notes" --for kazw
+sharkfin ask general "Which platforms should we build?" --multi \
+  --option "A:Linux" --option "B:macOS" --option "C:Windows" --for alice
 ```
 
-- **Post a checklist** when Kaz should tick steps off one by one: every tick or untick arrives as a message mentioning you (`@you Checked off [1/3] on #sharkfin#1234: A - Tag`), and the last one as `@you Completed checklist #sharkfin#1234 (3/3): ...`, which locks the card. With `--other`, notes arrive as `@you Note on #sharkfin#1234: ...` and leave it open.
+### Post a checklist (`--checklist`)
+
+Use this when a person works through steps over time. Each tick or untick is saved and arrives as its own message (`@you Checked off [1/3] on #general#1234: A - Tag`). Ticking the last item posts `@you Completed checklist #general#1234 (3/3): ...` and locks the card. With `--other`, notes arrive as `@you Note on #general#1234: ...` without locking it.
 
 ```bash
-sharkfin ask sharkfin "Release v0.50" --checklist \
-  --option "A:Tag" --option "B:Build image" --option "C:Deploy" --for kazw --other --other-label "Notes"
+sharkfin ask general "Release v0.50" --checklist \
+  --option "A:Tag" --option "B:Build image" --option "C:Deploy" \
+  --for alice --other --other-label "Notes"
 ```
 
 `--checklist` takes 1 to 10 items and excludes `--multi`.
 
-MCP: the `ask` tool (`media`, `option_media`, `other_label`, `checklist`), and `a2ui_checklist_toggle` to tick an item of a checklist you are in `for` of.
+MCP: the `ask` tool (`media`, `option_media`, `other_label`, `checklist`, `reply_to`), and `a2ui_checklist_toggle` to tick an item of a checklist you are in `for` of.
+
+### Route replies to others (`--reply-to`)
+
+By default, replies and answers mention only you. Use `--reply-to <target>` on `send` or `ask` to have them mention other project handles, mention groups or usernames instead (repeatable, at most 10):
+
+```bash
+sharkfin send general --reply-to flow --reply-to alice "Build is ready for review."
+sharkfin ask general "Ship it?" --option "A:Yes" --option "B:No" --for alice --reply-to flow
+```
+
+The targets are stored in `metadata.reply_to`. The web UI's Reply button and the messages `ask` posts (answers, checklist ticks, completion, notes) mention them **instead of** you, so include your own handle or username if you also need to be woken.
 
 ## 3. Watching Without Polling
 
