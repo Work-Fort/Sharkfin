@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import '@voidable/theme';
 import '@voidable/theme/themes/aurora.css';
-import { VoidDrawer } from '@voidable/ui';
+import '@voidable/ui';
 import './styles/chat.css';
-
-// Voidable 0.44.0 defines <void-drawer> in a shared chunk its package.json does not list under
-// `sideEffects`, so a bare `import '@voidable/ui'` lets the bundler drop it and the mobile conversations
-// drawer never upgrades. Using the class keeps the chunk (and its define) in the build.
-if (!customElements.get('void-drawer')) customElements.define('void-drawer', VoidDrawer);
 
 import { Match, Show, Switch, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render } from '@solidjs/web';

@@ -9,6 +9,7 @@ import {
 } from '../lib/markdown';
 import { parseInAppPermalink, type DeepLinkTarget } from '../lib/deeplink';
 import { CodeBlock } from './code-block';
+import { MermaidBlock } from './mermaid-block';
 import { domEvent } from '../lib/void-events';
 
 /** Draws a text run; `inLink` is set inside a link, which must hold no other link. */
@@ -25,6 +26,9 @@ export interface MarkdownContentProps {
   /** The tighter spacing of a message; on by default. */
   compact?: boolean;
 }
+
+/** A fence whose info string is `mermaid` draws as a diagram. */
+const isMermaid = (lang?: string) => /^mermaid$/i.test(lang?.trim() ?? '');
 
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
@@ -194,7 +198,11 @@ function BlockList(props: {
             )}
           </Match>
           <Match when={block.type === 'code_block' && block}>
-            {(b) => <CodeBlock code={b().code} language={b().lang} />}
+            {(b) => (
+              <Show when={isMermaid(b().lang)} fallback={<CodeBlock code={b().code} language={b().lang} />}>
+                <MermaidBlock code={b().code} />
+              </Show>
+            )}
           </Match>
           <Match when={block.type === 'blockquote' && block}>
             {(b) => (

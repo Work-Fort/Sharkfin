@@ -50,3 +50,10 @@
   color: var(--void-color-text);
   white-space: pre;
 }
+
+/* MermaidBlock: <void-mermaid> keeps its own Voidable box and controls; it only has to stay inside the
+   message, like the code block and table beside it, and its source lines up with a code block's. */
+.void-md__mermaid {
+  --void-mermaid-padding: var(--void-space-3, 0.75rem);
+  max-width: 100%;
+}
