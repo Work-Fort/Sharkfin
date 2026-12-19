@@ -7,11 +7,6 @@ import { formatPastedPermalink } from '../lib/deeplink';
 import { clearDraft, loadDraft, restoredDraft, saveDraft } from '../lib/drafts';
 import { forgetCaret, recordedCaret, rememberCaret } from '../lib/caret-memory';
 import {
-  formatElapsed,
-  getWorkFortVoice,
-  type DictationStatus,
-} from '../lib/voice';
-import {
   applyCompletion,
   detectTrigger,
   filterChannels,
@@ -132,19 +127,6 @@ export function InputBar(props: InputBarProps) {
   const [isTouchInput, setIsTouchInput] = createSignal(touchInput);
   const [isNarrowViewport, setIsNarrowViewport] = createSignal(detectCompactViewport());
   const maxRows = () => (isTouchInput() || isNarrowViewport() ? 3 : 5);
-  const voiceApi = getWorkFortVoice();
-  const [voiceAvailable] = createSignal(Boolean(voiceApi));
-  const [voiceStatus, setVoiceStatus] = createSignal<DictationStatus | null>(
-    voiceApi ? voiceApi.getStatus() : null,
-  );
-
-  const isListening = () => voiceStatus()?.state === 'listening';
-  const isBusy = () => {
-    const state = voiceStatus()?.state;
-    return state === 'downloading' || state === 'loading' || state === 'transcribing';
-  };
-  /** Dictation is doing something the user must see (and be able to stop) even with the toolbar closed. */
-  const dictationActive = () => isListening() || isBusy() || voiceStatus()?.state === 'error';
   const [toolbarOpen, setToolbarOpen] = createSignal(false);
   const [emojiOpen, setEmojiOpen] = createSignal(false);
   let emojiPopover: (HTMLElement & { open?: boolean }) | undefined;
@@ -161,21 +143,6 @@ export function InputBar(props: InputBarProps) {
     'void-open': () => setEmojiOpen(true),
     'void-close': () => setEmojiOpen(false),
   });
-  const voiceButtonLabel = () => {
-    switch (voiceStatus()?.state) {
-      case 'listening':
-        return 'Stop dictation';
-      case 'downloading':
-        return `Downloading voice model (${Math.round(voiceStatus()?.progress ?? 0)}%)`;
-      case 'loading':
-        return 'Loading voice model';
-      case 'transcribing':
-        return 'Transcribing dictation';
-      default:
-        return 'Start voice dictation';
-    }
-  };
-
   const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
   const files = () => props.uploads?.items(props.channel) ?? [];
   const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
@@ -725,15 +692,11 @@ export function InputBar(props: InputBarProps) {
     mqlTouch?.addEventListener?.('change', onPointerChange);
     mqlFine?.addEventListener?.('change', onPointerChange);
     mqlNarrow?.addEventListener?.('change', onViewportChange);
-    const unsubscribeVoice = voiceApi?.subscribe((status) => {
-      setVoiceStatus(status);
-    });
 
     return () => {
       mqlTouch?.removeEventListener?.('change', onPointerChange);
       mqlFine?.removeEventListener?.('change', onPointerChange);
       mqlNarrow?.removeEventListener?.('change', onViewportChange);
-      unsubscribeVoice?.();
     };
   });
 
@@ -751,102 +714,8 @@ export function InputBar(props: InputBarProps) {
     </void-button>
   );
 
-  const renderMic = (inBar: boolean) => (
-    <button
-      type="button"
-      class={`sf-voice-btn${inBar ? ' sf-voice-btn--tool' : ''}${
-        isListening()
-          ? ' sf-voice-btn--listening'
-          : isBusy()
-            ? ' sf-voice-btn--busy'
-            : voiceStatus()?.state === 'error'
-              ? ' sf-voice-btn--error'
-              : ''
-      }`}
-      aria-label={voiceButtonLabel()}
-      aria-pressed={isListening() ? 'true' : 'false'}
-      disabled={isBusy()}
-      onMouseDown={(e: MouseEvent) => e.preventDefault()}
-      onClick={() => voiceApi?.toggle({ target: composeEl })}
-    >
-      <Show
-        when={isListening()}
-        fallback={
-          <Show
-            when={isBusy()}
-            fallback={
-              <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.5" />
-                <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2.25M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-            }
-          >
-            <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="4" cy="8" r="1.25" fill="currentColor" />
-              <circle cx="8" cy="8" r="1.25" fill="currentColor" />
-              <circle cx="12" cy="8" r="1.25" fill="currentColor" />
-            </svg>
-          </Show>
-        }
-      >
-        <svg class="sf-voice-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-        </svg>
-      </Show>
-    </button>
-  );
-
   return (
-    <div
-      class="sf-input"
-      data-wf-voice={voiceAvailable() ? 'custom' : undefined}
-    >
-      <Show when={voiceAvailable() && voiceStatus() && voiceStatus()!.state !== 'idle'}>
-        {(() => {
-          const st = () => voiceStatus()!;
-          return (
-            <div
-              class={`sf-voice-status${st().state === 'error' ? ' sf-voice-status--error' : ''}`}
-              role="status"
-              aria-live="polite"
-            >
-              <Show when={st().state === 'downloading'}>
-                <span>Downloading voice model… {Math.round(st().progress)}%</span>
-              </Show>
-              <Show when={st().state === 'loading'}>
-                <span>Loading voice model…</span>
-              </Show>
-              <Show when={st().state === 'listening'}>
-                <span class="sf-voice-dot" aria-hidden="true" />
-                <span>Listening · {formatElapsed(st().elapsedMs)}</span>
-                <div class="sf-voice-meter" aria-hidden="true">
-                  <div
-                    class="sf-voice-meter__fill"
-                    style={{ '--sf-voice-level': String(Math.max(0, Math.min(1, st().level))) }}
-                  />
-                </div>
-                <Show when={voiceApi?.cancel}>
-                  <void-spacer />
-                  <void-button
-                    size="sm"
-                    variant="ghost"
-                    onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                    ref={voidEvents('void-button', { 'void-click': () => voiceApi?.cancel?.() })}
-                  >
-                    Cancel
-                  </void-button>
-                </Show>
-              </Show>
-              <Show when={st().state === 'transcribing'}>
-                <span>Transcribing…</span>
-              </Show>
-              <Show when={st().state === 'error'}>
-                <span>{st().error || 'Dictation error'}</span>
-              </Show>
-            </div>
-          );
-        })()}
-      </Show>
+    <div class="sf-input">
       <Show when={refusals().length > 0}>
         <void-alert class="sf-upload-error" color="error">
           <void-alert-description>
@@ -1007,7 +876,6 @@ export function InputBar(props: InputBarProps) {
             open={isOpen()}
             prop:open={isOpen()}
             enterkeyhint={isTouchInput() ? 'enter' : undefined}
-            data-wf-voice={voiceAvailable() ? 'custom' : undefined}
             allow-empty={canSendFilesOnly()}
             prop:keys={isTouchInput() ? { send: [] } : null}
           >
@@ -1091,11 +959,9 @@ export function InputBar(props: InputBarProps) {
                     </Show>
                   </void-popover-content>
                 </void-popover>
-                <Show when={voiceAvailable()}>{renderMic(true)}</Show>
               </void-toolbar>
             </void-compose-input-toolbar>
             <void-compose-input-actions>
-              <Show when={voiceAvailable() && !toolbarOpen() && dictationActive()}>{renderMic(false)}</Show>
               <Show when={canAttach()}>
                 <void-dropzone-trigger>
                   <button

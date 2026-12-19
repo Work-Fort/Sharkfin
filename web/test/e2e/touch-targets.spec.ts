@@ -25,7 +25,7 @@ async function post(token: string, channel: string, body: string): Promise<numbe
 const FIRST = 'Thumb test opener';
 const CONTINUED = 'Thumb test follow-up with reactions';
 
-/** Two messages from one poster, so the second is a continuation (with Read aloud in its bar), carrying reactions. */
+/** Two messages from one poster, so the second is a continuation, carrying reactions. */
 async function seededChannel(): Promise<string> {
   const { reader, poster } = tokens();
   const channel = await channelWith(getConfig(), 'thumbs', [reader, poster]);
@@ -102,9 +102,9 @@ test.describe('on a phone', () => {
     const bar = msg.locator('.sf-msg__actions');
     await expect(bar).toBeVisible();
 
-    // Read aloud + Add reaction + Copy + Reply.
+    // Add reaction + Copy + Reply.
     const buttons = barButtons(msg);
-    await expect(buttons).toHaveCount(4);
+    await expect(buttons).toHaveCount(3);
     const list = await boxes(buttons);
     if (coarse) {
       for (const [i, b] of list.entries()) {
