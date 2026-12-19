@@ -73,6 +73,7 @@ func newSendMessageTool() mcp.Tool {
 		mcp.WithString("message", mcp.Description("Message text (UTF-8). Required unless attachment_ids is given.")),
 		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<seq>)")),
 		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...}). Your published identity metadata is added as sender_metadata unless you set that key")),
+		mcp.WithArray("reply_to", mcp.Description("Who replies should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 	)
 }
@@ -323,6 +324,7 @@ func newAskTool() mcp.Tool {
 		mcp.WithBoolean("checklist", mcp.Description("Post a stateful checklist (1 to 10 items, ticked one by one; every tick mentions you and the card locks when all are done). Excludes multi")),
 		mcp.WithBoolean("other", mcp.Description("Allow a free text answer (notes on a checklist)")),
 		mcp.WithArray("for", mcp.Description("Usernames who may answer (default: any person in the channel)"), mcp.WithStringItems()),
+		mcp.WithArray("reply_to", mcp.Description("Who the answers should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.Description("Uploaded attachments to send with the question"), mcp.WithStringItems()),
 		mcp.WithArray("images", mcp.Description(`Option pictures as "ID=attachment_id" (the attachment must be in attachment_ids)`), mcp.WithStringItems()),
 		mcp.WithArray("option_media", mcp.Description(`Option videos or pictures as "ID=attachment_id" (the attachment must be in attachment_ids; an option has an image or media, not both)`), mcp.WithStringItems()),

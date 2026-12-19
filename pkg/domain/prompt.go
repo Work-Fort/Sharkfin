@@ -417,9 +417,10 @@ func AnswerSummary(p Prompt, choices []string, other *string) string {
 	return strings.Join(parts, ", ")
 }
 
-// AnswerBody is the text of the answer message.
-func AnswerBody(asker, channel string, seq int64, summary string) string {
-	return fmt.Sprintf("@%s Answer to #%s#%d: %s", asker, channel, seq, summary)
+// AnswerBody is the text of the answer message. mention is the
+// FormatReplyMentionPrefix of the question message.
+func AnswerBody(mention, channel string, seq int64, summary string) string {
+	return fmt.Sprintf("%s Answer to #%s#%d: %s", mention, channel, seq, summary)
 }
 
 // RejectReservedMetadata fails when a client-supplied metadata object sets a

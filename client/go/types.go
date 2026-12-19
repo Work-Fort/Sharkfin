@@ -279,6 +279,10 @@ type SendOpts struct {
 	// non-nil slice notifies nobody. RESTClient only; Client returns
 	// ErrUnsupported.
 	Mentions []string
+	// ReplyTo names who replies to the message (the web Reply button)
+	// should mention instead of the sender: usernames, mention groups or
+	// project handles (at most 10). Stored as metadata.reply_to.
+	ReplyTo []string `json:"reply_to,omitempty"`
 }
 
 // UploadOpts are optional parameters for UploadAttachment.
@@ -362,6 +366,9 @@ type AskOpts struct {
 	Other         bool     `json:"other,omitempty"`
 	For           []string `json:"for,omitempty"`
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	// ReplyTo names who the answers (and checklist ticks and notes)
+	// mention instead of the asker (at most 10).
+	ReplyTo []string `json:"reply_to,omitempty"`
 }
 
 // Prompt is a question as stored by the server (metadata key a2ui_prompt).

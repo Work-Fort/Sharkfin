@@ -32,10 +32,10 @@ func TestChecklistTexts(t *testing.T) {
 	if got, want := PromptBody(p), "@kazw Steps\n- [ ] A: Tag\n- [ ] B: Deploy"; got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}
-	if got := ChecklistTickBody("asker", "rel", 3, p.Options[1], false, 0, 2); got != "@asker Unchecked [0/2] on #rel#3: B - Deploy" {
+	if got := ChecklistTickBody("@asker", "rel", 3, p.Options[1], false, 0, 2); got != "@asker Unchecked [0/2] on #rel#3: B - Deploy" {
 		t.Errorf("untick = %q", got)
 	}
-	if got := ChecklistCompleteBody("asker", "rel", 3, p); got != "@asker Completed checklist #rel#3 (2/2): A - Tag, B - Deploy" {
+	if got := ChecklistCompleteBody("@asker", "rel", 3, p); got != "@asker Completed checklist #rel#3 (2/2): A - Tag, B - Deploy" {
 		t.Errorf("complete = %q", got)
 	}
 	state := []ChecklistItemState{{ItemID: "B", Checked: true, CheckedAt: time.Now()}, {ItemID: "A"}, {ItemID: "Z", Checked: true}}

@@ -47,6 +47,9 @@ type askRequest struct {
 	// SenderMetadata, when set, replaces the asker's identity metadata in
 	// the question's sender_metadata snapshot (per-process model/harness).
 	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
+	// ReplyTo names who the answers mention instead of the asker (users,
+	// mention groups or project handles).
+	ReplyTo []string `json:"reply_to,omitempty"`
 }
 
 // askResult is the posted question.
@@ -170,6 +173,9 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	if base, err = domain.ApplyReplyTo(base, req.ReplyTo); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 	metaStr, err := domain.PromptMetadata(base, prompt)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
@@ -248,7 +254,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	}
 
 	summary := domain.AnswerSummary(prompt, choices, other)
-	body := domain.AnswerBody(msg.From, ch.Name, msg.Seq, summary)
+	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, summary)
 	metadata, err := answerMetadata(identity, msg, choices, other)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
@@ -502,7 +508,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	var reply *domain.NewMessage
 	var mentionUsernames, mentionIDs []string
 	if !silent {
-		body := fmt.Sprintf("@%s Resolved #%s#%d by @%s: %s", msg.From, ch.Name, msg.Seq, actor.Username,
+		body := fmt.Sprintf("%s Resolved #%s#%d by @%s: %s", domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, actor.Username,
 			strings.ReplaceAll(summary, "\n", " "))
 		if source != "" {
 			body += " (via " + source + ")"

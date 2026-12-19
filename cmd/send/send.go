@@ -35,10 +35,14 @@ type sendOptions struct {
 	format          string
 	clientVersion   string
 	senderMetadata  string
+	replyTo         []string
 	stdin           io.Reader
 	out             io.Writer
 	errOut          io.Writer
 }
+
+// replyToFlagUsage documents --reply-to on send and ask.
+const replyToFlagUsage = "Who replies should mention instead of you: a user, mention group or project handle (repeatable, max 10)"
 
 // NewSendCmd creates the send subcommand for posting messages to a channel via REST.
 func NewSendCmd() *cobra.Command {
@@ -131,6 +135,7 @@ EOF`,
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
 	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption (argument or stdin) is optional when attaching.")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
+	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, replyToFlagUsage)
 
 	return cmd
 }
@@ -143,6 +148,10 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if (opts.clientCert != "") != (opts.clientKey != "") {
 		return errors.New("--client-cert and --client-key must be set together")
+	}
+	replyTo, err := domain.NormalizeReplyTo(opts.replyTo)
+	if err != nil {
+		return fmt.Errorf("--reply-to: %w", err)
 	}
 	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
 	if err != nil {
@@ -182,6 +191,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if senderMeta != nil {
 		payload["metadata"] = map[string]any{domain.SenderMetadataKey: senderMeta}
+	}
+	if len(replyTo) > 0 {
+		payload["reply_to"] = replyTo
 	}
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {

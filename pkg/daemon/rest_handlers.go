@@ -662,6 +662,9 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		// Mentions, when present, replaces parsing mentions from Body. Raw so
 		// that null is rejected instead of silently re-enabling body parsing.
 		Mentions json.RawMessage `json:"mentions"`
+		// ReplyTo names who replies to this message mention instead of
+		// the sender (stored as metadata.reply_to).
+		ReplyTo []string `json:"reply_to"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
@@ -701,6 +704,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		metadataStr = &s
 	}
 	if metadataStr, err = domain.StampSenderMetadata(metadataStr, identity.Metadata); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if metadataStr, err = domain.ApplyReplyTo(metadataStr, req.ReplyTo); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

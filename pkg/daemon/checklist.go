@@ -101,10 +101,11 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 		ids, names := resolveMentions(p.store, ch.ID, identity.ID, body)
 		return mentions{ids, names}
 	}
-	tickMentions := resolve(domain.ChecklistTickBody(msg.From, ch.Name, msg.Seq, item, checked, 0, 0))
+	replyMention := domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata))
+	tickMentions := resolve(domain.ChecklistTickBody(replyMention, ch.Name, msg.Seq, item, checked, 0, 0))
 	var completeMentions mentions
 	if checked {
-		completeMentions = resolve(domain.ChecklistCompleteBody(msg.From, ch.Name, msg.Seq, prompt))
+		completeMentions = resolve(domain.ChecklistCompleteBody(replyMention, ch.Name, msg.Seq, prompt))
 	}
 	var mentionIDs, mentionUsernames []string
 	res, err := p.store.ToggleChecklistItem(domain.ChecklistToggle{
@@ -123,7 +124,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 			case checked && done >= total:
 				action = "complete"
 				m = completeMentions
-				body = domain.ChecklistCompleteBody(msg.From, ch.Name, msg.Seq, prompt)
+				body = domain.ChecklistCompleteBody(replyMention, ch.Name, msg.Seq, prompt)
 				summary := domain.ChecklistCompleteSummary(prompt)
 				answer = &domain.NewPromptAnswer{
 					MessageID:           msg.ID,
@@ -133,10 +134,10 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 					OtherText:           &summary,
 				}
 			case checked:
-				body = domain.ChecklistTickBody(msg.From, ch.Name, msg.Seq, item, true, done, total)
+				body = domain.ChecklistTickBody(replyMention, ch.Name, msg.Seq, item, true, done, total)
 			default:
 				action = "uncheck"
-				body = domain.ChecklistTickBody(msg.From, ch.Name, msg.Seq, item, false, done, total)
+				body = domain.ChecklistTickBody(replyMention, ch.Name, msg.Seq, item, false, done, total)
 			}
 			metadata, err := checklistEventMetadata(identity, msg, map[string]any{
 				"action": action, "item_id": item.ID, "checked": checked, "done": done, "total": total,
@@ -222,7 +223,7 @@ func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.I
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
-	body := domain.ChecklistNoteBody(msg.From, ch.Name, msg.Seq, note)
+	body := domain.ChecklistNoteBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, note)
 	metadata, err := checklistEventMetadata(identity, msg, map[string]any{"action": "note", "other_text": note})
 	if err != nil {
 		return nil, http.StatusInternalServerError, err

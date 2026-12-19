@@ -19,7 +19,7 @@ import {
   formatTimestampTooltip,
   initialsFor,
 } from '../lib/date';
-import { buildMessagePermalink, formatReplyReference, type DeepLinkTarget } from '../lib/deeplink';
+import { buildMessagePermalink, formatReplyReference, parseReplyTo, type DeepLinkTarget } from '../lib/deeplink';
 import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
@@ -286,6 +286,12 @@ export function Message(props: MessageProps) {
   );
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
+  const replyTo = createMemo(() => parseReplyTo(props.metadata));
+  // Offer a sender-only reply when reply_to routes elsewhere.
+  const replyToOthers = createMemo(() => {
+    const targets = replyTo();
+    return targets.length > 0 && !(targets.length === 1 && targets[0].toLowerCase() === props.from.toLowerCase());
+  });
   const questionMedia = createMemo(() => questionMediaIds(question()));
   /** Files outside the question's pictures and videos (those sit in the card). */
   const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
@@ -736,6 +742,8 @@ export function Message(props: MessageProps) {
                       'void-select': (e) => {
                         const action = e.detail?.value;
                         if (action === 'insert' && props.onInsertReference) {
+                          props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef(), replyTo()));
+                        } else if (action === 'insert-sender' && props.onInsertReference) {
                           props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
                         } else if (action === 'copy') {
                           copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
@@ -748,6 +756,9 @@ export function Message(props: MessageProps) {
                     <void-menu-content>
                       <Show when={props.onInsertReference}>
                         <void-menu-item value="insert">Put in message</void-menu-item>
+                        <Show when={replyToOthers()}>
+                          <void-menu-item value="insert-sender">Reply to @{props.from} only</void-menu-item>
+                        </Show>
                       </Show>
                       <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
                       <Show when={props.onShowInfo}>

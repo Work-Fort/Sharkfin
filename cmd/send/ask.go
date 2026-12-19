@@ -53,6 +53,9 @@ path shows it above the options (one at most), e.g. a cut to review.
 --for limits who may answer (repeatable); without it any person may answer
 (agents only when listed in --for).
 
+--reply-to (repeatable) makes the answers, ticks and notes mention those
+users, mention groups or project handles instead of you, e.g. --reply-to flow.
+
 --checklist posts a stateful checklist instead (1 to 10 items; excludes
 --multi). Items are ticked one by one; every tick or untick is posted as a
 message that mentions you ("@you Checked off [1/3] on #channel#seq: A - Tag"),
@@ -110,6 +113,7 @@ checked. With --other, notes can be sent without locking the checklist.`,
 	flags.StringVar(&opts.otherLabel, "other-label", "", `Label of the free text answer (default "Other"), e.g. "Notes"`)
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
+	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, "Who the answers, ticks and notes mention instead of you: a user, mention group or project handle (repeatable, max 10)")
 	return cmd
 }
 
@@ -226,6 +230,10 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 		return errors.New("--other-label needs --other")
 	}
 	options := plan.options
+	replyTo, err := domain.NormalizeReplyTo(opts.replyTo)
+	if err != nil {
+		return fmt.Errorf("--reply-to: %w", err)
+	}
 	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
 	if err != nil {
 		return err
@@ -281,6 +289,9 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	}
 	if senderMeta != nil {
 		payload[domain.SenderMetadataKey] = senderMeta
+	}
+	if len(replyTo) > 0 {
+		payload["reply_to"] = replyTo
 	}
 	reqBytes, _ := json.Marshal(payload)
 	endpoint, err := buildAPIURL(opts.addr, useTLS, "/api/v1/channels/"+url.PathEscape(channel)+"/ask")

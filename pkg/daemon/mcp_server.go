@@ -412,6 +412,9 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if metadata, err = domain.ApplyReplyTo(metadata, req.GetStringSlice("reply_to", nil)); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 
 	msgID, msgSeq, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
@@ -1300,6 +1303,7 @@ func mcpAskRequest(args map[string]any) (askRequest, string) {
 		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
 		Media:         strings.TrimSpace(req.GetString("media", "")),
 		OtherLabel:    req.GetString("other_label", ""),
+		ReplyTo:       req.GetStringSlice("reply_to", nil),
 	}
 	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
 		ask.SenderMetadata = json.RawMessage(sm)
