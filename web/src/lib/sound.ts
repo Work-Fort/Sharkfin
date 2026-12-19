@@ -123,6 +123,54 @@ export function watchHostNotificationsMuted(): () => void {
   };
 }
 
+/**
+ * Scope's host sound bridge. Scope installs a frozen `window.__WORKFORT_SOUNDS__`
+ * whose `play(service, key)` plays the sound Sharkfin advertises under
+ * `notification_sounds[key]` in its /ui/health manifest, applying per-app
+ * overrides, mute/quiet hours and cooldown in one place (foreground and
+ * background). Absent in standalone mode or on older Scope builds.
+ */
+export interface WorkFortSoundBridge {
+  handlesBackground?: boolean;
+  play?: (service: string, key: string) => unknown;
+}
+
+const SOUND_SERVICE = 'sharkfin';
+
+/** Maps a chime kind to its ServiceManifest.notification_sounds key. */
+const SOUND_KEYS: Record<NotificationSoundKind, string> = {
+  message: 'default',
+  mention: 'urgent',
+};
+
+/** Returns Scope's sound bridge when it exposes a callable `play`, else null. */
+function getSoundBridge(): (WorkFortSoundBridge & { play: (service: string, key: string) => unknown }) | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as { __WORKFORT_SOUNDS__?: unknown }).__WORKFORT_SOUNDS__;
+  if (!bridge || typeof bridge !== 'object') return null;
+  const play = (bridge as WorkFortSoundBridge).play;
+  return typeof play === 'function' ? (bridge as WorkFortSoundBridge & { play: typeof play }) : null;
+}
+
+/**
+ * Plays `kind` through Scope's bridge. Returns false (so the caller falls back
+ * to local synthesis) only when there is no bridge or `play` throws
+ * synchronously; async rejections are swallowed.
+ */
+function playViaBridge(kind: NotificationSoundKind): boolean {
+  const bridge = getSoundBridge();
+  if (!bridge) return false;
+  try {
+    const result = bridge.play(SOUND_SERVICE, SOUND_KEYS[kind]);
+    if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+      (result as PromiseLike<unknown>).then(undefined, () => {});
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let sharedCtx: AudioContext | null = null;
 let sharedPulseWave: PeriodicWave | null = null;
 let lastPlayedAt = 0;
@@ -177,6 +225,8 @@ export function initSoundUnlock(): () => void {
     return () => {};
   }
   const unlock = () => {
+    // Scope's bridge plays the sounds; a local context would only sit idle.
+    if (getSoundBridge()) return;
     const ctx = getOrCreateAudioContext();
     if (ctx) void resumeContext(ctx);
   };
@@ -245,7 +295,11 @@ function scheduleTone(
   osc.stop(opts.startTime + opts.duration + 0.01);
 }
 
-/** Synthesizes and plays a D-Dorian 8-bit chiptune notification chime. */
+/**
+ * Plays a notification chime: through Scope's sound bridge when present (no
+ * local AudioContext, so no double chime), else by synthesizing the D-Dorian
+ * 8-bit chiptune locally.
+ */
 export function playNotificationSound(
   kind: NotificationSoundKind,
   opts?: { force?: boolean },
@@ -259,6 +313,12 @@ export function playNotificationSound(
     if (elapsed < COOLDOWN_MS && !(kind === 'mention' && lastPlayedKind === 'message')) {
       return false;
     }
+  }
+
+  if (playViaBridge(kind)) {
+    lastPlayedAt = nowMs;
+    lastPlayedKind = kind;
+    return true;
   }
 
   const ctx = getOrCreateAudioContext();

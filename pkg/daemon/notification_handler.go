@@ -43,6 +43,9 @@ type notificationPayload struct {
 	Urgency     string `json:"urgency"` // "passive" or "active"
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
+	// Sound is a ServiceManifest.notification_sounds key: "urgent" for
+	// active, "default" for passive notifications.
+	Sound string `json:"sound,omitempty"`
 	// Attachments are metadata only (no URLs) to keep watch output lean;
 	// clients fetch URLs on demand.
 	Attachments []attachmentBrief `json:"attachments,omitempty"`
@@ -547,6 +550,23 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 // everything. DMs, @mentions and alerts stay active unless the mode is none
 // or the channel is muted.
 func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+	n, chID := h.classifyNotificationUrgency(msg, username, identityID, mode, wantFull)
+	if n != nil {
+		n.Sound = notificationSoundFor(n.Urgency)
+	}
+	return n, chID
+}
+
+// notificationSoundFor maps a notification urgency to the
+// ServiceManifest.notification_sounds key Scope plays for it.
+func notificationSoundFor(urgency string) string {
+	if urgency == "active" {
+		return "urgent"
+	}
+	return "default"
+}
+
+func (h *WSHandler) classifyNotificationUrgency(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
 	if mode == domain.NotifyModeNone {
 		return nil, 0
 	}

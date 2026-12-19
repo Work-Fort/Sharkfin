@@ -36,7 +36,7 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 	}
 	body := rec.Body.Bytes()
 
-	want := `{"name":"sharkfin","label":"Chat","route":"/chat","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok"}`
+	want := `{"name":"sharkfin","label":"Chat","route":"/chat","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok","notification_sounds":{"default":"/ui/sounds/default.wav","urgent":"/ui/sounds/urgent.wav"}}`
 	var got, wantV any
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("decode: %v (%s)", err, body)
@@ -68,6 +68,15 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 	if m.UiHash != nil || m.Metadata != nil || m.SetupMode || m.AdminOnly || m.Display != "" {
 		t.Fatalf("unexpected optional fields set: %v", &m)
 	}
+	sounds := m.GetNotificationSounds()
+	if len(sounds) != 2 || sounds["default"] != "/ui/sounds/default.wav" || sounds["urgent"] != "/ui/sounds/urgent.wav" {
+		t.Fatalf("notification_sounds = %v", sounds)
+	}
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(body, &raw)
+	if _, ok := raw["notificationSounds"]; ok {
+		t.Fatalf("notification_sounds must be snake_case: %s", body)
+	}
 }
 
 func TestUIHealthOmitsEmptyVersionAndHash(t *testing.T) {
@@ -81,7 +90,7 @@ func TestUIHealthOmitsEmptyVersionAndHash(t *testing.T) {
 			t.Errorf("key %q must be omitted, body: %s", k, rec.Body.String())
 		}
 	}
-	for _, k := range []string{"status", "name", "label", "route", "ws_paths", "notification_path"} {
+	for _, k := range []string{"status", "name", "label", "route", "ws_paths", "notification_path", "notification_sounds"} {
 		if _, ok := raw[k]; !ok {
 			t.Errorf("key %q missing, body: %s", k, rec.Body.String())
 		}

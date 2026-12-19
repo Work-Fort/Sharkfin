@@ -46,6 +46,7 @@ func TestClassifyNotification_Mention(t *testing.T) {
 	require.Equal(t, "bob", n.From)
 	require.Equal(t, "agent", n.FromType)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "Mention in #testchan", n.Title)
 	require.Equal(t, "hey @alice check this out", n.Body)
 	ch, err := store.GetChannelByName("testchan")
@@ -76,6 +77,7 @@ func TestClassifyNotification_DM(t *testing.T) {
 	n := wh.classifyNotification(msg, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "DM from bob", n.Title)
 	require.Equal(t, "dm", n.ChannelType)
 	require.Equal(t, "user", n.FromType)
@@ -101,6 +103,7 @@ func TestClassifyNotification_RegularMessageIncludesBody(t *testing.T) {
 	n := wh.classifyNotification(msg, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "passive", n.Urgency)
+	require.Equal(t, "default", n.Sound)
 	require.Equal(t, "New message in #testchan", n.Title)
 	require.Equal(t, "hello everyone", n.Body)
 }
@@ -201,6 +204,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	replayed := decodeNotifFrame(t, raw)
 	require.Equal(t, m2, replayed.ID)
 	require.Equal(t, "active", replayed.Urgency)
+	require.Equal(t, "urgent", replayed.Sound)
 	require.Equal(t, "agent", replayed.FromType)
 	require.Equal(t, "alerts", replayed.Channel)
 
@@ -230,6 +234,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 	live := decodeNotifFrame(t, liveRaw)
 	require.Equal(t, m3, live.ID)
 	require.Equal(t, "passive", live.Urgency)
+	require.Equal(t, "default", live.Sound)
 	require.Equal(t, "live message", live.Body)
 	require.Equal(t, "agent", live.FromType)
 }
@@ -363,6 +368,7 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	replayed := decodeNotifFrame(t, replayRaw)
 	require.Equal(t, "alerts", replayed.Channel)
 	require.Equal(t, "active", replayed.Urgency)
+	require.Equal(t, "urgent", replayed.Sound)
 	require.Equal(t, "Alert in #alerts", replayed.Title)
 
 	aliceIdent, err := store.GetIdentityByUsername("alice")
@@ -391,6 +397,7 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	live := decodeNotifFrame(t, liveRaw)
 	require.Equal(t, "alerts", live.Channel)
 	require.Equal(t, "active", live.Urgency)
+	require.Equal(t, "urgent", live.Sound)
 	require.Equal(t, "Alert in #alerts", live.Title)
 	require.Contains(t, live.Body, "[RESOLVED] DiskFull")
 }
@@ -430,9 +437,11 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	n := wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-all", ChannelType: "channel", From: "bob", Body: "hi", MessageID: 1}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "passive", n.Urgency)
+	require.Equal(t, "default", n.Sound)
 	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-all", ChannelType: "channel", From: "bob", Body: "alert", Metadata: &alertMeta, MessageID: 2}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "Alert in #chan-all", n.Title)
 
 	// Channel at "mentions": regular nil, alert nil, mention active
@@ -441,6 +450,7 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 5}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "Mention in #chan-mentions", n.Title)
 
 	// Channel at "none": regular nil, alert nil, mention ALSO nil
@@ -453,12 +463,14 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 10}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "Mention in #chan-nonmember", n.Title)
 
 	// Group mention via MentionIdentityIDs wakes member even when Mentions holds group slug.
 	n = wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-mentions", ChannelType: "channel", From: "bob", Body: "hey @team", Mentions: []string{"team"}, MentionIdentityIDs: []string{alice.ID}, MessageID: 11}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 
 	// Non-member private channel: even @mention returns nil
 	require.Nil(t, wh.classifyNotification(domain.MessageEvent{ChannelName: "chan-private-nonmember", ChannelType: "channel", From: "bob", Body: "hey @alice", Mentions: []string{"alice"}, MessageID: 12}, "alice", alice.ID))
@@ -467,6 +479,7 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	n = wh.classifyNotification(domain.MessageEvent{ChannelName: dmName, ChannelType: "dm", From: "bob", Body: "secret", MessageID: 13}, "alice", alice.ID)
 	require.NotNil(t, n)
 	require.Equal(t, "active", n.Urgency)
+	require.Equal(t, "urgent", n.Sound)
 	require.Equal(t, "DM from bob", n.Title)
 
 	require.NoError(t, store.SetChannelNotifyLevel(dmCh.ID, alice.ID, domain.NotifyNone))
@@ -550,6 +563,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 	require.Equal(t, mDM, live.ID)
 	require.Equal(t, "dm", live.ChannelType)
 	require.Equal(t, "active", live.Urgency)
+	require.Equal(t, "urgent", live.Sound)
 }
 
 func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
@@ -661,6 +675,7 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 	require.Equal(t, m2, replayed.ID)
 	require.Equal(t, "Mention in #chan-other", replayed.Title)
 	require.Equal(t, "active", replayed.Urgency)
+	require.Equal(t, "urgent", replayed.Sound)
 
 	// Live mention on unjoined public channel wakes immediately while noise is ignored.
 	_ = m1

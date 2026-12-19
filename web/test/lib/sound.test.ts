@@ -340,6 +340,127 @@ describe('sound synthesizer & classifier', () => {
     expect(instances).toHaveLength(1);
   });
 
+  describe('Scope sound bridge (window.__WORKFORT_SOUNDS__)', () => {
+    type Bridge = { handlesBackground?: boolean; play?: (service: string, key: string) => unknown };
+    const setBridge = (bridge: Bridge | undefined) => {
+      if (bridge === undefined) delete (window as { __WORKFORT_SOUNDS__?: unknown }).__WORKFORT_SOUNDS__;
+      else (window as { __WORKFORT_SOUNDS__?: unknown }).__WORKFORT_SOUNDS__ = bridge;
+    };
+    let fake: ReturnType<typeof createFakeAudioContext>;
+
+    beforeEach(() => {
+      fake = createFakeAudioContext();
+      (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+        fake.FakeAudioContext as unknown as typeof AudioContext;
+    });
+
+    afterEach(() => {
+      setBridge(undefined);
+      delete (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__;
+    });
+
+    it("delegates 'message' as 'default' and 'mention' as 'urgent' without creating an AudioContext", () => {
+      const play = vi.fn();
+      setBridge({ handlesBackground: true, play });
+
+      expect(playNotificationSound('message')).toBe(true);
+      expect(play).toHaveBeenLastCalledWith('sharkfin', 'default');
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(play).toHaveBeenLastCalledWith('sharkfin', 'urgent');
+      expect(play).toHaveBeenCalledTimes(2);
+      expect(fake.instances).toHaveLength(0);
+      expect(fake.oscillators).toHaveLength(0);
+    });
+
+    it('keeps cooldown (mention overrides a recent message) and force bypasses it', () => {
+      const play = vi.fn();
+      setBridge({ play });
+
+      expect(playNotificationSound('message')).toBe(true);
+      vi.advanceTimersByTime(400);
+      expect(playNotificationSound('message')).toBe(false);
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(playNotificationSound('mention', { force: true })).toBe(true);
+      expect(play.mock.calls).toEqual([
+        ['sharkfin', 'default'],
+        ['sharkfin', 'urgent'],
+        ['sharkfin', 'urgent'],
+      ]);
+      vi.advanceTimersByTime(1250);
+      expect(playNotificationSound('message')).toBe(true);
+      expect(play).toHaveBeenCalledTimes(4);
+    });
+
+    it('honors Scope mute, the Sharkfin toggle and the Android shell before delegating', () => {
+      const play = vi.fn();
+      setBridge({ play });
+
+      (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__ = true;
+      expect(playNotificationSound('mention')).toBe(false);
+      delete (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__;
+
+      setSoundEnabled(false);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(playNotificationSound('mention', { force: true })).toBe(true);
+      expect(play).toHaveBeenCalledTimes(1);
+      setSoundEnabled(true);
+
+      (window as { WorkFortAndroid?: unknown }).WorkFortAndroid = {};
+      expect(playNotificationSound('mention', { force: true })).toBe(false);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(fake.instances).toHaveLength(0);
+    });
+
+    it('falls back to local Web Audio when the bridge throws synchronously', () => {
+      const play = vi.fn(() => {
+        throw new Error('bridge broken');
+      });
+      setBridge({ play });
+
+      expect(playNotificationSound('message')).toBe(true);
+      expect(play).toHaveBeenCalledOnce();
+      expect(fake.instances).toHaveLength(1);
+      expect(fake.oscillators).toHaveLength(3);
+    });
+
+    it('swallows async bridge rejections (no unhandled rejection, no local chime)', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        const play = vi.fn(() => Promise.reject(new Error('NotAllowedError')));
+        setBridge({ play });
+        expect(playNotificationSound('mention')).toBe(true);
+        await flushMicrotasks();
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(fake.instances).toHaveLength(0);
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
+    it('ignores a bridge without a callable play and synthesizes locally', () => {
+      setBridge({ handlesBackground: true });
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(fake.oscillators).toHaveLength(6);
+    });
+
+    it('initSoundUnlock does not create or resume a local AudioContext while the bridge is present', () => {
+      setBridge({ play: vi.fn() });
+      const cleanup = initSoundUnlock();
+      window.dispatchEvent(new Event('pointerdown'));
+      window.dispatchEvent(new Event('keydown'));
+      expect(fake.instances).toHaveLength(0);
+      cleanup();
+
+      setBridge(undefined);
+      const cleanup2 = initSoundUnlock();
+      window.dispatchEvent(new Event('pointerdown'));
+      expect(fake.instances).toHaveLength(1);
+      cleanup2();
+    });
+  });
+
   describe('Scope muting notifications (window.__WORKFORT_NOTIFICATIONS_MUTED__)', () => {
     const setMuted = (value: unknown) => {
       (window as { __WORKFORT_NOTIFICATIONS_MUTED__?: unknown }).__WORKFORT_NOTIFICATIONS_MUTED__ = value;
