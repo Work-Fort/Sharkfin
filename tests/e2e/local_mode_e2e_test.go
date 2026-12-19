@@ -200,6 +200,26 @@ func TestE2E_LocalMode(t *testing.T) {
 		t.Fatalf("human session: %d %s", code, raw)
 	}
 
+	// The seeded human lands in #general on first load: no join step.
+	code, raw = d.request(t, human, http.MethodGet, "/api/v1/channels", "")
+	if code != http.StatusOK {
+		t.Fatalf("human channels: %d %s", code, raw)
+	}
+	var chans []struct {
+		Name   string `json:"name"`
+		Member bool   `json:"member"`
+	}
+	if err := json.Unmarshal(raw, &chans); err != nil {
+		t.Fatal(err)
+	}
+	inGeneral := false
+	for _, ch := range chans {
+		inGeneral = inGeneral || (ch.Name == "general" && ch.Member)
+	}
+	if !inGeneral {
+		t.Fatalf("seeded human is not a member of #general: %s", raw)
+	}
+
 	const worker = "local-worker-wi-1"
 	code, raw = d.request(t, flowKey, http.MethodPost, "/api/v1/api-keys",
 		`{"name":"`+worker+`","principal":"`+worker+`","scopes":["agent-build"]}`)

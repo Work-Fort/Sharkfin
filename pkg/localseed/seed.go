@@ -37,6 +37,11 @@ const (
 	roleLocalWorker = "local-worker"
 )
 
+// defaultChannels are the public channels created on first import. Every
+// seeded identity (the human and each agent or service) joins them, so the
+// human and the onboarding agent land in #general without a join step.
+var defaultChannels = []string{"general"}
+
 var (
 	keyRe  = regexp.MustCompile(`^sfk_[0-9a-f]{64}$`)
 	nameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -71,6 +76,15 @@ type Seed struct {
 }
 
 // portableRole maps a seed role to the local RBAC role and policy group.
+//
+//	seed role     RBAC role     policy group  channel manage (incl. create)
+//	super_admin   super_admin   super_admin   yes (super admin)
+//	admin         admin         admin         yes ("*" manage: group:admin)
+//	local-worker  agent         agent-build   no
+//
+// An onboarding agent must therefore be seeded (or have its key minted) with
+// role admin to create project channels; local workers only read and write
+// public channels and their direct messages.
 func portableRole(name string) (role, group string, err error) {
 	switch name {
 	case roleSuperAdmin:
@@ -229,6 +243,7 @@ func (s *Seed) build() (domain.SeedImport, error) {
 	}
 	out := domain.SeedImport{
 		PolicyJSON: pol,
+		Channels:   append([]string(nil), defaultChannels...),
 		UpdatedBy:  importedBy,
 		Note:       Schema,
 		Settings: map[string]string{
