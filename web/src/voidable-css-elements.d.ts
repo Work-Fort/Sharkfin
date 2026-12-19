@@ -24,6 +24,13 @@ declare module '@solidjs/web' {
       'void-rows': JSX.HTMLAttributes<HTMLElement>;
       'void-brand': JSX.HTMLAttributes<HTMLElement>;
       'void-reaction-bar': JSX.HTMLAttributes<HTMLElement>;
+      'void-mermaid': JSX.HTMLAttributes<HTMLElement> & {
+        'show-source'?: boolean;
+        'max-chars'?: number;
+        'max-edges'?: number;
+      };
+      'void-mermaid-source-trigger': JSX.HTMLAttributes<HTMLElement>;
+      'void-mermaid-copy': JSX.HTMLAttributes<HTMLElement>;
       'void-prose': JSX.HTMLAttributes<HTMLElement> & {
         compact?: boolean;
         width?: 'full';
