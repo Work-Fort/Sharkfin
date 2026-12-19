@@ -5,7 +5,6 @@ import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { createSignal, flush } from 'solid-js';
 import { InputBar } from '../../src/components/input-bar';
 import { resetDrafts } from '../../src/lib/drafts';
-import type { DictationStatus } from '../../src/lib/voice';
 
 const disposers: Array<() => void> = [];
 
@@ -316,136 +315,27 @@ describe('InputBar', () => {
     }
   });
 
-  it('omits WorkFortVoice button and data-wf-voice when WorkFortVoice is absent or unavailable', () => {
-    delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
-    const el1 = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-    expect(el1.querySelector('.sf-voice-btn')).toBeFalsy();
-    expect(el1.querySelector('.sf-input')?.getAttribute('data-wf-voice')).toBeNull();
-    expect(el1.querySelector('void-compose-input')?.getAttribute('data-wf-voice')).toBeNull();
-
-    (window as { WorkFortVoice?: unknown }).WorkFortVoice = {
-      available: () => false,
-      getStatus: () => null,
-      subscribe: () => () => {},
-      toggle: () => {},
-    };
-    try {
-      const el2 = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-      expect(el2.querySelector('.sf-voice-btn')).toBeFalsy();
-      expect(el2.querySelector('.sf-input')?.getAttribute('data-wf-voice')).toBeNull();
-    } finally {
-      delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
-    }
-  });
-
-  it('keeps the idle WorkFortVoice mic in the formatting toolbar, shows active dictation inline, tracks live status, and targets compose element', () => {
-    let listener: ((status: DictationStatus) => void) | null = null;
-    const unsubscribe = vi.fn();
-    const toggle = vi.fn();
-    const cancel = vi.fn();
-    const baseStatus: DictationStatus = {
-      state: 'idle',
-      model: 'tiny.en',
-      models: ['tiny.en', 'base.en'],
-      modelReady: true,
-      progress: 0,
-      elapsedMs: 0,
-      level: 0,
-      error: null,
-      permissionGranted: true,
-    };
-
+  it('renders no built-in dictation button or status, even when a WorkFortVoice bridge is available', () => {
+    const subscribe = vi.fn(() => () => {});
+    const listening = { state: 'listening', elapsedMs: 4000, level: 0.5, progress: 0, error: null };
     (window as { WorkFortVoice?: unknown }).WorkFortVoice = {
       available: () => true,
-      getStatus: () => baseStatus,
-      subscribe: (cb: (status: DictationStatus) => void) => {
-        listener = cb;
-        return unsubscribe;
-      },
-      toggle,
-      cancel,
+      getStatus: () => listening,
+      subscribe,
+      toggle: vi.fn(),
+      cancel: vi.fn(),
     };
-
     try {
       const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
-      const sfInput = el.querySelector('.sf-input') as HTMLElement;
       const compose = el.querySelector('void-compose-input') as HTMLElement;
-      const actions = compose.querySelector('void-compose-input-actions') as HTMLElement;
-      // Idle: the mic is tucked into the (closed) formatting toolbar; active dictation shows it inline too.
-      const barMic = compose.querySelector('void-toolbar .sf-voice-btn') as HTMLButtonElement;
-      expect(actions.querySelector('.sf-voice-btn')).toBeNull();
-      let btn = barMic;
-
-      expect(sfInput.getAttribute('data-wf-voice')).toBe('custom');
-      expect(actions).toBeTruthy();
-      expect(compose.getAttribute('data-wf-voice')).toBe('custom');
-      expect(btn).toBeTruthy();
-      expect(btn.tagName.toLowerCase()).toBe('button');
-      expect(btn.getAttribute('aria-pressed')).toBe('false');
-      expect(el.querySelector('.sf-voice-status')).toBeFalsy();
-
-      // Clicking mic calls toggle({ target: composeEl }) without overriding onResult.
-      btn.click();
-      expect(toggle).toHaveBeenCalledTimes(1);
-      const toggleArg = toggle.mock.calls[0][0];
-      expect(toggleArg.target).toBe(compose);
-      expect(toggleArg.onResult).toBeUndefined();
-
-      // Downloading state disables button and displays progress.
-      listener?.({ ...baseStatus, state: 'downloading', modelReady: false, progress: 42 });
-      flush();
-      btn = (actions.querySelector('.sf-voice-btn') as HTMLButtonElement) ?? barMic;
-      expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
-      expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Downloading voice model… 42%');
-
-      // Loading state keeps button busy.
-      listener?.({ ...baseStatus, state: 'loading', modelReady: false });
-      flush();
-      btn = (actions.querySelector('.sf-voice-btn') as HTMLButtonElement) ?? barMic;
-      expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
-      expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Loading voice model…');
-
-      // Listening state re-enables stop toggle, marks aria-pressed, shows elapsed time & cancel.
-      listener?.({ ...baseStatus, state: 'listening', elapsedMs: 5200, level: 0.7 });
-      flush();
-      btn = actions.querySelector('.sf-voice-btn') as HTMLButtonElement;
-      expect(btn).toBeTruthy();
-      btn = (actions.querySelector('.sf-voice-btn') as HTMLButtonElement) ?? barMic;
-      expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(false);
-      expect(btn.getAttribute('aria-pressed')).toBe('true');
-      expect(btn.getAttribute('aria-label')).toBe('Stop dictation');
-      expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Listening · 0:05');
-
-      const cancelBtn = Array.from(el.querySelectorAll('.sf-voice-status void-button')).find((b) =>
-        b.textContent?.includes('Cancel'),
-      ) as HTMLElement;
-      expect(cancelBtn).toBeTruthy();
-      cancelBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(cancel).toHaveBeenCalledTimes(1);
-
-      // Transcribing state disables button.
-      listener?.({ ...baseStatus, state: 'transcribing' });
-      flush();
-      btn = (actions.querySelector('.sf-voice-btn') as HTMLButtonElement) ?? barMic;
-      expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(true);
-      expect(el.querySelector('.sf-voice-status')?.textContent).toContain('Transcribing…');
-
-      // Error state shows message and re-enables retry.
-      listener?.({ ...baseStatus, state: 'error', error: 'Microphone denied' });
-      flush();
-      btn = (actions.querySelector('.sf-voice-btn') as HTMLButtonElement) ?? barMic;
-      expect(Boolean(btn.disabled) || btn.hasAttribute('disabled')).toBe(false);
-      expect(el.querySelector('.sf-voice-status--error')?.textContent).toContain('Microphone denied');
-
-      // Returning to idle hides status strip.
-      listener?.(baseStatus);
-      flush();
-      expect(el.querySelector('.sf-voice-status')).toBeFalsy();
-      expect(actions.querySelector('.sf-voice-btn')).toBeNull();
-
-      // Cleanup unsubscribes.
-      disposers.pop()?.();
-      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(compose).toBeTruthy();
+      expect(compose.querySelector('void-compose-input-actions')).toBeTruthy();
+      expect(el.querySelector('.sf-voice-btn, .sf-voice-status')).toBeNull();
+      expect(el.querySelector('[aria-label*="dictation" i]')).toBeNull();
+      expect(el.querySelector('[data-wf-voice]')).toBeNull();
+      expect(subscribe).not.toHaveBeenCalled();
+      // Attachments stay available.
+      expect(el.querySelector('void-compose-input-actions')?.innerHTML).not.toContain('sf-voice');
     } finally {
       delete (window as { WorkFortVoice?: unknown }).WorkFortVoice;
     }

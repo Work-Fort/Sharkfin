@@ -24,7 +24,6 @@
     "lit": "^3.3.3",
     "mammoth": "^1.13.1",
     "mermaid": "^12.4.0",
-    "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^6.5.438",
     "solid-js": "^2.0.5"
   },

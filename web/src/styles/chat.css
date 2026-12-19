@@ -615,26 +615,6 @@ void-list-item.sf-channel-item--child {
   margin-top: var(--void-space-xs);
   color: var(--void-color-text-secondary, var(--void-color-text));
 }
-.sf-msg__tts-btn {
-  opacity: 0.65;
-  transition: opacity 0.12s ease;
-}
-.sf-msg__tts-btn:hover,
-.sf-msg__tts-btn:focus-visible,
-.sf-msg__tts-btn--active,
-.sf-msg__tts-btn--loading {
-  opacity: 1;
-}
-.sf-msg__tts-icon {
-  width: 0.75rem;
-  height: 0.75rem;
-  flex-shrink: 0;
-  display: inline-block;
-}
-.sf-msg__tts-err {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-error, #ef4444);
-}
 .sf-msg__reactions {
   margin-top: var(--void-space-xs);
 }
@@ -1025,8 +1005,7 @@ void-player.sf-media--unsized > video {
   flex: 1;
   min-width: 0;
 }
-.sf-attach-btn,
-.sf-voice-btn {
+.sf-attach-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);
   height: var(--void-control-height-sm, 2rem);
@@ -1040,24 +1019,9 @@ void-player.sf-media--unsized > video {
   color: var(--void-color-text-muted);
   cursor: pointer;
 }
-.sf-attach-btn:hover,
-.sf-voice-btn:hover:not(:disabled) {
+.sf-attach-btn:hover {
   color: var(--void-color-text);
   border-color: var(--void-color-text-muted);
-}
-.sf-voice-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.sf-voice-btn--listening {
-  color: var(--void-color-bg, #fff);
-  background: var(--void-color-accent);
-  border-color: var(--void-color-accent);
-  animation: sf-voice-pulse 1.4s ease-in-out infinite;
-}
-.sf-voice-btn--error {
-  color: var(--void-color-danger, #dc2626);
-  border-color: var(--void-color-danger, #dc2626);
 }
 /* Aa: opens the formatting toolbar. Same box as the attach button; green while the bar is open. */
 .sf-format-btn {
@@ -1102,61 +1066,10 @@ void-player.sf-media--unsized > video {
   height: 1rem;
   display: block;
 }
-.sf-voice-btn--tool:not(.sf-voice-btn--listening, .sf-voice-btn--error) {
-  border-color: transparent;
-  background: transparent;
-}
-.sf-voice-btn--tool:hover:not(:disabled, .sf-voice-btn--listening, .sf-voice-btn--error) {
-  border-color: transparent;
-  background: var(--void-color-bg-hover);
-}
-.sf-attach-btn__icon,
-.sf-voice-btn__icon {
+.sf-attach-btn__icon {
   width: 1rem;
   height: 1rem;
   display: block;
-}
-.sf-voice-status {
-  display: flex;
-  align-items: center;
-  gap: var(--void-space-xs);
-  margin-bottom: var(--void-space-xs);
-  padding: var(--void-space-xs) var(--void-space-sm);
-  border: 1px solid var(--void-color-border);
-  border-radius: var(--void-radius-sm, 4px);
-  background: var(--void-color-surface, transparent);
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text-muted);
-}
-.sf-voice-status--error {
-  border-color: var(--void-color-error, #ef4444);
-  color: var(--void-color-error, #ef4444);
-}
-.sf-voice-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 9999px;
-  background: var(--void-color-error, #ef4444);
-  flex-shrink: 0;
-  animation: sf-voice-pulse 1.4s ease-in-out infinite;
-}
-.sf-voice-meter {
-  flex: 1;
-  max-width: 6rem;
-  height: 0.25rem;
-  border-radius: 9999px;
-  background: var(--void-color-border);
-  overflow: hidden;
-}
-.sf-voice-meter__fill {
-  height: 100%;
-  width: calc(var(--sf-voice-level, 0) * 100%);
-  background: var(--void-color-primary, var(--void-color-text));
-  transition: width 80ms linear;
-}
-@keyframes sf-voice-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
 }
 void-compose-input-suggestions {
   min-inline-size: 16rem;
@@ -2369,10 +2282,6 @@ void-compose-input-suggestions > void-option[active] {
   .sf-msg__actions .sf-msg__react-icon {
     width: 1.25rem;
     height: 1.25rem;
-  }
-  .sf-msg__actions .sf-msg__tts-icon {
-    width: 1.125rem;
-    height: 1.125rem;
   }
   .sf-msg__reactions {
     display: flex;

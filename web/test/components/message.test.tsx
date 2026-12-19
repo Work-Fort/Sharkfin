@@ -10,7 +10,6 @@ import {
   formatTimestampTooltip,
   syncHostHourCycle,
 } from '../../src/lib/date';
-import { resetTtsForTests } from '../../src/lib/tts';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -392,94 +391,25 @@ describe('Message', () => {
     }
   });
 
-  it('omits TTS button when speechSynthesis is unavailable and toggles Listen/Stop beside time when available', () => {
-    const unsupportedEl = renderInto(() => (
-      <Message channel="sharkfin" messageId={99} from="alice" body="Hello listener" sentAt="2026-03-15T09:14:00Z" />
-    ));
-    expect(unsupportedEl.querySelector('.sf-msg__footer')).toBeFalsy();
-    expect(unsupportedEl.querySelector('.sf-msg__tts-btn')).toBeFalsy();
-
-    class MockUtterance {
-      text: string;
-      lang = '';
-      voice: any = null;
-      onstart: (() => void) | null = null;
-      onend: (() => void) | null = null;
-      onerror: ((ev: any) => void) | null = null;
-      constructor(text: string) {
-        this.text = text;
-      }
-    }
-
-    const speak = vi.fn();
-    const cancel = vi.fn();
-    const resume = vi.fn();
-    vi.stubGlobal('SpeechSynthesisUtterance', MockUtterance);
+  it('renders no read-aloud (TTS) button in the header or action bar, even where speechSynthesis exists', () => {
+    vi.stubGlobal('SpeechSynthesisUtterance', class {});
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true,
-      value: { speak, cancel, resume, getVoices: () => [] },
+      value: { speak: vi.fn(), cancel: vi.fn(), resume: vi.fn(), getVoices: () => [] },
     });
-
     try {
       const el = renderInto(() => (
-        <Message channel="sharkfin" messageId={100} from="alice" body="Hello **world**" sentAt="2026-03-15T09:14:00Z" />
+        <>
+          <Message channel="sharkfin" messageId={100} from="alice" body="Hello **world**" sentAt="2026-03-15T09:14:00Z" />
+          <Message channel="sharkfin" messageId={101} from="alice" body="Again" sentAt="2026-03-15T09:15:00Z" continuation />
+        </>
       ));
-      const ttsBtn = el.querySelector('.sf-msg__header .sf-msg__tts-btn') as HTMLElement;
-      expect(ttsBtn).toBeTruthy();
-      expect(el.querySelector('.sf-msg__footer')).toBeFalsy();
-      expect(ttsBtn.getAttribute('aria-label')).toBe('Read message aloud');
-
-      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(speak).toHaveBeenCalledTimes(1);
-      expect(resume).toHaveBeenCalledTimes(1);
-      const utt = speak.mock.calls[0][0] as MockUtterance;
-      expect(utt.text).toBe('Hello world');
-      expect(ttsBtn.textContent).toContain('Stop');
-      expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
-
-      // Surface speech errors beside the timestamp rather than failing silently.
-      utt.onerror?.({ error: 'synthesis-failed' });
-      flush();
-      expect(el.querySelector('.sf-msg__tts-err')?.textContent).toContain('synthesis-failed');
-      expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
-
-      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(ttsBtn.getAttribute('aria-pressed')).toBe('true');
-      ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(cancel).toHaveBeenCalled();
-
-      // Verify loading label renders cleanly while neural TTS is warming up.
-      class PendingWorker {
-        addEventListener() {}
-        postMessage() {}
-        terminate() {}
-      }
-      class DummyAudioContext {
-        state = 'running';
-        resume = vi.fn(async () => {});
-        close = vi.fn(async () => {});
-        createBuffer = vi.fn();
-        createBufferSource = vi.fn();
-      }
-      vi.stubGlobal('Worker', PendingWorker);
-      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-      Object.defineProperty(window, 'AudioContext', {
-        configurable: true,
-        value: DummyAudioContext,
-      });
-      try {
-        ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-        expect(ttsBtn.textContent).toContain('Loading...');
-        expect(ttsBtn.getAttribute('aria-label')).toBe('Cancel loading voice');
-        ttsBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-        expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
-      } finally {
-        delete (window as any).AudioContext;
-        vi.unstubAllGlobals();
-      }
-      expect(ttsBtn.getAttribute('aria-pressed')).toBe('false');
+      expect(el.querySelectorAll('.sf-msg')).toHaveLength(2);
+      expect(el.querySelector('.sf-msg__header time, .sf-msg__header .sf-msg__time')).toBeTruthy();
+      expect(el.querySelectorAll('.sf-msg__actions').length).toBeGreaterThan(0);
+      expect(el.querySelector('[class*="sf-msg__tts"]')).toBeNull();
+      expect(el.querySelector('[aria-label="Read message aloud"], [title="Read aloud"]')).toBeNull();
     } finally {
-      resetTtsForTests();
       delete (window as any).speechSynthesis;
       vi.unstubAllGlobals();
     }

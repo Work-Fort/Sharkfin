@@ -166,6 +166,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 					}
 				}
 			}
+			warnDeprecatedFlags(viper.GetViper())
 			bootSuper := auth.ParseBootstrapSuperAdmins(viper.GetString("bootstrap-super-admin"))
 			if oidcCfg != nil && bootSuper.HasBareUsernames() {
 				log.Warn("bootstrap-super-admin contains bare usernames alongside OIDC; prefer immutable IdP sub UUIDs")
@@ -208,7 +209,6 @@ func NewDaemonCmd(version string) *cobra.Command {
 				Version:                   version,
 				PassportURL:               passportURL,
 				UIDir:                     viper.GetString("ui-dir"),
-				TTSModelDir:               viper.GetString("tts-model-dir"),
 				OIDC:                      oidcCfg,
 				SessionTTL:                sessionTTL,
 				PolicyFile:                viper.GetString("policy-file"),
@@ -287,7 +287,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-url", "", "URL to POST webhook notifications to on mentions and DMs"},
 		{"passport-url", "", "Legacy Passport identity provider URL (optional if OIDC or mTLS is set)"},
 		{"ui-dir", "", "Directory containing built web UI assets (optional)"},
-		{"tts-model-dir", "", "Directory containing self-hosted Kokoro TTS model files (defaults to /opt/sharkfin/tts-models if present)"},
+		{"tts-model-dir", "", "Deprecated: ignored (browser-local TTS was removed); kept so existing deployments still start"},
 		{"oidc-issuer", "", "OIDC issuer URL for discovery and JWT validation"},
 		{"oidc-jwks-url", "", "Fetch JWKS from this URL without OIDC discovery (tokens must still match --oidc-issuer)"},
 		{"seed-file", "", "Local-mode seed to import on first start (default /seed/seed.json)"},
