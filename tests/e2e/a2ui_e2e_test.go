@@ -133,3 +133,102 @@ func TestA2UIAskAnswer(t *testing.T) {
 		t.Fatalf("history lacks the answer: %s", hist)
 	}
 }
+
+// TestA2UIResolve: the asker resolves its own question over REST (as Flow
+// does for gate cards acted upon in Flow). Other people may not; the card
+// locks for open browsers via a2ui.responded without a chat reply, and later
+// answers conflict.
+func TestA2UIResolve(t *testing.T) {
+	maybeParallel(t)
+	addr, err := harness.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.StartDaemon(sharkfinBin, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopFatal(t)
+
+	kaz, err := harness.NewWSClient(addr, d.SignJWT("uuid-kazw", "kazw", "Kaz", "user"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kaz.Close()
+	askerJWT := d.SignJWT("uuid-asker", "asker", "Asker", "agent")
+	askerWS, err := harness.NewWSClient(addr, askerJWT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer askerWS.Close()
+	bob, err := harness.NewWSClient(addr, d.SignJWT("uuid-bob", "bob", "Bob", "user"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bob.Close()
+	if err := d.GrantAdmin(sharkfinBin, "kazw"); err != nil {
+		t.Fatal(err)
+	}
+
+	mustOK := func(env harness.WSEnvelope, err error) json.RawMessage {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.OK == nil || !*env.OK {
+			t.Fatalf("%s failed: %s", env.Type, string(env.D))
+		}
+		return env.D
+	}
+	mustOK(kaz.Req("channel_create", map[string]any{"name": "gates", "public": true}, "c1"))
+	mustOK(askerWS.Req("channel_join", map[string]any{"channel": "gates"}, "j1"))
+	mustOK(bob.Req("channel_join", map[string]any{"channel": "gates"}, "j2"))
+	mustOK(askerWS.Req("ask", map[string]any{
+		"channel": "gates", "question": "Approve the release?",
+		"options": []map[string]string{{"id": "A", "label": "Approve"}, {"id": "B", "label": "Reject"}},
+		"for":     []string{"kazw"},
+	}, "q1"))
+
+	body := `{"summary":"Approved in Flow by @kazw","resolved_by":"kazw","choices":["A"],"source":"flow"}`
+	code, resp, err := harness.NewClient(addr, d.SignJWT("uuid-bob", "bob", "Bob", "user")).RawPost("/api/v1/channels/gates/messages/1/a2ui-resolve", body)
+	if err != nil || code != 403 {
+		t.Fatalf("bob resolve: %d %v %s", code, err, resp)
+	}
+	code, resp, err = harness.NewClient(addr, askerJWT).RawPost("/api/v1/channels/gates/messages/1/a2ui-resolve", body)
+	if err != nil || code != 200 {
+		t.Fatalf("asker resolve: %d %v %s", code, err, resp)
+	}
+	if !strings.Contains(string(resp), `"resolved_by":"kazw"`) || !strings.Contains(string(resp), `"silent":true`) {
+		t.Fatalf("resolve result: %s", resp)
+	}
+
+	// Kaz's open card locks; no chat reply is posted.
+	var locked bool
+	deadline := time.Now().Add(5 * time.Second)
+	for !locked && time.Now().Before(deadline) {
+		ev, err := kaz.ReadWithTimeout(time.Until(deadline))
+		if err != nil {
+			break
+		}
+		switch ev.Type {
+		case "message.new":
+			if strings.Contains(string(ev.D), "Resolved") {
+				t.Fatalf("silent resolve posted a reply: %s", ev.D)
+			}
+		case "a2ui.responded":
+			locked = strings.Contains(string(ev.D), `"responder":"kazw"`) && strings.Contains(string(ev.D), `"source":"flow"`)
+		}
+	}
+	if !locked {
+		t.Fatal("kaz did not receive a2ui.responded")
+	}
+
+	env, err := kaz.Req("a2ui_respond", map[string]any{"channel": "gates", "seq": 1, "choices": []string{"B"}}, "a1")
+	if err != nil || env.OK == nil || *env.OK || !strings.Contains(string(env.D), "already answered") {
+		t.Fatalf("answer after resolve: %v %s", err, env.D)
+	}
+	hist := mustOK(kaz.Req("history", map[string]any{"channel": "gates"}, "h1"))
+	if strings.Count(string(hist), `"body"`) != 1 || !strings.Contains(string(hist), `"other_text":"Approved in Flow by @kazw"`) {
+		t.Fatalf("history: %s", hist)
+	}
+}

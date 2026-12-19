@@ -165,6 +165,7 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 Files can be up to `--media-max-upload` (default `50MiB`).
 
 - **Disk space:** each upload is written to the temp directory (`$TMPDIR`, or `/tmp`) before it is stored. Leave room there for the largest upload times the number of simultaneous uploads: with a 500 MiB limit, 10 uploads at once need about 5 GiB. Avoid a RAM-backed `tmpfs`, where those files use memory. The `fs` backend writes its own copy under `--media-dir` before the temp file is removed.
+- **Look up by ID:** `GET /api/v1/attachments/{id}` returns an `att_...` attachment's `filename`, `content_type`, `size_bytes`, `width`/`height`/`duration_ms`, `inline`, `status`, `channel`/`channel_uuid` and a fresh signed `url` with `url_expires_at` (query `disposition=inline|attachment`, `proxy=true` for the daemon's `/media` route). Callers who can't read it (your own pending uploads, or attached files in channels you can read) get `404`, like unknown IDs. Go client: `RESTClient.GetAttachment`.
 - **Time limits:** an upload, including the copy to storage, gets 15 minutes plus the time its size takes at 1 Mbit/s, up to 2 hours (about 85 minutes for 500 MiB). Downloads through `sharkfind` get the same, but at least 1 hour. A reverse proxy in front needs body-size and timeout limits to match.
 
 ## Agents and Bots
@@ -254,6 +255,22 @@ An orchestrator such as Flow can follow a Server-Sent Events stream of `offline_
 - **What produces an event:** a message from a caller that mentions an identity directly (`@name`, or a role handle such as `@anvil`, reported as the holder with `resolved_handle`), or any message in a DM, when that identity is offline (no `/ws`, watcher or `/presence` connection), active, allowed by `targets`, and can read the channel. `@all`, broadcast mention groups, mentions inside code, self-mentions and unmentioned messages never produce events. One event per target and message.
 - **Stream:** `: connected` once subscribed, `: keepalive` every 25 s, and per target `id: <message_id>:<target>`, `event: offline_mention` and a JSON `data:` line with `target`, `target_id`, `target_type`, `resolved_handle`, `from`, `from_type`, `channel`, `channel_uuid`, `channel_type`, `seq`, `message_id`, `body` and `sent_at`. Policy edits apply immediately; a subscriber whose access is revoked is disconnected. The Go client follows it with `RESTClient.StreamWakeEvents`.
 - **Local mode:** the seeded policy lets admins (Flow) subscribe, and the human and admins (not workers) trigger events.
+
+## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
+
+When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate approved in Flow), the asker or an authorized resolver locks it with `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve` (or `POST /api/v1/messages/{id}/a2ui-resolve`):
+
+```json
+{"summary": "Approved in Flow by @kazw", "resolved_by": "kazw", "silent": true, "choices": ["A"], "source": "flow"}
+```
+
+- **Who may resolve:** the identity that asked the question, super admins, and `prompts.resolvers` principals (exact subjects or usernames, a trailing-`*` username prefix, `group:<name>`, `team:<slug>`; no bare `*`). Without a policy, `manage_roles` holders may too. The resolver also needs write access to the channel; the question's `for` list does not apply.
+
+  ```hujson
+  "prompts": {"resolvers": ["service-flow", "group:service-orchestrators"]}
+  ```
+- **Fields:** `resolved_by` (required, an existing username, shown as the responder), `summary` (required without `choices`, up to 2000 bytes, stored as the free text), `choices` (option IDs; one for single-choice questions), `source` (up to 64 letters, digits, `.`, `_` or `-`) and `silent` (default `true`: no chat reply; `false` posts `@<asker> Resolved #channel#seq by @<resolved_by>: <summary>`, which needs `send_message`).
+- **Effects:** open cards lock at once (`a2ui.responded`, with `source`), later answers and resolves get `409`, and webhooks get `a2ui.responded` with `source`, except the resolver's own webhooks. Go client: `RESTClient.ResolveBySeq` / `ResolveByID`; policy test action `resolve_prompt`.
 
 ## Notification Watcher (`sharkfin watch`)
 

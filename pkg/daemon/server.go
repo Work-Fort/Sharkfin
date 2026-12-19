@@ -261,6 +261,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/channels/{channel}/ask", mw(http.HandlerFunc(rest.handleAsk)))
 		mux.Handle("POST /api/v1/channels/{channel}/messages/{seq}/a2ui-respond", mw(http.HandlerFunc(rest.handleAnswer)))
 		mux.Handle("POST /api/v1/messages/{id}/a2ui-respond", mw(http.HandlerFunc(rest.handleAnswer)))
+		mux.Handle("POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve", mw(http.HandlerFunc(rest.handleResolvePrompt)))
+		mux.Handle("POST /api/v1/messages/{id}/a2ui-resolve", mw(http.HandlerFunc(rest.handleResolvePrompt)))
 		mux.Handle("GET /api/v1/messages/{id}/reactions", mw(http.HandlerFunc(rest.handleListReactions)))
 		mux.Handle("POST /api/v1/messages/{id}/reactions", mw(http.HandlerFunc(rest.handlePostReaction)))
 		mux.Handle("PUT /api/v1/messages/{id}/reactions/{emoji}", mw(http.HandlerFunc(rest.handleAddReaction)))
@@ -306,6 +308,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/channels/{channel}/attachments", mw(http.HandlerFunc(rest.handleUploadAttachment)))
 		mux.Handle("DELETE /api/v1/channels/{channel}/attachments/{id}", mw(http.HandlerFunc(rest.handleDeletePendingAttachment)))
 		mux.Handle("POST /api/v1/attachments/urls", mw(http.HandlerFunc(rest.handleAttachmentURLs)))
+		mux.Handle("GET /api/v1/attachments/{id}", mw(http.HandlerFunc(rest.handleGetAttachment)))
 		if mediaSvc != nil {
 			// Authorized by the URL signature, not a session: <img>/<video>
 			// requests carry no Authorization header.

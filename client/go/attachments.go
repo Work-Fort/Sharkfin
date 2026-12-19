@@ -79,6 +79,28 @@ func resolveURLMap(baseURL string, urls map[string]AttachmentURL) map[string]Att
 	return urls
 }
 
+func getAttachment(ctx context.Context, t *restTransport, id string, opts *GetAttachmentOpts) (*AttachmentMetadata, error) {
+	q := url.Values{}
+	if opts != nil {
+		if opts.Disposition != "" {
+			q.Set("disposition", opts.Disposition)
+		}
+		if opts.Proxy {
+			q.Set("proxy", "true")
+		}
+	}
+	path := "/api/v1/attachments/" + url.PathEscape(id)
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var out AttachmentMetadata
+	if _, err := t.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	out.URL = resolveURL(t.baseURL, out.URL)
+	return &out, nil
+}
+
 func mediaConfig(ctx context.Context, t *restTransport) (*MediaConfig, error) {
 	var out MediaConfig
 	if _, err := t.do(ctx, http.MethodGet, "/api/v1/media/config", nil, &out); err != nil {
@@ -158,6 +180,14 @@ func (c *RESTClient) AttachmentURLs(ctx context.Context, ids []string, dispositi
 	return resolveURLMap(c.transport.baseURL, out.URLs), nil
 }
 
+// GetAttachment returns the metadata of attachment id (an "att_..." ID)
+// with a fresh signed URL (absolute). opts may be nil. Returns an error
+// wrapping ErrNotFound when the attachment is unknown or not readable by
+// the caller.
+func (c *RESTClient) GetAttachment(ctx context.Context, id string, opts *GetAttachmentOpts) (*AttachmentMetadata, error) {
+	return getAttachment(ctx, &c.transport, id, opts)
+}
+
 // MediaConfig returns the server's media settings (upload limits,
 // inline types, URL TTLs). Enabled is false when media is disabled.
 func (c *RESTClient) MediaConfig(ctx context.Context) (*MediaConfig, error) {
@@ -185,6 +215,13 @@ func (c *Client) UploadAttachment(ctx context.Context, channel, filename string,
 func (c *Client) DeletePendingAttachment(ctx context.Context, channel, id string) error {
 	t := c.rest()
 	return deletePendingAttachment(ctx, &t, channel, id)
+}
+
+// GetAttachment returns attachment metadata over HTTP. See
+// RESTClient.GetAttachment.
+func (c *Client) GetAttachment(ctx context.Context, id string, opts *GetAttachmentOpts) (*AttachmentMetadata, error) {
+	t := c.rest()
+	return getAttachment(ctx, &t, id, opts)
 }
 
 // AttachmentURLs issues fresh signed URLs for attachment ids via the

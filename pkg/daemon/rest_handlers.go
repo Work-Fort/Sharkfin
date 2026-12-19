@@ -1635,6 +1635,35 @@ func (h *RESTHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, res)
 }
 
+// --- POST /api/v1/messages/{id}/a2ui-resolve (or channels/{channel}/messages/{seq}/a2ui-resolve) ---
+
+func (h *RESTHandler) handleResolvePrompt(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := h.parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	var req resolveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	req.MessageID, req.Channel, req.Seq = msgID, "", 0
+	res, status, err := h.prompts().Resolve(caller, identity, req)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: resolve prompt", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // --- POST /api/v1/messages/{id}/a2ui-respond (or channels/{channel}/messages/{seq}/a2ui-respond) ---
 
 func (h *RESTHandler) handleAnswer(w http.ResponseWriter, r *http.Request) {

@@ -98,6 +98,12 @@ type MessageStore interface {
 	// the question already has an answer (kind "question") or the responder
 	// already answered (other kinds).
 	AnswerPrompt(a NewPromptAnswer, reply NewMessage) (PromptResponse, SendResult, error)
+	// ResolvePrompt stores a resolution of a question (made outside chat,
+	// e.g. by Flow) in one transaction. With reply nil no message is posted
+	// and reply_message_id stays NULL (the returned SendResult is nil);
+	// otherwise the reply message is inserted and linked. An already
+	// answered single-answer question returns ErrPromptAnswered.
+	ResolvePrompt(a NewPromptAnswer, reply *NewMessage) (PromptResponse, *SendResult, error)
 	// ListPromptResponses returns the answers to a message, oldest first.
 	ListPromptResponses(messageID int64) ([]PromptResponse, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
