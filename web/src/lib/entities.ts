@@ -55,6 +55,7 @@ export function currentFort(): string {
 const PREFIX_BODIES: Record<string, string> = {
   wi_: '[0-9a-f]{8,12}',
   doc_: '[0-9a-f]{16}',
+  ins_: '[0-9a-f]{8,12}',
   stp_: '[a-z0-9_]+',
   trn_: '[a-z0-9_]+',
 };

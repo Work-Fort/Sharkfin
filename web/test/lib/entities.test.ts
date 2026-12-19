@@ -60,6 +60,18 @@ describe('splitEntities', () => {
     expect(ids('wi_04063536', [])).toEqual([]);
   });
 
+  it('finds 8- to 12-hex Flow instances when ins_ is listed', () => {
+    const prefixes = ['wi_', 'doc_', 'ins_'];
+    expect(splitEntities('Board ins_f7d25fe5.', prefixes)).toEqual([
+      { type: 'text', value: 'Board ' },
+      { type: 'entity', id: 'ins_f7d25fe5' },
+      { type: 'text', value: '.' },
+    ]);
+    expect(ids('wi_04063536 in (ins_0123456789ab)', prefixes)).toEqual(['wi_04063536', 'ins_0123456789ab']);
+    expect(ids('ins_xyz foo_ins_f7d25fe5 ins_f7d25fe ins_0123456789abc ins_f7d25fe5_x /ins_f7d25fe5', prefixes)).toEqual([]);
+    expect(ids('ins_f7d25fe5')).toEqual([]);
+  });
+
   it('defaults to wi_ and doc_', () => {
     expect(DEFAULT_ENTITY_PREFIXES).toEqual(['wi_', 'doc_']);
   });
@@ -76,6 +88,13 @@ describe('matchEntityCode', () => {
     expect(matchEntityCode('wi_04063536.')).toBeNull();
     expect(matchEntityCode('stp_df_review')).toBeNull();
     expect(matchEntityCode('stp_df_review', ['stp_'])).toBe('stp_df_review');
+  });
+
+  it('matches a Flow instance ID when ins_ is listed', () => {
+    expect(matchEntityCode('ins_f7d25fe5', ['ins_'])).toBe('ins_f7d25fe5');
+    expect(matchEntityCode('ins_xyz', ['ins_'])).toBeNull();
+    expect(matchEntityCode('foo_ins_f7d25fe5', ['ins_'])).toBeNull();
+    expect(matchEntityCode('ins_f7d25fe5')).toBeNull();
   });
 });
 
