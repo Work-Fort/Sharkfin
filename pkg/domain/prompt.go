@@ -18,13 +18,21 @@ const (
 	PromptA2UIKey   = "a2ui"
 	PromptKey       = "a2ui_prompt"
 	PromptAnswerKey = "a2ui_answer"
+	// ChecklistEventKey marks the wake messages of a checklist card (ticks,
+	// unticks, notes and completion).
+	ChecklistEventKey = "a2ui_checklist_event"
 )
 
 // Question limits.
 const (
-	PromptKindQuestion   = "question"
-	PromptModeSingle     = "single"
-	PromptModeMulti      = "multi"
+	PromptKindQuestion = "question"
+	PromptModeSingle   = "single"
+	PromptModeMulti    = "multi"
+	// PromptKindChecklist is a stateful checklist card: items are ticked one
+	// by one and the card locks when every item is checked.
+	PromptKindChecklist  = "checklist"
+	PromptModeChecklist  = "checklist"
+	MinChecklistItems    = 1
 	MinPromptOptions     = 2
 	MaxPromptOptions     = 10
 	MaxPromptQuestionLen = 2000
@@ -125,14 +133,23 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 	if p.Kind == "" {
 		p.Kind = PromptKindQuestion
 	}
-	if p.Kind != PromptKindQuestion {
-		return bad("kind must be %q", PromptKindQuestion)
-	}
-	if p.Mode == "" {
-		p.Mode = PromptModeSingle
-	}
-	if p.Mode != PromptModeSingle && p.Mode != PromptModeMulti {
-		return bad("mode must be %q or %q", PromptModeSingle, PromptModeMulti)
+	switch p.Kind {
+	case PromptKindQuestion:
+		if p.Mode == "" {
+			p.Mode = PromptModeSingle
+		}
+		if p.Mode != PromptModeSingle && p.Mode != PromptModeMulti {
+			return bad("mode must be %q or %q", PromptModeSingle, PromptModeMulti)
+		}
+	case PromptKindChecklist:
+		if p.Mode == "" {
+			p.Mode = PromptModeChecklist
+		}
+		if p.Mode != PromptModeChecklist {
+			return bad("a checklist's mode must be %q", PromptModeChecklist)
+		}
+	default:
+		return bad("kind must be %q or %q", PromptKindQuestion, PromptKindChecklist)
 	}
 	p.Question = strings.TrimSpace(p.Question)
 	if p.Question == "" {
@@ -146,7 +163,13 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 		// A single option plus the free text answer, e.g. Approve or Notes.
 		minOptions = 1
 	}
+	if p.Kind == PromptKindChecklist {
+		minOptions = MinChecklistItems
+	}
 	if len(p.Options) < minOptions || len(p.Options) > MaxPromptOptions {
+		if p.Kind == PromptKindChecklist {
+			return bad("%d to %d checklist items are required", minOptions, MaxPromptOptions)
+		}
 		return bad("%d to %d options are required", minOptions, MaxPromptOptions)
 	}
 	p.Media = strings.TrimSpace(p.Media)
@@ -232,8 +255,13 @@ func PromptBody(p Prompt) string {
 	if p.Media != "" {
 		b.WriteString(" (media)")
 	}
+	item := "\n- %s: %s"
+	if p.IsChecklist() {
+		// A GFM task list, so CLI and MCP readers see a checklist.
+		item = "\n- [ ] %s: %s"
+	}
 	for _, o := range p.Options {
-		fmt.Fprintf(&b, "\n- %s: %s", o.ID, o.Label)
+		fmt.Fprintf(&b, item, o.ID, o.Label)
 		switch {
 		case o.Media != "":
 			b.WriteString(" (media)")
@@ -242,7 +270,11 @@ func PromptBody(p Prompt) string {
 		}
 	}
 	if p.Other {
-		b.WriteString("\n- " + p.OtherName() + ": free text answer")
+		if p.IsChecklist() {
+			b.WriteString("\n(" + p.OtherName() + ": free text notes allowed)")
+		} else {
+			b.WriteString("\n- " + p.OtherName() + ": free text answer")
+		}
 	}
 	if p.Mode == PromptModeMulti {
 		b.WriteString("\n(several choices allowed)")
@@ -252,6 +284,9 @@ func PromptBody(p Prompt) string {
 
 // PromptA2UI builds the A2UI surface messages for the question card.
 func PromptA2UI(p Prompt) []map[string]any {
+	if p.IsChecklist() {
+		return checklistA2UI(p)
+	}
 	surface := "prompt"
 	components := []map[string]any{
 		{"id": "root", "component": "Card", "child": "body"},
@@ -312,7 +347,7 @@ func ParsePrompt(metadata *string) (Prompt, bool) {
 	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil || obj.Prompt == nil {
 		return Prompt{}, false
 	}
-	if obj.Prompt.Kind != PromptKindQuestion || len(obj.Prompt.Options) == 0 {
+	if (obj.Prompt.Kind != PromptKindQuestion && obj.Prompt.Kind != PromptKindChecklist) || len(obj.Prompt.Options) == 0 {
 		return Prompt{}, false
 	}
 	return *obj.Prompt, true
@@ -397,7 +432,7 @@ func RejectReservedMetadata(metadata *string) error {
 	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil {
 		return nil
 	}
-	for _, k := range []string{PromptA2UIKey, PromptKey, PromptAnswerKey} {
+	for _, k := range []string{PromptA2UIKey, PromptKey, PromptAnswerKey, ChecklistEventKey} {
 		if _, ok := obj[k]; ok {
 			return fmt.Errorf("%w: %q is set by the server (use ask)", ErrReservedMetadataKey, k)
 		}

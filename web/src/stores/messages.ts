@@ -9,10 +9,18 @@ import type {
   ReactionEvent,
   ReactionGroup,
   AnswerResult,
+  ChecklistItemState,
+  ChecklistUpdate,
   PromptResponse,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
-import { sendAnswer, withPromptResponse, type AnswerOutcome } from '../lib/question';
+import {
+  sendAnswer,
+  sendChecklistToggle,
+  withChecklistState,
+  withPromptResponse,
+  type AnswerOutcome,
+} from '../lib/question';
 import { sameAttachments, withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 
 function stringArraysEqual(a?: string[], b?: string[]): boolean {
@@ -258,6 +266,21 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   client.on?.('a2ui.responded', onResponded);
   onCleanup(() => client.off?.('a2ui.responded', onResponded));
 
+  function applyChecklistState(messageId: number, state: ChecklistItemState[]): void {
+    setMessages((prev) => withChecklistState(prev, messageId, state));
+  }
+  const onChecklistUpdated = (raw: unknown) => {
+    const ev = raw as ChecklistUpdate;
+    if (ev?.messageId && Array.isArray(ev.checklistState)) applyChecklistState(ev.messageId, ev.checklistState);
+  };
+  client.on?.('a2ui.checklist_updated', onChecklistUpdated);
+  onCleanup(() => client.off?.('a2ui.checklist_updated', onChecklistUpdated));
+
+  /** Ticks or unticks an item of a checklist in this list; see sendChecklistToggle. */
+  function toggleChecklist(messageId: number, itemId: string, checked: boolean): Promise<ChecklistUpdate> {
+    return sendChecklistToggle(client, messageId, itemId, checked, applyChecklistState, applyPromptResponse);
+  }
+
   /** Answers a question in this list; see sendAnswer. */
   function answerQuestion(messageId: number, answer: { choices?: string[]; otherText?: string }): Promise<AnswerOutcome> {
     return sendAnswer(client, activeChannel(), messageId, answer, applyPromptResponse);
@@ -476,6 +499,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     loadAroundMessage,
     toggleReaction,
     answerQuestion,
+    toggleChecklist,
     applyAttachmentUrls,
   };
 }

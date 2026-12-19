@@ -225,7 +225,10 @@ func loadAttachmentsWithQuerier(q rowQuerier, messages []domain.Message) error {
 	if err := loadAttachmentsOnlyWithQuerier(q, messages); err != nil {
 		return err
 	}
-	return loadPromptResponses(q, messages)
+	if err := loadPromptResponses(q, messages); err != nil {
+		return err
+	}
+	return loadChecklistState(q, messages)
 }
 
 func loadAttachmentsOnlyWithQuerier(q rowQuerier, messages []domain.Message) error {

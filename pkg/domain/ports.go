@@ -104,6 +104,13 @@ type MessageStore interface {
 	// otherwise the reply message is inserted and linked. An already
 	// answered single-answer question returns ErrPromptAnswered.
 	ResolvePrompt(a NewPromptAnswer, reply *NewMessage) (PromptResponse, *SendResult, error)
+	// ToggleChecklistItem ticks or unticks a checklist item, posts the wake
+	// message t.Build returns and, when Build returns an answer, locks the
+	// checklist, all in one transaction. It returns ErrPromptAnswered,
+	// storing nothing, when the checklist is already locked.
+	ToggleChecklistItem(t ChecklistToggle) (ChecklistToggleResult, error)
+	// ListChecklistState returns the item states of a checklist message.
+	ListChecklistState(messageID int64) ([]ChecklistItemState, error)
 	// ListPromptResponses returns the answers to a message, oldest first.
 	ListPromptResponses(messageID int64) ([]PromptResponse, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)

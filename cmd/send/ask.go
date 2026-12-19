@@ -27,6 +27,7 @@ type askOptions struct {
 	images     []string
 	media      []string
 	multi      bool
+	checklist  bool
 	other      bool
 	otherLabel string
 	forWho     []string
@@ -50,7 +51,13 @@ message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 path shows it above the options (one at most), e.g. a cut to review.
 --other allows a free text answer; --other-label names it (default "Other").
 --for limits who may answer (repeatable); without it any person may answer
-(agents only when listed in --for).`,
+(agents only when listed in --for).
+
+--checklist posts a stateful checklist instead (1 to 10 items; excludes
+--multi). Items are ticked one by one; every tick or untick is posted as a
+message that mentions you ("@you Checked off [1/3] on #channel#seq: A - Tag"),
+and the card locks with "@you Completed checklist ..." once every item is
+checked. With --other, notes can be sent without locking the checklist.`,
 		Example: `  sharkfin ask sharkfin "Where should the emoji button go?" \
     --option "A:Beside Send" --option "B:Inside a + menu" --option "C:Only while typing" \
     --image A=/tmp/a.png --image B=/tmp/b.png --image C=/tmp/c.png \
@@ -59,6 +66,10 @@ path shows it above the options (one at most), e.g. a cut to review.
   # Review a single cut: approve, or answer with notes.
   sharkfin ask sharkfin "Review this cut" --video /tmp/cut.mp4 \
     --option "A:Approve" --other --other-label "Notes" --for kazw
+
+  # A checklist ticked off item by item.
+  sharkfin ask sharkfin "Release v0.50" --checklist \
+    --option "A:Tag" --option "B:Build image" --option "C:Deploy" --for kazw --other --other-label "Notes"
 
   # Pick between videos.
   sharkfin ask sharkfin "Which intro?" --option "A:Fast" --option "B:Slow" \
@@ -94,6 +105,7 @@ path shows it above the options (one at most), e.g. a cut to review.
 	flags.StringArrayVar(&opts.media, "video", nil, "A video for an option, ID=path, or a bare path to show above the options (repeatable)")
 	flags.StringArrayVar(&opts.media, "media", nil, "Same as --video (videos or pictures)")
 	flags.BoolVar(&opts.multi, "multi", false, "Allow several choices")
+	flags.BoolVar(&opts.checklist, "checklist", false, "Post a stateful checklist ticked item by item (1 to 10 --option items; excludes --multi)")
 	flags.BoolVar(&opts.other, "other", false, "Allow a free text answer")
 	flags.StringVar(&opts.otherLabel, "other-label", "", `Label of the free text answer (default "Other"), e.g. "Notes"`)
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
@@ -114,14 +126,15 @@ type askPlan struct {
 	promptMedia int
 }
 
-// buildAskPlan parses --option, --image and --video/--media.
-func buildAskPlan(specs, images, media []string, other bool) (*askPlan, error) {
+// buildAskPlan parses --option, --image and --video/--media. oneOption
+// allows a single option (--other or --checklist).
+func buildAskPlan(specs, images, media []string, oneOption bool) (*askPlan, error) {
 	minOptions := domain.MinPromptOptions
-	if other {
+	if oneOption {
 		minOptions = 1
 	}
 	if len(specs) < minOptions || len(specs) > domain.MaxPromptOptions {
-		if other {
+		if oneOption {
 			return nil, fmt.Errorf("1 to %d --option flags are required", domain.MaxPromptOptions)
 		}
 		return nil, fmt.Errorf("%d to %d --option flags are required (or 1 with --other)", domain.MinPromptOptions, domain.MaxPromptOptions)
@@ -202,7 +215,10 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 	if (opts.clientCert != "") != (opts.clientKey != "") {
 		return errors.New("--client-cert and --client-key must be set together")
 	}
-	plan, err := buildAskPlan(opts.options, opts.images, opts.media, opts.other)
+	if opts.checklist && opts.multi {
+		return errors.New("--checklist and --multi are mutually exclusive")
+	}
+	plan, err := buildAskPlan(opts.options, opts.images, opts.media, opts.other || opts.checklist)
 	if err != nil {
 		return err
 	}
@@ -247,6 +263,9 @@ func runAsk(ctx context.Context, opts *askOptions, channel, question string) err
 		"options":  options,
 		"multi":    opts.multi,
 		"other":    opts.other,
+	}
+	if opts.checklist {
+		payload["checklist"] = true
 	}
 	if len(opts.forWho) > 0 {
 		payload["for"] = opts.forWho

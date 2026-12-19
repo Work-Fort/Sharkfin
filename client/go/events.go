@@ -31,6 +31,15 @@ func (e Event) AsPresence() (*PresenceUpdate, error) {
 	return &p, nil
 }
 
+// AsChecklistUpdate decodes an a2ui.checklist_updated event.
+func (e Event) AsChecklistUpdate() (*ChecklistToggleResult, error) {
+	var out ChecklistToggleResult
+	if err := json.Unmarshal(e.Data, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AsPromptResponse decodes an a2ui.responded event.
 func (e Event) AsPromptResponse() (*AnswerResult, error) {
 	var r AnswerResult

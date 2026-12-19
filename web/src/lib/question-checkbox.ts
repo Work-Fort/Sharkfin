@@ -13,7 +13,16 @@ import {
   type A2uiComponentRenderer,
 } from '@voidable/a2ui';
 
-export const markdownCheckBox: A2uiComponentRenderer = (node, ctx) => {
+/**
+ * The checkbox renderer; `isDisabled` makes a box read-only (a checklist item being saved, or a locked checklist).
+ */
+export function createMarkdownCheckBox(isDisabled?: (componentId: string) => boolean): A2uiComponentRenderer {
+  return (node, ctx) => renderCheckBox(node, ctx, Boolean(isDisabled?.(node.componentId)));
+}
+
+export const markdownCheckBox: A2uiComponentRenderer = (node, ctx) => renderCheckBox(node, ctx, false);
+
+function renderCheckBox(node: Parameters<A2uiComponentRenderer>[0], ctx: Parameters<A2uiComponentRenderer>[1], disabled: boolean) {
   const props = readProps(node);
   const label = unwrapString(props.label);
   const checked = unwrapBoolean(props.value, false);
@@ -40,10 +49,10 @@ export const markdownCheckBox: A2uiComponentRenderer = (node, ctx) => {
   return keyed(
     `${node.componentId}:cb`,
     html`<div class="void-a2ui-checkbox">
-      <void-checkbox data-component-id=${node.componentId} ?checked=${checked} @void-change=${onChange}>
+      <void-checkbox data-component-id=${node.componentId} ?checked=${checked} ?disabled=${disabled} @void-change=${onChange}>
         <span class="void-a2ui-label">${content}</span>
       </void-checkbox>
       ${error ? html`<span class="void-a2ui-error" role="alert">${error}</span>` : nothing}
     </div>`,
   );
-};
+}

@@ -221,7 +221,10 @@ func (s *Store) loadAttachments(messages []domain.Message) error {
 	if err := s.loadAttachmentsOnly(messages); err != nil {
 		return err
 	}
-	return loadPromptResponses(s.db, messages)
+	if err := loadPromptResponses(s.db, messages); err != nil {
+		return err
+	}
+	return loadChecklistState(s.db, messages)
 }
 
 func (s *Store) loadAttachmentsOnly(messages []domain.Message) error {

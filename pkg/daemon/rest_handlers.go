@@ -846,19 +846,20 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 // restMessage is the REST wire shape of a message. Seq is the per-channel
 // sequential number; ID is the global id (read cursors, watch --since).
 type restMessage struct {
-	ID              int64                   `json:"id"`
-	Seq             int64                   `json:"seq"`
-	Channel         string                  `json:"channel,omitempty"`
-	ChannelType     string                  `json:"channel_type,omitempty"`
-	From            string                  `json:"from"`
-	FromType        string                  `json:"from_type"`
-	Body            string                  `json:"body"`
-	Metadata        *string                 `json:"metadata,omitempty"`
-	ThreadID        *int64                  `json:"thread_id,omitempty"`
-	Reactions       []domain.ReactionGroup  `json:"reactions,omitempty"`
-	PromptResponses []domain.PromptResponse `json:"prompt_responses,omitempty"`
-	Attachments     []attachmentView        `json:"attachments,omitempty"`
-	SentAt          string                  `json:"sent_at"`
+	ID              int64                       `json:"id"`
+	Seq             int64                       `json:"seq"`
+	Channel         string                      `json:"channel,omitempty"`
+	ChannelType     string                      `json:"channel_type,omitempty"`
+	From            string                      `json:"from"`
+	FromType        string                      `json:"from_type"`
+	Body            string                      `json:"body"`
+	Metadata        *string                     `json:"metadata,omitempty"`
+	ThreadID        *int64                      `json:"thread_id,omitempty"`
+	Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
+	PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+	ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+	Attachments     []attachmentView            `json:"attachments,omitempty"`
+	SentAt          string                      `json:"sent_at"`
 }
 
 func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m domain.Message) restMessage {
@@ -878,6 +879,7 @@ func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m d
 		ThreadID:        m.ThreadID,
 		Reactions:       m.Reactions,
 		PromptResponses: m.PromptResponses,
+		ChecklistState:  m.ChecklistState,
 		Attachments:     h.media.attachmentViews(ctx, m.Attachments),
 		SentAt:          m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 	}
@@ -1686,6 +1688,35 @@ func (h *RESTHandler) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if status >= 500 {
 			log.Error("rest: answer", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// --- POST /api/v1/messages/{id}/a2ui-checklist (or channels/{channel}/messages/{seq}/a2ui-checklist) ---
+
+func (h *RESTHandler) handleChecklistToggle(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := h.parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	var req checklistToggleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	req.MessageID, req.Channel, req.Seq = msgID, "", 0
+	res, status, err := h.prompts().ToggleChecklist(caller, identity, req)
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: checklist toggle", "message_id", msgID, "err", err)
 		}
 		http.Error(w, err.Error(), status)
 		return

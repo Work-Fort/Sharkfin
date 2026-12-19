@@ -320,7 +320,8 @@ func newAskTool() mcp.Tool {
 		mcp.WithString("question", mcp.Required(), mcp.Description("The question")),
 		mcp.WithArray("options", mcp.Required(), mcp.Description(`Options as "ID:Label" or "Label" (IDs A, B, C... are assigned)`), mcp.WithStringItems()),
 		mcp.WithBoolean("multi", mcp.Description("Allow several choices")),
-		mcp.WithBoolean("other", mcp.Description("Allow a free text answer")),
+		mcp.WithBoolean("checklist", mcp.Description("Post a stateful checklist (1 to 10 items, ticked one by one; every tick mentions you and the card locks when all are done). Excludes multi")),
+		mcp.WithBoolean("other", mcp.Description("Allow a free text answer (notes on a checklist)")),
 		mcp.WithArray("for", mcp.Description("Usernames who may answer (default: any person in the channel)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.Description("Uploaded attachments to send with the question"), mcp.WithStringItems()),
 		mcp.WithArray("images", mcp.Description(`Option pictures as "ID=attachment_id" (the attachment must be in attachment_ids)`), mcp.WithStringItems()),
@@ -339,5 +340,16 @@ func newAnswerTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the question (with channel)")),
 		mcp.WithArray("choices", mcp.Description("Chosen option IDs"), mcp.WithStringItems()),
 		mcp.WithString("other_text", mcp.Description("Free text answer, if the question allows it")),
+	)
+}
+
+func newChecklistToggleTool() mcp.Tool {
+	return mcp.NewTool("a2ui_checklist_toggle",
+		mcp.WithDescription("Tick or untick an item of a checklist asked with ask checklist (only if you are listed in its for)"),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID of the checklist (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the checklist (with channel)")),
+		mcp.WithString("item_id", mcp.Required(), mcp.Description("Item ID (e.g. A)")),
+		mcp.WithBoolean("checked", mcp.Description("true to tick (default), false to untick")),
 	)
 }

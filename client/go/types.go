@@ -78,6 +78,9 @@ type Message struct {
 	Reactions []ReactionGroup `json:"reactions,omitempty"`
 	// PromptResponses are the answers to a question asked with Ask.
 	PromptResponses []PromptResponse `json:"prompt_responses,omitempty"`
+	// ChecklistState is the per-item state of a checklist asked with Ask
+	// and AskOpts.Checklist.
+	ChecklistState []ChecklistItemState `json:"checklist_state,omitempty"`
 	// Attachments lists media attached to the message, in order.
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Metadata is the message's metadata as a JSON string. Its
@@ -351,11 +354,14 @@ type PromptOption struct {
 
 // AskOpts is a question to post with Ask.
 type AskOpts struct {
-	Options       []PromptOption `json:"options"`
-	Multi         bool           `json:"multi,omitempty"`
-	Other         bool           `json:"other,omitempty"`
-	For           []string       `json:"for,omitempty"`
-	AttachmentIDs []string       `json:"attachment_ids,omitempty"`
+	Options []PromptOption `json:"options"`
+	Multi   bool           `json:"multi,omitempty"`
+	// Checklist posts a stateful checklist (1 to 10 items ticked one by
+	// one); it excludes Multi.
+	Checklist     bool     `json:"checklist,omitempty"`
+	Other         bool     `json:"other,omitempty"`
+	For           []string `json:"for,omitempty"`
+	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 }
 
 // Prompt is a question as stored by the server (metadata key a2ui_prompt).
@@ -377,6 +383,35 @@ type AskResult struct {
 	Prompt  Prompt `json:"prompt"`
 }
 
+// ChecklistItemState is the state of one checklist item.
+type ChecklistItemState struct {
+	ItemID    string `json:"item_id"`
+	Checked   bool   `json:"checked"`
+	CheckedBy string `json:"checked_by"`
+	CheckedAt string `json:"checked_at"`
+}
+
+// ChecklistToggleResult is the result of ticking a checklist item; it is
+// also the payload of the a2ui.checklist_updated server push (where By is
+// set and Changed, ReplyID and Response are not).
+type ChecklistToggleResult struct {
+	MessageID      int64                `json:"message_id"`
+	Seq            int64                `json:"seq"`
+	Channel        string               `json:"channel"`
+	ChannelUUID    string               `json:"channel_uuid,omitempty"`
+	ItemID         string               `json:"item_id"`
+	Checked        bool                 `json:"checked"`
+	By             string               `json:"by,omitempty"`
+	Changed        bool                 `json:"changed,omitempty"`
+	Done           int                  `json:"done"`
+	Total          int                  `json:"total"`
+	Completed      bool                 `json:"completed"`
+	ChecklistState []ChecklistItemState `json:"checklist_state"`
+	ReplyID        int64                `json:"reply_id,omitempty"`
+	ReplySeq       int64                `json:"reply_seq,omitempty"`
+	Response       *PromptResponse      `json:"response,omitempty"`
+}
+
 // PromptResponse is an answer to a question.
 type PromptResponse struct {
 	MessageID      int64    `json:"message_id"`
@@ -391,11 +426,15 @@ type PromptResponse struct {
 // AnswerResult is the result of answering a question; it is also the
 // payload of the a2ui.responded server push.
 type AnswerResult struct {
-	MessageID int64          `json:"message_id"`
-	Seq       int64          `json:"seq"`
-	Channel   string         `json:"channel"`
-	Summary   string         `json:"summary,omitempty"`
-	Response  PromptResponse `json:"response"`
+	MessageID int64  `json:"message_id"`
+	Seq       int64  `json:"seq"`
+	Channel   string `json:"channel"`
+	Summary   string `json:"summary,omitempty"`
+	// Response is the stored answer; zero for a note on an open checklist.
+	Response PromptResponse `json:"response"`
+	// NoteMessageID and NoteSeq are set for a note on an open checklist.
+	NoteMessageID int64 `json:"note_message_id,omitempty"`
+	NoteSeq       int64 `json:"note_seq,omitempty"`
 }
 
 // ResolvePromptRequest resolves (locks) a question that was acted upon

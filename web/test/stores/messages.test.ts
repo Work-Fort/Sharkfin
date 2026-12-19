@@ -755,4 +755,35 @@ describe('createMessageStore per-channel seq', () => {
     } as BroadcastMessage);
     expect(store.messages().map((m) => m.metadata)).toEqual([metadata, metadata]);
   });
+
+  it('applies a2ui.checklist_updated live and toggleChecklist stores the state and the lock', async () => {
+    const client = createMockClient();
+    client.history.mockResolvedValue([
+      { id: 5, from: 'asker', body: 'Steps', sentAt: '2026-12-19T10:00:00Z' },
+      { id: 6, from: 'bob', body: 'other', sentAt: '2026-12-19T10:00:00Z' },
+    ]);
+    let store!: ReturnType<typeof createMessageStore>;
+    createRoot(() => {
+      store = createMessageStore(client, () => 'release');
+    });
+    await flushPromises();
+
+    const st = (itemId: string) => ({ itemId, checked: true, checkedBy: 'kazw', checkedAt: '2026-12-19T10:01:00Z' });
+    client._emit('a2ui.checklist_updated', {
+      messageId: 5, seq: 1, channel: 'release', itemId: 'A', checked: true, by: 'kazw', done: 1, total: 2,
+      completed: false, checklistState: [st('A')],
+    });
+    expect(store.messages()[0].checklistState).toEqual([st('A')]);
+    expect(store.messages()[1].checklistState).toBeUndefined();
+
+    const response = { messageId: 5, responder: 'kazw', choices: ['A', 'B'], respondedAt: '2026-12-19T10:02:00Z' };
+    client.a2uiChecklistToggle.mockResolvedValueOnce({
+      messageId: 5, seq: 1, channel: 'release', itemId: 'B', checked: true, changed: true, done: 2, total: 2,
+      completed: true, checklistState: [st('A'), st('B')], response,
+    });
+    await store.toggleChecklist(5, 'B', true);
+    expect(client.a2uiChecklistToggle).toHaveBeenCalledWith(5, 'B', true);
+    expect(store.messages()[0].checklistState).toEqual([st('A'), st('B')]);
+    expect(store.messages()[0].promptResponses).toEqual([response]);
+  });
 });

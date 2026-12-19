@@ -287,6 +287,9 @@ func (c *RESTClient) Ask(ctx context.Context, channel, question string, opts Ask
 	body := map[string]any{
 		"question": question, "options": opts.Options, "multi": opts.Multi, "other": opts.Other,
 	}
+	if opts.Checklist {
+		body["checklist"] = true
+	}
 	if len(opts.For) > 0 {
 		body["for"] = opts.For
 	}
@@ -331,6 +334,29 @@ func (c *RESTClient) AnswerBySeq(ctx context.Context, channel string, seq int64,
 	}
 	var out AnswerResult
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-respond"
+	if _, err := c.transport.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ToggleChecklistBySeq ticks (checked true) or unticks item itemID of the
+// checklist #channel#seq. Returns an error wrapping ErrConflict when the
+// checklist is already completed or resolved.
+func (c *RESTClient) ToggleChecklistBySeq(ctx context.Context, channel string, seq int64, itemID string, checked bool) (*ChecklistToggleResult, error) {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-checklist"
+	return c.toggleChecklist(ctx, path, itemID, checked)
+}
+
+// ToggleChecklistByID ticks or unticks an item of the checklist with global
+// message ID messageID. See ToggleChecklistBySeq.
+func (c *RESTClient) ToggleChecklistByID(ctx context.Context, messageID int64, itemID string, checked bool) (*ChecklistToggleResult, error) {
+	return c.toggleChecklist(ctx, "/api/v1/messages/"+strconv.FormatInt(messageID, 10)+"/a2ui-checklist", itemID, checked)
+}
+
+func (c *RESTClient) toggleChecklist(ctx context.Context, path, itemID string, checked bool) (*ChecklistToggleResult, error) {
+	var out ChecklistToggleResult
+	body := map[string]any{"item_id": itemID, "checked": checked}
 	if _, err := c.transport.do(ctx, http.MethodPost, path, body, &out); err != nil {
 		return nil, err
 	}
