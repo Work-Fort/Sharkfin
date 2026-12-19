@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -169,4 +170,92 @@ func TestWSAndMCPReadCursors(t *testing.T) {
 func jsonInt(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// TestReadCursorSyncAcrossSessionsOfSameIdentity guards the server side of
+// multi-device unread sync (#sharkfin#2181): when one session of an identity
+// marks channels read, every other /ws session of that identity receives
+// read_cursor.updated, and a dismiss-enabled /notifications/subscribe stream
+// receives NotificationDismissed, for each channel.
+func TestReadCursorSyncAcrossSessionsOfSameIdentity(t *testing.T) {
+	store, _, wh := notifTestSetup(t)
+	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
+	require.NoError(t, err)
+	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
+	require.NoError(t, err)
+
+	latest := map[string]int64{}
+	uuids := map[string]string{}
+	for _, name := range []string{"sync-x", "sync-y"} {
+		chID, err := store.CreateChannel(name, true, []string{alice.ID, bob.ID}, "channel")
+		require.NoError(t, err)
+		ch, err := store.GetChannelByID(chID)
+		require.NoError(t, err)
+		uuids[name] = ch.UUID
+		for _, body := range []string{"one", "two"} {
+			id, _, err := store.SendMessage(chID, bob.ID, body+" in "+name, nil, nil, nil)
+			require.NoError(t, err)
+			latest[name] = id
+		}
+	}
+
+	asAlice := func(next http.HandlerFunc) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{
+				ID: "uuid-alice", Username: "alice", DisplayName: "Alice", Type: "user",
+			})
+			next(w, r.WithContext(ctx))
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	wsSrv := asAlice(wh.ServeHTTP)
+	notifSrv := asAlice(wh.handleNotificationSubscribe)
+
+	dial := func(url string) *websocket.Conn {
+		conn, _, err := websocket.DefaultDialer.Dial(url, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	connA := dial(wsURL(wsSrv))
+	connB := dial(wsURL(wsSrv))
+	notif := dial("ws" + strings.TrimPrefix(notifSrv.URL, "http") + "?dismiss=true")
+	time.Sleep(50 * time.Millisecond)
+
+	// Session A marks both channels read.
+	for i, name := range []string{"sync-x", "sync-y"} {
+		resp := wsReq(t, connA, "mark_read", map[string]any{"channel": name}, "sync-mr-"+jsonInt(int64(i)))
+		require.NotNil(t, resp.OK)
+		require.True(t, *resp.OK, "mark_read %s: %v", name, resp.D)
+	}
+
+	// Session B receives read_cursor.updated for both channels.
+	gotCursor := map[string]int64{}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(gotCursor) < 2 {
+		connB.SetReadDeadline(deadline)
+		var raw map[string]any
+		require.NoError(t, connB.ReadJSON(&raw), "session B missed read_cursor.updated (got %v)", gotCursor)
+		if raw["type"] != "read_cursor.updated" {
+			continue
+		}
+		d := raw["d"].(map[string]any)
+		require.Equal(t, "alice", d["username"])
+		gotCursor[d["channel"].(string)] = int64(d["last_read_message_id"].(float64))
+	}
+	require.Equal(t, latest, gotCursor)
+
+	// The dismiss-enabled notification stream receives NotificationDismissed for both.
+	gotDismiss := map[string]dismissPayload{}
+	for len(gotDismiss) < 2 {
+		notif.SetReadDeadline(deadline)
+		d := readDismiss(t, notif)
+		gotDismiss[d.Channel] = d
+	}
+	for name, d := range gotDismiss {
+		require.Equal(t, "dismiss", d.Type)
+		require.Equal(t, uuids[name], d.ChannelUUID)
+		require.Equal(t, latest[name], d.UpToID)
+	}
 }
