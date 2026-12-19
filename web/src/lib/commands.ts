@@ -306,9 +306,14 @@ export function formatPaceDelta(delta: number | null | undefined): string {
   return `${r > 0 ? '+' : r < 0 ? '-' : '±'}${Math.abs(r)}% vs pace`;
 }
 
-/** A timestamp (epoch ms or ISO string) as ISO 8601 UTC, or '' when it isn't one. */
+/**
+ * A timestamp (epoch ms or ISO string) as ISO 8601 UTC, or '' when it isn't one.
+ * Epochs of 0 or less (Allot's idle windows send `resetsAt: 0`) and non-finite
+ * numbers mean "no time", not 1970.
+ */
 export function toIsoUtc(value: number | string | null | undefined): string {
   if (value == null || value === '') return '';
+  if (typeof value === 'number' && (!Number.isFinite(value) || value <= 0)) return '';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
   return d.toISOString().replace(/\.000Z$/, 'Z');
