@@ -35,7 +35,8 @@ const HR_RE = /^[ ]{0,3}(?:(\*[ \t]*){3,}|(-[ \t]*){3,}|(_[ \t]*){3,})$/;
 const HEADING_RE = /^[ ]{0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$/;
 const FENCE_OPEN_RE = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
 const QUOTE_RE = /^[ ]{0,3}>[ ]?(.*)$/;
-const LIST_ITEM_RE = /^([ ]*)(?:([-*+])|(\d{1,9})([.)]))[ \t]+(.*)$/;
+const LIST_ITEM_RE = /^([ ]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(.*)$/;
+const FENCE_CLOSE_RE = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/;
 const TASK_RE = /^\[([ xX])\][ \t]+([\s\S]*)$/;
 const AUTOLINK_BOUNDARY_RE = /^[\s(\[{"'<>]$/;
 
@@ -420,6 +421,10 @@ function parseTableDelimiter(line: string): TableAlign[] | null {
   return aligns;
 }
 
+function leadingSpaces(line: string): number {
+  return /^[ ]*/.exec(line)![0].length;
+}
+
 function isBlockStarter(lines: string[], idx: number): boolean {
   const line = lines[idx];
   if (!line.trim()) return true;
@@ -457,7 +462,7 @@ function parseBlocks(lines: string[]): BlockNode[] {
       const codeLines: string[] = [];
       i++;
       while (i < lines.length) {
-        const closeMatch = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[i]);
+        const closeMatch = FENCE_CLOSE_RE.exec(lines[i]);
         if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
           i++;
           break;
@@ -531,13 +536,31 @@ function parseBlocks(lines: string[]): BlockNode[] {
       const items: ListItemNode[] = [];
 
       while (i < lines.length) {
+        // Blank lines between sibling items keep the list going (loose list).
+        if (!lines[i].trim()) {
+          let look = i;
+          while (look < lines.length && !lines[look].trim()) look++;
+          const sib = look < lines.length ? LIST_ITEM_RE.exec(lines[look]) : null;
+          if (sib && sib[1].length === baseIndent && (sib[3] != null) === ordered && !HR_RE.test(lines[look])) {
+            i = look;
+          } else {
+            break;
+          }
+        }
         if (HR_RE.test(lines[i])) break;
         const m = LIST_ITEM_RE.exec(lines[i]);
         if (!m || m[1].length !== baseIndent || (m[3] != null) !== ordered) {
           break;
         }
 
-        let itemText = m[5];
+        // CommonMark content width: indent + marker + spaces after the marker
+        // (a single space counts when 5+ follow, as the rest would be indented code).
+        const markerLen = m[2] != null ? 1 : m[3].length + 1;
+        const spacesAfter = m[5].length;
+        const contentWidth = baseIndent + markerLen + (spacesAfter >= 5 ? 1 : spacesAfter);
+        const strip = (raw: string): string => raw.slice(Math.min(leadingSpaces(raw), contentWidth));
+
+        let itemText = m[6];
         let checked: boolean | undefined;
         const taskMatch = TASK_RE.exec(itemText);
         if (taskMatch) {
@@ -546,36 +569,88 @@ function parseBlocks(lines: string[]): BlockNode[] {
         }
 
         const nestedLines: string[] = [];
+        let sawBlank = false;
+        let openFence: { char: string; len: number } | null = null;
+        // Whether a lazy (under-indented) line may continue the last nested paragraph.
+        let nestedLazyOk = false;
         i++;
         while (i < lines.length) {
           const next = lines[i];
+          const indent = leadingSpaces(next);
+
+          // Inside a nested fenced code block: everything up to the closing fence belongs to it.
+          if (openFence) {
+            const stripped = strip(next);
+            const close = FENCE_CLOSE_RE.exec(stripped);
+            if (close && close[1][0] === openFence.char && close[1].length >= openFence.len) {
+              openFence = null;
+              nestedLazyOk = false;
+            }
+            nestedLines.push(next.trim() ? stripped : '');
+            i++;
+            continue;
+          }
+
           if (!next.trim()) {
             // Peek ahead: keep blank line only if nested content follows at deeper indent.
             let look = i + 1;
             while (look < lines.length && !lines[look].trim()) look++;
-            if (look < lines.length && /^([ ]+)/.test(lines[look])) {
-              const nextIndent = /^([ ]*)/.exec(lines[look])![1].length;
-              if (nextIndent > baseIndent) {
-                nestedLines.push('');
-                i++;
-                continue;
-              }
-            }
-            break;
-          }
-          if (HR_RE.test(next)) break;
-          const subMatch = LIST_ITEM_RE.exec(next);
-          if (subMatch) {
-            if (subMatch[1].length > baseIndent) {
-              nestedLines.push(next.slice(Math.min(subMatch[1].length, baseIndent + 2)));
+            if (look < lines.length && leadingSpaces(lines[look]) > baseIndent) {
+              nestedLines.push('');
+              sawBlank = true;
+              nestedLazyOk = false;
               i++;
               continue;
             }
             break;
           }
-          const contIndent = /^([ ]*)/.exec(next)![1].length;
-          if (contIndent > baseIndent) {
-            nestedLines.push(next.slice(Math.min(contIndent, baseIndent + 2)));
+          if (HR_RE.test(next)) break;
+
+          const subMatch = LIST_ITEM_RE.exec(next);
+          if (subMatch) {
+            if (subMatch[1].length > baseIndent) {
+              nestedLines.push(strip(next));
+              nestedLazyOk = true;
+              i++;
+              continue;
+            }
+            break;
+          }
+
+          if (indent > baseIndent) {
+            const stripped = strip(next);
+            const fence = FENCE_OPEN_RE.exec(stripped);
+            if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
+              openFence = { char: fence[1][0], len: fence[1].length };
+              nestedLines.push(stripped);
+              nestedLazyOk = false;
+              i++;
+              continue;
+            }
+            if (!sawBlank && nestedLines.length === 0 && !isBlockStarter(
+                i + 1 < lines.length ? [stripped, strip(lines[i + 1])] : [stripped],
+                0,
+              )) {
+              // Indented soft-break continuation of the item's own paragraph.
+              itemText += '\n' + next.trimStart();
+              i++;
+              continue;
+            }
+            nestedLines.push(stripped);
+            nestedLazyOk = true;
+            i++;
+            continue;
+          }
+
+          // Under-indented line: CommonMark lazy paragraph continuation, unless it starts a block.
+          if (isBlockStarter(lines, i)) break;
+          if (!sawBlank && nestedLines.length === 0) {
+            itemText += '\n' + next.trimStart();
+            i++;
+            continue;
+          }
+          if (nestedLazyOk) {
+            nestedLines.push(next.trimStart());
             i++;
             continue;
           }

@@ -184,4 +184,121 @@ describe('parseMarkdown', () => {
     expect(sanitizeUrl('/c/sharkfin/42/extra')).toBeNull();
     expect(sanitizeUrl('/cats')).toBeNull();
   });
+
+  describe('CommonMark list continuation (#sharkfin#2154)', () => {
+    const t = (value: string) => ({ type: 'text', value });
+
+    it('strips the item content width from indented fenced code under "1. " (3 spaces)', () => {
+      const md = ['1. Reboot:', '   ```sh', '   sudo reboot', '', '     echo inner', '   ```', '2. Next'].join('\n');
+      expect(parseMarkdown(md)).toEqual([
+        {
+          type: 'list',
+          ordered: true,
+          items: [
+            {
+              children: [t('Reboot:')],
+              sublists: [{ type: 'code_block', lang: 'sh', code: 'sudo reboot\n\n  echo inner' }],
+            },
+            { children: [t('Next')] },
+          ],
+        },
+      ]);
+    });
+
+    it('strips the item content width from indented fenced code under "10. " (4 spaces)', () => {
+      const md = ['10. Run:', '    ```sh', '    make test', '', '      --verbose', '    ```', '11. Done'].join('\n');
+      expect(parseMarkdown(md)).toEqual([
+        {
+          type: 'list',
+          ordered: true,
+          start: 10,
+          items: [
+            {
+              children: [t('Run:')],
+              sublists: [{ type: 'code_block', lang: 'sh', code: 'make test\n\n  --verbose' }],
+            },
+            { children: [t('Done')] },
+          ],
+        },
+      ]);
+    });
+
+    it('keeps a lazy column-0 continuation in the item paragraph with a soft break', () => {
+      expect(parseMarkdown('1. a\nlazy\n2. b')).toEqual([
+        {
+          type: 'list',
+          ordered: true,
+          items: [{ children: [t('a'), { type: 'break' }, t('lazy')] }, { children: [t('b')] }],
+        },
+      ]);
+    });
+
+    it('keeps an indented continuation without a blank line in the item paragraph', () => {
+      expect(parseMarkdown('2. x\n   *(y)*')).toEqual([
+        {
+          type: 'list',
+          ordered: true,
+          start: 2,
+          items: [{ children: [t('x'), { type: 'break' }, { type: 'em', children: [t('(y)')] }] }],
+        },
+      ]);
+    });
+
+    it('nests a blank-line-separated indented paragraph without leading spaces', () => {
+      expect(parseMarkdown('1. First\n\n   Second')).toEqual([
+        {
+          type: 'list',
+          ordered: true,
+          items: [{ children: [t('First')], sublists: [{ type: 'paragraph', children: [t('Second')] }] }],
+        },
+      ]);
+    });
+
+    it('keeps blank-line-separated sibling items in one list', () => {
+      expect(parseMarkdown('1. a\n\n2. b')).toEqual([
+        { type: 'list', ordered: true, items: [{ children: [t('a')] }, { children: [t('b')] }] },
+      ]);
+    });
+
+    it('still ends the item at a column-0 fence (strict CommonMark, #human-needed#582)', () => {
+      const md = [
+        '@kazw the staging box is ready.',
+        '',
+        '1. Reboot the box at the console (or over SSH):',
+        '```sh',
+        'sudo reboot',
+        '```',
+        '(If rebooting over SSH: `ssh host \'sudo reboot\'`.)',
+        '2. Enter the LUKS passphrase at boot.',
+        '   *(Expected: `nexus.service` is enabled.)*',
+        '3. Reply "up" once booted.',
+      ].join('\n');
+      const blocks = parseMarkdown(md);
+      expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'list', 'code_block', 'paragraph', 'list']);
+      expect(blocks[1]).toEqual({
+        type: 'list',
+        ordered: true,
+        items: [{ children: [t('Reboot the box at the console (or over SSH):')] }],
+      });
+      expect(blocks[2]).toEqual({ type: 'code_block', lang: 'sh', code: 'sudo reboot' });
+      expect(blocks[4]).toEqual({
+        type: 'list',
+        ordered: true,
+        start: 2,
+        items: [
+          {
+            children: [
+              t('Enter the LUKS passphrase at boot.'),
+              { type: 'break' },
+              {
+                type: 'em',
+                children: [t('(Expected: '), { type: 'code', value: 'nexus.service' }, t(' is enabled.)')],
+              },
+            ],
+          },
+          { children: [t('Reply "up" once booted.')] },
+        ],
+      });
+    });
+  });
 });
