@@ -22,6 +22,7 @@ import {
   filterArmoryApps,
   formatVersion,
   isSafeIconUrl,
+  toIsoUtc,
 } from '../../src/lib/commands';
 
 const LIST: SlashCommandDescriptor[] = [
@@ -182,6 +183,46 @@ describe('sharing', () => {
     expect(parseCommandCard({ command_card: { version: 1, command: 'x', kind: 'markdown', body: 'ok' } })).not.toBeNull();
     expect(parseCommandCard({ command_card: 'x' })).toBeNull();
     expect(parseCommandCard(undefined)).toBeNull();
+  });
+});
+
+describe('toIsoUtc', () => {
+  it('formats epoch ms and ISO strings as UTC Z', () => {
+    expect(toIsoUtc(Date.UTC(2026, 11, 18, 12, 0))).toBe('2026-12-18T12:00:00Z');
+    expect(toIsoUtc('2026-12-21T00:00:00Z')).toBe('2026-12-21T00:00:00Z');
+  });
+  it('returns empty for missing, zero, negative and non-finite epochs (no 1970 dates)', () => {
+    for (const v of [0, -1, NaN, Infinity, -Infinity, null, undefined, '', 'nope']) {
+      expect(toIsoUtc(v as number | string | null | undefined)).toBe('');
+    }
+  });
+});
+
+describe('/quotas idle Antigravity windows', () => {
+  const AGY: QuotasResult = {
+    ok: true,
+    kind: 'quotas',
+    title: 'LLM quotas',
+    data: {
+      pools: [
+        {
+          id: 'agy', provider: 'antigravity', account: 'kaz',
+          windows: [
+            { window: 'agy.gemini.weekly', label: 'Gemini weekly', percent: 20, pacePercent: 40, paceDelta: -20, paceStatus: 'under', active: true, resetsAt: Date.UTC(2026, 11, 21, 0, 0) },
+            { window: 'agy.other.weekly', label: 'Other weekly', percent: 0, remaining: 100, pacePercent: null, paceStatus: 'idle', active: false, resetsAt: 0 },
+            { window: 'agy.other.5h', percent: 0, remaining: 100, pacePercent: null, paceStatus: 'idle', active: false, resetsAt: 0 },
+          ],
+        },
+      ],
+    },
+  };
+  it('labels idle windows cleanly and omits bogus epoch resets from the summary', () => {
+    const s = quotasSummary(AGY);
+    expect(s).toContain('- Gemini weekly: 20% (pace 40%, -20% vs pace, under), resets 2026-12-21T00:00:00Z');
+    expect(s).toContain('- Other weekly: 0% (idle)\n');
+    expect(s).toMatch(/- agy\.other\.5h: 0% \(idle\)$/m);
+    expect(s).not.toContain('1970');
+    expect(s).not.toContain('1969');
   });
 });
 

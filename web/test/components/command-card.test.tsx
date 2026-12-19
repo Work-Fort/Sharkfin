@@ -79,6 +79,38 @@ describe('CommandCard /quotas', () => {
     expect(rows[2].querySelector('.sf-quotas__resets')).toBeNull();
   });
 
+  it('shows idle Antigravity windows (resetsAt 0) without a resets pill', () => {
+    const agy: QuotasResult = {
+      ok: true,
+      kind: 'quotas',
+      title: 'LLM quotas',
+      data: {
+        pools: [
+          {
+            id: 'agy', provider: 'antigravity', account: 'kaz',
+            windows: [
+              { window: 'agy.gemini.5h', label: 'Gemini 5h', percent: 30, pacePercent: 50, paceStatus: 'under', active: true, resetsAt: RESET_MS },
+              { window: 'agy.gemini.weekly', label: 'Gemini weekly', percent: 12, pacePercent: 20, paceStatus: 'under', active: true, resetsAt: '2026-12-21T00:00:00Z' },
+              { window: 'agy.other.weekly', label: 'Other weekly', percent: 0, remaining: 100, pacePercent: null, paceStatus: 'idle', active: false, resetsAt: 0 },
+              { window: 'agy.other.5h', percent: 0, remaining: 100, pacePercent: null, paceStatus: 'idle', active: false, resetsAt: 0 },
+            ],
+          },
+        ],
+      },
+    };
+    const el = renderInto(() => <CommandCard command="quotas" result={agy} />);
+    const rows = [...el.querySelectorAll('.sf-quotas__window')];
+    expect(rows.map((r) => r.querySelector('.sf-quotas__label')?.textContent)).toEqual([
+      'Gemini 5h', 'Gemini weekly', 'Other weekly', 'agy.other.5h',
+    ]);
+    expect(rows[0].querySelector('.sf-quotas__resets')).not.toBeNull();
+    expect(rows[1].querySelector('.sf-quotas__resets')).not.toBeNull();
+    expect(rows[2].querySelector('.sf-quotas__resets')).toBeNull();
+    expect(rows[3].querySelector('.sf-quotas__resets')).toBeNull();
+    expect(rows[2].querySelector('.sf-quotas__percent')?.textContent).toBe('0%');
+    expect(el.textContent).not.toMatch(/19(69|70)/);
+  });
+
   it('handles empty pools', () => {
     const el = renderInto(() => <CommandCard command="quotas" result={{ ...QUOTAS, data: {} }} />);
     expect(el.querySelector('.sf-quotas__empty')?.textContent).toBe('No pools to show.');
