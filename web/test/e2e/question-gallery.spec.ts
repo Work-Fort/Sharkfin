@@ -59,6 +59,13 @@ function respondFrames(page: Page): string[] {
   return sent;
 }
 
+/** Focus is still inside the open viewer (not dropped to the page), so its keys keep working. */
+async function focusInViewer(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('dialog.void-lightbox-viewer[open]'))))
+    .toBe(true);
+}
+
 async function settled(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await new Promise(requestAnimationFrame);
@@ -203,17 +210,28 @@ test('several: toggles in the gallery and the card checkboxes stay in step; Subm
   await expect(box('C: Green')).toBeChecked();
   expect(sent).toHaveLength(0);
 
-  await card(page).getByRole('button', { name: /View image/ }).nth(2).click();
+  // Slide 3 through the first picture's viewer: its caption is lent to that viewer.
+  await card(page).getByRole('button', { name: /View image/ }).first().click();
+  await expect(lightbox(page)).toContainText('A: Red');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
   await expect(lightbox(page)).toContainText('C: Green');
+  await submit().focus();
   await expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-  await submit().click();
+  await page.keyboard.press('Enter');
   await expect(bar(page).locator('void-badge')).toHaveText('Answered: C');
   await expect(lightbox(page)).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(JSON.parse(sent[0]!).d.choices).toEqual(['A', 'C']);
+  // Submitted from a slide lent to another picture's viewer: focus stays in it and the keys browse straight away.
+  await focusInViewer(page);
   await shot(page, 'multi-answered');
   await page.keyboard.press('ArrowLeft');
+  await expect(lightbox(page)).toContainText('B: Blue');
   await expect(bar(page).locator('void-badge')).toHaveText('Answered');
+  await page.keyboard.press('ArrowRight');
+  await expect(lightbox(page)).toContainText('C: Green');
+  await expect(bar(page).locator('void-badge')).toHaveText('Answered: C');
   await page.keyboard.press('Escape');
   await expect(card(page).getByRole('status')).toContainText('A: Red, C: Green');
 });
@@ -244,6 +262,13 @@ test("an option's video slide answers as a picture's does", async ({ page }) => 
   await bar(page).getByRole('button', { name: 'Select A' }).click();
   await expect(bar(page).locator('void-badge')).toHaveText('Answered: A');
   expect(sent).toHaveLength(1);
+  // The answered button goes away, but focus stays in the viewer: the keys browse straight away.
+  await focusInViewer(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(lightbox(page)).toContainText('B: Still');
+  await expect(bar(page).locator('void-badge')).toHaveText('Answered');
+  await page.keyboard.press('ArrowLeft');
+  await expect(lightbox(page)).toContainText('A: Fast');
   await page.keyboard.press('Escape');
   await expect(card(page).getByRole('status')).toContainText('A: Fast');
 });

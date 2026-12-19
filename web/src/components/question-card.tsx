@@ -523,6 +523,10 @@ export function QuestionCard(props: QuestionCardProps) {
       return;
     }
     answering = true;
+    // Answered from the open gallery: its button is about to be disabled and then swapped for the badge. Not every
+    // viewer keeps focus when a focused child goes (a video's, a caption lent to another picture's viewer), so focus
+    // moves to the viewer's Close first, and its keys keep browsing.
+    const viewer = keepViewerFocus(true);
     setSending(true);
     setError('');
     try {
@@ -534,7 +538,23 @@ export function QuestionCard(props: QuestionCardProps) {
     } finally {
       answering = false;
       setSending(false);
+      if (viewer) requestAnimationFrame(() => keepViewerFocus(false, viewer));
     }
+  }
+
+  /**
+   * Keeps focus inside the open gallery viewer while answering from it: moves it to the viewer's Close (or the dialog)
+   * when it is on the gallery's controls (`fromControls`) or has fallen out of the viewer. Returns the viewer, if any.
+   */
+  function keepViewerFocus(fromControls: boolean, viewer?: HTMLDialogElement): HTMLDialogElement | undefined {
+    const active = document.activeElement;
+    const dlg = viewer ?? active?.closest<HTMLDialogElement>('dialog.void-lightbox-viewer[open]') ?? undefined;
+    if (!dlg?.open) return undefined;
+    const onControls = Boolean(active?.closest('.sf-gallery-actions'));
+    if ((fromControls && onControls) || !active || !dlg.contains(active)) {
+      (dlg.querySelector<HTMLElement>('.void-lightbox-viewer-close') ?? dlg).focus();
+    }
+    return dlg;
   }
 
   const forText = () => (props.prompt.for?.length ? props.prompt.for.map((u) => `@${u}`).join(', ') : 'any person');

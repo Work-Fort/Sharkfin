@@ -716,6 +716,38 @@ describe('QuestionCard gallery actions', () => {
     expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
   });
 
+  it('answering from the open viewer moves focus to its Close before the focused button goes', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({
+      response: { messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' },
+    });
+    const el = await mount({ prompt: single, attachments: files, onAnswer });
+    await vi.waitFor(() => expect(button(bar(el, 'p1'), 'Select A')).toBeDefined());
+    // What Voidable does on open: the caption moves into the viewer dialog, next to its Close.
+    const dlg = document.createElement('dialog');
+    dlg.className = 'void-lightbox-viewer';
+    dlg.setAttribute('open', '');
+    const close = document.createElement('button');
+    close.className = 'void-lightbox-viewer-close';
+    dlg.append(close, bar(el, 'p1'));
+    // Inside the card, as Voidable's viewer is (inside the option's <void-image>).
+    el.append(dlg);
+    try {
+      const select = button(dlg, 'Select A')!;
+      select.tabIndex = 0;
+      select.focus();
+      expect(document.activeElement).toBe(select);
+      select.click();
+      expect(onAnswer).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(close);
+      await tick();
+      flush();
+      expect(dlg.querySelector('void-badge')?.textContent).toBe('Answered: A');
+      expect(document.activeElement).toBe(close);
+    } finally {
+      dlg.remove();
+    }
+  });
+
   it('single: a failed or conflicting answer shows why in the bar', async () => {
     const won: PromptResponse = { messageId: 7, responder: 'ann', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' };
     const onAnswer = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ response: won, conflict: true });

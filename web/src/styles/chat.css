@@ -826,15 +826,6 @@ void-image > :is(void-image-header, void-image-caption) {
 .sf-viewer-caption__row > .sf-gallery-actions {
   flex: none;
 }
-/* A phone: the controls go below the caption, at the end, above the viewer's Previous and Next. */
-@media (max-width: 40rem) {
-  .sf-viewer-caption__row {
-    flex-wrap: wrap;
-  }
-  .sf-viewer-caption__row > .sf-viewer-caption__text {
-    flex-basis: 100%;
-  }
-}
 .sf-gallery-actions {
   display: flex;
   flex-wrap: wrap;
@@ -854,6 +845,26 @@ void-image > :is(void-image-header, void-image-caption) {
   text-align: end;
   font-size: var(--void-text-sm);
   color: var(--void-color-error, var(--void-color-text));
+}
+/* A phone: the controls go below the caption, above the viewer's Previous and Next, both centred in the viewer's
+   content-sized caption box rather than stair-stepped to its two ends. */
+@media (max-width: 40rem) {
+  .sf-viewer-caption__row {
+    flex-wrap: wrap;
+    justify-content: center;
+    min-inline-size: 0;
+  }
+  .sf-viewer-caption__row > .sf-viewer-caption__text {
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .sf-gallery-actions {
+    justify-content: center;
+    margin-inline-start: 0;
+  }
+  .sf-gallery-actions__error {
+    text-align: center;
+  }
 }
 
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
