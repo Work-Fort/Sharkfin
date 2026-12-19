@@ -349,7 +349,8 @@ test.describe('the video decoder pool', () => {
     const name = (await target.getAttribute('aria-label'))!;
     test.skip(!(await target.evaluate((v: HTMLVideoElement, type) => v.canPlayType(type) !== '', LONG_VIDEO.mimeType)), 'this browser build has no codec for it');
     const holding = await page.locator('video[src]').evaluateAll((vs) => vs.map((v) => v.getAttribute('aria-label')));
-    expect(holding).toHaveLength(3);
+    // The three newest clips, at the bottom of the chat, are the ones that show.
+    expect([...holding].sort()).toEqual([`pool-${CLIPS - 2}.webm`, `pool-${CLIPS - 1}.webm`, `pool-${CLIPS}.webm`]);
     await target.evaluate((v: HTMLVideoElement) => {
       v.muted = true;
     });

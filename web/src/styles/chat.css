@@ -894,10 +894,14 @@ void-player.sf-media--unsized > video {
   block-size: var(--void-control-height-lg);
   margin: 0;
   padding: 0;
-  border: var(--void-control-border-width) solid var(--void-control-border);
+  /* Over the clip's frame, which is dark in both schemes (an empty <video> is black): a light glyph and ring on
+     Voidable's scrim, as media overlays have them, rather than the scheme's control colours, which go dark in the
+     light scheme and vanish there. */
+  --sf-video-resume-ink: oklch(1 0 0);
+  border: var(--void-control-border-width) solid oklch(1 0 0 / 0.72);
   border-radius: 50%;
-  background: var(--void-color-control-fill);
-  color: var(--void-color-text);
+  background: var(--void-color-scrim);
+  color: var(--sf-video-resume-ink);
   cursor: pointer;
 }
 .sf-video-resume::before {
@@ -911,7 +915,7 @@ void-player.sf-media--unsized > video {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2.5v11l9.5-5.5z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .sf-video-resume:hover {
-  border-color: var(--void-color-text);
+  border-color: var(--sf-video-resume-ink);
 }
 .sf-video-resume:focus-visible {
   outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);

@@ -134,12 +134,12 @@ describe('the video decoder pool', () => {
     expect(first.currentTime).toBe(7.5);
   });
 
-  it('releases a paused video that leaves the viewport, and gives its slot to one that waits', () => {
-    const observers: Array<{ cb: IntersectionObserverCallback; targets: Element[] }> = [];
+  it('gives the newest video coming into view a slot, and releases a paused video that leaves it', () => {
+    const observers: Array<{ cb: IntersectionObserverCallback; targets: Element[]; options?: IntersectionObserverInit }> = [];
     (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
       targets: Element[] = [];
-      constructor(cb: IntersectionObserverCallback) {
-        observers.push({ cb, targets: this.targets });
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        observers.push({ cb, targets: this.targets, options });
       }
       observe(t: Element) {
         this.targets.push(t);
@@ -148,6 +148,8 @@ describe('the video decoder pool', () => {
       unobserve() {}
     };
     const { videos, withSrc } = setup([1, 2, 3, 4].map(clip));
+    // Only what is in view counts: an offscreen clip doesn't hoard a slot an extra screen away.
+    expect(observers[0]!.options?.rootMargin).toBe('0px');
     const toggle = (i: number, on: boolean) => {
       const o = observers.find((x) => x.targets.some((t) => t.contains(videos()[i]!)))!;
       o.cb([{ isIntersecting: on, target: o.targets[0]! } as IntersectionObserverEntry], {} as IntersectionObserver);
@@ -155,10 +157,13 @@ describe('the video decoder pool', () => {
     for (const v of videos()) fake(v);
     expect(withSrc()).toHaveLength(0);
     for (let i = 0; i < 4; i++) toggle(i, true);
-    expect(withSrc()).toEqual(videos().slice(0, 3));
-    toggle(0, false);
-    expect(videos()[0]!.hasAttribute('src')).toBe(false);
-    expect(videos()[3]!.hasAttribute('src')).toBe(true);
+    // The newest clip, at the bottom, takes the slot of the oldest paused one.
+    expect(withSrc()).toEqual(videos().slice(1, 4));
+    // A paused clip leaves the view: it lets go, and the one still in view that waits takes its slot.
+    toggle(1, false);
+    expect(videos()[1]!.hasAttribute('src')).toBe(false);
+    expect(videos()[0]!.hasAttribute('src')).toBe(true);
+    expect(withSrc()).toHaveLength(3);
   });
 
   it('Expand leaves one live pipeline for the clip, and gives the inline video back at the gallery time', async () => {
@@ -176,7 +181,12 @@ describe('the video decoder pool', () => {
     hide(lb);
     await flushPromises();
     expect(el.querySelector('.sf-video-lightbox video')).toBeNull();
+    // The large player let go of its pipeline as it went, before the inline one took its src back.
+    expect(big.hasAttribute('src')).toBe(false);
     expect(small.getAttribute('src')).toBe('http://h/media/v1?n=0');
+    // What the closed large player reports then is no failure.
+    big.dispatchEvent(new Event('error'));
+    expect(el.querySelector('.sf-media-player')!.hasAttribute('data-failed')).toBe(false);
     small.dispatchEvent(new Event('loadedmetadata'));
     expect(state.time).toBe(9);
   });

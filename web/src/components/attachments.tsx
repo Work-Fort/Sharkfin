@@ -642,7 +642,7 @@ function createPooledVideo(video: () => HTMLVideoElement, watch: () => Element, 
       const target = watch();
       observer = new IntersectionObserver((entries) => s.setNear(entries.some((e) => e.isIntersecting)), {
         root: target.closest('.sf-messages'),
-        rootMargin: '100% 0px',
+        rootMargin: '0px',
       });
       observer.observe(target);
     }
@@ -883,6 +883,8 @@ function GalleryVideo(props: {
 }) {
   let video!: HTMLVideoElement;
   let started = false;
+  /** The gallery's player is going: what its element reports while it closes its pipeline is no failure. */
+  let closing = false;
   // Once it can seek: on to where the inline player was, and playing if that was.
   const begin = () => {
     if (started) return;
@@ -902,11 +904,21 @@ function GalleryVideo(props: {
       untrackPlayer();
       unredirect?.();
       props.onMedia(undefined);
+      // Closes the large player's pipeline now, before the inline player takes its src back (slot.giveBack): WebKitGTK
+      // would otherwise keep this GStreamer pipeline open until the element is collected, and the clip held two.
+      closing = true;
+      if (!video.paused) video.pause();
+      video.removeAttribute('src');
+      try {
+        video.load();
+      } catch {
+        // jsdom.
+      }
     };
   });
   return (
     <void-player
-      ref={voidEvents('void-player', { 'void-expire': (e) => props.onExpire(e) })}
+      ref={voidEvents('void-player', { 'void-expire': (e) => !closing && props.onExpire(e) })}
       expires={props.link.urlExpiresAt ?? ''}
     >
       <video
@@ -921,7 +933,7 @@ function GalleryVideo(props: {
         width={props.attachment.width}
         height={props.attachment.height}
         onLoadedMetadata={begin}
-        onError={() => props.onError()}
+        onError={() => !closing && props.onError()}
         src={props.link.url}
       />
     </void-player>

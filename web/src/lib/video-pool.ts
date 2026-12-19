@@ -6,7 +6,9 @@
  *
  * Chat's inline players (a message's videos, a question's videos) attach their `src` only while they hold one of at
  * most {@link MAX_LIVE_VIDEOS} slots:
- * - A clip near the viewport takes a free slot. When none is free it waits, and takes the next one freed.
+ * - A clip that comes into the viewport takes a free slot, or else that of the least recently used clip that is paused
+ *   and not shown large: what scrolled in last (the newest clip at the bottom of a chat) is what shows. When every
+ *   slot is busy it waits, and takes the next one freed; it never goes over {@link MAX_LIVE_VIDEOS}.
  * - A clip the person wants to play (its play button, a play from code) takes a slot at once, evicting the
  *   least recently used clip that is paused and not shown large.
  * - A clip that leaves the viewport while paused, or is evicted, lets go: it keeps where it was (and its size), takes
@@ -107,7 +109,8 @@ function detach(e: Entry): void {
   const width = v.videoWidth || e.saved?.width || 0;
   const height = v.videoHeight || e.saved?.height || 0;
   const duration = Number.isFinite(v.duration) ? v.duration : (e.saved?.duration ?? NaN);
-  const time = Number.isFinite(v.currentTime) && v.currentTime > 0 ? v.currentTime : (e.saved?.time ?? 0);
+  // Where it is once it has metadata, 0 too (a clip sought back to its start stays there); before that, where it was.
+  const time = v.readyState >= 1 && Number.isFinite(v.currentTime) ? v.currentTime : (e.saved?.time ?? 0);
   e.saved = { time, width, height, duration };
   // Keeps its frame, in the shape the clip showed: without a picture the element would take the shape of its
   // attributes (or 300×150 without any) and the list would jump.
@@ -157,8 +160,15 @@ function offer(): void {
   while (live.length < MAX_LIVE_VIDEOS && waiting.length > 0) take(waiting.shift()!);
 }
 
-/** A slot for the clip: a free one, or, with `evict`, that of the least recently used clip that can let go. */
-function acquire(e: Entry, evict: boolean): boolean {
+/**
+ * How a clip takes a slot when none is free: `wait` for one, take that of the least recently used `idle` clip (paused,
+ * not shown large) or wait when every slot is busy, or `force` it (what the person asked for), over the limit when
+ * every slot is busy.
+ */
+type Acquire = 'wait' | 'idle' | 'force';
+
+/** A slot for the clip: a free one, or, as `mode` says, that of the least recently used clip that can let go. */
+function acquire(e: Entry, mode: Acquire): boolean {
   if (e.live) {
     // Most recently used now.
     remove(live, e);
@@ -166,11 +176,11 @@ function acquire(e: Entry, evict: boolean): boolean {
     return true;
   }
   while (live.length >= MAX_LIVE_VIDEOS) {
-    const victim = evict ? live.find((x) => !busy(x)) : undefined;
+    const victim = mode === 'wait' ? undefined : live.find((x) => !busy(x));
     if (!victim) break;
     release(victim, false);
   }
-  if (live.length >= MAX_LIVE_VIDEOS && !evict) {
+  if (live.length >= MAX_LIVE_VIDEOS && mode !== 'force') {
     e.waiting = true;
     if (!waiting.includes(e)) waiting.push(e);
     return false;
@@ -210,7 +220,7 @@ export function poolVideo(
 
   function claim(): boolean {
     if (e.lent) return true;
-    return acquire(e, true);
+    return acquire(e, 'force');
   }
 
   return {
@@ -221,7 +231,7 @@ export function poolVideo(
       if (e.near === near) return;
       e.near = near;
       if (near) {
-        if (!e.live) acquire(e, false);
+        if (!e.live) acquire(e, 'idle');
       } else {
         remove(waiting, e);
         e.waiting = false;
@@ -232,14 +242,14 @@ export function poolVideo(
     setPinned(pinned) {
       if (e.pinned === pinned) return;
       e.pinned = pinned;
-      if (pinned) acquire(e, true);
+      if (pinned) acquire(e, 'force');
       else settle(e);
     },
     lend() {
       if (e.lent) return;
       // Lent first, so a clip that was waiting gets the slot (the gallery's player needs it) without its own src.
       e.lent = true;
-      acquire(e, true);
+      acquire(e, 'force');
       detach(e);
     },
     giveBack(time) {
