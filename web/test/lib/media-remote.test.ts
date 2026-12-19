@@ -253,3 +253,20 @@ describe('trackPlayer', () => {
     untrack();
   });
 });
+
+describe('one clip at a time', () => {
+  it('starting a clip pauses the one that plays', async () => {
+    fakeSession();
+    const a = player();
+    const b = player();
+    const untrackA = trackPlayer(a);
+    const untrackB = trackPlayer(b);
+    await a.play();
+    expect(a.paused).toBe(false);
+    await b.play();
+    expect(b.paused).toBe(false);
+    expect(a.paused).toBe(true);
+    untrackA();
+    untrackB();
+  });
+});

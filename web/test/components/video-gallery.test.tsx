@@ -153,6 +153,8 @@ describe('videos in the message gallery', () => {
     large.state.time = 31;
     hide(lightbox(), 'escape');
     expect(large.pause).toHaveBeenCalled();
+    // The inline player gets its src back, and goes there once it can seek.
+    inline().dispatchEvent(new Event('loadedmetadata'));
     expect(small.state.time).toBe(31);
     expect(big()).toBeNull();
     // Paused when it went in, paused when it comes back.
