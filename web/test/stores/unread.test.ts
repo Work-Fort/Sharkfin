@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRoot, createSignal, flush } from 'solid-js';
-import { createUnreadStore, isMentioningUser } from '../../src/stores/unread';
+import { createUnreadStore, isMentioningUser, READ_SYNC_DEBOUNCE_MS } from '../../src/stores/unread';
 import { createMockClient, flushPromises } from '../helpers';
 import type { BroadcastMessage, UnreadCount } from '@workfort/sharkfin-client';
 
@@ -382,5 +382,169 @@ describe('isMentioningUser scoped packages', () => {
   it('still counts real and mixed mentions', () => {
     expect(isMentioningUser(msg('hey @workfort.'), 'workfort')).toBe(true);
     expect(isMentioningUser(msg('update @workfort/auth, @workfort'), 'workfort')).toBe(true);
+  });
+});
+
+// Other sessions of the same identity read channels (#sharkfin#2181).
+describe('createUnreadStore cross-session read sync', () => {
+  const seeded = (): UnreadCount[] => [
+    { channel: 'a', type: 'public', unreadCount: 3, mentionCount: 1 },
+    { channel: 'b', type: 'public', unreadCount: 2, mentionCount: 0 },
+  ];
+  const cursor = (channel: string, username = 'me') => ({
+    channel, username, type: 'user', lastReadMessageId: 10, updatedAt: '2026-12-19T00:00:00Z',
+  });
+
+  function setup(active = '') {
+    vi.useFakeTimers();
+    const client = createMockClient();
+    client.unreadCounts.mockResolvedValue(seeded());
+    const [activeCh] = createSignal(active);
+    const [me] = createSignal('me');
+    let store!: ReturnType<typeof createUnreadStore>;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      store = createUnreadStore(client, activeCh, undefined, me);
+    });
+    return { client, store, dispose: () => dispose() };
+  }
+
+  // flushPromises() waits on a real timer; under fake timers advance instead.
+  const flushFake = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    flush();
+  };
+  const settle = async (ms = READ_SYNC_DEBOUNCE_MS) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flushFake();
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('refetches once after a self read_cursor.updated and clears that channel', async () => {
+    const { client, store, dispose } = setup();
+    await settle(0);
+    expect(store.totalUnread()).toBe(5);
+    client.unreadCounts.mockClear();
+    client.unreadCounts.mockResolvedValue([
+      { channel: 'a', type: 'public', unreadCount: 0, mentionCount: 0 },
+      { channel: 'b', type: 'public', unreadCount: 2, mentionCount: 0 },
+    ]);
+
+    client._emit('read_cursor.updated', cursor('a'));
+    await settle(READ_SYNC_DEBOUNCE_MS - 1);
+    expect(client.unreadCounts).not.toHaveBeenCalled();
+    await settle(1);
+
+    expect(client.unreadCounts).toHaveBeenCalledTimes(1);
+    expect(store.unreads().find((u) => u.channel === 'a')?.unreadCount).toBe(0);
+    expect(store.unreads().find((u) => u.channel === 'b')?.unreadCount).toBe(2);
+    dispose();
+  });
+
+  it('ignores read_cursor.updated from other users', async () => {
+    const { client, dispose } = setup();
+    await settle(0);
+    client.unreadCounts.mockClear();
+    client._emit('read_cursor.updated', cursor('a', 'alice'));
+    client._emit('read_cursor.updated', cursor('a', 'Me'));
+    await settle(1000);
+    expect(client.unreadCounts).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('collapses a burst of self events into one refetch', async () => {
+    const { client, dispose } = setup();
+    await settle(0);
+    client.unreadCounts.mockClear();
+    for (let i = 0; i < 10; i++) {
+      client._emit('read_cursor.updated', cursor(i % 2 ? 'a' : 'b'));
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    await settle(1000);
+    expect(client.unreadCounts).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('keeps the active visible channel zeroed after a refetch', async () => {
+    const { client, store, dispose } = setup('a');
+    await settle(0);
+    expect(store.unreads().find((u) => u.channel === 'a')?.unreadCount).toBe(0);
+    client.unreadCounts.mockResolvedValue(seeded());
+    client._emit('read_cursor.updated', cursor('b'));
+    await settle();
+    expect(store.unreads().find((u) => u.channel === 'a')?.unreadCount).toBe(0);
+    expect(store.unreads().find((u) => u.channel === 'b')?.unreadCount).toBe(2);
+    dispose();
+  });
+
+  it('drops an in-flight refetch overtaken by a newer local message', async () => {
+    const { client, store, dispose } = setup();
+    await settle(0);
+    let resolveStale!: (c: UnreadCount[]) => void;
+    client.unreadCounts.mockImplementationOnce(
+      () => new Promise<UnreadCount[]>((r) => { resolveStale = r; }),
+    );
+    client._emit('read_cursor.updated', cursor('a'));
+    await settle();
+    expect(resolveStale).toBeTypeOf('function');
+
+    // A message for b arrives while the refetch is in flight.
+    client._emit('message', {
+      id: 11, channel: 'b', channelType: 'public', from: 'alice', body: 'hi', sentAt: '2026-12-19T00:00:00Z',
+    } as BroadcastMessage);
+    expect(store.unreads().find((u) => u.channel === 'b')?.unreadCount).toBe(3);
+
+    // The stale response (taken before the message) must not roll b back.
+    client.unreadCounts.mockResolvedValue([
+      { channel: 'a', type: 'public', unreadCount: 0, mentionCount: 0 },
+      { channel: 'b', type: 'public', unreadCount: 3, mentionCount: 0 },
+    ]);
+    resolveStale([
+      { channel: 'a', type: 'public', unreadCount: 0, mentionCount: 0 },
+      { channel: 'b', type: 'public', unreadCount: 2, mentionCount: 0 },
+    ]);
+    await flushFake();
+    expect(store.unreads().find((u) => u.channel === 'b')?.unreadCount).toBe(3);
+
+    // A retry picks up the newer server state.
+    await settle();
+    expect(store.unreads().find((u) => u.channel === 'a')?.unreadCount).toBe(0);
+    expect(store.unreads().find((u) => u.channel === 'b')?.unreadCount).toBe(3);
+    dispose();
+  });
+
+  it('drops an in-flight refetch overtaken by markAllRead', async () => {
+    const { client, store, dispose } = setup();
+    await settle(0);
+    let resolveStale!: (c: UnreadCount[]) => void;
+    client.unreadCounts.mockImplementationOnce(
+      () => new Promise<UnreadCount[]>((r) => { resolveStale = r; }),
+    );
+    client._emit('read_cursor.updated', cursor('a'));
+    await settle();
+    await store.markAllRead();
+    expect(store.totalUnread()).toBe(0);
+    client.unreadCounts.mockResolvedValue([]);
+    resolveStale(seeded());
+    await flushFake();
+    expect(store.totalUnread()).toBe(0);
+    dispose();
+  });
+
+  it('cleans up the timer and listener on disposal', async () => {
+    const { client, dispose } = setup();
+    await settle(0);
+    client.unreadCounts.mockClear();
+    client._emit('read_cursor.updated', cursor('a'));
+    dispose();
+    expect(client.off).toHaveBeenCalledWith('read_cursor.updated', expect.any(Function));
+    client._emit('read_cursor.updated', cursor('b'));
+    await settle(1000);
+    expect(client.unreadCounts).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
