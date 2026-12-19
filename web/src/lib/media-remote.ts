@@ -11,6 +11,9 @@
  * - "play" only resumes a clip that the last "pause" from outside paused, if nobody touched it since. It never
  *   starts a clip that was never played, has ended, was paused by the person, or is no longer on the page.
  * Chat lets go of the Media Session as soon as nothing plays and nothing waits to be resumed.
+ *
+ * One clip plays at a time: a clip that starts pauses every other player of the page (decoders are scarce, and two
+ * soundtracks at once are noise).
  */
 
 const ACTIONS = ['play', 'pause', 'stop'] as const;
@@ -107,6 +110,16 @@ const handlers: Record<Action, MediaSessionActionHandler> = {
   },
 };
 
+/** A clip started: every other player that plays pauses, as the person paused it (not resumable from outside). */
+function soloPlay(e: Event): void {
+  const started = e.currentTarget as HTMLMediaElement;
+  for (const [media, state] of players) {
+    if (media === started || media.paused) continue;
+    state.resumable = false;
+    media.pause();
+  }
+}
+
 /**
  * Lets commands from outside the page control a player that Chat shows. Returns the function that lets go of it,
  * to call when the player leaves the page.
@@ -127,6 +140,7 @@ export function trackPlayer(media: HTMLMediaElement): () => void {
   for (const e of ['pointerdown', 'keydown'] as const) container.addEventListener(e, touched, true);
   const changes = ['play', 'playing', 'pause', 'ended'] as const;
   for (const e of changes) media.addEventListener(e, syncSession);
+  media.addEventListener('play', soloPlay);
 
   players.set(media, state);
   // A clip that already plays when it is shown claims at once; any other leaves the Media Session alone.
@@ -136,6 +150,7 @@ export function trackPlayer(media: HTMLMediaElement): () => void {
     for (const e of events) media.removeEventListener(e, touched);
     for (const e of ['pointerdown', 'keydown'] as const) container.removeEventListener(e, touched, true);
     for (const e of changes) media.removeEventListener(e, syncSession);
+    media.removeEventListener('play', soloPlay);
     if (!players.delete(media)) return;
     syncSession();
   };

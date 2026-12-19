@@ -27,6 +27,12 @@ async function postClip(page: Page, video: TestFile = PORTRAIT): Promise<string>
   return channel;
 }
 
+const setTheme = (page: Page, theme: string) =>
+  page.evaluate((t) => {
+    document.documentElement.dataset.theme = t;
+    document.documentElement.dataset.voidTheme = 'aurora';
+  }, theme);
+
 async function openChannel(page: Page, channel: string, theme = 'dark'): Promise<Locator> {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${tokens().reader}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
@@ -270,5 +276,150 @@ test.describe('videos in the gallery', () => {
     await page.keyboard.press('ArrowRight');
     await expect(count).toHaveText('2 / 2');
     await expect(big(page)).toHaveCount(1);
+  });
+});
+
+// The decoder pool: Scope Desktop (WebKitGTK) runs out of GStreamer decoders with a pipeline open for every clip in the
+// scrollback, so at most three inline videos hold a src at once, one clip plays at a time, and Expand keeps one pipeline.
+test.describe('the video decoder pool', () => {
+  test.describe.configure({ timeout: 120_000 });
+  const CLIPS = 8;
+  const live = (page: Page) => page.locator('video[src]').count();
+  const playing = (video: Locator) => video.evaluate((v: HTMLVideoElement) => !v.paused && !v.ended);
+
+  // Uploads count against a per-minute limit: the specs of a browser share one channel of clips.
+  const posted = new Map<string, Promise<string>>();
+  async function clipsChannel(): Promise<string> {
+    const { reader, poster } = tokens();
+    const channel = await channelWith(getConfig(), 'pool', [reader, poster]);
+    channels.push(channel);
+    for (let i = 1; i <= CLIPS; i++) {
+      await post(channel, `Clip number ${i}`, [{ ...LONG_VIDEO, name: `pool-${i}.webm`, size: [320, 180] }], poster);
+    }
+    return channel;
+  }
+
+  /** Eight messages, each with a clip, the newest last. */
+  async function postClips(page: Page): Promise<{ channel: string; videos: Locator }> {
+    const project = test.info().project.name;
+    if (!posted.has(project)) posted.set(project, clipsChannel());
+    const channel = await posted.get(project)!;
+    const { reader } = tokens();
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+    await setTheme(page, 'dark');
+    await expect(page.locator('.sf-msg').filter({ hasText: `Clip number ${CLIPS}` })).toBeVisible();
+    const videos = page.locator('.sf-media-player > void-player > video');
+    await expect(videos).toHaveCount(CLIPS);
+    return { channel, videos };
+  }
+
+  test('at most three of eight inline videos hold a src, and playing one without a src takes a slot', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    const { videos } = await postClips(page);
+    await expect.poll(() => live(page)).toBeGreaterThan(0);
+    expect(await live(page)).toBeLessThanOrEqual(3);
+
+    // Through the whole scrollback and back: never more than three, and no video loses its size.
+    const list = page.locator('.sf-messages');
+    const heights = await videos.evaluateAll((vs) => vs.map((v) => v.getBoundingClientRect().height));
+    for (const to of [0, 0.5, 1, 0.25, 0]) {
+      await list.evaluate((el, f) => el.scrollTo(0, (el.scrollHeight - el.clientHeight) * f), to);
+      await page.waitForTimeout(150);
+      expect(await live(page)).toBeLessThanOrEqual(3);
+    }
+    expect(heights.every((h) => h > 50)).toBe(true);
+    expect(await videos.evaluateAll((vs) => vs.map((v) => v.getBoundingClientRect().height))).toEqual(heights);
+
+    // A clip without a src, in view (a tall window shows more clips than there are slots): a play button of its own
+    // over it, as its controls can't play it.
+    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(300);
+    const index = await videos.evaluateAll((vs) => {
+      const view = document.querySelector('.sf-messages')!.getBoundingClientRect();
+      return vs.findLastIndex((v) => {
+        const r = v.getBoundingClientRect();
+        return !v.hasAttribute('src') && r.top >= view.top && r.bottom <= view.bottom;
+      });
+    });
+    expect(index, 'a clip in view without a src').toBeGreaterThanOrEqual(0);
+    const target = videos.nth(index);
+    const name = (await target.getAttribute('aria-label'))!;
+    test.skip(!(await target.evaluate((v: HTMLVideoElement, type) => v.canPlayType(type) !== '', LONG_VIDEO.mimeType)), 'this browser build has no codec for it');
+    const holding = await page.locator('video[src]').evaluateAll((vs) => vs.map((v) => v.getAttribute('aria-label')));
+    expect(holding).toHaveLength(3);
+    await target.evaluate((v: HTMLVideoElement) => {
+      v.muted = true;
+    });
+    const play = page.getByRole('button', { name: `Play ${name}`, exact: true });
+    await expect(play).toBeVisible();
+    // Clips with a src and clips without one, side by side in the scrollback.
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light']) {
+      await setTheme(page, theme);
+      await page.waitForTimeout(200);
+      await list.screenshot({ path: `/tmp/sf-video-pool-scrollback-${theme}.png` });
+    }
+    await play.click();
+    await expect(target).toHaveAttribute('src', /.+/);
+    await expect.poll(() => playing(target)).toBe(true);
+    await expect(play).toHaveCount(0);
+    expect(await live(page)).toBeLessThanOrEqual(3);
+    const after = await page.locator('video[src]').evaluateAll((vs) => vs.map((v) => v.getAttribute('aria-label')));
+    expect(after).toContain(name);
+    // The slot was an older paused clip's.
+    expect(holding.filter((l) => !after.includes(l))).toHaveLength(1);
+    expect(await page.locator('.sf-media-failed').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('starting one video pauses the one that plays', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const { videos } = await postClips(page);
+    const [a, b] = [videos.nth(CLIPS - 1), videos.nth(CLIPS - 2)];
+    test.skip(!(await a.evaluate((v: HTMLVideoElement, type) => v.canPlayType(type) !== '', LONG_VIDEO.mimeType)), 'this browser build has no codec for it');
+    const start = (v: Locator) =>
+      v.evaluate((el: HTMLVideoElement) => {
+        el.muted = true;
+        return el.play();
+      });
+    await start(a);
+    await expect.poll(() => playing(a)).toBe(true);
+    await start(b);
+    await expect.poll(() => playing(b)).toBe(true);
+    await expect.poll(() => playing(a)).toBe(false);
+    expect(await live(page)).toBeLessThanOrEqual(3);
+  });
+
+  test('Expand leaves one live pipeline for the clip, and closing brings the inline video back where the gallery was', async ({ page }) => {
+    const channel = await postClip(page, LONG_VIDEO);
+    const msg = await openChannel(page, channel);
+    const small = inline(msg);
+    await ready(small);
+    await seek(small, 3);
+    await msg.getByRole('button', { name: `Expand ${LONG_VIDEO.name}` }).click();
+    await expect(big(page)).toHaveCount(1);
+    await expect(big(page)).toHaveAttribute('src', /.+/);
+    // The inline player let go: the gallery's is the clip's one pipeline.
+    await expect(small).not.toHaveAttribute('src', /.*/);
+    expect(await live(page)).toBe(1);
+    await ready(big(page));
+    await expect.poll(() => time(big(page))).toBeCloseTo(3, 0);
+    await expect.poll(() => lightbox(page).evaluate((d) => getComputedStyle(d).opacity)).toBe('1');
+    for (const theme of ['dark', 'light']) {
+      await setTheme(page, theme);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `/tmp/sf-video-pool-lightbox-${theme}.png` });
+    }
+    await seek(big(page), 6);
+
+    await page.keyboard.press('Escape');
+    await expect(big(page)).toHaveCount(0);
+    await expect(small).toHaveAttribute('src', /.+/);
+    expect(await live(page)).toBe(1);
+    await expect.poll(() => time(small)).toBeCloseTo(6, 0);
+    await ready(small);
   });
 });

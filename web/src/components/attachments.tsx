@@ -7,6 +7,7 @@ import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { trackPlayer } from '../lib/media-remote';
+import { poolVideo, type VideoSlot } from '../lib/video-pool';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { IdentityBadge } from './identity-badge';
@@ -622,6 +623,68 @@ function ImageAttachment(props: ImageProps) {
   );
 }
 
+/**
+ * Puts an inline video in the pool of live pipelines (see `video-pool.ts`): the pool sets and takes away its `src`,
+ * from `url`, while the clip is near the viewport (or wanted) and holds a slot. `watch` is the element whose place in
+ * the list says whether it is near; in a page without IntersectionObserver every clip counts as near.
+ */
+function createPooledVideo(video: () => HTMLVideoElement, watch: () => Element, url: Accessor<string | undefined>) {
+  let slot: VideoSlot | undefined;
+  const [live, setLive] = createSignal(false);
+  const [pooled, setPooled] = createSignal(false);
+  onSettled(() => {
+    const s = poolVideo(video(), () => untrack(url), setLive);
+    slot = s;
+    setPooled(true);
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === 'undefined') s.setNear(true);
+    else {
+      const target = watch();
+      observer = new IntersectionObserver((entries) => s.setNear(entries.some((e) => e.isIntersecting)), {
+        root: target.closest('.sf-messages'),
+        rootMargin: '100% 0px',
+      });
+      observer.observe(target);
+    }
+    return () => {
+      observer?.disconnect();
+      s.dispose();
+      slot = undefined;
+      setPooled(false);
+    };
+  });
+  // A fresh link: a clip that holds a slot changes to it.
+  createEffect(url, () => slot?.refresh(), { defer: true });
+  /** Plays a clip that let go of its src: it takes a slot back, and carries on from where it was. */
+  function resume(): void {
+    const s = slot;
+    if (!s?.claim()) return;
+    void Promise.resolve(video().play()).catch(() => {});
+  }
+  return {
+    slot: () => slot,
+    /** Whether the clip has no src on purpose: what its element reports then is no failure. */
+    released: () => !!slot?.released(),
+    /**
+     * Over a clip without a src, whose own controls can't play it: a play button that takes a slot back. In the
+     * player, after its video, so the player's own Expand stays above it.
+     */
+    Resume: (props: { label: string }) => (
+      <Show when={pooled() && !live()}>
+        <button
+          type="button"
+          class="sf-video-resume"
+          aria-label={`Play ${props.label}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            resume();
+          }}
+        />
+      </Show>
+    ),
+  };
+}
+
 /** What a question's pictures share: one viewer, and the download links for all of them while it is open. */
 export interface QuestionGallery {
   open: Accessor<boolean>;
@@ -708,6 +771,8 @@ export function QuestionVideo(props: {
   const lightbox = hasPlayerLightbox();
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => video.load());
   const [open, setOpen] = createSignal(false);
+  let box!: HTMLDivElement;
+  const pool = createPooledVideo(() => video, () => box, () => state.link().url);
   onSettled(() => trackPlayer(video));
   // On a desktop, fullscreen from the player (a double click, a WebKit without controlsList) opens the gallery
   // instead: in Scope it would take the whole window, and WebKitGTK froze the video there.
@@ -726,6 +791,7 @@ export function QuestionVideo(props: {
   const label = () => props.caption || props.attachment.filename;
   return (
     <div
+      ref={box}
       class="sf-question__video"
       data-orientation={(ratio() ?? 16 / 9) < 1 ? 'portrait' : 'landscape'}
       style={{ '--sf-media-ratio': ratio() }}
@@ -736,7 +802,14 @@ export function QuestionVideo(props: {
             player = el as LightboxHost;
           },
           voidEvents('void-player', {
-            'void-expire': (e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring()),
+            'void-expire': (e) => {
+              if (pool.released()) return;
+              if (e.detail.reason === 'error') state.loadFailed();
+              else state.expiring();
+            },
+            // Shown large, this very element moves into the lightbox: it keeps its slot there.
+            'void-show': () => pool.slot()?.setPinned(true),
+            'void-hide': () => pool.slot()?.setPinned(false),
             'void-open': () => {
               setOpen(true);
               props.gallery.setOpen(true);
@@ -772,9 +845,9 @@ export function QuestionVideo(props: {
           width={props.attachment.width}
           height={props.attachment.height}
           onLoadedMetadata={() => state.loaded()}
-          onError={() => state.loadFailed()}
-          src={state.link().url}
+          onError={() => !pool.released() && state.loadFailed()}
         />
+        <pool.Resume label={label()} />
         <Show when={props.sender}>
           {(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} part="player" />}
         </Show>
@@ -897,6 +970,12 @@ function PlayerAttachment(props: PlayerProps) {
     });
   });
   const state = createInlineLink(() => props.attachment, props.refreshLink, () => media.load());
+  // A video's src comes from the pool of live pipelines; an audio player's is its own.
+  const pool =
+    props.kind === 'video'
+      ? createPooledVideo(() => media as HTMLVideoElement, () => player, () => state.link().url)
+      : undefined;
+  const released = () => !!pool?.released();
   const ratio = () => {
     const { width, height } = props.attachment;
     return width && height ? width / height : undefined;
@@ -929,23 +1008,35 @@ function PlayerAttachment(props: PlayerProps) {
   const [shown, setShown] = createSignal(false);
   let start: PlaybackStart | null = null;
   let big: HTMLVideoElement | undefined;
-  /** The gallery shows the video: it carries on there from where the inline player was, which pauses. */
+  /**
+   * The gallery shows the video: it carries on there from where the inline player was. The inline player lends its
+   * slot to the large one and lets go of its src, so the clip has one pipeline.
+   */
   function showLarge(): void {
     if (shown()) return;
-    start = { time: media.currentTime || 0, playing: !media.paused && !media.ended };
+    const saved = pool?.slot()?.saved();
+    const time = media.hasAttribute('src') ? media.currentTime : (saved?.time ?? media.currentTime);
+    start = { time: time || 0, playing: !media.paused && !media.ended };
     if (start.playing) media.pause();
+    pool?.slot()?.lend();
     setShown(true);
   }
-  /** The gallery browsed away or closed: the large player goes, and the inline one is left where it was. */
+  /** The gallery browsed away or closed: the large player goes, and the inline one comes back where it was. */
   function hideLarge(): void {
     if (!shown()) return;
+    let time: number | undefined;
     if (big) {
-      const time = big.currentTime;
+      time = big.currentTime;
       big.pause();
-      if (Number.isFinite(time)) media.currentTime = time;
     }
     start = null;
     setShown(false);
+    const slot = pool?.slot();
+    if (slot) {
+      // Once the large player has gone, so the two never hold a pipeline at once.
+      flush();
+      slot.giveBack(time);
+    } else if (time !== undefined && Number.isFinite(time)) media.currentTime = time;
   }
 
   const expand = () => (
@@ -1016,7 +1107,11 @@ function PlayerAttachment(props: PlayerProps) {
             player = el;
           },
           voidEvents('void-player', {
-            'void-expire': (e) => (e.detail.reason === 'error' ? state.loadFailed() : state.expiring()),
+            'void-expire': (e) => {
+              if (released()) return;
+              if (e.detail.reason === 'error') state.loadFailed();
+              else state.expiring();
+            },
           }),
         ]}
         class={mediaClass()}
@@ -1052,9 +1147,9 @@ function PlayerAttachment(props: PlayerProps) {
             width={props.attachment.width}
             height={props.attachment.height}
             onLoadedMetadata={() => state.loaded()}
-            onError={() => state.loadFailed()}
-            src={state.link().url}
+            onError={() => !released() && state.loadFailed()}
           />
+          {pool ? <pool.Resume label={props.attachment.filename} /> : null}
         </Show>
       </void-player>
       {/* Once the clip has failed, the failure card offers the file instead. */}

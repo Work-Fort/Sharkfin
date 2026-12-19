@@ -880,6 +880,48 @@ void-player.sf-media--unsized > video {
   aspect-ratio: 16 / 9;
   object-fit: contain;
 }
+/*
+ * A clip that let go of its decoder (lib/video-pool.ts) keeps its place, with this play button in its middle: its own
+ * controls can't play it without a src. Round, the size of a large control; it leaves the player's corners (its own
+ * Expand) free.
+ */
+.sf-video-resume {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  inline-size: var(--void-control-height-lg);
+  block-size: var(--void-control-height-lg);
+  margin: 0;
+  padding: 0;
+  border: var(--void-control-border-width) solid var(--void-control-border);
+  border-radius: 50%;
+  background: var(--void-color-control-fill);
+  color: var(--void-color-text);
+  cursor: pointer;
+}
+.sf-video-resume::before {
+  content: '';
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -40% -50%;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2.5v11l9.5-5.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.sf-video-resume:hover {
+  border-color: var(--void-color-text);
+}
+.sf-video-resume:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: var(--void-focus-ring-width);
+}
+@media (forced-colors: active) {
+  .sf-video-resume::before {
+    background: buttontext;
+  }
+}
 /* A clip with its name and Download below it, as a document has them beside it. The box is as wide as the player:
    it takes the player's limits, and the row below never widens it. A failed clip's card keeps its own width. */
 .sf-media-player {
