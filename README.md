@@ -256,6 +256,15 @@ An orchestrator such as Flow can follow a Server-Sent Events stream of `offline_
 - **Stream:** `: connected` once subscribed, `: keepalive` every 25 s, and per target `id: <message_id>:<target>`, `event: offline_mention` and a JSON `data:` line with `target`, `target_id`, `target_type`, `resolved_handle`, `from`, `from_type`, `channel`, `channel_uuid`, `channel_type`, `seq`, `message_id`, `body` and `sent_at`. Policy edits apply immediately; a subscriber whose access is revoked is disconnected. The Go client follows it with `RESTClient.StreamWakeEvents`.
 - **Local mode:** the seeded policy lets admins (Flow) subscribe, and the human and admins (not workers) trigger events.
 
+## Checklist Cards (`sharkfin ask --checklist`)
+
+`sharkfin ask <channel> "<question>" --checklist --option "A:Tag" --option "B:Deploy" [--for <user>] [--other --other-label Notes]` posts a stateful checklist (1 to 10 items; excludes `--multi`; `--image` and `--video`/`--media` work as for questions). REST `POST /api/v1/channels/{channel}/ask` and the MCP `ask` tool take `"checklist": true`. The card's `metadata.a2ui_prompt` has `kind` and `mode` `"checklist"`, and its text is a GFM task list (`- [ ] A: Tag`) for CLI and MCP readers.
+
+- **Ticking:** WebSocket `a2ui_checklist_toggle` (`{message_id | channel+seq, item_id, checked}`), REST `POST /api/v1/messages/{id}/a2ui-checklist` or `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-checklist` (`{"item_id": "A", "checked": true}`), MCP `a2ui_checklist_toggle`, Go `RESTClient.ToggleChecklistBySeq` / `ToggleChecklistByID` and `Client.ToggleChecklist`, TypeScript `a2uiChecklistToggle`. Who may tick follows the answer rules (`for`, else people only); an unknown item is `400`, a locked checklist `409`.
+- **Wake messages:** every tick or untick posts, as the responder, `@<asker> Checked off [<done>/<total>] on #channel#seq: <ID> - <Label>` or `@<asker> Unchecked [...]` (metadata `a2ui_checklist_event`). The last tick posts `@<asker> Completed checklist #channel#seq (<total>/<total>): ...` and locks the card (a stored answer, `a2ui.responded`). Setting an item to the state it already has posts nothing.
+- **Notes:** with `--other`, `a2ui_respond` with only `other_text` posts `@<asker> Note on #channel#seq: <notes>` and leaves the checklist open.
+- **State:** `checklist_state` (`[{item_id, checked, checked_by, checked_at}]`) on messages in `history`, `unread_messages` and REST reads; every tick is pushed as `a2ui.checklist_updated` (with `done`, `total`, `completed` and `checklist_state`) so every open session follows live. `a2ui-resolve` locks an open checklist too.
+
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
 
 When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate approved in Flow), the asker or an authorized resolver locks it with `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve` (or `POST /api/v1/messages/{id}/a2ui-resolve`):

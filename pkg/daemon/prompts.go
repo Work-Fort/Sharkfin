@@ -30,13 +30,16 @@ type promptService struct {
 
 // askRequest is a question to post.
 type askRequest struct {
-	Channel       string                `json:"channel"`
-	Question      string                `json:"question"`
-	Options       []domain.PromptOption `json:"options"`
-	Multi         bool                  `json:"multi"`
-	Other         bool                  `json:"other"`
-	For           []string              `json:"for"`
-	AttachmentIDs []string              `json:"attachment_ids"`
+	Channel  string                `json:"channel"`
+	Question string                `json:"question"`
+	Options  []domain.PromptOption `json:"options"`
+	Multi    bool                  `json:"multi"`
+	// Checklist posts a stateful checklist card (items ticked one by one);
+	// it excludes Multi.
+	Checklist     bool     `json:"checklist"`
+	Other         bool     `json:"other"`
+	For           []string `json:"for"`
+	AttachmentIDs []string `json:"attachment_ids"`
 	// Media is an attachment shown above the options (e.g. a cut to review).
 	Media string `json:"media,omitempty"`
 	// OtherLabel names the free text answer (default "Other").
@@ -67,12 +70,18 @@ type answerRequest struct {
 
 // answerResult is a recorded answer.
 type answerResult struct {
-	MessageID   int64                 `json:"message_id"`
-	Seq         int64                 `json:"seq"`
-	Channel     string                `json:"channel"`
-	ChannelUUID string                `json:"channel_uuid,omitempty"`
-	Summary     string                `json:"summary"`
-	Response    domain.PromptResponse `json:"response"`
+	MessageID   int64  `json:"message_id"`
+	Seq         int64  `json:"seq"`
+	Channel     string `json:"channel"`
+	ChannelUUID string `json:"channel_uuid,omitempty"`
+	Summary     string `json:"summary"`
+	// Response is the stored answer; absent for a note on an open
+	// checklist, which locks nothing.
+	Response domain.PromptResponse `json:"response,omitzero"`
+	// NoteMessageID and NoteSeq are the note message posted on an open
+	// checklist.
+	NoteMessageID int64 `json:"note_message_id,omitempty"`
+	NoteSeq       int64 `json:"note_seq,omitempty"`
 }
 
 const permSendMessage = "send_message"
@@ -124,12 +133,18 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 		}
 	}
 
-	mode := domain.PromptModeSingle
-	if req.Multi {
+	if req.Checklist && req.Multi {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: checklist and multi are mutually exclusive", domain.ErrInvalidPrompt)
+	}
+	kind, mode := domain.PromptKindQuestion, domain.PromptModeSingle
+	switch {
+	case req.Checklist:
+		kind, mode = domain.PromptKindChecklist, domain.PromptModeChecklist
+	case req.Multi:
 		mode = domain.PromptModeMulti
 	}
 	prompt, err := domain.NormalizePrompt(domain.Prompt{
-		Mode: mode, Question: req.Question, Options: req.Options, For: req.For, Other: req.Other,
+		Kind: kind, Mode: mode, Question: req.Question, Options: req.Options, For: req.For, Other: req.Other,
 		Media: req.Media, OtherLabel: req.OtherLabel,
 	}, req.AttachmentIDs)
 	if err != nil {
@@ -217,15 +232,15 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	if !ok {
 		return nil, http.StatusBadRequest, domain.ErrNotAPrompt
 	}
-	if len(prompt.For) > 0 {
-		if !slices.Contains(prompt.For, identity.Username) {
-			return nil, http.StatusForbidden, fmt.Errorf("%w: it is for %v", domain.ErrPromptNotForYou, prompt.For)
-		}
-	} else if identity.Type != domain.IdentityTypeUser {
-		return nil, http.StatusForbidden, fmt.Errorf("%w: only people may answer a question without a for list", domain.ErrPromptNotForYou)
+	if err := mayRespond(prompt, identity); err != nil {
+		return nil, http.StatusForbidden, err
 	}
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered
+	}
+	if prompt.IsChecklist() {
+		// A note on an open checklist: posted, but the checklist stays open.
+		return p.noteOnChecklist(caller, identity, msg, ch, prompt, req)
 	}
 	choices, other, err := domain.ValidateAnswer(prompt, req.Choices, req.OtherText)
 	if err != nil {
@@ -460,7 +475,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		}
 		choices = append(choices, o.ID)
 	}
-	if prompt.Mode != domain.PromptModeMulti && len(choices) > 1 {
+	if prompt.Mode == domain.PromptModeSingle && len(choices) > 1 {
 		return bad("this question takes one choice")
 	}
 	if summary == "" && len(choices) == 0 {

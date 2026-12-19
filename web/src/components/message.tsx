@@ -6,6 +6,7 @@ import type {
   Handle,
   MessageMetadata,
   PromptResponse,
+  ChecklistItemState,
   ReactionGroup,
   User,
   UserMetadata,
@@ -138,6 +139,9 @@ interface MessageProps {
   /** The viewer's identity type, to decide who may answer. */
   currentUserType?: string;
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  /** Per-item state of a checklist card (history or the a2ui.checklist_updated push). */
+  checklistState?: ChecklistItemState[];
+  onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
 }
 
 export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
@@ -633,6 +637,8 @@ export function Message(props: MessageProps) {
                   messageId={props.messageId}
                   prompt={q()}
                   responses={props.promptResponses}
+                  checklistState={props.checklistState}
+                  onToggleChecklist={props.onToggleChecklist}
                   currentUsername={props.currentUsername}
                   currentUserType={props.currentUserType}
                   attachments={props.attachments}

@@ -327,6 +327,9 @@ type Message struct {
 	// PromptResponses are the answers to a question message (hydrated on
 	// read paths; empty for other messages).
 	PromptResponses []PromptResponse
+	// ChecklistState is the per-item state of a checklist card (hydrated on
+	// read paths; empty for other messages and untouched checklists).
+	ChecklistState []ChecklistItemState
 	// Attachments are hydrated by the store on read paths (ordered by position).
 	Attachments []Attachment
 	CreatedAt   time.Time

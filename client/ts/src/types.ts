@@ -156,6 +156,8 @@ export interface Message {
   metadata?: MessageMetadata;
   /** Answers to a question message (empty or missing otherwise). */
   promptResponses?: PromptResponse[];
+  /** Per-item state of a checklist card (empty or missing otherwise). */
+  checklistState?: ChecklistItemState[];
 }
 
 /** Payload of a message.new broadcast. */
@@ -495,6 +497,8 @@ export interface PromptOption {
 export interface AskOptions {
   options: PromptOption[];
   multi?: boolean;
+  /** Post a stateful checklist (1 to 10 items ticked one by one); excludes `multi`. */
+  checklist?: boolean;
   other?: boolean;
   /** Usernames who may answer; empty means any person in the channel. */
   for?: string[];
@@ -507,8 +511,8 @@ export interface AskOptions {
 
 /** A question as stored by the server (metadata key `a2ui_prompt`). */
 export interface Prompt {
-  kind: "question";
-  mode: "single" | "multi";
+  kind: "question" | "checklist";
+  mode: "single" | "multi" | "checklist";
   question: string;
   options: PromptOption[];
   for?: string[];
@@ -540,6 +544,38 @@ export interface PromptResponse {
   respondedAt: string;
 }
 
+/** The state of one checklist item. */
+export interface ChecklistItemState {
+  itemId: string;
+  checked: boolean;
+  /** Who last ticked or unticked the item. */
+  checkedBy: string;
+  checkedAt: string;
+}
+
+/**
+ * Result of a2uiChecklistToggle and payload of the `a2ui.checklist_updated`
+ * push (where `by` is set and `changed`, `replyId` and `response` are not).
+ */
+export interface ChecklistUpdate {
+  messageId: number;
+  seq: number;
+  channel: string;
+  channelUuid?: string;
+  channelType?: string;
+  itemId: string;
+  checked: boolean;
+  by?: string;
+  changed?: boolean;
+  done: number;
+  total: number;
+  completed: boolean;
+  checklistState: ChecklistItemState[];
+  replyId?: number;
+  replySeq?: number;
+  response?: PromptResponse;
+}
+
 /** Result of a2uiRespond and payload of the `a2ui.responded` push. */
 export interface AnswerResult {
   messageId: number;
@@ -548,5 +584,9 @@ export interface AnswerResult {
   channelUuid?: string;
   channelType?: string;
   summary?: string;
-  response: PromptResponse;
+  /** The stored answer; missing for a note on an open checklist, which locks nothing. */
+  response?: PromptResponse;
+  /** The note message posted on an open checklist. */
+  noteMessageId?: number;
+  noteSeq?: number;
 }

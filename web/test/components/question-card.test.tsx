@@ -5,7 +5,7 @@ import { render } from '@solidjs/web';
 import '@voidable/ui';
 
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
-import type { Attachment, Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import type { Attachment, ChecklistItemState, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { QuestionCard, loadQuestionSurface } from '../../src/components/question-card';
 
 const prompt: Prompt = {
@@ -859,5 +859,140 @@ describe('QuestionCard gallery actions', () => {
     expect(bar(el, 'v1').tagName.toLowerCase()).toBe('void-player-caption');
     button(bar(el, 'v1'), 'Select A')!.click();
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
+  });
+});
+
+describe('QuestionCard checklist', () => {
+  const checklist: Prompt = {
+    kind: 'checklist',
+    mode: 'checklist',
+    question: 'Release steps',
+    options: [
+      { id: 'A', label: 'Tag' },
+      { id: 'B', label: 'Build image' },
+      { id: 'C', label: 'Deploy' },
+    ],
+    for: ['kazw'],
+    other: true,
+    otherLabel: 'Notes',
+  };
+  type Box = HTMLElement & { checked: boolean; disabled: boolean };
+  const boxes = (el: HTMLElement) => [...el.querySelectorAll('void-checkbox')] as Box[];
+  const tickBox = (box: HTMLElement, checked: boolean) =>
+    box.dispatchEvent(new CustomEvent('void-change', { detail: { checked }, bubbles: true, composed: true }));
+  const state = (...ids: string[]): ChecklistItemState[] =>
+    ids.map((itemId) => ({ itemId, checked: true, checkedBy: 'kazw', checkedAt: '2026-12-19T10:00:00Z' }));
+
+  it('shows the stored ticks and progress; a tick saves that item, disabled while in flight', async () => {
+    const [items, setItems] = createSignal<ChecklistItemState[] | undefined>(state('A'));
+    let resolve!: (v: unknown) => void;
+    const onToggleChecklist = vi.fn(() => new Promise((r) => (resolve = r)));
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(
+      () => (
+        <QuestionCard messageId={7} prompt={checklist} checklistState={items()} currentUsername="kazw" currentUserType="user"
+          group="g" onAnswer={vi.fn()} onToggleChecklist={onToggleChecklist as never} fallback={<p>plain</p>} />
+      ),
+      el,
+    );
+    await loadQuestionSurface();
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    expect(el.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Checklist: Release steps');
+    await vi.waitFor(() => expect(boxes(el).map((b) => b.checked)).toEqual([true, false, false]));
+    expect(el.querySelector('[data-checklist-progress]')?.textContent).toBe('1 / 3 completed');
+    expect(boxes(el).some((b) => b.disabled)).toBe(false);
+
+    tickBox(boxes(el)[1]!, true);
+    flush();
+    expect(onToggleChecklist).toHaveBeenCalledWith(7, 'B', true);
+    await vi.waitFor(() => expect(boxes(el).map((b) => b.disabled)).toEqual([false, true, false]));
+    // A second click on the item in flight sends nothing more.
+    tickBox(boxes(el)[1]!, false);
+    expect(onToggleChecklist).toHaveBeenCalledTimes(1);
+
+    resolve({});
+    setItems(state('A', 'B'));
+    flush();
+    await vi.waitFor(() => expect(boxes(el).map((b) => b.checked)).toEqual([true, true, false]));
+    await vi.waitFor(() => expect(boxes(el).map((b) => b.disabled)).toEqual([false, false, false]));
+    expect(el.querySelector('[data-checklist-progress]')?.textContent).toBe('2 / 3 completed');
+  });
+
+  it('follows ticks made on another device (live state)', async () => {
+    const [items, setItems] = createSignal<ChecklistItemState[] | undefined>();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    dispose = render(
+      () => (
+        <QuestionCard messageId={7} prompt={checklist} checklistState={items()} currentUsername="kazw" currentUserType="user"
+          group="g" onToggleChecklist={vi.fn()} fallback={<p>plain</p>} />
+      ),
+      el,
+    );
+    await loadQuestionSurface();
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    setItems(state('C'));
+    flush();
+    await vi.waitFor(() => expect(boxes(el).map((b) => b.checked)).toEqual([false, false, true]));
+    expect(el.querySelector('[data-checklist-progress]')?.textContent).toBe('1 / 3 completed');
+  });
+
+  it('a failed tick shows why and puts the box back', async () => {
+    const onToggleChecklist = vi.fn().mockRejectedValue(new Error('offline'));
+    const el = await mount({ prompt: checklist, onToggleChecklist });
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    tickBox(boxes(el)[0]!, true);
+    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain('offline'));
+    await vi.waitFor(() => expect(boxes(el)[0]!.checked).toBe(false));
+    expect(boxes(el)[0]!.disabled).toBe(false);
+  });
+
+  it('a note is sent without locking, and the field is cleared', async () => {
+    const onAnswer = vi.fn(async () => ({}));
+    const onToggleChecklist = vi.fn(async () => ({}));
+    const el = await mount({ prompt: checklist, onAnswer: onAnswer as never, onToggleChecklist });
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    const surface = el.querySelector('void-a2ui-surface') as HTMLElement & { processPayload: (m: unknown) => void };
+    const processed = vi.spyOn(surface, 'processPayload');
+    act(el, 'other', { other_text: ' slow build ' });
+    expect(onAnswer).toHaveBeenCalledWith(7, { otherText: 'slow build' });
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    expect(processed).toHaveBeenCalledWith([
+      { version: 'v0.9', updateDataModel: { surfaceId: 'question', path: '/other', value: '' } },
+    ]);
+    expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('open');
+    expect(el.querySelector('void-a2ui-surface')).not.toBeNull();
+    tickBox(boxes(el)[2]!, true);
+    expect(onToggleChecklist).toHaveBeenCalledWith(7, 'C', true);
+  });
+
+  it('locks with read-only checked boxes and the completed summary', async () => {
+    const response: PromptResponse = {
+      messageId: 7, responder: 'kazw', choices: ['A', 'B', 'C'],
+      otherText: 'Completed checklist (3/3): A - Tag, B - Build image, C - Deploy', respondedAt: '2026-12-19T10:05:00Z',
+    };
+    const onToggleChecklist = vi.fn();
+    const el = await mount({ prompt: checklist, checklistState: state('A', 'B', 'C'), responses: [response], onToggleChecklist });
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    await vi.waitFor(() => expect(boxes(el).map((b) => [b.checked, b.disabled])).toEqual([[true, true], [true, true], [true, true]]));
+    expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('answered');
+    expect(el.textContent).toContain('Completed by @kazw');
+    expect(el.textContent).toContain('A: Tag, B: Build image, C: Deploy');
+    expect(el.querySelector('[data-checklist-progress]')).toBeNull();
+    expect(el.querySelector('void-text-field, [data-component-id="other"]')).toBeNull();
+    tickBox(boxes(el)[0]!, false);
+    expect(onToggleChecklist).not.toHaveBeenCalled();
+  });
+
+  it('is read-only for people outside for', async () => {
+    const onToggleChecklist = vi.fn();
+    const el = await mount({ prompt: checklist, currentUsername: 'bob', onToggleChecklist });
+    await vi.waitFor(() => expect(boxes(el)).toHaveLength(3));
+    expect(el.textContent).toContain('For @kazw to tick.');
+    await vi.waitFor(() => expect(boxes(el).every((b) => b.disabled)).toBe(true));
+    tickBox(boxes(el)[0]!, true);
+    expect(onToggleChecklist).not.toHaveBeenCalled();
   });
 });

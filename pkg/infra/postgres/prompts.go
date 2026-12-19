@@ -51,19 +51,9 @@ func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewM
 	}
 	defer tx.Rollback()
 
-	var respID int64
-	err = tx.QueryRow(
-		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text)
-		 VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT DO NOTHING
-		 RETURNING id`,
-		a.MessageID, a.Kind, a.ResponderIdentityID, string(choices), a.OtherText,
-	).Scan(&respID)
-	if err == sql.ErrNoRows {
-		return domain.PromptResponse{}, nil, domain.ErrPromptAnswered
-	}
+	respID, err := insertPromptResponseTx(tx, a.MessageID, a.Kind, a.ResponderIdentityID, string(choices), a.OtherText)
 	if err != nil {
-		return domain.PromptResponse{}, nil, fmt.Errorf("insert answer: %w", err)
+		return domain.PromptResponse{}, nil, err
 	}
 	var sent *domain.SendResult
 	if reply != nil {
@@ -87,6 +77,26 @@ func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewM
 		return domain.PromptResponse{}, nil, fmt.Errorf("answer %d not found after insert", respID)
 	}
 	return rs[0], sent, nil
+}
+
+// insertPromptResponseTx inserts a response row; a conflict on the
+// single-answer index returns domain.ErrPromptAnswered.
+func insertPromptResponseTx(tx *sql.Tx, messageID int64, kind, responderID, choices string, other *string) (int64, error) {
+	var respID int64
+	err := tx.QueryRow(
+		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text)
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT DO NOTHING
+		 RETURNING id`,
+		messageID, kind, responderID, choices, other,
+	).Scan(&respID)
+	if err == sql.ErrNoRows {
+		return 0, domain.ErrPromptAnswered
+	}
+	if err != nil {
+		return 0, fmt.Errorf("insert answer: %w", err)
+	}
+	return respID, nil
 }
 
 // ListPromptResponses returns the answers to a message, oldest first.

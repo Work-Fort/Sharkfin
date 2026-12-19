@@ -23,6 +23,8 @@ export type {
   AskResult,
   PromptResponse,
   AnswerResult,
+  ChecklistItemState,
+  ChecklistUpdate,
   Message,
   MessageMetadata,
   CommandCardMetadata,

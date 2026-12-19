@@ -113,3 +113,36 @@ func TestRunAskSendsOtherLabel(t *testing.T) {
 	_, hasMedia := got["media"]
 	require.False(t, hasMedia)
 }
+
+func TestRunAskChecklist(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(b, &got))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":9,"seq":4,"channel":"design"}`))
+	}))
+	defer srv.Close()
+	t.Setenv("SHARKFIN_TOKEN", "sfk_test")
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var out bytes.Buffer
+	// A single item is enough for a checklist.
+	opts := &askOptions{options: []string{"A:Tag"}, checklist: true, forWho: []string{"kazw"}}
+	opts.addr = srv.URL
+	opts.format = "line"
+	opts.out = &out
+	require.NoError(t, runAsk(t.Context(), opts, "design", "Release"))
+	require.Equal(t, true, got["checklist"])
+	require.Equal(t, false, got["multi"])
+	require.Len(t, got["options"], 1)
+
+	opts.multi = true
+	err := runAsk(t.Context(), opts, "design", "Release")
+	require.ErrorContains(t, err, "mutually exclusive")
+
+	opts.multi = false
+	opts.options = nil
+	err = runAsk(t.Context(), opts, "design", "Release")
+	require.ErrorContains(t, err, "--option")
+}

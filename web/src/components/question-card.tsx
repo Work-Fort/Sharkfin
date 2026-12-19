@@ -5,7 +5,7 @@ import { render, type JSX } from '@solidjs/web';
 import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { VoidA2uiSubmitDetail } from '@voidable/a2ui';
-import type { Attachment, Prompt, PromptOption, PromptResponse } from '@workfort/sharkfin-client';
+import type { Attachment, ChecklistItemState, Prompt, PromptOption, PromptResponse } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, formatTime } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
@@ -18,10 +18,16 @@ import {
   PROMPT_MEDIA_ID,
   QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
+  CHECKLIST_ITEM_PREFIX,
   answerFromAction,
   buildQuestionSurface,
   canAnswerQuestion,
+  checkedItems,
+  checklistItemId,
+  checklistProgress,
   describeAnswer,
+  describeChecklistLock,
+  isChecklist,
   optionMediaId,
   type AnswerOutcome,
   type QuestionMediaKind,
@@ -71,6 +77,10 @@ export interface QuestionCardProps {
   group: string;
   sender?: ViewerSender;
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  /** Per-item state of a checklist card. */
+  checklistState?: ChecklistItemState[];
+  /** Ticks or unticks a checklist item; missing makes a checklist read-only. */
+  onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
   /** The plain text, shown until the card has loaded, or if it can't be shown. */
   fallback: JSX.Element;
   /** Message's rich text (mentions, #channel refs, timestamps) for text runs of the question and locked options. */
@@ -150,9 +160,10 @@ function textKeys(payload: unknown[]): Set<string> {
 }
 const textKey = (id: string, text: string, inert: boolean) => `${inert ? 'i' : 'r'}\u0000${id}\u0000${text}`;
 
-function errorText(err: unknown): string {
+function errorText(err: unknown, checklist = false): string {
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  if (/already answered/i.test(msg)) return 'Someone else answered first.';
+  if (/already answered/i.test(msg)) return checklist ? 'This checklist is already closed.' : 'Someone else answered first.';
+  if (checklist) return msg ? `Couldn't save: ${msg}` : "Couldn't save.";
   return msg ? `Couldn't send your answer: ${msg}` : "Couldn't send your answer.";
 }
 
@@ -166,16 +177,26 @@ export function QuestionCard(props: QuestionCardProps) {
   const [won, setWon] = createSignal<PromptResponse | null>(null);
 
   const response = () => props.responses?.[0] ?? won() ?? null;
+  const checklist = () => isChecklist(props.prompt);
   const allowed = () =>
-    props.messageId != null && Boolean(props.onAnswer) &&
+    props.messageId != null && Boolean(checklist() ? props.onToggleChecklist : props.onAnswer) &&
     canAnswerQuestion(props.prompt, props.currentUsername, props.currentUserType);
-  const interactive = () => allowed() && !response() && !sending();
+  // A checklist stays open while a note or a tick is saving: only the item being saved is disabled.
+  const interactive = () => allowed() && !response() && (checklist() || !sending());
+  // Checklist items being saved, with the value they are being set to.
+  const [pending, setPending] = createSignal<ReadonlyMap<string, boolean>>(new Map());
   // Value equality: a live event that replaces the message row, the users map or the prompt object with
   // equal data (presence, a reaction, a history merge) must not rebuild the surface, which moves the
   // option pictures and replays an open viewer's fade-in.
-  const chosen = createMemo(() => new Set(response()?.choices ?? []), {
-    equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
-  });
+  const chosen = createMemo(
+    () =>
+      checklist()
+        ? new Set([...checkedItems(props.prompt, props.checklistState), ...(response()?.choices ?? [])])
+        : new Set(response()?.choices ?? []),
+    {
+      equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)),
+    },
+  );
   /** Whether an attachment of the card is a picture or a video (anything else plays as a video, or offers the file). */
   const kindOf = (id: string): QuestionMediaKind | undefined => {
     const a = props.attachments?.find((x) => x.id === id);
@@ -233,7 +254,7 @@ export function QuestionCard(props: QuestionCardProps) {
       return Boolean(o && chosen().has(o.id!));
     };
     return (
-      <Show when={response() || (allowed() && option())}>
+      <Show when={!checklist() && (response() || (allowed() && option()))}>
         <div class="sf-gallery-actions" data-question-state={response() ? 'answered' : sending() ? 'sending' : 'open'}>
           <Show
             when={!response()}
@@ -453,7 +474,9 @@ export function QuestionCard(props: QuestionCardProps) {
               ${nodes.map((child) => keyed(child.id, ctx.renderNode(child, depth + 1)))}
             </void-card-grid>`;
           },
-          CheckBox: mod.markdownCheckBox,
+          CheckBox: checklist()
+            ? mod.createMarkdownCheckBox((componentId) => itemDisabled(checklistItemId(props.prompt, componentId)))
+            : mod.markdownCheckBox,
         };
         el.markdownRenderer = markdown;
         el.addEventListener('void-a2ui-error', () => setFailed(true));
@@ -461,7 +484,13 @@ export function QuestionCard(props: QuestionCardProps) {
         el.addEventListener('void-change', (e) => {
           const box = (e.target as Element | null)?.closest?.('void-checkbox[data-component-id]');
           if (!box) return;
-          cardPick(box.getAttribute('data-component-id'), Boolean((e as CustomEvent<{ checked?: boolean }>).detail?.checked));
+          const checked = Boolean((e as CustomEvent<{ checked?: boolean }>).detail?.checked);
+          if (checklist()) {
+            const item = checklistItemId(props.prompt, box.getAttribute('data-component-id'));
+            if (item) void toggleItem(item, checked);
+            return;
+          }
+          cardPick(box.getAttribute('data-component-id'), checked);
         });
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
@@ -479,7 +508,10 @@ export function QuestionCard(props: QuestionCardProps) {
         inertIds = controlTextIds(applied);
         el.payload = applied;
         host.appendChild(el);
-        void Promise.resolve(el.updateComplete).then(() => setReady(true));
+        void Promise.resolve(el.updateComplete).then(() => {
+          setReady(true);
+          syncDisabled();
+        });
       },
       () => setFailed(true),
     );
@@ -498,14 +530,19 @@ export function QuestionCard(props: QuestionCardProps) {
         .map((v) => v.node.querySelector('video'))
         .filter((v): v is HTMLVideoElement => Boolean(v && !v.paused && !v.ended));
       // The rebuild resets the data model: the options ticked so far (on the card or in the gallery) stay ticked.
+      // A checklist's items being saved keep the value they are being set to.
       const kept = props.prompt.mode === 'multi' && picks().size > 0
         ? [{ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/choices', value: picksModel(picks()) } }]
-        : [];
+        : [...pending()].map(([id, value]) => ({
+            version: 'v0.9',
+            updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: `/items/${id}`, value },
+          }));
       surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p, ...kept];
       const shown = surface;
       void Promise.resolve(shown.updateComplete).then(() => {
         for (const v of playing) if (v.isConnected && v.paused) void Promise.resolve(v.play()).catch(() => {});
         if (surface === shown && applied === p) pruneTexts(p);
+        syncDisabled();
       });
     },
   );
@@ -517,6 +554,7 @@ export function QuestionCard(props: QuestionCardProps) {
   async function answer(name: string, context: Record<string, unknown>): Promise<void> {
     // Checked and set before anything waits: a double click sends once.
     if (answering || !interactive() || props.messageId == null || !props.onAnswer) return;
+    if (checklist() && name !== 'other') return;
     const req = answerFromAction(props.prompt, name, context);
     if ('error' in req) {
       setError(req.error);
@@ -531,10 +569,16 @@ export function QuestionCard(props: QuestionCardProps) {
     setError('');
     try {
       const res = await props.onAnswer(props.messageId, req);
-      if (res?.response) setWon(res.response);
-      if (res?.conflict) setError('Someone else answered first.');
+      if (checklist()) {
+        // A note leaves the checklist open: clear the field for the next one.
+        surface?.processPayload?.([{ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: '' } }]);
+        if (res?.conflict) setError('This checklist is already closed.');
+      } else {
+        if (res?.response) setWon(res.response);
+        if (res?.conflict) setError('Someone else answered first.');
+      }
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, checklist()));
     } finally {
       answering = false;
       setSending(false);
@@ -557,6 +601,58 @@ export function QuestionCard(props: QuestionCardProps) {
     return dlg;
   }
 
+  /** Whether a checklist item's box is read-only: the checklist is locked or read-only, or the item is saving. */
+  function itemDisabled(item: string | undefined): boolean {
+    return !interactive() || (item !== undefined && pending().has(item));
+  }
+  /** Sets the boxes' disabled state, which a payload rebuild alone doesn't change (e.g. on lock). */
+  function syncDisabled(): void {
+    if (!checklist() || !surface) return;
+    const roots: ParentNode[] = [surface, ...(surface.shadowRoot ? [surface.shadowRoot] : [])];
+    for (const root of roots) {
+      for (const box of root.querySelectorAll<HTMLElement & { disabled: boolean }>(`void-checkbox[data-component-id^="${CHECKLIST_ITEM_PREFIX}"]`)) {
+        box.disabled = itemDisabled(checklistItemId(props.prompt, box.getAttribute('data-component-id')));
+      }
+    }
+  }
+  createEffect(
+    () => ({ i: interactive(), p: pending() }),
+    () => syncDisabled(),
+  );
+  /** Puts a box back to the stored state (a refused or failed tick). */
+  function resetItem(item: string): void {
+    surface?.processPayload?.([
+      { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: `/items/${item}`, value: chosen().has(item) } },
+    ]);
+  }
+  /** Ticks or unticks a checklist item: disabled while saving, the stored state shown once saved. */
+  async function toggleItem(item: string, checked: boolean): Promise<void> {
+    if (!interactive() || pending().has(item) || props.messageId == null || !props.onToggleChecklist) {
+      resetItem(item);
+      return;
+    }
+    if (chosen().has(item) === checked) return;
+    setPending((prev) => new Map(prev).set(item, checked));
+    setError('');
+    try {
+      await props.onToggleChecklist(props.messageId, item, checked);
+    } catch (err) {
+      setError(errorText(err, true));
+      setPending((prev) => {
+        const next = new Map(prev);
+        next.delete(item);
+        return next;
+      });
+      resetItem(item);
+      return;
+    }
+    setPending((prev) => {
+      const next = new Map(prev);
+      next.delete(item);
+      return next;
+    });
+  }
+
   const forText = () => (props.prompt.for?.length ? props.prompt.for.map((u) => `@${u}`).join(', ') : 'any person');
 
   return (
@@ -568,19 +664,39 @@ export function QuestionCard(props: QuestionCardProps) {
           'sf-question--readonly': !allowed(),
           'sf-question--pictures': props.prompt.options.some((o) => optionMediaId(o)),
           'sf-question--media': Boolean(props.prompt.media),
+          'sf-question--checklist': checklist(),
         },
       ]}
       data-question-state={response() ? 'answered' : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
       aria-busy={sending() ? 'true' : undefined}
     >
       <Show when={!ready() || failed()}>{props.fallback}</Show>
-      <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`Question: ${props.prompt.question}`} />
+      <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`${checklist() ? 'Checklist' : 'Question'}: ${props.prompt.question}`} />
       <Show when={ready() && !failed()}>
+        <Show when={checklist() && !response()}>
+          <p class="sf-question__note sf-question__progress" role="status" data-checklist-progress>
+            {checklistProgress(props.prompt, chosen())}
+          </p>
+        </Show>
+        <Show when={checklist() && response()}>
+          {(r) => (
+            <p class="sf-question__note" role="status">
+              {describeChecklistLock(props.prompt, r()).verb} by <strong>@{r().responder}</strong>
+              <Show when={r().respondedAt}>
+                {' '}
+                <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
+                  at {formatTime(r().respondedAt)}
+                </time>
+              </Show>
+              : <AnswerText text={describeChecklistLock(props.prompt, r()).text} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+            </p>
+          )}
+        </Show>
         <Show
-          when={response()}
+          when={!checklist() && response()}
           fallback={
-            <Show when={!allowed()}>
-              <p class="sf-question__note">For {forText()} to answer.</p>
+            <Show when={!allowed() && !response()}>
+              <p class="sf-question__note">For {forText()} to {checklist() ? 'tick' : 'answer'}.</p>
             </Show>
           }
         >

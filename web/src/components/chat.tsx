@@ -1002,6 +1002,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
                 }
                 onAnswer={(messages as { answerQuestion?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome> }).answerQuestion}
+                onToggleChecklist={(messages as { toggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown> }).toggleChecklist}
                 currentUserType={usersByName().get(activeUsername())?.type}
                 refreshLink={stores.attachmentLinks?.refresh}
                 readCursors={readCursors()}
@@ -1209,6 +1210,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   canReact={canSend()}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
                   onAnswer={feed!.answerQuestion}
+                  onToggleChecklist={feed!.toggleChecklist}
                   currentUserType={usersByName().get(activeUsername())?.type}
                   currentUsername={activeUsername()}
                   refreshLink={stores.attachmentLinks?.refresh}

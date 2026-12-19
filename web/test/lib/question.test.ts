@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   answerFromAction,
   buildQuestionSurface,
+  checkedItems,
+  checklistItemId,
+  checklistProgress,
+  describeChecklistLock,
+  isChecklist,
+  sendChecklistToggle,
+  withChecklistState,
   canAnswerQuestion,
   describeAnswer,
   parseQuestion,
@@ -208,5 +215,82 @@ describe('questions with videos', () => {
     expect(describeAnswer(review, { messageId: 1, responder: 'kazw', choices: [], otherText: 'tighten', respondedAt: '' })).toBe(
       'Notes: tighten',
     );
+  });
+});
+
+describe('checklists', () => {
+  const checklist = {
+    kind: 'checklist',
+    mode: 'checklist',
+    question: 'Steps',
+    options: [
+      { id: 'A', label: 'Tag' },
+      { id: 'B', label: 'Deploy' },
+    ],
+    for: ['kazw'],
+    other: true,
+    other_label: 'Notes',
+  };
+  const st = (itemId: string, checked = true) => ({ itemId, checked, checkedBy: 'kazw', checkedAt: '2026-12-19T10:00:00Z' });
+
+  it('parses a checklist and refuses a bad mode', () => {
+    const p = parseQuestion(meta(checklist))!;
+    expect(p.kind).toBe('checklist');
+    expect(isChecklist(p)).toBe(true);
+    expect(p.otherLabel).toBe('Notes');
+    expect(parseQuestion(meta({ ...checklist, mode: 'multi' }))).toBeNull();
+    expect(parseQuestion(meta({ ...single, mode: 'checklist' }))).toBeNull();
+  });
+
+  it('builds one CheckBox per item bound to /items, with the stored ticks', () => {
+    const p = parseQuestion(meta(checklist))!;
+    const msgs = buildQuestionSurface(p, { interactive: true, chosen: new Set(['B']) }) as Record<string, any>[];
+    const components = msgs[1].updateComponents.components as Record<string, unknown>[];
+    expect(components.filter((c) => c.component === 'CheckBox')).toEqual([
+      { id: 'item-A', component: 'CheckBox', label: 'A: Tag', value: { path: '/items/A' } },
+      { id: 'item-B', component: 'CheckBox', label: 'B: Deploy', value: { path: '/items/B' } },
+    ]);
+    expect(components.some((c) => c.id === 'other')).toBe(true);
+    expect(components.some((c) => c.id === 'submit')).toBe(false);
+    expect(msgs[2].updateDataModel.value).toEqual({ items: { A: false, B: true }, other: '' });
+    // Locked: no notes field.
+    const locked = buildQuestionSurface(p, { interactive: false, chosen: new Set(['A', 'B']) }) as Record<string, any>[];
+    expect((locked[1].updateComponents.components as Record<string, unknown>[]).some((c) => c.id === 'other')).toBe(false);
+  });
+
+  it('reads item IDs, checked items and progress', () => {
+    const p = parseQuestion(meta(checklist))!;
+    expect(checklistItemId(p, 'item-B')).toBe('B');
+    expect(checklistItemId(p, 'item-Z')).toBeUndefined();
+    expect(checklistItemId(p, 'opt-A-pick')).toBeUndefined();
+    const checked = checkedItems(p, [st('A'), st('B', false), st('Z')]);
+    expect([...checked]).toEqual(['A']);
+    expect(checklistProgress(p, checked)).toBe('1 / 2 completed');
+  });
+
+  it('describes a completed and a resolved lock', () => {
+    const p = parseQuestion(meta(checklist))!;
+    const base = { messageId: 1, responder: 'kazw', respondedAt: '2026-12-19T10:00:00Z' };
+    expect(describeChecklistLock(p, { ...base, choices: ['A', 'B'], otherText: 'Completed checklist (2/2): A - Tag, B - Deploy' }))
+      .toEqual({ verb: 'Completed', text: 'A: Tag, B: Deploy' });
+    expect(describeChecklistLock(p, { ...base, choices: [], otherText: 'Done in Flow' })).toEqual({ verb: 'Resolved', text: 'Done in Flow' });
+  });
+
+  it('withChecklistState and sendChecklistToggle update only that message', async () => {
+    const list = [{ id: 1 }, { id: 2 }];
+    expect(withChecklistState(list, 2, [st('A')])).toEqual([{ id: 1 }, { id: 2, checklistState: [st('A')] }]);
+    expect(withChecklistState(list, 9, [st('A')])).toBe(list);
+
+    const response = { messageId: 2, responder: 'kazw', choices: ['A', 'B'], respondedAt: 'x' };
+    const client = { a2uiChecklistToggle: vi.fn().mockResolvedValue({ checklistState: [st('A'), st('B')], response }) };
+    const applyState = vi.fn();
+    const applyResponse = vi.fn();
+    await sendChecklistToggle(client as never, 2, 'B', true, applyState, applyResponse);
+    expect(client.a2uiChecklistToggle).toHaveBeenCalledWith(2, 'B', true);
+    expect(applyState).toHaveBeenCalledWith(2, [st('A'), st('B')]);
+    expect(applyResponse).toHaveBeenCalledWith(2, response);
+
+    client.a2uiChecklistToggle.mockRejectedValueOnce(new Error('question already answered'));
+    await expect(sendChecklistToggle(client as never, 2, 'A', false, applyState, applyResponse)).rejects.toThrow('already answered');
   });
 });

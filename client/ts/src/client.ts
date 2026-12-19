@@ -20,6 +20,8 @@ import type {
   AskOptions,
   AskResult,
   AnswerResult,
+  ChecklistItemState,
+  ChecklistUpdate,
   Prompt,
   PromptResponse,
   Message,
@@ -248,6 +250,9 @@ export class SharkfinClient extends Emitter {
           case "a2ui.responded":
             this.emit("a2ui.responded", toAnswerResult(env.d));
             break;
+          case "a2ui.checklist_updated":
+            this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
+            break;
           case "handle.changed":
             this.emit("handle.changed", toCamel<HandleChange>(env.d));
             break;
@@ -322,11 +327,19 @@ export class SharkfinClient extends Emitter {
 
   /** Camel-case a wire message, including nested attachments and metadata. */
   private toMessage<
-    T extends { attachments?: Attachment[]; metadata?: MessageMetadata; promptResponses?: PromptResponse[] },
+    T extends {
+      attachments?: Attachment[];
+      metadata?: MessageMetadata;
+      promptResponses?: PromptResponse[];
+      checklistState?: ChecklistItemState[];
+    },
   >(raw: unknown): T {
     const m = toCamel<T>(raw);
     if (m && Array.isArray(m.promptResponses)) {
       m.promptResponses = m.promptResponses.map((r) => toCamel<PromptResponse>(r));
+    }
+    if (m && Array.isArray(m.checklistState)) {
+      m.checklistState = toCamelArray<ChecklistItemState>(m.checklistState);
     }
     if (m && Array.isArray(m.attachments)) {
       m.attachments = m.attachments.map((a) => this.toAttachment(a));
@@ -820,6 +833,7 @@ export class SharkfinClient extends Emitter {
       question,
       options: opts.options,
       multi: opts.multi ?? false,
+      ...(opts.checklist ? { checklist: true } : {}),
       other: opts.other ?? false,
       for: opts.for ?? [],
       attachment_ids: opts.attachmentIds ?? [],
@@ -841,6 +855,30 @@ export class SharkfinClient extends Emitter {
     const data = (await this.request("a2ui_respond", d)) as unknown;
     return toAnswerResult(data);
   }
+
+  /**
+   * Tick (`checked` true) or untick an item of a checklist card. Every
+   * change posts a wake message mentioning the asker and is pushed as
+   * `a2ui.checklist_updated`; the last tick locks the checklist.
+   */
+  async a2uiChecklistToggle(target: MessageTarget, itemId: string, checked: boolean): Promise<ChecklistUpdate> {
+    const data = (await this.request("a2ui_checklist_toggle", {
+      ...reactionTarget(target),
+      item_id: itemId,
+      checked,
+    })) as unknown;
+    return toChecklistUpdate(data);
+  }
+}
+
+/** Decode a checklist toggle result or a2ui.checklist_updated payload. */
+function toChecklistUpdate(raw: unknown): ChecklistUpdate {
+  const r = toCamel<ChecklistUpdate>(raw);
+  if (r) {
+    r.checklistState = toCamelArray<ChecklistItemState>(r.checklistState);
+    if (r.response) r.response = toCamel<PromptResponse>(r.response);
+  }
+  return r;
 }
 
 /** Wire fields identifying a reaction target message. */

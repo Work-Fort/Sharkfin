@@ -902,7 +902,16 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 		d["source"] = ev.Source
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: domain.EventPromptResponded, D: d})
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 
+	if h.bus != nil {
+		h.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+	}
+}
+
+// sendToChannelReaders sends data to every connected client that may read
+// the channel.
+func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, channelName, channelType string, channelPublic bool, store domain.Store) {
 	type target struct {
 		username     string
 		identityID   string
@@ -919,17 +928,17 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 	}
 	h.mu.RUnlock()
 
-	isPublic := ev.ChannelType == "channel" && ev.ChannelPublic
+	isPublic := channelType == "channel" && channelPublic
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
 			continue
 		}
 		if isPublic {
 			eligible[t.username] = true
 			continue
 		}
-		if isMember, err := store.IsChannelMember(ev.ChannelID, t.identityID); err == nil && isMember {
+		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
 			eligible[t.username] = true
 		}
 	}
@@ -947,8 +956,31 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 		}
 	}
 	h.mu.RUnlock()
+}
 
+// BroadcastChecklistUpdate sends a2ui.checklist_updated to every connected
+// client that may read the checklist's channel, then publishes it on the
+// bus.
+func (h *Hub) BroadcastChecklistUpdate(ev domain.ChecklistUpdatedEvent, store domain.Store) {
+	d := map[string]interface{}{
+		"channel":         ev.ChannelName,
+		"channel_type":    ev.ChannelType,
+		"message_id":      ev.MessageID,
+		"seq":             ev.MessageSeq,
+		"item_id":         ev.ItemID,
+		"checked":         ev.Checked,
+		"by":              ev.By,
+		"done":            ev.Done,
+		"total":           ev.Total,
+		"completed":       ev.Completed,
+		"checklist_state": ev.State,
+	}
+	if ev.ChannelUUID != "" {
+		d["channel_uuid"] = ev.ChannelUUID
+	}
+	data, _ := json.Marshal(wsEnvelope{Type: domain.EventChecklistUpdated, D: d})
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 	if h.bus != nil {
-		h.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+		h.bus.Publish(domain.Event{Type: domain.EventChecklistUpdated, Payload: ev})
 	}
 }

@@ -3,6 +3,8 @@ package e2e
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -230,5 +232,136 @@ func TestA2UIResolve(t *testing.T) {
 	hist := mustOK(kaz.Req("history", map[string]any{"channel": "gates"}, "h1"))
 	if strings.Count(string(hist), `"body"`) != 1 || !strings.Contains(string(hist), `"other_text":"Approved in Flow by @kazw"`) {
 		t.Fatalf("history: %s", hist)
+	}
+}
+
+// TestA2UIChecklist: an agent posts a checklist with the CLI (sharkfin ask
+// --checklist); the person in "for" ticks items over WebSocket and REST.
+// Every tick wakes the asker with a message, history keeps the state, a note
+// does not lock the card, and the last tick completes and locks it.
+func TestA2UIChecklist(t *testing.T) {
+	maybeParallel(t)
+	addr, err := harness.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := harness.StartDaemon(sharkfinBin, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopFatal(t)
+
+	kazJWT := d.SignJWT("uuid-kazw", "kazw", "Kaz", "user")
+	kaz, err := harness.NewWSClient(addr, kazJWT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kaz.Close()
+	askerJWT := d.SignJWT("uuid-asker", "asker", "Asker", "agent")
+	askerWS, err := harness.NewWSClient(addr, askerJWT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer askerWS.Close()
+	if err := d.GrantAdmin(sharkfinBin, "kazw"); err != nil {
+		t.Fatal(err)
+	}
+	mustOK := func(env harness.WSEnvelope, err error) json.RawMessage {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.OK == nil || !*env.OK {
+			t.Fatalf("%s failed: %s", env.Type, string(env.D))
+		}
+		return env.D
+	}
+	mustOK(kaz.Req("channel_create", map[string]any{"name": "release", "public": true}, "c1"))
+	mustOK(askerWS.Req("channel_join", map[string]any{"channel": "release"}, "j1"))
+
+	dir := t.TempDir()
+	cmd := exec.Command(sharkfinBin, "ask", "--daemon", addr, "release", "Release v1",
+		"--checklist", "--option", "A:Tag", "--option", "B:Build image", "--option", "C:Deploy",
+		"--for", "kazw", "--other", "--other-label", "Notes")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHARKFIN_TOKEN="+askerJWT)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sharkfin ask --checklist: %v\n%s", err, out)
+	}
+	if !strings.HasPrefix(string(out), "sent #release#1 ") {
+		t.Fatalf("ask output: %s", out)
+	}
+	hist := mustOK(kaz.Req("history", map[string]any{"channel": "release"}, "h0"))
+	if !strings.Contains(string(hist), `- [ ] A: Tag`) || !strings.Contains(string(hist), `\"kind\":\"checklist\"`) {
+		t.Fatalf("checklist text: %s", hist)
+	}
+
+	// Waits for the asker's wake message with the given body.
+	waitFor := func(body string) {
+		t.Helper()
+		var gotMsg, gotUpdate bool
+		deadline := time.Now().Add(5 * time.Second)
+		for !(gotMsg && gotUpdate) && time.Now().Before(deadline) {
+			ev, err := askerWS.ReadWithTimeout(time.Until(deadline))
+			if err != nil {
+				break
+			}
+			switch ev.Type {
+			case "message.new":
+				var m struct {
+					Body string `json:"body"`
+				}
+				_ = json.Unmarshal(ev.D, &m)
+				if m.Body == body {
+					gotMsg = true
+				}
+				if strings.HasPrefix(m.Body, "@asker Note") {
+					gotUpdate = true // notes are not ticks
+				}
+			case "a2ui.checklist_updated":
+				gotUpdate = true
+			}
+		}
+		if !gotMsg || !gotUpdate {
+			t.Fatalf("asker did not receive %q (message=%v update=%v)", body, gotMsg, gotUpdate)
+		}
+	}
+
+	mustOK(kaz.Req("a2ui_checklist_toggle", map[string]any{"channel": "release", "seq": 1, "item_id": "A", "checked": true}, "t1"))
+	waitFor("@asker Checked off [1/3] on #release#1: A - Tag")
+
+	mustOK(kaz.Req("a2ui_respond", map[string]any{"channel": "release", "seq": 1, "other_text": "image build is slow"}, "n1"))
+	waitFor("@asker Note on #release#1: image build is slow")
+
+	rest := harness.NewClient(addr, kazJWT)
+	code, resp, err := rest.RawPost("/api/v1/channels/release/messages/1/a2ui-checklist", `{"item_id":"B","checked":true}`)
+	if err != nil || code != 200 {
+		t.Fatalf("rest tick: %d %v %s", code, err, resp)
+	}
+	waitFor("@asker Checked off [2/3] on #release#1: B - Build image")
+	code, resp, err = rest.RawPost("/api/v1/channels/release/messages/1/a2ui-checklist", `{"item_id":"B","checked":false}`)
+	if err != nil || code != 200 {
+		t.Fatalf("rest untick: %d %v %s", code, err, resp)
+	}
+	waitFor("@asker Unchecked [1/3] on #release#1: B - Build image")
+
+	hist = mustOK(kaz.Req("history", map[string]any{"channel": "release"}, "h1"))
+	if !strings.Contains(string(hist), `"checklist_state":[`) || strings.Contains(string(hist), `"prompt_responses"`) {
+		t.Fatalf("history mid-checklist: %s", hist)
+	}
+
+	mustOK(kaz.Req("a2ui_checklist_toggle", map[string]any{"channel": "release", "seq": 1, "item_id": "B", "checked": true}, "t2"))
+	waitFor("@asker Checked off [2/3] on #release#1: B - Build image")
+	mustOK(kaz.Req("a2ui_checklist_toggle", map[string]any{"channel": "release", "seq": 1, "item_id": "C", "checked": true}, "t3"))
+	waitFor("@asker Completed checklist #release#1 (3/3): A - Tag, B - Build image, C - Deploy")
+
+	code, resp, err = rest.RawPost("/api/v1/channels/release/messages/1/a2ui-checklist", `{"item_id":"A","checked":false}`)
+	if err != nil || code != 409 {
+		t.Fatalf("tick after completion: %d %v %s", code, err, resp)
+	}
+	hist = mustOK(kaz.Req("history", map[string]any{"channel": "release"}, "h2"))
+	if !strings.Contains(string(hist), `"other_text":"Completed checklist (3/3): A - Tag, B - Build image, C - Deploy"`) {
+		t.Fatalf("history after completion: %s", hist)
 	}
 }

@@ -33,33 +33,34 @@ const (
 // Tools not in this map (e.g. capabilities, set_state) pass through
 // without permission checks.
 var toolPermissions = map[string]string{
-	"user_list":         "user_list",
-	"channel_list":      "channel_list",
-	"channel_create":    "create_channel",
-	"channel_rename":    "rename_channel",
-	"channel_invite":    "invite_channel",
-	"channel_join":      "join_channel",
-	"watch_set":         "join_channel",
-	"watch_list":        "channel_list",
-	"send_message":      "send_message",
-	"unread_messages":   "unread_messages",
-	"unread_counts":     "unread_counts",
-	"mark_read":         "mark_read",
-	"read_cursors":      "history",
-	"history":           "history",
-	"dm_list":           "dm_list",
-	"dm_open":           "dm_open",
-	"set_role":          "manage_roles",
-	"create_role":       "manage_roles",
-	"delete_role":       "manage_roles",
-	"grant_permission":  "manage_roles",
-	"revoke_permission": "manage_roles",
-	"list_roles":        "manage_roles",
-	"reaction_add":      "send_message",
-	"reaction_remove":   "send_message",
-	"reaction_list":     "history",
-	"ask":               "send_message",
-	"a2ui_respond":      "send_message",
+	"user_list":             "user_list",
+	"channel_list":          "channel_list",
+	"channel_create":        "create_channel",
+	"channel_rename":        "rename_channel",
+	"channel_invite":        "invite_channel",
+	"channel_join":          "join_channel",
+	"watch_set":             "join_channel",
+	"watch_list":            "channel_list",
+	"send_message":          "send_message",
+	"unread_messages":       "unread_messages",
+	"unread_counts":         "unread_counts",
+	"mark_read":             "mark_read",
+	"read_cursors":          "history",
+	"history":               "history",
+	"dm_list":               "dm_list",
+	"dm_open":               "dm_open",
+	"set_role":              "manage_roles",
+	"create_role":           "manage_roles",
+	"delete_role":           "manage_roles",
+	"grant_permission":      "manage_roles",
+	"revoke_permission":     "manage_roles",
+	"list_roles":            "manage_roles",
+	"reaction_add":          "send_message",
+	"reaction_remove":       "send_message",
+	"reaction_list":         "history",
+	"ask":                   "send_message",
+	"a2ui_respond":          "send_message",
+	"a2ui_checklist_toggle": "send_message",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -145,6 +146,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
 		server.ServerTool{Tool: newAskTool(), Handler: s.handleAsk},
 		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
+		server.ServerTool{Tool: newChecklistToggleTool(), Handler: s.handleChecklistToggle},
 		server.ServerTool{Tool: newReactionRemoveTool(), Handler: s.handleReactionRemove},
 		server.ServerTool{Tool: newReactionListTool(), Handler: s.handleReactionList},
 	)
@@ -492,19 +494,20 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel         string                  `json:"channel"`
-		ID              int64                   `json:"id"`
-		Seq             int64                   `json:"seq"`
-		From            string                  `json:"from"`
-		FromType        string                  `json:"from_type"`
-		Body            string                  `json:"body"`
-		SentAt          string                  `json:"sent_at"`
-		ThreadID        *int64                  `json:"thread_id,omitempty"`
-		Mentions        []string                `json:"mentions,omitempty"`
-		Reactions       []domain.ReactionGroup  `json:"reactions,omitempty"`
-		PromptResponses []domain.PromptResponse `json:"prompt_responses,omitempty"`
-		Attachments     []attachmentView        `json:"attachments,omitempty"`
-		Metadata        *string                 `json:"metadata,omitempty"`
+		Channel         string                      `json:"channel"`
+		ID              int64                       `json:"id"`
+		Seq             int64                       `json:"seq"`
+		From            string                      `json:"from"`
+		FromType        string                      `json:"from_type"`
+		Body            string                      `json:"body"`
+		SentAt          string                      `json:"sent_at"`
+		ThreadID        *int64                      `json:"thread_id,omitempty"`
+		Mentions        []string                    `json:"mentions,omitempty"`
+		Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
+		PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+		ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+		Attachments     []attachmentView            `json:"attachments,omitempty"`
+		Metadata        *string                     `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -534,6 +537,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 			Mentions:        m.Mentions,
 			Reactions:       m.Reactions,
 			PromptResponses: m.PromptResponses,
+			ChecklistState:  m.ChecklistState,
 			Attachments:     s.media.attachmentViews(context.Background(), m.Attachments),
 			Metadata:        m.Metadata,
 		})
@@ -689,19 +693,20 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	type msgInfo struct {
-		Channel         string                  `json:"channel"`
-		ID              int64                   `json:"id"`
-		Seq             int64                   `json:"seq"`
-		From            string                  `json:"from"`
-		FromType        string                  `json:"from_type"`
-		Body            string                  `json:"body"`
-		SentAt          string                  `json:"sent_at"`
-		ThreadID        *int64                  `json:"thread_id,omitempty"`
-		Mentions        []string                `json:"mentions,omitempty"`
-		Reactions       []domain.ReactionGroup  `json:"reactions,omitempty"`
-		PromptResponses []domain.PromptResponse `json:"prompt_responses,omitempty"`
-		Attachments     []attachmentView        `json:"attachments,omitempty"`
-		Metadata        *string                 `json:"metadata,omitempty"`
+		Channel         string                      `json:"channel"`
+		ID              int64                       `json:"id"`
+		Seq             int64                       `json:"seq"`
+		From            string                      `json:"from"`
+		FromType        string                      `json:"from_type"`
+		Body            string                      `json:"body"`
+		SentAt          string                      `json:"sent_at"`
+		ThreadID        *int64                      `json:"thread_id,omitempty"`
+		Mentions        []string                    `json:"mentions,omitempty"`
+		Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
+		PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+		ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+		Attachments     []attachmentView            `json:"attachments,omitempty"`
+		Metadata        *string                     `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -721,6 +726,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 			Mentions:        m.Mentions,
 			Reactions:       m.Reactions,
 			PromptResponses: m.PromptResponses,
+			ChecklistState:  m.ChecklistState,
 			Attachments:     s.media.attachmentViews(context.Background(), m.Attachments),
 			Metadata:        m.Metadata,
 		})
@@ -1249,6 +1255,9 @@ func (s *SharkfinMCP) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if res.Prompt.IsChecklist() {
+		return mcp.NewToolResultText(fmt.Sprintf("checklist sent (id: %d, seq: %d, ref: #%s#%d); every tick arrives as a message mentioning you", res.ID, res.Seq, res.Channel, res.Seq)), nil
+	}
 	return mcp.NewToolResultText(fmt.Sprintf("question sent (id: %d, seq: %d, ref: #%s#%d); the answer arrives as a message mentioning you", res.ID, res.Seq, res.Channel, res.Seq)), nil
 }
 
@@ -1285,6 +1294,7 @@ func mcpAskRequest(args map[string]any) (askRequest, string) {
 		Channel:       req.GetString("channel", ""),
 		Question:      req.GetString("question", ""),
 		Multi:         req.GetBool("multi", false),
+		Checklist:     req.GetBool("checklist", false),
 		Other:         req.GetBool("other", false),
 		For:           req.GetStringSlice("for", nil),
 		AttachmentIDs: req.GetStringSlice("attachment_ids", nil),
@@ -1328,4 +1338,29 @@ func mcpAskRequest(args map[string]any) (askRequest, string) {
 		return ask, e
 	}
 	return ask, ""
+}
+
+func (s *SharkfinMCP) handleChecklistToggle(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	msgID, errRes := s.reactionMessageID(req)
+	if errRes != nil {
+		return errRes, nil
+	}
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	checked := req.GetBool("checked", true)
+	res, status, err := s.prompts().ToggleChecklist(callerFromCtx(ctx), identity, checklistToggleRequest{
+		MessageID: msgID,
+		ItemID:    req.GetString("item_id", ""),
+		Checked:   &checked,
+	})
+	if err != nil {
+		if status >= 500 {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
 }

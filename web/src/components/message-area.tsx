@@ -37,6 +37,8 @@ interface MessageAreaProps {
   onToggleReaction?: (messageId: number, emoji: string) => void;
   /** Answers a question card; missing makes cards read-only. */
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  /** Ticks or unticks a checklist item; missing makes checklists read-only. */
+  onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
   currentUserType?: string;
   refreshLink?: RefreshLink;
   readCursors?: ReadCursor[];
@@ -758,7 +760,9 @@ export function MessageArea(props: MessageAreaProps) {
                     onToggleReaction={props.onToggleReaction}
                     metadata={row().metadata}
                     promptResponses={row().promptResponses}
+                    checklistState={row().checklistState}
                     onAnswer={props.onAnswer}
+                    onToggleChecklist={props.onToggleChecklist}
                     currentUserType={props.currentUserType}
                     currentUsername={props.currentUsername}
                     knownUsers={props.knownUsers}

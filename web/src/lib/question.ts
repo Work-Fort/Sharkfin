@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Questions in chat (A2UI): read a question message's metadata and build the card's A2UI surface.
-import type { MessageMetadata, Prompt, PromptOption, PromptResponse } from '@workfort/sharkfin-client';
+import type {
+  ChecklistItemState,
+  ChecklistUpdate,
+  MessageMetadata,
+  Prompt,
+  PromptOption,
+  PromptResponse,
+} from '@workfort/sharkfin-client';
 
 /** The basic catalog Voidable's surface renders (v0.9). */
 export const QUESTION_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
@@ -21,8 +28,14 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
   if (!metadata || typeof metadata !== 'object') return null;
   if (!Array.isArray(metadata.a2ui) || metadata.a2ui.length === 0) return null;
   const p = metadata.a2ui_prompt as Partial<Prompt> | undefined;
-  if (!p || typeof p !== 'object' || p.kind !== 'question') return null;
-  if (p.mode !== 'single' && p.mode !== 'multi') return null;
+  if (!p || typeof p !== 'object') return null;
+  if (p.kind === 'question') {
+    if (p.mode !== 'single' && p.mode !== 'multi') return null;
+  } else if (p.kind === 'checklist') {
+    if (p.mode !== 'checklist') return null;
+  } else {
+    return null;
+  }
   if (typeof p.question !== 'string' || !Array.isArray(p.options) || p.options.length === 0) return null;
   const ids = new Set<string>();
   const options: PromptOption[] = [];
@@ -42,7 +55,7 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
   if (media !== undefined && typeof media !== 'string') return null;
   const otherLabel = typeof raw.other_label === 'string' ? raw.other_label : typeof raw.otherLabel === 'string' ? raw.otherLabel : '';
   return {
-    kind: 'question',
+    kind: p.kind,
     mode: p.mode,
     question: p.question,
     options,
@@ -118,6 +131,7 @@ type Component = Record<string, unknown> & { id: string; component: string };
  * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures.
  */
 export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindOf?: QuestionMediaKindOf): unknown[] {
+  if (isChecklist(prompt)) return buildChecklistSurface(prompt, state, kindOf);
   const multi = prompt.mode === 'multi';
   const components: Component[] = [
     { id: 'root', component: 'Card', child: 'body' },
@@ -288,4 +302,140 @@ export function withPromptResponse<T extends { id?: number; promptResponses?: Pr
   const next = list.slice();
   next[idx] = { ...list[idx], promptResponses: [response] };
   return next;
+}
+
+// --- Checklists (`sharkfin ask --checklist`) ---
+
+/** Prefix of a checklist item's CheckBox component ID (`item-<id>`). */
+export const CHECKLIST_ITEM_PREFIX = 'item-';
+
+/** Whether a question is a stateful checklist card. */
+export function isChecklist(prompt: Prompt | null | undefined): boolean {
+  return prompt?.kind === 'checklist';
+}
+
+/** The item ID of a checklist CheckBox component ID, or undefined. */
+export function checklistItemId(prompt: Prompt, componentId: string | null | undefined): string | undefined {
+  if (!componentId?.startsWith(CHECKLIST_ITEM_PREFIX)) return undefined;
+  const id = componentId.slice(CHECKLIST_ITEM_PREFIX.length);
+  return prompt.options.some((o) => o.id === id) ? id : undefined;
+}
+
+/** The checked item IDs of a checklist's stored state (items of the card only). */
+export function checkedItems(prompt: Prompt, state: readonly ChecklistItemState[] | undefined): Set<string> {
+  const valid = new Set(prompt.options.map((o) => o.id!));
+  return new Set((state ?? []).filter((s) => s.checked && valid.has(s.itemId)).map((s) => s.itemId));
+}
+
+/** Progress line of a checklist, e.g. "1 / 3 completed". */
+export function checklistProgress(prompt: Prompt, checked: ReadonlySet<string>): string {
+  return `${checked.size} / ${prompt.options.length} completed`;
+}
+
+/**
+ * The checklist card: one CheckBox per item bound to `/items/<id>` (read-only once the checklist is locked; the card
+ * disables them), and the notes field with its Send button while it is open.
+ */
+function buildChecklistSurface(prompt: Prompt, state: QuestionState, kindOf?: QuestionMediaKindOf): unknown[] {
+  const components: Component[] = [
+    { id: 'root', component: 'Card', child: 'body' },
+    { id: 'question', component: 'Text', text: prompt.question, variant: 'body' },
+  ];
+  const children = ['question'];
+  if (prompt.media) {
+    components.push(
+      kindOf?.(prompt.media) === 'image'
+        ? { id: PROMPT_MEDIA_ID, component: 'Image', url: ATTACHMENT_SCHEME + prompt.media, description: prompt.question }
+        : { id: PROMPT_MEDIA_ID, component: 'Video', url: ATTACHMENT_SCHEME + prompt.media, accessibility: { label: prompt.question } },
+    );
+    children.push(PROMPT_MEDIA_ID);
+  }
+  const items: Record<string, boolean> = {};
+  const itemIds: string[] = [];
+  for (const o of prompt.options) {
+    const id = o.id!;
+    items[id] = state.chosen.has(id);
+    const box = CHECKLIST_ITEM_PREFIX + id;
+    const label = `${id}: ${o.label}`;
+    components.push({ id: box, component: 'CheckBox', label, value: { path: `/items/${id}` } });
+    // An item's picture or video sits above its box, as on a question.
+    if (o.media || o.image) {
+      const key = `opt-${id}`;
+      components.push(
+        o.media && kindOf?.(o.media) !== 'image'
+          ? { id: `${key}-media`, component: 'Video', url: ATTACHMENT_SCHEME + o.media, accessibility: { label } }
+          : { id: o.media ? `${key}-media` : `${key}-img`, component: 'Image', url: ATTACHMENT_SCHEME + (o.media || o.image), description: label },
+      );
+      components.push({ id: key, component: 'Column', children: [o.media ? `${key}-media` : `${key}-img`, box] });
+      itemIds.push(key);
+    } else {
+      itemIds.push(box);
+    }
+  }
+  const hasMedia = prompt.options.some((o) => optionMediaId(o));
+  components.push({ id: QUESTION_OPTIONS_ID, component: hasMedia ? 'Row' : 'Column', children: itemIds });
+  children.push(QUESTION_OPTIONS_ID);
+  if (prompt.other && state.interactive) {
+    components.push(
+      { id: OTHER_FIELD_ID, component: 'TextField', label: otherLabel(prompt), value: { path: '/other' } },
+      { id: 'other-send-text', component: 'Text', text: 'Send' },
+      {
+        id: 'other-send',
+        component: 'Button',
+        child: 'other-send-text',
+        action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
+      },
+      { id: 'other-row', component: 'Row', children: [OTHER_FIELD_ID, 'other-send'], align: 'end' },
+    );
+    children.push('other-row');
+  }
+  components.push({ id: 'body', component: 'Column', children });
+  return [
+    { version: 'v0.9', createSurface: { surfaceId: QUESTION_SURFACE_ID, catalogId: QUESTION_CATALOG_ID } },
+    { version: 'v0.9', updateComponents: { surfaceId: QUESTION_SURFACE_ID, components } },
+    { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/', value: { items, other: '' } } },
+  ];
+}
+
+/** The locked note of a checklist: "Completed" with the items, or the resolution's summary. */
+export function describeChecklistLock(prompt: Prompt, response: PromptResponse): { verb: string; text: string } {
+  const complete = /^Completed checklist \(/.test(response.otherText ?? '');
+  const items = response.choices.map((c) => {
+    const o = prompt.options.find((x) => x.id === c);
+    return o ? `${o.id}: ${o.label}` : c;
+  });
+  if (complete) return { verb: 'Completed', text: items.join(', ') };
+  return { verb: 'Resolved', text: response.otherText || items.join(', ') };
+}
+
+/** Store helper: sets a message's checklist state, keeping every other message as it is. */
+export function withChecklistState<T extends { id?: number; checklistState?: ChecklistItemState[] }>(
+  list: T[],
+  messageId: number,
+  state: ChecklistItemState[],
+): T[] {
+  const idx = list.findIndex((m) => m.id === messageId);
+  if (idx === -1) return list;
+  const next = list.slice();
+  next[idx] = { ...list[idx], checklistState: state };
+  return next;
+}
+
+interface ChecklistClient {
+  a2uiChecklistToggle(target: number, itemId: string, checked: boolean): Promise<ChecklistUpdate>;
+}
+
+/** Ticks or unticks a checklist item and applies the stored state (and the lock, on the last tick). */
+export async function sendChecklistToggle(
+  client: ChecklistClient,
+  messageId: number,
+  itemId: string,
+  checked: boolean,
+  applyState: (messageId: number, state: ChecklistItemState[]) => void,
+  applyResponse: (messageId: number, response: PromptResponse) => void,
+): Promise<ChecklistUpdate> {
+  const res = await client.a2uiChecklistToggle(messageId, itemId, checked);
+  if (Array.isArray(res?.checklistState)) applyState(messageId, res.checklistState);
+  if (res?.response) applyResponse(messageId, res.response);
+  return res;
 }

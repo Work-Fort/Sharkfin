@@ -387,6 +387,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.handleWSAnswer(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "a2ui_checklist_toggle":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSChecklistToggle(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "reaction_add":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -927,19 +933,20 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 	}
 
 	type msgInfo struct {
-		ID               int64                   `json:"id"`
-		Seq              int64                   `json:"seq"`
-		From             string                  `json:"from"`
-		FromType         string                  `json:"from_type"`
-		Body             string                  `json:"body"`
-		SentAt           string                  `json:"sent_at"`
-		ThreadID         *int64                  `json:"thread_id,omitempty"`
-		Mentions         []string                `json:"mentions,omitempty"`
-		MentionsExplicit bool                    `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup  `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse `json:"prompt_responses,omitempty"`
-		Attachments      []attachmentView        `json:"attachments,omitempty"`
-		Metadata         *string                 `json:"metadata,omitempty"`
+		ID               int64                       `json:"id"`
+		Seq              int64                       `json:"seq"`
+		From             string                      `json:"from"`
+		FromType         string                      `json:"from_type"`
+		Body             string                      `json:"body"`
+		SentAt           string                      `json:"sent_at"`
+		ThreadID         *int64                      `json:"thread_id,omitempty"`
+		Mentions         []string                    `json:"mentions,omitempty"`
+		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
+		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
+		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+		Attachments      []attachmentView            `json:"attachments,omitempty"`
+		Metadata         *string                     `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -959,6 +966,7 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 			MentionsExplicit: m.MentionsExplicit,
 			Reactions:        m.Reactions,
 			PromptResponses:  m.PromptResponses,
+			ChecklistState:   m.ChecklistState,
 			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
 			Metadata:         m.Metadata,
 		})
@@ -1012,20 +1020,21 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 	}
 	channelNames := make(map[int64]channelRef)
 	type msgInfo struct {
-		Channel          string                  `json:"channel"`
-		ID               int64                   `json:"id"`
-		Seq              int64                   `json:"seq"`
-		From             string                  `json:"from"`
-		FromType         string                  `json:"from_type"`
-		Body             string                  `json:"body"`
-		SentAt           string                  `json:"sent_at"`
-		ThreadID         *int64                  `json:"thread_id,omitempty"`
-		Mentions         []string                `json:"mentions,omitempty"`
-		MentionsExplicit bool                    `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup  `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse `json:"prompt_responses,omitempty"`
-		Attachments      []attachmentView        `json:"attachments,omitempty"`
-		Metadata         *string                 `json:"metadata,omitempty"`
+		Channel          string                      `json:"channel"`
+		ID               int64                       `json:"id"`
+		Seq              int64                       `json:"seq"`
+		From             string                      `json:"from"`
+		FromType         string                      `json:"from_type"`
+		Body             string                      `json:"body"`
+		SentAt           string                      `json:"sent_at"`
+		ThreadID         *int64                      `json:"thread_id,omitempty"`
+		Mentions         []string                    `json:"mentions,omitempty"`
+		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
+		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
+		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+		Attachments      []attachmentView            `json:"attachments,omitempty"`
+		Metadata         *string                     `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range messages {
@@ -1056,6 +1065,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			MentionsExplicit: m.MentionsExplicit,
 			Reactions:        m.Reactions,
 			PromptResponses:  m.PromptResponses,
+			ChecklistState:   m.ChecklistState,
 			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
 			Metadata:         m.Metadata,
 		})
@@ -1134,20 +1144,21 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 	}
 
 	type msgInfo struct {
-		Channel          string                  `json:"channel"`
-		ID               int64                   `json:"id"`
-		Seq              int64                   `json:"seq"`
-		From             string                  `json:"from"`
-		FromType         string                  `json:"from_type"`
-		Body             string                  `json:"body"`
-		SentAt           string                  `json:"sent_at"`
-		ThreadID         *int64                  `json:"thread_id,omitempty"`
-		Mentions         []string                `json:"mentions,omitempty"`
-		MentionsExplicit bool                    `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup  `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse `json:"prompt_responses,omitempty"`
-		Attachments      []attachmentView        `json:"attachments,omitempty"`
-		Metadata         *string                 `json:"metadata,omitempty"`
+		Channel          string                      `json:"channel"`
+		ID               int64                       `json:"id"`
+		Seq              int64                       `json:"seq"`
+		From             string                      `json:"from"`
+		FromType         string                      `json:"from_type"`
+		Body             string                      `json:"body"`
+		SentAt           string                      `json:"sent_at"`
+		ThreadID         *int64                      `json:"thread_id,omitempty"`
+		Mentions         []string                    `json:"mentions,omitempty"`
+		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
+		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
+		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
+		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
+		Attachments      []attachmentView            `json:"attachments,omitempty"`
+		Metadata         *string                     `json:"metadata,omitempty"`
 	}
 	list := []msgInfo{}
 	for _, m := range kept {
@@ -1168,6 +1179,7 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 			MentionsExplicit: m.MentionsExplicit,
 			Reactions:        m.Reactions,
 			PromptResponses:  m.PromptResponses,
+			ChecklistState:   m.ChecklistState,
 			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
 			Metadata:         m.Metadata,
 		})
@@ -1701,6 +1713,25 @@ func (h *WSHandler) handleWSAnswer(sendCh chan<- []byte, ref string, rawD json.R
 		return
 	}
 	res, _, err := h.prompts().Answer(caller, identity, d)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChecklistToggle(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d checklistToggleRequest
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	identity, err := h.store.GetIdentityByUsername(username)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	res, _, err := h.prompts().ToggleChecklist(caller, identity, d)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

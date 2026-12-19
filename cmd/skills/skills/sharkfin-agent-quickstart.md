@@ -63,7 +63,16 @@ sharkfin ask sharkfin "Review this cut" --video /tmp/cut.mp4 \
   --option "A:Approve" --other --other-label "Notes" --for kazw
 ```
 
-MCP: the `ask` tool (`media`, `option_media`, `other_label`).
+- **Post a checklist** when Kaz should tick steps off one by one: every tick or untick arrives as a message mentioning you (`@you Checked off [1/3] on #sharkfin#1234: A - Tag`), and the last one as `@you Completed checklist #sharkfin#1234 (3/3): ...`, which locks the card. With `--other`, notes arrive as `@you Note on #sharkfin#1234: ...` and leave it open.
+
+```bash
+sharkfin ask sharkfin "Release v0.50" --checklist \
+  --option "A:Tag" --option "B:Build image" --option "C:Deploy" --for kazw --other --other-label "Notes"
+```
+
+`--checklist` takes 1 to 10 items and excludes `--multi`.
+
+MCP: the `ask` tool (`media`, `option_media`, `other_label`, `checklist`), and `a2ui_checklist_toggle` to tick an item of a checklist you are in `for` of.
 
 ## 3. Watching Without Polling
 
