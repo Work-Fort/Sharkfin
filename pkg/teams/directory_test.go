@@ -199,3 +199,28 @@ func TestDirectory_StartPollsInBackground(t *testing.T) {
 	d.Close()
 	d.Close()
 }
+
+func TestDirectory_Health(t *testing.T) {
+	var nilDir *teams.Directory
+	require.ErrorIs(t, nilDir.Health().Usable, teams.ErrDisabled)
+
+	store, hive := openStore(t), teamstest.New(t)
+	hive.SetResponse(http.StatusBadGateway, "down")
+	d := newDirectory(t, store, hive)
+	h := d.Health()
+	require.True(t, h.LastPollAt.IsZero())
+	require.ErrorIs(t, h.Usable, teams.ErrNoSnapshot)
+
+	polled := make(chan struct{}, 4)
+	d.Start(func() { polled <- struct{}{} })
+	defer d.Close()
+	select {
+	case <-polled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no poll")
+	}
+	h = d.Health()
+	require.False(t, h.LastPollAt.IsZero())
+	require.Error(t, h.LastPollErr)
+	require.ErrorIs(t, h.Usable, teams.ErrNoSnapshot)
+}

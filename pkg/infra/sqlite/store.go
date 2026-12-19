@@ -80,6 +80,13 @@ func Open(path string) (*Store, error) {
 	return &Store{db: sqldb}, nil
 }
 
+// Ping runs a trivial query so a wedged connection pool (not just a closed
+// handle) is reported.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	return s.db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+}
+
 // Close closes the database connection.
 func (s *Store) Close() error {
 	return s.db.Close()

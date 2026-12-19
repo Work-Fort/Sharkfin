@@ -221,6 +221,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				Media:                     mediaCfg,
 				Hive:                      hiveCfg,
 				WebhookTLS:                webhookTLS,
+				MetricsAddr:               viper.GetString("metrics-addr"),
 			})
 			if err != nil {
 				return fmt.Errorf("create server: %w", err)
@@ -308,6 +309,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-client-cert", "", "Client certificate PEM path for outbound webhooks (mTLS; reloaded when it changes)"},
 		{"webhook-client-key", "", "Client private key PEM path for outbound webhooks (required with --webhook-client-cert)"},
 		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
+		{"metrics-addr", "", "Listen address for a separate plain-HTTP Prometheus /metrics listener (e.g. 127.0.0.1:9464); off when empty"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
 		{"mtls-key", "", "Server TLS private key PEM path for the mTLS listener"},

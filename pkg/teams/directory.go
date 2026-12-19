@@ -40,6 +40,11 @@ type Directory struct {
 	every   time.Duration
 	current atomic.Pointer[index]
 
+	// Outcome of the latest poll, for health reporting.
+	pollMu      sync.Mutex
+	lastPollAt  time.Time
+	lastPollErr error
+
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
@@ -94,7 +99,11 @@ func (d *Directory) Start(afterPoll func()) {
 		ticker := time.NewTicker(d.every)
 		defer ticker.Stop()
 		for {
-			if err := d.Poll(ctx); err != nil && ctx.Err() == nil {
+			err := d.Poll(ctx)
+			if ctx.Err() == nil {
+				d.recordPoll(err)
+			}
+			if err != nil && ctx.Err() == nil {
 				log.Warn("teams: cannot refresh the team list from Hive", "err", err, "using_saved", d.Usable() == nil)
 			}
 			if ctx.Err() == nil && afterPoll != nil {
@@ -140,6 +149,36 @@ func (d *Directory) Poll(ctx context.Context) error {
 		return fmt.Errorf("the team list is up to date but could not be saved: %w", err)
 	}
 	return nil
+}
+
+// Health describes the Hive sync for readiness checks.
+type Health struct {
+	// LastPollAt is when the latest poll finished (zero before the first).
+	LastPollAt time.Time
+	// LastPollErr is the error of the latest poll, nil when it succeeded.
+	LastPollErr error
+	// Usable is nil when team membership can be relied on (see Usable).
+	Usable error
+}
+
+func (d *Directory) recordPoll(err error) {
+	d.pollMu.Lock()
+	d.lastPollAt = d.now()
+	d.lastPollErr = err
+	d.pollMu.Unlock()
+}
+
+// Health reports the outcome of the latest background poll and whether the
+// current snapshot is usable.
+func (d *Directory) Health() Health {
+	if d == nil {
+		return Health{Usable: ErrDisabled}
+	}
+	d.pollMu.Lock()
+	h := Health{LastPollAt: d.lastPollAt, LastPollErr: d.lastPollErr}
+	d.pollMu.Unlock()
+	h.Usable = d.Usable()
+	return h
 }
 
 // Usable returns nil when team membership can be relied on, or the reason why

@@ -436,6 +436,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		Metadata:    metadata,
 		Attachments: attachments,
 	}
+	s.hub.recordMessage(transportMCP)
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
 	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionCandidates(message))
 

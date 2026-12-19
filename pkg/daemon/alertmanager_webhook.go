@@ -145,6 +145,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 			FromType:   ident.Type,
 			Metadata:   &metaStr,
 		}
+		h.hub.recordMessage(transportWebhook)
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, nil, h.store, mentionIDs)
 	}
 

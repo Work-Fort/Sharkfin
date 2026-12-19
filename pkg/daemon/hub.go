@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -37,6 +38,9 @@ type Hub struct {
 	policy      *policy.Reloader
 
 	media *MediaService
+
+	metrics *Metrics
+	closed  atomic.Bool
 }
 
 // WSClient represents a connected WebSocket client.
@@ -44,6 +48,7 @@ type WSClient struct {
 	username     string
 	identityID   string
 	authIdentity auth.Identity
+	identityType string // user, agent or service; for metrics
 	send         chan []byte
 	hub          *Hub
 }
@@ -69,6 +74,49 @@ func (h *Hub) SetPolicy(pol *policy.Reloader) {
 	h.mu.Lock()
 	h.policy = pol
 	h.mu.Unlock()
+}
+
+// SetMetrics wires the server's metrics; nil disables them.
+func (h *Hub) SetMetrics(m *Metrics) {
+	h.mu.Lock()
+	h.metrics = m
+	h.mu.Unlock()
+}
+
+// recordMessage counts a posted message for transport.
+func (h *Hub) recordMessage(transport string) {
+	h.mu.RLock()
+	m := h.metrics
+	h.mu.RUnlock()
+	m.RecordMessage(transport)
+}
+
+// Close marks the hub as shut down for health checks.
+func (h *Hub) Close() { h.closed.Store(true) }
+
+// Closed reports whether the hub was shut down.
+func (h *Hub) Closed() bool { return h.closed.Load() }
+
+// connectionCounts returns open /ws connections by identity type and the
+// number of open /presence connections.
+func (h *Hub) connectionCounts() (map[string]int, int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	byType := map[string]int{}
+	for _, conns := range h.clients {
+		for c := range conns {
+			t := c.identityType
+			if t == "" {
+				t = "user"
+			}
+			byType[t]++
+		}
+	}
+	presence := 0
+	for _, n := range h.presenceConns {
+		presence += n
+	}
+	return byType, presence
 }
 
 // ClientCount returns the number of connected WebSocket clients across all users.
@@ -402,6 +450,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 			case client.send <- data:
 				sent++
 			default:
+				h.metrics.RecordWSDrop()
 				// client send buffer full, skip
 			}
 		}
@@ -480,6 +529,7 @@ func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, isPubli
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -542,6 +592,7 @@ func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -597,6 +648,7 @@ func (h *Hub) sendPresence(username string, d map[string]interface{}) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -615,6 +667,7 @@ func (h *Hub) BroadcastHandleChanged(change HandleChange) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -636,6 +689,7 @@ func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -656,6 +710,7 @@ func (h *Hub) BroadcastChannelStarred(identityID string, star channelStar) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -736,6 +791,7 @@ func (h *Hub) BroadcastReadCursor(
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -814,6 +870,7 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}
@@ -943,6 +1000,7 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 			select {
 			case client.send <- data:
 			default:
+				h.metrics.RecordWSDrop()
 			}
 		}
 	}

@@ -107,7 +107,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, send: make(chan []byte, 256), hub: h.hub}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, send: make(chan []byte, 256), hub: h.hub}
 	h.hub.Register(client)
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
@@ -835,6 +835,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		Metadata:    metadata,
 		Attachments: attachments,
 	}
+	h.hub.recordMessage(transportWS)
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
 	h.handles().WarnUnattended(ch, username, mentionCandidates(d.Body))
 }

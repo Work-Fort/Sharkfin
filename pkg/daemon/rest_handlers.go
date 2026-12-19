@@ -780,6 +780,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			FromSubject:      caller.ID,
 			FromGroups:       caller.Groups,
 		}
+		h.hub.recordMessage(transportREST)
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
 		h.handles().WarnUnattended(ch, identity.Username, mentionNames)
 	} else if h.bus != nil {

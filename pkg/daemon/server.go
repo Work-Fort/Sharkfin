@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -49,6 +50,10 @@ type ServerConfig struct {
 	// WebhookTLS sets the client certificate (mTLS) and CA bundle for
 	// outbound webhooks; nil uses plain TLS with the system roots.
 	WebhookTLS *WebhookTLSConfig
+	// MetricsAddr enables a separate plain-HTTP listener serving only
+	// GET /metrics (Prometheus); empty disables it. It is never mounted on
+	// the main or mTLS listeners.
+	MetricsAddr string
 }
 
 type Server struct {
@@ -60,7 +65,15 @@ type Server struct {
 	mtlsTLSConfig  *tls.Config
 	policyReloader *policy.Reloader
 	closers        []interface{ Close() }
-	boundMTLSAddr  string
+	hub            *Hub
+	metrics        *Metrics
+	health         *healthChecker
+	metricsAddr    string
+	metricsServer  *http.Server
+
+	boundMu          sync.Mutex
+	boundMTLSAddr    string
+	boundMetricsAddr string
 }
 
 // NewServer creates a daemon server in legacy Passport mode (kept for existing callers/tests).
@@ -167,14 +180,21 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
 
+	metrics := newMetrics(cfg.Version)
 	hub := NewHub(cfg.Bus)
 	hub.SetPolicy(polReloader)
+	hub.SetMetrics(metrics)
+	health := newHealthChecker(cfg.Store, hub, metrics, cfg.Version, cfg.Bus != nil)
+	if teamDir != nil {
+		health.setHive(teamDir)
+	}
+	metrics.registry.MustRegister(newScrapeCollector(health, hub, health.dbPing))
 	presenceHandler := NewPresenceHandler(cfg.PongTimeout)
 	presenceHandler.SetStore(cfg.Store)
 	presenceHandler.SetHub(hub)
 
 	if cfg.Bus != nil {
-		webhooks, err := NewWebhookSubscriberWithTLS(cfg.Bus, cfg.Store, cfg.WebhookTLS)
+		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, metrics)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init webhook TLS: %w", err)
@@ -332,6 +352,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	primaryMux := http.NewServeMux()
 	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
+	primaryMux.Handle("GET /v1/health", health)
 	if oidcProvider != nil {
 		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
 		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader, cfg.BootstrapSuperAdmins))
@@ -350,6 +371,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		store:          cfg.Store,
 		policyReloader: polReloader,
 		closers:        closers,
+		hub:            hub,
+		metrics:        metrics,
+		health:         health,
+		metricsAddr:    strings.TrimSpace(cfg.MetricsAddr),
 		httpServer: &http.Server{
 			Addr:              cfg.Addr,
 			Handler:           versionHeaderMiddleware(cfg.Version, primaryMux),
@@ -372,6 +397,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		})
 		mtlsMux := http.NewServeMux()
 		registerUIRoutes(mtlsMux, "", nil, cfg.Version) // health check only on agent mTLS listener
+		mtlsMux.Handle("GET /v1/health", health)
 		registerAPIRoutes(mtlsMux, mtlsMW)
 
 		srv.mtlsAddr = cfg.MTLS.Addr
@@ -387,6 +413,20 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 	}
 
+	if srv.metricsAddr != "" {
+		metricsMux := http.NewServeMux()
+		metricsMux.Handle("GET /metrics", metrics.handler())
+		srv.metricsServer = &http.Server{
+			Addr:              srv.metricsAddr,
+			Handler:           metricsMux,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+	}
+	srv.closers = append(srv.closers, hub)
+
 	if teamDir != nil {
 		handles, groups := newTeamHandles(rest.handles()), newTeamGroups(rest.handles())
 		teamDir.Start(func() {
@@ -400,7 +440,21 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 func (s *Server) Store() domain.Store              { return s.store }
 func (s *Server) PolicyReloader() *policy.Reloader { return s.policyReloader }
-func (s *Server) MTLSAddr() string                 { return s.boundMTLSAddr }
+
+// MTLSAddr returns the bound mTLS listener address once Start has bound it.
+func (s *Server) MTLSAddr() string {
+	s.boundMu.Lock()
+	defer s.boundMu.Unlock()
+	return s.boundMTLSAddr
+}
+
+// MetricsAddr returns the bound /metrics listener address once Start has
+// bound it, or "" when metrics are disabled.
+func (s *Server) MetricsAddr() string {
+	s.boundMu.Lock()
+	defer s.boundMu.Unlock()
+	return s.boundMetricsAddr
+}
 
 func (s *Server) Start() error {
 	ln, err := net.Listen("tcp4", s.addr)
@@ -409,22 +463,44 @@ func (s *Server) Start() error {
 	}
 	fmt.Fprintf(os.Stderr, "sharkfind listening on %s\n", ln.Addr())
 
-	if s.mtlsServer == nil {
-		return s.httpServer.Serve(ln)
+	var mtlsLn, metricsLn net.Listener
+	if s.mtlsServer != nil {
+		mtlsRawLn, err := net.Listen("tcp4", s.mtlsAddr)
+		if err != nil {
+			ln.Close()
+			return fmt.Errorf("listen mtls: %w", err)
+		}
+		bound := mtlsRawLn.Addr().String()
+		s.boundMu.Lock()
+		s.boundMTLSAddr = bound
+		s.boundMu.Unlock()
+		mtlsLn = tls.NewListener(mtlsRawLn, s.mtlsTLSConfig)
+		fmt.Fprintf(os.Stderr, "sharkfind mTLS listening on %s\n", bound)
+	}
+	if s.metricsServer != nil {
+		metricsLn, err = net.Listen("tcp", s.metricsAddr)
+		if err != nil {
+			ln.Close()
+			if mtlsLn != nil {
+				mtlsLn.Close()
+			}
+			return fmt.Errorf("listen metrics: %w", err)
+		}
+		bound := metricsLn.Addr().String()
+		s.boundMu.Lock()
+		s.boundMetricsAddr = bound
+		s.boundMu.Unlock()
+		fmt.Fprintf(os.Stderr, "sharkfind metrics listening on %s\n", bound)
 	}
 
-	mtlsRawLn, err := net.Listen("tcp4", s.mtlsAddr)
-	if err != nil {
-		ln.Close()
-		return fmt.Errorf("listen mtls: %w", err)
-	}
-	s.boundMTLSAddr = mtlsRawLn.Addr().String()
-	mtlsLn := tls.NewListener(mtlsRawLn, s.mtlsTLSConfig)
-	fmt.Fprintf(os.Stderr, "sharkfind mTLS listening on %s\n", s.boundMTLSAddr)
-
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	go func() { errCh <- s.httpServer.Serve(ln) }()
-	go func() { errCh <- s.mtlsServer.Serve(mtlsLn) }()
+	if mtlsLn != nil {
+		go func() { errCh <- s.mtlsServer.Serve(mtlsLn) }()
+	}
+	if metricsLn != nil {
+		go func() { errCh <- s.metricsServer.Serve(metricsLn) }()
+	}
 	return <-errCh
 }
 
@@ -435,6 +511,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	if s.mtlsServer != nil {
 		_ = s.mtlsServer.Shutdown(ctx)
+	}
+	if s.metricsServer != nil {
+		_ = s.metricsServer.Shutdown(ctx)
 	}
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		return err
