@@ -259,6 +259,9 @@ type PromptRespondedWebhookPayload struct {
 	SelectedIDs []string `json:"selected_ids"`
 	OtherText   *string  `json:"other_text,omitempty"`
 	RespondedAt string   `json:"responded_at"`
+	// Source names the external system that resolved the question via
+	// a2ui-resolve (e.g. "flow").
+	Source string `json:"source,omitempty"`
 }
 
 // webhookChannelType names a channel's visibility for webhook payloads.
@@ -290,6 +293,7 @@ func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEven
 		SelectedIDs:       append(make([]string, 0, len(resp.Choices)), resp.Choices...),
 		OtherText:         resp.OtherText,
 		RespondedAt:       resp.RespondedAt.UTC().Format(time.RFC3339),
+		Source:            ev.Source,
 	}
 	if resp.ReplyMessageID != nil {
 		payload.ReplyMessageID = *resp.ReplyMessageID
@@ -318,6 +322,10 @@ func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEven
 			continue
 		}
 		seen[hook.ID] = true
+		// The resolver acted itself; echoing it back could loop.
+		if ev.ResolverIdentityID != "" && hook.IdentityID == ev.ResolverIdentityID {
+			continue
+		}
 		ws.hc.firePerIdentityWebhook(hook, payload)
 	}
 }

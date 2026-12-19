@@ -898,6 +898,9 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 	if ev.ChannelUUID != "" {
 		d["channel_uuid"] = ev.ChannelUUID
 	}
+	if ev.Source != "" {
+		d["source"] = ev.Source
+	}
 	data, _ := json.Marshal(wsEnvelope{Type: domain.EventPromptResponded, D: d})
 
 	type target struct {

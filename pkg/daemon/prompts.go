@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -347,4 +350,236 @@ func (p *promptService) broadcastMessage(ch *domain.Channel, identity *domain.Id
 			},
 		})
 	}
+}
+
+// resolveRequest resolves (locks) a question that was acted upon outside
+// Sharkfin, e.g. a Flow gate approved in Flow.
+type resolveRequest struct {
+	MessageID int64  `json:"message_id,omitempty"`
+	Channel   string `json:"channel,omitempty"`
+	Seq       int64  `json:"seq,omitempty"`
+	// Summary is the readable resolution; optional when Choices is set.
+	Summary string `json:"summary"`
+	// ResolvedBy is the username shown as the responder.
+	ResolvedBy string `json:"resolved_by"`
+	// Silent, when nil or true, posts no chat reply.
+	Silent  *bool    `json:"silent,omitempty"`
+	Choices []string `json:"choices,omitempty"`
+	// Source names the system that resolved the question (e.g. "flow").
+	Source string `json:"source,omitempty"`
+}
+
+// resolveResult is a recorded resolution.
+type resolveResult struct {
+	MessageID   int64                 `json:"message_id"`
+	Seq         int64                 `json:"seq"`
+	Channel     string                `json:"channel"`
+	ChannelUUID string                `json:"channel_uuid,omitempty"`
+	Summary     string                `json:"summary"`
+	ResolvedBy  string                `json:"resolved_by"`
+	Silent      bool                  `json:"silent"`
+	Source      string                `json:"source,omitempty"`
+	Response    domain.PromptResponse `json:"response"`
+}
+
+const maxResolveSourceLen = 64
+
+var resolveSourceRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// canResolvePrompt reports whether the caller may resolve questions asked by
+// others: stored super admins, prompts.resolvers when a policy is loaded,
+// otherwise manage_roles holders.
+func (p *promptService) canResolvePrompt(caller auth.Identity, identity *domain.Identity) bool {
+	if auth.IsStoredSuperAdmin(p.store, caller.ID, identity.Username) {
+		return true
+	}
+	if pol := p.policy.Current(); pol != nil {
+		return pol.CanResolvePrompt(caller.ID, identity.Username, caller.Groups)
+	}
+	ok, err := p.store.HasPermission(identity.Username, "manage_roles")
+	return err == nil && ok
+}
+
+// Resolve records a resolution of a question made outside Sharkfin on
+// behalf of req.ResolvedBy. Only the asker or an authorized resolver may
+// resolve; the question's for list does not apply. By default no chat reply
+// is posted.
+func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity, req resolveRequest) (*resolveResult, int, error) {
+	messageID, status, err := resolveMessageRef(p.store, req.MessageID, req.Channel, req.Seq)
+	if err != nil {
+		return nil, status, err
+	}
+	msg, ch, status, err := resolveReactionTarget(p.store, p.policy, caller, identity, messageID, "write")
+	if err != nil {
+		return nil, status, err
+	}
+	if ch.IsArchived() {
+		return nil, http.StatusConflict, domain.ErrChannelArchived
+	}
+	prompt, ok := domain.ParsePrompt(msg.Metadata)
+	if !ok {
+		return nil, http.StatusBadRequest, domain.ErrNotAPrompt
+	}
+	if msg.IdentityID != identity.ID && !p.canResolvePrompt(caller, identity) {
+		return nil, http.StatusForbidden, errors.New("permission denied: only the asker or a prompt resolver may resolve this question")
+	}
+	silent := req.Silent == nil || *req.Silent
+	if !silent {
+		if status, err := p.canSend(identity); err != nil {
+			return nil, status, err
+		}
+	}
+
+	bad := func(format string, a ...any) (*resolveResult, int, error) {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: %s", domain.ErrInvalidAnswer, fmt.Sprintf(format, a...))
+	}
+	resolvedBy := strings.TrimSpace(req.ResolvedBy)
+	if resolvedBy == "" {
+		return bad("resolved_by is required")
+	}
+	actor, err := p.store.GetIdentityByUsername(resolvedBy)
+	if err != nil {
+		return bad("unknown user %q in resolved_by", resolvedBy)
+	}
+	summary := strings.TrimSpace(req.Summary)
+	if !utf8.ValidString(summary) || len(summary) > domain.MaxPromptOtherLen {
+		return bad("summary must be valid UTF-8 of at most %d bytes", domain.MaxPromptOtherLen)
+	}
+	source := strings.TrimSpace(req.Source)
+	if source != "" && (len(source) > maxResolveSourceLen || !resolveSourceRe.MatchString(source)) {
+		return bad("source must be at most %d letters, digits, '.', '_' or '-'", maxResolveSourceLen)
+	}
+	choices := []string{}
+	for _, c := range req.Choices {
+		o, ok := prompt.Option(c)
+		if !ok {
+			return bad("unknown option %q", c)
+		}
+		if slices.Contains(choices, o.ID) {
+			return bad("option %q chosen twice", o.ID)
+		}
+		choices = append(choices, o.ID)
+	}
+	if prompt.Mode != domain.PromptModeMulti && len(choices) > 1 {
+		return bad("this question takes one choice")
+	}
+	if summary == "" && len(choices) == 0 {
+		return bad("summary is required without choices")
+	}
+	if len(msg.PromptResponses) > 0 {
+		return nil, http.StatusConflict, domain.ErrPromptAnswered
+	}
+
+	var other *string
+	if summary != "" {
+		other = &summary
+	} else {
+		summary = domain.AnswerSummary(prompt, choices, nil)
+	}
+	answer := domain.NewPromptAnswer{
+		MessageID:           msg.ID,
+		Kind:                prompt.Kind,
+		ResponderIdentityID: actor.ID,
+		Choices:             choices,
+		OtherText:           other,
+	}
+
+	var reply *domain.NewMessage
+	var mentionUsernames, mentionIDs []string
+	if !silent {
+		body := fmt.Sprintf("@%s Resolved #%s#%d by @%s: %s", msg.From, ch.Name, msg.Seq, actor.Username,
+			strings.ReplaceAll(summary, "\n", " "))
+		if source != "" {
+			body += " (via " + source + ")"
+		}
+		metadata, err := resolveMetadata(identity, msg, choices, other, actor.Username, source)
+		if err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+		mentionIDs, mentionUsernames = resolveMentions(p.store, ch.ID, identity.ID, body)
+		reply = &domain.NewMessage{
+			ChannelID:          ch.ID,
+			IdentityID:         identity.ID,
+			Body:               body,
+			MentionIdentityIDs: mentionIDs,
+			Metadata:           metadata,
+		}
+	}
+	resp, sent, err := p.store.ResolvePrompt(answer, reply)
+	if err != nil {
+		if errors.Is(err, domain.ErrPromptAnswered) {
+			return nil, http.StatusConflict, err
+		}
+		return nil, http.StatusInternalServerError, fmt.Errorf("save resolution: %w", err)
+	}
+
+	if reply != nil && sent != nil {
+		p.broadcastMessage(ch, identity, domain.Message{
+			ID:          sent.ID,
+			Seq:         sent.Seq,
+			ChannelID:   ch.ID,
+			IdentityID:  identity.ID,
+			Body:        reply.Body,
+			CreatedAt:   resp.RespondedAt,
+			From:        identity.Username,
+			FromType:    identity.Type,
+			FromSubject: caller.ID,
+			FromGroups:  caller.Groups,
+			Metadata:    reply.Metadata,
+		}, mentionUsernames, mentionIDs)
+	}
+	ev := domain.PromptRespondedEvent{
+		ChannelID:          ch.ID,
+		ChannelUUID:        ch.UUID,
+		ChannelName:        ch.Name,
+		ChannelType:        ch.Type,
+		ChannelPublic:      ch.Public,
+		MessageID:          msg.ID,
+		MessageSeq:         msg.Seq,
+		Response:           resp,
+		QuestionIdentityID: msg.IdentityID,
+		ResponderType:      actor.Type,
+		Source:             source,
+		ResolverIdentityID: identity.ID,
+	}
+	if p.hub != nil {
+		p.hub.BroadcastPromptResponse(ev, p.store)
+	} else if p.bus != nil {
+		p.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+	}
+
+	return &resolveResult{
+		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID,
+		Summary: summary, ResolvedBy: actor.Username, Silent: silent, Source: source, Response: resp,
+	}, 0, nil
+}
+
+func resolveMetadata(identity *domain.Identity, question *domain.Message, choices []string, other *string, resolvedBy, source string) (*string, error) {
+	base, err := answerMetadata(identity, question, choices, other)
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*base), &obj); err != nil {
+		return nil, err
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(obj[domain.PromptAnswerKey], &answer); err != nil {
+		return nil, err
+	}
+	answer["resolved_by"] = resolvedBy
+	if source != "" {
+		answer["source"] = source
+	}
+	raw, err := json.Marshal(answer)
+	if err != nil {
+		return nil, err
+	}
+	obj[domain.PromptAnswerKey] = raw
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	s := string(b)
+	return &s, nil
 }

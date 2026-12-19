@@ -24,6 +24,7 @@ type Policy struct {
 	Handles        []HandleRule        `json:"handles,omitempty"`
 	Autocomplete   *AutocompleteRule   `json:"autocomplete,omitempty"`
 	Wake           *WakeRule           `json:"wake,omitempty"`
+	Prompts        *PromptRule         `json:"prompts,omitempty"`
 
 	teams TeamMatcher
 }
@@ -63,6 +64,9 @@ func (p *Policy) TeamRefs() []string {
 	}
 	if p.Wake != nil {
 		lists = append(lists, p.Wake.Subscribers, p.Wake.Callers, p.Wake.Targets)
+	}
+	if p.Prompts != nil {
+		lists = append(lists, p.Prompts.Resolvers)
 	}
 	var out []string
 	for _, list := range lists {
@@ -195,6 +199,16 @@ func Parse(data []byte) (*Policy, error) {
 		}
 		p.Wake = &rule
 	}
+
+	if rawPrompts, ok := top["prompts"]; ok && !bytes.Equal(bytes.TrimSpace(rawPrompts), []byte("null")) {
+		pDec := json.NewDecoder(bytes.NewReader(rawPrompts))
+		pDec.DisallowUnknownFields()
+		var rule PromptRule
+		if err := pDec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy prompts: %w", err)
+		}
+		p.Prompts = &rule
+	}
 	if err := p.validatePrincipals(); err != nil {
 		return nil, err
 	}
@@ -292,6 +306,11 @@ func (p *Policy) validatePrincipals() error {
 	}
 	if p.Wake != nil {
 		if err := p.Wake.validate(); err != nil {
+			return err
+		}
+	}
+	if p.Prompts != nil {
+		if err := p.Prompts.validate(); err != nil {
 			return err
 		}
 	}

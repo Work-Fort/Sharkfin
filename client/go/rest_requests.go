@@ -300,6 +300,28 @@ func (c *RESTClient) Ask(ctx context.Context, channel, question string, opts Ask
 	return &out, nil
 }
 
+// ResolveBySeq resolves (locks) the question #channel#seq on behalf of
+// req.ResolvedBy. Only the asker or a policy prompt resolver may. Returns
+// an error wrapping ErrConflict when the question is already answered.
+func (c *RESTClient) ResolveBySeq(ctx context.Context, channel string, seq int64, req ResolvePromptRequest) (*ResolveResult, error) {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-resolve"
+	return c.resolve(ctx, path, req)
+}
+
+// ResolveByID resolves (locks) the question with global message ID
+// messageID. See ResolveBySeq.
+func (c *RESTClient) ResolveByID(ctx context.Context, messageID int64, req ResolvePromptRequest) (*ResolveResult, error) {
+	return c.resolve(ctx, "/api/v1/messages/"+strconv.FormatInt(messageID, 10)+"/a2ui-resolve", req)
+}
+
+func (c *RESTClient) resolve(ctx context.Context, path string, req ResolvePromptRequest) (*ResolveResult, error) {
+	var out ResolveResult
+	if _, err := c.transport.do(ctx, http.MethodPost, path, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AnswerBySeq answers the question #channel#seq. otherText is nil without
 // a free text answer.
 func (c *RESTClient) AnswerBySeq(ctx context.Context, channel string, seq int64, choices []string, otherText *string) (*AnswerResult, error) {

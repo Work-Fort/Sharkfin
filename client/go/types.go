@@ -398,6 +398,50 @@ type AnswerResult struct {
 	Response  PromptResponse `json:"response"`
 }
 
+// ResolvePromptRequest resolves (locks) a question that was acted upon
+// outside Sharkfin. ResolvedBy (required) is the username shown as the
+// responder. Summary is required when Choices is empty. Silent nil means
+// the server default (true: no chat reply). Source names the resolving
+// system (e.g. "flow").
+type ResolvePromptRequest struct {
+	Summary    string   `json:"summary,omitempty"`
+	ResolvedBy string   `json:"resolved_by"`
+	Silent     *bool    `json:"silent,omitempty"`
+	Choices    []string `json:"choices,omitempty"`
+	Source     string   `json:"source,omitempty"`
+}
+
+// ResolveResult is the result of resolving a question.
+type ResolveResult struct {
+	MessageID   int64          `json:"message_id"`
+	Seq         int64          `json:"seq"`
+	Channel     string         `json:"channel"`
+	ChannelUUID string         `json:"channel_uuid,omitempty"`
+	Summary     string         `json:"summary"`
+	ResolvedBy  string         `json:"resolved_by"`
+	Silent      bool           `json:"silent"`
+	Source      string         `json:"source,omitempty"`
+	Response    PromptResponse `json:"response"`
+}
+
+// AttachmentMetadata is an attachment looked up by ID with
+// GetAttachment. Status is "pending" (the caller's own unsent upload)
+// or "attached"; Channel and ChannelUUID are set for attached files.
+type AttachmentMetadata struct {
+	Attachment
+	Status      string `json:"status"`
+	Channel     string `json:"channel,omitempty"`
+	ChannelUUID string `json:"channel_uuid,omitempty"`
+}
+
+// GetAttachmentOpts are optional GetAttachment settings. Disposition is
+// DispositionInline (default) or DispositionAttachment; Proxy forces the
+// daemon's signed /media URL even when the store presigns direct URLs.
+type GetAttachmentOpts struct {
+	Disposition string
+	Proxy       bool
+}
+
 // WakeEvent is an offline_mention event from GET /api/v1/wake/events: a wake
 // caller mentioned Target directly (or wrote to it in a DM) while it was
 // offline. ResolvedHandle is set when the mention was of an exclusive role

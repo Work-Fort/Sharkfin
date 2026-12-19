@@ -81,3 +81,73 @@ func TestAnswerPrompt(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rs, 2)
 }
+
+func TestResolvePrompt(t *testing.T) {
+	s := newTestStore(t)
+	asker := upsertIdentity(t, s, "uuid-asker", "asker")
+	kaz := upsertIdentity(t, s, "uuid-kaz", "kaz")
+	flow := upsertIdentity(t, s, "uuid-flow", "flow")
+	chID, err := s.CreateChannel("resolve", true, []string{asker, kaz, flow}, "channel")
+	require.NoError(t, err)
+
+	// Silent resolve: no reply message, reply_message_id stays NULL.
+	q1, _, err := s.SendMessage(chID, asker, "question 1", nil, nil, nil)
+	require.NoError(t, err)
+	summary := "Approved in Flow"
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	resps := make([]domain.PromptResponse, 4)
+	sents := make([]*domain.SendResult, 4)
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			resps[i], sents[i], errs[i] = s.ResolvePrompt(domain.NewPromptAnswer{
+				MessageID: q1, ResponderIdentityID: kaz, Choices: []string{"A"}, OtherText: &summary,
+			}, nil)
+		}(i)
+	}
+	wg.Wait()
+	won := -1
+	for i, err := range errs {
+		if err == nil {
+			require.Equal(t, -1, won, "only one resolve may win")
+			won = i
+		} else {
+			require.ErrorIs(t, err, domain.ErrPromptAnswered)
+		}
+	}
+	require.NotEqual(t, -1, won)
+	require.Nil(t, sents[won])
+	r := resps[won]
+	require.Equal(t, q1, r.MessageID)
+	require.Equal(t, "kaz", r.Responder)
+	require.Equal(t, []string{"A"}, r.Choices)
+	require.Equal(t, summary, *r.OtherText)
+	require.Nil(t, r.ReplyMessageID)
+	require.Nil(t, r.ReplySeq)
+
+	msgs, err := s.GetMessages(chID, nil, nil, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1, "silent resolve posts no message")
+	require.Len(t, msgs[0].PromptResponses, 1)
+
+	// A later answer is refused.
+	_, _, err = s.AnswerPrompt(domain.NewPromptAnswer{MessageID: q1, ResponderIdentityID: kaz, Choices: []string{"B"}},
+		domain.NewMessage{ChannelID: chID, IdentityID: kaz, Body: "late"})
+	require.ErrorIs(t, err, domain.ErrPromptAnswered)
+
+	// Resolve with a reply message.
+	q2, _, err := s.SendMessage(chID, asker, "question 2", nil, nil, nil)
+	require.NoError(t, err)
+	r2, sent, err := s.ResolvePrompt(domain.NewPromptAnswer{MessageID: q2, ResponderIdentityID: kaz, Choices: []string{}},
+		&domain.NewMessage{ChannelID: chID, IdentityID: flow, Body: "@asker Resolved", MentionIdentityIDs: []string{asker}})
+	require.NoError(t, err)
+	require.NotNil(t, sent)
+	require.NotNil(t, r2.ReplyMessageID)
+	require.Equal(t, sent.ID, *r2.ReplyMessageID)
+	require.Equal(t, sent.Seq, *r2.ReplySeq)
+	require.Equal(t, "kaz", r2.Responder)
+	_, _, err = s.ResolvePrompt(domain.NewPromptAnswer{MessageID: q2, ResponderIdentityID: kaz}, nil)
+	require.ErrorIs(t, err, domain.ErrPromptAnswered)
+}

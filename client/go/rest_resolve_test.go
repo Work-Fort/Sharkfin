@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+)
+
+const resolveResponseJSON = `{"message_id":123,"seq":45,"channel":"design","channel_uuid":"u-1","summary":"Approved in Flow by @kazw","resolved_by":"kazw","silent":true,"source":"flow","response":{"message_id":123,"responder":"kazw","choices":["A"],"other_text":"Approved in Flow by @kazw","responded_at":"2026-12-19T10:00:00Z"}}`
+
+func TestRESTClientResolve(t *testing.T) {
+	var paths []string
+	var bodies []map[string]any
+	mux := http.NewServeMux()
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		w.Write([]byte(resolveResponseJSON))
+	}
+	mux.HandleFunc("POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve", handler)
+	mux.HandleFunc("POST /api/v1/messages/{id}/a2ui-resolve", handler)
+	mux.HandleFunc("POST /api/v1/messages/999/a2ui-resolve", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "question already answered", http.StatusConflict)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewRESTClient(srv.URL)
+
+	silent := false
+	res, err := c.ResolveBySeq(context.Background(), "design", 45, ResolvePromptRequest{
+		Summary: "Approved in Flow by @kazw", ResolvedBy: "kazw", Silent: &silent, Choices: []string{"A"}, Source: "flow",
+	})
+	if err != nil {
+		t.Fatalf("ResolveBySeq: %v", err)
+	}
+	if res.MessageID != 123 || res.Seq != 45 || res.Channel != "design" || res.ChannelUUID != "u-1" ||
+		res.ResolvedBy != "kazw" || !res.Silent || res.Source != "flow" || res.Summary != "Approved in Flow by @kazw" {
+		t.Errorf("res = %+v", res)
+	}
+	if res.Response.Responder != "kazw" || !reflect.DeepEqual(res.Response.Choices, []string{"A"}) || res.Response.ReplyMessageID != nil {
+		t.Errorf("response = %+v", res.Response)
+	}
+	want := map[string]any{"summary": "Approved in Flow by @kazw", "resolved_by": "kazw", "silent": false, "choices": []any{"A"}, "source": "flow"}
+	if !reflect.DeepEqual(bodies[0], want) {
+		t.Errorf("body = %v", bodies[0])
+	}
+
+	// Defaults are omitted so the server applies them (silent: true).
+	if _, err := c.ResolveByID(context.Background(), 123, ResolvePromptRequest{Summary: "done", ResolvedBy: "kazw"}); err != nil {
+		t.Fatalf("ResolveByID: %v", err)
+	}
+	if !reflect.DeepEqual(bodies[1], map[string]any{"summary": "done", "resolved_by": "kazw"}) {
+		t.Errorf("body = %v", bodies[1])
+	}
+	if paths[0] != "/api/v1/channels/design/messages/45/a2ui-resolve" || paths[1] != "/api/v1/messages/123/a2ui-resolve" {
+		t.Errorf("paths = %v", paths)
+	}
+
+	_, err = c.ResolveByID(context.Background(), 999, ResolvePromptRequest{Summary: "x", ResolvedBy: "kazw"})
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("err = %v, want ErrConflict", err)
+	}
+}
+
+func TestRESTClientGetAttachment(t *testing.T) {
+	var queries []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/attachments/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") != "att_1" {
+			http.Error(w, "attachment not found", http.StatusNotFound)
+			return
+		}
+		queries = append(queries, r.URL.RawQuery)
+		w.Write([]byte(`{"id":"att_1","filename":"cut.mp4","content_type":"video/mp4","size_bytes":42,"width":1920,"height":1080,"duration_ms":5000,"inline":true,"url":"/media/att_1?sig=1","url_expires_at":"2026-12-19T11:00:00Z","status":"attached","channel":"design","channel_uuid":"u-1"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewRESTClient(srv.URL)
+
+	m, err := c.GetAttachment(context.Background(), "att_1", nil)
+	if err != nil {
+		t.Fatalf("GetAttachment: %v", err)
+	}
+	if m.ID != "att_1" || m.Filename != "cut.mp4" || m.ContentType != "video/mp4" || m.SizeBytes != 42 ||
+		*m.Width != 1920 || *m.Height != 1080 || *m.DurationMS != 5000 || !m.Inline ||
+		m.Status != "attached" || m.Channel != "design" || m.ChannelUUID != "u-1" || m.URLExpiresAt != "2026-12-19T11:00:00Z" {
+		t.Errorf("m = %+v", m)
+	}
+	if m.URL != srv.URL+"/media/att_1?sig=1" {
+		t.Errorf("url = %q, want absolute", m.URL)
+	}
+	if _, err := c.GetAttachment(context.Background(), "att_1", &GetAttachmentOpts{Disposition: DispositionAttachment, Proxy: true}); err != nil {
+		t.Fatalf("GetAttachment: %v", err)
+	}
+	if queries[0] != "" || queries[1] != "disposition=attachment&proxy=true" {
+		t.Errorf("queries = %v", queries)
+	}
+	if _, err := c.GetAttachment(context.Background(), "att_2", nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

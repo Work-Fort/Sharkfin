@@ -13,6 +13,7 @@ import (
 const (
 	actionWakeSubscribe = "wake_subscribe"
 	actionWakeTrigger   = "wake_trigger"
+	actionResolvePrompt = "resolve_prompt"
 )
 
 // TestSuite represents a HuJSON/JSON file containing policy assertion test cases.
@@ -29,7 +30,7 @@ type TestCase struct {
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
 	Public      bool     `json:"public,omitempty"`
-	Action      string   `json:"action"` // read, write, manage, wake_subscribe or wake_trigger
+	Action      string   `json:"action"` // read, write, manage, wake_subscribe, wake_trigger or resolve_prompt
 	Expect      string   `json:"expect"` // "allow" or "deny"
 }
 
@@ -61,9 +62,9 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 	results := make([]TestResult, 0, len(suite.Tests))
 	for i, tc := range suite.Tests {
 		switch tc.Action {
-		case "read", "write", "manage", actionWakeSubscribe, actionWakeTrigger:
+		case "read", "write", "manage", actionWakeSubscribe, actionWakeTrigger, actionResolvePrompt:
 		default:
-			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, manage, wake_subscribe or wake_trigger)", i, tc.Name, tc.Action)
+			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, manage, wake_subscribe, wake_trigger or resolve_prompt)", i, tc.Name, tc.Action)
 		}
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)
@@ -78,6 +79,8 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 			allowed = pol.CanSubscribeWake(tc.Subject, tc.Username, tc.Groups)
 		case actionWakeTrigger:
 			allowed = pol.CanTriggerWake(tc.Subject, tc.Username, tc.Groups)
+		case actionResolvePrompt:
+			allowed = pol.CanResolvePrompt(tc.Subject, tc.Username, tc.Groups)
 		default:
 			allowed = pol.CanChannelAccess(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Public, tc.Action)
 		}

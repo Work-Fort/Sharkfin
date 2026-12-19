@@ -543,6 +543,12 @@ type PromptRespondedEvent struct {
 	QuestionIdentityID string
 	// ResponderType is the identity type of whoever answered.
 	ResponderType string
+	// Source names the external system that resolved the question via
+	// a2ui-resolve (e.g. "flow"); empty for answers made in Sharkfin.
+	Source string
+	// ResolverIdentityID is the identity that called a2ui-resolve; its own
+	// webhooks are not told about the resolution (no echo loops).
+	ResolverIdentityID string
 }
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.

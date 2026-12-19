@@ -18,16 +18,36 @@ type promptQuerier interface {
 // AnswerPrompt stores an answer and its answer message in one transaction.
 // See domain.MessageStore.
 func (s *Store) AnswerPrompt(a domain.NewPromptAnswer, reply domain.NewMessage) (domain.PromptResponse, domain.SendResult, error) {
-	if a.Kind == "" {
-		a.Kind = domain.PromptKindQuestion
-	}
-	choices, err := json.Marshal(a.Choices)
+	resp, sent, err := s.storePromptResponse(a, &reply)
 	if err != nil {
 		return domain.PromptResponse{}, domain.SendResult{}, err
 	}
+	return resp, *sent, nil
+}
+
+// ResolvePrompt stores a resolution of a question, with an optional reply
+// message, in one transaction. See domain.MessageStore.
+func (s *Store) ResolvePrompt(a domain.NewPromptAnswer, reply *domain.NewMessage) (domain.PromptResponse, *domain.SendResult, error) {
+	return s.storePromptResponse(a, reply)
+}
+
+// storePromptResponse inserts a response (single-answer conflicts return
+// domain.ErrPromptAnswered) and, when reply is set, the reply message linked
+// to it, all in one transaction.
+func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewMessage) (domain.PromptResponse, *domain.SendResult, error) {
+	if a.Kind == "" {
+		a.Kind = domain.PromptKindQuestion
+	}
+	if a.Choices == nil {
+		a.Choices = []string{}
+	}
+	choices, err := json.Marshal(a.Choices)
+	if err != nil {
+		return domain.PromptResponse{}, nil, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, fmt.Errorf("begin tx: %w", err)
+		return domain.PromptResponse{}, nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -40,31 +60,33 @@ func (s *Store) AnswerPrompt(a domain.NewPromptAnswer, reply domain.NewMessage) 
 		a.MessageID, a.Kind, a.ResponderIdentityID, string(choices), a.OtherText,
 	).Scan(&respID)
 	if err == sql.ErrNoRows {
-		return domain.PromptResponse{}, domain.SendResult{}, domain.ErrPromptAnswered
+		return domain.PromptResponse{}, nil, domain.ErrPromptAnswered
 	}
 	if err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, fmt.Errorf("insert answer: %w", err)
+		return domain.PromptResponse{}, nil, fmt.Errorf("insert answer: %w", err)
 	}
-	msgID, seq, err := insertMessageTx(tx, reply)
-	if err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, err
-	}
-	if _, err := tx.Exec("UPDATE message_prompt_responses SET reply_message_id = ? WHERE id = ?", msgID, respID); err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, fmt.Errorf("link answer: %w", err)
+	var sent *domain.SendResult
+	if reply != nil {
+		msgID, seq, err := insertMessageTx(tx, *reply)
+		if err != nil {
+			return domain.PromptResponse{}, nil, err
+		}
+		if _, err := tx.Exec("UPDATE message_prompt_responses SET reply_message_id = ? WHERE id = ?", msgID, respID); err != nil {
+			return domain.PromptResponse{}, nil, fmt.Errorf("link answer: %w", err)
+		}
+		sent = &domain.SendResult{ID: msgID, Seq: seq}
 	}
 	if err := tx.Commit(); err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, fmt.Errorf("commit: %w", err)
+		return domain.PromptResponse{}, nil, fmt.Errorf("commit: %w", err)
 	}
-	msgs := []domain.Message{{ID: a.MessageID}}
-	if err := loadPromptResponses(s.db, msgs); err != nil {
-		return domain.PromptResponse{}, domain.SendResult{}, err
+	rs, err := queryPromptResponses(s.db, "r.id = ?", respID)
+	if err != nil {
+		return domain.PromptResponse{}, nil, err
 	}
-	for _, r := range msgs[0].PromptResponses {
-		if r.ReplyMessageID != nil && *r.ReplyMessageID == msgID {
-			return r, domain.SendResult{ID: msgID, Seq: seq}, nil
-		}
+	if len(rs) != 1 {
+		return domain.PromptResponse{}, nil, fmt.Errorf("answer %d not found after insert", respID)
 	}
-	return domain.PromptResponse{}, domain.SendResult{}, fmt.Errorf("answer %d not found after insert", respID)
+	return rs[0], sent, nil
 }
 
 // ListPromptResponses returns the answers to a message, oldest first.
@@ -89,31 +111,45 @@ func loadPromptResponses(q promptQuerier, messages []domain.Message) error {
 		args[i] = m.ID
 		ph[i] = "?"
 	}
+	rs, err := queryPromptResponses(q, "r.message_id IN ("+strings.Join(ph, ",")+")", args...)
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if i, ok := idxMap[r.MessageID]; ok {
+			messages[i].PromptResponses = append(messages[i].PromptResponses, r)
+		}
+	}
+	return nil
+}
+
+// queryPromptResponses returns the responses matching where, ordered by
+// message then insertion.
+func queryPromptResponses(q promptQuerier, where string, args ...any) ([]domain.PromptResponse, error) {
 	rows, err := q.Query(`
 		SELECT r.message_id, i.username, r.choices, r.other_text, r.reply_message_id, rm.seq, r.responded_at
 		FROM message_prompt_responses r
 		JOIN identities i ON i.id = r.responder_identity_id
 		LEFT JOIN messages rm ON rm.id = r.reply_message_id
-		WHERE r.message_id IN (`+strings.Join(ph, ",")+`)
+		WHERE `+where+`
 		ORDER BY r.message_id, r.id`, args...)
 	if err != nil {
-		return fmt.Errorf("load answers: %w", err)
+		return nil, fmt.Errorf("load answers: %w", err)
 	}
 	defer rows.Close()
+	var out []domain.PromptResponse
 	for rows.Next() {
 		var r domain.PromptResponse
 		var choices string
 		var at time.Time
 		if err := rows.Scan(&r.MessageID, &r.Responder, &choices, &r.OtherText, &r.ReplyMessageID, &r.ReplySeq, &at); err != nil {
-			return fmt.Errorf("scan answer: %w", err)
+			return nil, fmt.Errorf("scan answer: %w", err)
 		}
 		r.RespondedAt = at.UTC()
 		if err := json.Unmarshal([]byte(choices), &r.Choices); err != nil || r.Choices == nil {
 			r.Choices = []string{}
 		}
-		if i, ok := idxMap[r.MessageID]; ok {
-			messages[i].PromptResponses = append(messages[i].PromptResponses, r)
-		}
+		out = append(out, r)
 	}
-	return rows.Err()
+	return out, rows.Err()
 }

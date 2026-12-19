@@ -632,6 +632,105 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"urls": urls})
 }
 
+// --- GET /api/v1/attachments/{id} ---
+//
+// Query: disposition (inline|attachment, default inline), proxy (true|1
+// forces the daemon's signed /media route, as for POST /api/v1/attachments/urls).
+
+// attachmentMetadata is the wire shape of GET /api/v1/attachments/{id}.
+type attachmentMetadata struct {
+	attachmentView
+	Status      string `json:"status"`
+	Channel     string `json:"channel,omitempty"`
+	ChannelUUID string `json:"channel_uuid,omitempty"`
+}
+
+func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
+	if h.media == nil {
+		http.Error(w, "media is disabled", http.StatusServiceUnavailable)
+		return
+	}
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	id := r.PathValue("id")
+	if !media.ValidAttachmentID(id) {
+		http.Error(w, "invalid attachment id", http.StatusBadRequest)
+		return
+	}
+	q := r.URL.Query()
+	disp := q.Get("disposition")
+	switch disp {
+	case "":
+		disp = "inline"
+	case "inline", "attachment":
+	default:
+		http.Error(w, "disposition must be inline or attachment", http.StatusBadRequest)
+		return
+	}
+	proxy := false
+	if v := q.Get("proxy"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			http.Error(w, "proxy must be a boolean", http.StatusBadRequest)
+			return
+		}
+		proxy = b
+	}
+
+	rows, err := h.store.GetAttachments([]string{id})
+	if err != nil {
+		log.Error("rest: get attachment", "attachment", id, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	// Missing, unreadable and wrong-status attachments all look the same.
+	notFound := func() { http.Error(w, "attachment not found", http.StatusNotFound) }
+	if len(rows) != 1 || rows[0].ID != id {
+		notFound()
+		return
+	}
+	a := rows[0]
+	out := attachmentMetadata{Status: a.Status}
+	switch a.Status {
+	case domain.AttachmentPending:
+		if a.UploaderIdentityID != identity.ID {
+			notFound()
+			return
+		}
+	case domain.AttachmentAttached:
+		ch, err := h.store.GetChannelByID(a.ChannelID)
+		if err != nil || !canReadChannel(h.store, h.policy, caller, ch, identity.ID) {
+			notFound()
+			return
+		}
+		out.Channel, out.ChannelUUID = ch.Name, ch.UUID
+	default:
+		notFound()
+		return
+	}
+	u, exp, err := h.media.url(r.Context(), a, disp, proxy)
+	if err != nil {
+		log.Error("rest: issue attachment url", "attachment", id, "err", err)
+		http.Error(w, "could not issue url", http.StatusInternalServerError)
+		return
+	}
+	out.attachmentView = attachmentView{
+		ID:           a.ID,
+		Filename:     a.Filename,
+		ContentType:  a.ContentType,
+		SizeBytes:    a.SizeBytes,
+		Width:        a.Width,
+		Height:       a.Height,
+		DurationMS:   a.DurationMS,
+		Inline:       media.InlineTypes[a.ContentType],
+		URL:          u,
+		URLExpiresAt: exp.UTC().Format(time.RFC3339),
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // --- GET /api/v1/media/config ---
 
 func (h *RESTHandler) handleMediaConfig(w http.ResponseWriter, r *http.Request) {
