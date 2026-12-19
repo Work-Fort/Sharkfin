@@ -40,7 +40,7 @@ export const markdownCheckBox: A2uiComponentRenderer = (node, ctx) => {
   return keyed(
     `${node.componentId}:cb`,
     html`<div class="void-a2ui-checkbox">
-      <void-checkbox ?checked=${checked} @void-change=${onChange}>
+      <void-checkbox data-component-id=${node.componentId} ?checked=${checked} @void-change=${onChange}>
         <span class="void-a2ui-label">${content}</span>
       </void-checkbox>
       ${error ? html`<span class="void-a2ui-error" role="alert">${error}</span>` : nothing}

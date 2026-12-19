@@ -807,6 +807,66 @@ void-image > :is(void-image-header, void-image-caption) {
   color: var(--void-color-text);
 }
 
+/* A question option's slide in the gallery (#sharkfin#1771): its caption at the start and the controls that answer
+   from the viewer (Select, Submit, or the locked Answered badge) at the end, one compact row that wraps on a narrow
+   viewer. The viewer is a media surface, so the buttons and badge take its high-contrast colours in both schemes. */
+.sf-viewer-caption__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--void-space-xs) var(--void-space-md);
+  /* One line: the viewer sizes its caption to the content, and a wrapping row would count only its widest item. */
+  flex-wrap: nowrap;
+  min-inline-size: min(100%, 20rem);
+}
+.sf-viewer-caption__row > .sf-viewer-caption__text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.sf-viewer-caption__row > .sf-gallery-actions {
+  flex: none;
+}
+.sf-gallery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--void-space-xs);
+  margin-inline-start: auto;
+}
+.sf-gallery-actions__check {
+  inline-size: 1em;
+  block-size: 1em;
+  margin-inline-start: var(--void-space-xs);
+  vertical-align: -0.125em;
+}
+.sf-gallery-actions__error {
+  flex-basis: 100%;
+  text-align: end;
+  font-size: var(--void-text-sm);
+  color: var(--void-color-error, var(--void-color-text));
+}
+/* A phone: the controls go below the caption, above the viewer's Previous and Next, both centred in the viewer's
+   content-sized caption box rather than stair-stepped to its two ends. */
+@media (max-width: 40rem) {
+  .sf-viewer-caption__row {
+    flex-wrap: wrap;
+    justify-content: center;
+    min-inline-size: 0;
+  }
+  .sf-viewer-caption__row > .sf-viewer-caption__text {
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .sf-gallery-actions {
+    justify-content: center;
+    margin-inline-start: 0;
+  }
+  .sf-gallery-actions__error {
+    text-align: center;
+  }
+}
+
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
 void-image.sf-media--unsized {
   max-inline-size: 100%;
