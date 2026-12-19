@@ -84,5 +84,8 @@ jobs:
             ```
           draft: false
           prerelease: false
+          # Never mark client/go/v* releases as the repo's "latest" release; that
+          # must stay on the main v* server release (#infrastructure#3026).
+          make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
