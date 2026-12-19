@@ -52,6 +52,10 @@ type webhookHTTPClient struct {
 	mu       sync.Mutex
 	http     *http.Client
 	material []byte // TLS files http was built from
+
+	// metrics counts failed deliveries; nil records nothing. Set before the
+	// client is shared.
+	metrics *Metrics
 }
 
 // newWebhookHTTPClient loads cfg's files up front so bad settings fail fast.

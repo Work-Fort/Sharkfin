@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package domain
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // BackupStore extends Store with backup-specific operations.
 // These methods are only needed in backup restore paths and are intentionally
@@ -249,6 +252,9 @@ type Store interface {
 	SeedStore
 	TeamDirectoryStore
 	NotificationPreferenceStore
+	// Ping checks that the database answers a trivial query; used by the
+	// readiness check and metrics. Callers bound it with a context deadline.
+	Ping(ctx context.Context) error
 	Close() error
 }
 

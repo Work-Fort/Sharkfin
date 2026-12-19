@@ -89,6 +89,7 @@ func InitViper() {
 	viper.SetDefault("jwks-cache-file", "")
 	viper.SetDefault("session-ttl", "720h")
 	viper.SetDefault("policy-file", "")
+	viper.SetDefault("metrics-addr", "")
 	viper.SetDefault("mtls-addr", "")
 	viper.SetDefault("mtls-cert", "")
 	viper.SetDefault("mtls-key", "")

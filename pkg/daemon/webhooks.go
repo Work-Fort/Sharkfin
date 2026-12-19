@@ -60,10 +60,12 @@ func (hc *webhookHTTPClient) fireWebhooks(webhookURL string, evt WebhookEvent) {
 		go func() {
 			status, err := hc.postJSON(webhookURL, payload)
 			if err != nil {
+				hc.metrics.RecordNotificationError(sinkGlobalWebhook)
 				log.Warn("webhook: post failed", "recipient", payload.Recipient, "err", err)
 				return
 			}
 			if status >= 400 {
+				hc.metrics.RecordNotificationError(sinkGlobalWebhook)
 				log.Warn("webhook: bad status", "recipient", payload.Recipient, "status", status)
 			}
 		}()
@@ -76,10 +78,12 @@ func (hc *webhookHTTPClient) firePerIdentityWebhook(hook domain.IdentityWebhook,
 	go func() {
 		status, err := hc.postJSON(hook.URL, payload)
 		if err != nil {
+			hc.metrics.RecordNotificationError(sinkIdentityWebhook)
 			log.Warn("webhook: per-identity post failed", "identity_id", hook.IdentityID, "url", hook.URL, "err", err)
 			return
 		}
 		if status >= 400 {
+			hc.metrics.RecordNotificationError(sinkIdentityWebhook)
 			log.Warn("webhook: per-identity bad status", "identity_id", hook.IdentityID, "status", status)
 		}
 	}()
@@ -157,10 +161,16 @@ func NewWebhookSubscriber(bus domain.EventBus, store domain.Store) *WebhookSubsc
 // settings (client certificate for mTLS and a CA bundle). The files are
 // loaded up front, so bad settings fail here, and reloaded when they change.
 func NewWebhookSubscriberWithTLS(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig) (*WebhookSubscriber, error) {
+	return newWebhookSubscriber(bus, store, tlsCfg, nil)
+}
+
+// newWebhookSubscriber also counts failed deliveries in metrics (may be nil).
+func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig, metrics *Metrics) (*WebhookSubscriber, error) {
 	hc, err := newWebhookHTTPClient(tlsCfg)
 	if err != nil {
 		return nil, err
 	}
+	hc.metrics = metrics
 	ws := &WebhookSubscriber{
 		store: store,
 		sub:   bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded),

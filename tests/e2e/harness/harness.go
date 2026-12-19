@@ -34,6 +34,7 @@ type daemonConfig struct {
 	dbDSN           string // explicit --db flag (overrides SHARKFIN_DB env)
 	hive            *HiveStub
 	hiveInterval    time.Duration
+	metricsAddr     string
 }
 
 type DaemonOption func(*daemonConfig)
@@ -44,6 +45,11 @@ func WithPresenceTimeout(d time.Duration) DaemonOption {
 
 func WithWebhookURL(url string) DaemonOption {
 	return func(c *daemonConfig) { c.webhookURL = url }
+}
+
+// WithMetricsAddr enables the separate Prometheus /metrics listener.
+func WithMetricsAddr(addr string) DaemonOption {
+	return func(c *daemonConfig) { c.metricsAddr = addr }
 }
 
 func WithDB(dsn string) DaemonOption {
@@ -87,6 +93,9 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 	}
 	if cfg.webhookURL != "" {
 		args = append(args, "--webhook-url", cfg.webhookURL)
+	}
+	if cfg.metricsAddr != "" {
+		args = append(args, "--metrics-addr", cfg.metricsAddr)
 	}
 	if h := cfg.hive; h != nil {
 		args = append(args, "--hive-url", h.URL, "--hive-ca-cert", h.CAFile,
