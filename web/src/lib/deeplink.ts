@@ -259,9 +259,60 @@ export function formatMessageReference(channel: string, message: MessageRefSourc
   return n != null ? `#${channel}#${n}` : `#${channel}`;
 }
 
-/** Formats a reply insert snippet (`@author #channel#seq`) for the composer. */
-export function formatReplyReference(from: string, channel: string, message: MessageRefSource): string {
+/** Most reply_to targets a message may carry (matches the server). */
+const MAX_REPLY_TO = 10;
+/** A user, mention group or project handle name (the @mention charset). */
+const REPLY_TO_TARGET_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+function normalizeReplyToTargets(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const target = entry.trim().replace(/^@/, '');
+    if (!REPLY_TO_TARGET_RE.test(target)) continue;
+    const key = target.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(target);
+    if (out.length === MAX_REPLY_TO) break;
+  }
+  return out;
+}
+
+/**
+ * Reads the valid `reply_to` targets of message metadata (a JSON string or the
+ * decoded object): who replies should mention instead of the sender. Strips a
+ * leading `@`, drops invalid names and case-insensitive duplicates.
+ */
+export function parseReplyTo(metadata?: string | Record<string, unknown> | null): string[] {
+  if (!metadata) return [];
+  let obj: unknown = metadata;
+  if (typeof metadata === 'string') {
+    try {
+      obj = JSON.parse(metadata);
+    } catch {
+      return [];
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+  return normalizeReplyToTargets((obj as Record<string, unknown>).reply_to);
+}
+
+/**
+ * Formats a reply insert snippet (`@author #channel#seq`) for the composer.
+ * With valid `replyTo` targets it mentions them instead (`@t1 @t2 #channel#seq`).
+ */
+export function formatReplyReference(
+  from: string,
+  channel: string,
+  message: MessageRefSource,
+  replyTo?: string[],
+): string {
   const ref = formatMessageReference(channel, message);
+  const targets = normalizeReplyToTargets(replyTo);
+  if (targets.length > 0) return `${targets.map((t) => `@${t}`).join(' ')} ${ref}`;
   const author = from.trim().replace(/^@+/, '');
   return author ? `@${author} ${ref}` : ref;
 }

@@ -359,6 +359,57 @@ describe('Message', () => {
     }
   });
 
+  it('routes Put in message to reply_to targets and offers a sender-only reply', () => {
+    const onInsertReference = vi.fn();
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={9042}
+        messageSeq={42}
+        from="alice"
+        body="routed"
+        sentAt="2026-03-15T09:14:00Z"
+        metadata={{ reply_to: ['@flow', 'kazw'] }}
+        onInsertReference={onInsertReference}
+      />
+    ));
+    const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    const items = Array.from(menu.querySelectorAll('void-menu-item')).map((n) => [
+      n.getAttribute('value'),
+      n.textContent?.trim(),
+    ]);
+    expect(items).toEqual([
+      ['insert', 'Put in message'],
+      ['insert-sender', 'Reply to @alice only'],
+      ['copy', 'Copy link to clipboard'],
+    ]);
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'insert' } }));
+    expect(onInsertReference).toHaveBeenLastCalledWith('@flow @kazw #sharkfin#42');
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'insert-sender' } }));
+    expect(onInsertReference).toHaveBeenLastCalledWith('@alice #sharkfin#42');
+  });
+
+  it('hides the sender-only reply when reply_to is just the sender', () => {
+    const el = renderInto(() => (
+      <Message
+        channel="sharkfin"
+        messageId={1}
+        from="alice"
+        body="self"
+        sentAt="2026-03-15T09:14:00Z"
+        metadata={{ reply_to: ['Alice'] }}
+        onInsertReference={vi.fn()}
+      />
+    ));
+    const replyPopover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+    replyPopover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+    const menu = replyPopover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    const items = Array.from(menu.querySelectorAll('void-menu-item')).map((n) => n.textContent?.trim());
+    expect(items).toEqual(['Put in message', 'Copy link to clipboard']);
+  });
+
   it('uses the per-channel seq for reply references, permalinks, and data-message-seq', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const onInsertReference = vi.fn();

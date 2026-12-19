@@ -123,13 +123,14 @@ func ChecklistCheckedIDs(p Prompt, state []ChecklistItemState) []string {
 	return out
 }
 
-// ChecklistTickBody is the wake message of a tick or untick.
-func ChecklistTickBody(asker, channel string, seq int64, o PromptOption, checked bool, done, total int) string {
+// ChecklistTickBody is the wake message of a tick or untick. mention is the
+// FormatReplyMentionPrefix of the checklist message.
+func ChecklistTickBody(mention, channel string, seq int64, o PromptOption, checked bool, done, total int) string {
 	verb := "Checked off"
 	if !checked {
 		verb = "Unchecked"
 	}
-	return fmt.Sprintf("@%s %s [%d/%d] on #%s#%d: %s - %s", asker, verb, done, total, channel, seq, o.ID, o.Label)
+	return fmt.Sprintf("%s %s [%d/%d] on #%s#%d: %s - %s", mention, verb, done, total, channel, seq, o.ID, o.Label)
 }
 
 // ChecklistCompleteSummary is the summary of a completed checklist.
@@ -143,17 +144,17 @@ func ChecklistCompleteSummary(p Prompt) string {
 
 // ChecklistCompleteBody is the wake message posted when the last item is
 // checked.
-func ChecklistCompleteBody(asker, channel string, seq int64, p Prompt) string {
+func ChecklistCompleteBody(mention, channel string, seq int64, p Prompt) string {
 	parts := make([]string, len(p.Options))
 	for i, o := range p.Options {
 		parts[i] = o.ID + " - " + o.Label
 	}
-	return fmt.Sprintf("@%s Completed checklist #%s#%d (%d/%d): %s", asker, channel, seq, len(p.Options), len(p.Options), strings.Join(parts, ", "))
+	return fmt.Sprintf("%s Completed checklist #%s#%d (%d/%d): %s", mention, channel, seq, len(p.Options), len(p.Options), strings.Join(parts, ", "))
 }
 
 // ChecklistNoteBody is the message of a note sent on an open checklist.
-func ChecklistNoteBody(asker, channel string, seq int64, note string) string {
-	return fmt.Sprintf("@%s Note on #%s#%d: %s", asker, channel, seq, strings.ReplaceAll(note, "\n", " "))
+func ChecklistNoteBody(mention, channel string, seq int64, note string) string {
+	return fmt.Sprintf("%s Note on #%s#%d: %s", mention, channel, seq, strings.ReplaceAll(note, "\n", " "))
 }
 
 // ValidateChecklistNote checks a note on a checklist card: no choices, and

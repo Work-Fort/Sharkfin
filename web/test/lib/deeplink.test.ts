@@ -7,6 +7,7 @@ import {
   parseInAppPermalink,
   formatMessageReference,
   formatReplyReference,
+  parseReplyTo,
   formatPastedPermalink,
   buildLoginUrl,
 } from '../../src/lib/deeplink';
@@ -276,5 +277,28 @@ describe('buildLoginUrl', () => {
         hash: '',
       }),
     ).toBe('/auth/login?return_to=%2F');
+  });
+});
+
+describe('reply_to routing', () => {
+  it('parseReplyTo reads valid, deduplicated targets from metadata (string or object)', () => {
+    expect(parseReplyTo(undefined)).toEqual([]);
+    expect(parseReplyTo('')).toEqual([]);
+    expect(parseReplyTo('not json')).toEqual([]);
+    expect(parseReplyTo('{"reply_to":"flow"}')).toEqual([]);
+    expect(parseReplyTo('{"reply_to":["@flow"," kazw","FLOW","bad target","a\\nb",3,"@"]}')).toEqual([
+      'flow',
+      'kazw',
+    ]);
+    expect(parseReplyTo({ reply_to: ['sharkfin', '@kazw'] })).toEqual(['sharkfin', 'kazw']);
+    const many = Array.from({ length: 12 }, (_, i) => `u${i}`);
+    expect(parseReplyTo({ reply_to: many })).toHaveLength(10);
+  });
+
+  it('formatReplyReference mentions reply_to targets instead of the sender', () => {
+    expect(formatReplyReference('alice', 'general', { seq: 7 }, ['flow', 'kazw'])).toBe('@flow @kazw #general#7');
+    expect(formatReplyReference('alice', 'general', { seq: 7 }, [])).toBe('@alice #general#7');
+    expect(formatReplyReference('alice', 'general', { seq: 7 }, ['bad target'])).toBe('@alice #general#7');
+    expect(formatReplyReference('alice', 'general', { seq: 7 })).toBe('@alice #general#7');
   });
 });

@@ -107,6 +107,9 @@ func (c *Client) SendMessageResult(ctx context.Context, channel, body string, op
 	if opts != nil && len(opts.AttachmentIDs) > 0 {
 		d["attachment_ids"] = opts.AttachmentIDs
 	}
+	if opts != nil && len(opts.ReplyTo) > 0 {
+		d["reply_to"] = opts.ReplyTo
+	}
 	raw, err := c.request(ctx, "send_message", d)
 	if err != nil {
 		return nil, err
@@ -460,6 +463,9 @@ func (c *Client) Ask(ctx context.Context, channel, question string, opts AskOpts
 	}
 	if opts.Checklist {
 		d["checklist"] = true
+	}
+	if len(opts.ReplyTo) > 0 {
+		d["reply_to"] = opts.ReplyTo
 	}
 	raw, err := c.request(ctx, "ask", d)
 	if err != nil {

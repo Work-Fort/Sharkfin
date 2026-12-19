@@ -758,6 +758,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		ThreadID      *int64   `json:"thread_id"`
 		Metadata      *string  `json:"metadata"` // JSON string
 		AttachmentIDs []string `json:"attachment_ids"`
+		ReplyTo       []string `json:"reply_to"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -812,6 +813,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	senderType = sender.Type
 	metadata, err := domain.StampSenderMetadata(d.Metadata, sender.Metadata)
 	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if metadata, err = domain.ApplyReplyTo(metadata, d.ReplyTo); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

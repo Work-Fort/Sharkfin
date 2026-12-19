@@ -159,6 +159,9 @@ func (c *RESTClient) SendMessageResult(ctx context.Context, channel, body string
 		if opts.Mentions != nil {
 			reqBody["mentions"] = opts.Mentions
 		}
+		if len(opts.ReplyTo) > 0 {
+			reqBody["reply_to"] = opts.ReplyTo
+		}
 	}
 	var out SentMessage
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages"
@@ -295,6 +298,9 @@ func (c *RESTClient) Ask(ctx context.Context, channel, question string, opts Ask
 	}
 	if len(opts.AttachmentIDs) > 0 {
 		body["attachment_ids"] = opts.AttachmentIDs
+	}
+	if len(opts.ReplyTo) > 0 {
+		body["reply_to"] = opts.ReplyTo
 	}
 	var out AskResult
 	if _, err := c.transport.do(ctx, http.MethodPost, "/api/v1/channels/"+url.PathEscape(channel)+"/ask", body, &out); err != nil {
