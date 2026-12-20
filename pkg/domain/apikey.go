@@ -48,6 +48,10 @@ type SeedIdentity struct {
 // SeedImport is everything a local-mode seed writes to the database.
 type SeedImport struct {
 	Identities []SeedIdentity
+	// Channels are public channels created if absent; every seeded identity
+	// joins each of them. Like everything else in the seed, membership is
+	// written only on the first import.
+	Channels   []string
 	Settings   map[string]string
 	PolicyJSON string
 	UpdatedBy  string

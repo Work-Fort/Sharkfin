@@ -198,3 +198,42 @@ func TestImportSeedIsAtomic(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, rev)
 }
+
+// seedWithAgents adds an admin onboarding agent and a local-worker agent.
+func seedWithAgents() string {
+	return strings.Replace(validSeed(), `"identities": [`,
+		`"identities": [{"username": "onboarding", "type": "agent", "role": "admin"},
+			{"username": "builder", "type": "agent", "role": "local-worker"},`, 1)
+}
+
+func TestApplyJoinsSeededIdentitiesToGeneral(t *testing.T) {
+	store := openStore(t)
+	outsider, err := store.UpsertIdentity("auth-outsider", "outsider", "Outsider", "user", "user")
+	require.NoError(t, err)
+
+	require.NoError(t, Apply(store, writeSeed(t, seedWithAgents())))
+
+	general, err := store.GetChannelByName("general")
+	require.NoError(t, err)
+	require.True(t, general.Public)
+	members, err := store.ChannelMemberUsernames(general.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"jane.doe", "flow", "onboarding", "builder"}, members)
+	isMember, err := store.IsChannelMember(general.ID, outsider.ID)
+	require.NoError(t, err)
+	require.False(t, isMember)
+
+	// Restart: the seed is not applied again and nothing changes.
+	require.NoError(t, Apply(store, writeSeed(t, seedWithAgents())))
+	again, err := store.ChannelMemberUsernames(general.ID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, members, again)
+}
+
+func TestBuildSeedsGeneralChannel(t *testing.T) {
+	seed, err := Load(writeSeed(t, seedWithAgents()))
+	require.NoError(t, err)
+	imp, err := seed.build()
+	require.NoError(t, err)
+	require.Equal(t, []string{"general"}, imp.Channels)
+}

@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -164,6 +166,7 @@ func (s *Store) ImportSeed(seed domain.SeedImport) error {
 		return domain.ErrSeedAlreadyInitialized
 	}
 
+	identityIDs := make([]string, 0, len(seed.Identities))
 	for _, ident := range seed.Identities {
 		var id string
 		err := tx.QueryRow("SELECT id FROM identities WHERE auth_id = ?", ident.AuthID).Scan(&id)
@@ -190,6 +193,11 @@ func (s *Store) ImportSeed(seed domain.SeedImport) error {
 				return fmt.Errorf("seed key for %s: %w", ident.Username, err)
 			}
 		}
+		identityIDs = append(identityIDs, id)
+	}
+
+	if err := seedChannels(tx, seed.Channels, identityIDs); err != nil {
+		return err
 	}
 
 	for key, value := range seed.Settings {
@@ -209,6 +217,36 @@ func (s *Store) ImportSeed(seed domain.SeedImport) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit seed import: %w", err)
+	}
+	return nil
+}
+
+// seedChannels creates each public channel if absent and adds every seeded
+// identity to it, inside the seed transaction.
+func seedChannels(tx *sql.Tx, names, identityIDs []string) error {
+	for _, name := range names {
+		var chID int64
+		err := tx.QueryRow("SELECT id FROM channels WHERE name = ?", name).Scan(&chID)
+		if errors.Is(err, sql.ErrNoRows) {
+			if err := rejectAliasName(tx, name); err != nil {
+				return fmt.Errorf("seed channel %s: %w", name, err)
+			}
+			res, insErr := tx.Exec("INSERT INTO channels (uuid, name, public, type) VALUES (?, ?, 1, 'channel')", uuid.New().String(), name)
+			if insErr != nil {
+				return fmt.Errorf("seed channel %s: %w", name, insErr)
+			}
+			chID, err = res.LastInsertId()
+		}
+		if err != nil {
+			return fmt.Errorf("seed channel %s: %w", name, err)
+		}
+		for _, id := range identityIDs {
+			if _, err := tx.Exec(
+				"INSERT INTO channel_members (channel_id, identity_id) VALUES (?, ?) ON CONFLICT DO NOTHING", chID, id,
+			); err != nil {
+				return fmt.Errorf("seed member of %s: %w", name, err)
+			}
+		}
 	}
 	return nil
 }
