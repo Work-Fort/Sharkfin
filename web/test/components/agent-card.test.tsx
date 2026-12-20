@@ -90,3 +90,61 @@ describe('AgentCard media', () => {
     expect(el.innerHTML).not.toContain('tracker.example');
   });
 });
+
+describe('AgentCard openUrl', () => {
+  const link = (url: unknown): Card => ({
+    surfaceId: 'main',
+    messages: [{ version: '1.0', createSurface: { surfaceId: 'main', catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json', components: [
+      { id: 'root', component: 'Button', child: 't', action: { functionCall: { '@call': 'openUrl', args: { url } } } },
+      { id: 't', component: 'Text', text: 'Go' },
+    ] } }],
+  });
+  const surface = (el: HTMLElement) => el.querySelector('void-a2ui-surface') as HTMLElement;
+  const fire = (el: HTMLElement, url: unknown) => {
+    const ev = new CustomEvent('void-a2ui-open-url', { detail: { url, surfaceId: 'main' }, bubbles: true, composed: true, cancelable: true });
+    surface(el).dispatchEvent(ev);
+    return ev;
+  };
+
+  it('shows the address, cancels without opening, and opens once on agreement', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const el = await mount(link('https://example.com/a'));
+    expect(fire(el, 'https://example.com/a').defaultPrevented).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(el.querySelector('[data-testid="agent-card-open-url"]')?.textContent).toBe('https://example.com/a');
+    (el.querySelector('[data-action="cancel-open"]') as HTMLElement).dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(el.querySelector('[data-testid="agent-card-open-url"]')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    fire(el, 'https://example.com/a');
+    await new Promise((r) => setTimeout(r, 10));
+    (el.querySelector('[data-action="confirm-open"]') as HTMLElement).dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('https://example.com/a', '_blank', 'noopener,noreferrer');
+    open.mockRestore();
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'mailto:a@b.example', '/relative', 5, undefined])('never offers %s', async (bad) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const el = await mount(link('https://example.com/'));
+    expect(fire(el, bad).defaultPrevented).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(el.querySelector('[data-testid="agent-card-open-url"]')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it('sends nothing to the agent for an action or a void-a2ui-message', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const c: Card = { surfaceId: 'main', messages: [{ version: '1.0', createSurface: { surfaceId: 'main', components: [
+      { id: 'root', component: 'Button', child: 't', action: { event: { name: 'go' } } },
+      { id: 't', component: 'Text', text: 'Go' },
+    ] } }] };
+    const el = await mount(c);
+    surface(el)?.dispatchEvent(new CustomEvent('void-a2ui-message', { detail: { message: { version: '1.0', action: { name: 'go' } } }, bubbles: true, composed: true }));
+    surface(el)?.querySelector('void-button')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});

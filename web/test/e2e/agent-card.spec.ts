@@ -193,3 +193,147 @@ test('a card with long text and media fits the message; screenshots', async ({ p
     }
   }
 });
+
+// openUrl: the address is shown first and opens only after the person agrees.
+const linkCard = (url: string | object, dataModel?: object) => [{
+  version: '1.0',
+  createSurface: {
+    surfaceId: 'main',
+    catalogId: CATALOG,
+    ...(dataModel ? { dataModel } : {}),
+    components: [
+      { id: 'root', component: 'Button', child: 't', action: { functionCall: { '@call': 'openUrl', args: { url } } } },
+      { id: 't', component: 'Text', text: 'Read more' },
+    ],
+  },
+}];
+
+// window.open is replaced so a test can see what the card tried to open, and nothing really opens.
+async function trackPopups(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    window.open = (u?: string | URL) => {
+      w.__opened.push(String(u));
+      return null;
+    };
+  });
+}
+const opens = (page: Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+
+test('an openUrl button shows the address, cancel opens nothing, agree opens it once', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'link card', linkCard('https://example.com/read?x=1'));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveText('https://example.com/read?x=1');
+  expect(await opens(page)).toEqual([]);
+  await msg.locator('[data-action="cancel-open"]').click();
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  expect(await opens(page)).toEqual([]);
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await msg.locator('[data-action="confirm-open"]').click();
+  await expect.poll(() => opens(page)).toEqual(['https://example.com/read?x=1']);
+});
+
+test('the link prompt takes the focus on Cancel, Escape cancels, and the focus goes back to the button', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'link card', linkCard('https://example.com/read'));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  const deepActive = () => page.evaluate(() => {
+    let a: Element | null = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    const host = a?.getRootNode() instanceof ShadowRoot ? ((a.getRootNode() as ShadowRoot).host as HTMLElement) : (a as HTMLElement | null);
+    return { tag: host?.tagName.toLowerCase() ?? '', action: host?.getAttribute('data-action') ?? '', text: host?.textContent?.trim() ?? '' };
+  });
+  const trigger = msg.locator('void-a2ui-surface').getByRole('button', { name: 'Read more' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(msg.getByTestId('agent-card-open-url')).toBeVisible();
+  await expect.poll(deepActive).toMatchObject({ action: 'cancel-open' });
+  await page.keyboard.press('Escape');
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  await expect.poll(async () => (await deepActive()).text).toContain('Read more');
+  expect(await opens(page)).toEqual([]);
+});
+
+test('link prompt screenshots', async ({ page }) => {
+  test.setTimeout(90_000);
+  test.skip(!SHOTS, 'screenshots only when AGENT_CARD_SHOTS_DIR is set');
+  const channel = await newChannel();
+  await trackPopups(page);
+  const long = `https://example.com/${'a-very-long-path-segment/'.repeat(8)}file.html?utm_source=${'x'.repeat(120)}`;
+  await send(channel, 'short link', linkCard('https://example.com/read'));
+  await send(channel, 'long link', linkCard(long));
+  await open(page, channel);
+  const msgs = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') });
+  await expect(msgs).toHaveCount(2);
+  mkdirSync(SHOTS!, { recursive: true });
+  for (const [name, index] of [['short', 0], ['long', 1]] as const) {
+    const msg = msgs.nth(index);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+    await msg.locator('void-a2ui-surface').getByRole('button', { name: 'Read more' }).click({ timeout: 10_000 });
+    await expect(msg.getByTestId('agent-card-open-url')).toBeVisible();
+    for (const [vp, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 780 }]] as const) {
+      await page.setViewportSize(size);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+          document.documentElement.dataset.voidTheme = 'aurora';
+        }, theme);
+        await msg.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ timeout: 10_000, path: `${SHOTS}/${test.info().project.name}-link-prompt-${name}-${vp}-${theme}.png` });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await msg.locator('[data-action="cancel-open"]').click({ timeout: 10_000 });
+  }
+});
+
+test('a javascript: address from the data model never opens', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'bound link', linkCard({ '@path': '/u' }, { u: 'javascript:alert(1)' }));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await page.waitForTimeout(300);
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  expect(await opens(page)).toEqual([]);
+});
+
+test('a javascript: address in the card itself is refused by the server', async () => {
+  const channel = await newChannel();
+  await expect(send(channel, 'x', linkCard('javascript:alert(1)'))).rejects.toThrow();
+});
+
+test('a card built over several messages is drawn as one surface', async ({ page }) => {
+  const channel = await newChannel();
+  await send(channel, 'built card', [
+    { version: '1.0', createSurface: { surfaceId: 'main', catalogId: CATALOG } },
+    { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'root', component: 'Text', text: { '@path': '/greeting' } }] } },
+    { version: '1.0', updateDataModel: { surfaceId: 'main', value: { greeting: 'Built in three messages' } } },
+  ]);
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await expect(msg.locator('void-a2ui-surface')).toContainText('Built in three messages');
+});
+
+test('an incomplete several-message card is refused', async () => {
+  const channel = await newChannel();
+  await expect(send(channel, 'x', [
+    { version: '1.0', createSurface: { surfaceId: 'main', catalogId: CATALOG } },
+    { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'root', component: 'Card', child: 'later' }] } },
+  ])).rejects.toThrow();
+});

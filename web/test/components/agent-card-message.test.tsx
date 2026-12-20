@@ -50,3 +50,25 @@ describe('Message with a card that names an attachment', () => {
     expect(el.querySelector('.sf-agent-card')?.getAttribute('data-agent-card-state')).toBe('ready');
   });
 });
+
+describe('openUrl without a click', () => {
+  const call = { '@call': 'openUrl', args: { url: 'https://example.com' } };
+  const cases: Record<string, object> = {
+    'a Text value': { id: 'root', component: 'Text', text: call },
+    'a label': { id: 'root', component: 'TextField', label: call, value: '' },
+    'a check': { id: 'root', component: 'TextField', label: 'x', value: '', '@checks': [{ condition: call, message: 'm' }] },
+    'the url of another openUrl': { id: 'root', component: 'Button', child: 't', action: { functionCall: { '@call': 'openUrl', args: { url: call } } } },
+  };
+  for (const [name, component] of Object.entries(cases)) {
+    it(`does not draw a card with openUrl as ${name}`, async () => {
+      const el = await mount(component);
+      expect(el.querySelector('void-a2ui-surface')).toBeNull();
+      expect(el.textContent).toContain('plain text of the card');
+      expect(el.querySelector('[data-testid="agent-card-open-url"]')).toBeNull();
+    });
+  }
+  it('still draws a Button whose action is openUrl', async () => {
+    const el = await mount({ id: 'root', component: 'Button', child: 't', action: { functionCall: call } });
+    expect(el.querySelector('void-a2ui-surface')).not.toBeNull();
+  });
+});

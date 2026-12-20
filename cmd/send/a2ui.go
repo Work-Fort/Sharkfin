@@ -13,14 +13,15 @@ import (
 )
 
 // a2uiFlagUsage documents --a2ui on send.
-const a2uiFlagUsage = `Attach an A2UI v1.0 card: a file, or '-' for stdin, holding a JSON array (or one message per line) with exactly one createSurface. The message text is required. Basic catalog only; no actions or openUrl yet; media only as "attachment:<filename>" naming a file given with --attach`
+const a2uiFlagUsage = `Attach an A2UI v1.0 card: a file, or '-' for stdin, holding a JSON array (or one message per line) with one createSurface, optionally followed by updateComponents and updateDataModel for the same surface. The message text is required. Basic catalog only; a Button may only open an https or http address with openUrl (no events yet); media only as "attachment:<filename>" naming a file given with --attach`
 
 // a2uiHelp is appended to the send help.
 const a2uiHelp = `
 
 A2UI card (--a2ui): the server checks it against the official v1.0 schemas and
 refuses what it cannot show, naming the code, surfaceId, JSON-pointer path and
-reason. Put the whole card in one createSurface. Text with --a2ui must be an
+reason. A card is one createSurface, optionally followed by updateComponents and
+updateDataModel messages for the same surface; it is checked as built. Text with --a2ui must be an
 argument (stdin may hold the card). Use 'sharkfin ask' to ask a question.`
 
 // readA2UI loads the card named by src ("-" is stdin) and returns it as a JSON
