@@ -51,7 +51,7 @@ Only the agent that sent the card, the identity that held the card's reply
 handle when it was sent (the one woken by the action) and the person who acted
 may read it. Anyone else, an admin included, gets "not found". It is never
 in history, search, webhooks, notifications or wake events: the wake message
-holds only the action's ID. Whoever can export a backup can read it there.`,
+holds only the action's ID. A backup export does not hold it either.`,
 		Example: `  sharkfin card action 17`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
