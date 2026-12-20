@@ -360,3 +360,14 @@ func newChecklistToggleTool() mcp.Tool {
 
 // a2uiFieldDescription documents the a2ui field on send.
 const a2uiFieldDescription = "Optional card: a JSON array holding one A2UI v1.0 createSurface message (version \"1.0\"), optionally followed by updateComponents and updateDataModel messages for the same surface; the finished card must be complete (a component with the id root, no missing children). The message text is still required: it is what command line and MCP readers, search and notifications show. Basic catalog only; a Button may send an event to you (action.event: people press it and you are woken by a reply that mentions your reply handle; read the input with the card_action id in the reply, `sharkfin card action <id>`) or open an https or http address with openUrl (no other function calls); pass for (usernames of existing users) to limit who may act; media only as \"attachment:<filename>\" naming a file in attachment_ids. Refusals come back as JSON errors with code, surfaceId, path and message."
+
+func newUpdateCardTool() mcp.Tool {
+	return mcp.NewTool("update_card",
+		mcp.WithDescription("Update an A2UI card you sent (only the sender may). Send updateComponents, updateDataModel or deleteSurface messages for the card's surface; the result is checked like a new card (every rule, including openUrl only as a button's action and media only from the message's own attachments) and stored as a new revision (at most 200; deleteSurface always works). deleteSurface closes the card: it shows its plain text and refuses actions. People who pressed a button on an older revision are told the card changed. An update posts no message, notifies and wakes nobody, and leaves the message text alone. A refusal is a JSON error with code, surfaceId, path and message, or a 409 with the latest card."),
+		mcp.WithNumber("message_id", mcp.Description("Global message ID of the card (or pass channel + seq)")),
+		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
+		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the card message, the N in #channel#N (with channel)")),
+		mcp.WithString("a2ui", mcp.Required(), mcp.Description("JSON array of v1.0 updateComponents, updateDataModel messages for the card's surface, or one deleteSurface message by itself (version \"1.0\")")),
+		mcp.WithNumber("expected_revision", mcp.Description("Refuse with a conflict unless this is the card's latest revision (guards against a lost update)")),
+	)
+}

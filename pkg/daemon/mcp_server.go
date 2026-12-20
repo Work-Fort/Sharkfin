@@ -61,6 +61,7 @@ var toolPermissions = map[string]string{
 	"ask":                   "send_message",
 	"a2ui_respond":          "send_message",
 	"a2ui_checklist_toggle": "send_message",
+	"update_card":           "send_message",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -145,6 +146,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newListWebhooksTool(), Handler: s.handleListWebhooks},
 		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
 		server.ServerTool{Tool: newAskTool(), Handler: s.handleAsk},
+		server.ServerTool{Tool: newUpdateCardTool(), Handler: s.handleUpdateCard},
 		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
 		server.ServerTool{Tool: newChecklistToggleTool(), Handler: s.handleChecklistToggle},
 		server.ServerTool{Tool: newReactionRemoveTool(), Handler: s.handleReactionRemove},
@@ -1378,6 +1380,42 @@ func (s *SharkfinMCP) handleChecklistToggle(ctx context.Context, req mcp.CallToo
 	if err != nil {
 		if status >= 500 {
 			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleUpdateCard(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	msgID, errRes := s.reactionMessageID(req)
+	if errRes != nil {
+		return errRes, nil
+	}
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	raw := strings.TrimSpace(req.GetString("a2ui", ""))
+	quoted, _ := json.Marshal(raw)
+	ur := cardUpdateRequest{MessageID: msgID, A2UI: json.RawMessage(quoted)}
+	if p := optionalInt64(req, "expected_revision"); p != nil {
+		ur.ExpectedRevision = int(*p)
+	}
+	res, err := s.prompts().UpdateCard(callerFromCtx(ctx), identity, ur)
+	if err != nil {
+		var ce *cardActionError
+		if errors.As(err, &ce) {
+			if ce.Status >= 500 {
+				return nil, err
+			}
+			if ce.Body != nil {
+				b, _ := json.Marshal(ce.Body)
+				return mcp.NewToolResultError(string(b)), nil
+			}
+		}
+		if isCardError(err) {
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -107,6 +108,10 @@ func (s *Store) AppendCardRevision(messageID int64, expected int, card string, c
 		_ = json.Unmarshal([]byte(md.String), &obj)
 	}
 	obj[domain.AgentCardKey] = json.RawMessage(card)
+	obj[domain.CardUpdatedAtKey], _ = json.Marshal(time.Now().UTC().Format(time.RFC3339))
+	if closed {
+		obj[domain.CardClosedKey] = json.RawMessage("true")
+	}
 	out, err := json.Marshal(obj)
 	if err != nil {
 		return 0, err

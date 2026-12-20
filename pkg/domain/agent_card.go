@@ -19,6 +19,22 @@ const CardForKey = "a2ui_card_for"
 // there only the sender and the actor may read them.
 const CardReadersKey = "a2ui_card_readers"
 
+// CardUpdatedAtKey is the metadata key the server sets when a card is
+// updated: the time (RFC 3339, UTC) of the latest revision. Cards never
+// updated have none. Clients cannot set it.
+const CardUpdatedAtKey = "a2ui_card_updated_at"
+
+// CardClosedKey is the metadata key the server sets (true) when the agent
+// closed the card with deleteSurface: it shows its plain text and refuses
+// actions. Clients cannot set it.
+const CardClosedKey = "a2ui_card_closed"
+
+// EventCardUpdated is the WebSocket event sent when an agent updates a card.
+// It goes only to clients that may read the channel; it is not published on
+// the bus, notifies nobody and changes neither the message text nor its
+// unread state.
+const EventCardUpdated = "card.updated"
+
 // CardWithRevision returns card (a JSON object) with "revision" set.
 func CardWithRevision(card []byte, revision int) []byte {
 	var obj map[string]json.RawMessage
