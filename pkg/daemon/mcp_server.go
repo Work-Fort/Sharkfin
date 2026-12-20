@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -414,7 +413,8 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	if a2ui := strings.TrimSpace(req.GetString("a2ui", "")); a2ui != "" {
-		if metadata, err = applyAgentCard(s.store, metadata, json.RawMessage(strconv.Quote(a2ui)), message, attachmentIDs); err != nil {
+		quoted, _ := json.Marshal(a2ui)
+		if metadata, err = applyAgentCard(s.store, metadata, json.RawMessage(quoted), message, attachmentIDs); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}

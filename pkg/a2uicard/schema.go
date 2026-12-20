@@ -4,7 +4,6 @@ package a2uicard
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -166,7 +165,6 @@ func parseJSON(b []byte) (any, error) {
 	return jsonschema.UnmarshalJSON(bytes.NewReader(b))
 }
 
-var _ = json.Marshal
 
 // Go's regexp has no XID_Start / XID_Continue (UAX #31); the schemas use them
 // for component IDs. These classes cover the same characters closely enough.

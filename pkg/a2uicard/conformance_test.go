@@ -99,7 +99,6 @@ func normalize(v any) any {
 	return v
 }
 
-var _ = strings.TrimSpace
 
 // fold merges updateComponents messages into the createSurface before them,
 // the one-message form Sharkfin accepts, so the cases that build a surface in
