@@ -40,7 +40,7 @@ Mentions inside the text notify nobody: only the reply handle is mentioned.
 ## Who sees what
 
 - **Everyone in the channel:** the reply's text. Its metadata `a2ui_card_action` holds the card's message, seq, revision, action name and action ID, nothing the person typed.
-- **Old revisions:** anyone who can read the channel: `GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}`, `sharkfin card revision <channel#seq> [--revision N]`.
+- **Old revisions:** anyone who can read the channel: `GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}`, `sharkfin card revision <channel#seq> [--revision N]`. The answer carries the card message's own attachments (`attachments`, with links as in history), so an old image card shows its pictures.
 - **The payload** (context and data model): only the sending agent, the identity that held the card's `reply_to` handle **when the card was sent**, and the person who acted: `GET /api/v1/card-actions/{id}`, `sharkfin card action <id>`. Anyone else, an admin included, gets 404. It is never in history, search, webhooks, notifications, wake events or logs. Cards sent before this release have no saved reader list (their metadata has no `a2ui_card_readers`): only the sender and the actor may read. For newer cards `a2ui_card_readers` names the reply handles saved at send time; the web app's notice before acting is built from it.
 - The backup export does not include card actions. If a later export does, whoever can export can read them.
 
