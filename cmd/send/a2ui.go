@@ -21,7 +21,7 @@ const a2uiHelp = `
 A2UI card (--a2ui): the server checks it against the official v1.0 schemas and
 refuses what it cannot show, naming the code, surfaceId, JSON-pointer path and
 reason. A card is one createSurface, optionally followed by updateComponents and
-updateDataModel messages for the same surface; it is checked as built. Text with --a2ui must be an
+updateDataModel messages for the same surface; it is checked as built. No deleteSurface or function calls: A2UI 1.0 with the basic catalog; agent functions and custom catalogs are not supported (docs/a2ui-support.md). Text with --a2ui must be an
 argument (stdin may hold the card). Use 'sharkfin ask' to ask a question. Change or close a card you
 sent with 'sharkfin card update <channel#N> --a2ui update.json'.`
 

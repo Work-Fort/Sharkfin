@@ -161,6 +161,12 @@ the card: it shows its plain text and refuses actions. An update posts no
 message, notifies and wakes nobody, and leaves the message text alone. People
 who pressed a button on an older revision are told the card changed.
 
+A callRendererFunction message, alone, is answered by the server with a
+rendererFunctionResponse holding the error INVALID_FUNCTION_CALL (no function
+of the basic catalog may be called by an agent): it stores no revision, asks no
+viewer and counts towards the 60 updates a minute. callAgentFunction is not
+supported: use a button with an event, then card update.
+
 --expected-revision refuses the update (409, with the latest card) unless that
 is the latest revision, so two updates cannot overwrite each other.`,
 		Example: `  sharkfin card update design#12 --a2ui update.json
