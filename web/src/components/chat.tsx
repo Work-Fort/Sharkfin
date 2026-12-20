@@ -185,29 +185,47 @@ function ChatContent(props: { route?: string; username?: string }) {
     const list = feedActive() ? feed!.messages() : messages.messages();
     return list.find((m) => m.id === id);
   };
-  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-  // The highlight the running timer will clear.
+  let stopHighlightCountdown = () => {};
+  // The highlight the running countdown will clear.
   let timedHighlight: Highlight | undefined;
   let deepLinkLoadSeq = 0;
 
-  onCleanup(() => clearTimeout(highlightTimer));
+  onCleanup(() => stopHighlightCountdown());
 
   function clearHighlight() {
-    clearTimeout(highlightTimer);
-    highlightTimer = undefined;
+    stopHighlightCountdown();
     timedHighlight = undefined;
     setHighlight(null);
   }
 
   function activateHighlight(channel: string, ref: MessageRef) {
-    clearTimeout(highlightTimer);
+    stopHighlightCountdown();
     const next: Highlight = { channel, ...ref };
     timedHighlight = next;
     setHighlight(next);
     setHighlightSeq((n) => n + 1);
-    highlightTimer = setTimeout(() => {
-      setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur));
-    }, 3500);
+    startHighlightCountdown(() => setHighlight((cur) => (cur && sameRef(cur, ref) ? null : cur)));
+  }
+
+  /**
+   * Clears the highlight 3.5s after the reader can see it. A clicked browser notification jumps
+   * while the tab is still hidden (#sharkfin#605): the countdown then waits for the tab to show,
+   * and the jump is placed again, as a hidden tab does not settle its layout.
+   */
+  function startHighlightCountdown(clear: () => void) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onVisible = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', onVisible);
+      setHighlightSeq((n) => n + 1);
+      timer = setTimeout(clear, 3500);
+    };
+    stopHighlightCountdown = () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    if (document.hidden) document.addEventListener('visibilitychange', onVisible);
+    else timer = setTimeout(clear, 3500);
   }
 
   createEffect(
@@ -230,8 +248,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (!stale) return;
     if (stale.load != null && stale.load === deepLinkLoadSeq) deepLinkLoadSeq++;
     if (timedHighlight === stale) {
-      clearTimeout(highlightTimer);
-      highlightTimer = undefined;
+      stopHighlightCountdown();
       timedHighlight = undefined;
     }
     setHighlight((cur) => (cur === stale ? null : cur));
@@ -719,7 +736,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       if (loader) {
         // Suppress auto-scroll-to-bottom immediately while history around the
         // target loads, then start the 3.5s highlight timer once it is loaded.
-        clearTimeout(highlightTimer);
+        stopHighlightCountdown();
         setHighlight({ channel: active, ...ref, load: loadSeq });
         const dropPendingHighlight = () =>
           setHighlight((cur) => (cur && cur.channel === active && sameRef(cur, ref) ? null : cur));

@@ -562,6 +562,74 @@ describe('createMessageStore', () => {
     expect(store.messages()[0]?.id).toBe(10);
   });
 
+  describe('refresh racing a jump (#sharkfin#605)', () => {
+    const msg = (id: number): Message => ({ id, channel: 'general', from: 'a', body: `m${id}`, sentAt: '2026-12-13T00:00:00Z' });
+    const ids = (store: ReturnType<typeof createMessageStore>) => store.messages().map((m) => m.id);
+
+    /** Every history request waits until the test answers it. */
+    async function setup() {
+      const client = createMockClient();
+      const requests: { opts: { before?: number; after?: number }; resolve: (m: Message[]) => void; reject: (e: Error) => void }[] = [];
+      vi.mocked(client.history).mockImplementation(((_ch: string, opts = {}) =>
+        new Promise<Message[]>((resolve, reject) => requests.push({ opts, resolve, reject }))) as typeof client.history);
+      let store!: ReturnType<typeof createMessageStore>;
+      createRoot(() => {
+        store = createMessageStore(client, () => 'general');
+      });
+      await flushPromises();
+      requests.shift()!.resolve([msg(200)]);
+      await flushPromises();
+      expect(ids(store)).toEqual([200]);
+      return { store, requests };
+    }
+
+    it('a focus refresh during a jump waits for it and leaves its window alone', async () => {
+      const { store, requests } = await setup();
+      const jump = store.loadAroundMessage(10);
+      const refreshed = store.refresh({ preserveDetached: true });
+      await flushPromises();
+      // Only the two requests of the jump: the refresh would paint the tail under it.
+      expect(requests).toHaveLength(2);
+      requests[0]!.resolve([msg(10)]);
+      requests[1]!.resolve(Array.from({ length: 25 }, (_, i) => msg(11 + i)));
+      await expect(jump).resolves.toBe(true);
+      await refreshed;
+      await flushPromises();
+      expect(requests).toHaveLength(2);
+      expect(ids(store)[0]).toBe(10);
+      expect(store.detachedFromTail()).toBe(true);
+    });
+
+    it('a refresh started before a jump does not replace its window', async () => {
+      const { store, requests } = await setup();
+      const refreshed = store.refresh();
+      const jump = store.loadAroundMessage(10);
+      requests[1]!.resolve([msg(10)]);
+      requests[2]!.resolve(Array.from({ length: 25 }, (_, i) => msg(11 + i)));
+      await jump;
+      requests[0]!.resolve([msg(201)]);
+      await refreshed;
+      await flushPromises();
+      expect(ids(store)[0]).toBe(10);
+      expect(store.detachedFromTail()).toBe(true);
+    });
+
+    it('a focus refresh still runs after a jump that failed', async () => {
+      const { store, requests } = await setup();
+      const jump = store.loadAroundMessage(10);
+      const refreshed = store.refresh({ preserveDetached: true });
+      requests[0]!.reject(new Error('boom'));
+      requests[1]!.resolve([]);
+      await expect(jump).resolves.toBe(false);
+      await flushPromises();
+      expect(requests).toHaveLength(3);
+      requests[2]!.resolve([msg(200), msg(201)]);
+      await refreshed;
+      await flushPromises();
+      expect(ids(store)).toEqual([200, 201]);
+    });
+  });
+
   it('clears loadingOlder when loadAroundMessage supersedes an in-flight older page', async () => {
     const page = Array.from({ length: 50 }, (_, i) => ({ id: 100 + i, channel: 'general', from: 'a', body: 'x', sentAt: '2026-12-13T00:00:00Z' }));
     const client = createMockClient();

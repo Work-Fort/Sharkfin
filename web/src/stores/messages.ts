@@ -162,6 +162,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
   const inFlightReactions = new Set<string>();
   let fetchSeq = 0;
+  // The newest deep-link jump still loading; it never rejects.
+  let jumpInFlight: Promise<boolean> | null = null;
 
   onCleanup(() => {
     for (const timer of pendingFallbackTimers) {
@@ -313,12 +315,24 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     client.off?.('reaction.removed', onReaction);
   });
 
+  /**
+   * Reloads the newest page. With `preserveDetached` (focus, reconnect) it gives way to a
+   * deep-link jump: clicking a notification focuses the window and starts a jump at once, and
+   * the tail must not show up under that jump (#sharkfin#605).
+   */
   async function refresh(opts?: { preserveDetached?: boolean }): Promise<void> {
+    while (opts?.preserveDetached && jumpInFlight) await jumpInFlight;
     const ch = activeChannel();
     if (!ch) return;
     if (opts?.preserveDetached && detachedFromTail()) return;
+    const seq = fetchSeq;
     const fetched = await client.history(ch, { limit: PAGE_SIZE });
     if (activeChannel() !== ch) return;
+    if (seq !== fetchSeq) {
+      // A jump (or a channel switch and back) started meanwhile and owns the list now. Catch up
+      // after it, in case it failed and left the old list.
+      return opts?.preserveDetached ? refresh(opts) : undefined;
+    }
     const wasDetached = detachedFromTail();
     if (opts?.preserveDetached && wasDetached) return;
     setDetachedFromTail(false);
@@ -403,7 +417,15 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  async function loadAroundMessage(rawTarget: MessageJumpTarget): Promise<boolean> {
+  function loadAroundMessage(rawTarget: MessageJumpTarget): Promise<boolean> {
+    const jump = runJump(rawTarget).finally(() => {
+      if (jumpInFlight === jump) jumpInFlight = null;
+    });
+    jumpInFlight = jump;
+    return jump;
+  }
+
+  async function runJump(rawTarget: MessageJumpTarget): Promise<boolean> {
     const ch = activeChannel();
     const target = normalizeJumpTarget(rawTarget);
     if (!ch || !target) return false;
