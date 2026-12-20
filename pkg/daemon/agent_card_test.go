@@ -49,7 +49,7 @@ func TestAgentCard_RESTRefusals(t *testing.T) {
 	for name, tc := range map[string]struct{ body, card string }{
 		"no text":      {"", textCard},
 		"v0.9":         {"x", `[{"version":"v0.9","createSurface":{"surfaceId":"main","catalogId":"c","components":[]}}]`},
-		"button":       {"x", `[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"x"}]}}]`},
+		"button":       {"x", `[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"formatString","args":{"value":"x"}}}},{"id":"t","component":"Text","text":"x"}]}}]`},
 		"remote image": {"x", `[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Image","url":"https://example.com/a.png"}]}}]`},
 		"not json":     {"x", `"nope"`},
 	} {

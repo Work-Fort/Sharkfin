@@ -30,7 +30,7 @@ async function open(page: Page, channel: string): Promise<void> {
   await expect(page.locator('void-compose-input')).toBeVisible();
 }
 
-// One card per displayable basic component (Button needs an action: refused until part 2).
+// One card per displayable basic component (Buttons are in agent-card-actions.spec.ts).
 const perComponent: Record<string, { components: object[]; shows: string }> = {
   Text: { components: [{ id: 'root', component: 'Text', text: 'Text component **bold**' }], shows: 'Text component' },
   Icon: { components: [{ id: 'root', component: 'Column', children: ['i', 't'] }, { id: 'i', component: 'Icon', name: 'home' }, { id: 't', component: 'Text', text: 'Icon card' }], shows: 'Icon card' },
@@ -88,7 +88,8 @@ test('a card the server refuses is not posted, and says why', async () => {
   const refusals: [string, string, object][] = [
     ['no plain text', '', card([{ id: 'root', component: 'Text', text: 'x' }])],
     ['v0.9', 'x', [{ version: 'v0.9', createSurface: { surfaceId: 'main', catalogId: CATALOG, components: [] } }]],
-    ['action', 'x', card([{ id: 'root', component: 'Button', child: 't', action: { event: { name: 'go' } } }, { id: 't', component: 'Text', text: 'x' }])],
+    ['other function', 'x', card([{ id: 'root', component: 'Button', child: 't', action: { functionCall: { '@call': 'formatString', args: { value: 'x' } } } }, { id: 't', component: 'Text', text: 'x' }])],
+    ['openUrl inside text', 'x', card([{ id: 'root', component: 'Text', text: { '@call': 'formatString', args: { value: "Hi ${openUrl(url: 'https://example.com')}" } } }])],
     ['remote image', 'x', card([{ id: 'root', component: 'Image', url: 'https://example.com/a.png' }])],
     ['unknown attachment', 'x', card([{ id: 'root', component: 'Image', url: 'attachment:nope.png' }])],
     ['password field', 'x', card([{ id: 'root', component: 'TextField', label: 'Pw', variant: 'obscured', value: '' }])],

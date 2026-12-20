@@ -76,6 +76,7 @@ func newSendMessageTool() mcp.Tool {
 		mcp.WithArray("reply_to", mcp.Description("Who replies should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 		mcp.WithString("a2ui", mcp.Description(a2uiFieldDescription)),
+		mcp.WithArray("for", mcp.Description("With a2ui: usernames that may act on the card (others see it but cannot act); empty means anyone who can post"), mcp.WithStringItems()),
 	)
 }
 
@@ -358,4 +359,4 @@ func newChecklistToggleTool() mcp.Tool {
 }
 
 // a2uiFieldDescription documents the a2ui field on send.
-const a2uiFieldDescription = "Optional card: a JSON array holding one A2UI v1.0 createSurface message (version \"1.0\"), optionally followed by updateComponents and updateDataModel messages for the same surface; the finished card must be complete (a component with the id root, no missing children). The message text is still required: it is what command line and MCP readers, search and notifications show. Basic catalog only; a Button may only open an https or http address with openUrl (no events yet); media only as \"attachment:<filename>\" naming a file in attachment_ids. Refusals come back as JSON errors with code, surfaceId, path and message."
+const a2uiFieldDescription = "Optional card: a JSON array holding one A2UI v1.0 createSurface message (version \"1.0\"), optionally followed by updateComponents and updateDataModel messages for the same surface; the finished card must be complete (a component with the id root, no missing children). The message text is still required: it is what command line and MCP readers, search and notifications show. Basic catalog only; a Button may send an event to you (action.event: people press it and you are woken by a reply that mentions your reply handle; read the input with the card_action id in the reply, `sharkfin card action <id>`) or open an https or http address with openUrl (no other function calls); pass for (usernames of existing users) to limit who may act; media only as \"attachment:<filename>\" naming a file in attachment_ids. Refusals come back as JSON errors with code, surfaceId, path and message."

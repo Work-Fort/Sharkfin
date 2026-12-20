@@ -433,7 +433,7 @@ func RejectReservedMetadata(metadata *string) error {
 	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil {
 		return nil
 	}
-	for _, k := range []string{PromptA2UIKey, PromptKey, PromptAnswerKey, ChecklistEventKey, AgentCardKey} {
+	for _, k := range []string{PromptA2UIKey, PromptKey, PromptAnswerKey, ChecklistEventKey, AgentCardKey, CardActionKey, CardForKey, CardReadersKey} {
 		if _, ok := obj[k]; ok {
 			return fmt.Errorf("%w: %q is set by the server (use ask)", ErrReservedMetadataKey, k)
 		}

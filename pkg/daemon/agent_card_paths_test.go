@@ -16,7 +16,7 @@ func cardJSON(text string) string {
 	return `[{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","components":[{"id":"root","component":"Text","text":` + string(b) + `}]}}]`
 }
 
-const buttonCard = `[{"version":"1.0","createSurface":{"surfaceId":"main","components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"x"}]}}]`
+const buttonCard = `[{"version":"1.0","createSurface":{"surfaceId":"main","components":[{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"formatString","args":{"value":"x"}}}},{"id":"t","component":"Text","text":"x"}]}}]`
 
 // agentCardSenders sends body with a card over each of REST, WS and MCP and
 // returns "" on success or the error text.

@@ -85,11 +85,20 @@ Rules (the server refuses the rest with `code`, `surfaceId`, `path` (JSON pointe
 
 - Version `1.0` only, the basic catalog only (no other catalog ID, no inline catalog).
 - One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused. Changing a card after it was sent is not possible yet.
-- A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. Actions that send an event to you are refused for now. No password fields.
+- A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. A `Button` can also send you an event (next section). Other function calls are refused. No password fields.
 - Media only from this message's own files: send them with `--attach` and name them `attachment:<filename>` (`Image`, `Video`, `AudioPlayer`). Remote URLs, and media URLs bound to the data model or built by a function, are refused. Unknown or duplicate filenames are refused.
 - `surfaceId` belongs to the message: two messages may both use `main`.
 - At most 1000 components, 32 levels deep, 256 KiB. Text is Markdown, as in messages.
 - REST, WebSocket and MCP `send_message` take the same `a2ui` field (REST and WebSocket: the JSON array; MCP: the array as a string).
+
+### Cards with buttons that send you an event
+
+A `Button` with `"action":{"event":{"name":"approve","userMessage":"Approve","context":{...}}}` goes back to you when a person presses it. Send the card with `--for <user>` (repeatable; the users must exist) to limit who may act; without it anyone who can post may.
+
+- **What wakes you:** a reply under the person's name that mentions your reply handle (`reply_to`, else you): `@you [card #channel#seq, action 17] Approve`. The text after the bracket is what the card says (`userMessage`, or `chose <name>`), not something the person typed, unless the card bound it to its data model. Mentions inside it notify nobody. The message metadata `a2ui_card_action` holds the card's message, revision, action name and ID; it never holds the input.
+- **The input:** the button's `context` and, if the card set `sendDataModel`, what the person typed in the form. Only you, the identity that held your reply handle when the card was sent, and the person who acted can read it: `sharkfin card action 17` (anyone else gets "not found", an admin too). It is never in the channel, history, search, webhooks or wake events.
+- **Old revisions:** `sharkfin card revision <channel#seq> [--revision N]` shows the card as a person saw it.
+- Typing sends nothing: the form goes out with the next button press. Updating a card after it was sent is not possible yet.
 
 ### Ask a question (single choice)
 

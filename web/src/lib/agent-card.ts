@@ -11,6 +11,8 @@ export interface AgentCard {
   surfaceId: string;
   /** The one v1.0 createSurface message. */
   messages: unknown[];
+  /** Which revision of the card this is (1 for a card sent before revisions). */
+  revision: number;
 }
 
 /** The card of a message, or null when it has none or the stored value is not one. */
@@ -23,7 +25,8 @@ export function parseAgentCard(metadata: MessageMetadata | undefined | null): Ag
   // A card stored before the server refused it, or one that bypassed the server: never drawn, so the link
   // prompt can't appear without a click.
   if (opensWithoutClick(raw.messages)) return null;
-  return { surfaceId: raw.surfaceId, messages: raw.messages };
+  const revision = Number((raw as { revision?: unknown }).revision);
+  return { surfaceId: raw.surfaceId, messages: raw.messages, revision: Number.isInteger(revision) && revision >= 1 ? revision : 1 };
 }
 
 /**

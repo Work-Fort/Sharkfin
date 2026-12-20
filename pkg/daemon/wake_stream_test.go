@@ -99,6 +99,7 @@ func newWakeEnv(t *testing.T, wakeExtra string) *wakeEnv {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/wake/events", rest.handleWakeEvents)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
+	mux.HandleFunc("POST /api/v1/channels/{channel}/messages/{seq}/card-actions", rest.handleCardAction)
 	env.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name := r.Header.Get("X-Test-User"); name != "" {
 			ident := env.ids[name]

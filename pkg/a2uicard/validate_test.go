@@ -34,6 +34,7 @@ var perComponent = map[string]string{
 	"Tabs":          `{"id":"root","component":"Tabs","tabs":[{"title":"One","child":"t"}]},{"id":"t","component":"Text","text":"x"}`,
 	"Modal":         `{"id":"root","component":"Modal","trigger":"t","content":"c"},{"id":"t","component":"Text","text":"open"},{"id":"c","component":"Text","text":"body"}`,
 	"Divider":       `{"id":"root","component":"Divider"}`,
+	"Button":        `{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"Go"}`,
 	"TextField":     `{"id":"root","component":"TextField","label":"Name","value":""}`,
 	"CheckBox":      `{"id":"root","component":"CheckBox","label":"Ok","value":true}`,
 	"ChoicePicker":  `{"id":"root","component":"ChoicePicker","label":"Pick","options":[{"label":"A","value":"a"}],"value":[]}`,
@@ -44,9 +45,6 @@ var perComponent = map[string]string{
 func TestEveryBasicComponentHasACard(t *testing.T) {
 	names := ComponentNames()
 	for _, n := range names {
-		if n == "Button" {
-			continue // refused until part 2: needs an action
-		}
 		if _, ok := perComponent[n]; !ok {
 			t.Errorf("no card for %s", n)
 		}
@@ -64,9 +62,11 @@ func TestEveryBasicComponentHasACard(t *testing.T) {
 	}
 }
 
-func TestButtonRefusedWithAction(t *testing.T) {
-	_, errs := Validate(card(`{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"Go"}`), attOpts)
-	mustRefuse(t, errs, "event", "/0/createSurface/components/0/action/event")
+func TestButtonWithEventAction(t *testing.T) {
+	_, errs := Validate(card(`{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go","context":{"a":1}}}},{"id":"t","component":"Text","text":"Go"}`), attOpts)
+	if len(errs) > 0 {
+		t.Fatalf("event action refused: %v", errs)
+	}
 }
 
 func mustRefuse(t *testing.T, errs Errors, contains, path string) {
@@ -325,7 +325,6 @@ func TestSeveralMessagesRefused(t *testing.T) {
 		{"update brings a remote image", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"Image","url":"https://t.example/a.png"}]`)}, "remote media is refused"},
 		{"update brings an orphan", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"o","component":"Text","text":"x"}]`)}, "not reachable"},
 		{"update brings a javascript link", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[`+strings.Replace(btn("javascript:x"), `"id":"t"`, `"id":"t"`, 1)+`]`)}, "only https and http"},
-		{"update brings an event", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"x"}}},{"id":"t","component":"Text","text":"Go"}]`)}, "event"},
 		{"update brings password field", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"TextField","label":"p","value":"","variant":"obscured"}]`)}, "password"},
 		{"deep data model", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateDataModel", `"value":`+strings.Repeat(`{"a":`, 40)+`1`+strings.Repeat(`}`, 40))}, "deeper"},
 		{"bad data path", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateDataModel", `"path":"/a~2","value":1`)}, "path"},
@@ -377,4 +376,39 @@ func TestErrorsPointAtTheMessageTheComponentCameFrom(t *testing.T) {
 	// Whole-card problems say so.
 	_, errs = Validate([]json.RawMessage{create(`,"components":[{"id":"r","component":"Text","text":"x"}]`), upd("updateComponents", `"components":[{"id":"q","component":"Text","text":"y"}]`)}, attOpts)
 	mustRefuse(t, errs, "finished card", "")
+}
+
+func TestOpenURLInsideAFormatStringExpression(t *testing.T) {
+	fs := func(v string) string { return `{"@call":"formatString","args":{"value":` + v + `}}` }
+	refused := map[string]string{
+		"text":    `{"id":"root","component":"Text","text":` + fs(`"Hi ${openUrl(url: 'https://example.com')}"`) + `}`,
+		"label":   `{"id":"root","component":"TextField","label":` + fs(`"${openUrl(url: 'https://example.com')}"`) + `,"value":""}`,
+		"spacing": `{"id":"root","component":"Text","text":` + fs(`"a ${ openUrl (url: 'https://example.com')}"`) + `}`,
+		"nested":  `{"id":"root","component":"Text","text":` + fs(`"${ upper(value: openUrl(url: 'https://example.com')) }"`) + `}`,
+		"button address": `{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"openUrl","args":{"url":` +
+			fs(`"https://x.example/${openUrl(url: 'https://example.com')}"`) + `}}}},{"id":"t","component":"Text","text":"Go"}`,
+	}
+	for name, c := range refused {
+		t.Run("refused "+name, func(t *testing.T) {
+			_, errs := Validate(card(c), attOpts)
+			mustRefuse(t, errs, "openUrl", "")
+			for _, e := range errs {
+				if e.Path == "" {
+					t.Errorf("error without a path: %+v", e)
+				}
+			}
+		})
+	}
+	ok := map[string]string{
+		"escaped":      `{"id":"root","component":"Text","text":` + fs(`"Write \\${openUrl(url: 'x')} to call it"`) + `}`,
+		"ordinary":     `{"id":"root","component":"Text","text":` + fs(`"Use openUrl(x) from a button, ${/name}"`) + `}`,
+		"plain string": `{"id":"root","component":"Text","text":"openUrl is a function"}`,
+	}
+	for name, c := range ok {
+		t.Run("accepted "+name, func(t *testing.T) {
+			if _, errs := Validate(card(c), attOpts); len(errs) > 0 {
+				t.Fatalf("refused: %v", errs)
+			}
+		})
+	}
 }

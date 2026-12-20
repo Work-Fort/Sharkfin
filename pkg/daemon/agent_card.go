@@ -77,6 +77,8 @@ func applyAgentCard(store domain.Store, metadata *string, raw json.RawMessage, b
 		}
 	}
 	cb, _ := json.Marshal(card)
+	// The card says which revision it is, so a client acts on the one it saw.
+	cb = domain.CardWithRevision(cb, 1)
 	obj[domain.AgentCardKey] = cb
 	out, _ := json.Marshal(obj)
 	s := string(out)
@@ -101,4 +103,43 @@ func writeCardError(w http.ResponseWriter, err error) {
 	log.Error("rest: apply a2ui card", "err", err)
 	w.WriteHeader(http.StatusInternalServerError)
 	_, _ = w.Write([]byte(`{"error":"send message failed"}` + "\n"))
+}
+
+// applyCardFor stores who may act on the card sent in metadata. Names are
+// usernames, with an optional leading "@"; none means anyone who can post.
+func applyCardFor(store domain.Store, metadata *string, names []string) (*string, error) {
+	if len(names) == 0 {
+		return metadata, nil
+	}
+	if _, ok := metadataCard(metadata); !ok {
+		return nil, errors.New("for needs a2ui: it limits who may act on a card")
+	}
+	var list []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		n = strings.TrimPrefix(strings.TrimSpace(n), "@")
+		if n == "" || len(n) > 64 {
+			return nil, errors.New("for: each name must be a username of 1 to 64 characters")
+		}
+		if !seen[n] {
+			seen[n] = true
+			list = append(list, n)
+			// A typo would make a card nobody can act on.
+			if _, err := store.GetIdentityByUsername(n); err != nil {
+				return nil, fmt.Errorf("for: unknown user %q", n)
+			}
+		}
+	}
+	if len(list) > 50 {
+		return nil, errors.New("for: at most 50 names")
+	}
+	obj := map[string]json.RawMessage{}
+	if metadata != nil {
+		_ = json.Unmarshal([]byte(*metadata), &obj)
+	}
+	b, _ := json.Marshal(list)
+	obj[domain.CardForKey] = b
+	out, _ := json.Marshal(obj)
+	s := string(out)
+	return &s, nil
 }

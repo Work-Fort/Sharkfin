@@ -1,0 +1,26 @@
+{
+  "plain": ["Approve", "Yes, go ahead", "No thanks.", "Send it", "Ship v2 now", "Done"],
+  "markdown": [
+    "[Approve](https://evil.example/x)",
+    "**No**",
+    "# Yes",
+    "`ok`",
+    "_ok_",
+    "~~ok~~",
+    "> quoted",
+    "- item",
+    "1. first",
+    "![pic](https://evil.example/p.png)",
+    "<b>ok</b>",
+    "https://evil.example/x",
+    "www.evil.example",
+    "@kazw",
+    "#general",
+    "a | b",
+    "back\\slash",
+    "Tom &amp; Jerry",
+    "two\nlines",
+    "    indented",
+    "---"
+  ]
+}

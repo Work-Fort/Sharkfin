@@ -713,6 +713,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		ReplyTo []string `json:"reply_to"`
 		// A2UI is a card of A2UI v1.0 messages (see applyAgentCard).
 		A2UI json.RawMessage `json:"a2ui"`
+		// For limits who may act on the card (a2ui).
+		For []string `json:"for"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
@@ -759,10 +761,15 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		writeCardError(w, err)
 		return
 	}
+	if metadataStr, err = applyCardFor(h.store, metadataStr, req.For); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if metadataStr, err = domain.ApplyReplyToForSender(h.store, metadataStr, req.ReplyTo, identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	metadataStr = stampCardReaders(metadataStr, identity)
 
 	sentAt := time.Now()
 	var mentionIDs, mentionUsernames, unresolved []string
@@ -787,6 +794,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		Metadata:           metadataStr,
 		AttachmentIDs:      req.AttachmentIDs,
 		IdempotencyKey:     req.IdempotencyKey,
+		Card:               newCardFor(h.store, metadataStr, identity),
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrIdempotencyKeyConflict) {

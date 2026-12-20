@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A card an agent sent: the strict Voidable A2UI surface of the message's `a2ui_card`, or its plain text if it can't
-// be shown. Part 1 is display only: the server refuses actions, so nothing here sends anything back.
+// be shown. A button that sends an event goes back to the agent as a reply under the person's name; what they typed
+// (the data model) goes only to the agent and to whoever gets its replies, never into the channel.
 import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
 import type { Attachment } from '@workfort/sharkfin-client';
@@ -13,6 +14,9 @@ import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from '
 import { loadQuestionSurface } from './question-card';
 import { voidEvents } from '../lib/void-events';
 import { safeLinkUrl } from '../lib/agent-card';
+import { getClient } from '../client';
+import { SharkfinError } from '@workfort/sharkfin-client';
+import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
 
 type SurfaceElement = HTMLElement & {
   payload: unknown;
@@ -35,6 +39,15 @@ export interface AgentCardProps {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  /** The channel and per-channel number of the message, which actions are sent to. */
+  channel?: string;
+  seq?: number;
+  /** Who sent the card, who gets the replies to it (`reply_to`) and who may act on it (`for`; empty: anyone). */
+  senderName?: string;
+  /** The reply handles saved with the card as readers of its input; null for a card sent before they were saved. */
+  readers?: string[] | null;
+  forUsers?: string[];
+  currentUsername?: string;
   /** Told when the card can't be shown, so its files can be listed as ordinary attachments. */
   onFailedChange?: (failed: boolean) => void;
 }
@@ -46,6 +59,16 @@ export function AgentCard(props: AgentCardProps) {
   /** An address a button of the card wants to open, shown in full until the person agrees or cancels. */
   const [pendingUrl, setPendingUrl] = createSignal<string | null>(null);
   let prompt: HTMLDivElement | undefined;
+  /** What a click wants to post under the person's name, shown in full until they agree or cancel. */
+  type PendingAction = { clickId: string; message: unknown; dataModel: unknown; text: string; bound: boolean };
+  const [pendingAction, setPendingAction] = createSignal<PendingAction | null>(null);
+  /** The result of the last click, shown below the card. */
+  const [notice, setNotice] = createSignal<{ kind: 'error' | 'ok'; text: string } | null>(null);
+  /** A click whose answer is missing (timeout, connection lost): "Try again" sends the same click ID, so it counts once. */
+  const [retry, setRetry] = createSignal<{ a: PendingAction; confirmed?: string } | null>(null);
+  const [sending, setSending] = createSignal(false);
+  const mayAct = () => !props.forUsers?.length || (!!props.currentUsername && props.forUsers.includes(props.currentUsername));
+  const hasEvents = createMemo(() => cardHasEvents(props.card));
   /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
   let opener: HTMLElement | null = null;
   const deepActive = (): HTMLElement | null => {
@@ -70,6 +93,71 @@ export function AgentCard(props: AgentCardProps) {
   const setFailed = (v: boolean) => {
     setFailedState(v);
     props.onFailedChange?.(v);
+  };
+
+  /** Sends the action and tells the person how it went. One click counts once: a retry sends the same click ID. */
+  async function sendAction(a: PendingAction, confirmedText?: string): Promise<void> {
+    if (sending() || props.channel === undefined || props.seq === undefined) return;
+    setSending(true);
+    setNotice(null);
+    setRetry(null);
+    try {
+      const res = await getClient().cardAction(
+        { channel: props.channel, seq: props.seq },
+        { revision: props.card.revision, clickId: a.clickId, action: a.message, dataModel: a.dataModel, confirmedText },
+      );
+      setNotice({ kind: 'ok', text: res.repeat ? 'Already sent.' : 'Sent to the agent.' });
+    } catch (e) {
+      const err = e as SharkfinError;
+      if (err.status === undefined && err.body?.error === 'confirmation_required') {
+        // The server wants the person to see the text first (a text the card fixed, which the app had not worked out).
+        const text = typeof err.body.text === 'string' ? err.body.text : a.text;
+        setPendingAction({ ...a, text });
+      } else if (err.body && err.body.latest_revision !== undefined) {
+        setNotice({ kind: 'error', text: err.body.closed ? 'This card is closed.' : 'The card was updated: look at it again before you act.' });
+      } else if (err instanceof SharkfinError) {
+        setNotice({ kind: 'error', text: err.serverMessage });
+      } else {
+        // No answer: the server may have counted the click. The same click ID can be sent again.
+        setRetry({ a, confirmed: confirmedText });
+        setNotice({ kind: 'error', text: 'No answer from the server. It may have been sent: "Try again" counts the click once.' });
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** A click on a button: post at once when the text is the button's own label, else show the text first. */
+  function onMessage(detail: { message?: Record<string, unknown>; dataModel?: unknown }): boolean {
+    const act = detail.message?.action as Record<string, unknown> | undefined;
+    if (!act) return false;
+    if (!mayAct()) {
+      setNotice({ kind: 'error', text: `This card is for ${props.forUsers!.map((u) => '@' + u).join(', ')}: you can't act on it.` });
+      return true;
+    }
+    if (sending() || pendingAction()) return true; // a double click sends once
+    setRetry(null);
+    const decided = actionText(props.card, act);
+    if (!decided) {
+      setNotice({ kind: 'error', text: 'This button does nothing.' });
+      return true;
+    }
+    const a: PendingAction = { clickId: newClickId(), message: detail.message, dataModel: detail.dataModel, text: decided.text, bound: decided.bound };
+    if (decided.needsConfirm) {
+      opener = deepActive();
+      setPendingAction(a);
+    } else void sendAction(a);
+    return true;
+  }
+  createEffect(pendingAction, (a) => {
+    if (!a) return;
+    queueMicrotask(() => prompt?.querySelector<HTMLElement>('[data-action="cancel-post"]')?.focus());
+  });
+  const closeAction = () => {
+    setPendingAction(null);
+    const back = opener;
+    opener = null;
+    if (back?.isConnected) back.focus();
   };
 
   const mediaIds = createMemo(() =>
@@ -156,6 +244,11 @@ export function AgentCard(props: AgentCardProps) {
             setPendingUrl(url);
           }
         });
+        // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
+        el.addEventListener('void-a2ui-message', (e) => {
+          const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
+          if (handled) e.preventDefault();
+        });
         el.addEventListener('void-a2ui-error', () => setFailed(true));
         el.payload = props.card.messages;
         host.appendChild(el);
@@ -168,7 +261,88 @@ export function AgentCard(props: AgentCardProps) {
   return (
     <div class="sf-agent-card" data-agent-card-state={failed() ? 'failed' : ready() ? 'ready' : 'loading'}>
       <Show when={failed() || !ready()}>{props.fallback}</Show>
-      <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} />
+      <Show when={hasEvents() && ready() && !failed()}>
+        <Show
+          when={mayAct()}
+          fallback={<div class="sf-agent-card__note" data-testid="agent-card-for">This card is for {props.forUsers!.map((u) => '@' + u).join(', ')}.</div>}
+        >
+          <div class="sf-agent-card__note" data-testid="agent-card-readers">
+            {readersNotice(props.senderName ?? 'the agent', props.readers ?? null)}
+          </div>
+        </Show>
+      </Show>
+      <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} data-sending={sending() ? 'true' : undefined} />
+      <Show when={pendingAction()}>
+        {(a) => (
+          <div
+            ref={prompt}
+            class="sf-agent-card__open"
+            role="group"
+            aria-label="Post as you"
+            data-testid="agent-card-confirm"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                closeAction();
+              }
+            }}
+          >
+            <span class="sf-agent-card__open-label">This will post, under your name:</span>
+            <Show
+              when={cleanText(a().text) !== ''}
+              fallback={
+                <span class="sf-agent-card__note" data-testid="agent-card-confirm-empty">
+                  The text is empty: there is nothing to post.
+                </span>
+              }
+            >
+              <q class="sf-agent-card__open-url sf-agent-card__open-text" data-testid="agent-card-confirm-text">{cleanText(a().text)}</q>
+            </Show>
+            <div class="sf-agent-card__open-actions">
+              <void-button size="sm" variant="outline" data-action="cancel-post" ref={voidEvents('void-button', { 'void-click': closeAction })}>
+                Cancel
+              </void-button>
+              <Show when={cleanText(a().text) !== ''}>
+                <void-button
+                  size="sm"
+                  variant="filled"
+                  data-action="confirm-post"
+                  disabled={sending()}
+                  ref={voidEvents('void-button', {
+                    'void-click': () => {
+                      const cur = pendingAction();
+                      closeAction();
+                      if (cur) void sendAction(cur, cleanText(cur.text));
+                    },
+                  })}
+                >
+                  Post
+                </void-button>
+              </Show>
+            </div>
+          </div>
+        )}
+      </Show>
+      <Show when={notice()}>
+        {(n) => (
+          <div class="sf-agent-card__note" role={n().kind === 'error' ? 'alert' : 'status'} data-testid="agent-card-notice" data-kind={n().kind}>
+            {n().text}
+            <Show when={retry()}>
+              {(r) => (
+                <void-button
+                  size="sm"
+                  variant="outline"
+                  data-action="retry-action"
+                  disabled={sending()}
+                  ref={voidEvents('void-button', { 'void-click': () => void sendAction(r().a, r().confirmed) })}
+                >
+                  Try again
+                </void-button>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
       <Show when={pendingUrl()}>
         {(url) => (
           <div

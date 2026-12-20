@@ -112,6 +112,31 @@ type MessageStore interface {
 	// checklist, all in one transaction. It returns ErrPromptAnswered,
 	// storing nothing, when the checklist is already locked.
 	ToggleChecklistItem(t ChecklistToggle) (ChecklistToggleResult, error)
+	// GetCardRevision returns a revision of a message's card (0 is the
+	// latest), or ErrCardRevisionNotFound.
+	GetCardRevision(messageID int64, revision int) (*CardRevision, error)
+	// EnsureCardRevision stores revision 1 (and the readers) of a card sent
+	// before revisions were stored. It does nothing when the card has a
+	// revision already.
+	EnsureCardRevision(messageID int64, card string, readerIDs []string) error
+	// AppendCardRevision stores card as the next revision and makes it the
+	// message's a2ui_card. expected, when > 0, must be the latest revision
+	// (else ErrCardRevisionStale). closed marks a deleteSurface; only a
+	// closing revision is accepted at MaxCardRevisions. It returns the new
+	// revision.
+	AppendCardRevision(messageID int64, expected int, card string, closed bool) (int, error)
+	// RecordCardAction stores an action and posts its reply in one
+	// transaction. A repeat of (message, actor, click ID) is answered first
+	// with the stored action; otherwise a revision other than the latest
+	// returns a *StaleCardError and a closed card ErrCardClosed.
+	RecordCardAction(in CardActionInput) (CardActionResult, error)
+	// GetCardAction returns the stored action, with its private payload.
+	GetCardAction(id int64) (*CardAction, error)
+	// GetCardActionByClick returns an actor's earlier action with clickID.
+	GetCardActionByClick(messageID int64, actorID, clickID string) (*CardAction, error)
+	// IsCardReader reports whether identityID was saved as a reader of the
+	// card's action payloads when it was sent.
+	IsCardReader(messageID int64, identityID string) (bool, error)
 	// ListChecklistState returns the item states of a checklist message.
 	ListChecklistState(messageID int64) ([]ChecklistItemState, error)
 	// ListPromptResponses returns the answers to a message, oldest first.

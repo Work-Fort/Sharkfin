@@ -23,6 +23,7 @@ export type {
   AskResult,
   PromptResponse,
   AnswerResult,
+  CardActionResult,
   ChecklistItemState,
   ChecklistUpdate,
   Message,
