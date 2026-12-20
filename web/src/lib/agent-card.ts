@@ -20,7 +20,41 @@ export function parseAgentCard(metadata: MessageMetadata | undefined | null): Ag
   if (typeof raw.surfaceId !== 'string' || !Array.isArray(raw.messages) || raw.messages.length !== 1) return null;
   const m = raw.messages[0] as { version?: unknown; createSurface?: unknown } | null;
   if (!m || m.version !== '1.0' || !m.createSurface || typeof m.createSurface !== 'object') return null;
+  // A card stored before the server refused it, or one that bypassed the server: never drawn, so the link
+  // prompt can't appear without a click.
+  if (opensWithoutClick(raw.messages)) return null;
   return { surfaceId: raw.surfaceId, messages: raw.messages };
+}
+
+/**
+ * True when a card calls openUrl anywhere but as a Button's `action.functionCall`. Only a click may open the
+ * link prompt, so a card that calls it as a value (a Text, a label, a check) is not shown.
+ */
+export function opensWithoutClick(messages: unknown[]): boolean {
+  let bad = false;
+  const walk = (v: unknown, allowed: unknown): void => {
+    if (bad) return;
+    if (Array.isArray(v)) {
+      for (const x of v) walk(x, null);
+    } else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if (o['@call'] === 'openUrl' && v !== allowed) {
+        bad = true;
+        return;
+      }
+      const isButton = o.component === 'Button';
+      const action = isButton && o.action && typeof o.action === 'object' ? (o.action as Record<string, unknown>) : null;
+      const fc = action?.functionCall;
+      for (const [k, x] of Object.entries(o)) {
+        if (k === 'action' && action) {
+          // The call itself is allowed; what is inside its arguments is not.
+          for (const [ak, ax] of Object.entries(action)) walk(ax, ak === 'functionCall' ? fc : null);
+        } else walk(x, null);
+      }
+    }
+  };
+  walk(messages, null);
+  return bad;
 }
 
 /** IDs of the attachments a card shows (`attachment:<id>`), so the message does not list them twice. */
