@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach } from 'vitest';
-import { formatVideoTime, insertAtSelection, loadNote, saveNote, clearNote } from '../../src/lib/question-note';
+import { formatVideoTime, insertAtSelection, loadNote, saveNote, clearNote, MAX_NOTE_BYTES, noteBytes, noteLimit } from '../../src/lib/question-note';
 import { resetDrafts } from '../../src/lib/drafts';
 
 describe('formatVideoTime', () => {
@@ -45,5 +45,29 @@ describe('note drafts', () => {
     saveNote(6, '');
     expect(loadNote(6)).toBe('');
     expect(loadNote(undefined)).toBe('');
+  });
+});
+
+describe('note limit', () => {
+  it('counts UTF-8 bytes of the trimmed text, as the server does', () => {
+    expect(noteBytes('')).toBe(0);
+    expect(noteBytes('  abc \n')).toBe(3);
+    expect(noteBytes('é')).toBe(2);
+    expect(noteBytes('😀')).toBe(4);
+  });
+  it('shows nothing until 90% of the limit', () => {
+    expect(noteLimit('x'.repeat(100)).show).toBe(false);
+    expect(noteLimit('x'.repeat(Math.ceil(MAX_NOTE_BYTES * 0.9) - 1)).show).toBe(false);
+    const near = noteLimit('x'.repeat(Math.ceil(MAX_NOTE_BYTES * 0.9)));
+    expect(near.show).toBe(true);
+    expect(near.over).toBe(false);
+    expect(near.left).toBe(MAX_NOTE_BYTES - Math.ceil(MAX_NOTE_BYTES * 0.9));
+  });
+  it('is over only past the limit', () => {
+    expect(noteLimit('x'.repeat(MAX_NOTE_BYTES)).over).toBe(false);
+    const over = noteLimit('x'.repeat(MAX_NOTE_BYTES + 1));
+    expect(over.over).toBe(true);
+    expect(over.left).toBe(-1);
+    expect(noteLimit('é'.repeat(MAX_NOTE_BYTES / 2 + 1)).over).toBe(true);
   });
 });

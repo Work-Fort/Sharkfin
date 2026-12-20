@@ -43,3 +43,16 @@ export const saveNote = (messageId: number | undefined, text: string): void => {
 export const clearNote = (messageId: number | undefined): void => {
   if (messageId != null) clearDraft(KEY_PREFIX + messageId);
 };
+
+/** The longest note the server takes, in UTF-8 bytes after trimming: `MaxPromptOtherLen` in pkg/domain/prompt.go. */
+export const MAX_NOTE_BYTES = 65536;
+
+const encoder = new TextEncoder();
+/** The size of a note as the server counts it: UTF-8 bytes of the trimmed text. */
+export const noteBytes = (text: string): number => encoder.encode(text.trim()).length;
+
+/** How much of the limit a note uses: `show` from 90% of it, `over` past it, `left` the bytes remaining (negative when over). */
+export function noteLimit(text: string): { left: number; over: boolean; show: boolean } {
+  const used = noteBytes(text);
+  return { left: MAX_NOTE_BYTES - used, over: used > MAX_NOTE_BYTES, show: used >= MAX_NOTE_BYTES * 0.9 };
+}

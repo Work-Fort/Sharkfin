@@ -12,7 +12,7 @@ import { parseMarkdown } from '../lib/markdown';
 import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { attachmentKind } from '../lib/attachments';
-import { clearNote, formatVideoTime, insertAtSelection, loadNote, saveNote } from '../lib/question-note';
+import { MAX_NOTE_BYTES, clearNote, formatVideoTime, insertAtSelection, loadNote, noteLimit, saveNote } from '../lib/question-note';
 import { playbackTime } from '../lib/video-pool';
 import {
   ATTACHMENT_SCHEME,
@@ -215,6 +215,12 @@ export function QuestionCard(props: QuestionCardProps) {
   // The unsent note (the free text answer), shared by the card's field and the viewer's: kept per message.
   const [note, setNote] = createSignal(loadNote(props.messageId));
   const hasNote = () => !checklist() && Boolean(props.prompt.other);
+  // How much of the limit the note uses: counted from 90%, and Send is off over it (the text is kept).
+  const limit = createMemo(() => noteLimit(note()));
+  const limitText = () =>
+    limit().over
+      ? `The note is ${-limit().left} bytes over the ${MAX_NOTE_BYTES} byte limit. Shorten it to send; the text is kept.`
+      : `${limit().left} bytes left in the note.`;
   const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
@@ -263,8 +269,9 @@ export function QuestionCard(props: QuestionCardProps) {
     const option = () => galleryOption(p.attachmentId);
     // A video of a question that takes a note: the note is written beside it, as on the card.
     const noteHere = () => hasNote() && allowed() && !response() && kindOf(p.attachmentId) === 'video';
-    let noteField: HTMLInputElement | undefined;
+    let noteField: HTMLElement | undefined;
     let noteFocused = false;
+    const fieldValue = () => nativeInput(noteField)?.value ?? note();
     const multi = () => props.prompt.mode === 'multi';
     const isChosen = () => {
       const o = option();
@@ -275,35 +282,39 @@ export function QuestionCard(props: QuestionCardProps) {
         <div class="sf-gallery-actions" data-question-state={response() ? 'answered' : sending() ? 'sending' : 'open'}>
           <Show when={!response() && noteHere()}>
             <div class="sf-gallery-note">
-              <input
+              <void-input
+                class="sf-gallery-note__field"
+                size="sm"
+                aria-label={otherLabel(props.prompt)}
+                placeholder={otherLabel(props.prompt)}
+                value={note()}
+                disabled={sending()}
                 ref={(el) => {
                   noteField = el;
+                  el.addEventListener('void-input', (e) => changeNote((e as CustomEvent<{ value: string }>).detail.value, true));
+                  el.addEventListener('focusin', () => (noteFocused = true));
                   // Typing is text, not the viewer's keys (play, seek, browse); Escape still closes it.
                   el.addEventListener('keydown', (e) => {
                     if (e.key === 'Escape') return;
                     e.stopPropagation();
                     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                       e.preventDefault();
-                      void answer('other', { other_text: el.value });
+                      void answer('other', { other_text: fieldValue() });
                     }
                   });
                 }}
-                class="sf-gallery-note__field"
-                type="text"
-                aria-label={otherLabel(props.prompt)}
-                placeholder={otherLabel(props.prompt)}
-                autocomplete="off"
-                value={note()}
-                disabled={sending()}
-                onInput={(e) => changeNote(e.currentTarget.value, true)}
-                onFocusIn={() => (noteFocused = true)}
               />
-              <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(noteField ?? null, noteFocused, p.attachmentId)}>
+              <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
                 Insert timestamp
               </void-button>
-              <void-button size="sm" disabled={sending()} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: noteField?.value ?? note() })}>
+              <void-button size="sm" disabled={sending() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
                 Send
               </void-button>
+              <Show when={limit().show}>
+                <span class="sf-gallery-note__limit" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
+                  {limitText()}
+                </span>
+              </Show>
             </div>
           </Show>
           <Show
@@ -615,7 +626,7 @@ export function QuestionCard(props: QuestionCardProps) {
           const t = fieldIn(e);
           if (!t) return;
           const value = (e as CustomEvent<{ value?: string }>).detail?.value ?? (t as HTMLInputElement).value ?? '';
-                if (value !== note()) changeNote(value, false);
+          if (value !== note()) changeNote(value, false);
         };
         el.addEventListener('void-input', typed);
         el.addEventListener('void-change', typed);
@@ -685,15 +696,18 @@ export function QuestionCard(props: QuestionCardProps) {
     },
   );
 
-  // Answered (here, or by the push or history of someone else's answer): the note is no longer wanted.
+  // Answered by this person elsewhere (another tab): the note is no longer wanted. Someone else's answer leaves the
+  // unsent note, shown on the locked card.
   createEffect(
-    () => Boolean(response()),
-    (answered) => {
-      if (!answered) return;
+    () => response(),
+    (r) => {
+      if (!r || !props.currentUsername || r.responder !== props.currentUsername) return;
       clearNote(props.messageId);
       setNote('');
     },
   );
+  // The note of a card someone else answered: kept, shown and copyable, labelled as not sent.
+  const unsent = () => (response() && note().trim() !== '' ? note() : '');
 
   // Not reactive state: setSending(true) is only seen after the next flush, and a second
   // action dispatched before then (a double click) must still be refused.
@@ -708,6 +722,10 @@ export function QuestionCard(props: QuestionCardProps) {
       setError(req.error);
       return;
     }
+    if (name === 'other' && noteLimit(req.otherText ?? '').over) {
+      setError(limitText());
+      return;
+    }
     answering = true;
     // Answered from the open gallery: its button is about to be disabled and then swapped for the badge. Not every
     // viewer keeps focus when a focused child goes (a video's, a caption lent to another picture's viewer), so focus
@@ -718,13 +736,20 @@ export function QuestionCard(props: QuestionCardProps) {
     try {
       const res = await props.onAnswer(props.messageId, req);
       if (checklist()) {
-        // A note leaves the checklist open: clear the field for the next one.
-        surface?.processPayload?.([{ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: '' } }]);
-        if (res?.conflict) setError('This checklist is already closed.');
+        if (res?.conflict) {
+          // Not accepted: the note stays in the field.
+          setError('This checklist is already closed.');
+        } else {
+          // A note leaves the checklist open: clear the field and its draft for the next one.
+          clearNote(props.messageId);
+          setNote('');
+          surface?.processPayload?.([noteModel('')]);
+        }
       } else {
         if (res?.response) setWon(res.response);
         if (res?.conflict) setError('Someone else answered first.');
-        if (res?.response || res?.conflict) {
+        // Only this person's own accepted answer clears the note; after a conflict it stays, shown as not sent.
+        if (res?.response && !res.conflict) {
           clearNote(props.messageId);
           setNote('');
         }
@@ -759,8 +784,15 @@ export function QuestionCard(props: QuestionCardProps) {
   }
   /** Sets the boxes' disabled state, which a payload rebuild alone doesn't change (e.g. on lock). */
   function syncDisabled(): void {
-    if (!checklist() || !surface) return;
+    if (!surface) return;
     const roots: ParentNode[] = [surface, ...(surface.shadowRoot ? [surface.shadowRoot] : [])];
+    // The note's Send is off while the note is over the limit (the text is kept).
+    for (const root of roots) {
+      for (const b of root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')) {
+        if (b.textContent?.trim() === 'Send') b.disabled = limit().over;
+      }
+    }
+    if (!checklist()) return;
     for (const root of roots) {
       for (const box of root.querySelectorAll<HTMLElement & { disabled: boolean }>(`void-checkbox[data-component-id^="${CHECKLIST_ITEM_PREFIX}"]`)) {
         box.disabled = itemDisabled(checklistItemId(props.prompt, box.getAttribute('data-component-id')));
@@ -768,7 +800,7 @@ export function QuestionCard(props: QuestionCardProps) {
     }
   }
   createEffect(
-    () => ({ i: interactive(), p: pending() }),
+    () => ({ i: interactive(), p: pending(), o: limit().over }),
     () => syncDisabled(),
   );
   /** Puts a box back to the stored state (a refused or failed tick). */
@@ -864,6 +896,17 @@ export function QuestionCard(props: QuestionCardProps) {
               : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
             </p>
           )}
+        </Show>
+        <Show when={props.prompt.other && interactive() && limit().show}>
+          <p class="sf-question__note" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
+            {limitText()}
+          </p>
+        </Show>
+        <Show when={unsent()}>
+          <div class="sf-question__unsent" data-unsent-note>
+            <span class="sf-question__note">Your note was not sent:</span>
+            <textarea class="sf-question__unsent-text" readonly rows={3} aria-label="Your note was not sent" value={unsent()} />
+          </div>
         </Show>
         <Show when={error()}>
           <p class="sf-question__error" role="alert">

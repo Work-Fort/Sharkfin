@@ -643,3 +643,138 @@ test('the note row and the viewer controls fit a phone', async ({ page }) => {
   ]) await inViewport(page, el, 'viewer control');
   await shot(page, 'question-video-note-lightbox-phone', true);
 });
+
+// --- Never lose a note (#sharkfin#2360) ---
+
+const TOO_LONG = 'free text must be valid UTF-8 of at most 2000 bytes';
+/** Sets a field's text without typing it (a long note), as input events the card follows. */
+async function setText(field: Locator, text: string): Promise<void> {
+  await field.evaluate((el, value) => {
+    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!) as HTMLInputElement;
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  }, text);
+}
+const sendButton = (page: Page, scope?: Locator) => (scope ?? card(page)).getByRole('button', { name: 'Send', exact: true });
+
+test('a refused send keeps the whole note, and a second Send delivers it', async ({ page }) => {
+  const channel = await askNote(page, 'Long note question');
+  let refuse = true;
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === 'a2ui_respond' && refuse) {
+        refuse = false;
+        ws.send(JSON.stringify({ type: 'a2ui_respond', ref: msg.ref, ok: false, d: { message: TOO_LONG } }));
+        return;
+      }
+      server.send(raw);
+    });
+    server.onMessage((raw) => ws.send(raw));
+  });
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  const note = Array.from({ length: 150 }, (_, i) => `line ${i} at 0:${String(i % 60).padStart(2, '0')} needs a cut`).join(' ');
+  expect(note.length).toBeGreaterThan(4000);
+  await setText(noteField(page), note);
+  await sendButton(page).click();
+  await expect(card(page).getByRole('alert')).toContainText(TOO_LONG);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await expect.poll(async () => (await fieldState(noteField(page))).value).toBe(note);
+  // Editable, and sent again.
+  await noteField(page).press('End');
+  await page.keyboard.type(' end');
+  await sendButton(page).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page).getByRole('status')).toContainText('end');
+  await expect(card(page).getByRole('status')).toContainText('line 149 at 0:29 needs a cut');
+});
+
+test('the counter shows from 90% of the limit, and over it Send is off and the text stays', async ({ page }) => {
+  const channel = await askNote(page, 'Counter question');
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  const counter = card(page).locator('p[data-note-counter]');
+  await setText(noteField(page), 'x'.repeat(1000));
+  await expect(counter).toHaveCount(0);
+  await expect(sendButton(page)).toBeEnabled();
+  await setText(noteField(page), 'x'.repeat(60000));
+  await expect(counter).toContainText('5536 bytes left');
+  await expect(sendButton(page)).toBeEnabled();
+  // At the limit: still sendable. Bytes, not characters: 'é' is two.
+  await setText(noteField(page), 'é'.repeat(32768));
+  await expect(counter).toContainText('0 bytes left');
+  await expect(sendButton(page)).toBeEnabled();
+  const over = 'é'.repeat(32768) + 'x';
+  await setText(noteField(page), over);
+  await expect(counter).toContainText('1 bytes over');
+  await expect(sendButton(page)).toBeDisabled();
+  await expect.poll(async () => (await fieldState(noteField(page))).value.length).toBe(over.length);
+  // Enter doesn't send it either.
+  await noteField(page).press('Enter');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  // The viewer says the same and keeps Send off.
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  await expect(lightbox(page).locator('[data-note-counter]')).toContainText('1 bytes over');
+  await expect(sendButton(page, lightbox(page))).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(lightbox(page)).toHaveCount(0);
+  // Shortened: Send is on and delivers the exact text.
+  const fits = 'é'.repeat(32768);
+  await setText(noteField(page), fits);
+  await expect(sendButton(page)).toBeEnabled();
+  await sendButton(page).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+});
+
+test('someone else answered first: the unsent note stays visible and copyable, labelled as not sent', async ({ page }) => {
+  const channel = await askNote(page, 'Race question');
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  await noteField(page).fill('my careful note at 0:42');
+  // The asker resolves it from elsewhere before this person sends.
+  const asked = await request('history', { channel }, tokens().answerer);
+  const q = [...asked.messages].reverse().find((m: { prompt?: unknown; metadata?: unknown }) => JSON.stringify(m).includes('a2ui_prompt'));
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages/${q.seq}/a2ui-resolve`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-asker-${test.info().project.name}` }),
+  });
+  expect(res.ok, `resolve ${res.status}`).toBe(true);
+  // The push locks the card; the note is still shown, as not sent.
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  const unsent = card(page).locator('[data-unsent-note]');
+  await expect(unsent).toContainText('not sent');
+  await expect(unsent.locator('textarea')).toHaveValue('my careful note at 0:42');
+  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).toContain('my careful note');
+});
+
+test('a send that loses the race keeps the note too', async ({ page }) => {
+  const channel = await askNote(page, 'Race on send');
+  // The push of the other answer is held back: the person's own Send finds the card answered.
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((raw) => server.send(raw));
+    server.onMessage((raw) => {
+      if (String(raw).includes('a2ui.responded')) return;
+      ws.send(raw);
+    });
+  });
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  await noteField(page).fill('lost the race');
+  const asked = await request('history', { channel }, tokens().answerer);
+  const q = [...asked.messages].reverse().find((m: unknown) => JSON.stringify(m).includes('a2ui_prompt'));
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages/${q.seq}/a2ui-resolve`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-asker-${test.info().project.name}` }),
+  });
+  expect(res.ok).toBe(true);
+  await sendButton(page).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page).locator('[data-unsent-note] textarea')).toHaveValue('lost the race');
+});
