@@ -77,6 +77,8 @@ func applyAgentCard(store domain.Store, metadata *string, raw json.RawMessage, b
 		}
 	}
 	cb, _ := json.Marshal(card)
+	// The card says which revision it is, so a client acts on the one it saw.
+	cb = domain.CardWithRevision(cb, 1)
 	obj[domain.AgentCardKey] = cb
 	out, _ := json.Marshal(obj)
 	s := string(out)

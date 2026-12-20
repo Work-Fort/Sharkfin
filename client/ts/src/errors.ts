@@ -11,6 +11,8 @@ export class SharkfinError extends Error {
     public readonly serverMessage: string,
     public readonly status?: number,
     public readonly retryAfter?: number,
+    /** The server's JSON reply body when it sent more than a message (e.g. the latest card of a 409). */
+    public readonly body?: Record<string, unknown>,
   ) {
     super(`sharkfin: ${serverMessage}`);
     this.name = "SharkfinError";

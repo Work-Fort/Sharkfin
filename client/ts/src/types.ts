@@ -596,3 +596,16 @@ export interface AnswerResult {
   noteMessageId?: number;
   noteSeq?: number;
 }
+
+/** The result of acting on an agent's card. It never holds what the person typed. */
+export interface CardActionResult {
+  actionId: number;
+  messageId: number;
+  seq: number;
+  channel: string;
+  revision: number;
+  replyId?: number;
+  replySeq?: number;
+  /** True when this click had been counted before: nothing new was posted. */
+  repeat?: boolean;
+}

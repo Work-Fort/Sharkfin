@@ -27,6 +27,7 @@ import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
+import { cardActionMark, cardFor } from '../lib/card-action';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
 import { CommandCard } from './command-card';
 import { parseCommandCard, resultFromCard } from '../lib/commands';
@@ -295,6 +296,7 @@ export function Message(props: MessageProps) {
     return targets.length > 0 && !(targets.length === 1 && targets[0].toLowerCase() === props.from.toLowerCase());
   });
   const agentCard = createMemo(() => parseAgentCard(props.metadata));
+  const cardMark = createMemo(() => cardActionMark(props.metadata));
   // A card that can't be shown falls back to its text, so its files are listed as ordinary attachments.
   const [agentCardFailed, setAgentCardFailed] = createSignal(false);
   const questionMedia = createMemo(
@@ -562,6 +564,13 @@ export function Message(props: MessageProps) {
             {renderTimestamp()}
           </div>
         </Show>
+        <Show when={cardMark()}>
+          {(m) => (
+            <div class="sf-card-mark" data-testid="card-action-mark" title={`This text was written by the card's agent (card #${props.channel ?? ''}#${m().seq}, revision ${m().revision}). It was not typed by ${props.from}.`}>
+              From a card · #{props.channel}#{m().seq} · written by the card, not typed by {props.from}
+            </div>
+          )}
+        </Show>
         <Show
           when={alert()}
           fallback={
@@ -575,6 +584,12 @@ export function Message(props: MessageProps) {
                       refreshLink={props.refreshLink}
                       group={`message-${props.messageId ?? fallbackKey}`}
                       sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+                      channel={props.channel}
+                      seq={props.messageSeq ?? props.messageId}
+                      senderName={props.from}
+                      replyTo={replyTo()}
+                      forUsers={cardFor(props.metadata)}
+                      currentUsername={props.currentUsername}
                       renderText={renderRichText}
                       renderCode={renderEntityCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}

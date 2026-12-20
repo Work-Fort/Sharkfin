@@ -20,6 +20,7 @@ import type {
   AskOptions,
   AskResult,
   AnswerResult,
+  CardActionResult,
   ChecklistItemState,
   ChecklistUpdate,
   Prompt,
@@ -210,8 +211,10 @@ export class SharkfinClient extends Emitter {
         if (pending) {
           this.pending.delete(env.ref);
           if (env.ok === false) {
-            const d = env.d as { message: string } | null;
-            pending.reject(new SharkfinError(d?.message ?? "unknown error"));
+            const d = env.d as { message?: string; error?: string } | null;
+            pending.reject(
+              new SharkfinError(d?.message ?? d?.error ?? "unknown error", undefined, undefined, d ?? undefined),
+            );
           } else {
             pending.resolve(env.d);
           }
@@ -854,6 +857,33 @@ export class SharkfinClient extends Emitter {
     if (answer.otherText !== undefined) d.other_text = answer.otherText;
     const data = (await this.request("a2ui_respond", d)) as unknown;
     return toAnswerResult(data);
+  }
+
+  /**
+   * Act on an agent's card: the spec's `action` message (as `void-a2ui-message` delivers it). `revision` is the
+   * revision the person saw and `clickId` is the same for a retry of one click. The server answers with the action's
+   * ID (never what was typed) and posts the reply that wakes the agent. Refusals carry a `body`: 409 the latest
+   * card, 422 `confirmation_required` with the text to show first.
+   */
+  async cardAction(
+    target: MessageTarget,
+    req: {
+      revision: number;
+      clickId: string;
+      action: unknown;
+      dataModel?: unknown;
+      confirmedText?: string;
+    },
+  ): Promise<CardActionResult> {
+    const d: Record<string, unknown> = {
+      ...reactionTarget(target),
+      revision: req.revision,
+      click_id: req.clickId,
+      action: req.action,
+    };
+    if (req.dataModel !== undefined) d.dataModel = req.dataModel;
+    if (req.confirmedText !== undefined) d.confirmed_text = req.confirmedText;
+    return toCamel<CardActionResult>(await this.request("a2ui_card_action", d));
   }
 
   /**

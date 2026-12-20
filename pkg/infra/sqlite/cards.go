@@ -94,6 +94,7 @@ func (s *Store) AppendCardRevision(messageID int64, expected int, card string, c
 		return 0, domain.ErrCardRevisionLimit
 	}
 	next := latest.Revision + 1
+	card = string(domain.CardWithRevision([]byte(card), next))
 	if _, err := tx.Exec("INSERT INTO message_card_revisions (message_id, revision, card, closed) VALUES (?, ?, ?, ?)", messageID, next, card, closed); err != nil {
 		return 0, fmt.Errorf("store card revision: %w", err)
 	}
