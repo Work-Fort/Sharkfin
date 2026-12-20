@@ -816,7 +816,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if metadata, err = domain.ApplyReplyTo(metadata, d.ReplyTo); err != nil {
+	if metadata, err = domain.ApplyReplyToForSender(h.store, metadata, d.ReplyTo, sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

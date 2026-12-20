@@ -158,3 +158,60 @@ func ApplyReplyTo(metadata *string, replyTo []string) (*string, error) {
 	}
 	return &out, nil
 }
+
+// HeldHandleLister lists the exclusive handles an identity holds.
+type HeldHandleLister interface {
+	ListHeldHandles(identityID string) ([]string, error)
+}
+
+// PickHandle chooses the one handle to use as reply_to: the one named like
+// the channel, else the first by name (case-insensitive).
+func PickHandle(handles []string, channelName string) string {
+	best := ""
+	for _, h := range handles {
+		if strings.EqualFold(h, channelName) {
+			return h
+		}
+		if best == "" || strings.ToLower(h) < strings.ToLower(best) {
+			best = h
+		}
+	}
+	return best
+}
+
+// ApplyReplyToForSender is ApplyReplyTo plus a default: when no reply_to was
+// given, an agent sender in a non-DM channel gets the exclusive handle it
+// holds right now as reply_to. A failed lookup is reported through onErr and
+// the message is sent without reply_to.
+func ApplyReplyToForSender(store HeldHandleLister, metadata *string, replyTo []string, sender *Identity, ch *Channel, onErr func(error)) (*string, error) {
+	out, err := ApplyReplyTo(metadata, replyTo)
+	if err != nil || sender == nil || ch == nil || store == nil {
+		return out, err
+	}
+	if sender.Type != "agent" || ch.Type == "dm" || len(ParseReplyToPtr(out)) > 0 {
+		return out, nil
+	}
+	handles, lerr := store.ListHeldHandles(sender.ID)
+	if lerr != nil {
+		if onErr != nil {
+			onErr(lerr)
+		}
+		return out, nil
+	}
+	h := PickHandle(handles, ch.Name)
+	if h == "" {
+		return out, nil
+	}
+	base := ""
+	if out != nil {
+		base = *out
+	}
+	merged, merr := MergeReplyToMetadata(base, []string{h})
+	if merr != nil {
+		if onErr != nil {
+			onErr(merr)
+		}
+		return out, nil
+	}
+	return &merged, nil
+}

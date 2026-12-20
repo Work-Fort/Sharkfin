@@ -1892,3 +1892,39 @@ func TestTemporaryChannelWatches(t *testing.T) {
 	require.Zero(t, n)
 	require.Equal(t, domain.NotifyAll, level())
 }
+
+func TestListHeldHandles(t *testing.T) {
+	s := newTestStore(t)
+	aID := upsertIdentity(t, s, "uuid-held-a", "held-a")
+	bID := upsertIdentity(t, s, "uuid-held-b", "held-b")
+
+	got, err := s.ListHeldHandles(aID)
+	require.NoError(t, err)
+	require.Empty(t, got)
+
+	for _, slug := range []string{"zeta", "alpha"} {
+		_, _, err = s.ClaimHandle(slug, aID)
+		require.NoError(t, err)
+	}
+	_, err = s.CreateMentionGroup("team", aID)
+	require.NoError(t, err)
+	g, err := s.GetMentionGroup("team")
+	require.NoError(t, err)
+	require.NoError(t, s.AddMentionGroupMember(g.ID, aID))
+
+	got, err = s.ListHeldHandles(aID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"alpha", "zeta"}, got, "broadcast groups are not handles")
+
+	_, _, err = s.ClaimHandle("alpha", bID)
+	require.NoError(t, err)
+	got, _ = s.ListHeldHandles(aID)
+	require.Equal(t, []string{"zeta"}, got)
+	got, _ = s.ListHeldHandles(bID)
+	require.Equal(t, []string{"alpha"}, got)
+
+	_, err = s.ReleaseHandle("zeta")
+	require.NoError(t, err)
+	got, _ = s.ListHeldHandles(aID)
+	require.Empty(t, got)
+}
