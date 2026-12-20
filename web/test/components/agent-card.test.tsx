@@ -53,3 +53,40 @@ describe('AgentCard', () => {
     expect(el.querySelector('.fallback')).not.toBeNull();
   });
 });
+
+describe('AgentCard media', () => {
+  it('never loads remote media, even when the server would have refused it', async () => {
+    const url = 'https://tracker.example/pixel';
+    const c: Card = {
+      surfaceId: 'main',
+      messages: [{
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'main',
+          catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+          components: [
+            { id: 'root', component: 'Column', children: ['i', 'v', 'a'] },
+            { id: 'i', component: 'Image', url },
+            { id: 'v', component: 'Video', url },
+            { id: 'a', component: 'AudioPlayer', url },
+          ],
+        },
+      }],
+    };
+    const el = await mount(c);
+    expect(el.querySelector('.sf-agent-card')?.getAttribute('data-agent-card-state')).toBe('ready');
+    const walk = (root: ParentNode): Element[] => {
+      const out: Element[] = [];
+      for (const n of root.querySelectorAll('*')) {
+        out.push(n);
+        if (n.shadowRoot) out.push(...walk(n.shadowRoot));
+      }
+      return out;
+    };
+    const media = walk(el).filter((n) => ['IMG', 'VIDEO', 'AUDIO', 'SOURCE'].includes(n.tagName));
+    for (const n of media) {
+      expect(n.getAttribute('src') ?? '').not.toContain('tracker.example');
+    }
+    expect(el.innerHTML).not.toContain('tracker.example');
+  });
+});
