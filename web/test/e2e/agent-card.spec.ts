@@ -187,6 +187,9 @@ test('a card with long text and media fits the message; screenshots', async ({ p
       const card = await msg.locator('.sf-agent-card').boundingBox();
       expect(card!.x + card!.width, `${size} ${theme}: card fits the message`).toBeLessThanOrEqual(box!.x + box!.width + 1);
       await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-media-${size}-${theme}.png` });
+      await msg.locator('.sf-agent-card__audio').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-audio-${size}-${theme}.png` });
     }
   }
 });
