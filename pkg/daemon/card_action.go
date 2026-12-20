@@ -176,7 +176,9 @@ func cardActionText(ev map[string]any, name, label string) (text string, fixed, 
 	} else {
 		return "", false, true // bound to the data model or computed
 	}
-	needConfirm = label == "" || normalizeLabel(text) != normalizeLabel(label)
+	// A label or text with Markdown is drawn differently from what it says,
+	// so it never counts as "the same as the label".
+	needConfirm = !cardTextIsPlain(label) || !cardTextIsPlain(text) || normalizeLabel(text) != normalizeLabel(label)
 	return text, true, needConfirm
 }
 
@@ -293,7 +295,7 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	}
 	text, fixed, needConfirm := cardActionText(ev, name, label)
 	if fixed {
-		if needConfirm && (req.ConfirmedText == nil || *req.ConfirmedText != text) {
+		if needConfirm && (req.ConfirmedText == nil || cleanCardText(*req.ConfirmedText) != cleanCardText(text)) {
 			return nil, &cardActionError{Status: http.StatusUnprocessableEntity, Msg: "confirmation required: the person must agree to the text first",
 				Body: cardConfirmation{Error: "confirmation_required", Text: text}}
 		}
@@ -304,7 +306,7 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 		}
 		text = *req.ConfirmedText
 	}
-	text = strings.Join(strings.Fields(text), " ")
+	text = cleanCardText(text)
 	if text == "" || len(text) > domain.MaxCardActionTextBytes {
 		return nil, cardFail(http.StatusBadRequest, "the text must be 1 to %d bytes", domain.MaxCardActionTextBytes)
 	}
@@ -325,13 +327,17 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 		return nil, cardFail(http.StatusInternalServerError, "resolve reply handle: %v", err)
 	}
 	var body string
+	textSource := "fixed"
+	if !fixed {
+		textSource = "bound"
+	}
 
 	res, err := p.store.RecordCardAction(domain.CardActionInput{
 		MessageID: msg.ID, Revision: rev.Revision, ActorID: identity.ID, ClickID: req.ClickID,
 		Name: name, SourceComponentID: source, Payload: payload,
 		Build: func(actionID int64) (domain.NewMessage, error) {
 			body = fmt.Sprintf("%s [card #%s#%d, action %d] %s", domain.FormatReplyMentionPrefix(msg.From, replyTo), ch.Name, msg.Seq, actionID, text)
-			metadata, err := cardActionMetadata(identity, msg, rev.Revision, name, actionID)
+			metadata, err := cardActionMetadata(identity, msg, rev.Revision, name, actionID, textSource)
 			if err != nil {
 				return domain.NewMessage{}, err
 			}
@@ -413,7 +419,7 @@ func cardFor(metadata *string) []string {
 	return obj.For
 }
 
-func cardActionMetadata(identity *domain.Identity, card *domain.Message, revision int, name string, actionID int64) (*string, error) {
+func cardActionMetadata(identity *domain.Identity, card *domain.Message, revision int, name string, actionID int64, textSource string) (*string, error) {
 	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
 	if err != nil {
 		return nil, err
@@ -426,6 +432,9 @@ func cardActionMetadata(identity *domain.Identity, card *domain.Message, revisio
 	}
 	obj[domain.CardActionKey] = map[string]any{
 		"message_id": card.ID, "seq": card.Seq, "revision": revision, "name": name, "action_id": actionID,
+		// text is "fixed" (written by the card) or "bound" (from the data
+		// model, where the person may have typed it).
+		"text": textSource,
 	}
 	b, err := json.Marshal(obj)
 	if err != nil {

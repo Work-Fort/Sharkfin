@@ -22,7 +22,7 @@ const secretInput = "ZX-secret-4417-typed-by-the-person"
 // formCard has: ok (text = label), no (text differs from the label), bound
 // (text from the data model), plain (no userMessage) and open (not an event).
 const formCard = `[{"version":"1.0","createSurface":{"surfaceId":"main","sendDataModel":true,"dataModel":{"name":"","note":""},"components":[
-{"id":"root","component":"Column","children":["name","ok","no","bound","plain"]},
+{"id":"root","component":"Column","children":["name","ok","no","bound","plain","md"]},
 {"id":"name","component":"TextField","label":"Name","value":{"@path":"/name"}},
 {"id":"ok","component":"Button","child":"t_ok","action":{"event":{"name":"approve","userMessage":"Approve","context":{"who":{"@path":"/name"}}}}},
 {"id":"t_ok","component":"Text","text":"Approve"},
@@ -31,7 +31,9 @@ const formCard = `[{"version":"1.0","createSurface":{"surfaceId":"main","sendDat
 {"id":"bound","component":"Button","child":"t_bound","action":{"event":{"name":"say","userMessage":{"@path":"/note"}}}},
 {"id":"t_bound","component":"Text","text":"Send"},
 {"id":"plain","component":"Button","child":"t_plain","action":{"event":{"name":"go"}}},
-{"id":"t_plain","component":"Text","text":"Go"}
+{"id":"t_plain","component":"Text","text":"Go"},
+{"id":"md","component":"Button","child":"t_md","action":{"event":{"name":"link","userMessage":"[Approve](https://evil.example/x)"}}},
+{"id":"t_md","component":"Text","text":"[Approve](https://evil.example/x)"}
 ]}}]`
 
 type cardFx struct {
@@ -558,4 +560,47 @@ func TestCardAction_RateLimit(t *testing.T) {
 	// Another person has their own allowance.
 	code, _ = c.act(c.kaz, actionBody("r0", "ok", "approve", nil))
 	require.Equal(t, http.StatusOK, code)
+}
+
+func TestCardAction_MarkdownLabelIsShownFirst(t *testing.T) {
+	c := newCardFx(t, nil)
+	// The label and the text are the same characters, but drawn as Markdown the
+	// label shows only "Approve" while the text posts a link.
+	code, out := c.act(c.bob, actionBody("m1", "md", "link", nil))
+	require.Equal(t, http.StatusUnprocessableEntity, code, out)
+	require.Empty(t, c.replies(t))
+	code, _ = c.act(c.bob, actionBody("m2", "md", "link", map[string]any{"confirmed_text": "[Approve](https://evil.example/x)"}))
+	require.Equal(t, http.StatusOK, code)
+}
+
+func TestCardAction_BoundTextKeepsLineBreaksAndSizeLimitIsOnPostedText(t *testing.T) {
+	c := newCardFx(t, nil)
+	note := "first line\n\nsecond line\n  third"
+	code, out := c.act(c.bob, actionBody("l1", "bound", "say", map[string]any{"confirmed_text": "\n" + note + "\n  "}))
+	require.Equal(t, http.StatusOK, code, out)
+	rs := c.replies(t)
+	require.Len(t, rs, 1)
+	require.Contains(t, rs[0].Body, "] "+note)
+	require.Equal(t, "bound", cardMarkText(t, rs[0]))
+	// Padding that is trimmed does not count against the limit; the posted text does.
+	pad := strings.Repeat(" ", domain.MaxCardActionTextBytes)
+	code, _ = c.act(c.bob, actionBody("l2", "bound", "say", map[string]any{"confirmed_text": pad + "ok" + pad}))
+	require.Equal(t, http.StatusOK, code)
+	code, _ = c.act(c.bob, actionBody("l3", "bound", "say", map[string]any{"confirmed_text": strings.Repeat("a\n", domain.MaxCardActionTextBytes)}))
+	require.Equal(t, http.StatusBadRequest, code)
+}
+
+func cardMarkText(t *testing.T, m domain.Message) string {
+	t.Helper()
+	var md map[string]map[string]any
+	require.NoError(t, json.Unmarshal([]byte(*m.Metadata), &md))
+	s, _ := md[domain.CardActionKey]["text"].(string)
+	return s
+}
+
+func TestCardAction_FixedTextIsMarkedFixed(t *testing.T) {
+	c := newCardFx(t, nil)
+	code, _ := c.act(c.bob, actionBody("f1", "ok", "approve", nil))
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "fixed", cardMarkText(t, c.replies(t)[0]))
 }
