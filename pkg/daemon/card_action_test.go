@@ -2,12 +2,15 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/mark3labs/mcp-go/mcp"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -468,4 +471,70 @@ func TestCardAction_ClientCannotForgeTheMarkOrTheForList(t *testing.T) {
 		rec := f.doReq(f.bob, http.MethodPost, "/api/v1/channels/design/messages", string(b))
 		require.Equal(t, http.StatusBadRequest, rec.Code, key)
 	}
+}
+
+func TestCardAction_WebSocketSameChecks(t *testing.T) {
+	c := newCardFx(t, map[string]any{"for": []string{"kazw"}})
+	wh := NewWSHandler(c.store, c.hub, NewPresenceHandler(20*time.Second), 20*time.Second, "test")
+	do := func(who *domain.Identity, body map[string]any) string {
+		body["message_id"] = c.id
+		raw, _ := json.Marshal(body)
+		ch := make(chan []byte, 4)
+		wh.handleWSCardAction(ch, "r1", raw, c.authOf(who), who.Username)
+		return string(<-ch)
+	}
+	require.Contains(t, do(c.bob, actionBody("w1", "ok", "approve", nil)), "this card is for", "for list")
+	require.Contains(t, do(c.kaz, actionBody("w2", "nope", "approve", nil)), "no action")
+	require.Contains(t, do(c.kaz, actionBody("w3", "no", "decline", nil)), "confirmation_required")
+	ok := do(c.kaz, actionBody("w4", "ok", "approve", nil))
+	require.Contains(t, ok, `"ok":true`)
+	require.NotContains(t, ok, secretInput)
+	require.Contains(t, do(c.kaz, actionBody("w4", "ok", "approve", nil)), `"repeat":true`)
+	require.Len(t, c.replies(t), 1)
+	// Old revision.
+	rev, _ := c.store.GetCardRevision(c.id, 1)
+	_, err := c.store.AppendCardRevision(c.id, 1, rev.Card, false)
+	require.NoError(t, err)
+	require.Contains(t, do(c.kaz, actionBody("w5", "ok", "approve", nil)), "latest_revision")
+}
+
+func TestCardAction_MarkIsInEveryReaderOutput(t *testing.T) {
+	c := newCardFx(t, nil)
+	rec := newHookRecorder(t)
+	_, err := c.store.RegisterWebhook(c.svcAcct.ID, rec.srv.URL)
+	require.NoError(t, err)
+	sub := NewWebhookSubscriber(c.hub.bus, c.store)
+	t.Cleanup(sub.Close)
+
+	code, _ := c.act(c.bob, actionBody("m1", "ok", "approve", nil))
+	require.Equal(t, http.StatusOK, code)
+
+	// Webhook.
+	require.Eventually(t, func() bool {
+		for _, ev := range rec.events("message.new") {
+			if strings.Contains(string(ev["metadata"]), "a2ui_card_action") {
+				return true
+			}
+		}
+		return false
+	}, 2*time.Second, 20*time.Millisecond)
+	for _, ev := range rec.events("message.new") {
+		for _, v := range ev {
+			require.NotContains(t, string(v), secretInput)
+		}
+	}
+	// REST history (the command line reads it).
+	h := c.doReq(c.kaz, http.MethodGet, "/api/v1/channels/design/messages?limit=50", "")
+	require.Contains(t, h.Body.String(), "a2ui_card_action")
+	// MCP history.
+	mcpSrv := NewSharkfinMCP(c.store, c.hub, NewPresenceHandler(20*time.Second), "test")
+	ctx := context.WithValue(t.Context(), usernameKey, "asker")
+	ctx = context.WithValue(ctx, callerKey, c.authOf(c.asker))
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = map[string]any{"channel": "design", "limit": 50}
+	res, err := mcpSrv.handleHistory(ctx, req)
+	require.NoError(t, err)
+	text := res.Content[0].(mcp.TextContent).Text
+	require.Contains(t, text, "a2ui_card_action")
+	require.NotContains(t, text, secretInput)
 }
