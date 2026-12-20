@@ -33,12 +33,18 @@ export interface AgentCardProps {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  /** Told when the card can't be shown, so its files can be listed as ordinary attachments. */
+  onFailedChange?: (failed: boolean) => void;
 }
 
 export function AgentCard(props: AgentCardProps) {
   let host!: HTMLDivElement;
   const [ready, setReady] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
+  const [failed, setFailedState] = createSignal(false);
+  const setFailed = (v: boolean) => {
+    setFailedState(v);
+    props.onFailedChange?.(v);
+  };
 
   const mediaIds = createMemo(() =>
     [...agentCardMediaIds(props.card)].filter((id) => props.attachments?.some((a) => a.id === id)),
@@ -98,20 +104,20 @@ export function AgentCard(props: AgentCardProps) {
         const el = document.createElement('void-a2ui-surface') as SurfaceElement;
         el.strict = true;
         el.allowPasswordFields = false;
-        const mediaRenderer = (kind: 'image' | 'video' | 'audio', fallback: (n: never, c: never, d: number) => unknown, caption: string) =>
-          (node: Node1, ctx: unknown, depth: number) => {
+        const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
+          (node: Node1) => {
             const p = mod.readProps(node as never) as Record<string, unknown>;
             const url = mod.unwrapString(p.url);
             if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
               return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
             }
-            return fallback(node as never, ctx as never, depth);
+            // Never load remote media: only the message's own attachments are shown.
+            return '';
           };
-        const defaults = mod.defaultRenderers as unknown as Record<string, (n: never, c: never, d: number) => unknown>;
         el.renderers = {
-          Image: mediaRenderer('image', defaults.Image!, 'description'),
-          Video: mediaRenderer('video', defaults.Video!, ''),
-          AudioPlayer: mediaRenderer('audio', defaults.AudioPlayer!, ''),
+          Image: mediaRenderer('image', 'description'),
+          Video: mediaRenderer('video', ''),
+          AudioPlayer: mediaRenderer('audio', ''),
         };
         el.markdownRenderer = markdown;
         el.addEventListener('void-a2ui-error', () => setFailed(true));

@@ -295,7 +295,11 @@ export function Message(props: MessageProps) {
     return targets.length > 0 && !(targets.length === 1 && targets[0].toLowerCase() === props.from.toLowerCase());
   });
   const agentCard = createMemo(() => parseAgentCard(props.metadata));
-  const questionMedia = createMemo(() => new Set([...questionMediaIds(question()), ...agentCardMediaIds(agentCard())]));
+  // A card that can't be shown falls back to its text, so its files are listed as ordinary attachments.
+  const [agentCardFailed, setAgentCardFailed] = createSignal(false);
+  const questionMedia = createMemo(
+    () => new Set([...questionMediaIds(question()), ...(agentCardFailed() ? [] : agentCardMediaIds(agentCard()))]),
+  );
   /** Files outside the question's pictures and videos (those sit in the card). */
   const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
@@ -575,6 +579,7 @@ export function Message(props: MessageProps) {
                       renderCode={renderEntityCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}
                       fallback={renderText()}
+                      onFailedChange={setAgentCardFailed}
                     />
                   )}
                 </Show>

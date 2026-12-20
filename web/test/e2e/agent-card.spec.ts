@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
-import { request } from './files';
+import { request, fixture, png, imageLoaded } from './files';
 
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
 const SHOTS = process.env.AGENT_CARD_SHOTS_DIR;
@@ -98,4 +98,57 @@ test('a card the server refuses is not posted, and says why', async () => {
   for (const [name, body, a2ui] of refusals) {
     await expect(send(channel, body, a2ui), name).rejects.toThrow();
   }
+});
+
+// Media: real uploads, named `attachment:<filename>`, drawn inside the card and not listed again below it.
+async function upload(channel: string, name: string, mimeType: string, buffer: Buffer, size?: [number, number]): Promise<string> {
+  const { daemonAddr } = getConfig();
+  const dims = size ? `&width=${size[0]}&height=${size[1]}` : '';
+  const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(name)}${dims}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': mimeType },
+    body: new Uint8Array(buffer),
+  });
+  expect(res.ok, `upload ${name}: ${res.status}`).toBe(true);
+  return ((await res.json()) as { attachment: { id: string } }).attachment.id;
+}
+const sendWith = (channel: string, body: string, a2ui: object, ids: string[]) =>
+  request('send_message', { channel, body, a2ui, attachment_ids: ids }, tokens().asker);
+
+async function expectOnlyInCard(msg: ReturnType<Page['locator']>, mediaSelector: string) {
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await expect(msg.locator(`.sf-agent-card ${mediaSelector}`)).toHaveCount(1);
+  // not a second time below the card
+  await expect(msg.locator(mediaSelector)).toHaveCount(1);
+}
+
+test('an Image card shows the attached picture once', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel);
+  const pic = await png(page, 'card-pic.png', 64, 48);
+  const id = await upload(channel, pic.name, pic.mimeType, pic.buffer, [64, 48]);
+  await sendWith(channel, 'a picture card', card([{ id: 'root', component: 'Image', url: 'attachment:card-pic.png', description: 'A blue box' }]), [id]);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expectOnlyInCard(msg, 'img');
+  await imageLoaded(msg.locator('.sf-agent-card img').first());
+});
+
+test('a Video card plays the attached video once', async ({ page }) => {
+  const channel = await newChannel();
+  const id = await upload(channel, 'card-clip.webm', 'video/webm', fixture('clip.webm'), [160, 90]);
+  await sendWith(channel, 'a video card', card([{ id: 'root', component: 'Video', url: 'attachment:card-clip.webm' }]), [id]);
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expectOnlyInCard(msg, 'video');
+  await expect.poll(() => msg.locator('video').first().evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1);
+});
+
+test('an AudioPlayer card plays the attached audio once', async ({ page }) => {
+  const channel = await newChannel();
+  const id = await upload(channel, 'card-tone.mp3', 'audio/mpeg', fixture('tone.mp3'));
+  await sendWith(channel, 'an audio card', card([{ id: 'root', component: 'AudioPlayer', url: 'attachment:card-tone.mp3' }]), [id]);
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expectOnlyInCard(msg, 'audio');
+  await expect.poll(() => msg.locator('audio').first().evaluate((a: HTMLAudioElement) => a.readyState)).toBeGreaterThanOrEqual(1);
 });
