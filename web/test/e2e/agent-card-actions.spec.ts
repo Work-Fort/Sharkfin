@@ -77,6 +77,7 @@ async function shots(page: Page, name: string): Promise<void> {
         document.documentElement.dataset.theme = t;
         document.documentElement.dataset.voidTheme = 'aurora';
       }, theme);
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
       await page.mouse.move(0, 0);
       await page.waitForTimeout(350);
       await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-card-${name}-${vp}-${theme}.png` });
