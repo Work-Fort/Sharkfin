@@ -166,6 +166,31 @@ describe('the video decoder pool', () => {
     expect(withSrc()).toHaveLength(3);
   });
 
+  // Known bug (wi_553f18ca), so expected to fail: the fix turns `it.fails` into `it`. Browsers call the observers of one
+  // frame in any order, and which clips load must not depend on it.
+  it.fails('loads the newest clips in view, whatever order the browser reports them in', () => {
+    const observers: Array<{ cb: IntersectionObserverCallback; targets: Element[] }> = [];
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
+      targets: Element[] = [];
+      constructor(cb: IntersectionObserverCallback) {
+        observers.push({ cb, targets: this.targets });
+      }
+      observe(t: Element) {
+        this.targets.push(t);
+      }
+      disconnect() {}
+      unobserve() {}
+    };
+    const { videos, withSrc } = setup([1, 2, 3, 4, 5].map(clip));
+    for (const v of videos()) fake(v);
+    // One frame: every clip comes into view, the newest reported first, through one observer or several.
+    for (const o of [...observers].reverse()) {
+      const entries = [...o.targets].reverse().map((target) => ({ isIntersecting: true, target }) as IntersectionObserverEntry);
+      o.cb(entries, {} as IntersectionObserver);
+    }
+    expect(withSrc().map((v) => v.getAttribute('aria-label'))).toEqual(['clip 3.mp4', 'clip 4.mp4', 'clip 5.mp4']);
+  });
+
   it('Expand leaves one live pipeline for the clip, and gives the inline video back at the gallery time', async () => {
     const { el, videos } = setup([clip(1)]);
     const small = videos()[0]!;
