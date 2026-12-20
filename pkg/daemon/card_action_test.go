@@ -132,12 +132,13 @@ func TestCardAction_PostsMarkedReplyThatWakesTheHandleOnly(t *testing.T) {
 	r := rs[0]
 	require.Equal(t, "bob", r.From)
 	require.Contains(t, r.Body, "@asker")
-	require.Contains(t, r.Body, fmt.Sprintf("[card #design#%d] Approve", c.seq))
+	require.Contains(t, r.Body, fmt.Sprintf("[card #design#%d, action ", c.seq))
 	require.NotContains(t, r.Body, secretInput)
 	require.NotContains(t, *r.Metadata, secretInput)
 	var md map[string]map[string]any
 	require.NoError(t, json.Unmarshal([]byte(*r.Metadata), &md))
 	require.EqualValues(t, 1, md[domain.CardActionKey]["revision"])
+	require.EqualValues(t, out["action_id"], md[domain.CardActionKey]["action_id"])
 	require.True(t, r.MentionsExplicit)
 	require.Equal(t, []string{"asker"}, r.Mentions)
 }
@@ -240,7 +241,7 @@ func TestCardAction_OldRevisionRefusedAndRepeatCheckedFirst(t *testing.T) {
 
 	// The same through the store: a stale revision stores nothing.
 	_, err = c.store.RecordCardAction(domain.CardActionInput{MessageID: c.id, Revision: 1, ActorID: c.kaz.ID, ClickID: "k",
-		Build: func() (domain.NewMessage, error) { return domain.NewMessage{}, fmt.Errorf("must not run") }})
+		Build: func(int64) (domain.NewMessage, error) { return domain.NewMessage{}, fmt.Errorf("must not run") }})
 	var stale *domain.StaleCardError
 	require.ErrorAs(t, err, &stale)
 	require.Equal(t, 2, stale.Latest.Revision)
@@ -330,6 +331,7 @@ func TestCardAction_UserMessageRules(t *testing.T) {
 	}
 	require.Len(t, bodies, 3)
 	require.Contains(t, strings.Join(bodies, "\n"), "] hello @kazw and @all")
+	require.Contains(t, strings.Join(bodies, "\n"), "] Approve", "text after the mark")
 }
 
 func TestCardAction_PayloadIsPrivate(t *testing.T) {

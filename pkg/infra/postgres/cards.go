@@ -169,7 +169,16 @@ func (s *Store) RecordCardAction(in domain.CardActionInput) (domain.CardActionRe
 	if latest.Closed {
 		return res, domain.ErrCardClosed
 	}
-	reply, err := in.Build()
+	// The action row first, so the reply can say which action it is.
+	var id int64
+	err = tx.QueryRow(`INSERT INTO message_card_actions
+		(message_id, revision, actor_id, click_id, name, source_component_id, payload)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		in.MessageID, in.Revision, in.ActorID, in.ClickID, in.Name, in.SourceComponentID, in.Payload).Scan(&id)
+	if err != nil {
+		return res, fmt.Errorf("store card action: %w", err)
+	}
+	reply, err := in.Build(id)
 	if err != nil {
 		return res, err
 	}
@@ -177,13 +186,8 @@ func (s *Store) RecordCardAction(in domain.CardActionInput) (domain.CardActionRe
 	if err != nil {
 		return res, err
 	}
-	var id int64
-	err = tx.QueryRow(`INSERT INTO message_card_actions
-		(message_id, revision, actor_id, click_id, name, source_component_id, payload, reply_message_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		in.MessageID, in.Revision, in.ActorID, in.ClickID, in.Name, in.SourceComponentID, in.Payload, msgID).Scan(&id)
-	if err != nil {
-		return res, fmt.Errorf("store card action: %w", err)
+	if _, err := tx.Exec("UPDATE message_card_actions SET reply_message_id = $1 WHERE id = $2", msgID, id); err != nil {
+		return res, fmt.Errorf("link card action: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return res, fmt.Errorf("commit: %w", err)

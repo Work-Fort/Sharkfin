@@ -85,8 +85,8 @@ type CardActionInput struct {
 	SourceComponentID string
 	Payload           string
 	// Build returns the reply to post. It runs inside the store's
-	// transaction, only for a click that is stored.
-	Build func() (NewMessage, error)
+	// transaction, only for a click that is stored; actionID is the new action.
+	Build func(actionID int64) (NewMessage, error)
 }
 
 // CardActionResult is a stored action. Repeat is set when the same click had

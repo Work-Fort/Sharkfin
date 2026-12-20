@@ -324,14 +324,14 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	if err != nil {
 		return nil, cardFail(http.StatusInternalServerError, "resolve reply handle: %v", err)
 	}
-	body := fmt.Sprintf("%s [card #%s#%d] %s", domain.FormatReplyMentionPrefix(msg.From, replyTo), ch.Name, msg.Seq, text)
+	var body string
 
-	var actionID int64
 	res, err := p.store.RecordCardAction(domain.CardActionInput{
 		MessageID: msg.ID, Revision: rev.Revision, ActorID: identity.ID, ClickID: req.ClickID,
 		Name: name, SourceComponentID: source, Payload: payload,
-		Build: func() (domain.NewMessage, error) {
-			metadata, err := cardActionMetadata(identity, msg, rev.Revision, name)
+		Build: func(actionID int64) (domain.NewMessage, error) {
+			body = fmt.Sprintf("%s [card #%s#%d, action %d] %s", domain.FormatReplyMentionPrefix(msg.From, replyTo), ch.Name, msg.Seq, actionID, text)
+			metadata, err := cardActionMetadata(identity, msg, rev.Revision, name, actionID)
 			if err != nil {
 				return domain.NewMessage{}, err
 			}
@@ -351,13 +351,11 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	case err != nil:
 		return nil, cardFail(http.StatusInternalServerError, "save card action: %v", err)
 	}
-	actionID = res.Action.ID
 	if res.Repeat {
 		return result(res.Action, true), nil
 	}
-	_ = actionID
 	p.broadcastMessage(ch, identity, domain.Message{
-		ID: res.Sent.ID, Seq: res.Sent.Seq, ChannelID: ch.ID, IdentityID: identity.ID, Body: body,
+		ID: res.Sent.ID, Seq: res.Sent.Seq, ChannelID: ch.ID, IdentityID: identity.ID, Body: res.Reply.Body,
 		CreatedAt: time.Now(), From: identity.Username, FromType: identity.Type,
 		FromSubject: caller.ID, FromGroups: caller.Groups, Metadata: res.Reply.Metadata,
 		MentionsExplicit: true,
@@ -415,7 +413,7 @@ func cardFor(metadata *string) []string {
 	return obj.For
 }
 
-func cardActionMetadata(identity *domain.Identity, card *domain.Message, revision int, name string) (*string, error) {
+func cardActionMetadata(identity *domain.Identity, card *domain.Message, revision int, name string, actionID int64) (*string, error) {
 	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
 	if err != nil {
 		return nil, err
@@ -427,7 +425,7 @@ func cardActionMetadata(identity *domain.Identity, card *domain.Message, revisio
 		}
 	}
 	obj[domain.CardActionKey] = map[string]any{
-		"message_id": card.ID, "seq": card.Seq, "revision": revision, "name": name,
+		"message_id": card.ID, "seq": card.Seq, "revision": revision, "name": name, "action_id": actionID,
 	}
 	b, err := json.Marshal(obj)
 	if err != nil {
