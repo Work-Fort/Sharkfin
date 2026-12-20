@@ -984,7 +984,7 @@ function GalleryVideo(props: {
   );
 }
 
-interface PlayerProps extends FileProps {
+export interface PlayerProps extends FileProps {
   kind: 'video' | 'audio';
   /** The message's gallery: a video is an item of it where the page's Voidable can show it there. */
   gallery?: MessageGallery;
@@ -992,7 +992,7 @@ interface PlayerProps extends FileProps {
   caption?: string;
 }
 
-function PlayerAttachment(props: PlayerProps) {
+export function PlayerAttachment(props: PlayerProps) {
   let player!: HTMLElement;
   let media!: HTMLMediaElement;
   let lightbox: LightboxHost | undefined;

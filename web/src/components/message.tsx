@@ -26,6 +26,8 @@ import { isBotType } from '../lib/identity-type';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
+import { AgentCard } from './agent-card';
+import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
 import { CommandCard } from './command-card';
 import { parseCommandCard, resultFromCard } from '../lib/commands';
 import { parseQuestion, questionMediaIds, type AnswerOutcome } from '../lib/question';
@@ -292,7 +294,12 @@ export function Message(props: MessageProps) {
     const targets = replyTo();
     return targets.length > 0 && !(targets.length === 1 && targets[0].toLowerCase() === props.from.toLowerCase());
   });
-  const questionMedia = createMemo(() => questionMediaIds(question()));
+  const agentCard = createMemo(() => parseAgentCard(props.metadata));
+  // A card that can't be shown falls back to its text, so its files are listed as ordinary attachments.
+  const [agentCardFailed, setAgentCardFailed] = createSignal(false);
+  const questionMedia = createMemo(
+    () => new Set([...questionMediaIds(question()), ...(agentCardFailed() ? [] : agentCardMediaIds(agentCard()))]),
+  );
   /** Files outside the question's pictures and videos (those sit in the card). */
   const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
@@ -559,7 +566,24 @@ export function Message(props: MessageProps) {
           when={alert()}
           fallback={
             <Show when={question()} fallback={
-              <Show when={commandCard()} fallback={renderText()}>
+              <Show when={commandCard()} fallback={
+                <Show when={agentCard()} fallback={renderText()}>
+                  {(card) => (
+                    <AgentCard
+                      card={card()}
+                      attachments={props.attachments}
+                      refreshLink={props.refreshLink}
+                      group={`message-${props.messageId ?? fallbackKey}`}
+                      sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+                      renderText={renderRichText}
+                      renderCode={renderEntityCode}
+                      onNavigateDeepLink={props.onNavigateDeepLink}
+                      fallback={renderText()}
+                      onFailedChange={setAgentCardFailed}
+                    />
+                  )}
+                </Show>
+              }>
                 {(card) => (
                   <CommandCard
                     command={card().command}

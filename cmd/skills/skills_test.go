@@ -93,5 +93,7 @@ func TestQuickstartCommunicationConventions(t *testing.T) {
 func TestQuickstartIsProductGeneric(t *testing.T) {
 	md := showQuickstart(t)
 	require.NotRegexp(t, regexp.MustCompile(`(?i)\bkaz`), md)
+	// The A2UI basic catalog ID is the public spec URL an agent must write in a card.
+	md = strings.ReplaceAll(md, "https://a2ui.org/specification/", "")
 	require.NotRegexp(t, regexp.MustCompile(`(?i)\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(net|com|org|io|dev|internal|local|lan)\b`), md)
 }

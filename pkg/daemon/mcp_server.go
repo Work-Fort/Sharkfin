@@ -412,6 +412,12 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if a2ui := strings.TrimSpace(req.GetString("a2ui", "")); a2ui != "" {
+		quoted, _ := json.Marshal(a2ui)
+		if metadata, err = applyAgentCard(s.store, metadata, json.RawMessage(quoted), message, attachmentIDs); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+	}
 	if metadata, err = domain.ApplyReplyToForSender(s.store, metadata, req.GetStringSlice("reply_to", nil), sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

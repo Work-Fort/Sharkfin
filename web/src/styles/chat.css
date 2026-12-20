@@ -2345,3 +2345,17 @@ void-compose-input-suggestions > void-option[active] {
     min-width: var(--void-control-height, 2.25rem);
   }
 }
+
+/* Cards agents send: spaced like question cards, never wider than the message, long words wrap. */
+.sf-agent-card {
+  max-width: 40rem;
+  min-width: 0;
+  margin-block: var(--void-space-xs);
+}
+.sf-agent-card void-a2ui-surface {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sf-agent-card__audio {
+  max-width: 100%;
+}
