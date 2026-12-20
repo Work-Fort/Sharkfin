@@ -72,6 +72,29 @@ describe('splitEntities', () => {
     expect(ids('ins_f7d25fe5')).toEqual([]);
   });
 
+  it('finds IDs of any valid advertised prefix', () => {
+    const text = 'prj_d7eeca12 ms_1234abcd tm_ab5a3679aa23f47e ins_f7d25fe5 custom_0123456789ab';
+    expect(ids(text)).toEqual([]);
+    expect(ids(text, ['prj_', 'ms_', 'tm_', 'ins_', 'custom_'])).toEqual(text.split(' '));
+    expect(ids(text, ['custom_'])).toEqual(['custom_0123456789ab']);
+    expect(ids('my_view2_1234abcd', ['my_view2_'])).toEqual(['my_view2_1234abcd']);
+  });
+
+  it('matches only 8 to 16 hex digits after a prefix it has no pattern for', () => {
+    expect(
+      ids('custom_1234abc custom_0123456789abcdef0 custom_settings custom_1234ABCD xcustom_1234abcd', ['custom_']),
+    ).toEqual([]);
+  });
+
+  it('ignores malformed prefixes and keeps the valid ones', () => {
+    const bad = ['foo', 'a+b_', '', '_', '_a_', '1a_', 'Foo_', '.*_', '(_', 'a|b_', 'wi_\n', `${'a'.repeat(17)}_`];
+    const text = `foo1234abcd a+b_1234abcd aab_1234abcd 1a_1234abcd Foo_1234abcd b_1234abcd ${'a'.repeat(17)}_1234abcd 1234abcd`;
+    expect(ids(text, bad)).toEqual([]);
+    for (const p of bad) expect(ids(text, [p])).toEqual([]);
+    expect(ids(`${text} wi_04063536`, [...bad, 'wi_'])).toEqual(['wi_04063536']);
+    expect(ids('wi_04063536', [null, 7, 'wi_'] as unknown as string[])).toEqual(['wi_04063536']);
+  });
+
   it('defaults to wi_ and doc_', () => {
     expect(DEFAULT_ENTITY_PREFIXES).toEqual(['wi_', 'doc_']);
   });
@@ -88,6 +111,8 @@ describe('matchEntityCode', () => {
     expect(matchEntityCode('wi_04063536.')).toBeNull();
     expect(matchEntityCode('stp_df_review')).toBeNull();
     expect(matchEntityCode('stp_df_review', ['stp_'])).toBe('stp_df_review');
+    expect(matchEntityCode('custom_0123456789ab')).toBeNull();
+    expect(matchEntityCode('custom_0123456789ab', ['custom_'])).toBe('custom_0123456789ab');
   });
 
   it('matches a Flow instance ID when ins_ is listed', () => {

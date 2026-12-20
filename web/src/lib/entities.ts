@@ -19,7 +19,10 @@ export interface ResolvedEntity {
 }
 
 export interface WorkFortEntityBridge {
-  /** Optional prefix allowlist advertised by Scope (defaults to ['wi_', 'doc_']). */
+  /**
+   * Optional prefix allowlist advertised by Scope (defaults to ['wi_', 'doc_']). Any well-formed
+   * prefix works (see VALID_PREFIX); ones without a known ID pattern take 8 to 16 hex digits.
+   */
   prefixes?: readonly string[];
   /** Batch-resolve IDs in the given/active fort. Missing/unauthorized IDs are omitted. */
   resolve(
@@ -52,13 +55,22 @@ export function currentFort(): string {
   return location.pathname.match(/^\/forts\/([^/]+)/)?.[1] ?? '';
 }
 
+/** The ID pattern of a prefix that PREFIX_BODIES doesn't list. */
+const DEFAULT_BODY = '[0-9a-f]{8,16}';
+
 const PREFIX_BODIES: Record<string, string> = {
   wi_: '[0-9a-f]{8,12}',
   doc_: '[0-9a-f]{16}',
   ins_: '[0-9a-f]{8,12}',
+  prj_: DEFAULT_BODY,
+  ms_: DEFAULT_BODY,
+  tm_: DEFAULT_BODY,
   stp_: '[a-z0-9_]+',
   trn_: '[a-z0-9_]+',
 };
+
+/** A well-formed prefix. It has no regex metacharacters, so it goes into a pattern unescaped. */
+const VALID_PREFIX = /^[a-z][a-z0-9_]{0,15}_$/;
 
 /** Before an ID: start of text or a delimiter (never `/`, `.`, `-`, `_`, `@`, `#` or a letter/digit). */
 const BEFORE = `(^|[\\s(\\[{"',:;])`;
@@ -71,7 +83,9 @@ function patternsFor(prefixes: readonly string[]): { scan: RegExp; exact: RegExp
   const key = prefixes.join('\u0000');
   let cached = patternCache.get(key);
   if (cached !== undefined) return cached;
-  const alts = prefixes.filter((p) => p in PREFIX_BODIES).map((p) => `${p}${PREFIX_BODIES[p]}`);
+  const alts = prefixes
+    .filter((p) => typeof p === 'string' && VALID_PREFIX.test(p))
+    .map((p) => `${p}${PREFIX_BODIES[p] ?? DEFAULT_BODY}`);
   cached = alts.length
     ? {
         scan: new RegExp(`${BEFORE}(${alts.join('|')})${AFTER}`, 'g'),
