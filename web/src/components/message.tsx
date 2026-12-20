@@ -613,6 +613,7 @@ export function Message(props: MessageProps) {
             revision={cardMark()!.revision}
             person={props.from}
             onClose={() => setRevisionOpen(false)}
+            refreshLink={props.refreshLink}
             renderText={renderRichText}
             renderCode={renderEntityCode}
             onNavigateDeepLink={props.onNavigateDeepLink}

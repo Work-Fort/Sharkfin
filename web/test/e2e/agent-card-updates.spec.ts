@@ -166,8 +166,9 @@ test('an old revision opens from the reply that refers to it, read only', async 
   await expect(rev.getByTestId('card-revision-title')).toContainText('Revision 1 of card');
   await expect(rev.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
   await expect(rev.getByText('Release v1')).toBeVisible();
-  // Nothing on it can be pressed.
-  await rev.getByRole('button', { name: 'Approve', exact: true }).click();
+  // Nothing on it can be used: the surface is inert (fields take no text, buttons do nothing).
+  await expect(rev.locator('void-a2ui-surface')).toHaveJSProperty('inert', true);
+  await rev.getByRole('button', { name: 'Approve', exact: true }).click({ force: true });
   await page.waitForTimeout(300);
   await expect(replies(page)).toHaveCount(1);
   await expect(page.getByTestId('agent-card-notice')).toHaveText('Sent to the agent.'); // still the first click's
@@ -269,6 +270,7 @@ test('an update does not take the focus from the field someone is typing in', as
   await page.keyboard.type('Ad');
   await updateCard(channel, seq, update('Release v2'));
   await expect(page.getByText('Release v2')).toBeVisible();
+  await expect(field(page, 'Name')).toBeFocused();
   await page.keyboard.type('a');
   await expect(field(page, 'Name')).toHaveValue('Ada');
 });

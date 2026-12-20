@@ -639,4 +639,6 @@ export interface CardRevisionView {
   closed?: boolean;
   card: Record<string, unknown>;
   createdAt: string;
+  /** The card message's own files, with links, so an old revision shows its pictures. */
+  attachments?: Attachment[];
 }

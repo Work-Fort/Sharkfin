@@ -8,6 +8,7 @@ import { AgentCard } from './agent-card';
 import { parseAgentCard } from '../lib/agent-card';
 import { voidEvents } from '../lib/void-events';
 import type { RenderCode, RenderText } from './markdown-content';
+import type { RefreshLink } from './attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 
 export interface CardRevisionProps {
@@ -17,6 +18,7 @@ export interface CardRevisionProps {
   /** Who is shown as having seen it. */
   person: string;
   onClose: () => void;
+  refreshLink?: RefreshLink;
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
@@ -51,6 +53,9 @@ export function CardRevision(props: CardRevisionProps) {
                 <AgentCard
                   card={card()}
                   readOnly
+                  attachments={v().attachments}
+                  refreshLink={props.refreshLink}
+                  sender={{ name: props.person, sentAt: v().createdAt }}
                   group={`revision-${props.channel}-${props.seq}-${props.revision}`}
                   fallback={<span />}
                   renderText={props.renderText}

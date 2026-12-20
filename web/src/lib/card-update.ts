@@ -3,6 +3,7 @@
 // person typed survives it when its data path still exists and the agent did not change that path. Otherwise the
 // agent's value wins and the card says so.
 import type { AgentCard } from './agent-card';
+import { formatDateLabel, formatTime, isSameDay } from './date';
 
 type Json = unknown;
 
@@ -87,4 +88,12 @@ export function keepTypedText(prev: AgentCard, next: AgentCard, live: Json): Mer
     else delete m[0].createSurface.dataModel;
   }
   return { card: { ...next, messages: m }, replaced };
+}
+
+/** The time of an update: the time of day when it was today, else the date and the time ("Yesterday 3:53 PM"). */
+export function formatUpdatedAt(iso: string, now: Date = new Date()): string {
+  const time = formatTime(iso);
+  if (isSameDay(iso, now.toISOString())) return time;
+  const day = formatDateLabel(iso, [], now);
+  return day ? `${day} ${time}` : time;
 }

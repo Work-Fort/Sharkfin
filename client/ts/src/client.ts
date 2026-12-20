@@ -913,8 +913,10 @@ export class SharkfinClient extends Emitter {
     const raw = (await this.http(
       `/api/v1/channels/${encodeURIComponent(target.channel)}/messages/${target.seq}/card-revisions/${revision}`,
     )) as Record<string, unknown>;
-    const { card, ...rest } = raw;
-    return { ...toCamel<CardRevisionView>(rest), card: card as Record<string, unknown> };
+    const { card, attachments, ...rest } = raw;
+    const view = { ...toCamel<CardRevisionView>(rest), card: card as Record<string, unknown> };
+    if (Array.isArray(attachments)) view.attachments = attachments.map((a) => this.toAttachment(a));
+    return view;
   }
 
   /**
