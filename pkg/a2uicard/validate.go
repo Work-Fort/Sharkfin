@@ -261,14 +261,15 @@ func validateCreate(sc *compiled, raw json.RawMessage, base, surfaceID string, o
 	if len(errs) > 0 {
 		return nil, errs
 	}
-	// Reachability, cycles and depth from root.
+	// Reachability, cycles, longest depth and drawn size from root. Both are
+	// memoised per component, so a component shared many times is measured
+	// once: height is the longest path below it, drawn the number of
+	// components drawn for it (one used twice counts twice, with children).
 	state := map[string]int{} // 1 visiting, 2 done
-	maxDepth := 0
-	var visit func(id string, d int) bool
-	visit = func(id string, d int) bool {
-		if d > maxDepth {
-			maxDepth = d
-		}
+	height := map[string]int{}
+	drawn := map[string]int{}
+	var visit func(id string) bool
+	visit = func(id string) bool {
 		switch state[id] {
 		case 1:
 			add(fmt.Sprintf("/createSurface/components/%d", byID[id].index), fmt.Sprintf("component %q refers back to itself (a cycle)", id), false)
@@ -277,19 +278,32 @@ func validateCreate(sc *compiled, raw json.RawMessage, base, surfaceID string, o
 			return true
 		}
 		state[id] = 1
+		h, n := 0, 1
 		for _, r := range refs[id] {
-			if !visit(r, d+1) {
+			if !visit(r) {
 				return false
 			}
+			if height[r] > h {
+				h = height[r]
+			}
+			n += drawn[r]
+			if n > MaxComponents+1 {
+				n = MaxComponents + 1 // saturate: no need to count further
+			}
 		}
+		height[id], drawn[id] = h+1, n
 		state[id] = 2
 		return true
 	}
-	if !visit("root", 1) {
+	if !visit("root") {
 		return nil, errs
 	}
-	if maxDepth > MaxDepth {
-		add("/createSurface/components", fmt.Sprintf("components nest %d levels deep; the limit is %d", maxDepth, MaxDepth), true)
+	if height["root"] > MaxDepth {
+		add("/createSurface/components", fmt.Sprintf("components nest %d levels deep; the limit is %d", height["root"], MaxDepth), true)
+		return nil, errs
+	}
+	if drawn["root"] > MaxComponents {
+		add("/createSurface/components", fmt.Sprintf("the card draws more than %d components (a component used twice is drawn twice, with its children); the limit is %d", MaxComponents, MaxComponents), true)
 		return nil, errs
 	}
 	var orphans []string

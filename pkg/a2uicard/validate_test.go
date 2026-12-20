@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func card(components string, extra ...string) []json.RawMessage {
@@ -210,5 +211,43 @@ func TestSurfaceIDsAreScopedToTheMessage(t *testing.T) {
 	b, e2 := Validate(card(`{"id":"root","component":"Text","text":"B"}`), attOpts)
 	if len(e1)+len(e2) > 0 || a.SurfaceID != b.SurfaceID {
 		t.Fatalf("%v %v", e1, e2)
+	}
+}
+
+// A component first reached by a short path and again by a long one counts at
+// the longest.
+func TestDepthUsesLongestPathToSharedComponent(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString(`{"id":"root","component":"Column","children":["s","c0"]},{"id":"s","component":"Card","child":"t"},{"id":"t","component":"Text","text":"x"}`)
+	const chain = 30
+	for i := 0; i < chain; i++ {
+		next := fmt.Sprintf("c%d", i+1)
+		if i == chain-1 {
+			next = "s"
+		}
+		fmt.Fprintf(&sb, `,{"id":"c%d","component":"Card","child":"%s"}`, i, next)
+	}
+	_, errs := Validate(card(sb.String()), attOpts)
+	mustRefuse(t, errs, "levels deep", "")
+}
+
+// A component used twice is drawn twice, with its children; the count must
+// not take exponential time.
+func TestDrawnComponentsCountSharedUses(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString(`{"id":"root","component":"Row","children":["a0","a0"]}`)
+	const levels = 30
+	for i := 0; i < levels; i++ {
+		if i == levels-1 {
+			fmt.Fprintf(&sb, `,{"id":"a%d","component":"Text","text":"x"}`, i)
+		} else {
+			fmt.Fprintf(&sb, `,{"id":"a%d","component":"Row","children":["a%d","a%d"]}`, i, i+1, i+1)
+		}
+	}
+	start := time.Now()
+	_, errs := Validate(card(sb.String()), attOpts)
+	mustRefuse(t, errs, "drawn", "")
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("took %s", time.Since(start))
 	}
 }
