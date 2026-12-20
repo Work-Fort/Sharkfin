@@ -131,6 +131,30 @@ func ComponentNames() []string {
 	return names
 }
 
+// FunctionNames lists the functions of the basic catalog.
+func FunctionNames() []string {
+	s, err := schemas()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(s.functions))
+	for n := range s.functions {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// RefusedProperties lists the component properties refused on purpose, with
+// the reason.
+func RefusedProperties() map[string]string {
+	out := map[string]string{}
+	for k, v := range refusedProps {
+		out[k] = v
+	}
+	return out
+}
+
 // schemaErrors flattens a validation failure to its leaf causes.
 func schemaErrors(err error, surfaceID, base string) Errors {
 	ve, ok := err.(*jsonschema.ValidationError)
