@@ -239,6 +239,30 @@ test('an openUrl button shows the address, cancel opens nothing, agree opens it 
   await expect.poll(() => opens(page)).toEqual(['https://example.com/read?x=1']);
 });
 
+test('the link prompt takes the focus on Cancel, Escape cancels, and the focus goes back to the button', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'link card', linkCard('https://example.com/read'));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  const deepActive = () => page.evaluate(() => {
+    let a: Element | null = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    const host = a?.getRootNode() instanceof ShadowRoot ? ((a.getRootNode() as ShadowRoot).host as HTMLElement) : (a as HTMLElement | null);
+    return { tag: host?.tagName.toLowerCase() ?? '', action: host?.getAttribute('data-action') ?? '', text: host?.textContent?.trim() ?? '' };
+  });
+  const trigger = msg.locator('void-a2ui-surface').getByRole('button', { name: 'Read more' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(msg.getByTestId('agent-card-open-url')).toBeVisible();
+  await expect.poll(deepActive).toMatchObject({ action: 'cancel-open' });
+  await page.keyboard.press('Escape');
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  await expect.poll(async () => (await deepActive()).text).toContain('Read more');
+  expect(await opens(page)).toEqual([]);
+});
+
 test('a javascript: address from the data model never opens', async ({ page }) => {
   const channel = await newChannel();
   await trackPopups(page);

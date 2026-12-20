@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A card an agent sent: the strict Voidable A2UI surface of the message's `a2ui_card`, or its plain text if it can't
 // be shown. Part 1 is display only: the server refuses actions, so nothing here sends anything back.
-import { Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
 import type { Attachment } from '@workfort/sharkfin-client';
 import { attachmentKind } from '../lib/attachments';
@@ -45,6 +45,28 @@ export function AgentCard(props: AgentCardProps) {
   const [failed, setFailedState] = createSignal(false);
   /** An address a button of the card wants to open, shown in full until the person agrees or cancels. */
   const [pendingUrl, setPendingUrl] = createSignal<string | null>(null);
+  let prompt: HTMLDivElement | undefined;
+  /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
+  let opener: HTMLElement | null = null;
+  const deepActive = (): HTMLElement | null => {
+    let a: Element | null = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a instanceof HTMLElement ? a : null;
+  };
+  const closePrompt = () => {
+    setPendingUrl(null);
+    const back = opener;
+    opener = null;
+    if (back?.isConnected) back.focus();
+  };
+  // Opening the prompt moves the focus to it, on Cancel (the safe choice).
+  createEffect(pendingUrl, (url) => {
+    if (!url) return;
+    queueMicrotask(() => {
+      const cancel = prompt?.querySelector<HTMLElement>('[data-action="cancel-open"]');
+      cancel?.focus();
+    });
+  });
   const setFailed = (v: boolean) => {
     setFailedState(v);
     props.onFailedChange?.(v);
@@ -129,7 +151,10 @@ export function AgentCard(props: AgentCardProps) {
         el.addEventListener('void-a2ui-open-url', (e) => {
           e.preventDefault();
           const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
-          if (url) setPendingUrl(url);
+          if (url) {
+            if (!pendingUrl()) opener = deepActive();
+            setPendingUrl(url);
+          }
         });
         el.addEventListener('void-a2ui-error', () => setFailed(true));
         el.payload = props.card.messages;
@@ -146,11 +171,22 @@ export function AgentCard(props: AgentCardProps) {
       <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} />
       <Show when={pendingUrl()}>
         {(url) => (
-          <div class="sf-agent-card__open" role="group" aria-label="Open link">
+          <div
+            ref={prompt}
+            class="sf-agent-card__open"
+            role="group"
+            aria-label="Open link"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                closePrompt();
+              }
+            }}
+          >
             <span class="sf-agent-card__open-label">This card wants to open:</span>
             <code class="sf-agent-card__open-url" data-testid="agent-card-open-url">{url()}</code>
             <div class="sf-agent-card__open-actions">
-              <void-button size="sm" variant="outline" data-action="cancel-open" ref={voidEvents('void-button', { 'void-click': () => setPendingUrl(null) })}>
+              <void-button size="sm" variant="outline" data-action="cancel-open" ref={voidEvents('void-button', { 'void-click': closePrompt })}>
                 Cancel
               </void-button>
               <void-button
@@ -160,7 +196,7 @@ export function AgentCard(props: AgentCardProps) {
                 ref={voidEvents('void-button', {
                   'void-click': () => {
                     const u = safeLinkUrl(url());
-                    setPendingUrl(null);
+                    closePrompt();
                     if (u) window.open(u, '_blank', 'noopener,noreferrer');
                   },
                 })}
