@@ -16,6 +16,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/agent"
 	"github.com/Work-Fort/sharkfin/cmd/attachment"
 	"github.com/Work-Fort/sharkfin/cmd/backup"
+	"github.com/Work-Fort/sharkfin/cmd/card"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
@@ -131,6 +132,7 @@ func init() {
 	rootCmd.AddCommand(policy.NewPolicyCmd())
 	rootCmd.AddCommand(presence.NewPresenceCmd())
 	rootCmd.AddCommand(react.NewReactCmd())
+	rootCmd.AddCommand(card.NewCardCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())
 	rootCmd.AddCommand(attachment.NewAttachmentCmd())

@@ -13,7 +13,7 @@ import (
 )
 
 // a2uiFlagUsage documents --a2ui on send.
-const a2uiFlagUsage = `Attach an A2UI v1.0 card: a file, or '-' for stdin, holding a JSON array (or one message per line) with one createSurface, optionally followed by updateComponents and updateDataModel for the same surface. The message text is required. Basic catalog only; a Button may only open an https or http address with openUrl (no events yet); media only as "attachment:<filename>" naming a file given with --attach`
+const a2uiFlagUsage = `Attach an A2UI v1.0 card: a file, or '-' for stdin, holding a JSON array (or one message per line) with one createSurface, optionally followed by updateComponents and updateDataModel for the same surface. The message text is required. Basic catalog only; a Button may send an event to you (people's actions arrive as a message mentioning your reply handle; read the input with 'sharkfin card action <id>') or open an https or http address with openUrl; media only as "attachment:<filename>" naming a file given with --attach`
 
 // a2uiHelp is appended to the send help.
 const a2uiHelp = `

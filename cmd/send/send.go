@@ -37,6 +37,7 @@ type sendOptions struct {
 	senderMetadata  string
 	replyTo         []string
 	a2ui            string
+	forUsers        []string
 	stdin           io.Reader
 	out             io.Writer
 	errOut          io.Writer
@@ -140,6 +141,7 @@ EOF`,
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, replyToFlagUsage)
 	flags.StringVar(&opts.a2ui, "a2ui", "", a2uiFlagUsage)
+	flags.StringArrayVar(&opts.forUsers, "for", nil, "With --a2ui: usernames that may act on the card (repeatable); others see it but cannot act. Default: anyone who can post")
 
 	return cmd
 }
@@ -165,6 +167,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	card, err := loadA2UI(opts, body)
 	if err != nil {
 		return err
+	}
+	if len(opts.forUsers) > 0 && card == nil {
+		return errors.New("--for needs --a2ui: it limits who may act on a card")
 	}
 
 	token, err := resolveToken(opts)
@@ -206,6 +211,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if card != nil {
 		payload["a2ui"] = card
+		if len(opts.forUsers) > 0 {
+			payload["for"] = opts.forUsers
+		}
 	}
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {
