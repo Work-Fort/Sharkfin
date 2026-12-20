@@ -223,6 +223,24 @@ describe("card updates", () => {
     ]);
   });
 
+  it("reports a card error with only the revision, code, component and path (a2ui_card_error)", async () => {
+    let got: unknown;
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (req.type !== "a2ui_card_error") return;
+        got = req.d;
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: {} }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    await client.cardError({ channel: "design", seq: 3 }, { revision: 2, code: "VALIDATION_FAILED", componentId: "title", path: "/components/0/text", message: "typed text" } as never);
+    expect(got).toEqual({ channel: "design", seq: 3, revision: 2, code: "VALIDATION_FAILED", component_id: "title", path: "/components/0/text" });
+    await client.cardError({ channel: "design", seq: 3 }, { revision: 2, code: "FUNCTION_FAILED" });
+    expect(got).toEqual({ channel: "design", seq: 3, revision: 2, code: "FUNCTION_FAILED" });
+  });
+
   it("reads one revision of a card with its wire names kept", async () => {
     const card = { surfaceId: "main", revision: 1, messages: [{ createSurface: { data_model: {} } }] };
     let path = "";

@@ -934,6 +934,22 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
+   * Tell the server that the card as the agent sent it doesn't draw. Only the code (VALIDATION_FAILED,
+   * UNALLOWED_PARENT, UNALLOWED_CHILD or FUNCTION_FAILED) and, when known, the component ID and JSON pointer path
+   * are sent, never the error's text (it could hold what someone typed). Report only errors of the card before the
+   * person entered anything on it. The agent reads them with `sharkfin card errors`; nobody is woken.
+   */
+  async cardError(
+    target: MessageTarget,
+    report: { revision: number; code: string; componentId?: string; path?: string },
+  ): Promise<void> {
+    const d: Record<string, unknown> = { ...reactionTarget(target), revision: report.revision, code: report.code };
+    if (report.componentId) d.component_id = report.componentId;
+    if (report.path) d.path = report.path;
+    await this.request("a2ui_card_error", d);
+  }
+
+  /**
    * Tick (`checked` true) or untick an item of a checklist card. Every
    * change posts a wake message mentioning the asker and is pushed as
    * `a2ui.checklist_updated`; the last tick locks the checklist.
