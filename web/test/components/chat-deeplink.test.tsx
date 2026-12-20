@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Cross-channel deep links against the REAL stores: the mocked store in
 // chat.test.tsx cannot catch effect-ordering races between it and chat.tsx.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@solidjs/web';
 
 // `gate.tail`, when set, holds the newest-page (tail) fetch for #sharkfin until
 // the test resolves it; `gate.generalSeqCollision` gives #general a row whose
-// per-channel seq equals the #sharkfin target's.
+// per-channel seq equals the #sharkfin target's; `gate.targetIsNewest` makes the
+// target the newest message of #sharkfin, as it is for a fresh notification.
 const gate = vi.hoisted(() => ({
   tail: null as Promise<void> | null,
   generalSeqCollision: false,
   aliasBody: false,
+  targetIsNewest: false,
 }));
 
 const history = vi.hoisted(() =>
@@ -32,7 +34,7 @@ const history = vi.hoisted(() =>
     if (opts.before != null) return [msg(7001, 1001, 'legacy target')];
     if (opts.afterSeq != null || opts.after != null) return [];
     if (gate.tail) await gate.tail;
-    return [msg(9999, 4000, 'latest message')];
+    return [gate.targetIsNewest ? msg(9027, 3027, 'target message') : msg(9999, 4000, 'latest message')];
   }),
 );
 
@@ -67,6 +69,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     gate.tail = null;
     gate.generalSeqCollision = false;
     gate.aliasBody = false;
+    gate.targetIsNewest = false;
     history.mockClear();
     dispose?.();
     resetStores();
@@ -218,6 +221,71 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
     getStores().channels.setActiveChannel('sharkfin');
     await tick();
     expect(highlighted(el)).toBeNull();
+  });
+
+  describe('a notification clicked while the tab is in the background (#sharkfin#605)', () => {
+    let hidden = false;
+    const setHidden = (value: boolean) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    beforeEach(() => {
+      gate.targetIsNewest = true;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    });
+    afterEach(() => {
+      hidden = false;
+      delete (document as unknown as { hidden?: boolean }).hidden;
+      vi.useRealTimers();
+    });
+    const click = (seq: number, channel = 'sharkfin') =>
+      window.dispatchEvent(new CustomEvent('workfort:deep-link', { detail: { channel, seq } }));
+    const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    it('keeps the highlight until the tab is visible, then clears it after 3.5s', async () => {
+      const el = await mount();
+      fakeTimers();
+      setHidden(true);
+      click(3027);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(highlighted(el)).toBe('9027');
+
+      setHidden(false);
+      await vi.advanceTimersByTimeAsync(3400);
+      expect(highlighted(el)).toBe('9027');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(highlighted(el)).toBeNull();
+    });
+
+    it('scrolls to the target again once the tab is visible', async () => {
+      const el = await mount();
+      setHidden(true);
+      click(3027);
+      await tick();
+      const row = el.querySelector('[data-message-id="9027"]') as HTMLElement;
+      // jsdom has no layout, so a jump shows as this scroll request.
+      const scrollIntoView = vi.fn();
+      row.scrollIntoView = scrollIntoView;
+      setHidden(false);
+      await tick();
+      expect(scrollIntoView).toHaveBeenCalled();
+    });
+
+    it('a second click while hidden leaves only its own highlight and countdown', async () => {
+      const el = await mount();
+      fakeTimers();
+      setHidden(true);
+      click(3027);
+      await vi.advanceTimersByTimeAsync(50);
+      click(1, 'general');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(highlighted(el)).toBe('5000');
+      setHidden(false);
+      await vi.advanceTimersByTimeAsync(3400);
+      expect(highlighted(el)).toBe('5000');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(highlighted(el)).toBeNull();
+    });
   });
 
   describe('stale deep-link replay across remounts (#sharkfin#1564, #sharkfin#1565)', () => {
