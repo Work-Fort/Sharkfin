@@ -110,7 +110,11 @@ func TestCardAction_UpdateAndClickRace_ManyRounds(t *testing.T) {
 	t.Cleanup(func() { cardActionLimiter = old })
 	c := newCardFx(t, nil)
 	var clickWon, updateWon int
-	for round := 0; round < 50; round++ {
+	rounds := 0
+	// At least 50 rounds, and on until the click has won once and the update
+	// has won once (at most 400): both outcomes must be seen, not hoped for.
+	for round := 0; round < 400 && (round < 50 || clickWon == 0 || updateWon == 0); round++ {
+		rounds++
 		if round > 0 {
 			c.send(t, "design", nil)
 		}
@@ -123,12 +127,13 @@ func TestCardAction_UpdateAndClickRace_ManyRounds(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			time.Sleep(time.Duration(round%5) * 150 * time.Microsecond)
 			code, _ = c.act(c.bob, actionBody(click, "ok", "approve", nil))
 		}()
 		go func() {
 			defer wg.Done()
-			time.Sleep(time.Duration((round+2)%5) * 150 * time.Microsecond)
+			// 0 to 38 ms: the click takes a few milliseconds (more under -race), so
+			// the click wins the early rounds and the update the late ones.
+			time.Sleep(time.Duration(round%20) * 2 * time.Millisecond)
 			_, updErr = c.store.AppendCardRevision(c.id, 1, strings.Replace(rev.Card, "Approve", "Approve v2", 1), false)
 		}()
 		wg.Wait()
@@ -150,8 +155,10 @@ func TestCardAction_UpdateAndClickRace_ManyRounds(t *testing.T) {
 			t.Fatalf("round %d: unexpected status %d", round, code)
 		}
 	}
-	t.Logf("click first: %d, update first: %d", clickWon, updateWon)
-	require.Equal(t, 50, clickWon+updateWon)
+	t.Logf("rounds: %d, click first: %d, update first: %d", rounds, clickWon, updateWon)
+	require.Equal(t, rounds, clickWon+updateWon)
+	require.Greater(t, clickWon, 0, "the click never won a round: that outcome was not checked")
+	require.Greater(t, updateWon, 0, "the update never won a round: that outcome was not checked")
 }
 
 // --- the leak test: every output, for a form with a context and data model ---
