@@ -609,3 +609,34 @@ export interface CardActionResult {
   /** True when this click had been counted before: nothing new was posted. */
   repeat?: boolean;
 }
+
+/**
+ * Payload of the `card.updated` push: an agent updated a card. Sent only to clients that may read the channel;
+ * it posts no message, notifies nobody and leaves the message text alone. `card` is the whole latest card as it is
+ * stored in the message metadata `a2ui_card` (its keys keep their wire names).
+ */
+export interface CardUpdated {
+  messageId: number;
+  seq: number;
+  channel: string;
+  channelUuid?: string;
+  channelType?: string;
+  revision: number;
+  /** ISO 8601 time of this revision. */
+  updatedAt: string;
+  /** True when the agent closed the card with deleteSurface: it shows its plain text and refuses actions. */
+  closed?: boolean;
+  card: Record<string, unknown>;
+}
+
+/** One stored revision of a card, readable by anyone who can read the channel. */
+export interface CardRevisionView {
+  messageId: number;
+  seq: number;
+  channel: string;
+  revision: number;
+  latestRevision: number;
+  closed?: boolean;
+  card: Record<string, unknown>;
+  createdAt: string;
+}

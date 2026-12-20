@@ -24,6 +24,8 @@ export type {
   PromptResponse,
   AnswerResult,
   CardActionResult,
+  CardRevisionView,
+  CardUpdated,
   ChecklistItemState,
   ChecklistUpdate,
   Message,

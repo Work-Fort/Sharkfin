@@ -21,6 +21,8 @@ import type {
   AskResult,
   AnswerResult,
   CardActionResult,
+  CardRevisionView,
+  CardUpdated,
   ChecklistItemState,
   ChecklistUpdate,
   Prompt,
@@ -258,6 +260,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "a2ui.checklist_updated":
             this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
+            break;
+          case "card.updated":
+            this.emit("card.updated", toCardUpdated(env.d));
             break;
           case "handle.changed":
             this.emit("handle.changed", toCamel<HandleChange>(env.d));
@@ -901,6 +906,32 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
+   * One revision of a card (0: the latest), for anyone who can read the channel: the exact card a reply's
+   * `a2ui_card_action.revision` refers to. Its `card` keeps its wire names.
+   */
+  async cardRevision(target: { channel: string; seq: number }, revision: number): Promise<CardRevisionView> {
+    const raw = (await this.http(
+      `/api/v1/channels/${encodeURIComponent(target.channel)}/messages/${target.seq}/card-revisions/${revision}`,
+    )) as Record<string, unknown>;
+    const { card, ...rest } = raw;
+    return { ...toCamel<CardRevisionView>(rest), card: card as Record<string, unknown> };
+  }
+
+  /**
+   * Update a card this identity sent with updateComponents, updateDataModel or deleteSurface messages; see
+   * `sharkfin card update`. Refusals carry a `body`: 400 the errors, 409 the latest card.
+   */
+  async cardUpdate(
+    target: MessageTarget,
+    a2ui: unknown[],
+    expectedRevision?: number,
+  ): Promise<{ messageId: number; seq: number; channel: string; revision: number; closed?: boolean; updatedAt: string }> {
+    const d: Record<string, unknown> = { ...reactionTarget(target), a2ui };
+    if (expectedRevision !== undefined) d.expected_revision = expectedRevision;
+    return toCamel(await this.request("a2ui_card_update", d, CARD_ACTION_TIMEOUT_MS));
+  }
+
+  /**
    * Tick (`checked` true) or untick an item of a checklist card. Every
    * change posts a wake message mentioning the asker and is pushed as
    * `a2ui.checklist_updated`; the last tick locks the checklist.
@@ -913,6 +944,12 @@ export class SharkfinClient extends Emitter {
     })) as unknown;
     return toChecklistUpdate(data);
   }
+}
+
+/** Decode a card.updated payload; the card keeps its wire names (its keys are the agent's). */
+function toCardUpdated(raw: unknown): CardUpdated {
+  const { card, ...rest } = (raw ?? {}) as Record<string, unknown>;
+  return { ...toCamel<CardUpdated>(rest), card: card as Record<string, unknown> };
 }
 
 /** Decode a checklist toggle result or a2ui.checklist_updated payload. */
