@@ -18,6 +18,7 @@ import type { BroadcastMessage, Channel } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { attachmentSummary } from './lib/attachments';
 import { dmPeerName } from './lib/dm';
+import { popupTitle } from './lib/popup';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
 import { isUnsafeToReload, updateAvailable } from './lib/rollout';
 import {
@@ -159,15 +160,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     const client = getClient();
     const onAlertMessage = (raw: unknown) => {
       const msg = raw as BroadcastMessage;
-      const me = props.identity.username;
-      if (!me || msg.from === me) return;
-      const isDM = msg.channelType === 'dm';
-      const isMention = Array.isArray(msg.mentions) && msg.mentions.includes(me);
-      if (!isDM && !isMention) return;
+      const title = popupTitle(msg, props.identity.username);
+      if (!title) return;
       if (typeof document !== 'undefined' && !document.hidden && document.hasFocus()) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
-      const title = isDM ? `DM from ${msg.from}` : `${msg.from} mentioned you in #${msg.channel}`;
       const n = new Notification(title, {
         body: msg.body.slice(0, 200) || attachmentSummary(msg.attachments),
         tag: `sharkfin-${msg.channel}-${msg.id}`,

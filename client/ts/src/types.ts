@@ -177,6 +177,12 @@ export interface BroadcastMessage {
   /** Media attached to the message, in order. */
   attachments?: Attachment[];
   metadata?: MessageMetadata;
+  /**
+   * How this user's desktop should alert them, from their notification
+   * settings: `active` (DMs, mentions, alerts), `passive` (other messages they
+   * want to hear about) or `none`. Missing on older servers.
+   */
+  notify?: 'active' | 'passive' | 'none';
 }
 
 /**

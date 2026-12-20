@@ -310,8 +310,6 @@ func (h *Hub) ClearState(username string) {
 	h.mu.Unlock()
 }
 
-// BroadcastMessage sends a message.new event to all connected members of a channel
-// and to non-member users explicitly @mentioned in a public channel.
 // SetMedia enables attachment URL issuance on message.new payloads.
 func (h *Hub) SetMedia(m *MediaService) {
 	h.mu.Lock()
@@ -319,6 +317,9 @@ func (h *Hub) SetMedia(m *MediaService) {
 	h.mu.Unlock()
 }
 
+// BroadcastMessage sends a message.new event to all connected members of a channel
+// and to non-member users explicitly @mentioned in a public channel. Each
+// recipient's notify value says whether their desktop should alert them.
 func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName string, channelType string, msg domain.Message, mentions []string, threadID *int64, store domain.Store, mentionIDs ...[]string) {
 	var resolvedMentionIDs []string
 	if len(mentionIDs) > 0 {
@@ -359,12 +360,6 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		h.mu.RUnlock()
 		d["attachments"] = m.attachmentViews(context.Background(), msg.Attachments)
 	}
-	event := wsEnvelope{
-		Type: "message.new",
-		D:    d,
-	}
-	data, _ := json.Marshal(event)
-
 	// Phase 1: snapshot unique connected identities under lock (fast, no DB calls).
 	type target struct {
 		username     string
@@ -393,48 +388,54 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		}
 	}
 
-	// Phase 2: check membership (and public non-member @mentions) outside the lock.
+	msgEvent := domain.MessageEvent{
+		ChannelUUID:        channelUUID,
+		ChannelName:        channelName,
+		ChannelType:        channelType,
+		ChannelPublic:      isPublic,
+		From:               msg.From,
+		FromType:           fromType,
+		Body:               msg.Body,
+		MessageID:          msg.ID,
+		MessageSeq:         msg.Seq,
+		SentAt:             msg.CreatedAt,
+		Mentions:           mentions,
+		MentionIdentityIDs: resolvedMentionIDs,
+		MentionsExplicit:   msg.MentionsExplicit,
+		FromSubject:        msg.FromSubject,
+		FromGroups:         msg.FromGroups,
+		ThreadID:           threadID,
+		Metadata:           msg.Metadata,
+		Attachments:        msg.Attachments,
+	}
+
+	// Phase 2: check membership (and public non-member @mentions) outside the
+	// lock, and classify the message for each recipient's desktop.
 	t0 := time.Now()
-	eligible := make(map[string]bool, len(targets))
+	notify := make(map[string]string, len(targets)) // eligible username → notify value
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
 			continue
 		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
-		if err == nil && isMember {
-			eligible[t.username] = true
-			continue
+		if (err == nil && isMember) ||
+			(isPublic && isTargetMentioned(t.username, t.identityID, mentions, resolvedMentionIDs)) {
+			notify[t.username] = desktopNotify(store, msgEvent, t.username, t.identityID)
 		}
-		if isPublic && isTargetMentioned(t.username, t.identityID, mentions, resolvedMentionIDs) {
-			eligible[t.username] = true
+	}
+
+	// Recipients differ only in notify, so marshal once per value in use.
+	frames := make(map[string][]byte, 3)
+	for _, v := range notify {
+		if _, ok := frames[v]; !ok {
+			d["notify"] = v
+			frames[v], _ = json.Marshal(wsEnvelope{Type: "message.new", D: d})
 		}
 	}
 
 	// Publish event for subscribers (webhooks, presence notifications, etc.).
 	if h.bus != nil {
-		h.bus.Publish(domain.Event{
-			Type: domain.EventMessageNew,
-			Payload: domain.MessageEvent{
-				ChannelUUID:        channelUUID,
-				ChannelName:        channelName,
-				ChannelType:        channelType,
-				ChannelPublic:      isPublic,
-				From:               msg.From,
-				FromType:           fromType,
-				Body:               msg.Body,
-				MessageID:          msg.ID,
-				MessageSeq:         msg.Seq,
-				SentAt:             msg.CreatedAt,
-				Mentions:           mentions,
-				MentionIdentityIDs: resolvedMentionIDs,
-				MentionsExplicit:   msg.MentionsExplicit,
-				FromSubject:        msg.FromSubject,
-				FromGroups:         msg.FromGroups,
-				ThreadID:           threadID,
-				Metadata:           msg.Metadata,
-				Attachments:        msg.Attachments,
-			},
-		})
+		h.bus.Publish(domain.Event{Type: domain.EventMessageNew, Payload: msgEvent})
 	}
 
 	// Phase 3: send under RLock so we never race with Unregister closing
@@ -442,9 +443,11 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	sent := 0
 	h.mu.RLock()
 	for username, conns := range h.clients {
-		if !eligible[username] {
+		v, ok := notify[username]
+		if !ok {
 			continue
 		}
+		data := frames[v]
 		for client := range conns {
 			select {
 			case client.send <- data:

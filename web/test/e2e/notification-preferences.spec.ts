@@ -1,8 +1,8 @@
 // Settings → Preferences → Notifications: each user's desktop and mobile modes, saved at once on the server.
 import { test, expect, type Page } from '@playwright/test';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost } from './scope-host';
 import { chimes, installChimeCounter } from './chime-counter';
-import { archiveChannel, channelWith } from './image-viewer';
+import { archiveChannel, channelWith, request } from './image-viewer';
 
 const token = () => getConfig().notifTokens[test.info().project.name]!;
 
@@ -98,41 +98,178 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-// Reproduces #sharkfin#2275: the desktop mode filters /notifications/subscribe, but not the chime this page plays.
-// Turn `test.fail` into `test` with the fix.
-for (const mode of ['starred_mentions', 'mentions', 'none'] as const) {
-  test.fail(`desktop mode ${mode}: a regular message in an unstarred channel does not chime`, async ({ page }) => {
-    const config = getConfig();
-    const origin = `http://${config.daemonAddr}`;
-    const setMode = async (desktop_mode: string) => {
-      const res = await fetch(`${origin}/api/v1/me/notification-preferences`, {
-        method: 'PUT',
-        headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ desktop_mode }),
-      });
-      expect(res.status).toBe(200);
-    };
-    const channel = await channelWith(config, 'chime-mode', [token()]);
-    try {
-      await setMode(mode);
-      await installChimeCounter(page);
-      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
-      await page.goto(`${origin}/ui/?channel=${channel}`);
-      await expect(page.locator('void-compose-input')).toBeVisible();
+// #sharkfin#2275: the desktop mode also decides which messages chime and pop up in this page. The server sends
+// each recipient's result as `notify` on message.new.
+const username = () => `notif-${test.info().project.name}`;
+const TEAM = 'workfort-team';
+/** Chimes closer together than this are dropped. */
+const COOLDOWN = 1300;
 
+async function setMode(desktop_mode: string) {
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/me/notification-preferences`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ desktop_mode }),
+  });
+  expect(res.status).toBe(200);
+}
+
+const post = (channel: string, body: string) =>
+  request(getConfig(), getConfig().adminToken, 'send_message', { channel, body });
+
+/** Runs fn with a channel the user is in and the given desktop mode, then puts both back. */
+async function withMode(mode: string, fn: (channel: string) => Promise<void>) {
+  const config = getConfig();
+  const channel = await channelWith(config, 'chime-mode', [token()]);
+  try {
+    await setMode(mode);
+    await fn(channel);
+  } finally {
+    await setMode('all');
+    await archiveChannel(config, channel);
+  }
+}
+
+async function openChannel(page: Page, channel: string) {
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  await expect(page.locator('void-compose-input')).toBeVisible();
+}
+
+/** Waits until Hive's team is known, so that mentioning it notifies the user. */
+const teamReady = () =>
+  expect
+    .poll(async () => (await request(getConfig(), token(), 'mention_group_get', { slug: TEAM }).catch(() => null))?.members ?? [], { timeout: 15_000 })
+    .toContain(username());
+
+for (const mode of ['starred_mentions', 'mentions', 'none'] as const) {
+  test(`desktop mode ${mode}: a regular message in an unstarred channel does not chime`, async ({ page }) => {
+    await withMode(mode, async (channel) => {
+      await installChimeCounter(page);
+      await openChannel(page, channel);
       const body = `regular message, ${mode}`;
-      const res = await fetch(`${origin}/api/v1/channels/${channel}/messages`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body }),
-      });
-      expect(res.ok).toBe(true);
+      await post(channel, body);
       // The event that draws the message also decides the chime.
       await expect(page.getByText(body)).toBeVisible();
       expect(await chimes(page)).toBe(0);
-    } finally {
-      await setMode('all');
-      await archiveChannel(config, channel);
-    }
+
+      // A mention still chimes, unless paused; and it is the only chime.
+      await post(channel, `@${username()} mention, ${mode}`);
+      await expect(page.getByText(`mention, ${mode}`)).toBeVisible();
+      await expect.poll(() => chimes(page)).toBe(mode === 'none' ? 0 : 1);
+    });
   });
 }
+
+test('desktop mode starred_mentions: starred channels, DMs, mentions and team mentions chime', async ({ page }) => {
+  const config = getConfig();
+  await withMode('starred_mentions', async (channel) => {
+    const starred = await channelWith(config, 'chime-starred', [token()]);
+    try {
+      await request(config, token(), 'channel_star', { channel: starred, starred: true });
+      const dm = await request(config, config.adminToken, 'dm_open', { username: username() });
+      await teamReady();
+      await installChimeCounter(page);
+      await openChannel(page, channel);
+      await post(channel, 'regular first');
+      await expect(page.getByText('regular first')).toBeVisible();
+
+      let n = 0;
+      for (const [where, body] of [
+        [starred, 'regular in a starred channel'],
+        [dm.channel, 'a direct message'],
+        [channel, `@${username()} direct mention`],
+        [channel, `@${TEAM} team mention`],
+      ]) {
+        await post(where!, body!);
+        await expect.poll(() => chimes(page), { message: body }).toBe(++n);
+        await page.waitForTimeout(COOLDOWN);
+      }
+    } finally {
+      await archiveChannel(config, starred);
+    }
+  });
+});
+
+test('a new desktop mode applies to the next message without a reload', async ({ page }) => {
+  await withMode('all', async (channel) => {
+    await installChimeCounter(page);
+    await openChannel(page, channel);
+    await post(channel, 'while all');
+    await expect.poll(() => chimes(page)).toBe(1);
+
+    await openPreferences(page);
+    const desktop = page.getByRole('combobox', { name: 'Desktop notifications' });
+    const choose = async (mode: string) => {
+      const saved = page.waitForResponse((r) => r.url().endsWith('/me/notification-preferences') && r.request().method() === 'PUT');
+      await desktop.selectOption(mode);
+      expect((await saved).status()).toBe(200);
+      await expect(desktop).toBeEnabled();
+      await page.waitForTimeout(COOLDOWN);
+    };
+    await choose('starred_mentions');
+    await post(channel, 'while starred and mentions');
+    await expect(page.getByText('while starred and mentions')).toBeVisible();
+    expect(await chimes(page)).toBe(1);
+
+    await choose('all');
+    await post(channel, 'all once more');
+    await expect.poll(() => chimes(page)).toBe(2);
+  });
+});
+
+test('in Scope, only messages the desktop mode lets through reach its sound bridge', async ({ page }) => {
+  const config = getConfig();
+  await withMode('starred_mentions', async (channel) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __played: string[]; __WORKFORT_SOUNDS__: unknown };
+      w.__played = [];
+      w.__WORKFORT_SOUNDS__ = Object.freeze({
+        handlesBackground: true,
+        play: (service: string, key: string) => void w.__played.push(`${service}:${key}`),
+      });
+    });
+    const played = () => page.evaluate(() => (window as unknown as { __played: string[] }).__played);
+    await openScopeHost(page, { token: token(), channel });
+    await post(channel, 'regular in Scope');
+    await expect(page.locator('#chat').getByText('regular in Scope')).toBeVisible();
+    expect(await played()).toEqual([]);
+
+    await request(config, token(), 'channel_star', { channel, starred: true });
+    await post(channel, 'starred in Scope');
+    await expect.poll(played).toEqual(['sharkfin:default']);
+    await post(channel, `@${username()} mention in Scope`);
+    await expect.poll(played).toEqual(['sharkfin:default', 'sharkfin:urgent']);
+  });
+});
+
+test('browser pop-ups follow the desktop mode', async ({ page }) => {
+  await withMode('none', async (channel) => {
+    await teamReady();
+    await page.addInitScript(() => {
+      const w = window as unknown as { __popups: string[]; Notification: unknown };
+      w.__popups = [];
+      w.Notification = class {
+        static permission = 'granted';
+        static requestPermission = async () => 'granted';
+        constructor(title: string) {
+          w.__popups.push(title);
+        }
+        close() {}
+      };
+      // Pop-ups are for a window in the background.
+      document.hasFocus = () => false;
+    });
+    const popups = () => page.evaluate(() => (window as unknown as { __popups: string[] }).__popups);
+    await openChannel(page, channel);
+    await post(channel, `@${username()} while paused`);
+    await expect(page.getByText('while paused')).toBeVisible();
+    expect(await popups()).toEqual([]);
+
+    await setMode('starred_mentions');
+    await post(channel, 'regular, no pop-up');
+    await expect(page.getByText('regular, no pop-up')).toBeVisible();
+    await post(channel, `@${TEAM} pop-up`);
+    await expect.poll(popups).toEqual([`admin mentioned you in #${channel}`]);
+  });
+});

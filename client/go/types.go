@@ -106,6 +106,10 @@ type BroadcastMessage struct {
 	// Metadata is the message's metadata as a JSON string. Its
 	// "sender_metadata" key holds the sender's metadata at send time.
 	Metadata *string `json:"metadata,omitempty"`
+	// Notify is how the recipient's desktop should alert them, from their
+	// notification settings: "active", "passive" or "none". Empty on older
+	// servers.
+	Notify string `json:"notify,omitempty"`
 }
 
 // Attachment is an uploaded media file, either pending (returned by

@@ -205,12 +205,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		if levelOverride != "" {
 			return levelOverride
 		}
-		prefs, err := h.store.GetNotificationPreferences(identityID)
-		if err != nil {
-			log.Warn("notifications: load preferences failed", "user", username, "err", err)
-			prefs = domain.DefaultNotificationPreferences()
-		}
-		return prefs.ModeFor(surface)
+		return storedNotifyMode(h.store, username, identityID, surface)
 	}
 
 	isAlreadyRead := func(channelID, msgID int64) bool {
@@ -550,11 +545,47 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 // everything. DMs, @mentions and alerts stay active unless the mode is none
 // or the channel is muted.
 func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
-	n, chID := h.classifyNotificationUrgency(msg, username, identityID, mode, wantFull)
+	return classifyNotificationForMode(h.store, msg, username, identityID, mode, wantFull)
+}
+
+// classifyNotificationForMode holds the notification rules shared by
+// /notifications/subscribe and the notify field of message.new.
+func classifyNotificationForMode(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+	n, chID := classifyNotificationUrgency(store, msg, username, identityID, mode, wantFull)
 	if n != nil {
 		n.Sound = notificationSoundFor(n.Urgency)
 	}
 	return n, chID
+}
+
+// storedNotifyMode returns the identity's stored notification mode for
+// surface, or the default when it cannot be loaded.
+func storedNotifyMode(store domain.Store, username, identityID, surface string) string {
+	prefs, err := store.GetNotificationPreferences(identityID)
+	if err != nil {
+		log.Warn("notifications: load preferences failed", "user", username, "err", err)
+		prefs = domain.DefaultNotificationPreferences()
+	}
+	return prefs.ModeFor(surface)
+}
+
+// notifyNone is the message.new notify value for a message that
+// /notifications/subscribe would not deliver. Otherwise notify is the
+// notification's urgency, "active" or "passive".
+const notifyNone = "none"
+
+// desktopNotify classifies msg for one message.new recipient exactly as the
+// desktop surface of /notifications/subscribe does.
+func desktopNotify(store domain.Store, msg domain.MessageEvent, username, identityID string) string {
+	if msg.From == username {
+		return notifyNone
+	}
+	mode := storedNotifyMode(store, username, identityID, domain.NotifySurfaceDesktop)
+	n, _ := classifyNotificationForMode(store, msg, username, identityID, mode, false)
+	if n == nil {
+		return notifyNone
+	}
+	return n.Urgency
 }
 
 // notificationSoundFor maps a notification urgency to the
@@ -566,7 +597,7 @@ func notificationSoundFor(urgency string) string {
 	return "default"
 }
 
-func (h *WSHandler) classifyNotificationUrgency(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
 	if mode == domain.NotifyModeNone {
 		return nil, 0
 	}
@@ -589,11 +620,11 @@ func (h *WSHandler) classifyNotificationUrgency(msg domain.MessageEvent, usernam
 
 	mentioned := isTargetMentioned(username, identityID, msg.Mentions, msg.MentionIdentityIDs)
 
-	ch, err := h.store.GetChannelByName(msg.ChannelName)
+	ch, err := store.GetChannelByName(msg.ChannelName)
 	if err != nil {
 		return nil, 0
 	}
-	isMember, level, err := h.store.GetChannelNotifyLevel(ch.ID, identityID)
+	isMember, level, err := store.GetChannelNotifyLevel(ch.ID, identityID)
 	if err != nil {
 		return nil, 0
 	}
@@ -701,7 +732,7 @@ func (h *WSHandler) classifyNotificationUrgency(msg domain.MessageEvent, usernam
 		case domain.NotifyModeMentions:
 			return nil, 0
 		case domain.NotifyModeStarredMentions:
-			starred, err := h.store.IsChannelStarred(ch.ID, identityID)
+			starred, err := store.IsChannelStarred(ch.ID, identityID)
 			if err != nil || !starred {
 				return nil, 0
 			}

@@ -437,13 +437,21 @@ function scheduleChime(ctx: AudioContext, kind: NotificationSoundKind): void {
   });
 }
 
-/** Classifies whether an incoming broadcast should play a chime, respecting channel notify levels. */
+/**
+ * Classifies whether an incoming broadcast should play a chime. The server's
+ * `notify` decides; without it (an older server) the channel's notify level does.
+ */
 export function shouldPlayMessageSound(
-  msg: Pick<BroadcastMessage, 'from' | 'channelType' | 'mentions' | 'body'>,
+  msg: Pick<BroadcastMessage, 'from' | 'channelType' | 'mentions' | 'body' | 'notify'>,
   ctx: SoundChannelContext,
 ): NotificationSoundKind | null {
   const me = ctx.currentUsername;
   if (!me || msg.from === me) return null;
+
+  if (msg.notify !== undefined) {
+    if (msg.notify === 'active') return 'mention';
+    return msg.notify === 'passive' ? 'message' : null;
+  }
 
   if (ctx.notifyLevel === 'none') return null;
 
