@@ -150,16 +150,28 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 	if len(errs) > 0 {
 		return nil, errs
 	}
+	var origins []string
 	if len(updates) > 0 {
-		merged, merrs := foldUpdates(create, createPath, surfaceID, updates)
+		merged, o, merrs := foldUpdates(create, createPath, surfaceID, updates)
 		if len(merrs) > 0 {
 			return nil, merrs
 		}
-		create = merged
+		// The folded message must still be a valid createSurface, before
+		// any other rule: an update can break what the first one met.
+		if inst, perr := parseJSON(merged); perr != nil {
+			add(surfaceID, createPath, perr.Error(), false)
+			return nil, errs
+		} else if verr := sc.envelope.Validate(inst); verr != nil {
+			for _, e := range schemaErrors(verr, surfaceID, createPath) {
+				errs = append(errs, e)
+			}
+			return nil, errs
+		}
+		create, origins = merged, o
 	}
 	card, cerrs := validateCreate(sc, create, createPath, surfaceID, opts)
 	if len(cerrs) > 0 {
-		return nil, cerrs
+		return nil, remapErrors(cerrs, createPath, origins)
 	}
 	out, _ := json.Marshal(card)
 	if len(out) > MaxCardBytes {
@@ -167,6 +179,31 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 		return nil, errs
 	}
 	return card, nil
+}
+
+// remapErrors points an error about a folded card at the message and position
+// the component came from; an error about the finished card as a whole says so.
+func remapErrors(errs Errors, createPath string, origins []string) Errors {
+	if origins == nil {
+		return errs
+	}
+	comps := createPath + "/createSurface/components"
+	for i, e := range errs {
+		switch {
+		case e.Path == comps:
+			errs[i].Message = "the finished card (after the updates): " + e.Message
+		case strings.HasPrefix(e.Path, comps+"/"):
+			rest := e.Path[len(comps)+1:]
+			num, tail := rest, ""
+			if j := strings.IndexByte(rest, '/'); j >= 0 {
+				num, tail = rest[:j], rest[j:]
+			}
+			if n, err := strconv.Atoi(num); err == nil && n < len(origins) {
+				errs[i].Path = origins[n] + tail
+			}
+		}
+	}
+	return errs
 }
 
 func surfaceOf(raw json.RawMessage) string {
@@ -406,7 +443,11 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 		switch t := v.(type) {
 		case map[string]any:
 			if name, ok := t["@call"].(string); ok && name == "openUrl" {
-				if args, ok := t["args"].(map[string]any); ok {
+				if c.typ != "Button" || p != "/action/functionCall" {
+					// openUrl needs a click: it is accepted only as a
+					// button's action, never as a value.
+					add(p, "openUrl is accepted only as a button's action (the action's functionCall), not as a value: it needs a click")
+				} else if args, ok := t["args"].(map[string]any); ok {
 					if s, literal := args["url"].(string); literal {
 						if why := checkOpenURL(s); why != "" {
 							add(p+"/args/url", why)
@@ -601,7 +642,7 @@ type pending struct {
 // so every rule is checked on what the reader will see and the stored card
 // stays a single message. An update replaces a component of the same id, or
 // adds a new one.
-func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates []pending) (json.RawMessage, Errors) {
+func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates []pending) (json.RawMessage, []string, Errors) {
 	var errs Errors
 	add := func(path, msg string, policy bool) {
 		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: path, Message: msg, Policy: policy})
@@ -613,6 +654,11 @@ func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates [
 	cs, _ := msg["createSurface"].(map[string]any)
 	comps, _ := cs["components"].([]any)
 	index := map[string]int{}
+	// origins[i] is where comps[i] was sent.
+	origins := make([]string, len(comps))
+	for i := range comps {
+		origins[i] = fmt.Sprintf("%s/createSurface/components/%d", createPath, i)
+	}
 	for i, c := range comps {
 		if m, ok := c.(map[string]any); ok {
 			if id, ok := m["id"].(string); ok {
@@ -647,19 +693,27 @@ func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates [
 				inThis[id] = true
 				if i, ok := index[id]; ok && id != "" {
 					comps[i] = c
+					origins[i] = fmt.Sprintf("%s/updateComponents/components/%d", u.base, ci)
 					continue
 				}
 				if id != "" {
 					index[id] = len(comps)
 				}
 				comps = append(comps, c)
+				origins = append(origins, fmt.Sprintf("%s/updateComponents/components/%d", u.base, ci))
 				if len(comps) > MaxComponents*2 {
 					add(u.base+"/updateComponents/components", fmt.Sprintf("updates bring the card past %d components; the limit is %d", MaxComponents*2, MaxComponents), true)
-					return nil, errs
+					return nil, nil, errs
 				}
 			}
 		case "updateDataModel":
 			path, _ := body["path"].(string)
+			if path == "" || path == "/" {
+				if _, isObj := body["value"].(map[string]any); !isObj {
+					add(u.base+"/updateDataModel/value", "the data model must be an object: replace the whole of it with an object, or set a path inside it", false)
+					continue
+				}
+			}
 			next, err := setPointer(cs["dataModel"], path, body["value"])
 			if err != nil {
 				add(u.base+"/updateDataModel/path", err.Error(), false)
@@ -676,11 +730,11 @@ func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates [
 		}
 	}
 	if len(errs) > 0 {
-		return nil, errs
+		return nil, nil, errs
 	}
 	cs["components"] = comps
 	out, _ := json.Marshal(msg)
-	return out, nil
+	return out, origins, nil
 }
 
 // setPointer sets value at the JSON pointer path in doc and returns the new

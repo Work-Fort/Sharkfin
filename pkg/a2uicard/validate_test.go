@@ -101,9 +101,10 @@ func TestRefusals(t *testing.T) {
 		{"function call message", []json.RawMessage{json.RawMessage(`{"version":"1.0","callRendererFunction":{"surfaceId":"main"}}`)}, "", ""},
 		{"inline catalog id", []json.RawMessage{json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://evil.example/c.json","components":[` + text + `]}}`)}, "only the basic v1.0 catalog", "/0/createSurface/catalogId"},
 		{"empty components", []json.RawMessage{json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"main"}}`)}, "needs its components", ""},
-		{"openUrl javascript", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"javascript:alert(1)"}}}`), "only https and http", ""},
-		{"openUrl data", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"data:text/html,x"}}}`), "only https and http", ""},
-		{"openUrl relative", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"/x"}}}`), "absolute", ""},
+		{"openUrl javascript", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"javascript:alert(1)"}}}`), "only as a button's action", ""},
+		{"openUrl data", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"data:text/html,x"}}}`), "only as a button's action", ""},
+		{"openUrl relative", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"/x"}}}`), "only as a button's action", ""},
+		{"openUrl https on a text", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"https://example.com"}}}`), "only as a button's action", "/0/createSurface/components/0/text"},
 		{"button openUrl file", card(btn("file:///etc/passwd")), "only https and http", "/0/createSurface/components/0/action/functionCall/args/url"},
 		{"button other function", card(`{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"formatString","args":{"value":"x"}}}},{"id":"t","component":"Text","text":"Go"}`), "may only call openUrl", ""},
 		{"password field", card(`{"id":"root","component":"TextField","label":"p","value":"","variant":"obscured"}`), "password", "/0/createSurface/components/0/variant"},
@@ -336,4 +337,44 @@ func TestSeveralMessagesRefused(t *testing.T) {
 			mustRefuse(t, errs, c.contains, "")
 		})
 	}
+}
+
+func TestOpenURLOnlyAsButtonAction(t *testing.T) {
+	where := map[string]string{
+		"text value":       `{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"https://example.com"}}}`,
+		"formatString":     `{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":{"@call":"openUrl","args":{"url":"https://example.com"}}}}}`,
+		"textfield label":  `{"id":"root","component":"TextField","label":{"@call":"openUrl","args":{"url":"https://example.com"}},"value":""}`,
+		"checks condition": `{"id":"root","component":"TextField","label":"x","value":"","@checks":[{"condition":{"@call":"openUrl","args":{"url":"https://example.com"}},"message":"m"}]}`,
+		"nested url":       `{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@call":"openUrl","args":{"url":"https://example.com"}}}}}},{"id":"t","component":"Text","text":"Go"}`,
+	}
+	for name, c := range where {
+		t.Run(name, func(t *testing.T) {
+			_, errs := Validate(card(c), attOpts)
+			mustRefuse(t, errs, "only as a button's action", "")
+		})
+	}
+}
+
+func TestUpdatedDataModelMustBeAnObject(t *testing.T) {
+	root := `{"id":"root","component":"Text","text":"x"}`
+	for _, v := range []string{`5`, `[1]`, `"s"`} {
+		t.Run(v, func(t *testing.T) {
+			_, errs := Validate([]json.RawMessage{create(`,"components":[` + root + `]`), upd("updateDataModel", `"value":`+v)}, attOpts)
+			mustRefuse(t, errs, "", "")
+		})
+	}
+}
+
+func TestErrorsPointAtTheMessageTheComponentCameFrom(t *testing.T) {
+	root := `{"id":"root","component":"Column","children":["a"]}`
+	msgs := []json.RawMessage{
+		create(`,"components":[` + root + `,{"id":"a","component":"Text","text":"x"}]`),
+		upd("updateComponents", `"components":[{"id":"b","component":"Text","text":"y"},{"id":"a","component":"Image","url":"https://t.example/a.png"}]`),
+	}
+	_, errs := Validate(msgs, attOpts)
+	mustRefuse(t, errs, "remote media is refused", "/1/updateComponents/components/1/url")
+
+	// Whole-card problems say so.
+	_, errs = Validate([]json.RawMessage{create(`,"components":[{"id":"r","component":"Text","text":"x"}]`), upd("updateComponents", `"components":[{"id":"q","component":"Text","text":"y"}]`)}, attOpts)
+	mustRefuse(t, errs, "finished card", "")
 }
