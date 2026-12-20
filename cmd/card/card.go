@@ -26,7 +26,7 @@ func NewCardCmd() *cobra.Command {
 		Use:   "card",
 		Short: "Update an agent's A2UI card, or read what people did on it",
 	}
-	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd(), newCapabilitiesCmd())
+	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd(), newErrorsCmd(), newCapabilitiesCmd())
 	return cmd
 }
 
@@ -233,5 +233,53 @@ not supported (docs/a2ui-support.md).`,
 		},
 	}
 	opts.AddFlags(cmd)
+	return cmd
+}
+
+func newErrorsCmd() *cobra.Command {
+	var opts restcall.Options
+	var revision int
+	cmd := &cobra.Command{
+		Use:   "errors <channel#N>",
+		Short: "Show what people's apps reported as not drawing on a card you sent",
+		Long: `Shows the errors people's apps reported for a revision of a card you sent (the
+latest by default), each in the A2UI spec's "error" message shape: a code, the
+surface and, when they exist in that revision, the component and the JSON
+pointer path.
+
+A report holds no name, count or time, and not the error's text (it could
+hold what someone typed). The app reports only errors of the card as you sent
+it, before anyone typed or chose anything on it. At most 20 reports are kept
+for a revision, one per code, component and path.
+
+A report comes from a person's app: it is no proof, and it wakes nobody. Look
+when you want to know whether your card draws, then fix it with "sharkfin card
+update". Only you and whoever held your reply handle when you sent the card may
+read it; anyone else gets "not found". In a direct message or a small channel,
+any report shows that someone opened the card.`,
+		Example: `  sharkfin card errors design#12
+  sharkfin card errors design#12 --revision 2`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := strings.TrimPrefix(strings.TrimSpace(args[0]), "#")
+			i := strings.LastIndexAny(ref, "#/")
+			seq, err := strconv.ParseInt(ref[i+1:], 10, 64)
+			if i < 1 || err != nil || seq < 1 {
+				return fmt.Errorf("invalid message reference %q (want channel#N)", args[0])
+			}
+			opts.Resolve(cmd)
+			path := "/api/v1/channels/" + url.PathEscape(ref[:i]) + "/messages/" + strconv.FormatInt(seq, 10) + "/card-errors"
+			if revision > 0 {
+				path += "?revision=" + strconv.Itoa(revision)
+			}
+			raw, err := restcall.Do(cmd.Context(), &opts, "GET", path, nil)
+			if err != nil {
+				return explain(err)
+			}
+			return pretty(cmd.OutOrStdout(), raw)
+		},
+	}
+	opts.AddFlags(cmd)
+	cmd.Flags().IntVar(&revision, "revision", 0, "Revision to read (default: the latest)")
 	return cmd
 }
