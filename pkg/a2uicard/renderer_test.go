@@ -106,7 +106,6 @@ func TestErrorReportShape(t *testing.T) {
 	for _, c := range []struct{ code, comp, path string }{
 		{"VALIDATION_FAILED", "title", "/components/0/text"},
 		{"UNALLOWED_PARENT", "", "/components/1"},
-		{"FUNCTION_FAILED", "", ""},
 	} {
 		b, err := ErrorMessage(c.code, "s1", c.path, c.comp)
 		if err != nil {
@@ -119,8 +118,38 @@ func TestErrorReportShape(t *testing.T) {
 	if _, err := ErrorMessage("BOGUS", "s1", "", ""); err == nil {
 		t.Error("a code outside the list was accepted")
 	}
-	if ReportableCode("EXPRESSION_ERROR") || !ReportableCode("VALIDATION_FAILED") {
+	if !ReportableCode("VALIDATION_FAILED") || ReportableCode("FUNCTION_FAILED") || ReportableCode("BOGUS") {
 		t.Error("reportable codes")
+	}
+}
+
+// Every code of the spec's list a renderer can report about a card is accepted,
+// shaped as renderer_to_agent.json wants it; anything else, FUNCTION_FAILED too, is refused.
+func TestErrorReportEverySpecCode(t *testing.T) {
+	for _, code := range []string{"VALIDATION_FAILED", "UNALLOWED_PARENT", "UNALLOWED_CHILD", "INTEGRITY_ERROR", "CATALOG_NOT_FOUND", "CATALOG_ERROR",
+		"EXPRESSION_ERROR", "EXECUTION_ERROR", "RECURSION_LIMIT_EXCEEDED", "DATA_ERROR", "INVALID_ACTION", "INVALID_RESERVED_KEY"} {
+		if !ReportableCode(code) {
+			t.Errorf("%s refused", code)
+			continue
+		}
+		for _, path := range []string{"", "/components/0"} {
+			b, err := ErrorMessage(code, "s1", path, "c1")
+			if err != nil {
+				t.Errorf("%s: %v", code, err)
+				continue
+			}
+			if err := ValidateRendererMessage(b); err != nil {
+				t.Errorf("%s: %v\n%s", code, err, b)
+			}
+			hasPath := strings.Contains(string(b), `"path"`)
+			withPath := code == "VALIDATION_FAILED" || code == "UNALLOWED_PARENT" || code == "UNALLOWED_CHILD"
+			if hasPath != withPath {
+				t.Errorf("%s: path present = %v: %s", code, hasPath, b)
+			}
+		}
+	}
+	if _, err := ErrorMessage("FUNCTION_FAILED", "s1", "", ""); err == nil {
+		t.Error("FUNCTION_FAILED accepted")
 	}
 }
 

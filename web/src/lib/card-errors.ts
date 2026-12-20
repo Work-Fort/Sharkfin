@@ -9,13 +9,15 @@ import type { AgentCard } from './agent-card';
 import { cardDataModel, leaves } from './card-update';
 
 /** The spec's error codes the server accepts in a report. */
-const SPEC_CODES = new Set(['VALIDATION_FAILED', 'UNALLOWED_PARENT', 'UNALLOWED_CHILD', 'FUNCTION_FAILED']);
+const SPEC_CODES = new Set([
+  'VALIDATION_FAILED', 'UNALLOWED_PARENT', 'UNALLOWED_CHILD', 'INTEGRITY_ERROR', 'CATALOG_NOT_FOUND', 'CATALOG_ERROR',
+  'EXPRESSION_ERROR', 'EXECUTION_ERROR', 'RECURSION_LIMIT_EXCEEDED', 'DATA_ERROR', 'INVALID_ACTION', 'INVALID_RESERVED_KEY',
+]);
 
-/** The code of a report for an error of the renderer (Voidable's own function error counts as FUNCTION_FAILED), or null. */
+/** The code of a report for an error of the renderer, unchanged, when it is on the spec's list; otherwise null. */
 export function reportCode(code: unknown): string | null {
   if (typeof code !== 'string') return null;
   if (SPEC_CODES.has(code)) return code;
-  if (code === 'EXPRESSION_ERROR') return 'FUNCTION_FAILED';
   return null;
 }
 

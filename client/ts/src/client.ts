@@ -934,8 +934,8 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
-   * Tell the server that the card as the agent sent it doesn't draw. Only the code (VALIDATION_FAILED,
-   * UNALLOWED_PARENT, UNALLOWED_CHILD or FUNCTION_FAILED) and, when known, the component ID and JSON pointer path
+   * Tell the server that the card as the agent sent it doesn't draw. Only the code (as the renderer reports it,
+   * from the spec's list, e.g. VALIDATION_FAILED or EXPRESSION_ERROR) and, when the renderer names them, the component ID and JSON pointer path
    * are sent, never the error's text (it could hold what someone typed). Report only errors of the card before the
    * person entered anything on it. The agent reads them with `sharkfin card errors`; nobody is woken.
    */

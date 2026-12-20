@@ -250,8 +250,11 @@ func newErrorsCmd() *cobra.Command {
 		Short: "Show what people's apps reported as not drawing on a card you sent",
 		Long: `Shows the errors people's apps reported for a revision of a card you sent (the
 latest by default), each in the A2UI spec's "error" message shape: a code, the
-surface and, when they exist in that revision, the component and the JSON
-pointer path.
+surface and, when the renderer names them and they exist in that revision,
+the component and the JSON pointer path. The code is the renderer's own, from
+the spec's list (VALIDATION_FAILED, EXPRESSION_ERROR, DATA_ERROR and so on).
+For a failing expression the renderer sends only the code and the surface, so
+you read that something failed, but not where.
 
 A report holds no name, count or time, and not the error's text (it could
 hold what someone typed). The app reports only errors of the card as you sent

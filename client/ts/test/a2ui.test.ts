@@ -237,8 +237,8 @@ describe("card updates", () => {
     await client.connect();
     await client.cardError({ channel: "design", seq: 3 }, { revision: 2, code: "VALIDATION_FAILED", componentId: "title", path: "/components/0/text", message: "typed text" } as never);
     expect(got).toEqual({ channel: "design", seq: 3, revision: 2, code: "VALIDATION_FAILED", component_id: "title", path: "/components/0/text" });
-    await client.cardError({ channel: "design", seq: 3 }, { revision: 2, code: "FUNCTION_FAILED" });
-    expect(got).toEqual({ channel: "design", seq: 3, revision: 2, code: "FUNCTION_FAILED" });
+    await client.cardError({ channel: "design", seq: 3 }, { revision: 2, code: "EXPRESSION_ERROR" });
+    expect(got).toEqual({ channel: "design", seq: 3, revision: 2, code: "EXPRESSION_ERROR" });
   });
 
   it("reads one revision of a card with its wire names kept", async () => {

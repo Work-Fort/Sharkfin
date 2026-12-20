@@ -118,7 +118,7 @@ func (p *promptService) ReportCardError(caller auth.Identity, identity *domain.I
 		return cardFail(http.StatusBadRequest, "%s", domain.ErrCardNotFound.Error())
 	}
 	if !a2uicard.ReportableCode(req.Code) {
-		return cardFail(http.StatusBadRequest, "code must be one of VALIDATION_FAILED, UNALLOWED_PARENT, UNALLOWED_CHILD, FUNCTION_FAILED")
+		return cardFail(http.StatusBadRequest, "code must be one of the error codes of the A2UI specification a renderer can report about a card (VALIDATION_FAILED, UNALLOWED_PARENT, UNALLOWED_CHILD, INTEGRITY_ERROR, CATALOG_NOT_FOUND, CATALOG_ERROR, EXPRESSION_ERROR, EXECUTION_ERROR, RECURSION_LIMIT_EXCEEDED, DATA_ERROR, INVALID_ACTION, INVALID_RESERVED_KEY)")
 	}
 	if req.Revision < 1 {
 		return cardFail(http.StatusBadRequest, "revision is required: the revision of the card that failed")
@@ -315,7 +315,7 @@ func (h *WSHandler) handleWSCardError(sendCh chan<- []byte, ref string, rawD jso
 
 func newCardErrorsTool() mcp.Tool {
 	return mcp.NewTool("card_errors",
-		mcp.WithDescription("Read the errors people's apps reported for a card you sent (only you, and who held your reply handle when you sent it, may). Each is a message in the A2UI spec's `error` shape: a code, the surface and, when they exist in that revision, the component and path. A report holds no name, count or time, and not the error's text. It comes from a person's app and is no proof: it wakes nobody, so look when you want to know whether the card draws. Fix it with update_card."),
+		mcp.WithDescription("Read the errors people's apps reported for a card you sent (only you, and who held your reply handle when you sent it, may). Each is a message in the A2UI spec's `error` shape: the renderer's own code from the spec's list, the surface and, only when the renderer names them and they exist in that revision, the component and path (for a failing expression, EXPRESSION_ERROR, the renderer sends only the code and the surface, so you read that something failed, but not where). A report holds no name, count or time, and not the error's text. It comes from a person's app and is no proof: it wakes nobody, so look when you want to know whether the card draws. Fix it with update_card."),
 		mcp.WithNumber("message_id", mcp.Description("Global message ID of the card (or pass channel + seq)")),
 		mcp.WithString("channel", mcp.Description("Channel name or UUID (with seq)")),
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the card message, the N in #channel#N (with channel)")),

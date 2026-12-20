@@ -9,10 +9,11 @@ const card = (components: unknown[], dataModel?: unknown): AgentCard =>
 const form = card([{ id: 'root', component: 'TextField', label: 'N', value: { '@path': '/name' } }], { name: '' });
 
 describe('reportCode', () => {
-  it('passes the spec codes, maps the renderer function error and drops the rest', () => {
+  it('passes the spec codes unchanged and drops the rest, FUNCTION_FAILED too', () => {
     expect(reportCode('VALIDATION_FAILED')).toBe('VALIDATION_FAILED');
     expect(reportCode('UNALLOWED_CHILD')).toBe('UNALLOWED_CHILD');
-    expect(reportCode('EXPRESSION_ERROR')).toBe('FUNCTION_FAILED');
+    expect(reportCode('EXPRESSION_ERROR')).toBe('EXPRESSION_ERROR');
+    expect(reportCode('FUNCTION_FAILED')).toBeNull();
     expect(reportCode('BLOCKED_URL')).toBeNull();
     expect(reportCode(42)).toBeNull();
   });

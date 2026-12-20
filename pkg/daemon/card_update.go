@@ -35,7 +35,7 @@ type cardUpdateResult struct {
 	Channel   string    `json:"channel"`
 	Revision  int       `json:"revision"`
 	Closed    bool      `json:"closed,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	// RendererFunctionResponse answers a callRendererFunction (the update was
 	// that call alone): the spec's message, with the error
 	// INVALID_FUNCTION_CALL. Nothing was stored or sent to anyone.

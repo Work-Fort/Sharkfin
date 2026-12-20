@@ -106,8 +106,10 @@ func TestCardErrors_ComponentAndPathAreKeptOnlyWhenTheyExistInTheRevision(t *tes
 
 func TestCardErrors_RefusedReports(t *testing.T) {
 	c := newErrFx(t)
-	code, _ := c.report(c.bob, map[string]any{"revision": 1, "code": "EXPRESSION_ERROR"})
+	code, _ := c.report(c.bob, map[string]any{"revision": 1, "code": "FUNCTION_FAILED"})
 	require.Equal(t, http.StatusBadRequest, code, "a code outside the spec's list")
+	code, _ = c.report(c.bob, map[string]any{"revision": 1, "code": "EXPRESSION_ERROR"})
+	require.Equal(t, http.StatusAccepted, code, "EXPRESSION_ERROR is in the spec's list")
 	code, _ = c.report(c.bob, map[string]any{"revision": 1})
 	require.Equal(t, http.StatusBadRequest, code)
 	code, _ = c.report(c.bob, map[string]any{"revision": 7, "code": "VALIDATION_FAILED"})

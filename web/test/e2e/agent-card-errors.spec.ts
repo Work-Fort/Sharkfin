@@ -82,7 +82,7 @@ test('a card broken as the agent sent it is reported, and the agent reads it', a
   const channel = await newChannel();
   const seq = await send(channel, broken());
   await openAs(page, channel, 'failed'); // a card that can't draw shows its plain text
-  await expect.poll(() => reported(channel, seq)).toContain('FUNCTION_FAILED');
+  await expect.poll(() => reported(channel, seq)).toContain('EXPRESSION_ERROR');
   // Nobody was woken and nothing was posted.
   const history = await (await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages?limit=20`, { headers: { Authorization: `Bearer ${tokens().asker}` } })).json();
   expect(((history.messages ?? history) as unknown[]).length).toBe(1);

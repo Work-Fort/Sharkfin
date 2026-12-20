@@ -84,3 +84,21 @@ func TestCardSend_RendererCallAndAgentCallsStayRefused(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, code)
 	require.Contains(t, out["errors"].([]any)[0].(map[string]any)["message"], "card update")
 }
+
+// An empty time is left out of the REST answer, not shown as the year 1.
+func TestCardUpdate_RendererCallAnswerHasNoUpdatedAt(t *testing.T) {
+	c := newUpdFx(t)
+	code, out := c.update(c.asker, rendererCall, nil)
+	require.Equal(t, http.StatusOK, code, out)
+	require.NotContains(t, out, "updated_at")
+	raw, _ := json.Marshal(out)
+	require.NotContains(t, string(raw), "0001-01-01")
+}
+
+func TestCardUpdate_RealUpdateAnswerHasUpdatedAt(t *testing.T) {
+	c := newUpdFx(t)
+	code, out := c.update(c.asker, updTextLabel, nil)
+	require.Equal(t, http.StatusOK, code, out)
+	require.NotEmpty(t, out["updated_at"])
+	require.NotContains(t, out["updated_at"], "0001-01-01")
+}

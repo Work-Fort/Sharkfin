@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"strings"
 )
 
 // BasicCatalogID is the catalog the renderer (and so Sharkfin) supports: the
@@ -164,11 +163,14 @@ func AnswerRendererCall(msgs []json.RawMessage, surfaceID string) (*RendererCall
 	return &RendererCallAnswer{FunctionCallID: m.Call.ID, Response: resp}, nil
 }
 
-// reportable are the codes a renderer error may carry when a card is reported:
-// the validation codes of the spec's error shape, and the generic function
-// error. A report holds no text, so no code can carry what someone typed.
+// reportable are the codes of the spec's error list (a2ui_protocol.md, section
+// error) a renderer can report about a card. A report holds no text, so no code
+// can carry what someone typed. FUNCTION_FAILED is not one of them.
 var reportable = map[string]bool{
-	"VALIDATION_FAILED": true, "UNALLOWED_PARENT": true, "UNALLOWED_CHILD": true, "FUNCTION_FAILED": true,
+	"VALIDATION_FAILED": true, "UNALLOWED_PARENT": true, "UNALLOWED_CHILD": true,
+	"INTEGRITY_ERROR": true, "CATALOG_NOT_FOUND": true, "CATALOG_ERROR": true,
+	"EXPRESSION_ERROR": true, "EXECUTION_ERROR": true, "RECURSION_LIMIT_EXCEEDED": true,
+	"DATA_ERROR": true, "INVALID_ACTION": true, "INVALID_RESERVED_KEY": true,
 }
 
 // ReportableCode says whether code may be stored in a card error report.
@@ -186,10 +188,8 @@ func ErrorMessage(code, surfaceID, path, componentID string) (json.RawMessage, e
 		msg += " at component " + componentID
 	}
 	e := map[string]any{"code": code, "surfaceId": surfaceID, "message": msg}
-	switch {
-	case code == "FUNCTION_FAILED":
-		e["message"] = strings.Replace(msg, "failed to draw", "had a function fail", 1)
-	default:
+	// Only the first three codes carry a path in the spec's shape.
+	if code == "VALIDATION_FAILED" || code == "UNALLOWED_PARENT" || code == "UNALLOWED_CHILD" {
 		e["path"] = path
 	}
 	b, _ := json.Marshal(map[string]any{"version": "1.0", "error": e})
