@@ -1,6 +1,8 @@
 // Settings → Preferences → Notifications: each user's desktop and mobile modes, saved at once on the server.
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig } from './scope-host';
+import { chimes, installChimeCounter } from './chime-counter';
+import { archiveChannel, channelWith } from './image-viewer';
 
 const token = () => getConfig().notifTokens[test.info().project.name]!;
 
@@ -93,5 +95,44 @@ for (const theme of ['dark', 'light'] as const) {
     const mobileBox = await mobile.boundingBox();
     expect(mobileBox!.y).toBeGreaterThan(desktopBox!.y + desktopBox!.height);
     await dialog.screenshot({ path: `/tmp/settings-notifications-${theme}-narrow.png` });
+  });
+}
+
+// Reproduces #sharkfin#2275: the desktop mode filters /notifications/subscribe, but not the chime this page plays.
+// Turn `test.fail` into `test` with the fix.
+for (const mode of ['starred_mentions', 'mentions', 'none'] as const) {
+  test.fail(`desktop mode ${mode}: a regular message in an unstarred channel does not chime`, async ({ page }) => {
+    const config = getConfig();
+    const origin = `http://${config.daemonAddr}`;
+    const setMode = async (desktop_mode: string) => {
+      const res = await fetch(`${origin}/api/v1/me/notification-preferences`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ desktop_mode }),
+      });
+      expect(res.status).toBe(200);
+    };
+    const channel = await channelWith(config, 'chime-mode', [token()]);
+    try {
+      await setMode(mode);
+      await installChimeCounter(page);
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
+      await page.goto(`${origin}/ui/?channel=${channel}`);
+      await expect(page.locator('void-compose-input')).toBeVisible();
+
+      const body = `regular message, ${mode}`;
+      const res = await fetch(`${origin}/api/v1/channels/${channel}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body }),
+      });
+      expect(res.ok).toBe(true);
+      // The event that draws the message also decides the chime.
+      await expect(page.getByText(body)).toBeVisible();
+      expect(await chimes(page)).toBe(0);
+    } finally {
+      await setMode('all');
+      await archiveChannel(config, channel);
+    }
   });
 }
