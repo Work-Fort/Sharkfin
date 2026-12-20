@@ -234,15 +234,15 @@ export default async function globalSetup() {
   // 5. Start daemon.
   const xdgDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-'));
 
-  // A fake Hive whose team "workfort" gives the @workfort-team group (team-group.spec.ts): alice and
-  // both typists, matched by their login subjects.
+  // A fake Hive whose team "workfort" gives the @workfort-team group (team-group.spec.ts): alice,
+  // both typists and both users of notification-preferences.spec.ts, matched by their login subjects.
   execSync('go build -o /tmp/sharkfin-e2e-hivestub ./hivestub', { cwd: join(PROJECT_ROOT, 'tests', 'e2e'), stdio: 'inherit' });
   const hiveDir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-hive-'));
   const teamsPath = join(hiveDir, 'teams.json');
   writeFileSync(teamsPath, JSON.stringify([{
     id: 't-workfort',
     slug: 'workfort',
-    members: ['alice-id', 'typist-1-id', 'typist-2-id'].map((principal) => ({ kind: 'user', principal })),
+    members: ['alice-id', 'typist-1-id', 'typist-2-id', 'notif-1-id', 'notif-2-id'].map((principal) => ({ kind: 'user', principal })),
   }]));
   hive = spawn('/tmp/sharkfin-e2e-hivestub', [hiveDir, teamsPath], { stdio: ['ignore', 'pipe', 'inherit'] });
   const hiveFiles = await new Promise<{ url: string; ca: string; cert: string; key: string }>((resolve, reject) => {
