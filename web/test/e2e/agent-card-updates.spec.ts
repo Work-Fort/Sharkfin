@@ -349,3 +349,72 @@ test('"Updated" carries the date when the update was on another day', async ({ p
   await expect(note.locator('time')).toHaveText(/[A-Z][a-z]+ \d+/);
   await shots(page, 'updated-with-date');
 });
+
+const rootUpdate = (children: string[], extra: object[] = []) => [
+  { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'root', component: 'Column', children }, ...extra] } },
+];
+const EMAIL = { id: 'email', component: 'TextField', label: 'Email', value: { '@path': '/email' } };
+
+test('a field added above the one being typed in does not take the typing', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await openAs(page, channel);
+  await field(page, 'Name').click();
+  await page.keyboard.type('Ad');
+  await updateCard(channel, seq, rootUpdate(['title', 'email', 'name', 'note', 'approve', 'send'], [EMAIL]));
+  await expect(field(page, 'Email')).toBeVisible();
+  await expect(field(page, 'Name')).toBeFocused();
+  await page.keyboard.type('a');
+  await expect(field(page, 'Name')).toHaveValue('Ada');
+  await expect(field(page, 'Email')).toHaveValue('');
+});
+
+test('when the field being typed in is removed, nothing is typed into another field', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await openAs(page, channel);
+  await field(page, 'Name').click();
+  await page.keyboard.type('Ad');
+  await updateCard(channel, seq, rootUpdate(['title', 'note', 'approve', 'send']));
+  await expect(surface(page).getByLabel('Name')).toHaveCount(0);
+  await page.keyboard.type('zzz');
+  await expect(field(page, 'Note')).toHaveValue('agent first note');
+});
+
+test('fields in another order: the typing stays in the same field', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await openAs(page, channel);
+  await field(page, 'Note').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await updateCard(channel, seq, rootUpdate(['title', 'note', 'name', 'approve', 'send']));
+  await expect(field(page, 'Note')).toBeFocused();
+  await page.keyboard.type('?');
+  await expect(field(page, 'Note')).toHaveValue('agent first note!?');
+  await expect(field(page, 'Name')).toHaveValue('');
+});
+
+test('the picture of an old revision is not shown as sent by the person who pressed', async ({ page }) => {
+  const channel = await newChannel();
+  const pic = await png(page, 'rev-pic2.png', 64, 48);
+  const id = await upload(channel, pic.name, pic.mimeType, pic.buffer, [64, 48]);
+  const c = card();
+  const surfaceMsg = c.a2ui[0]!.createSurface;
+  surfaceMsg.components[0]!.children = ['title', 'pic', 'name', 'note', 'approve', 'send'];
+  surfaceMsg.components.push({ id: 'pic', component: 'Image', url: 'attachment:rev-pic2.png', description: 'A blue box' } as never);
+  const r = await request('send_message', { channel, ...c, attachment_ids: [id] }, tokens().asker);
+  await openAs(page, channel);
+  await btn(page, 'Approve').click();
+  await expect(replies(page)).toHaveCount(1);
+  await updateCard(channel, r.seq as number, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await replies(page).first().getByTestId('card-action-mark-revision').click();
+  const rev = page.getByTestId('card-revision');
+  await imageLoaded(rev.locator('.sf-agent-card img').first());
+  // The surface is inert (nobody can click it), so the open is sent as an event: what the viewer shows is what is checked.
+  await rev.locator('.sf-agent-card img').first().dispatchEvent('click');
+  await expect(page.locator('.sf-viewer-header__file')).toHaveText('rev-pic2.png');
+  // Never the person who pressed: the card's own sender sent the picture.
+  await expect(page.locator('.sf-viewer-header__author')).toHaveText(`asker-${test.info().project.name}`);
+});

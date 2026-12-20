@@ -17,7 +17,7 @@ import { safeLinkUrl } from '../lib/agent-card';
 import { getClient } from '../client';
 import { SharkfinError } from '@workfort/sharkfin-client';
 import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
-import { formatUpdatedAt, keepTypedText } from '../lib/card-update';
+import { fieldOrder, formatUpdatedAt, keepTypedText } from '../lib/card-update';
 import { formatFullTimestamp } from '../lib/date';
 
 type SurfaceElement = HTMLElement & {
@@ -317,7 +317,7 @@ export function AgentCard(props: AgentCardProps) {
     void Promise.resolve(el.updateComplete).then(() => {
       if (surface === el) {
         setReady(true);
-        restoreFocus(el);
+        restoreFocus(el, card);
       }
     });
   }
@@ -327,46 +327,62 @@ export function AgentCard(props: AgentCardProps) {
    * The update draws a new surface (the old one cannot take a changed card without losing what was typed), so the
    * focus is put back into the same component of the new one.
    */
-  let wantFocus: { tag: string; index: number; start: number | null; end: number | null } | null = null;
+  let wantFocus: { id: string; type: string; start: number | null; end: number | null } | null = null;
+  /** Every input of the surface in drawn order, through the shadow roots of the components. */
+  function deepInputs(root: ParentNode): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const walk = (node: ParentNode): void => {
+      for (const el of node.querySelectorAll<HTMLElement>('*')) {
+        if (el.matches('input, textarea, select')) out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(root);
+    return out;
+  }
+  /**
+   * Which field had the focus when an update replaced the surface, by its component ID: the surface has no IDs in
+   * its DOM, so the ID comes from the field's place among the fields of the old card's tree. If that place isn't
+   * certain, nothing is remembered: typing into the wrong field is worse than losing the focus.
+   */
   function captureFocus(): void {
     wantFocus = null;
     if (!surface) return;
-    let n: Node | null = deepActive();
-    const inner = n as (HTMLInputElement | HTMLTextAreaElement) | null;
-    const start = typeof inner?.selectionStart === 'number' ? inner.selectionStart : null;
-    const end = typeof inner?.selectionEnd === 'number' ? inner.selectionEnd : null;
-    while (n && n !== surface && !(n instanceof Element && surface.contains(n) && n.tagName.includes('-'))) {
-      n = n.parentNode ?? (n as ShadowRoot).host ?? null;
-    }
-    if (!(n instanceof Element) || n === surface) return;
-    const tag = n.tagName.toLowerCase();
-    const index = [...surface.querySelectorAll(tag)].indexOf(n);
-    if (index >= 0) wantFocus = { tag, index, start, end };
+    const active = deepActive();
+    if (!active || !active.matches('input, textarea, select')) return;
+    const inputs = deepInputs(surface);
+    const order = fieldOrder(agentCard);
+    const at = inputs.indexOf(active);
+    if (!order || at < 0 || order.length !== inputs.length) return;
+    const field = order[at]!;
+    const inner = active as HTMLInputElement | HTMLTextAreaElement;
+    const start = typeof inner.selectionStart === 'number' ? inner.selectionStart : null;
+    const end = typeof inner.selectionEnd === 'number' ? inner.selectionEnd : null;
+    wantFocus = { id: field.id, type: field.type, start, end };
   }
-  function restoreFocus(el: SurfaceElement): void {
+  function restoreFocus(el: SurfaceElement, card: AgentCard): void {
     const want = wantFocus;
     wantFocus = null;
     if (!want) return;
+    const order = fieldOrder(card);
+    const at = order ? order.findIndex((f) => f.id === want.id && f.type === want.type) : -1;
+    if (!order || at < 0) return; // gone, another type, or the place isn't certain
     let tries = 0;
     const attempt = () => {
       if (surface !== el) return;
-      const target = el.querySelectorAll<HTMLElement>(want.tag)[want.index];
-      if (target) {
-        // The component's own input (in its light DOM or its shadow root) takes the focus.
-        const input = target.querySelector<HTMLElement>('input, textarea, select') ?? target.shadowRoot?.querySelector<HTMLElement>('input, textarea, select');
-        (input ?? target).focus();
-        const inner = deepActive();
-        if (inner && inner !== document.body) {
-          const field = inner as HTMLInputElement | HTMLTextAreaElement;
-          if (want.start !== null && want.end !== null && typeof field.setSelectionRange === 'function') {
-            try {
-              field.setSelectionRange(want.start, want.end);
-            } catch {
-              /* not a text input */
-            }
+      const inputs = deepInputs(el);
+      if (inputs.length === order.length) {
+        const target = inputs[at]!;
+        target.focus();
+        const field = target as HTMLInputElement | HTMLTextAreaElement;
+        if (want.start !== null && want.end !== null && typeof field.setSelectionRange === 'function') {
+          try {
+            field.setSelectionRange(want.start, want.end);
+          } catch {
+            /* not a text input */
           }
-          return;
         }
+        return;
       }
       if (++tries < 20) requestAnimationFrame(attempt);
     };

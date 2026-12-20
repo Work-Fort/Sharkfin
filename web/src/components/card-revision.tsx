@@ -55,7 +55,7 @@ export function CardRevision(props: CardRevisionProps) {
                   readOnly
                   attachments={v().attachments}
                   refreshLink={props.refreshLink}
-                  sender={{ name: props.person, sentAt: v().createdAt }}
+                  // The card's sender isn't part of the revision: no name rather than the wrong one.
                   group={`revision-${props.channel}-${props.seq}-${props.revision}`}
                   fallback={<span />}
                   renderText={props.renderText}
