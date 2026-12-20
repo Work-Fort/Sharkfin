@@ -152,3 +152,41 @@ test('an AudioPlayer card plays the attached audio once', async ({ page }) => {
   await expectOnlyInCard(msg, 'audio');
   await expect.poll(() => msg.locator('audio').first().evaluate((a: HTMLAudioElement) => a.readyState)).toBeGreaterThanOrEqual(1);
 });
+
+test('a card with long text and media fits the message; screenshots', async ({ page }) => {
+  test.skip(!SHOTS, 'screenshots only when AGENT_CARD_SHOTS_DIR is set');
+  const channel = await newChannel();
+  await open(page, channel);
+  const pic = await png(page, 'wide.png', 600, 400);
+  const ids = [
+    await upload(channel, pic.name, pic.mimeType, pic.buffer, [600, 400]),
+    await upload(channel, 'look.webm', 'video/webm', fixture('clip.webm'), [160, 90]),
+    await upload(channel, 'look.mp3', 'audio/mpeg', fixture('tone.mp3')),
+  ];
+  const long = 'A_very_long_unbroken_word_that_must_wrap_' + 'x'.repeat(120) + ' and then many ordinary words '.repeat(8);
+  await sendWith(channel, 'media card', card([
+    { id: 'root', component: 'Card', child: 'col' },
+    { id: 'col', component: 'Column', children: ['h', 't', 'i', 'v', 'a'] },
+    { id: 'h', component: 'Text', text: '# Report', variant: 'body' },
+    { id: 't', component: 'Text', text: long },
+    { id: 'i', component: 'Image', url: 'attachment:wide.png' },
+    { id: 'v', component: 'Video', url: 'attachment:look.webm' },
+    { id: 'a', component: 'AudioPlayer', url: 'attachment:look.mp3' },
+  ]), ids);
+  await page.reload();
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  mkdirSync(SHOTS!, { recursive: true });
+  for (const [size, vp] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+    await page.setViewportSize(vp);
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.waitForTimeout(300);
+      await msg.scrollIntoViewIfNeeded();
+      const box = await msg.boundingBox();
+      const card = await msg.locator('.sf-agent-card').boundingBox();
+      expect(card!.x + card!.width, `${size} ${theme}: card fits the message`).toBeLessThanOrEqual(box!.x + box!.width + 1);
+      await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-media-${size}-${theme}.png` });
+    }
+  }
+});
