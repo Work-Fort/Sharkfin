@@ -228,6 +228,11 @@ export default async function globalSetup() {
       poster: await signJWT(`video-poster-${i}-id`, `video-poster-${browser}`, 'Vera Poster', 'user'),
     };
   }
+  // The reply-to spec: an agent of its own per browser that claims a handle of its own, so the shared askers hold none.
+  const replyHolderTokens: Record<string, string> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    replyHolderTokens[browser] = await signJWT(`reply-holder-${i}-id`, `reply-holder-${browser}`, 'Reply Holder', 'agent');
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -262,7 +267,11 @@ export default async function globalSetup() {
   writeFileSync(policyPath, JSON.stringify({
     groups: { admin: ['admin'] },
     channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'] }],
-    handles: [{ handle: 'zebra-desk', claim: ['zebra-desk-lead'] }],
+    handles: [
+      { handle: 'zebra-desk', claim: ['zebra-desk-lead'] },
+      { handle: 'rtoh-chromium', claim: ['reply-holder-chromium'] },
+      { handle: 'rtoh-webkit', claim: ['reply-holder-webkit'] },
+    ],
     autocomplete: { hide_handle_holders: true },
   }));
 
@@ -324,7 +333,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

@@ -753,7 +753,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if metadataStr, err = domain.ApplyReplyTo(metadataStr, req.ReplyTo); err != nil {
+	if metadataStr, err = domain.ApplyReplyToForSender(h.store, metadataStr, req.ReplyTo, identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

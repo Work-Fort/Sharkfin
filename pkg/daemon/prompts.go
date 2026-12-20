@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/log"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
@@ -173,7 +175,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
-	if base, err = domain.ApplyReplyTo(base, req.ReplyTo); err != nil {
+	if base, err = domain.ApplyReplyToForSender(p.store, base, req.ReplyTo, identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
 	metaStr, err := domain.PromptMetadata(base, prompt)

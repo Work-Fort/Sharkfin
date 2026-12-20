@@ -332,3 +332,24 @@ func (s *Store) ReassignHandle(groupID, claimSeq int64, identityID string) (bool
 	}
 	return true, nil
 }
+
+// ListHeldHandles returns the slugs of the exclusive handles identityID holds.
+func (s *Store) ListHeldHandles(identityID string) ([]string, error) {
+	rows, err := s.db.Query(
+		"SELECT mg.slug FROM mention_groups mg JOIN mention_group_members mgm ON mgm.group_id = mg.id WHERE mgm.identity_id = $1 AND mg.mode = 'exclusive' ORDER BY mg.slug",
+		identityID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list held handles: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, fmt.Errorf("scan held handle: %w", err)
+		}
+		out = append(out, slug)
+	}
+	return out, rows.Err()
+}
