@@ -42,6 +42,39 @@ function setup(attachments: Attachment[]) {
   return { el: container, videos, withSrc };
 }
 
+interface FakeObserver {
+  cb: IntersectionObserverCallback;
+  targets: Element[];
+  options?: IntersectionObserverInit;
+  disconnected: boolean;
+}
+
+/** An IntersectionObserver that reports only what a test tells it to; returns the observers made. */
+function fakeObservers(): FakeObserver[] {
+  const observers: FakeObserver[] = [];
+  (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
+    self: FakeObserver;
+    constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+      this.self = { cb, targets: [], options, disconnected: false };
+      observers.push(this.self);
+    }
+    observe(t: Element) {
+      this.self.targets.push(t);
+    }
+    unobserve(t: Element) {
+      this.self.targets = this.self.targets.filter((x) => x !== t);
+    }
+    disconnect() {
+      this.self.targets = [];
+      this.self.disconnected = true;
+    }
+  };
+  return observers;
+}
+const entry = (target: Element, isIntersecting: boolean) => ({ isIntersecting, target }) as IntersectionObserverEntry;
+const report = (o: FakeObserver, ...entries: IntersectionObserverEntry[]) => o.cb(entries, {} as IntersectionObserver);
+const labels = (vs: HTMLVideoElement[]) => vs.map((v) => v.getAttribute('aria-label'));
+
 /** Gives a video a playback state jsdom doesn't have; play() and pause() fire their events as a browser's do. */
 function fake(media: HTMLVideoElement, time = 0) {
   const state = { time, paused: true };
@@ -135,24 +168,13 @@ describe('the video decoder pool', () => {
   });
 
   it('gives the newest video coming into view a slot, and releases a paused video that leaves it', () => {
-    const observers: Array<{ cb: IntersectionObserverCallback; targets: Element[]; options?: IntersectionObserverInit }> = [];
-    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
-      targets: Element[] = [];
-      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        observers.push({ cb, targets: this.targets, options });
-      }
-      observe(t: Element) {
-        this.targets.push(t);
-      }
-      disconnect() {}
-      unobserve() {}
-    };
+    const observers = fakeObservers();
     const { videos, withSrc } = setup([1, 2, 3, 4].map(clip));
     // Only what is in view counts: an offscreen clip doesn't hoard a slot an extra screen away.
     expect(observers[0]!.options?.rootMargin).toBe('0px');
     const toggle = (i: number, on: boolean) => {
       const o = observers.find((x) => x.targets.some((t) => t.contains(videos()[i]!)))!;
-      o.cb([{ isIntersecting: on, target: o.targets[0]! } as IntersectionObserverEntry], {} as IntersectionObserver);
+      report(o, entry(o.targets.find((t) => t.contains(videos()[i]!))!, on));
     };
     for (const v of videos()) fake(v);
     expect(withSrc()).toHaveLength(0);
@@ -164,6 +186,49 @@ describe('the video decoder pool', () => {
     expect(videos()[1]!.hasAttribute('src')).toBe(false);
     expect(videos()[0]!.hasAttribute('src')).toBe(true);
     expect(withSrc()).toHaveLength(3);
+  });
+
+  // Browsers call the observers of one frame in any order, and which clips load must not depend on it.
+  it('loads the newest clips in view, whatever order the browser reports them in', () => {
+    const observers = fakeObservers();
+    const { videos, withSrc } = setup([1, 2, 3, 4, 5].map(clip));
+    for (const v of videos()) fake(v);
+    // One frame: every clip comes into view, the newest reported first, through one observer or several.
+    for (const o of [...observers].reverse()) report(o, ...[...o.targets].reverse().map((t) => entry(t, true)));
+    expect(labels(withSrc())).toEqual(['clip 3.mp4', 'clip 4.mp4', 'clip 5.mp4']);
+  });
+
+  it('frees the slots of clips leaving the view before those entering ask for one', () => {
+    const observers = fakeObservers();
+    const { videos, withSrc } = setup([1, 2, 3, 4, 5].map(clip));
+    for (const v of videos()) fake(v);
+    expect(observers, 'one observer for the pane').toHaveLength(1);
+    const [o] = observers;
+    const t = [...o!.targets];
+    report(o!, entry(t[0]!, true), entry(t[1]!, true), entry(t[2]!, true));
+    const kept = vi.spyOn(videos()[2]!, 'load');
+    // One frame: 4 and 5 come in, reported before 1 and 2 leave. 3 stays, and must not be evicted on the way.
+    report(o!, entry(t[4]!, true), entry(t[3]!, true), entry(t[0]!, false), entry(t[1]!, false));
+    expect(labels(withSrc())).toEqual(['clip 3.mp4', 'clip 4.mp4', 'clip 5.mp4']);
+    expect(kept).not.toHaveBeenCalled();
+    // Several entries for one clip: the last one counts.
+    report(o!, entry(t[4]!, false), entry(t[4]!, true), entry(t[3]!, true), entry(t[3]!, false));
+    expect(labels(withSrc())).toEqual(['clip 3.mp4', 'clip 5.mp4']);
+  });
+
+  it('lets go of the observer with the last clip, and ignores what it still reports', () => {
+    const observers = fakeObservers();
+    const { videos, withSrc } = setup([1, 2].map(clip));
+    for (const v of videos()) fake(v);
+    const [o] = observers;
+    const gone = [...o!.targets];
+    disposers.pop()!();
+    expect(o!.disconnected).toBe(true);
+    report(o!, ...gone.map((t) => entry(t, true)));
+    expect(withSrc()).toHaveLength(0);
+    // A new pane gets an observer of its own.
+    setup([clip(3)]);
+    expect(observers).toHaveLength(2);
   });
 
   it('Expand leaves one live pipeline for the clip, and gives the inline video back at the gallery time', async () => {

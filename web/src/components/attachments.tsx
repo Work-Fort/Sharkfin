@@ -623,6 +623,54 @@ function ImageAttachment(props: ImageProps) {
   );
 }
 
+/** One observer for the clips of a scroll pane (null: the viewport), and who to tell about each. */
+interface NearWatcher {
+  observer: IntersectionObserver;
+  targets: Map<Element, (near: boolean) => void>;
+}
+const watchers = new Map<Element | null, NearWatcher>();
+
+/**
+ * Tells `onNear` when `target` comes into view in `root`, and when it leaves. Browsers call the observers of one frame
+ * in any order, and the pool gives its slots to the last clips that ask: the clips of a pane share one observer, which
+ * tells the leaving clips first (their slots are free then), and the entering ones in document order, so the newest
+ * in view hold the slots. Returns a function that stops watching.
+ */
+function watchNear(target: Element, root: Element | null, onNear: (near: boolean) => void): () => void {
+  let watcher = watchers.get(root);
+  if (!watcher) {
+    const targets: NearWatcher['targets'] = new Map();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        // A target can have several entries, oldest first: the last one counts.
+        const latest = new Map(entries.map((e) => [e.target, e.isIntersecting]));
+        const changed = [...latest.keys()].filter((t) => targets.has(t));
+        const entering = changed
+          .filter((t) => latest.get(t))
+          .sort((x, y) => {
+            if (x === y) return 0;
+            return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+          });
+        for (const t of changed) if (!latest.get(t)) targets.get(t)?.(false);
+        for (const t of entering) targets.get(t)?.(true);
+      },
+      { root, rootMargin: '0px' },
+    );
+    watcher = { observer, targets };
+    watchers.set(root, watcher);
+  }
+  const { observer, targets } = watcher;
+  targets.set(target, onNear);
+  observer.observe(target);
+  return () => {
+    observer.unobserve(target);
+    targets.delete(target);
+    if (targets.size > 0) return;
+    observer.disconnect();
+    if (watchers.get(root)?.observer === observer) watchers.delete(root);
+  };
+}
+
 /**
  * Puts an inline video in the pool of live pipelines (see `video-pool.ts`): the pool sets and takes away its `src`,
  * from `url`, while the clip is near the viewport (or wanted) and holds a slot. `watch` is the element whose place in
@@ -636,18 +684,14 @@ function createPooledVideo(video: () => HTMLVideoElement, watch: () => Element, 
     const s = poolVideo(video(), () => untrack(url), setLive);
     slot = s;
     setPooled(true);
-    let observer: IntersectionObserver | undefined;
+    let unwatch: (() => void) | undefined;
     if (typeof IntersectionObserver === 'undefined') s.setNear(true);
     else {
       const target = watch();
-      observer = new IntersectionObserver((entries) => s.setNear(entries.some((e) => e.isIntersecting)), {
-        root: target.closest('.sf-messages'),
-        rootMargin: '0px',
-      });
-      observer.observe(target);
+      unwatch = watchNear(target, target.closest('.sf-messages'), (near) => s.setNear(near));
     }
     return () => {
-      observer?.disconnect();
+      unwatch?.();
       s.dispose();
       slot = undefined;
       setPooled(false);
