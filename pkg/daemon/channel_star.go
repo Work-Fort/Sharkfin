@@ -108,6 +108,13 @@ func (h *RESTHandler) handleSetChannelStar(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
+	permission := "channel_list"
+	if ch.Type == "dm" {
+		permission = "dm_list"
+	}
+	if !h.requirePermission(w, identity, permission) {
+		return
+	}
 	star, err := executeChannelStar(h.store, h.hub, h.policy, caller, identity.ID, ch, *req.Starred)
 	switch {
 	case errors.Is(err, errStarPolicy), errors.Is(err, errStarPrivate), errors.Is(err, errStarNotParticipant):

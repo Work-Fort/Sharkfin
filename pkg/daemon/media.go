@@ -615,6 +615,9 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "history") {
+		return
+	}
 	var req struct {
 		IDs         []string `json:"ids"`
 		Disposition string   `json:"disposition"`
@@ -652,6 +655,9 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 	}
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "history") {
 		return
 	}
 	id := r.PathValue("id")

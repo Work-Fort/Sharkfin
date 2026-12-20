@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,19 +14,13 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // REST channel and message endpoints must require the same role permission as
 // their WS and MCP counterparts. Each case runs as a channel member whose role
 // holds every permission except the one under test, then with it granted.
-//
-// Audit repro for wi_cbad8b2e: it fails until the handlers enforce the
-// permissions, so it is skipped unless SHARKFIN_RBAC_REPRO=1.
 func TestRESTChannelMessageRBAC(t *testing.T) {
-	if os.Getenv("SHARKFIN_RBAC_REPRO") == "" {
-		t.Skip("wi_cbad8b2e: REST does not enforce these role permissions yet; set SHARKFIN_RBAC_REPRO=1 to reproduce")
-	}
-
 	for _, tc := range []struct {
 		name, perm, method, path, body string
 		status                         int // once granted
@@ -71,7 +66,9 @@ func TestRESTChannelMessageRBAC(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, all, tc.perm)
 			for _, p := range all {
-				if p != tc.perm {
+				// rename_channel alone also allows GET /channels/{channel}; see
+				// TestRESTGetChannelRenamePermission.
+				if p != tc.perm && (tc.name != "get channel" || p != "rename_channel") {
 					require.NoError(t, store.GrantPermission("limited", p))
 				}
 			}
@@ -79,13 +76,7 @@ func TestRESTChannelMessageRBAC(t *testing.T) {
 
 			mux := restRBACMux(NewRESTHandler(store, NewHub(nil), nil))
 			do := func() *httptest.ResponseRecorder {
-				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-				req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{
-					ID: "uuid-bob", Username: "bob", DisplayName: "Bob", Type: "user",
-				}))
-				rec := httptest.NewRecorder()
-				mux.ServeHTTP(rec, req)
-				return rec
+				return restRBACDo(mux, "bob", "user", tc.method, tc.path, tc.body)
 			}
 
 			rec := do()
@@ -97,6 +88,127 @@ func TestRESTChannelMessageRBAC(t *testing.T) {
 			require.Equal(t, tc.status, rec.Code, "with %s: %s", tc.perm, rec.Body)
 		})
 	}
+}
+
+// Without an active policy the role decides who may create channels over REST.
+// With one, the policy's channel "manage" grant decides instead (ADR 0047).
+func TestRESTCreateChannelRBAC(t *testing.T) {
+	const pol = `{
+		"groups": {"builders": ["managed"]},
+		"channels": [
+			{"channel": "*", "read": ["*"], "write": ["*"]},
+			{"channel": "proj-*", "manage": ["group:builders"]}
+		]
+	}`
+	for _, tc := range []struct {
+		name, user, role, policy, channel string
+		status                            int
+		body                              string
+	}{
+		{"no policy, user", "u", "user", "", "proj-a", 403, "permission denied: create_channel"},
+		{"no policy, agent", "a", "agent", "", "proj-a", 403, "permission denied: create_channel"},
+		{"no policy, bot", "b", "bot", "", "proj-a", 201, "proj-a"},
+		{"no policy, admin", "root", "admin", "", "proj-a", 201, "proj-a"},
+		{"policy, agent with manage", "managed", "agent", pol, "proj-a", 201, "proj-a"},
+		{"policy, agent with manage on other channels", "managed", "agent", pol, "other", 403, "permission denied by policy: manage other"},
+		{"policy, agent without manage", "a", "agent", pol, "proj-a", 403, "permission denied by policy: manage proj-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := sqlite.Open(":memory:")
+			require.NoError(t, err)
+			t.Cleanup(func() { store.Close() })
+			_, err = store.UpsertIdentity("uuid-owner", "owner", "Owner", "user", "user")
+			require.NoError(t, err)
+			_, err = store.UpsertIdentity("uuid-"+tc.user, tc.user, tc.user, "agent", tc.role)
+			require.NoError(t, err)
+			require.NoError(t, store.SetUserRole(tc.user, tc.role))
+
+			rest := NewRESTHandler(store, NewHub(nil), nil)
+			if tc.policy != "" {
+				path := filepath.Join(t.TempDir(), "permissions.hujson")
+				require.NoError(t, os.WriteFile(path, []byte(tc.policy), 0o600))
+				rel, err := policy.NewReloader(t.Context(), path, 0)
+				require.NoError(t, err)
+				t.Cleanup(func() { rel.Close() })
+				rest.SetPolicy(rel)
+			}
+
+			rec := restRBACDo(restRBACMux(rest), tc.user, "agent", "POST", "/api/v1/channels", fmt.Sprintf(`{"name":%q,"public":true}`, tc.channel))
+			require.Equal(t, tc.status, rec.Code, rec.Body)
+			require.Contains(t, rec.Body.String(), tc.body)
+
+			ident, err := store.GetIdentityByUsername(tc.user)
+			require.NoError(t, err)
+			require.Equal(t, tc.role, ident.Role, "the request must run with the role under test")
+		})
+	}
+}
+
+// Rename tooling looks channels up by UUID or name first, so rename_channel is
+// enough for GET /channels/{channel}, but not for listing channels.
+func TestRESTGetChannelRenamePermission(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { store.Close() })
+	_, err = store.UpsertIdentity("uuid-owner", "owner", "Owner", "user", "user")
+	require.NoError(t, err)
+	_, err = store.UpsertIdentity("uuid-tool", "tool", "Tool", "user", "user")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("open", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = store.CreateChannel("secret", false, nil, "channel")
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRole("renamer"))
+	require.NoError(t, store.SetUserRole("tool", "renamer"))
+
+	mux := restRBACMux(NewRESTHandler(store, NewHub(nil), nil))
+	get := func(path string) int { return restRBACDo(mux, "tool", "user", "GET", path, "").Code }
+
+	require.Equal(t, http.StatusForbidden, get("/api/v1/channels/open"), "neither permission")
+	require.NoError(t, store.GrantPermission("renamer", "rename_channel"))
+	require.Equal(t, http.StatusOK, get("/api/v1/channels/open"))
+	require.Equal(t, http.StatusOK, get("/api/v1/channels/secret"))
+	require.Equal(t, http.StatusForbidden, get("/api/v1/channels"))
+}
+
+func TestRESTAttachmentReadRBAC(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	f.routeGetAttachment()
+	code, att := f.upload(t, "alice", "open", "a.png", "image/png", testPNG(t, 2, 2))
+	require.Equal(t, http.StatusCreated, code)
+
+	require.NoError(t, f.store.CreateRole("limited"))
+	all, err := f.store.GetRolePermissions("admin")
+	require.NoError(t, err)
+	for _, p := range all {
+		if p != "history" {
+			require.NoError(t, f.store.GrantPermission("limited", p))
+		}
+	}
+	require.NoError(t, f.store.SetUserRole("alice", "limited"))
+
+	check := func(status int, contains string) {
+		t.Helper()
+		rec := f.do("alice", "POST", "/api/v1/attachments/urls", strings.NewReader(fmt.Sprintf(`{"ids":[%q]}`, att.ID)), nil)
+		require.Equal(t, status, rec.Code, "urls: %s", rec.Body)
+		require.Contains(t, rec.Body.String(), contains)
+		rec = f.do("alice", "GET", "/api/v1/attachments/"+att.ID, nil, nil)
+		require.Equal(t, status, rec.Code, "get: %s", rec.Body)
+		require.Contains(t, rec.Body.String(), contains)
+	}
+	check(http.StatusForbidden, "permission denied: history")
+	require.NoError(t, f.store.GrantPermission("limited", "history"))
+	check(http.StatusOK, att.ID)
+}
+
+func restRBACDo(mux *http.ServeMux, user, typ, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{
+		ID: "uuid-" + user, Username: user, DisplayName: user, Type: typ,
+	}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
 }
 
 func restRBACMux(rest *RESTHandler) *http.ServeMux {
