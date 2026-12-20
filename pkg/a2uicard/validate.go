@@ -1,0 +1,544 @@
+// SPDX-License-Identifier: Apache-2.0
+package a2uicard
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Card is a validated card, ready to store.
+type Card struct {
+	SurfaceID string `json:"surfaceId"`
+	// Messages holds the single createSurface message, with each
+	// "attachment:<filename>" replaced by "attachment:<attachment ID>".
+	Messages []json.RawMessage `json:"messages"`
+}
+
+// Options carries what the card may refer to.
+type Options struct {
+	// Attachments maps a filename of this message's attachments to its ID.
+	// A filename that two attachments share is mapped to "".
+	Attachments map[string]string
+}
+
+// ParseMessages reads a JSON array of messages, or one message per line.
+func ParseMessages(input []byte) ([]json.RawMessage, error) {
+	input = bytes.TrimSpace(input)
+	if len(input) == 0 {
+		return nil, fmt.Errorf("a2ui is empty: send a JSON array of v1.0 messages (or one message per line)")
+	}
+	if input[0] == '[' {
+		var msgs []json.RawMessage
+		if err := json.Unmarshal(input, &msgs); err != nil {
+			return nil, fmt.Errorf("a2ui is not valid JSON: %w", err)
+		}
+		return msgs, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(input))
+	var msgs []json.RawMessage
+	for {
+		var m json.RawMessage
+		if err := dec.Decode(&m); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("a2ui is not valid JSON: %w", err)
+		}
+		msgs = append(msgs, m)
+		if len(msgs) > MaxMessages {
+			break
+		}
+	}
+	return msgs, nil
+}
+
+var messageKinds = []string{"createSurface", "updateComponents", "updateDataModel", "deleteSurface", "callRendererFunction", "callAgentFunction", "agentFunctionResponse"}
+
+// Validate checks messages and returns the card to store, or every problem
+// found.
+func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
+	var errs Errors
+	add := func(surface, path, msg string, policy bool) {
+		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surface, Path: path, Message: msg, Policy: policy})
+	}
+	if len(msgs) == 0 {
+		add("", "", "a2ui holds no messages: send exactly one v1.0 createSurface message", false)
+		return nil, errs
+	}
+	if len(msgs) > MaxMessages {
+		add("", "", fmt.Sprintf("a2ui holds more than %d messages", MaxMessages), true)
+		return nil, errs
+	}
+	sc, err := schemas()
+	if err != nil {
+		add("", "", "card validation is unavailable: "+err.Error(), false)
+		return nil, errs
+	}
+
+	var create json.RawMessage
+	var createPath, surfaceID string
+	creates := 0
+	for i, raw := range msgs {
+		base := "/" + strconv.Itoa(i)
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			add("", base, "a message must be a JSON object", false)
+			continue
+		}
+		if v, ok := obj["version"]; !ok {
+			add("", base+"/version", `missing version: every message needs "version": "1.0"`, false)
+			continue
+		} else if string(v) != `"1.0"` {
+			add("", base+"/version", fmt.Sprintf(`version %s is not accepted: only A2UI v1.0 is (use "version": "1.0")`, v), true)
+			continue
+		}
+		kind := ""
+		for _, k := range messageKinds {
+			if _, ok := obj[k]; ok {
+				kind = k
+				break
+			}
+		}
+		inst, perr := parseJSON(raw)
+		if perr != nil {
+			add("", base, perr.Error(), false)
+			continue
+		}
+		if verr := sc.envelope.Validate(inst); verr != nil {
+			for _, e := range schemaErrors(verr, "", base) {
+				errs = append(errs, e)
+			}
+			continue
+		}
+		if kind != "createSurface" {
+			sid := surfaceOf(obj[kind])
+			add(sid, base+"/"+kind, fmt.Sprintf("%s is refused: a card is one createSurface message holding all its components (and optional dataModel); put everything into createSurface", kind), true)
+			continue
+		}
+		creates++
+		if creates == 1 {
+			create, createPath = raw, base
+			surfaceID = surfaceOf(obj[kind])
+		}
+	}
+	if creates > 1 {
+		add("", "", "more than one createSurface: a card is exactly one surface, one message", true)
+	}
+	if creates == 0 {
+		if len(errs) == 0 {
+			add("", "", "a2ui holds no createSurface message: send exactly one", false)
+		}
+		return nil, errs
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	card, cerrs := validateCreate(sc, create, createPath, surfaceID, opts)
+	if len(cerrs) > 0 {
+		return nil, cerrs
+	}
+	out, _ := json.Marshal(card)
+	if len(out) > MaxCardBytes {
+		add(surfaceID, createPath, fmt.Sprintf("card is %d bytes; the limit is %d", len(out), MaxCardBytes), true)
+		return nil, errs
+	}
+	return card, nil
+}
+
+func surfaceOf(raw json.RawMessage) string {
+	var s struct {
+		SurfaceID string `json:"surfaceId"`
+	}
+	_ = json.Unmarshal(raw, &s)
+	return s.SurfaceID
+}
+
+type component struct {
+	id    string
+	typ   string
+	index int
+	props map[string]any
+}
+
+func validateCreate(sc *compiled, raw json.RawMessage, base, surfaceID string, opts Options) (*Card, Errors) {
+	var errs Errors
+	add := func(path, msg string, policy bool) {
+		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: base + path, Message: msg, Policy: policy})
+	}
+	var msg map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	_ = dec.Decode(&msg)
+	cs, _ := msg["createSurface"].(map[string]any)
+
+	if id, ok := cs["catalogId"].(string); ok && !basicCatalogIDs[id] {
+		add("/createSurface/catalogId", fmt.Sprintf("catalog %q is refused: only the basic v1.0 catalog is accepted (https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json)", id), true)
+		return nil, errs
+	}
+	if d := depth(msg); d > MaxJSONDepth {
+		add("", fmt.Sprintf("message nests %d JSON levels deep; the limit is %d", d, MaxJSONDepth), false)
+		return nil, errs
+	}
+	if dm, ok := cs["dataModel"]; ok && depth(dm) > MaxDataModelDepth {
+		add("/createSurface/dataModel", fmt.Sprintf("dataModel nests deeper than %d levels", MaxDataModelDepth), true)
+	}
+	list, _ := cs["components"].([]any)
+	if len(list) == 0 {
+		add("/createSurface/components", "createSurface needs its components: a card is one createSurface holding every component, with one whose id is \"root\"", true)
+		return nil, errs
+	}
+	if len(list) > MaxComponents {
+		add("/createSurface/components", fmt.Sprintf("%d components; the limit is %d", len(list), MaxComponents), true)
+		return nil, errs
+	}
+
+	byID := map[string]*component{}
+	var order []*component
+	for i, c := range list {
+		cp := "/createSurface/components/" + strconv.Itoa(i)
+		props, ok := c.(map[string]any)
+		if !ok {
+			add(cp, "a component must be an object", false)
+			continue
+		}
+		id, _ := props["id"].(string)
+		typ, _ := props["component"].(string)
+		if id == "" {
+			add(cp+"/id", "a component needs an id", false)
+			continue
+		}
+		if byID[id] != nil {
+			add(cp+"/id", fmt.Sprintf("duplicate component id %q", id), false)
+			continue
+		}
+		if cid, ok := props["@catalogId"].(string); ok && !basicCatalogIDs[cid] {
+			add(cp+"/@catalogId", fmt.Sprintf("catalog %q is refused: only the basic v1.0 catalog is accepted", cid), true)
+		}
+		if ee := envelopeChecks(sc, props, typ, base+cp, surfaceID); len(ee) > 0 {
+			errs = append(errs, ee...)
+			continue
+		}
+		cs, ok := sc.components[typ]
+		if !ok {
+			add(cp+"/component", fmt.Sprintf("unknown component %q: the basic catalog has %s", typ, strings.Join(ComponentNames(), ", ")), false)
+			continue
+		}
+		inst, perr := parseJSON(mustMarshal(props))
+		if perr == nil {
+			if verr := cs.Validate(inst); verr != nil {
+				for _, e := range schemaErrors(verr, surfaceID, base+cp) {
+					errs = append(errs, e)
+				}
+			}
+		}
+		comp := &component{id: id, typ: typ, index: i, props: props}
+		byID[id] = comp
+		order = append(order, comp)
+		errs = append(errs, policyChecks(comp, base+cp, surfaceID, opts)...)
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+
+	if byID["root"] == nil {
+		add("/createSurface/components", `no component has the id "root"`, false)
+		return nil, errs
+	}
+	refs := map[string][]string{}
+	for _, c := range order {
+		refs[c.id] = childRefs(c)
+		for _, r := range refs[c.id] {
+			if byID[r] == nil {
+				add(fmt.Sprintf("/createSurface/components/%d", c.index), fmt.Sprintf("component %q refers to %q, which is not defined", c.id, r), false)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	// Reachability, cycles and depth from root.
+	state := map[string]int{} // 1 visiting, 2 done
+	maxDepth := 0
+	var visit func(id string, d int) bool
+	visit = func(id string, d int) bool {
+		if d > maxDepth {
+			maxDepth = d
+		}
+		switch state[id] {
+		case 1:
+			add(fmt.Sprintf("/createSurface/components/%d", byID[id].index), fmt.Sprintf("component %q refers back to itself (a cycle)", id), false)
+			return false
+		case 2:
+			return true
+		}
+		state[id] = 1
+		for _, r := range refs[id] {
+			if !visit(r, d+1) {
+				return false
+			}
+		}
+		state[id] = 2
+		return true
+	}
+	if !visit("root", 1) {
+		return nil, errs
+	}
+	if maxDepth > MaxDepth {
+		add("/createSurface/components", fmt.Sprintf("components nest %d levels deep; the limit is %d", maxDepth, MaxDepth), true)
+		return nil, errs
+	}
+	var orphans []string
+	for _, c := range order {
+		if state[c.id] != 2 {
+			orphans = append(orphans, c.id)
+		}
+	}
+	if len(orphans) > 0 {
+		sort.Strings(orphans)
+		add("/createSurface/components", fmt.Sprintf("components not reachable from root: %s", strings.Join(orphans, ", ")), false)
+		return nil, errs
+	}
+
+	// Store the message with attachment names replaced by IDs.
+	for _, c := range order {
+		for _, key := range mediaKeys(c.typ) {
+			if s, ok := c.props[key].(string); ok {
+				name := strings.TrimPrefix(s, AttachmentScheme)
+				c.props[key] = AttachmentScheme + opts.Attachments[name]
+			}
+		}
+	}
+	stored, _ := json.Marshal(msg)
+	return &Card{SurfaceID: surfaceID, Messages: []json.RawMessage{stored}}, nil
+}
+
+func mustMarshal(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func depth(v any) int {
+	switch t := v.(type) {
+	case map[string]any:
+		m := 0
+		for _, x := range t {
+			if d := depth(x); d > m {
+				m = d
+			}
+		}
+		return m + 1
+	case []any:
+		m := 0
+		for _, x := range t {
+			if d := depth(x); d > m {
+				m = d
+			}
+		}
+		return m + 1
+	}
+	return 0
+}
+
+// mediaKeys are the properties that load media.
+func mediaKeys(typ string) []string {
+	switch typ {
+	case "Image", "AudioPlayer":
+		return []string{"url"}
+	case "Video":
+		return []string{"url", "posterUrl"}
+	}
+	return nil
+}
+
+func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
+	var errs Errors
+	add := func(p, msg string) {
+		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: path + p, Message: msg, Policy: true})
+	}
+	for prop, why := range refusedProps {
+		if _, ok := c.props[prop]; ok {
+			add("/"+prop, why)
+		}
+	}
+	if c.typ == "TextField" && c.props["variant"] == "obscured" {
+		add("/variant", "password fields (variant obscured) are refused")
+	}
+	var walk func(v any, p string)
+	walk = func(v any, p string) {
+		switch t := v.(type) {
+		case map[string]any:
+			if name, ok := t["@call"].(string); ok {
+				if why, refused := refusedCalls[name]; refused {
+					add(p+"/@call", why)
+				}
+			}
+			for k, x := range t {
+				walk(x, p+"/"+k)
+			}
+		case []any:
+			for i, x := range t {
+				walk(x, p+"/"+strconv.Itoa(i))
+			}
+		}
+	}
+	for k, v := range c.props {
+		if k != "action" {
+			walk(v, "/"+k)
+		}
+	}
+	for _, key := range mediaKeys(c.typ) {
+		v, present := c.props[key]
+		if !present {
+			continue
+		}
+		s, ok := v.(string)
+		if !ok {
+			add("/"+key, "media must be a literal string \"attachment:<filename>\": bindings and function calls could build a remote address")
+			continue
+		}
+		if !strings.HasPrefix(s, AttachmentScheme) {
+			add("/"+key, fmt.Sprintf("remote media is refused (a remote address tells its host who opened the card and when): attach the file to this message and name it %q", AttachmentScheme+"<filename>"))
+			continue
+		}
+		name := strings.TrimPrefix(s, AttachmentScheme)
+		id, known := opts.Attachments[name]
+		switch {
+		case !known:
+			add("/"+key, fmt.Sprintf("%q is not an attachment of this message: attach the file (sharkfin send --attach) and use its filename", s))
+		case id == "":
+			add("/"+key, fmt.Sprintf("two attachments of this message are named %q: rename one so the card can name it", name))
+		}
+	}
+	return errs
+}
+
+// childRefs lists the component IDs c refers to.
+func childRefs(c *component) []string {
+	var out []string
+	str := func(k string) {
+		if s, ok := c.props[k].(string); ok {
+			out = append(out, s)
+		}
+	}
+	switch c.typ {
+	case "Card", "Button":
+		str("child")
+	case "Modal":
+		str("trigger")
+		str("content")
+	case "Row", "Column", "List":
+		switch ch := c.props["children"].(type) {
+		case []any:
+			for _, x := range ch {
+				if s, ok := x.(string); ok {
+					out = append(out, s)
+				}
+			}
+		case map[string]any:
+			if s, ok := ch["componentId"].(string); ok {
+				out = append(out, s)
+			}
+		}
+	case "Tabs":
+		if tabs, ok := c.props["tabs"].([]any); ok {
+			for _, t := range tabs {
+				if m, ok := t.(map[string]any); ok {
+					if s, ok := m["child"].(string); ok {
+						out = append(out, s)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+var extKeyRe = regexp.MustCompile(`^[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}]*$`)
+
+var checkable = map[string]bool{"Button": true, "TextField": true, "CheckBox": true, "ChoicePicker": true, "Slider": true, "DateTimeInput": true}
+
+// envelopeChecks covers what the catalog's component schemas do not: the
+// "@" envelope properties, binding paths and function calls.
+func envelopeChecks(sc *compiled, props map[string]any, typ, path, surfaceID string) Errors {
+	var errs Errors
+	add := func(p, msg string) {
+		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: path + p, Message: msg})
+	}
+	for k := range props {
+		if !strings.HasPrefix(k, "@") {
+			continue
+		}
+		switch k {
+		case "@catalogId", "@accessibility", "@metadata":
+		case "@checks":
+			if !checkable[typ] {
+				add("/@checks", fmt.Sprintf("%s cannot have checks", typ))
+			}
+		default:
+			add("/"+k, fmt.Sprintf("unknown component property %q", k))
+		}
+	}
+	for _, pair := range [][2]string{{"@metadata", "metadata"}, {"@accessibility", "accessibility"}} {
+		_, a := props[pair[0]]
+		_, b := props[pair[1]]
+		if a && b {
+			add("/"+pair[1], fmt.Sprintf("%s and %s are both set: use only %s", pair[0], pair[1], pair[0]))
+		}
+	}
+	for _, k := range []string{"@metadata", "metadata"} {
+		m, _ := props[k].(map[string]any)
+		ext, _ := m["extensions"].(map[string]any)
+		for name := range ext {
+			if !extKeyRe.MatchString(name) {
+				add("/"+k+"/extensions/"+name, fmt.Sprintf("extension key %q must be an identifier (letters, digits, underscore)", name))
+			}
+		}
+	}
+	var walk func(v any, p string)
+	walk = func(v any, p string) {
+		switch t := v.(type) {
+		case map[string]any:
+			if ptr, ok := t["@path"].(string); ok && !validPointer(ptr) {
+				add(p+"/@path", fmt.Sprintf("invalid path syntax %q: '~' must be followed by 0 or 1", ptr))
+			}
+			if name, ok := t["@call"].(string); ok {
+				if fs, known := sc.functions[name]; !known {
+					if !strings.HasPrefix(name, "@") {
+						add(p+"/@call", fmt.Sprintf("unknown function %q", name))
+					}
+				} else if inst, err := parseJSON(mustMarshal(t)); err == nil {
+					if verr := fs.Validate(inst); verr != nil {
+						for _, e := range schemaErrors(verr, surfaceID, path+p) {
+							errs = append(errs, e)
+						}
+					}
+				}
+			}
+			for k, x := range t {
+				walk(x, p+"/"+k)
+			}
+		case []any:
+			for i, x := range t {
+				walk(x, p+"/"+strconv.Itoa(i))
+			}
+		}
+	}
+	for k, v := range props {
+		walk(v, "/"+k)
+	}
+	return errs
+}
+
+func validPointer(p string) bool {
+	for i := 0; i < len(p); i++ {
+		if p[i] == '~' && (i+1 >= len(p) || (p[i+1] != '0' && p[i+1] != '1')) {
+			return false
+		}
+	}
+	return true
+}
