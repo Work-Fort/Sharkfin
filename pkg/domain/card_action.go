@@ -105,3 +105,15 @@ type StaleCardError struct {
 
 func (e *StaleCardError) Error() string { return ErrCardRevisionStale.Error() }
 func (e *StaleCardError) Unwrap() error { return ErrCardRevisionStale }
+
+// MaxCardErrorsPerRevision bounds the errors kept for one revision of a card.
+const MaxCardErrorsPerRevision = 20
+
+// CardError is an error a viewer's app reported for a card as the agent sent
+// it. It holds no name, count, time or text: the code (from the spec's list),
+// and the component ID and JSON pointer path when they exist in the revision.
+type CardError struct {
+	Code        string
+	ComponentID string
+	Path        string
+}

@@ -17,7 +17,8 @@ import { safeLinkUrl } from '../lib/agent-card';
 import { getClient } from '../client';
 import { SharkfinError } from '@workfort/sharkfin-client';
 import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
-import { fieldOrder, formatUpdatedAt, keepTypedText } from '../lib/card-update';
+import { cardDataModel, fieldOrder, formatUpdatedAt, keepTypedText } from '../lib/card-update';
+import { ErrorGate, INPUT_EVENTS, reportFromDetail, reportFromMessage, reportKey, type ErrorReport } from '../lib/card-errors';
 import { formatFullTimestamp } from '../lib/date';
 
 type SurfaceElement = HTMLElement & {
@@ -83,6 +84,25 @@ export function AgentCard(props: AgentCardProps) {
   /** The agent's own card of the revision on screen (never the one with typed text put back in), to tell what was typed. */
   let agentCard: AgentCard = props.card;
   let shownClosed = !!props.closed;
+  /**
+   * Errors of the card as the agent sent it are told to the server (so the agent can repair it), but never after
+   * this person entered or changed anything: a component can fail for one typed value only, and its ID would tell.
+   */
+  const gate = new ErrorGate();
+  /** The revision on screen carries typed text over from the one before. */
+  let carriedText = false;
+  const reported = new Set<string>();
+  function reportError(r: ErrorReport | null): void {
+    if (!r || props.readOnly || props.closed || props.channel === undefined || props.seq === undefined) return;
+    if (!gate.allow(agentCard, surface ? liveModel() : undefined, carriedText)) return;
+    const revision = shownCard.revision;
+    const key = reportKey(revision, r);
+    if (reported.has(key)) return;
+    reported.add(key);
+    void getClient()
+      .cardError({ channel: props.channel, seq: props.seq }, { revision, code: r.code, componentId: r.componentId, path: r.path })
+      .catch(() => {}); // a report is a courtesy to the agent: it is never shown or retried
+  }
   let surface: SurfaceElement | undefined;
   let surfaceMod: Awaited<ReturnType<typeof loadQuestionSurface>> | undefined;
   /** A button can change just as someone presses it: a click this soon after a live update is ignored. */
@@ -306,10 +326,14 @@ export function AgentCard(props: AgentCardProps) {
     });
     // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
     el.addEventListener('void-a2ui-message', (e) => {
+      reportError(reportFromMessage((e as CustomEvent<{ message?: Record<string, unknown> }>).detail?.message));
       const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
       if (handled) e.preventDefault();
     });
-    el.addEventListener('void-a2ui-error', () => setFailed(true));
+    el.addEventListener('void-a2ui-error', (e) => {
+      setFailed(true);
+      reportError(reportFromDetail((e as CustomEvent<{ code?: unknown; componentId?: unknown }>).detail));
+    });
     el.payload = card.messages;
     host.appendChild(el);
     surface = el;
@@ -392,6 +416,8 @@ export function AgentCard(props: AgentCardProps) {
   onCleanup(unmountSurface);
 
   onSettled(() => {
+    // Anything done inside the card may enter something: from the first of it on, no error is reported.
+    for (const type of INPUT_EVENTS) host.addEventListener(type, () => gate.touch(), true);
     loadQuestionSurface().then(
       (mod) => {
         if (!host.isConnected && !host.parentNode) return;
@@ -435,7 +461,11 @@ export function AgentCard(props: AgentCardProps) {
       }
       const prev = agentCard;
       const live = surface ? liveModel() : undefined;
+      if (surface) gate.allow(prev, live, false); // latches when something was entered
       const merged = keepTypedText(prev, card, live);
+      // Text carried over counts as typed: this revision reports nothing.
+      carriedText = JSON.stringify(cardDataModel(merged.card)) !== JSON.stringify(cardDataModel(card));
+      if (carriedText) gate.touch();
       setReplaced(merged.replaced);
       shownClosed = false;
       captureFocus();

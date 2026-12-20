@@ -111,6 +111,10 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 				break
 			}
 		}
+		if kind == "callAgentFunction" || kind == "agentFunctionResponse" {
+			add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s is not supported: a card can't call the agent. Use a button with an event, then answer with card update.", kind), true)
+			continue
+		}
 		inst, perr := parseJSON(raw)
 		if perr != nil {
 			add("", base, perr.Error(), false)
@@ -139,6 +143,8 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 				continue
 			}
 			updates = append(updates, pending{kind: kind, base: base, body: obj[kind]})
+		case "callRendererFunction":
+			add(surfaceOf(obj[kind]), base+"/"+kind, "callRendererFunction is not part of a card: send it by itself with card update, and the server answers it", true)
 		default:
 			add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s is refused: a card is one createSurface message, optionally followed by updateComponents and updateDataModel for the same surface", kind), true)
 		}

@@ -17,7 +17,7 @@ import (
 
 var printer = message.NewPrinter(language.English)
 
-//go:embed vendor/common_types.json vendor/catalog.json vendor/agent_to_renderer.json
+//go:embed vendor/common_types.json vendor/catalog.json vendor/agent_to_renderer.json vendor/renderer_to_agent.json vendor/renderer_capabilities.json vendor/catalog_definition.json
 var vendorFS embed.FS
 
 // Catalog IDs a card may name. The first is the one the v1.0 catalog file
@@ -31,10 +31,14 @@ const (
 	specBase    = "https://a2ui.org/specification/v1_0/"
 	catalogURL  = specBase + "catalog.json"
 	envelopeURL = specBase + "agent_to_renderer.json"
+	rendererURL = specBase + "renderer_to_agent.json"
+	capsURL     = specBase + "renderer_capabilities.json"
 )
 
 type compiled struct {
 	envelope   *jsonschema.Schema
+	renderer   *jsonschema.Schema
+	caps       *jsonschema.Schema
 	components map[string]*jsonschema.Schema
 	functions  map[string]*jsonschema.Schema
 }
@@ -72,7 +76,7 @@ func compileSchemas() (*compiled, error) {
 	// references would not find common_types.json. The reference harness
 	// aliases it the same way.
 	cat.(map[string]any)["$id"] = catalogURL
-	for name, doc := range map[string]string{"common_types.json": specBase + "common_types.json", "agent_to_renderer.json": envelopeURL} {
+	for name, doc := range map[string]string{"common_types.json": specBase + "common_types.json", "agent_to_renderer.json": envelopeURL, "renderer_to_agent.json": rendererURL, "renderer_capabilities.json": capsURL, "catalog_definition.json": specBase + "catalog_definition.json"} {
 		v, err := load(name)
 		if err != nil {
 			return nil, err
@@ -87,6 +91,12 @@ func compileSchemas() (*compiled, error) {
 	out := &compiled{components: map[string]*jsonschema.Schema{}, functions: map[string]*jsonschema.Schema{}}
 	if out.envelope, err = c.Compile(envelopeURL); err != nil {
 		return nil, fmt.Errorf("compile envelope: %w", err)
+	}
+	if out.renderer, err = c.Compile(rendererURL); err != nil {
+		return nil, fmt.Errorf("compile renderer_to_agent: %w", err)
+	}
+	if out.caps, err = c.Compile(capsURL); err != nil {
+		return nil, fmt.Errorf("compile renderer_capabilities: %w", err)
 	}
 	comps, _ := cat.(map[string]any)["components"].(map[string]any)
 	for name := range comps {
@@ -119,6 +129,30 @@ func ComponentNames() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// FunctionNames lists the functions of the basic catalog.
+func FunctionNames() []string {
+	s, err := schemas()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(s.functions))
+	for n := range s.functions {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// RefusedProperties lists the component properties refused on purpose, with
+// the reason.
+func RefusedProperties() map[string]string {
+	out := map[string]string{}
+	for k, v := range refusedProps {
+		out[k] = v
+	}
+	return out
 }
 
 // schemaErrors flattens a validation failure to its leaf causes.

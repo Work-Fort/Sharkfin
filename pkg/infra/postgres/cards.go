@@ -242,3 +242,33 @@ func (s *Store) IsCardReader(messageID int64, identityID string) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// AddCardError keeps a reported error of a card revision (see domain.CardError).
+func (s *Store) AddCardError(messageID int64, revision int, e domain.CardError) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO message_card_errors (message_id, revision, code, component_id, path)
+		SELECT $1::bigint, $2::integer, $3::text, $4::text, $5::text WHERE (SELECT COUNT(*) FROM message_card_errors WHERE message_id = $1 AND revision = $2) < $6
+		ON CONFLICT DO NOTHING`, messageID, revision, e.Code, e.ComponentID, e.Path, domain.MaxCardErrorsPerRevision)
+	if err != nil {
+		return false, fmt.Errorf("store card error: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// ListCardErrors returns the errors kept for a revision of a card.
+func (s *Store) ListCardErrors(messageID int64, revision int) ([]domain.CardError, error) {
+	rows, err := s.db.Query("SELECT code, component_id, path FROM message_card_errors WHERE message_id = $1 AND revision = $2 ORDER BY code, component_id, path", messageID, revision)
+	if err != nil {
+		return nil, fmt.Errorf("list card errors: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.CardError
+	for rows.Next() {
+		var e domain.CardError
+		if err := rows.Scan(&e.Code, &e.ComponentID, &e.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

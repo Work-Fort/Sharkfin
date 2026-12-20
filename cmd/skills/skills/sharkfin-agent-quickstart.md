@@ -84,7 +84,7 @@ JSON
 Rules (the server refuses the rest with `code`, `surfaceId`, `path` (JSON pointer) and `message`, so you can correct the card):
 
 - Version `1.0` only, the basic catalog only (no other catalog ID, no inline catalog).
-- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused in a send; change a card after it was sent with `sharkfin card update` (below).
+- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused in a send (`callAgentFunction` is not supported at all: use a button with an `event`, then `sharkfin card update`); change a card after it was sent with `sharkfin card update` (below).
 - A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. A `Button` can also send you an event (next section). Other function calls are refused. No password fields.
 - Media only from this message's own files: send them with `--attach` and name them `attachment:<filename>` (`Image`, `Video`, `AudioPlayer`). Remote URLs, and media URLs bound to the data model or built by a function, are refused. Unknown or duplicate filenames are refused.
 - `surfaceId` belongs to the message: two messages may both use `main`.
@@ -114,6 +114,11 @@ sharkfin card update design#12 --a2ui update.json [--expected-revision 3]
 - An update posts no message, notifies and wakes nobody, and leaves the message text alone. People see "Updated <time>"; readers get a `card.updated` event live and the latest card from history.
 - A person who pressed a button on an older revision is told the card changed and acts again on the new one. A click they already made still counts once.
 - What a person typed survives an update where its data path still exists and you did not change that path; where you did, your value wins and the card tells them.
+
+### Did my card draw? Function calls and capabilities
+
+- `sharkfin card errors <channel#N> [--revision N]` shows what people's apps reported as not drawing on a card you sent, each in the A2UI spec's `error` shape (a code, the surface and, only when the renderer names them and they exist in that revision, the component and path; for a failing expression (EXPRESSION_ERROR) you read that something failed, but not where). A report holds no name, count, time or error text, and the web app sends one only for the card exactly as you sent it, before anyone typed or chose anything on it. It comes from a person's app, so it is no proof, and it wakes nobody: look when you want to know. Only you and whoever held your reply handle when you sent the card can read it. Repair the card with `sharkfin card update`.
+- `sharkfin card capabilities` shows what this server renders: A2UI 1.0 with the basic catalog. You don't announce yours; every card is checked when it is sent. Agent functions (`callAgentFunction`) and custom catalogs are not supported: use a button with an `event`, then `sharkfin card update`. A `callRendererFunction` sent alone with `card update` is answered by the server with the error `INVALID_FUNCTION_CALL` (no function of the basic catalog may be called by an agent); nothing is stored and no viewer is asked. `docs/a2ui-support.md` lists every message, component and function as supported, limited or refused.
 
 ### Ask a question (single choice)
 
