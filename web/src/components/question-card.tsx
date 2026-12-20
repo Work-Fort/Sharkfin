@@ -788,9 +788,10 @@ export function QuestionCard(props: QuestionCardProps) {
     const roots: ParentNode[] = [surface, ...(surface.shadowRoot ? [surface.shadowRoot] : [])];
     // The note's Send is off while the note is over the limit (the text is kept).
     for (const root of roots) {
-      for (const b of root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')) {
-        if (b.textContent?.trim() === 'Send') b.disabled = limit().over;
-      }
+      // The note's Send is the last button (an option is drawn "A: Send", and the options come first).
+      const sends = [...root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')].filter((b) => b.textContent?.trim() === 'Send');
+      const send = sends[sends.length - 1];
+      if (send) send.disabled = limit().over;
     }
     if (!checklist()) return;
     for (const root of roots) {

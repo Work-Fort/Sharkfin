@@ -778,3 +778,14 @@ test('a send that loses the race keeps the note too', async ({ page }) => {
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).locator('[data-unsent-note] textarea')).toHaveValue('lost the race');
 });
+
+test('an answer option called Send is not disabled by an over-limit note; the note\'s Send is', async ({ page }) => {
+  const channel = await askNote(page, 'Option named Send', { options: [{ id: 'A', label: 'Send' }] });
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  await setText(noteField(page), 'é'.repeat(32768) + 'x');
+  await expect(card(page).locator('[data-note-counter]')).toContainText('1 bytes over');
+  // The option renders as "A: Send"; the note's Send is the last button, in the note row.
+  await expect(card(page).getByRole('button', { name: 'A: Send' })).toBeEnabled();
+  await expect(sendButton(page)).toBeDisabled();
+});
