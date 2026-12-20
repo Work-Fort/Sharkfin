@@ -3,6 +3,7 @@ package skills
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -36,4 +37,60 @@ func TestSkillsListAndShow(t *testing.T) {
 	err := errCmd.Execute()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "sharkfin-agent-quickstart")
+}
+
+func showQuickstart(t *testing.T) string {
+	t.Helper()
+	cmd := NewSkillsCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"show", "sharkfin-agent-quickstart"})
+	require.NoError(t, cmd.Execute())
+	return out.String()
+}
+
+func TestQuickstartCommunicationConventions(t *testing.T) {
+	md := showQuickstart(t)
+	for name, wants := range map[string][]string{
+		"project handles": {"### Mention project handles, not agents", "`sharkfin handle list`"},
+		"in-place mentions": {
+			"### Ask in place in public channels",
+			"do not jump to their channel",
+			"private channel",
+		},
+		"single choice": {"### Ask a question (single choice)", "sharkfin ask general"},
+		"multi choice":  {"### Ask for several choices at once (`--multi`)", "--multi \\\n"},
+		"checklist": {
+			"### Post a checklist (`--checklist`)",
+			"--checklist \\\n",
+			"locks the card",
+			`--other --other-label "Notes"`,
+		},
+		"reply-to": {
+			"### Route replies to others (`--reply-to`)",
+			"sharkfin send general --reply-to flow",
+			"at most 10",
+			"`metadata.reply_to`",
+		},
+		"list indentation": {
+			"### Code blocks inside lists",
+			"3 spaces for `1. `",
+			"4 spaces for `10. `",
+			"2 spaces for `- `",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, want := range wants {
+				require.Contains(t, md, want)
+			}
+		})
+	}
+}
+
+// The skill ships to every Sharkfin user, so it must not name one
+// organization's people or hosts.
+func TestQuickstartIsProductGeneric(t *testing.T) {
+	md := showQuickstart(t)
+	require.NotRegexp(t, regexp.MustCompile(`(?i)\bkaz`), md)
+	require.NotRegexp(t, regexp.MustCompile(`(?i)\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(net|com|org|io|dev|internal|local|lan)\b`), md)
 }
