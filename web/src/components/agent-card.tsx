@@ -11,6 +11,8 @@ import { AGENT_CARD_ATTACHMENT_SCHEME, agentCardMediaIds, type AgentCard } from 
 import { PlayerAttachment, QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 import { loadQuestionSurface } from './question-card';
+import { voidEvents } from '../lib/void-events';
+import { safeLinkUrl } from '../lib/agent-card';
 
 type SurfaceElement = HTMLElement & {
   payload: unknown;
@@ -41,6 +43,8 @@ export function AgentCard(props: AgentCardProps) {
   let host!: HTMLDivElement;
   const [ready, setReady] = createSignal(false);
   const [failed, setFailedState] = createSignal(false);
+  /** An address a button of the card wants to open, shown in full until the person agrees or cancels. */
+  const [pendingUrl, setPendingUrl] = createSignal<string | null>(null);
   const setFailed = (v: boolean) => {
     setFailedState(v);
     props.onFailedChange?.(v);
@@ -120,6 +124,13 @@ export function AgentCard(props: AgentCardProps) {
           AudioPlayer: mediaRenderer('audio', ''),
         };
         el.markdownRenderer = markdown;
+        // Attached before the payload is set: without a listener the renderer opens a tab at once. Always
+        // cancelled; the address is checked again here because it can come from the data model.
+        el.addEventListener('void-a2ui-open-url', (e) => {
+          e.preventDefault();
+          const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
+          if (url) setPendingUrl(url);
+        });
         el.addEventListener('void-a2ui-error', () => setFailed(true));
         el.payload = props.card.messages;
         host.appendChild(el);
@@ -133,6 +144,33 @@ export function AgentCard(props: AgentCardProps) {
     <div class="sf-agent-card" data-agent-card-state={failed() ? 'failed' : ready() ? 'ready' : 'loading'}>
       <Show when={failed() || !ready()}>{props.fallback}</Show>
       <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} />
+      <Show when={pendingUrl()}>
+        {(url) => (
+          <div class="sf-agent-card__open" role="group" aria-label="Open link">
+            <span class="sf-agent-card__open-label">This card wants to open:</span>
+            <code class="sf-agent-card__open-url" data-testid="agent-card-open-url">{url()}</code>
+            <div class="sf-agent-card__open-actions">
+              <void-button size="sm" variant="outline" data-action="cancel-open" ref={voidEvents('void-button', { 'void-click': () => setPendingUrl(null) })}>
+                Cancel
+              </void-button>
+              <void-button
+                size="sm"
+                variant="filled"
+                data-action="confirm-open"
+                ref={voidEvents('void-button', {
+                  'void-click': () => {
+                    const u = safeLinkUrl(url());
+                    setPendingUrl(null);
+                    if (u) window.open(u, '_blank', 'noopener,noreferrer');
+                  },
+                })}
+              >
+                Open link
+              </void-button>
+            </div>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }

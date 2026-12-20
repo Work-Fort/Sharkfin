@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -83,6 +84,7 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 	var create json.RawMessage
 	var createPath, surfaceID string
 	creates := 0
+	var updates []pending
 	for i, raw := range msgs {
 		base := "/" + strconv.Itoa(i)
 		var obj map[string]json.RawMessage
@@ -115,15 +117,25 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 			}
 			continue
 		}
-		if kind != "createSurface" {
-			sid := surfaceOf(obj[kind])
-			add(sid, base+"/"+kind, fmt.Sprintf("%s is refused: a card is one createSurface message holding all its components (and optional dataModel); put everything into createSurface", kind), true)
-			continue
-		}
-		creates++
-		if creates == 1 {
-			create, createPath = raw, base
-			surfaceID = surfaceOf(obj[kind])
+		switch kind {
+		case "createSurface":
+			creates++
+			if creates == 1 {
+				create, createPath = raw, base
+				surfaceID = surfaceOf(obj[kind])
+			}
+		case "updateComponents", "updateDataModel":
+			if d := depth(inst); d > MaxJSONDepth {
+				add(surfaceOf(obj[kind]), base, fmt.Sprintf("message nests %d JSON levels deep; the limit is %d", d, MaxJSONDepth), false)
+				continue
+			}
+			if creates == 0 {
+				add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s comes before createSurface: send createSurface first, then its updates", kind), true)
+				continue
+			}
+			updates = append(updates, pending{kind: kind, base: base, body: obj[kind]})
+		default:
+			add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s is refused: a card is one createSurface message, optionally followed by updateComponents and updateDataModel for the same surface", kind), true)
 		}
 	}
 	if creates > 1 {
@@ -137,6 +149,13 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 	}
 	if len(errs) > 0 {
 		return nil, errs
+	}
+	if len(updates) > 0 {
+		merged, merrs := foldUpdates(create, createPath, surfaceID, updates)
+		if len(merrs) > 0 {
+			return nil, merrs
+		}
+		create = merged
 	}
 	card, cerrs := validateCreate(sc, create, createPath, surfaceID, opts)
 	if len(cerrs) > 0 {
@@ -386,9 +405,13 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 	walk = func(v any, p string) {
 		switch t := v.(type) {
 		case map[string]any:
-			if name, ok := t["@call"].(string); ok {
-				if why, refused := refusedCalls[name]; refused {
-					add(p+"/@call", why)
+			if name, ok := t["@call"].(string); ok && name == "openUrl" {
+				if args, ok := t["args"].(map[string]any); ok {
+					if s, literal := args["url"].(string); literal {
+						if why := checkOpenURL(s); why != "" {
+							add(p+"/args/url", why)
+						}
+					}
 				}
 			}
 			for k, x := range t {
@@ -401,9 +424,20 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 		}
 	}
 	for k, v := range c.props {
-		if k != "action" {
-			walk(v, "/"+k)
+		if k == "action" {
+			act, _ := v.(map[string]any)
+			if _, ev := act["event"]; ev {
+				add("/action/event", ActionEventRefusal)
+				continue
+			}
+			if fc, ok := act["functionCall"].(map[string]any); ok {
+				if name, _ := fc["@call"].(string); name != "openUrl" {
+					add("/action/functionCall", fmt.Sprintf("an action may only call openUrl (not %q)", name))
+					continue
+				}
+			}
 		}
+		walk(v, "/"+k)
 	}
 	for _, key := range mediaKeys(c.typ) {
 		v, present := c.props[key]
@@ -555,4 +589,189 @@ func validPointer(p string) bool {
 		}
 	}
 	return true
+}
+
+type pending struct {
+	kind, base string
+	body       json.RawMessage
+}
+
+// foldUpdates applies updateComponents and updateDataModel messages to the
+// createSurface message and returns the one message that holds the end result,
+// so every rule is checked on what the reader will see and the stored card
+// stays a single message. An update replaces a component of the same id, or
+// adds a new one.
+func foldUpdates(create json.RawMessage, createPath, surfaceID string, updates []pending) (json.RawMessage, Errors) {
+	var errs Errors
+	add := func(path, msg string, policy bool) {
+		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: path, Message: msg, Policy: policy})
+	}
+	var msg map[string]any
+	dec := json.NewDecoder(bytes.NewReader(create))
+	dec.UseNumber()
+	_ = dec.Decode(&msg)
+	cs, _ := msg["createSurface"].(map[string]any)
+	comps, _ := cs["components"].([]any)
+	index := map[string]int{}
+	for i, c := range comps {
+		if m, ok := c.(map[string]any); ok {
+			if id, ok := m["id"].(string); ok {
+				if _, dup := index[id]; !dup {
+					index[id] = i
+				}
+			}
+		}
+	}
+	for _, u := range updates {
+		var body map[string]any
+		d := json.NewDecoder(bytes.NewReader(u.body))
+		d.UseNumber()
+		_ = d.Decode(&body)
+		if sid, _ := body["surfaceId"].(string); sid != surfaceID {
+			add(u.base+"/"+u.kind+"/surfaceId", fmt.Sprintf("%s is for surface %q, but the card's surface is %q: a card is one surface", u.kind, sid, surfaceID), true)
+			continue
+		}
+		switch u.kind {
+		case "updateComponents":
+			more, _ := body["components"].([]any)
+			inThis := map[string]bool{}
+			for ci, c := range more {
+				id := ""
+				if m, ok := c.(map[string]any); ok {
+					id, _ = m["id"].(string)
+				}
+				if id != "" && inThis[id] {
+					add(fmt.Sprintf("%s/updateComponents/components/%d/id", u.base, ci), fmt.Sprintf("duplicate component id %q in one updateComponents message", id), false)
+					continue
+				}
+				inThis[id] = true
+				if i, ok := index[id]; ok && id != "" {
+					comps[i] = c
+					continue
+				}
+				if id != "" {
+					index[id] = len(comps)
+				}
+				comps = append(comps, c)
+				if len(comps) > MaxComponents*2 {
+					add(u.base+"/updateComponents/components", fmt.Sprintf("updates bring the card past %d components; the limit is %d", MaxComponents*2, MaxComponents), true)
+					return nil, errs
+				}
+			}
+		case "updateDataModel":
+			path, _ := body["path"].(string)
+			next, err := setPointer(cs["dataModel"], path, body["value"])
+			if err != nil {
+				add(u.base+"/updateDataModel/path", err.Error(), false)
+				continue
+			}
+			if next == nil {
+				delete(cs, "dataModel")
+			} else {
+				cs["dataModel"] = next
+				if depth(next) > MaxDataModelDepth {
+					add(u.base+"/updateDataModel", fmt.Sprintf("dataModel nests deeper than %d levels", MaxDataModelDepth), true)
+				}
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	cs["components"] = comps
+	out, _ := json.Marshal(msg)
+	return out, nil
+}
+
+// setPointer sets value at the JSON pointer path in doc and returns the new
+// document. A nil value deletes what is at path. An empty path or "/" is the
+// whole document.
+func setPointer(doc any, path string, value any) (any, error) {
+	if path == "" || path == "/" {
+		return value, nil
+	}
+	if !validPointer(path) || path[0] != '/' {
+		return nil, fmt.Errorf("invalid path %q: a path starts with '/' and '~' must be followed by 0 or 1", path)
+	}
+	parts := strings.Split(path[1:], "/")
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(strings.ReplaceAll(p, "~1", "/"), "~0", "~")
+	}
+	return setParts(doc, parts, value)
+}
+
+func setParts(doc any, parts []string, value any) (any, error) {
+	key := parts[0]
+	last := len(parts) == 1
+	switch t := doc.(type) {
+	case []any:
+		i := len(t)
+		if key != "-" {
+			n, err := strconv.Atoi(key)
+			if err != nil || n < 0 || n > len(t) {
+				return nil, fmt.Errorf("path step %q is not a position in the list", key)
+			}
+			i = n
+		}
+		var child any
+		if i < len(t) {
+			child = t[i]
+		}
+		if last && value == nil {
+			if i < len(t) {
+				t = append(t[:i:i], t[i+1:]...)
+			}
+			return t, nil
+		}
+		nv := value
+		if !last {
+			var err error
+			if nv, err = setParts(child, parts[1:], value); err != nil {
+				return nil, err
+			}
+		}
+		if i == len(t) {
+			return append(t, nv), nil
+		}
+		t[i] = nv
+		return t, nil
+	case map[string]any:
+		if last && value == nil {
+			delete(t, key)
+			return t, nil
+		}
+		nv := value
+		if !last {
+			var err error
+			if nv, err = setParts(t[key], parts[1:], value); err != nil {
+				return nil, err
+			}
+		}
+		t[key] = nv
+		return t, nil
+	case nil:
+		if value == nil {
+			return nil, nil
+		}
+		return setParts(map[string]any{}, parts, value)
+	}
+	return nil, fmt.Errorf("path step %q goes into a value that holds no members", key)
+}
+
+// checkOpenURL returns why a literal openUrl address is refused, or "". The
+// web app checks again when the button is clicked, since an address can
+// also come from the data model.
+func checkOpenURL(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme == "" {
+		return fmt.Sprintf("openUrl address %q is not an absolute http or https address", s)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		if u.Host == "" {
+			return fmt.Sprintf("openUrl address %q has no host", s)
+		}
+		return ""
+	}
+	return fmt.Sprintf("openUrl address %q is refused: only https and http addresses are accepted", s)
 }

@@ -4,6 +4,7 @@ package a2uicard
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestEveryBasicComponentHasACard(t *testing.T) {
 
 func TestButtonRefusedWithAction(t *testing.T) {
 	_, errs := Validate(card(`{"id":"root","component":"Button","child":"t","action":{"event":{"name":"go"}}},{"id":"t","component":"Text","text":"Go"}`), attOpts)
-	mustRefuse(t, errs, "action", "/0/createSurface/components/0/action")
+	mustRefuse(t, errs, "event", "/0/createSurface/components/0/action/event")
 }
 
 func mustRefuse(t *testing.T, errs Errors, contains, path string) {
@@ -95,13 +96,16 @@ func TestRefusals(t *testing.T) {
 		{"v0.9", []json.RawMessage{json.RawMessage(`{"version":"v0.9","createSurface":{"surfaceId":"main","catalogId":"x"}}`)}, "only A2UI v1.0", "/0/version"},
 		{"missing version", []json.RawMessage{json.RawMessage(`{"createSurface":{"surfaceId":"main"}}`)}, "missing version", "/0/version"},
 		{"two surfaces", append(card(text), card(text)...), "more than one createSurface", ""},
-		{"updateComponents", []json.RawMessage{card(text)[0], json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"main","components":[` + text + `]}}`)}, "put everything into createSurface", "/1/updateComponents"},
-		{"updateDataModel", []json.RawMessage{json.RawMessage(`{"version":"1.0","updateDataModel":{"surfaceId":"main","value":1}}`)}, "put everything into createSurface", ""},
-		{"deleteSurface", []json.RawMessage{json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"main"}}`)}, "put everything into createSurface", ""},
+		{"updateDataModel", []json.RawMessage{json.RawMessage(`{"version":"1.0","updateDataModel":{"surfaceId":"main","value":1}}`)}, "comes before createSurface", ""},
+		{"deleteSurface", []json.RawMessage{json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"main"}}`)}, "deleteSurface is refused", ""},
 		{"function call message", []json.RawMessage{json.RawMessage(`{"version":"1.0","callRendererFunction":{"surfaceId":"main"}}`)}, "", ""},
 		{"inline catalog id", []json.RawMessage{json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://evil.example/c.json","components":[` + text + `]}}`)}, "only the basic v1.0 catalog", "/0/createSurface/catalogId"},
 		{"empty components", []json.RawMessage{json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"main"}}`)}, "needs its components", ""},
-		{"openUrl", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"https://x.example"}}}`), "openUrl is refused", ""},
+		{"openUrl javascript", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"javascript:alert(1)"}}}`), "only https and http", ""},
+		{"openUrl data", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"data:text/html,x"}}}`), "only https and http", ""},
+		{"openUrl relative", card(`{"id":"root","component":"Text","text":{"@call":"openUrl","args":{"url":"/x"}}}`), "absolute", ""},
+		{"button openUrl file", card(btn("file:///etc/passwd")), "only https and http", "/0/createSurface/components/0/action/functionCall/args/url"},
+		{"button other function", card(`{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"formatString","args":{"value":"x"}}}},{"id":"t","component":"Text","text":"Go"}`), "may only call openUrl", ""},
 		{"password field", card(`{"id":"root","component":"TextField","label":"p","value":"","variant":"obscured"}`), "password", "/0/createSurface/components/0/variant"},
 		{"remote image", card(`{"id":"root","component":"Image","url":"https://tracker.example/a.png"}`), "remote media is refused", "/0/createSurface/components/0/url"},
 		{"remote video poster", card(`{"id":"root","component":"Video","url":"attachment:b.mp4","posterUrl":"https://x.example/p.png"}`), "remote media is refused", ""},
@@ -250,5 +254,86 @@ func TestDrawnComponentsCountSharedUses(t *testing.T) {
 	mustRefuse(t, errs, "drawn", "")
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("took %s", time.Since(start))
+	}
+}
+
+func btn(url string) string {
+	return `{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"openUrl","args":{"url":` + strconv.Quote(url) + `}}}},{"id":"t","component":"Text","text":"Go"}`
+}
+
+func TestOpenURLAccepted(t *testing.T) {
+	for _, u := range []string{"https://example.com/a?b=c", "http://example.com"} {
+		if _, errs := Validate(card(btn(u)), attOpts); len(errs) > 0 {
+			t.Errorf("%s refused: %v", u, errs)
+		}
+	}
+	// An address that comes from the data model is accepted here: the web
+	// app checks it when clicked.
+	bound := `{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"openUrl","args":{"url":{"@path":"/u"}}}}},{"id":"t","component":"Text","text":"Go"}`
+	if _, errs := Validate(card(bound, `"dataModel":{"u":"javascript:alert(1)"}`), attOpts); len(errs) > 0 {
+		t.Errorf("bound address refused: %v", errs)
+	}
+}
+
+func upd(kind, body string) json.RawMessage {
+	return json.RawMessage(`{"version":"1.0","` + kind + `":{"surfaceId":"main",` + body + `}}`)
+}
+
+func create(components string) json.RawMessage {
+	return json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"` + components + `}}`)
+}
+
+func TestSeveralMessages(t *testing.T) {
+	msgs := []json.RawMessage{
+		create(""),
+		upd("updateComponents", `"components":[{"id":"root","component":"Column","children":["a"]},{"id":"a","component":"Text","text":"old"}]`),
+		upd("updateComponents", `"components":[{"id":"a","component":"Text","text":{"@path":"/greeting"}}]`),
+		upd("updateDataModel", `"value":{"greeting":"hi","n":[1]}`),
+		upd("updateDataModel", `"path":"/n/-","value":2`),
+		upd("updateDataModel", `"path":"/x/y","value":true`),
+	}
+	got, errs := Validate(msgs, attOpts)
+	if len(errs) > 0 {
+		t.Fatalf("refused: %v", errs)
+	}
+	if len(got.Messages) != 1 {
+		t.Fatalf("stored %d messages, want 1", len(got.Messages))
+	}
+	s := string(got.Messages[0])
+	for _, want := range []string{`"@path":"/greeting"`, `"n":[1,2]`, `"x":{"y":true}`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("stored card lacks %s: %s", want, s)
+		}
+	}
+	if strings.Contains(s, `"old"`) {
+		t.Errorf("component was not replaced: %s", s)
+	}
+}
+
+func TestSeveralMessagesRefused(t *testing.T) {
+	root := `{"id":"root","component":"Text","text":"x"}`
+	cases := []struct {
+		name     string
+		msgs     []json.RawMessage
+		contains string
+	}{
+		{"still incomplete", []json.RawMessage{create(""), upd("updateComponents", `"components":[{"id":"root","component":"Card","child":"later"}]`)}, "not defined"},
+		{"never gets components", []json.RawMessage{create("")}, "needs its components"},
+		{"other surface", []json.RawMessage{create(`,"components":[` + root + `]`), json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"other","components":[{"id":"root","component":"Text","text":"x"}]}}`)}, "one surface"},
+		{"duplicate id in one update", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"Text","text":"A"},{"id":"root","component":"Text","text":"B"}]`)}, "duplicate component id"},
+		{"update brings a remote image", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"Image","url":"https://t.example/a.png"}]`)}, "remote media is refused"},
+		{"update brings an orphan", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"o","component":"Text","text":"x"}]`)}, "not reachable"},
+		{"update brings a javascript link", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[`+strings.Replace(btn("javascript:x"), `"id":"t"`, `"id":"t"`, 1)+`]`)}, "only https and http"},
+		{"update brings an event", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"Button","child":"t","action":{"event":{"name":"x"}}},{"id":"t","component":"Text","text":"Go"}]`)}, "event"},
+		{"update brings password field", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateComponents", `"components":[{"id":"root","component":"TextField","label":"p","value":"","variant":"obscured"}]`)}, "password"},
+		{"deep data model", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateDataModel", `"value":`+strings.Repeat(`{"a":`, 40)+`1`+strings.Repeat(`}`, 40))}, "deeper"},
+		{"bad data path", []json.RawMessage{create(`,"components":[` + root + `]`), upd("updateDataModel", `"path":"/a~2","value":1`)}, "path"},
+		{"update first", []json.RawMessage{upd("updateComponents", `"components":[`+root+`]`), create("")}, "before createSurface"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, errs := Validate(c.msgs, attOpts)
+			mustRefuse(t, errs, c.contains, "")
+		})
 	}
 }

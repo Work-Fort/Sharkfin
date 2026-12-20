@@ -193,3 +193,87 @@ test('a card with long text and media fits the message; screenshots', async ({ p
     }
   }
 });
+
+// openUrl: the address is shown first and opens only after the person agrees.
+const linkCard = (url: string | object, dataModel?: object) => [{
+  version: '1.0',
+  createSurface: {
+    surfaceId: 'main',
+    catalogId: CATALOG,
+    ...(dataModel ? { dataModel } : {}),
+    components: [
+      { id: 'root', component: 'Button', child: 't', action: { functionCall: { '@call': 'openUrl', args: { url } } } },
+      { id: 't', component: 'Text', text: 'Read more' },
+    ],
+  },
+}];
+
+// window.open is replaced so a test can see what the card tried to open, and nothing really opens.
+async function trackPopups(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    window.open = (u?: string | URL) => {
+      w.__opened.push(String(u));
+      return null;
+    };
+  });
+}
+const opens = (page: Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+
+test('an openUrl button shows the address, cancel opens nothing, agree opens it once', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'link card', linkCard('https://example.com/read?x=1'));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveText('https://example.com/read?x=1');
+  expect(await opens(page)).toEqual([]);
+  await msg.locator('[data-action="cancel-open"]').click();
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  expect(await opens(page)).toEqual([]);
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await msg.locator('[data-action="confirm-open"]').click();
+  await expect.poll(() => opens(page)).toEqual(['https://example.com/read?x=1']);
+});
+
+test('a javascript: address from the data model never opens', async ({ page }) => {
+  const channel = await newChannel();
+  await trackPopups(page);
+  await send(channel, 'bound link', linkCard({ '@path': '/u' }, { u: 'javascript:alert(1)' }));
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await msg.locator('void-a2ui-surface').getByText('Read more').click();
+  await page.waitForTimeout(300);
+  await expect(msg.getByTestId('agent-card-open-url')).toHaveCount(0);
+  expect(await opens(page)).toEqual([]);
+});
+
+test('a javascript: address in the card itself is refused by the server', async () => {
+  const channel = await newChannel();
+  await expect(send(channel, 'x', linkCard('javascript:alert(1)'))).rejects.toThrow();
+});
+
+test('a card built over several messages is drawn as one surface', async ({ page }) => {
+  const channel = await newChannel();
+  await send(channel, 'built card', [
+    { version: '1.0', createSurface: { surfaceId: 'main', catalogId: CATALOG } },
+    { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'root', component: 'Text', text: { '@path': '/greeting' } }] } },
+    { version: '1.0', updateDataModel: { surfaceId: 'main', value: { greeting: 'Built in three messages' } } },
+  ]);
+  await open(page, channel);
+  const msg = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') }).last();
+  await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await expect(msg.locator('void-a2ui-surface')).toContainText('Built in three messages');
+});
+
+test('an incomplete several-message card is refused', async () => {
+  const channel = await newChannel();
+  await expect(send(channel, 'x', [
+    { version: '1.0', createSurface: { surfaceId: 'main', catalogId: CATALOG } },
+    { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'root', component: 'Card', child: 'later' }] } },
+  ])).rejects.toThrow();
+});

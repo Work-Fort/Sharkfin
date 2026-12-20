@@ -2356,6 +2356,25 @@ void-compose-input-suggestions > void-option[active] {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.sf-agent-card__open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  margin-top: var(--void-space-xs);
+  padding: var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md);
+  font-size: var(--void-text-sm);
+}
+.sf-agent-card__open-url {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.sf-agent-card__open-actions {
+  display: flex;
+  gap: var(--void-space-xs);
+  justify-content: flex-end;
+}
 .sf-agent-card__audio {
   max-width: 100%;
 }

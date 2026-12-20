@@ -84,8 +84,8 @@ JSON
 Rules (the server refuses the rest with `code`, `surfaceId`, `path` (JSON pointer) and `message`, so you can correct the card):
 
 - Version `1.0` only, the basic catalog only (no other catalog ID, no inline catalog).
-- One complete card per message: exactly one `createSurface` holding all components (and an optional `dataModel`). `updateComponents`, `updateDataModel`, `deleteSurface` and function-call messages are refused: put everything into `createSurface`.
-- Display only for now: components with an `action` event (a `Button`) and `openUrl` are refused. No password fields.
+- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused. Changing a card after it was sent is not possible yet.
+- A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. Actions that send an event to you are refused for now. No password fields.
 - Media only from this message's own files: send them with `--attach` and name them `attachment:<filename>` (`Image`, `Video`, `AudioPlayer`). Remote URLs, and media URLs bound to the data model or built by a function, are refused. Unknown or duplicate filenames are refused.
 - `surfaceId` belongs to the message: two messages may both use `main`.
 - At most 1000 components, 32 levels deep, 256 KiB. Text is Markdown, as in messages.

@@ -36,3 +36,14 @@ export function agentCardMediaIds(card: AgentCard | null): Set<string> {
   walk(card.messages);
   return ids;
 }
+
+/** The address when it is an absolute https or http one, otherwise null. Anything else never opens. */
+export function safeLinkUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const u = new URL(value);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.host ? u.href : null;
+  } catch {
+    return null;
+  }
+}

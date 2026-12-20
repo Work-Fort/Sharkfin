@@ -44,7 +44,7 @@ func TestConformanceValidatorV10(t *testing.T) {
 		for i, s := range c.Steps {
 			steps++
 			var msgs []json.RawMessage
-			for _, m := range fold(s.Messages) {
+			for _, m := range s.Messages {
 				msgs = append(msgs, mustMarshal(normalize(m)))
 			}
 			_, errs := Validate(msgs, Options{})
@@ -96,61 +96,4 @@ func normalize(v any) any {
 		}
 	}
 	return v
-}
-
-// fold merges updateComponents messages into the createSurface before them,
-// the one-message form Sharkfin accepts, so the cases that build a surface in
-// several messages still exercise the structural checks. Anything else is
-// left alone.
-func fold(in []any) []any {
-	if len(in) < 2 {
-		return in
-	}
-	first, _ := normalize(in[0]).(map[string]any)
-	cs, ok := first["createSurface"].(map[string]any)
-	if !ok {
-		return in
-	}
-	var comps []any
-	comps, _ = cs["components"].([]any)
-	index := map[string]int{}
-	for i, c := range comps {
-		if m, ok := c.(map[string]any); ok {
-			index[fmt.Sprint(m["id"])] = i
-		}
-	}
-	before := map[string]bool{}
-	for id := range index {
-		before[id] = true
-	}
-	for _, m := range in[1:] {
-		mm, _ := normalize(m).(map[string]any)
-		up, ok := mm["updateComponents"].(map[string]any)
-		if !ok || up["surfaceId"] != cs["surfaceId"] {
-			return in
-		}
-		more, _ := up["components"].([]any)
-		var added []string
-		seenNow := map[string]bool{}
-		for _, c := range more {
-			id := ""
-			if m, ok := c.(map[string]any); ok {
-				id = fmt.Sprint(m["id"])
-			}
-			if i, dup := index[id]; dup && before[id] && !seenNow[id] {
-				seenNow[id] = true
-				comps[i] = c // an update replaces the component of that id
-				continue
-			}
-			seenNow[id] = true
-			index[id] = len(comps)
-			added = append(added, id)
-			comps = append(comps, c)
-		}
-		for _, id := range added {
-			before[id] = true
-		}
-	}
-	cs["components"] = comps
-	return []any{first}
 }
