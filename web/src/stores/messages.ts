@@ -11,9 +11,11 @@ import type {
   AnswerResult,
   ChecklistItemState,
   ChecklistUpdate,
+  CardUpdated,
   PromptResponse,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
+import { withCardUpdate } from '../lib/card-action';
 import {
   sendAnswer,
   sendChecklistToggle,
@@ -275,6 +277,13 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const ev = raw as ChecklistUpdate;
     if (ev?.messageId && Array.isArray(ev.checklistState)) applyChecklistState(ev.messageId, ev.checklistState);
   };
+  const onCardUpdated = (raw: unknown) => {
+    const ev = raw as CardUpdated;
+    if (ev?.messageId && ev.card) setMessages((prev) => withCardUpdate(prev, ev));
+  };
+  client.on?.('card.updated', onCardUpdated);
+  onCleanup(() => client.off?.('card.updated', onCardUpdated));
+
   client.on?.('a2ui.checklist_updated', onChecklistUpdated);
   onCleanup(() => client.off?.('a2ui.checklist_updated', onChecklistUpdated));
 

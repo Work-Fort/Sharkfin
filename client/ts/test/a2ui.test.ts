@@ -190,3 +190,52 @@ describe("checklists (a2ui)", () => {
     expect(hist[0].checklistState).toEqual(camelState);
   });
 });
+
+describe("card updates", () => {
+  it("emits card.updated with the card's wire names kept, and sends a2ui_card_update", async () => {
+    const card = { surfaceId: "main", revision: 2, messages: [{ version: "1.0", createSurface: { dataModel: { snake_case_key: "v" } } }] };
+    let got: unknown;
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (req.type !== "a2ui_card_update") return;
+        got = req.d;
+        ws.send(JSON.stringify({
+          type: "card.updated",
+          d: { channel: "design", channel_type: "channel", message_id: 5, seq: 3, revision: 2, updated_at: "2026-12-20T10:00:00Z", closed: true, card },
+        }));
+        ws.send(JSON.stringify({
+          type: "reply", ref: req.ref, ok: true,
+          d: { message_id: 5, seq: 3, channel: "design", revision: 2, closed: true, updated_at: "2026-12-20T10:00:00Z" },
+        }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const events: unknown[] = [];
+    client.on("card.updated", (ev) => events.push(ev));
+
+    const res = await client.cardUpdate({ channel: "design", seq: 3 }, [{ version: "1.0", deleteSurface: { surfaceId: "main" } }], 1);
+    expect(got).toEqual({ channel: "design", seq: 3, a2ui: [{ version: "1.0", deleteSurface: { surfaceId: "main" } }], expected_revision: 1 });
+    expect(res).toMatchObject({ messageId: 5, revision: 2, closed: true, updatedAt: "2026-12-20T10:00:00Z" });
+    expect(events).toEqual([
+      { messageId: 5, seq: 3, channel: "design", channelType: "channel", revision: 2, updatedAt: "2026-12-20T10:00:00Z", closed: true, card },
+    ]);
+  });
+
+  it("reads one revision of a card with its wire names kept", async () => {
+    const card = { surfaceId: "main", revision: 1, messages: [{ createSurface: { data_model: {} } }] };
+    let path = "";
+    client = new SharkfinClient("ws://localhost:1", {
+      baseUrl: "http://x",
+      fetch: (async (u: string) => {
+        path = u;
+        return new Response(JSON.stringify({ message_id: 5, seq: 3, channel: "design", revision: 1, latest_revision: 2, card, created_at: "t" }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const v = await client.cardRevision({ channel: "design", seq: 3 }, 1);
+    expect(path).toBe("http://x/api/v1/channels/design/messages/3/card-revisions/1");
+    expect(v).toMatchObject({ messageId: 5, revision: 1, latestRevision: 2, createdAt: "t" });
+    expect(v.card).toEqual(card);
+  });
+});

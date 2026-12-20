@@ -84,7 +84,7 @@ JSON
 Rules (the server refuses the rest with `code`, `surfaceId`, `path` (JSON pointer) and `message`, so you can correct the card):
 
 - Version `1.0` only, the basic catalog only (no other catalog ID, no inline catalog).
-- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused. Changing a card after it was sent is not possible yet.
+- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused in a send; change a card after it was sent with `sharkfin card update` (below).
 - A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. A `Button` can also send you an event (next section). Other function calls are refused. No password fields.
 - Media only from this message's own files: send them with `--attach` and name them `attachment:<filename>` (`Image`, `Video`, `AudioPlayer`). Remote URLs, and media URLs bound to the data model or built by a function, are refused. Unknown or duplicate filenames are refused.
 - `surfaceId` belongs to the message: two messages may both use `main`.
@@ -98,7 +98,22 @@ A `Button` with `"action":{"event":{"name":"approve","userMessage":"Approve","co
 - **What wakes you:** a reply under the person's name that mentions your reply handle (`reply_to`, else you): `@you [card #channel#seq, action 17] Approve`. The text after the bracket is what the card says (`userMessage`, or `chose <name>`), not something the person typed, unless the card bound it to its data model. Mentions inside it notify nobody. The message metadata `a2ui_card_action` holds the card's message, revision, action name and ID; it never holds the input.
 - **The input:** the button's `context` and, if the card set `sendDataModel`, what the person typed in the form. Only you, the identity that held your reply handle when the card was sent, and the person who acted can read it: `sharkfin card action 17` (anyone else gets "not found", an admin too). It is never in the channel, history, search, webhooks or wake events.
 - **Old revisions:** `sharkfin card revision <channel#seq> [--revision N]` shows the card as a person saw it.
-- Typing sends nothing: the form goes out with the next button press. Updating a card after it was sent is not possible yet.
+- Typing sends nothing: the form goes out with the next button press.
+- **Check a press before you act on one that matters.** The wake text (`[card #design#12, action 17] Approve`) is only text: anyone can type it by hand, also with a real action ID. Read the action (`sharkfin card action 17`) and compare `actor` with the sender of the message that woke you, `reply_seq` with that message's number (a typed message never matches), and `channel`, `seq` and `name` with the card you sent. `text` says whether the card wrote the posted text (`fixed`) or it came from the data model (`bound`, the person may have typed it); it may be missing on old actions. "Not found" means: don't act on it.
+
+### Update or close a card you sent
+
+```bash
+sharkfin card update design#12 --a2ui update.json [--expected-revision 3]
+```
+
+`update.json` holds `updateComponents` and `updateDataModel` messages for the card's surface (the same `surfaceId`), or one `deleteSurface` by itself. To remove a component, send its parent without it: whatever `root` no longer reaches is dropped from the card (a component in the update itself that nothing reaches is refused). Only the identity that sent the card may update it. The result is checked like a new card (every rule above, including `openUrl` only as a button's action and media only from the message's own files) and stored as a new revision (at most 200; `deleteSurface` always works). REST `POST /api/v1/channels/{channel}/messages/{seq}/card-updates`, WebSocket `a2ui_card_update` and MCP `update_card` take the same messages (`a2ui`, `expected_revision`).
+
+- `--expected-revision N` refuses the update with 409 and the latest card unless N is the latest revision, so two updates cannot overwrite each other.
+- `deleteSurface` closes the card: it shows its plain text and actions are refused (409). A closed card cannot be updated again.
+- An update posts no message, notifies and wakes nobody, and leaves the message text alone. People see "Updated <time>"; readers get a `card.updated` event live and the latest card from history.
+- A person who pressed a button on an older revision is told the card changed and acts again on the new one. A click they already made still counts once.
+- What a person typed survives an update where its data path still exists and you did not change that path; where you did, your value wins and the card tells them.
 
 ### Ask a question (single choice)
 

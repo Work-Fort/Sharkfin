@@ -499,6 +499,10 @@ type cardRevisionView struct {
 	Closed    bool            `json:"closed,omitempty"`
 	Card      json.RawMessage `json:"card"`
 	CreatedAt time.Time       `json:"created_at"`
+	// Attachments are the card message's own files, with links, so an old
+	// revision shows its pictures (the same access check and links as history).
+	Attachments []attachmentView `json:"attachments,omitempty"`
+	files       []domain.Attachment
 }
 
 // CardRevision returns one revision of a card to anyone who can read the
@@ -536,23 +540,28 @@ func (p *promptService) CardRevision(caller auth.Identity, identity *domain.Iden
 	return &cardRevisionView{
 		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: rev.Revision, Latest: latest.Revision,
 		Closed: rev.Closed, Card: json.RawMessage(rev.Card), CreatedAt: rev.CreatedAt.UTC(),
+		files: msg.Attachments,
 	}, 0, nil
 }
 
 // cardActionView is a stored action with its private payload.
 type cardActionView struct {
-	ID                int64           `json:"id"`
-	MessageID         int64           `json:"message_id"`
-	Seq               int64           `json:"seq"`
-	Channel           string          `json:"channel"`
-	Revision          int             `json:"revision"`
-	Actor             string          `json:"actor"`
-	Name              string          `json:"name"`
-	SourceComponentID string          `json:"source_component_id"`
-	ReplyID           int64           `json:"reply_id,omitempty"`
-	ReplySeq          int64           `json:"reply_seq,omitempty"`
-	CreatedAt         time.Time       `json:"created_at"`
-	Payload           json.RawMessage `json:"payload"`
+	ID                int64  `json:"id"`
+	MessageID         int64  `json:"message_id"`
+	Seq               int64  `json:"seq"`
+	Channel           string `json:"channel"`
+	Revision          int    `json:"revision"`
+	Actor             string `json:"actor"`
+	Name              string `json:"name"`
+	SourceComponentID string `json:"source_component_id"`
+	ReplyID           int64  `json:"reply_id,omitempty"`
+	ReplySeq          int64  `json:"reply_seq,omitempty"`
+	// Text is "fixed" (the card wrote the posted text) or "bound" (it came
+	// from the data model), the same as in the reply's metadata. Absent for
+	// actions stored without it.
+	Text      string          `json:"text,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	Payload   json.RawMessage `json:"payload"`
 }
 
 // CardAction returns an action with its payload to the sending agent, the
@@ -584,8 +593,22 @@ func (p *promptService) CardAction(identity *domain.Identity, id int64) (*cardAc
 	if err != nil {
 		return nil, err
 	}
+	text := ""
+	if a.ReplyMessageID > 0 {
+		if reply, err := p.store.GetMessageByID(a.ReplyMessageID); err == nil && reply.Metadata != nil {
+			var meta struct {
+				Action struct {
+					Text string `json:"text"`
+				} `json:"a2ui_card_action"`
+			}
+			if json.Unmarshal([]byte(*reply.Metadata), &meta) == nil && (meta.Action.Text == "fixed" || meta.Action.Text == "bound") {
+				text = meta.Action.Text
+			}
+		}
+	}
 	return &cardActionView{
-		ID: a.ID, MessageID: a.MessageID, Seq: msg.Seq, Channel: ch.Name, Revision: a.Revision, Actor: actor.Username,
+		Text: text,
+		ID:   a.ID, MessageID: a.MessageID, Seq: msg.Seq, Channel: ch.Name, Revision: a.Revision, Actor: actor.Username,
 		Name: a.Name, SourceComponentID: a.SourceComponentID, ReplyID: a.ReplyMessageID, ReplySeq: a.ReplySeq,
 		CreatedAt: a.CreatedAt.UTC(), Payload: json.RawMessage(a.Payload),
 	}, nil
@@ -655,6 +678,7 @@ func (h *RESTHandler) handleCardRevision(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), status)
 		return
 	}
+	res.Attachments = h.media.attachmentViews(r.Context(), res.files)
 	writeJSON(w, http.StatusOK, res)
 }
 

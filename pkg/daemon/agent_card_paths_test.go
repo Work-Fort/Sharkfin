@@ -91,3 +91,18 @@ func TestAgentCard_MCPControlAndTagCharacters(t *testing.T) {
 	require.False(t, isErr, out)
 	require.Contains(t, e.stored(), "m")
 }
+
+// Every key the server sets on a card is refused when a client sends it: REST, WebSocket and MCP.
+func TestAgentCard_EveryServerKeyRefusedOnAllPaths(t *testing.T) {
+	e := newMetadataEnv(t)
+	for _, key := range []string{"a2ui_card_action", "a2ui_card_for", "a2ui_card_readers", "a2ui_card_updated_at", "a2ui_card_closed"} {
+		for path, send := range e.sendPaths() {
+			t.Run(key+"/"+path, func(t *testing.T) {
+				body := "forged " + key + " " + path
+				msg := send(body, `{"`+key+`":"x"}`)
+				require.NotEmpty(t, msg)
+				require.NotContains(t, e.stored(), body)
+			})
+		}
+	}
+}

@@ -399,6 +399,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.handleWSCardAction(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "a2ui_card_update":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSCardUpdate(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "reaction_add":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")

@@ -134,3 +134,34 @@ export function cardMarkLabel(text: 'fixed' | 'bound', person: string): string {
 export function stripCardRef(body: string): string {
   return body.replace(/\s*\[card #[^\]\s,]+#\d+, action \d+\]/, '');
 }
+
+/** When the card was last updated (`a2ui_card_updated_at`), or null for a card never updated. */
+export function cardUpdatedAt(metadata: unknown): string | null {
+  const v = (metadata as Record<string, unknown> | undefined)?.a2ui_card_updated_at;
+  return typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null;
+}
+
+/** True when the agent closed the card (`a2ui_card_closed`): it shows its plain text and refuses actions. */
+export function cardClosed(metadata: unknown): boolean {
+  return (metadata as Record<string, unknown> | undefined)?.a2ui_card_closed === true;
+}
+
+/**
+ * Store helper for the `card.updated` push: puts the latest card, its time and whether it is closed into the
+ * message's metadata, keeping every other message and everything else of the message (text, reactions, unread)
+ * as it is. An older revision than the one held is ignored (a push can arrive after a reload).
+ */
+export function withCardUpdate<T extends { id?: number; metadata?: Record<string, unknown> }>(
+  list: T[],
+  ev: { messageId: number; revision: number; updatedAt: string; closed?: boolean; card: Record<string, unknown> },
+): T[] {
+  const idx = list.findIndex((m) => m.id === ev.messageId);
+  if (idx === -1) return list;
+  const held = Number((list[idx]!.metadata?.a2ui_card as { revision?: unknown } | undefined)?.revision) || 0;
+  if (ev.revision <= held && held > 0) return list;
+  const next = list.slice();
+  const metadata: Record<string, unknown> = { ...list[idx]!.metadata, a2ui_card: ev.card, a2ui_card_updated_at: ev.updatedAt };
+  if (ev.closed) metadata.a2ui_card_closed = true;
+  next[idx] = { ...list[idx]!, metadata };
+  return next;
+}

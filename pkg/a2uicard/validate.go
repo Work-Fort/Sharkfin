@@ -26,6 +26,11 @@ type Options struct {
 	// Attachments maps a filename of this message's attachments to its ID.
 	// A filename that two attachments share is mapped to "".
 	Attachments map[string]string
+	// PruneStored is set when the first message is the stored card and the
+	// rest is an update: components of the stored card that the folded card
+	// no longer reaches from root are dropped (this is how an agent removes
+	// a component). One that came with an update is still refused.
+	PruneStored bool
 }
 
 // ParseMessages reads a JSON array of messages, or one message per line.
@@ -168,6 +173,9 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 			return nil, errs
 		}
 		create, origins = merged, o
+		if opts.PruneStored {
+			create, origins = pruneStored(create, createPath, origins)
+		}
 	}
 	card, cerrs := validateCreate(sc, create, createPath, surfaceID, opts)
 	if len(cerrs) > 0 {
@@ -363,14 +371,18 @@ func validateCreate(sc *compiled, raw json.RawMessage, base, surfaceID string, o
 		return nil, errs
 	}
 	var orphans []string
+	firstOrphan := -1
 	for _, c := range order {
 		if state[c.id] != 2 {
 			orphans = append(orphans, c.id)
+			if firstOrphan < 0 {
+				firstOrphan = c.index
+			}
 		}
 	}
 	if len(orphans) > 0 {
 		sort.Strings(orphans)
-		add("/createSurface/components", fmt.Sprintf("components not reachable from root: %s", strings.Join(orphans, ", ")), false)
+		add("/createSurface/components/"+strconv.Itoa(firstOrphan), fmt.Sprintf("components not reachable from root: %s", strings.Join(orphans, ", ")), false)
 		return nil, errs
 	}
 
@@ -871,3 +883,57 @@ func expressionCallsOpenURL(s string) bool {
 }
 
 var openURLCall = regexp.MustCompile(`\bopenUrl\s*\(`)
+
+// pruneStored drops the components that came from the stored card (origin in
+// the createSurface message) and are not reachable from root. Components that
+// came from an update stay, so validation still refuses them.
+func pruneStored(create json.RawMessage, createPath string, origins []string) (json.RawMessage, []string) {
+	var msg map[string]any
+	dec := json.NewDecoder(bytes.NewReader(create))
+	dec.UseNumber()
+	if dec.Decode(&msg) != nil {
+		return create, origins
+	}
+	cs, _ := msg["createSurface"].(map[string]any)
+	comps, _ := cs["components"].([]any)
+	byID := map[string]*component{}
+	for i, c := range comps {
+		if m, ok := c.(map[string]any); ok {
+			id, _ := m["id"].(string)
+			typ, _ := m["component"].(string)
+			if _, dup := byID[id]; id != "" && !dup {
+				byID[id] = &component{id: id, typ: typ, index: i, props: m}
+			}
+		}
+	}
+	reach := map[string]bool{}
+	var walk func(id string)
+	walk = func(id string) {
+		c := byID[id]
+		if c == nil || reach[id] {
+			return
+		}
+		reach[id] = true
+		for _, r := range childRefs(c) {
+			walk(r)
+		}
+	}
+	walk("root")
+	stored := createPath + "/createSurface/components/"
+	var keep []any
+	var keepOrigins []string
+	for i, c := range comps {
+		id := ""
+		if m, ok := c.(map[string]any); ok {
+			id, _ = m["id"].(string)
+		}
+		if !reach[id] && i < len(origins) && strings.HasPrefix(origins[i], stored) {
+			continue
+		}
+		keep = append(keep, c)
+		keepOrigins = append(keepOrigins, origins[i])
+	}
+	cs["components"] = keep
+	out, _ := json.Marshal(msg)
+	return out, keepOrigins
+}

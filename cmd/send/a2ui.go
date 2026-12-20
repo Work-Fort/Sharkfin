@@ -22,7 +22,8 @@ A2UI card (--a2ui): the server checks it against the official v1.0 schemas and
 refuses what it cannot show, naming the code, surfaceId, JSON-pointer path and
 reason. A card is one createSurface, optionally followed by updateComponents and
 updateDataModel messages for the same surface; it is checked as built. Text with --a2ui must be an
-argument (stdin may hold the card). Use 'sharkfin ask' to ask a question.`
+argument (stdin may hold the card). Use 'sharkfin ask' to ask a question. Change or close a card you
+sent with 'sharkfin card update <channel#N> --a2ui update.json'.`
 
 // readA2UI loads the card named by src ("-" is stdin) and returns it as a JSON
 // array, so one-message-per-line input reaches the server in one piece.

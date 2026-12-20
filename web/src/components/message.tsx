@@ -27,7 +27,8 @@ import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
-import { cardActionMark, cardFor, cardMarkLabel, cardReaders, stripCardRef } from '../lib/card-action';
+import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
+import { CardRevision } from './card-revision';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
 import { CommandCard } from './command-card';
 import { parseCommandCard, resultFromCard } from '../lib/commands';
@@ -297,6 +298,8 @@ export function Message(props: MessageProps) {
   });
   const agentCard = createMemo(() => parseAgentCard(props.metadata));
   const cardMark = createMemo(() => cardActionMark(props.metadata));
+  /** The revision of the card this reply refers to, opened under the reply. */
+  const [revisionOpen, setRevisionOpen] = createSignal(false);
   // A card that can't be shown falls back to its text, so its files are listed as ordinary attachments.
   const [agentCardFailed, setAgentCardFailed] = createSignal(false);
   const questionMedia = createMemo(
@@ -588,8 +591,33 @@ export function Message(props: MessageProps) {
                 </button>
               </Show>{' '}
               · {cardMarkLabel(m().text, props.from)}
+              <Show when={props.channel && m().seq}>
+                {' · '}
+                <button
+                  type="button"
+                  class="sf-card-mark__ref"
+                  data-testid="card-action-mark-revision"
+                  aria-expanded={revisionOpen() ? 'true' : 'false'}
+                  onClick={() => setRevisionOpen((v) => !v)}
+                >
+                  revision {m().revision}
+                </button>
+              </Show>
             </div>
           )}
+        </Show>
+        <Show when={cardMark() && revisionOpen() && props.channel}>
+          <CardRevision
+            channel={props.channel!}
+            seq={cardMark()!.seq}
+            revision={cardMark()!.revision}
+            person={props.from}
+            onClose={() => setRevisionOpen(false)}
+            refreshLink={props.refreshLink}
+            renderText={renderRichText}
+            renderCode={renderEntityCode}
+            onNavigateDeepLink={props.onNavigateDeepLink}
+          />
         </Show>
         <Show
           when={alert()}
@@ -610,6 +638,8 @@ export function Message(props: MessageProps) {
                       readers={cardReaders(props.metadata)}
                       forUsers={cardFor(props.metadata)}
                       currentUsername={props.currentUsername}
+                      updatedAt={cardUpdatedAt(props.metadata)}
+                      closed={cardClosed(props.metadata)}
                       renderText={renderRichText}
                       renderCode={renderEntityCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}

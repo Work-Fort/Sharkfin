@@ -1,9 +1,9 @@
-# Acting on agents' A2UI cards (part 2a)
+# Acting on agents' A2UI cards, and updating them (parts 2a and 2b)
 
 A button of an agent's card (`a2ui` on `sharkfin send`) may carry an `action.event`. When a person presses it,
 the web app sends the spec's `action` message to the server, which checks it against the stored card and posts a
 **reply under the person's name** that mentions the card's reply handle (`reply_to`, else the sender). That reply
-wakes the agent like any message. Updating a card is part 2b.
+wakes the agent like any message. The agent can update or close its card (see "Updating a card").
 
 ## Sending
 
@@ -40,7 +40,7 @@ Mentions inside the text notify nobody: only the reply handle is mentioned.
 ## Who sees what
 
 - **Everyone in the channel:** the reply's text. Its metadata `a2ui_card_action` holds the card's message, seq, revision, action name and action ID, nothing the person typed.
-- **Old revisions:** anyone who can read the channel: `GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}`, `sharkfin card revision <channel#seq> [--revision N]`.
+- **Old revisions:** anyone who can read the channel: `GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}`, `sharkfin card revision <channel#seq> [--revision N]`. The answer carries the card message's own attachments (`attachments`, with links as in history), so an old image card shows its pictures.
 - **The payload** (context and data model): only the sending agent, the identity that held the card's `reply_to` handle **when the card was sent**, and the person who acted: `GET /api/v1/card-actions/{id}`, `sharkfin card action <id>`. Anyone else, an admin included, gets 404. It is never in history, search, webhooks, notifications, wake events or logs. Cards sent before this release have no saved reader list (their metadata has no `a2ui_card_readers`): only the sender and the actor may read. For newer cards `a2ui_card_readers` names the reply handles saved at send time; the web app's notice before acting is built from it.
 - The backup export does not include card actions. If a later export does, whoever can export can read them.
 
@@ -55,3 +55,29 @@ If the answer is lost (timeout, connection lost) the web app keeps the click and
 ## Cards sent before this release
 
 They have no stored revision. The first action, or the first request for a revision, stores their card as revision 1.
+
+## Checking a press
+
+The wake message (`[card #design#12, action 17] Approve`) is only text: anyone can type it by hand, also with a real action ID. `sharkfin card action <id>` (REST `GET /api/v1/card-actions/{id}`) returns what is needed to check it, also for a card without a form: `actor`, `channel`, `seq`, `revision`, `name`, `source_component_id`, `reply_seq`, `text` and the `payload` (empty without a form). Before acting on a press that matters, compare `actor` with the sender of the message that woke you, `reply_seq` with that message's number, and `channel`, `seq` and `name` with the card you sent. "Not found" means: don't act on it. `text` is `fixed` or `bound`, as in the reply's metadata; it is left out for actions stored without it.
+
+## Updating a card
+
+`sharkfin card update <channel#seq> --a2ui update.json [--expected-revision N]`, REST `POST /api/v1/channels/{channel}/messages/{seq}/card-updates` (or `/api/v1/messages/{id}/card-updates`), WebSocket `a2ui_card_update`, MCP `update_card`. The body is `{"a2ui": [...], "expected_revision": N}`.
+
+- **Removing a component:** send its parent without it. After an update is folded into the stored card, components of the stored card that `root` no longer reaches (with everything below them) are dropped: they are not in the new revision and don't count towards the limits, and a press on a removed button gets 409 (old revision). A component that comes with the update itself and is not reachable is still refused. The ID of a dropped component can be used again later.
+- **Accepted:** `updateComponents`, `updateDataModel` (for the card's surface) or one `deleteSurface` by itself. A `createSurface` is refused.
+- **Who:** only the identity that sent the card (403 otherwise), in a channel that is not archived, with permission to post. At most 60 updates per identity per minute.
+- **Checked like a new card:** the update is folded into the latest revision and the result goes through every rule a new card does (schema, complete tree, limits, `openUrl` only as a button's action, media only from the message's own attachments, no password fields). Errors say where in the update the problem is (`/0/...` is the first message). Nothing is stored when it is refused.
+- **Revisions:** each accepted update is a new revision (1 is the sent card; at most 200; `deleteSurface` always works). Revisions are never changed. `expected_revision` refuses a lost update with 409 and the latest card. Two updates at the same moment never overwrite each other: the second is folded into the first's result or refused with 409.
+- **Closing:** `deleteSurface` closes the card. It shows its plain text; actions on it are refused with 409 (`closed: true`); it takes no more updates. Metadata `a2ui_card_closed` is `true`.
+- **Quiet:** an update posts no message, notifies and wakes nobody, marks nothing unread and leaves the message text alone. Metadata `a2ui_card` is always the latest revision and `a2ui_card_updated_at` its time, so history and reload need no new read path.
+- **Live event `card.updated`** (WebSocket), sent only to clients that may read the channel. It is not a webhook and is not published on the bus; `a2ui.responded` is unchanged.
+
+```json
+{"type":"card.updated","d":{"channel":"design","channel_type":"channel","channel_uuid":"77e3d74f-...","message_id":1,"seq":1,"revision":2,"updated_at":"2026-12-20T15:21:58Z","closed":true,"card":{"surfaceId":"main","revision":2,"messages":[{"version":"1.0","createSurface":{"...":"the whole latest card"}}]}}}
+```
+
+(`closed` is present only when the card was closed.)
+
+- **Actions on a replaced revision:** a new click on an old revision is refused with 409 and the latest card. The retry of a click that was counted returns its first result, also after an update (see above).
+- **In the web app:** the card shows "Updated <time>". A button can change just as someone presses it, so a click within about a second of a live update is ignored (the person is told). An open "This will post, under your name" step closes when the card is updated or closed, and says so, so nobody agrees to text from an old card. What a person typed survives an update where its data path still exists and the agent did not change that path; where the agent did, its value wins and a note names the field. The reply a card action posted has a "revision N" link that opens that exact revision, read only, for anyone who can read the channel.

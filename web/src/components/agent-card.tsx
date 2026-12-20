@@ -17,6 +17,8 @@ import { safeLinkUrl } from '../lib/agent-card';
 import { getClient } from '../client';
 import { SharkfinError } from '@workfort/sharkfin-client';
 import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
+import { fieldOrder, formatUpdatedAt, keepTypedText } from '../lib/card-update';
+import { formatFullTimestamp } from '../lib/date';
 
 type SurfaceElement = HTMLElement & {
   payload: unknown;
@@ -48,6 +50,12 @@ export interface AgentCardProps {
   readers?: string[] | null;
   forUsers?: string[];
   currentUsername?: string;
+  /** When the latest revision was stored (a card never updated has none); shown as "Updated <time>". */
+  updatedAt?: string | null;
+  /** The agent closed the card: it shows its plain text and refuses actions. */
+  closed?: boolean;
+  /** An old revision opened from a reply: shown as it was, nothing on it can be pressed. */
+  readOnly?: boolean;
   /** Told when the card can't be shown, so its files can be listed as ordinary attachments. */
   onFailedChange?: (failed: boolean) => void;
 }
@@ -60,13 +68,25 @@ export function AgentCard(props: AgentCardProps) {
   const [pendingUrl, setPendingUrl] = createSignal<string | null>(null);
   let prompt: HTMLDivElement | undefined;
   /** What a click wants to post under the person's name, shown in full until they agree or cancel. */
-  type PendingAction = { clickId: string; message: unknown; dataModel: unknown; text: string; bound: boolean };
+  /** `revision` is the one the person saw when they pressed: it is what is sent, also on a retry or after an update. */
+  type PendingAction = { clickId: string; revision: number; message: unknown; dataModel: unknown; text: string; bound: boolean };
   const [pendingAction, setPendingAction] = createSignal<PendingAction | null>(null);
   /** The result of the last click, shown below the card. */
   const [notice, setNotice] = createSignal<{ kind: 'error' | 'ok'; text: string } | null>(null);
   /** A click whose answer is missing (timeout, connection lost): "Try again" sends the same click ID, so it counts once. */
   const [retry, setRetry] = createSignal<{ a: PendingAction; confirmed?: string } | null>(null);
   const [sending, setSending] = createSignal(false);
+  /** Fields where the agent's update replaced what the person had typed. */
+  const [replaced, setReplaced] = createSignal<string[]>([]);
+  /** The card as drawn (an update may bring typed text back into it), the surface drawing it, and its module. */
+  let shownCard: AgentCard = props.card;
+  /** The agent's own card of the revision on screen (never the one with typed text put back in), to tell what was typed. */
+  let agentCard: AgentCard = props.card;
+  let shownClosed = !!props.closed;
+  let surface: SurfaceElement | undefined;
+  let surfaceMod: Awaited<ReturnType<typeof loadQuestionSurface>> | undefined;
+  /** A button can change just as someone presses it: a click this soon after a live update is ignored. */
+  let ignoreUntil = 0;
   const mayAct = () => !props.forUsers?.length || (!!props.currentUsername && props.forUsers.includes(props.currentUsername));
   const hasEvents = createMemo(() => cardHasEvents(props.card));
   /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
@@ -104,15 +124,20 @@ export function AgentCard(props: AgentCardProps) {
     try {
       const res = await getClient().cardAction(
         { channel: props.channel, seq: props.seq },
-        { revision: props.card.revision, clickId: a.clickId, action: a.message, dataModel: a.dataModel, confirmedText },
+        { revision: a.revision, clickId: a.clickId, action: a.message, dataModel: a.dataModel, confirmedText },
       );
       setNotice({ kind: 'ok', text: res.repeat ? 'Already sent.' : 'Sent to the agent.' });
     } catch (e) {
       const err = e as SharkfinError;
       if (err.status === undefined && err.body?.error === 'confirmation_required') {
         // The server wants the person to see the text first (a text the card fixed, which the app had not worked out).
-        const text = typeof err.body.text === 'string' ? err.body.text : a.text;
-        setPendingAction({ ...a, text });
+        if (a.revision !== props.card.revision) {
+          // The card was updated since the press: what the person pressed on is gone, so nothing is shown to agree to.
+          setNotice({ kind: 'error', text: 'The card was updated: look at it again before you act.' });
+        } else {
+          const text = typeof err.body.text === 'string' ? err.body.text : a.text;
+          setPendingAction({ ...a, text });
+        }
       } else if (err.body && err.body.latest_revision !== undefined) {
         setNotice({ kind: 'error', text: err.body.closed ? 'This card is closed.' : 'The card was updated: look at it again before you act.' });
       } else if (err instanceof SharkfinError) {
@@ -131,6 +156,15 @@ export function AgentCard(props: AgentCardProps) {
   function onMessage(detail: { message?: Record<string, unknown>; dataModel?: unknown }): boolean {
     const act = detail.message?.action as Record<string, unknown> | undefined;
     if (!act) return false;
+    if (props.readOnly) return true;
+    if (props.closed) {
+      setNotice({ kind: 'error', text: 'This card is closed.' });
+      return true;
+    }
+    if (Date.now() < ignoreUntil) {
+      setNotice({ kind: 'error', text: 'The card just changed: look at it and press again.' });
+      return true;
+    }
     if (!mayAct()) {
       setNotice({ kind: 'error', text: `This card is for ${props.forUsers!.map((u) => '@' + u).join(', ')}: you can't act on it.` });
       return true;
@@ -142,7 +176,7 @@ export function AgentCard(props: AgentCardProps) {
       setNotice({ kind: 'error', text: 'This button does nothing.' });
       return true;
     }
-    const a: PendingAction = { clickId: newClickId(), message: detail.message, dataModel: detail.dataModel, text: decided.text, bound: decided.bound };
+    const a: PendingAction = { clickId: newClickId(), revision: props.card.revision, message: detail.message, dataModel: detail.dataModel, text: decided.text, bound: decided.bound };
     if (decided.needsConfirm) {
       opener = deepActive();
       setPendingAction(a);
@@ -211,57 +245,225 @@ export function AgentCard(props: AgentCardProps) {
     return el;
   }
 
+  /** The data model on screen now, with what the person typed (the surface keeps it, apart from the card). */
+  function liveModel(): unknown {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = surface as any;
+    try {
+      const m = el?._activeProcessor?.model?.surfacesMap?.get(shownCard.surfaceId)?.dataModel?.get('/');
+      if (m !== undefined) return m;
+    } catch {
+      /* fall through to the public snapshot */
+    }
+    return el?.getDataModel?.()?.surfaces?.[shownCard.surfaceId];
+  }
+
+  function unmountSurface(): void {
+    surface?.remove();
+    surface = undefined;
+  }
+
+  /** Draws `card` as a new surface (its media stay in their kept hosts, so a pass never reloads them). */
+  function mountSurface(card: AgentCard): void {
+    const mod = surfaceMod;
+    if (!mod) return;
+    unmountSurface();
+    setFailed(false); // a new revision may repair a card that failed to draw
+    const el = document.createElement('void-a2ui-surface') as SurfaceElement;
+    if (props.readOnly) el.inert = true; // an old revision: its fields take no text and its buttons do nothing
+    el.strict = true;
+    el.allowPasswordFields = false;
+    const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
+      (node: Node1) => {
+        const p = mod.readProps(node as never) as Record<string, unknown>;
+        const url = mod.unwrapString(p.url);
+        if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
+          return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
+        }
+        // Never load remote media: only the message's own attachments are shown.
+        return '';
+      };
+    el.renderers = {
+      Image: mediaRenderer('image', 'description'),
+      Video: mediaRenderer('video', ''),
+      AudioPlayer: mediaRenderer('audio', ''),
+    };
+    el.markdownRenderer = markdown;
+    // Attached before the payload is set: without a listener the renderer opens a tab at once. Always
+    // cancelled; the address is checked again here because it can come from the data model.
+    el.addEventListener('void-a2ui-open-url', (e) => {
+      e.preventDefault();
+      if (props.readOnly || props.closed) return;
+      if (Date.now() < ignoreUntil) {
+        setNotice({ kind: 'error', text: 'The card just changed: look at it and press again.' });
+        return;
+      }
+      const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
+      if (url) {
+        if (!pendingUrl()) opener = deepActive();
+        setPendingUrl(url);
+      }
+    });
+    // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
+    el.addEventListener('void-a2ui-message', (e) => {
+      const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
+      if (handled) e.preventDefault();
+    });
+    el.addEventListener('void-a2ui-error', () => setFailed(true));
+    el.payload = card.messages;
+    host.appendChild(el);
+    surface = el;
+    shownCard = card;
+    void Promise.resolve(el.updateComplete).then(() => {
+      if (surface === el) {
+        setReady(true);
+        restoreFocus(el, card);
+      }
+    });
+  }
+
+  /**
+   * Where the person was typing when an update replaced the surface: the nth component of its tag, and the cursor.
+   * The update draws a new surface (the old one cannot take a changed card without losing what was typed), so the
+   * focus is put back into the same component of the new one.
+   */
+  let wantFocus: { id: string; type: string; start: number | null; end: number | null } | null = null;
+  /** Every input of the surface in drawn order, through the shadow roots of the components. */
+  function deepInputs(root: ParentNode): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const walk = (node: ParentNode): void => {
+      for (const el of node.querySelectorAll<HTMLElement>('*')) {
+        if (el.matches('input, textarea, select')) out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(root);
+    return out;
+  }
+  /**
+   * Which field had the focus when an update replaced the surface, by its component ID: the surface has no IDs in
+   * its DOM, so the ID comes from the field's place among the fields of the old card's tree. If that place isn't
+   * certain, nothing is remembered: typing into the wrong field is worse than losing the focus.
+   */
+  function captureFocus(): void {
+    wantFocus = null;
+    if (!surface) return;
+    const active = deepActive();
+    if (!active || !active.matches('input, textarea, select')) return;
+    const inputs = deepInputs(surface);
+    const order = fieldOrder(agentCard);
+    const at = inputs.indexOf(active);
+    if (!order || at < 0 || order.length !== inputs.length) return;
+    const field = order[at]!;
+    const inner = active as HTMLInputElement | HTMLTextAreaElement;
+    const start = typeof inner.selectionStart === 'number' ? inner.selectionStart : null;
+    const end = typeof inner.selectionEnd === 'number' ? inner.selectionEnd : null;
+    wantFocus = { id: field.id, type: field.type, start, end };
+  }
+  function restoreFocus(el: SurfaceElement, card: AgentCard): void {
+    const want = wantFocus;
+    wantFocus = null;
+    if (!want) return;
+    const order = fieldOrder(card);
+    const at = order ? order.findIndex((f) => f.id === want.id && f.type === want.type) : -1;
+    if (!order || at < 0) return; // gone, another type, or the place isn't certain
+    let tries = 0;
+    const attempt = () => {
+      if (surface !== el) return;
+      const inputs = deepInputs(el);
+      if (inputs.length === order.length) {
+        const target = inputs[at]!;
+        target.focus();
+        const field = target as HTMLInputElement | HTMLTextAreaElement;
+        if (want.start !== null && want.end !== null && typeof field.setSelectionRange === 'function') {
+          try {
+            field.setSelectionRange(want.start, want.end);
+          } catch {
+            /* not a text input */
+          }
+        }
+        return;
+      }
+      if (++tries < 20) requestAnimationFrame(attempt);
+    };
+    attempt();
+  }
+
+  onCleanup(unmountSurface);
+
   onSettled(() => {
     loadQuestionSurface().then(
       (mod) => {
         if (!host.isConnected && !host.parentNode) return;
-        const el = document.createElement('void-a2ui-surface') as SurfaceElement;
-        el.strict = true;
-        el.allowPasswordFields = false;
-        const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
-          (node: Node1) => {
-            const p = mod.readProps(node as never) as Record<string, unknown>;
-            const url = mod.unwrapString(p.url);
-            if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
-              return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
-            }
-            // Never load remote media: only the message's own attachments are shown.
-            return '';
-          };
-        el.renderers = {
-          Image: mediaRenderer('image', 'description'),
-          Video: mediaRenderer('video', ''),
-          AudioPlayer: mediaRenderer('audio', ''),
-        };
-        el.markdownRenderer = markdown;
-        // Attached before the payload is set: without a listener the renderer opens a tab at once. Always
-        // cancelled; the address is checked again here because it can come from the data model.
-        el.addEventListener('void-a2ui-open-url', (e) => {
-          e.preventDefault();
-          const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
-          if (url) {
-            if (!pendingUrl()) opener = deepActive();
-            setPendingUrl(url);
-          }
-        });
-        // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
-        el.addEventListener('void-a2ui-message', (e) => {
-          const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
-          if (handled) e.preventDefault();
-        });
-        el.addEventListener('void-a2ui-error', () => setFailed(true));
-        el.payload = props.card.messages;
-        host.appendChild(el);
-        void Promise.resolve(el.updateComplete).then(() => setReady(true));
+        surfaceMod = mod;
+        // A card closed before it was drawn is never drawn: its text stands in for it.
+        if (!props.closed) mountSurface(props.card);
       },
       () => setFailed(true),
     );
   });
 
+  /** An update or a close while a confirm step is open: what the person was about to agree to is no longer on the card. */
+  function dropOpenConfirmations(closing: boolean): void {
+    if (!pendingAction() && !pendingUrl()) return;
+    setPendingAction(null);
+    setPendingUrl(null);
+    opener = null;
+    setNotice({
+      kind: 'error',
+      text: closing
+        ? 'The agent closed this card: nothing was posted. What you were about to agree to is gone.'
+        : 'The agent updated this card: nothing was posted. Look at it again before you act.',
+    });
+  }
+
+  // A live update (or a close) of the card the person is looking at.
+  createEffect(
+    () => ({ card: props.card, closed: !!props.closed }),
+    ({ card, closed }) => {
+      if (!surfaceMod) return; // not drawn yet: it will be drawn with the latest card
+      if (card.revision === shownCard.revision && closed === shownClosed) return;
+      ignoreUntil = Date.now() + 1000;
+      dropOpenConfirmations(closed);
+      if (closed) {
+        shownClosed = true;
+        shownCard = card;
+        agentCard = card;
+        unmountSurface();
+        setReady(false);
+        return;
+      }
+      const prev = agentCard;
+      const live = surface ? liveModel() : undefined;
+      const merged = keepTypedText(prev, card, live);
+      setReplaced(merged.replaced);
+      shownClosed = false;
+      captureFocus();
+      agentCard = card;
+      mountSurface(merged.card);
+    },
+  );
+
   return (
     <div class="sf-agent-card" data-agent-card-state={failed() ? 'failed' : ready() ? 'ready' : 'loading'}>
       <Show when={failed() || !ready()}>{props.fallback}</Show>
-      <Show when={hasEvents() && ready() && !failed()}>
+      <Show when={props.closed}>
+        <div class="sf-agent-card__note" data-testid="agent-card-closed">The agent closed this card.</div>
+      </Show>
+      <Show when={props.card.revision > 1 && props.updatedAt && !props.closed}>
+        <div class="sf-agent-card__note" data-testid="agent-card-updated">
+          Updated{' '}
+          <time datetime={props.updatedAt!} title={formatFullTimestamp(props.updatedAt!)}>
+            {formatUpdatedAt(props.updatedAt!)}
+          </time>
+        </div>
+      </Show>
+      <Show when={replaced().length > 0 && !props.closed}>
+        <div class="sf-agent-card__note" role="status" data-testid="agent-card-replaced">
+          The agent&apos;s update replaced what you typed in {replaced().join(', ')}.
+        </div>
+      </Show>
+      <Show when={hasEvents() && ready() && !failed() && !props.readOnly && !props.closed}>
         <Show
           when={mayAct()}
           fallback={<div class="sf-agent-card__note" data-testid="agent-card-for">This card is for {props.forUsers!.map((u) => '@' + u).join(', ')}.</div>}
