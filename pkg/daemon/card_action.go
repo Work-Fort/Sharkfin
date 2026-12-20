@@ -499,6 +499,10 @@ type cardRevisionView struct {
 	Closed    bool            `json:"closed,omitempty"`
 	Card      json.RawMessage `json:"card"`
 	CreatedAt time.Time       `json:"created_at"`
+	// Attachments are the card message's own files, with links, so an old
+	// revision shows its pictures (the same access check and links as history).
+	Attachments []attachmentView `json:"attachments,omitempty"`
+	files       []domain.Attachment
 }
 
 // CardRevision returns one revision of a card to anyone who can read the
@@ -536,6 +540,7 @@ func (p *promptService) CardRevision(caller auth.Identity, identity *domain.Iden
 	return &cardRevisionView{
 		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: rev.Revision, Latest: latest.Revision,
 		Closed: rev.Closed, Card: json.RawMessage(rev.Card), CreatedAt: rev.CreatedAt.UTC(),
+		files: msg.Attachments,
 	}, 0, nil
 }
 
@@ -673,6 +678,7 @@ func (h *RESTHandler) handleCardRevision(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), status)
 		return
 	}
+	res.Attachments = h.media.attachmentViews(r.Context(), res.files)
 	writeJSON(w, http.StatusOK, res)
 }
 
