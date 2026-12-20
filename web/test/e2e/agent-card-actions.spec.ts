@@ -27,7 +27,7 @@ const button = (id: string, label: string, event: object) => [
   { id: `${id}_t`, component: 'Text', text: label },
 ];
 /** A form: a note (public once agreed to), a private field, and buttons whose text is the label, differs, or is bound. */
-const form = (extra: { for?: string[] } = {}) => ({
+const form = (extra: { for?: string[]; note?: string } = {}) => ({
   body: 'Please review the cut',
   for: extra.for,
   a2ui: [
@@ -37,14 +37,15 @@ const form = (extra: { for?: string[] } = {}) => ({
         surfaceId: 'main',
         catalogId: CATALOG,
         sendDataModel: true,
-        dataModel: { note: '', secret: '' },
+        dataModel: { note: extra.note ?? '', secret: '' },
         components: [
-          { id: 'root', component: 'Column', children: ['note', 'secret', 'send', 'approve', 'no'] },
+          { id: 'root', component: 'Column', children: ['note', 'secret', 'send', 'approve', 'no', 'md'] },
           { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } },
           { id: 'secret', component: 'TextField', label: 'Private', value: { '@path': '/secret' } },
           ...button('send', 'Send', { name: 'say', userMessage: { '@path': '/note' }, context: { secret: { '@path': '/secret' } } }),
           ...button('approve', 'Approve', { name: 'approve', userMessage: 'Approve' }),
           ...button('no', 'No', { name: 'decline', userMessage: 'I approve' }),
+          ...button('md', '[Yes](https://evil.example/x)', { name: 'link', userMessage: '[Yes](https://evil.example/x)' }),
         ],
       },
     },
@@ -112,7 +113,7 @@ test('two people on one card: typed text stays private, the bound text is shown 
   await expect(replies(page)).toHaveCount(1);
   await expect(replies(other)).toHaveCount(1);
   await expect(replies(other).first()).toContainText('Looks good');
-  await expect(replies(other).first().getByTestId('card-action-mark')).toContainText('written by the card');
+  await expect(replies(other).first().getByTestId('card-action-mark')).toContainText('may have typed it');
   await expect(other.locator('body')).not.toContainText(SECRET);
   await shots(page, 'reply-from-card');
 
@@ -165,4 +166,122 @@ test('text from the data model that looks like a call is plain text, with no lin
   await expect(page.locator('void-a2ui-surface').last()).toContainText('Hi');
   await expect(page.getByTestId('agent-card-open-url')).toHaveCount(0);
   await expect(page.locator('.sf-agent-card').last()).toHaveAttribute('data-agent-card-state', 'ready');
+});
+
+test('a label with Markdown is shown first, as the text that would be posted', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form() }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  // The button shows only "Yes"; the text it would post holds a link, so nothing is posted without the person seeing it.
+  await btn(page, 'Yes').click();
+  await expect(page.getByTestId('agent-card-confirm-text')).toHaveText('[Yes](https://evil.example/x)');
+  await expect(replies(page)).toHaveCount(0);
+  await page.locator('[data-action="cancel-post"]').click();
+  await expect(replies(page)).toHaveCount(0);
+});
+
+test('a note with several lines is shown with its line breaks and posted with them', async ({ page }) => {
+  const channel = await newChannel();
+  const note = 'First line of the note\n\nSecond paragraph that is a little longer so the confirm step has some height\n  third line';
+  await request('send_message', { channel, ...form({ note }) }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  await btn(page, 'Send').click();
+  const q = page.getByTestId('agent-card-confirm-text');
+  await expect(q).toBeVisible();
+  expect(await q.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('pre-wrap');
+  expect((await q.textContent())?.includes('\n\n')).toBe(true);
+  await shots(page, 'confirm-long');
+  await page.locator('[data-action="confirm-post"]').click();
+  await expect(replies(page)).toHaveCount(1);
+  const hist = await (await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages?limit=20`, { headers: { Authorization: `Bearer ${tokens().asker}` } })).json();
+  const body = (hist.messages ?? hist).find((m: { metadata?: string }) => m.metadata?.includes('a2ui_card_action')).body as string;
+  expect(body).toContain(note.trim());
+});
+
+test('an empty note says so and offers no Post', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form() }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  await btn(page, 'Send').click();
+  await expect(page.getByTestId('agent-card-confirm-empty')).toContainText('empty');
+  await expect(page.locator('[data-action="confirm-post"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="cancel-post"]')).toBeVisible();
+  await shots(page, 'confirm-empty');
+  await page.locator('[data-action="cancel-post"]').click();
+  await expect(replies(page)).toHaveCount(0);
+});
+
+test('a lost answer keeps the click: Try again posts nothing new and says Already sent', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form() }, tokens().asker);
+  // The server counts the first click; its answer never reaches the page and the connection drops.
+  let dropped = false;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    const server = ws.connectToServer();
+    let actionRef: string | undefined;
+    ws.onMessage((m) => {
+      try {
+        const j = JSON.parse(String(m));
+        if (!dropped && j.type === 'a2ui_card_action') actionRef = j.ref;
+      } catch { /* not JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      try {
+        const j = JSON.parse(String(m));
+        if (actionRef && j.ref === actionRef) {
+          dropped = true;
+          actionRef = undefined;
+          ws.close();
+          return;
+        }
+      } catch { /* not JSON */ }
+      ws.send(m);
+    });
+  });
+  await openAs(page, tokens().answerer, channel);
+  await btn(page, 'Approve').click();
+  const retry = page.locator('[data-action="retry-action"]');
+  await expect(retry).toBeVisible();
+  await expect(page.getByTestId('agent-card-notice')).toContainText('No answer');
+  await shots(page, 'try-again');
+  await expect(async () => {
+    if (await retry.count()) await retry.click();
+    await expect(page.getByTestId('agent-card-notice')).toContainText('Already sent.', { timeout: 1500 });
+  }).toPass({ timeout: 30000 });
+  await expect(replies(page)).toHaveCount(1);
+});
+
+test('the reply names its card once, in a mark whose card reference opens the card', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form() }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  await btn(page, 'Approve').click();
+  await expect(replies(page)).toHaveCount(1);
+  const reply = replies(page).first();
+  await expect(reply.getByTestId('card-action-mark')).toContainText('written by the card');
+  await expect(reply.getByTestId('card-action-mark-ref')).toHaveText(new RegExp(`#${channel}#\\d+`));
+  await expect(reply.locator('.sf-msg__text')).not.toContainText('[card #');
+  await expect(reply.locator('.sf-msg__text')).toContainText('Approve');
+});
+
+test('the mark of a reply with text from the data model does not say the card wrote it', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form({ note: 'typed by the person' }) }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  await btn(page, 'Send').click();
+  await page.locator('[data-action="confirm-post"]').click();
+  await expect(replies(page)).toHaveCount(1);
+  const mark = replies(page).first().getByTestId('card-action-mark');
+  await expect(mark).toHaveAttribute('data-text', 'bound');
+  await expect(mark).not.toContainText('not typed by');
+  await expect(mark).toContainText('may have typed it');
+});
+
+test('the notice of who can read the input says only agreed text is in the channel', async ({ page }) => {
+  const channel = await newChannel();
+  await request('send_message', { channel, ...form() }, tokens().asker);
+  await openAs(page, tokens().answerer, channel);
+  await expect(page.getByTestId('agent-card-readers').last()).toContainText('Only text you agree to post appears in the channel.');
+  await expect(page.getByTestId('agent-card-readers').last()).not.toContainText('not in the channel');
 });
