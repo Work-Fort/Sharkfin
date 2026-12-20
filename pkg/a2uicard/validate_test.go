@@ -378,3 +378,38 @@ func TestErrorsPointAtTheMessageTheComponentCameFrom(t *testing.T) {
 	_, errs = Validate([]json.RawMessage{create(`,"components":[{"id":"r","component":"Text","text":"x"}]`), upd("updateComponents", `"components":[{"id":"q","component":"Text","text":"y"}]`)}, attOpts)
 	mustRefuse(t, errs, "finished card", "")
 }
+
+func TestOpenURLInsideAFormatStringExpression(t *testing.T) {
+	fs := func(v string) string { return `{"@call":"formatString","args":{"value":` + v + `}}` }
+	refused := map[string]string{
+		"text":    `{"id":"root","component":"Text","text":` + fs(`"Hi ${openUrl(url: 'https://example.com')}"`) + `}`,
+		"label":   `{"id":"root","component":"TextField","label":` + fs(`"${openUrl(url: 'https://example.com')}"`) + `,"value":""}`,
+		"spacing": `{"id":"root","component":"Text","text":` + fs(`"a ${ openUrl (url: 'https://example.com')}"`) + `}`,
+		"nested":  `{"id":"root","component":"Text","text":` + fs(`"${ upper(value: openUrl(url: 'https://example.com')) }"`) + `}`,
+		"button address": `{"id":"root","component":"Button","child":"t","action":{"functionCall":{"@call":"openUrl","args":{"url":` +
+			fs(`"https://x.example/${openUrl(url: 'https://example.com')}"`) + `}}}},{"id":"t","component":"Text","text":"Go"}`,
+	}
+	for name, c := range refused {
+		t.Run("refused "+name, func(t *testing.T) {
+			_, errs := Validate(card(c), attOpts)
+			mustRefuse(t, errs, "openUrl", "")
+			for _, e := range errs {
+				if e.Path == "" {
+					t.Errorf("error without a path: %+v", e)
+				}
+			}
+		})
+	}
+	ok := map[string]string{
+		"escaped":      `{"id":"root","component":"Text","text":` + fs(`"Write \\${openUrl(url: 'x')} to call it"`) + `}`,
+		"ordinary":     `{"id":"root","component":"Text","text":` + fs(`"Use openUrl(x) from a button, ${/name}"`) + `}`,
+		"plain string": `{"id":"root","component":"Text","text":"openUrl is a function"}`,
+	}
+	for name, c := range ok {
+		t.Run("accepted "+name, func(t *testing.T) {
+			if _, errs := Validate(card(c), attOpts); len(errs) > 0 {
+				t.Fatalf("refused: %v", errs)
+			}
+		})
+	}
+}

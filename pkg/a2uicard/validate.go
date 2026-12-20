@@ -455,6 +455,13 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 					}
 				}
 			}
+			if name, _ := t["@call"].(string); name == "formatString" {
+				if args, ok := t["args"].(map[string]any); ok {
+					if s, ok := args["value"].(string); ok && expressionCallsOpenURL(s) {
+						add(p+"/args/value", "openUrl is accepted only as a button's action, not inside a ${...} text expression: it needs a click (write \\${ to show the characters)")
+					}
+				}
+			}
 			for k, x := range t {
 				walk(x, p+"/"+k)
 			}
@@ -829,3 +836,42 @@ func checkOpenURL(s string) string {
 	}
 	return fmt.Sprintf("openUrl address %q is refused: only https and http addresses are accepted", s)
 }
+
+// expressionCallsOpenURL reports whether s holds a ${...} expression that
+// calls openUrl. A backslash escapes the next character, so "\\${" is text.
+func expressionCallsOpenURL(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] != '$' || i+1 >= len(s) || s[i+1] != '{' {
+			continue
+		}
+		depth, j := 0, i+1
+		for ; j < len(s); j++ {
+			if s[j] == '\\' {
+				j++
+				continue
+			}
+			if s[j] == '{' {
+				depth++
+			} else if s[j] == '}' {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		if j > len(s) {
+			j = len(s)
+		}
+		if openURLCall.MatchString(s[i:min(j, len(s))]) {
+			return true
+		}
+		i = j
+	}
+	return false
+}
+
+var openURLCall = regexp.MustCompile(`\bopenUrl\s*\(`)
