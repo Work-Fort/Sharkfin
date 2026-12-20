@@ -147,6 +147,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
 		server.ServerTool{Tool: newAskTool(), Handler: s.handleAsk},
 		server.ServerTool{Tool: newUpdateCardTool(), Handler: s.handleUpdateCard},
+		server.ServerTool{Tool: newA2UICapabilitiesTool(), Handler: s.handleA2UICapabilities},
 		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
 		server.ServerTool{Tool: newChecklistToggleTool(), Handler: s.handleChecklistToggle},
 		server.ServerTool{Tool: newReactionRemoveTool(), Handler: s.handleReactionRemove},

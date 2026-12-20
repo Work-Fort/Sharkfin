@@ -26,7 +26,7 @@ func NewCardCmd() *cobra.Command {
 		Use:   "card",
 		Short: "Update an agent's A2UI card, or read what people did on it",
 	}
-	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd())
+	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd(), newCapabilitiesCmd())
 	return cmd
 }
 
@@ -208,5 +208,30 @@ is the latest revision, so two updates cannot overwrite each other.`,
 	opts.AddFlags(cmd)
 	cmd.Flags().StringVar(&a2ui, "a2ui", "", "File (or '-' for stdin) with updateComponents, updateDataModel or deleteSurface messages")
 	cmd.Flags().IntVar(&expected, "expected-revision", 0, "Refuse unless this is the card's latest revision")
+	return cmd
+}
+
+func newCapabilitiesCmd() *cobra.Command {
+	var opts restcall.Options
+	cmd := &cobra.Command{
+		Use:   "capabilities",
+		Short: "Show what A2UI this server renders (the spec's renderer capabilities)",
+		Long: `Shows the renderer capabilities of this server, in the shape of the A2UI v1.0
+spec (renderer_capabilities.json): version 1.0, the basic catalog, no inline
+catalogs. You do not announce yours: the server checks every card when it is
+sent. A2UI 1.0 with the basic catalog; agent functions and custom catalogs are
+not supported (docs/a2ui-support.md).`,
+		Example: `  sharkfin card capabilities`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.Resolve(cmd)
+			raw, err := restcall.Do(cmd.Context(), &opts, "GET", "/api/v1/a2ui/capabilities", nil)
+			if err != nil {
+				return err
+			}
+			return pretty(cmd.OutOrStdout(), raw)
+		},
+	}
+	opts.AddFlags(cmd)
 	return cmd
 }
