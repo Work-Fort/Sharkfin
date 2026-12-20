@@ -711,6 +711,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		// ReplyTo names who replies to this message mention instead of
 		// the sender (stored as metadata.reply_to).
 		ReplyTo []string `json:"reply_to"`
+		// A2UI is a card of A2UI v1.0 messages (see applyAgentCard).
+		A2UI json.RawMessage `json:"a2ui"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
@@ -751,6 +753,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 	if metadataStr, err = domain.StampSenderMetadata(metadataStr, identity.Metadata); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if metadataStr, err = applyAgentCard(h.store, metadataStr, req.A2UI, req.Body, req.AttachmentIDs); err != nil {
+		writeCardError(w, err)
 		return
 	}
 	if metadataStr, err = domain.ApplyReplyTo(metadataStr, req.ReplyTo); err != nil {

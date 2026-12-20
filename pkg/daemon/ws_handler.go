@@ -753,12 +753,13 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {
 	var d struct {
-		Channel       string   `json:"channel"`
-		Body          string   `json:"body"`
-		ThreadID      *int64   `json:"thread_id"`
-		Metadata      *string  `json:"metadata"` // JSON string
-		AttachmentIDs []string `json:"attachment_ids"`
-		ReplyTo       []string `json:"reply_to"`
+		Channel       string          `json:"channel"`
+		Body          string          `json:"body"`
+		ThreadID      *int64          `json:"thread_id"`
+		Metadata      *string         `json:"metadata"` // JSON string
+		AttachmentIDs []string        `json:"attachment_ids"`
+		ReplyTo       []string        `json:"reply_to"`
+		A2UI          json.RawMessage `json:"a2ui"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -813,6 +814,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	senderType = sender.Type
 	metadata, err := domain.StampSenderMetadata(d.Metadata, sender.Metadata)
 	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if metadata, err = applyAgentCard(h.store, metadata, d.A2UI, d.Body, d.AttachmentIDs); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

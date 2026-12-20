@@ -75,6 +75,7 @@ func newSendMessageTool() mcp.Tool {
 		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...}). Your published identity metadata is added as sender_metadata unless you set that key")),
 		mcp.WithArray("reply_to", mcp.Description("Who replies should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
+		mcp.WithString("a2ui", mcp.Description(a2uiFieldDescription)),
 	)
 }
 
@@ -355,3 +356,6 @@ func newChecklistToggleTool() mcp.Tool {
 		mcp.WithBoolean("checked", mcp.Description("true to tick (default), false to untick")),
 	)
 }
+
+// a2uiFieldDescription documents the a2ui field on send.
+const a2uiFieldDescription = "Optional card: a JSON array holding exactly one A2UI v1.0 createSurface message (version \"1.0\") with every component of the card and an optional dataModel. The message text is still required: it is what command line and MCP readers, search and notifications show. Basic catalog only; no actions or openUrl yet; media only as \"attachment:<filename>\" naming a file in attachment_ids. Refusals come back as JSON errors with code, surfaceId, path and message."
