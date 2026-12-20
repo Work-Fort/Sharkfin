@@ -474,10 +474,6 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 	for k, v := range c.props {
 		if k == "action" {
 			act, _ := v.(map[string]any)
-			if _, ev := act["event"]; ev {
-				add("/action/event", ActionEventRefusal)
-				continue
-			}
 			if fc, ok := act["functionCall"].(map[string]any); ok {
 				if name, _ := fc["@call"].(string); name != "openUrl" {
 					add("/action/functionCall", fmt.Sprintf("an action may only call openUrl (not %q)", name))

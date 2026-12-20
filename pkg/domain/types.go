@@ -347,6 +347,9 @@ type NewMessage struct {
 	AttachmentIDs      []string
 	// IdempotencyKey is unique per IdentityID; nil disables deduplication.
 	IdempotencyKey *string
+	// Card, when set, stores revision 1 of the message's card and its
+	// readers in the same transaction.
+	Card *NewCard
 }
 
 // SendResult identifies the stored message. Duplicate means it already existed.

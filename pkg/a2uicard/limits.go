@@ -26,7 +26,4 @@ var (
 	refusedProps = map[string]string{
 		"posterUrl": "posterUrl is refused: the web app cannot show a video poster yet",
 	}
-	// ActionEventRefusal is why an action that sends an event to the agent
-	// is refused.
-	ActionEventRefusal = "an action that sends an event is refused until interaction ships (part 2): a button would do nothing; use an openUrl function call instead"
 )
