@@ -35,7 +35,11 @@ type cardUpdateResult struct {
 	Channel   string    `json:"channel"`
 	Revision  int       `json:"revision"`
 	Closed    bool      `json:"closed,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// RendererFunctionResponse answers a callRendererFunction (the update was
+	// that call alone): the spec's message, with the error
+	// INVALID_FUNCTION_CALL. Nothing was stored or sent to anyone.
+	RendererFunctionResponse json.RawMessage `json:"renderer_function_response,omitempty"`
 }
 
 var cardUpdateLimiter = newActionLimiter(60, time.Minute)
@@ -139,6 +143,16 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 	var stored a2uicard.Card
 	if err := json.Unmarshal([]byte(latest.Card), &stored); err != nil || len(stored.Messages) != 1 {
 		return nil, cardFail(http.StatusInternalServerError, "read stored card")
+	}
+
+	// A callRendererFunction is answered here, by the server: no function of
+	// the basic catalog may be called by an agent, so no viewer is asked.
+	// It stores no revision and tells no viewer.
+	if ans, errs := a2uicard.AnswerRendererCall(updates, stored.SurfaceID); ans != nil || len(errs) > 0 {
+		if len(errs) > 0 {
+			return nil, &cardError{msg: "a2ui update invalid", errs: errs}
+		}
+		return &cardUpdateResult{MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: latest.Revision, RendererFunctionResponse: ans.Response}, nil
 	}
 
 	// deleteSurface closes the card; it stands alone.
