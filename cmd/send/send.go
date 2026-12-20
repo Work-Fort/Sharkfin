@@ -36,6 +36,7 @@ type sendOptions struct {
 	clientVersion   string
 	senderMetadata  string
 	replyTo         []string
+	a2ui            string
 	stdin           io.Reader
 	out             io.Writer
 	errOut          io.Writer
@@ -74,7 +75,7 @@ Run 'sharkfin skills show sharkfin-agent-quickstart' for full conventions.
 Credentials are read from --credentials-file, .sharkfin/identities/<identity>,
 SHARKFIN_CREDENTIALS_FILE, SHARKFIN_TOKEN_FILE, or $XDG_CONFIG_HOME/sharkfin/credentials
 (mode 0600), or via mTLS client certificates (--client-cert / --client-key).
-Keys are never passed as command-line arguments.`,
+Keys are never passed as command-line arguments.` + a2uiHelp,
 		Example: `  sharkfin send general "Hello team"
   sharkfin send general "Build log and screenshot" --attach build.log --attach shot.png
   sharkfin send general --attach shot.png <<'EOF'
@@ -107,6 +108,8 @@ EOF`,
 			var body string
 			var err error
 			switch {
+			case opts.a2ui != "" && len(args) == 1:
+				return errors.New("--a2ui needs the plain text as an argument")
 			case len(args) == 1 && len(opts.attach) > 0:
 				body, err = readCaption(opts.stdin, captionWait, cmd.ErrOrStderr())
 			case len(args) == 1 || (len(args) == 2 && args[1] == "-"):
@@ -136,6 +139,7 @@ EOF`,
 	flags.StringArrayVar(&opts.attach, "attach", nil, "Attach a file (repeatable, max 10). The caption (argument or stdin) is optional when attaching.")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, replyToFlagUsage)
+	flags.StringVar(&opts.a2ui, "a2ui", "", a2uiFlagUsage)
 
 	return cmd
 }
@@ -154,6 +158,11 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		return fmt.Errorf("--reply-to: %w", err)
 	}
 	senderMeta, err := sendermeta.Resolve(opts.senderMetadata, opts.errOut)
+	if err != nil {
+		return err
+	}
+
+	card, err := loadA2UI(opts, body)
 	if err != nil {
 		return err
 	}
@@ -194,6 +203,9 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	}
 	if len(replyTo) > 0 {
 		payload["reply_to"] = replyTo
+	}
+	if card != nil {
+		payload["a2ui"] = card
 	}
 	reqBytes, err := json.Marshal(payload)
 	if err != nil {
