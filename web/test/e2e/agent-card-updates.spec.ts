@@ -204,3 +204,71 @@ test('the card mark on a phone is one wrapping line', async ({ page }) => {
   expect(await mark.evaluate((el) => getComputedStyle(el).display)).toBe('inline-block');
   await shots(page, 'card-mark');
 });
+
+// ---- Rework after the Lead's review ----
+
+test('typed text survives a second update, and an update that changes that field shows the agent\'s note', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await openAs(page, channel);
+  await field(page, 'Name').fill('Ada');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await expect(field(page, 'Name')).toHaveValue('Ada');
+  await updateCard(channel, seq, update('Release v3'));
+  await expect(page.getByText('Release v3')).toBeVisible();
+  await expect(field(page, 'Name')).toHaveValue('Ada');
+  await updateCard(channel, seq, update('Release v4'));
+  await expect(page.getByText('Release v4')).toBeVisible();
+  await expect(field(page, 'Name')).toHaveValue('Ada');
+  // Typed, then an update that changes that very field: the agent's value wins and the card says so.
+  await updateCard(channel, seq, [
+    ...update('Release v5'),
+    { version: '1.0', updateDataModel: { surfaceId: 'main', path: '/name', value: 'agent name' } },
+  ]);
+  await expect(page.getByText('Release v5')).toBeVisible();
+  await expect(field(page, 'Name')).toHaveValue('agent name');
+  await expect(page.getByTestId('agent-card-replaced')).toContainText('Name');
+});
+
+test('"Try again" sends the revision the person pressed on, not the latest one', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  let dropped = false;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      try {
+        const j = JSON.parse(String(m));
+        if (!dropped && j.type === 'a2ui_card_action') {
+          dropped = true; // lost on the way: the server never sees it
+          return;
+        }
+      } catch { /* not JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => ws.send(m));
+  });
+  await openAs(page, channel);
+  await btn(page, 'Approve').click(); // revision 1
+  const retry = page.locator('[data-action="retry-action"]');
+  await expect(retry).toBeVisible({ timeout: 20000 });
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await page.waitForTimeout(1100);
+  await retry.click();
+  await expect(page.getByTestId('agent-card-notice')).toContainText('updated');
+  await expect(replies(page)).toHaveCount(0);
+});
+
+test('an update does not take the focus from the field someone is typing in', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await openAs(page, channel);
+  await field(page, 'Name').click();
+  await page.keyboard.type('Ad');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await page.keyboard.type('a');
+  await expect(field(page, 'Name')).toHaveValue('Ada');
+});
