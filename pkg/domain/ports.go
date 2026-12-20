@@ -186,6 +186,8 @@ type MentionGroupStore interface {
 	RemoveMentionGroupMember(groupID int64, identityID string) error
 	GetMentionGroupMembers(groupID int64) ([]string, error)
 	ExpandMentionGroups(slugs []string) (map[string][]string, error)
+	// ListHeldHandles returns the slugs of the exclusive handles identityID holds.
+	ListHeldHandles(identityID string) ([]string, error)
 }
 
 // AttachmentStore persists media attachment metadata. Blobs live in a

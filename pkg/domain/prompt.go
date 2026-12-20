@@ -37,7 +37,7 @@ const (
 	MaxPromptOptions     = 10
 	MaxPromptQuestionLen = 2000
 	MaxPromptLabelLen    = 200
-	MaxPromptOtherLen    = 2000
+	MaxPromptOtherLen    = 65536
 	MaxPromptOptionIDLen = 16
 	MaxPromptFor         = 20
 )

@@ -17,6 +17,7 @@ interface Config {
   deskLeadToken: string;
   everydayTokens: Record<string, { reader: string; writer: string }>;
   viewerTokens: Record<string, { reader: string; poster: string }>;
+  replyHolderTokens: Record<string, string>;
   askTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
   askVideoTokens: Record<string, { asker: string; answerer: string }>;
   askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }>;

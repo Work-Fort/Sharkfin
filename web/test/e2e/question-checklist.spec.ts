@@ -149,3 +149,38 @@ test('a second session of the same person follows ticks live, without a reload',
     await b.close();
   }
 });
+
+test('a sent note does not come back when the next item is ticked, and a failed send keeps it', async ({ page }) => {
+  const channel = await newChannel();
+  await askChecklist(channel);
+  let refuse = true;
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === 'a2ui_respond' && refuse) {
+        refuse = false;
+        ws.send(JSON.stringify({ type: 'a2ui_respond', ref: msg.ref, ok: false, d: { message: 'boom' } }));
+        return;
+      }
+      server.send(raw);
+    });
+    server.onMessage((raw) => ws.send(raw));
+  });
+  await open(page, channel, tokens().answerer);
+  const field = card(page).getByRole('textbox', { name: 'Notes' });
+  const value = () =>
+    field.evaluate((el) => ((el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!) as HTMLInputElement).value);
+  await field.fill('image build is slow');
+  await card(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card(page).getByRole('alert')).toContainText('boom');
+  expect(await value()).toBe('image build is slow');
+  // Sent for real this time: the field is empty, and stays empty when an item is ticked.
+  await card(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(value).toBe('');
+  await item(page, 'Tag the release').click();
+  await expect.poll(async () => (await checkedOf(page))[0]).toBe(true);
+  await settled(page);
+  expect(await value()).toBe('');
+  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('image build');
+});

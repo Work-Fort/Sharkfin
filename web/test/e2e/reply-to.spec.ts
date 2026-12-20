@@ -88,3 +88,41 @@ test('answers to a question asked with reply_to mention the reply_to targets', a
   await page.locator('.sf-question').last().getByRole('button', { name: 'A: Yes' }).click();
   await expect(message(page, `@flow @${user('answerer')} Answer to #${channel}#${q.seq}: A - Yes`)).toBeVisible();
 });
+
+test('Reply on a handle holder\'s message inserts the handle; Reply to @sender only inserts the sender', async ({ page }) => {
+  const channel = await newChannel();
+  const browser = test.info().project.name;
+  const holder = `reply-holder-${browser}`;
+  const handle = `rtoh-${browser}`;
+  const holderToken = getConfig().replyHolderTokens[browser]!;
+  await request('channel_join', { channel }, holderToken);
+  const api = (action: 'claim' | 'release') =>
+    fetch(`http://${getConfig().daemonAddr}/api/v1/handles/${handle}/${action}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${holderToken}` },
+    });
+  const claim = await api('claim');
+  expect(claim.ok, await claim.clone().text()).toBeTruthy();
+  try {
+    const text = `handle holder says ${Date.now().toString(36)}`;
+    const sent = await request('send_message', { channel, body: text }, holderToken);
+    await open(page, channel, tokens().answerer);
+
+    await openReplyMenu(page, text);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Put in message',
+      `Reply to @${holder} only`,
+      'Copy link to clipboard',
+      'Message info',
+    ]);
+    await page.getByRole('menuitem', { name: 'Put in message' }).click();
+    await expect(box(page)).toHaveValue(`@${handle} #${channel}#${sent.seq} `);
+
+    await box(page).fill('');
+    await openReplyMenu(page, text);
+    await page.getByRole('menuitem', { name: `Reply to @${holder} only` }).click();
+    await expect(box(page)).toHaveValue(`@${holder} #${channel}#${sent.seq} `);
+  } finally {
+    await api('release');
+  }
+});

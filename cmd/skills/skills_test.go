@@ -71,6 +71,7 @@ func TestQuickstartCommunicationConventions(t *testing.T) {
 			"sharkfin send general --reply-to flow",
 			"at most 10",
 			"`metadata.reply_to`",
+			"claimed handle",
 		},
 		"list indentation": {
 			"### Code blocks inside lists",

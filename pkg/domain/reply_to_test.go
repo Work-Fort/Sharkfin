@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -113,3 +114,56 @@ func TestApplyReplyTo(t *testing.T) {
 		t.Fatalf("nil: %v, %v", got, err)
 	}
 }
+
+type fakeHandles struct {
+	h   []string
+	err error
+}
+
+func (f fakeHandles) ListHeldHandles(string) ([]string, error) { return f.h, f.err }
+
+func TestApplyReplyToForSender(t *testing.T) {
+	agent := &Identity{ID: "a", Type: "agent"}
+	ch := &Channel{Name: "sharkfin", Type: "channel"}
+	meta := `{"x":1}`
+	reply := func(m *string) []string { return ParseReplyToPtr(m) }
+	for name, tc := range map[string]struct {
+		store  fakeHandles
+		meta   *string
+		replyT []string
+		sender *Identity
+		ch     *Channel
+		want   []string
+	}{
+		"holder":        {store: fakeHandles{h: []string{"sharkfin"}}, sender: agent, ch: ch, want: []string{"sharkfin"}},
+		"explicit wins": {store: fakeHandles{h: []string{"sharkfin"}}, replyT: []string{"bob"}, sender: agent, ch: ch, want: []string{"bob"}},
+		"metadata wins": {store: fakeHandles{h: []string{"sharkfin"}}, meta: strp(`{"reply_to":["me"]}`), sender: agent, ch: ch, want: []string{"me"}},
+		"person":        {store: fakeHandles{h: []string{"sharkfin"}}, sender: &Identity{Type: "user"}, ch: ch},
+		"service":       {store: fakeHandles{h: []string{"sharkfin"}}, sender: &Identity{Type: "service"}, ch: ch},
+		"none held":     {sender: agent, ch: ch},
+		"channel match": {store: fakeHandles{h: []string{"alpha", "Sharkfin"}}, sender: agent, ch: ch, want: []string{"Sharkfin"}},
+		"first by name": {store: fakeHandles{h: []string{"zed", "Beta", "gamma"}}, sender: agent, ch: ch, want: []string{"Beta"}},
+		"dm":            {store: fakeHandles{h: []string{"sharkfin"}}, sender: agent, ch: &Channel{Name: "dm-x", Type: "dm"}},
+		"metadata kept": {store: fakeHandles{h: []string{"sharkfin"}}, meta: &meta, sender: agent, ch: ch, want: []string{"sharkfin"}},
+		"lookup fails":  {store: fakeHandles{err: errors.New("boom")}, meta: &meta, sender: agent, ch: ch},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged error
+			got, err := ApplyReplyToForSender(tc.store, tc.meta, tc.replyT, tc.sender, tc.ch, func(e error) { logged = e })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := reply(got); strings.Join(r, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("reply_to = %v, want %v", r, tc.want)
+			}
+			if name == "lookup fails" && logged == nil {
+				t.Fatal("lookup error not reported")
+			}
+			if tc.meta == &meta && (got == nil || !strings.Contains(*got, `"x":1`)) {
+				t.Fatalf("metadata lost: %v", got)
+			}
+		})
+	}
+}
+
+func strp(s string) *string { return &s }

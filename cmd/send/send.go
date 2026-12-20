@@ -43,7 +43,7 @@ type sendOptions struct {
 }
 
 // replyToFlagUsage documents --reply-to on send and ask.
-const replyToFlagUsage = "Who replies should mention instead of you: a user, mention group or project handle (repeatable, max 10)"
+const replyToFlagUsage = "Who replies should mention instead of you: a user, mention group or project handle (repeatable, max 10). Default for an agent holding a claimed handle in a channel: that handle; pass your own username to opt out"
 
 // NewSendCmd creates the send subcommand for posting messages to a channel via REST.
 func NewSendCmd() *cobra.Command {

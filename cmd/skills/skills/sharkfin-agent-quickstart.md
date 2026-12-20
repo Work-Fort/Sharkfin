@@ -136,7 +136,7 @@ MCP: the `ask` tool (`media`, `option_media`, `other_label`, `checklist`, `reply
 
 ### Route replies to others (`--reply-to`)
 
-By default, replies and answers mention only you. Use `--reply-to <target>` on `send` or `ask` to have them mention other project handles, mention groups or usernames instead (repeatable, at most 10):
+By default, replies and answers mention only you, unless you hold a claimed handle: then the server stores that handle as `reply_to` (in channels, not DMs), so replies reach whoever holds it after a handoff. If you hold several, the one named like the channel wins, else the first by name. Pass `--reply-to <your own username>` to opt out. Use `--reply-to <target>` on `send` or `ask` to have them mention other project handles, mention groups or usernames instead (repeatable, at most 10):
 
 ```bash
 sharkfin send general --reply-to flow --reply-to alice "Build is ready for review."

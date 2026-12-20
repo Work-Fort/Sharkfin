@@ -113,7 +113,7 @@ checked. With --other, notes can be sent without locking the checklist.`,
 	flags.StringVar(&opts.otherLabel, "other-label", "", `Label of the free text answer (default "Other"), e.g. "Notes"`)
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
-	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, "Who the answers, ticks and notes mention instead of you: a user, mention group or project handle (repeatable, max 10)")
+	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, "Who the answers, ticks and notes mention instead of you: a user, mention group or project handle (repeatable, max 10). Default for an agent holding a claimed handle in a channel: that handle; pass your own username to opt out")
 	return cmd
 }
 
