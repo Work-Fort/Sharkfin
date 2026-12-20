@@ -108,6 +108,24 @@ func (h *RESTHandler) callerIdentity(w http.ResponseWriter, r *http.Request) (au
 	return restIdentity(w, r, h.store, h.policy, h.bootstrap)
 }
 
+// requirePermission reports whether identity's role holds any of the given
+// permissions. Otherwise it writes the error response, naming the first one.
+func (h *RESTHandler) requirePermission(w http.ResponseWriter, identity *domain.Identity, permissions ...string) bool {
+	for _, perm := range permissions {
+		ok, err := h.store.HasPermission(identity.Username, perm)
+		if err != nil {
+			log.Error("rest: check permission", "permission", perm, "err", err)
+			http.Error(w, "permission check failed", http.StatusInternalServerError)
+			return false
+		}
+		if ok {
+			return true
+		}
+	}
+	http.Error(w, "permission denied: "+permissions[0], http.StatusForbidden)
+	return false
+}
+
 // --- POST /api/v1/auth/session ---
 
 func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +311,9 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "channel_list") {
+		return
+	}
 	includeArchived := r.URL.Query().Get("include_archived") == "true"
 	channels, err := h.store.ListAllChannelsWithMembership(identity.ID)
 	if err != nil {
@@ -324,11 +345,20 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 
 // --- POST /api/v1/channels ---
 
+// handleCreateChannel creates a channel or sub-channel. Without an active
+// policy the caller's role must hold create_channel. An active policy decides
+// instead: executeChannelCreate requires its channel "manage" grant, so scoped
+// grants work for callers whose role lacks create_channel (ADR 0047).
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
+	}
+	if h.policy == nil || h.policy.Current() == nil {
+		if !h.requirePermission(w, identity, "create_channel") {
+			return
+		}
 	}
 	var req struct {
 		Name    string   `json:"name"`
@@ -361,12 +391,16 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 // --- GET /api/v1/channels/{channel} ---
 
 // handleGetChannel returns one channel's metadata (never message content),
-// resolved by UUID, name or rename alias. Under an active policy, channel
-// "read" or "manage" is enough; without one, public channels, members and
-// holders of rename_channel may look it up.
+// resolved by UUID, name or rename alias. The caller's role must hold
+// channel_list, or rename_channel so that rename tooling can look channels up.
+// Beyond that, an active policy requires channel "read" or "manage"; without
+// one, public channels, members and holders of rename_channel are allowed.
 func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "channel_list", "rename_channel") {
 		return
 	}
 	ref := strings.TrimPrefix(strings.TrimSpace(r.PathValue("channel")), "#")
@@ -491,6 +525,9 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "join_channel") {
+		return
+	}
 	channelName := r.PathValue("channel")
 	ch, err := h.store.GetChannelByRef(channelName)
 	if err != nil {
@@ -530,6 +567,9 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "channel_list") {
+		return
+	}
 	watches, err := h.store.ListChannelWatches(identity.ID)
 	if err != nil {
 		log.Error("rest: list watches", "err", err)
@@ -559,6 +599,9 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "channel_list") {
 		return
 	}
 	var req struct {
@@ -621,6 +664,9 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "send_message") {
 		return
 	}
 	channelName := r.PathValue("channel")
@@ -894,11 +940,14 @@ func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m d
 }
 
 // readableChannel resolves {channel} and applies the message read checks
-// (policy, then membership for DMs and policy-less private channels). It
+// (the history permission, policy, then membership for DMs and policy-less private channels). It
 // writes the error response and returns nil when access is denied.
 func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) *domain.Channel {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return nil
+	}
+	if !h.requirePermission(w, identity, "history") {
 		return nil
 	}
 	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
@@ -1028,6 +1077,9 @@ func (h *RESTHandler) handleGetMessageBySeq(w http.ResponseWriter, r *http.Reque
 func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Request) {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "history") {
 		return
 	}
 	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
@@ -1528,6 +1580,9 @@ func (h *RESTHandler) handleListReactions(w http.ResponseWriter, r *http.Request
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "history") {
+		return
+	}
 	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
@@ -1547,6 +1602,9 @@ func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request)
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "send_message") {
 		return
 	}
 	msgID, ok := h.parseReactionMessageID(w, r)
@@ -1581,6 +1639,9 @@ func (h *RESTHandler) handleAddReaction(w http.ResponseWriter, r *http.Request) 
 	if identity == nil {
 		return
 	}
+	if !h.requirePermission(w, identity, "send_message") {
+		return
+	}
 	msgID, ok := h.parseReactionMessageID(w, r)
 	if !ok {
 		return
@@ -1599,6 +1660,9 @@ func (h *RESTHandler) handleAddReaction(w http.ResponseWriter, r *http.Request) 
 func (h *RESTHandler) handleRemoveReaction(w http.ResponseWriter, r *http.Request) {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "send_message") {
 		return
 	}
 	msgID, ok := h.parseReactionMessageID(w, r)
