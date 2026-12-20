@@ -130,6 +130,12 @@ type MessageStore interface {
 	// with the stored action; otherwise a revision other than the latest
 	// returns a *StaleCardError and a closed card ErrCardClosed.
 	RecordCardAction(in CardActionInput) (CardActionResult, error)
+	// AddCardError keeps e for a revision of a card: one row per revision, code,
+	// component and path, at most MaxCardErrorsPerRevision a revision. It
+	// reports whether a new row was stored.
+	AddCardError(messageID int64, revision int, e CardError) (bool, error)
+	// ListCardErrors returns the errors kept for a revision.
+	ListCardErrors(messageID int64, revision int) ([]CardError, error)
 	// GetCardAction returns the stored action, with its private payload.
 	GetCardAction(id int64) (*CardAction, error)
 	// GetCardActionByClick returns an actor's earlier action with clickID.
