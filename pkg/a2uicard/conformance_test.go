@@ -98,7 +98,6 @@ func normalize(v any) any {
 	return v
 }
 
-
 // fold merges updateComponents messages into the createSurface before them,
 // the one-message form Sharkfin accepts, so the cases that build a surface in
 // several messages still exercise the structural checks. Anything else is

@@ -165,7 +165,6 @@ func parseJSON(b []byte) (any, error) {
 	return jsonschema.UnmarshalJSON(bytes.NewReader(b))
 }
 
-
 // Go's regexp has no XID_Start / XID_Continue (UAX #31); the schemas use them
 // for component IDs. These classes cover the same characters closely enough.
 var xidRewriter = strings.NewReplacer(
