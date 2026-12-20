@@ -784,7 +784,7 @@ test('an answer option called Send is not disabled by an over-limit note; the no
   await open(page, channel);
   await ready(card(page).locator('.sf-question__player void-player video'));
   await setText(noteField(page), 'é'.repeat(32768) + 'x');
-  await expect(card(page).locator('[data-note-counter]')).toContainText('1 bytes over');
+  await expect(card(page).locator('p[data-note-counter]')).toContainText('1 bytes over');
   // The option renders as "A: Send"; the note's Send is the last button, in the note row.
   await expect(card(page).getByRole('button', { name: 'A: Send' })).toBeEnabled();
   await expect(sendButton(page)).toBeDisabled();

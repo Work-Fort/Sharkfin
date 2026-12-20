@@ -400,7 +400,11 @@ export function QuestionCard(props: QuestionCardProps) {
   }
   const noteModel = (text = note()) => ({ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: text } });
   /** The text field the card shows, and the native input inside it. */
-  const cardField = () => surface?.querySelector<HTMLElement>('void-input') ?? surface?.shadowRoot?.querySelector<HTMLElement>('void-input') ?? null;
+  // The surface's own note field (not the viewer's, which can sit inside the surface's element too).
+  const cardField = () =>
+    [...(surface?.querySelectorAll<HTMLElement>('void-input') ?? []), ...(surface?.shadowRoot?.querySelectorAll<HTMLElement>('void-input') ?? [])].find(
+      (f) => !f.closest('.sf-gallery-note'),
+    ) ?? null;
   const nativeInput = (field: Element | null | undefined): HTMLInputElement | null =>
     !field ? null : field instanceof HTMLInputElement ? field : (field.shadowRoot?.querySelector('input') ?? field.querySelector('input'));
   /** The card's text field an event came from (through the surface's shadow root, if it has one). */
@@ -408,6 +412,7 @@ export function QuestionCard(props: QuestionCardProps) {
     e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-INPUT');
   // Whether the card's field was ever focused (a caret to insert at), and the clip played or sought last.
   let fieldTouched = false;
+  let cardSel: [number, number] | null = null;
   let lastVideo: string | undefined;
   /** The note changed (typed, or inserted): kept for a reload, and shown in the card's field. */
   function changeNote(text: string, toCard: boolean): void {
@@ -433,13 +438,14 @@ export function QuestionCard(props: QuestionCardProps) {
    * Puts the time of a video at the caret of a field (the card's, or the viewer's), replacing the selection; at the end
    * when the field was never focused. Leaves the field focused with the caret after it. Doesn't touch playback.
    */
-  function insertTimestamp(input: HTMLInputElement | null, focused: boolean, preferred?: string): void {
+  function insertTimestamp(input: HTMLInputElement | null, focused: boolean, preferred?: string, sel?: [number, number] | null): void {
     const source = timestampSource(preferred);
     const node = source ? videos.get(source.id)?.node.querySelector('video') : null;
     if (!source || !node || !interactive()) return;
     const stamp = source.prefix + formatVideoTime(playbackTime(node));
     const text = input?.value ?? note();
-    const at = focused && input ? [input.selectionStart ?? text.length, input.selectionEnd ?? text.length] : [text.length, text.length];
+    // The caret as Insert timestamp was pressed (the press blurs the field, and its value sync can move the caret).
+    const at = sel && focused ? sel : focused && input ? [input.selectionStart ?? text.length, input.selectionEnd ?? text.length] : [text.length, text.length];
     const next = insertAtSelection(text, at[0]!, at[1]!, stamp);
     if (input) {
       input.value = next.text;
@@ -616,7 +622,7 @@ export function QuestionCard(props: QuestionCardProps) {
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
           if (detail.name === TIMESTAMP_ACTION) {
-            insertTimestamp(nativeInput(cardField()), fieldTouched);
+            insertTimestamp(nativeInput(cardField()), fieldTouched, undefined, cardSel);
             return;
           }
           void answer(detail.name, detail.context ?? {});
@@ -630,6 +636,18 @@ export function QuestionCard(props: QuestionCardProps) {
         };
         el.addEventListener('void-input', typed);
         el.addEventListener('void-change', typed);
+        // The caret as Insert timestamp is pressed, before the press blurs the note.
+        for (const type of ['pointerdown', 'mousedown']) {
+          el.addEventListener(
+            type,
+            (e) => {
+              const b = e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-BUTTON');
+              const i = b?.textContent?.trim() === 'Insert timestamp' ? nativeInput(cardField()) : null;
+              if (i && i.selectionStart !== null) cardSel = [i.selectionStart, i.selectionEnd ?? i.selectionStart];
+            },
+            true,
+          );
+        }
         el.addEventListener('focusin', (e) => {
           if (fieldIn(e)) fieldTouched = true;
         });
@@ -687,6 +705,7 @@ export function QuestionCard(props: QuestionCardProps) {
           }));
       surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p, ...kept, ...(note() ? [noteModel()] : [])];
       fieldTouched = false;
+      cardSel = null;
       const shown = surface;
       void Promise.resolve(shown.updateComplete).then(() => {
         for (const v of playing) if (v.isConnected && v.paused) void Promise.resolve(v.play()).catch(() => {});
