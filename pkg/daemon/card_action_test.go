@@ -540,3 +540,22 @@ func TestCardAction_MarkIsInEveryReaderOutput(t *testing.T) {
 	require.Contains(t, text, "a2ui_card_action")
 	require.NotContains(t, text, secretInput)
 }
+
+func TestCardAction_RateLimit(t *testing.T) {
+	c := newCardFx(t, nil)
+	old := cardActionLimiter
+	cardActionLimiter = newActionLimiter(3, time.Minute)
+	t.Cleanup(func() { cardActionLimiter = old })
+	for i := 0; i < 3; i++ {
+		code, _ := c.act(c.bob, actionBody(fmt.Sprintf("r%d", i), "ok", "approve", nil))
+		require.Equal(t, http.StatusOK, code)
+	}
+	code, _ := c.act(c.bob, actionBody("r3", "ok", "approve", nil))
+	require.Equal(t, http.StatusTooManyRequests, code)
+	// A repeat of a counted click is not a new action.
+	code, _ = c.act(c.bob, actionBody("r0", "ok", "approve", nil))
+	require.Equal(t, http.StatusOK, code)
+	// Another person has their own allowance.
+	code, _ = c.act(c.kaz, actionBody("r0", "ok", "approve", nil))
+	require.Equal(t, http.StatusOK, code)
+}
