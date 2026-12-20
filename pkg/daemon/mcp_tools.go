@@ -76,6 +76,7 @@ func newSendMessageTool() mcp.Tool {
 		mcp.WithArray("reply_to", mcp.Description("Who replies should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 		mcp.WithString("a2ui", mcp.Description(a2uiFieldDescription)),
+		mcp.WithArray("for", mcp.Description("With a2ui: usernames that may act on the card (others see it but cannot act); empty means anyone who can post"), mcp.WithStringItems()),
 	)
 }
 

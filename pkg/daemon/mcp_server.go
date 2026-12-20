@@ -418,12 +418,20 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}
+	if metadata, err = applyCardFor(metadata, req.GetStringSlice("for", nil)); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	if metadata, err = domain.ApplyReplyToForSender(s.store, metadata, req.GetStringSlice("reply_to", nil), sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 
-	msgID, msgSeq, err := s.store.SendMessageWithAttachments(ch.ID, sender.ID, message, threadID, mentionIdentityIDs, metadata, attachmentIDs)
+	sent, err := s.store.SendMessageOnce(domain.NewMessage{
+		ChannelID: ch.ID, IdentityID: sender.ID, Body: message, ThreadID: threadID,
+		MentionIdentityIDs: mentionIdentityIDs, Metadata: metadata, AttachmentIDs: attachmentIDs,
+		Card: newCardFor(s.store, metadata, sender),
+	})
+	msgID, msgSeq := sent.ID, sent.Seq
 	if err != nil {
 		if errors.Is(err, domain.ErrAttachmentUnavailable) {
 			return mcp.NewToolResultError(err.Error()), nil

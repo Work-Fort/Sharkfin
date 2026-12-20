@@ -102,3 +102,38 @@ func writeCardError(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusInternalServerError)
 	_, _ = w.Write([]byte(`{"error":"send message failed"}` + "\n"))
 }
+
+// applyCardFor stores who may act on the card sent in metadata. Names are
+// usernames, with an optional leading "@"; none means anyone who can post.
+func applyCardFor(metadata *string, names []string) (*string, error) {
+	if len(names) == 0 {
+		return metadata, nil
+	}
+	if _, ok := metadataCard(metadata); !ok {
+		return nil, errors.New("for needs a2ui: it limits who may act on a card")
+	}
+	var list []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		n = strings.TrimPrefix(strings.TrimSpace(n), "@")
+		if n == "" || len(n) > 64 {
+			return nil, errors.New("for: each name must be a username of 1 to 64 characters")
+		}
+		if !seen[n] {
+			seen[n] = true
+			list = append(list, n)
+		}
+	}
+	if len(list) > 50 {
+		return nil, errors.New("for: at most 50 names")
+	}
+	obj := map[string]json.RawMessage{}
+	if metadata != nil {
+		_ = json.Unmarshal([]byte(*metadata), &obj)
+	}
+	b, _ := json.Marshal(list)
+	obj[domain.CardForKey] = b
+	out, _ := json.Marshal(obj)
+	s := string(out)
+	return &s, nil
+}

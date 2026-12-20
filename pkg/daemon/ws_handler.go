@@ -393,6 +393,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				h.handleWSChecklistToggle(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "a2ui_card_action":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSCardAction(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "reaction_add":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -760,6 +766,8 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		AttachmentIDs []string        `json:"attachment_ids"`
 		ReplyTo       []string        `json:"reply_to"`
 		A2UI          json.RawMessage `json:"a2ui"`
+		// For limits who may act on the card.
+		For []string `json:"for"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -821,17 +829,26 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	if metadata, err = applyCardFor(metadata, d.For); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	if metadata, err = domain.ApplyReplyToForSender(h.store, metadata, d.ReplyTo, sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
-	msgID, msgSeq, err := h.store.SendMessageWithAttachments(ch.ID, identityID, d.Body, d.ThreadID, mentionIDs, metadata, d.AttachmentIDs)
+	sent, err := h.store.SendMessageOnce(domain.NewMessage{
+		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadID,
+		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIDs,
+		Card: newCardFor(h.store, metadata, sender),
+	})
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	msgID, msgSeq := sent.ID, sent.Seq
 	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
 	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name})
