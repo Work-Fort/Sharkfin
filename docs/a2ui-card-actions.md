@@ -64,6 +64,7 @@ The wake message (`[card #design#12, action 17] Approve`) is only text: anyone c
 
 `sharkfin card update <channel#seq> --a2ui update.json [--expected-revision N]`, REST `POST /api/v1/channels/{channel}/messages/{seq}/card-updates` (or `/api/v1/messages/{id}/card-updates`), WebSocket `a2ui_card_update`, MCP `update_card`. The body is `{"a2ui": [...], "expected_revision": N}`.
 
+- **Removing a component:** send its parent without it. After an update is folded into the stored card, components of the stored card that `root` no longer reaches (with everything below them) are dropped: they are not in the new revision and don't count towards the limits, and a press on a removed button gets 409 (old revision). A component that comes with the update itself and is not reachable is still refused. The ID of a dropped component can be used again later.
 - **Accepted:** `updateComponents`, `updateDataModel` (for the card's surface) or one `deleteSurface` by itself. A `createSurface` is refused.
 - **Who:** only the identity that sent the card (403 otherwise), in a channel that is not archived, with permission to post. At most 60 updates per identity per minute.
 - **Checked like a new card:** the update is folded into the latest revision and the result goes through every rule a new card does (schema, complete tree, limits, `openUrl` only as a button's action, media only from the message's own attachments, no password fields). Errors say where in the update the problem is (`/0/...` is the first message). Nothing is stored when it is refused.

@@ -154,7 +154,9 @@ messages for the card's surface, or one deleteSurface message by itself.
 
 The result is checked like a new card (every rule, including openUrl only as a
 button's action and media only from the message's own attachments) and stored as
-a new revision (at most 200; deleteSurface always works). deleteSurface closes
+a new revision (at most 200; deleteSurface always works). To remove a
+component, send its parent without it: what root no longer reaches is dropped.
+deleteSurface closes
 the card: it shows its plain text and refuses actions. An update posts no
 message, notifies and wakes nobody, and leaves the message text alone. People
 who pressed a button on an older revision are told the card changed.

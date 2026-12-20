@@ -400,3 +400,19 @@ func TestCardUpdate_CardSentBeforeRevisionsGetsItsFirstUpdate(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, latest, "Approve v2")
 }
+
+func TestCardUpdate_ParentWithoutAChildRemovesIt(t *testing.T) {
+	c := newUpdFx(t)
+	code, out := c.update(c.asker, `[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Column","children":["ok"]}]}}]`, nil)
+	require.Equal(t, http.StatusOK, code, out)
+	rev, _ := c.store.GetCardRevision(c.id, 0)
+	require.NotContains(t, rev.Card, `"id":"name"`)
+	require.NotContains(t, rev.Card, `"id":"no"`)
+	// A component of the update itself that nothing reaches is refused, with its path.
+	code, out = c.update(c.asker, `[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"zzz","component":"Text","text":"x"}]}}]`, nil)
+	require.Equal(t, http.StatusBadRequest, code, out)
+	require.Contains(t, fmt.Sprint(out["errors"]), "path:/0/updateComponents/components/0")
+	// The ID of a removed component can be used again.
+	code, out = c.update(c.asker, `[{"version":"1.0","updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"Column","children":["ok","name"]},{"id":"name","component":"Text","text":"back"}]}}]`, nil)
+	require.Equal(t, http.StatusOK, code, out)
+}

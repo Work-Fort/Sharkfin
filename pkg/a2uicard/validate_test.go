@@ -412,3 +412,40 @@ func TestOpenURLInsideAFormatStringExpression(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateOfStoredCardDropsUnreachable(t *testing.T) {
+	stored := create(`,"components":[{"id":"root","component":"Column","children":["title","name","note"]},{"id":"title","component":"Text","text":"T"},{"id":"name","component":"TextField","label":"n","value":""},{"id":"note","component":"Text","text":"N"}]`)
+	opts := Options{PruneStored: true}
+
+	// remove one field: send the parent without it
+	card, errs := Validate([]json.RawMessage{stored, upd("updateComponents", `"components":[{"id":"root","component":"Column","children":["title","note"]}]`)}, opts)
+	if len(errs) > 0 {
+		t.Fatalf("refused: %v", errs)
+	}
+	if s := string(card.Messages[0]); strings.Contains(s, `"name"`) {
+		t.Errorf("name kept: %s", s)
+	}
+
+	// replace a form (nested) with one text: nested children go too
+	card, errs = Validate([]json.RawMessage{stored, upd("updateComponents", `"components":[{"id":"root","component":"Text","text":"done"}]`)}, opts)
+	if len(errs) > 0 {
+		t.Fatalf("refused: %v", errs)
+	}
+	if s := string(card.Messages[0]); strings.Contains(s, `"title"`) || strings.Contains(s, `"note"`) {
+		t.Errorf("children kept: %s", s)
+	}
+
+	// a component in this update that can't be reached is still refused
+	_, errs = Validate([]json.RawMessage{stored, upd("updateComponents", `"components":[{"id":"root","component":"Column","children":["title"]},{"id":"x","component":"Text","text":"x"}]`)}, opts)
+	mustRefuse(t, errs, "not reachable", "/1/updateComponents/components/1")
+
+	// a send (no PruneStored) keeps the rule
+	_, errs = Validate([]json.RawMessage{stored, upd("updateComponents", `"components":[{"id":"root","component":"Column","children":["title","note"]}]`)}, Options{})
+	mustRefuse(t, errs, "not reachable", "")
+
+	// the ID of a dropped component can be used again later
+	card, errs = Validate([]json.RawMessage{stored, upd("updateComponents", `"components":[{"id":"root","component":"Column","children":["title","name"]},{"id":"name","component":"Text","text":"again"}]`)}, opts)
+	if len(errs) > 0 {
+		t.Fatalf("refused: %v", errs)
+	}
+}

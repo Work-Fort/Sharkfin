@@ -187,7 +187,7 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 			}
 		}
 		all := append([]json.RawMessage{stored.Messages[0]}, updates...)
-		card, errs := a2uicard.Validate(all, a2uicard.Options{Attachments: names})
+		card, errs := a2uicard.Validate(all, a2uicard.Options{Attachments: names, PruneStored: true})
 		if len(errs) > 0 {
 			return nil, &cardError{msg: "a2ui update invalid", errs: shiftErrorPaths(errs)}
 		}

@@ -327,14 +327,26 @@ func TestCardUpdate(t *testing.T) {
 		t.Fatalf("revision 1: %d %s", code, body)
 	}
 
+	// Removing a component: send its parent without it. The field is gone
+	// from the stored revision and a press on a removed button is stale.
+	code, body = do("asker", http.MethodPost, updPath, map[string]any{"a2ui": []any{map[string]any{"version": "1.0", "updateComponents": map[string]any{"surfaceId": "main",
+		"components": []any{map[string]any{"id": "root", "component": "Column", "children": []any{"ok"}}}}}}})
+	if code != http.StatusOK || !strings.Contains(body, `"revision":3`) {
+		t.Fatalf("removing a field: %d %s", code, body)
+	}
+	code, body = do("carol", http.MethodGet, fmt.Sprintf("/api/v1/channels/design/messages/%d/card-revisions/3", sm.Seq), nil)
+	if code != http.StatusOK || strings.Contains(body, "TextField") || !strings.Contains(body, "Button") {
+		t.Fatalf("revision 3 keeps the removed field: %d %s", code, body)
+	}
+
 	// The same over WebSocket, then deleteSurface closes the card.
 	mustOK(ws["asker"].Req("a2ui_card_update", map[string]any{"channel": "design", "seq": sm.Seq, "a2ui": relabel("Approve v3")}, "u3"))
 	closed := mustOK(ws["asker"].Req("a2ui_card_update", map[string]any{"channel": "design", "seq": sm.Seq,
 		"a2ui": []any{map[string]any{"version": "1.0", "deleteSurface": map[string]any{"surfaceId": "main"}}}}, "u4"))
-	if !strings.Contains(string(closed), `"closed":true`) || !strings.Contains(string(closed), `"revision":4`) {
+	if !strings.Contains(string(closed), `"closed":true`) || !strings.Contains(string(closed), `"revision":5`) {
 		t.Fatalf("deleteSurface: %s", closed)
 	}
-	if code, body := click("late", 4); code != http.StatusConflict || !strings.Contains(body, `"closed":true`) {
+	if code, body := click("late", 5); code != http.StatusConflict || !strings.Contains(body, `"closed":true`) {
 		t.Fatalf("click on a closed card: %d %s", code, body)
 	}
 	hist := string(mustOK(ws["carol"].Req("history", map[string]any{"channel": "design"}, "h1")))
