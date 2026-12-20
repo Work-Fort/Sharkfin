@@ -263,6 +263,42 @@ test('the link prompt takes the focus on Cancel, Escape cancels, and the focus g
   expect(await opens(page)).toEqual([]);
 });
 
+test('link prompt screenshots', async ({ page }) => {
+  test.setTimeout(90_000);
+  test.skip(!SHOTS, 'screenshots only when AGENT_CARD_SHOTS_DIR is set');
+  const channel = await newChannel();
+  await trackPopups(page);
+  const long = `https://example.com/${'a-very-long-path-segment/'.repeat(8)}file.html?utm_source=${'x'.repeat(120)}`;
+  await send(channel, 'short link', linkCard('https://example.com/read'));
+  await send(channel, 'long link', linkCard(long));
+  await open(page, channel);
+  const msgs = page.locator('.sf-msg').filter({ has: page.locator('void-a2ui-surface') });
+  await expect(msgs).toHaveCount(2);
+  mkdirSync(SHOTS!, { recursive: true });
+  for (const [name, index] of [['short', 0], ['long', 1]] as const) {
+    const msg = msgs.nth(index);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(msg.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+    await msg.locator('void-a2ui-surface').getByRole('button', { name: 'Read more' }).click({ timeout: 10_000 });
+    await expect(msg.getByTestId('agent-card-open-url')).toBeVisible();
+    for (const [vp, size] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 780 }]] as const) {
+      await page.setViewportSize(size);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+          document.documentElement.dataset.voidTheme = 'aurora';
+        }, theme);
+        await msg.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await page.screenshot({ timeout: 10_000, path: `${SHOTS}/${test.info().project.name}-link-prompt-${name}-${vp}-${theme}.png` });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await msg.locator('[data-action="cancel-open"]').click({ timeout: 10_000 });
+  }
+});
+
 test('a javascript: address from the data model never opens', async ({ page }) => {
   const channel = await newChannel();
   await trackPopups(page);
