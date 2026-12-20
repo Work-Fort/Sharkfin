@@ -105,6 +105,7 @@ func TestRefusals(t *testing.T) {
 		{"password field", card(`{"id":"root","component":"TextField","label":"p","value":"","variant":"obscured"}`), "password", "/0/createSurface/components/0/variant"},
 		{"remote image", card(`{"id":"root","component":"Image","url":"https://tracker.example/a.png"}`), "remote media is refused", "/0/createSurface/components/0/url"},
 		{"remote video poster", card(`{"id":"root","component":"Video","url":"attachment:b.mp4","posterUrl":"https://x.example/p.png"}`), "remote media is refused", ""},
+		{"video poster from an attachment", card(`{"id":"root","component":"Video","url":"attachment:b.mp4","posterUrl":"attachment:a.png"}`), "posterUrl is refused", "/0/createSurface/components/0/posterUrl"},
 		{"bound image url", card(`{"id":"root","component":"Image","url":{"@path":"/u"}}`, `"dataModel":{"u":"https://x.example/a.png"}`), "literal string", ""},
 		{"computed image url", card(`{"id":"root","component":"Image","url":{"@call":"formatString","args":{"value":"https://x.example/${/u}"}}}`), "literal string", ""},
 		{"unknown attachment", card(`{"id":"root","component":"Image","url":"attachment:nope.png"}`), "not an attachment of this message", ""},

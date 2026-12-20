@@ -24,7 +24,8 @@ const AttachmentScheme = "attachment:"
 var (
 	// refusedProps are component properties that are refused outright.
 	refusedProps = map[string]string{
-		"action": "components with an action are refused until interaction ships (part 2): a button would do nothing",
+		"posterUrl": "posterUrl is refused: the web app cannot show a video poster yet",
+		"action":    "components with an action are refused until interaction ships (part 2): a button would do nothing",
 	}
 	// refusedCalls are function names refused anywhere in a card.
 	refusedCalls = map[string]string{
