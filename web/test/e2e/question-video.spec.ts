@@ -380,3 +380,266 @@ test('from the lightbox buttons of a question, ArrowLeft and ArrowRight browse i
   await expect(lightbox(page)).toHaveCount(0);
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 });
+
+// --- Insert timestamp: the video's current time into the note ---
+
+async function askNote(page: Page, question: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const channel = await newChannel();
+  const id = await upload(channel, LONG_VIDEO);
+  await request(
+    'ask',
+    {
+      channel,
+      question,
+      options: [{ id: 'A', label: 'Approve' }],
+      other: true,
+      other_label: 'Notes',
+      media: id,
+      attachment_ids: [id],
+      for: [answerer()],
+      ...extra,
+    },
+    tokens().asker,
+  );
+  return channel;
+}
+const noteField = (page: Page) => card(page).getByRole('textbox', { name: 'Notes' });
+const insertButton = (page: Page) => card(page).getByRole('button', { name: 'Insert timestamp' });
+const fieldState = (field: Locator) =>
+  field.evaluate((el) => {
+    const input = (el instanceof HTMLInputElement ? el : (el.shadowRoot?.querySelector('input') ?? el)) as HTMLInputElement;
+    return { value: input.value, start: input.selectionStart, end: input.selectionEnd, focused: input === document.activeElement || input.getRootNode() instanceof ShadowRoot && (input.getRootNode() as ShadowRoot).activeElement === input };
+  });
+
+test('Insert timestamp: the time at the caret, again later, playback untouched, Send delivers the text', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const channel = await askNote(page, 'Review the cut with timestamps');
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await expect(insertButton(page)).toBeVisible();
+
+  // Same size and look as Send, in the row beside it.
+  const [ts, send] = [await insertButton(page).boundingBox(), await card(page).getByRole('button', { name: 'Send', exact: true }).boundingBox()];
+  expect(ts!.height).toBeCloseTo(send!.height, 0);
+  expect(Math.abs(ts!.y - send!.y)).toBeLessThan(4);
+
+  await noteField(page).fill('cut here, fix');
+  await pauseAt(video, 7.9);
+  await page.evaluate(() => {
+    const v = document.querySelector('.sf-question__player video') as HTMLVideoElement;
+    (window as unknown as { __pauses: number }).__pauses = 0;
+    v.addEventListener('pause', () => ((window as unknown as { __pauses: number }).__pauses += 1));
+  });
+  // Caret after "cut here, ": the time goes there, with a space where one is missing.
+  await noteField(page).evaluate((el) => {
+    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!);
+    input.focus();
+    input.setSelectionRange(10, 10);
+  });
+  await insertButton(page).click();
+  let st = await fieldState(noteField(page));
+  expect(st.value).toBe('cut here, 0:07 fix');
+  expect(st.start).toBe('cut here, 0:07'.length);
+  expect(st.end).toBe(st.start);
+  expect(st.focused).toBe(true);
+
+  // Playing: seek and insert again at the caret (the end of the text, after typing).
+  await play(video);
+  await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 12));
+  await page.keyboard.type(' and');
+  await insertButton(page).click();
+  st = await fieldState(noteField(page));
+  expect(st.value).toMatch(/^cut here, 0:07 and 0:1[2-4] fix$/);
+  expect(st.focused).toBe(true);
+  expect(await paused(video)).toBe(false);
+  expect(await page.evaluate(() => (window as unknown as { __pauses: number }).__pauses)).toBe(0);
+  const sent = st.value;
+
+  await card(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await expect(card(page).getByRole('status')).toContainText(`Notes: ${sent}`);
+  // Answered: nothing left to insert into, and no draft kept.
+  await expect(insertButton(page)).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('0:07');
+});
+
+test('Insert timestamp: a selection is replaced, an unfocused field is appended to', async ({ page }) => {
+  const channel = await askNote(page, 'Selection and append');
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await pauseAt(video, 3725 > 1e9 ? 0 : 5);
+  // Never focused: appended.
+  await insertButton(page).click();
+  expect((await fieldState(noteField(page))).value).toBe('0:05');
+  await pauseAt(video, 9);
+  await noteField(page).evaluate((el) => {
+    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!);
+    input.focus();
+    input.setSelectionRange(0, 4);
+  });
+  await insertButton(page).click();
+  expect((await fieldState(noteField(page))).value).toBe('0:09');
+});
+
+test('the note draft survives a reload and a failed send, and goes once the answer is accepted', async ({ page }) => {
+  const channel = await askNote(page, 'Draft question');
+  let failNext = true;
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.type === 'a2ui_respond' && failNext) {
+        failNext = false;
+        ws.send(JSON.stringify({ type: 'a2ui_respond', ref: msg.ref, ok: false, d: { message: 'boom' } }));
+        return;
+      }
+      server.send(raw);
+    });
+    server.onMessage((raw) => ws.send(raw));
+  });
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await pauseAt(video, 192);
+  await noteField(page).fill('too slow at');
+  await insertButton(page).click();
+  const text = 'too slow at 0:' + String(Math.floor((await video.evaluate((v: HTMLVideoElement) => v.currentTime)) % 60)).padStart(2, '0');
+  expect((await fieldState(noteField(page))).value.startsWith('too slow at 0:')).toBe(true);
+  const typed = (await fieldState(noteField(page))).value;
+
+  // A failed send: the card is rebuilt (sending toggles), and the text is still there.
+  await card(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card(page).getByRole('alert')).toContainText('boom');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await expect.poll(async () => (await fieldState(noteField(page))).value).toBe(typed);
+  void text;
+
+  // A reload.
+  await page.reload();
+  await expect(page.locator('void-compose-input')).toBeVisible();
+  await expect.poll(async () => (await fieldState(noteField(page))).value).toBe(typed);
+
+  // Accepted: cleared.
+  await card(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('too slow at');
+});
+
+test('the viewer shares the note with the card; typing there does not play, seek or browse', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const channel = await askNote(page, 'Viewer note question');
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await noteField(page).fill('card text');
+  await pauseAt(video, 10);
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  await settled(page);
+  const big = lightbox(page).locator('video');
+  const viewerNote = lightbox(page).getByRole('textbox', { name: 'Notes' });
+  await expect(viewerNote).toBeVisible();
+  // The card's text is there.
+  await expect.poll(async () => (await fieldState(viewerNote)).value).toBe('card text');
+  await inViewport(page, viewerNote, 'viewer note');
+  await inViewport(page, lightbox(page).getByRole('button', { name: 'Insert timestamp' }), 'viewer insert');
+  await inViewport(page, lightbox(page).getByRole('button', { name: 'Send', exact: true }), 'viewer send');
+
+  const before = await big.evaluate((v: HTMLVideoElement) => v.currentTime);
+  // Typing: space, arrows, Home/End edit the text and do nothing else.
+  await viewerNote.evaluate((el) => (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!).focus());
+  await page.keyboard.press('End');
+  await page.keyboard.type(' a b');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('End');
+  expect((await fieldState(viewerNote)).value).toBe('card text a b');
+  expect(await paused(big)).toBe(true);
+  expect(await big.evaluate((v: HTMLVideoElement) => v.currentTime), `was ${before}`).toBe(before);
+  await expect(lightbox(page)).toBeVisible();
+  await shot(page, 'question-video-note-lightbox', true);
+
+  await lightbox(page).getByRole('button', { name: 'Insert timestamp' }).click();
+  expect((await fieldState(viewerNote)).value).toBe('card text a b 0:10');
+  expect((await fieldState(viewerNote)).focused).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(lightbox(page)).toHaveCount(0);
+  await expect.poll(async () => (await fieldState(noteField(page))).value).toBe('card text a b 0:10');
+  await shot(page, 'question-video-note');
+
+  // And the other way: typing on the card shows in the viewer.
+  await noteField(page).fill('from the card');
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  await expect.poll(async () => (await fieldState(lightbox(page).getByRole('textbox', { name: 'Notes' }))).value).toBe('from the card');
+  // Send from the viewer answers.
+  await lightbox(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+});
+
+test('options with videos: the last played clip, prefixed with its option', async ({ page }) => {
+  const channel = await newChannel();
+  const ids = [await upload(channel, { ...LONG_VIDEO, name: 'one.webm' }), await upload(channel, { ...LONG_VIDEO, name: 'two.webm' })];
+  await request(
+    'ask',
+    {
+      channel,
+      question: 'Which take?',
+      options: [
+        { id: 'A', label: 'One', media: ids[0] },
+        { id: 'B', label: 'Two', media: ids[1] },
+      ],
+      other: true,
+      other_label: 'Notes',
+      attachment_ids: ids,
+      for: [answerer()],
+    },
+    tokens().asker,
+  );
+  await open(page, channel);
+  const second = card(page).locator('.sf-question__player void-player video').nth(1);
+  await ready(second);
+  await pauseAt(second, 11);
+  await insertButton(page).click();
+  expect((await fieldState(noteField(page))).value).toBe('B 0:11');
+});
+
+test('no Insert timestamp on a question without a video', async ({ page }) => {
+  const channel = await newChannel();
+  await request(
+    'ask',
+    { channel, question: 'No video here', options: [{ id: 'A', label: 'Yes' }], other: true, other_label: 'Notes', for: [answerer()] },
+    tokens().asker,
+  );
+  await open(page, channel);
+  await expect(noteField(page)).toBeVisible();
+  await expect(insertButton(page)).toHaveCount(0);
+});
+
+test('the note row and the viewer controls fit a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const channel = await askNote(page, 'Phone note');
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await noOverflow(page, 'phone card');
+  for (const b of ['Insert timestamp', 'Send']) await inViewport(page, card(page).getByRole('button', { name: b, exact: true }), `card ${b}`);
+  const field = await noteField(page).boundingBox();
+  expect(field!.width, 'the field is not squeezed').toBeGreaterThan(120);
+  await shot(page, 'question-video-note-phone');
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  await settled(page);
+  for (const el of [
+    lightbox(page).getByRole('textbox', { name: 'Notes' }),
+    lightbox(page).getByRole('button', { name: 'Insert timestamp' }),
+    lightbox(page).getByRole('button', { name: 'Send', exact: true }),
+    lightbox(page).locator('video'),
+  ]) await inViewport(page, el, 'viewer control');
+  await shot(page, 'question-video-note-lightbox-phone', true);
+});

@@ -806,6 +806,12 @@ void-image > :is(void-image-header, void-image-caption) {
 .sf-viewer-caption__row > .sf-gallery-actions {
   flex: none;
 }
+.sf-viewer-caption__row:has(.sf-gallery-note) {
+  flex-wrap: wrap;
+}
+.sf-viewer-caption__row > .sf-gallery-actions:has(.sf-gallery-note) {
+  flex: 1 1 100%;
+}
 .sf-gallery-actions {
   display: flex;
   flex-wrap: wrap;
@@ -813,6 +819,36 @@ void-image > :is(void-image-header, void-image-caption) {
   justify-content: flex-end;
   gap: var(--void-space-xs);
   margin-inline-start: auto;
+}
+/* The note beside a video in the viewer: the field, Insert timestamp and Send; it wraps rather than squeezing the field. */
+.sf-gallery-note {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--void-space-xs);
+  min-inline-size: 0;
+}
+.sf-gallery-note__field {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  block-size: var(--void-control-height-sm, 2rem);
+  padding: 0 var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm);
+  background: var(--void-color-surface);
+  color: var(--void-color-text);
+  font: inherit;
+  font-size: var(--void-text-sm);
+}
+.sf-gallery-note__field::placeholder {
+  color: var(--void-color-text-muted);
+}
+.sf-gallery-note__field:focus-visible {
+  outline: 2px solid var(--void-color-focus-ring, var(--void-color-text-secondary));
+  outline-offset: 1px;
 }
 .sf-gallery-actions__check {
   inline-size: 1em;

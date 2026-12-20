@@ -120,7 +120,13 @@ export interface QuestionState {
   interactive: boolean;
   /** Option IDs marked as chosen (the answer, once there is one). */
   chosen: ReadonlySet<string>;
+  /** Offer "Insert timestamp" beside Send: the card has a video (a question with a note, not a checklist). */
+  timestamp?: boolean;
 }
+
+/** The "Insert timestamp" button's component ID and action name. */
+export const TIMESTAMP_BUTTON_ID = 'other-timestamp';
+export const TIMESTAMP_ACTION = 'timestamp';
 
 type Component = Record<string, unknown> & { id: string; component: string };
 
@@ -209,6 +215,18 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindO
       },
       { id: 'other-row', component: 'Row', children: [OTHER_FIELD_ID, 'other-send'], align: 'end' },
     );
+    if (state.timestamp) {
+      components.push(
+        { id: 'other-timestamp-text', component: 'Text', text: 'Insert timestamp' },
+        {
+          id: TIMESTAMP_BUTTON_ID,
+          component: 'Button',
+          child: 'other-timestamp-text',
+          action: { event: { name: TIMESTAMP_ACTION, context: {} } },
+        },
+      );
+      components.find((c) => c.id === 'other-row')!.children = [OTHER_FIELD_ID, TIMESTAMP_BUTTON_ID, 'other-send'];
+    }
     children.push('other-row');
   }
   components.push({ id: 'body', component: 'Column', children });
