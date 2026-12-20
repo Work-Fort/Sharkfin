@@ -761,7 +761,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		writeCardError(w, err)
 		return
 	}
-	if metadataStr, err = applyCardFor(metadataStr, req.For); err != nil {
+	if metadataStr, err = applyCardFor(h.store, metadataStr, req.For); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -769,6 +769,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	metadataStr = stampCardReaders(metadataStr, identity)
 
 	sentAt := time.Now()
 	var mentionIDs, mentionUsernames, unresolved []string

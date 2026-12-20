@@ -444,6 +444,30 @@ func cardActionMetadata(identity *domain.Identity, card *domain.Message, revisio
 	return &s, nil
 }
 
+// stampCardReaders records in the message's metadata which reply_to handles
+// were saved as readers of the card's action payloads, so the app can tell the
+// person who will read what they type. Cards without the key were sent before.
+func stampCardReaders(metadata *string, sender *domain.Identity) *string {
+	if _, ok := metadataCard(metadata); !ok {
+		return metadata
+	}
+	obj := map[string]json.RawMessage{}
+	_ = json.Unmarshal([]byte(*metadata), &obj)
+	names := []string{}
+	for _, n := range domain.ParseReplyToPtr(metadata) {
+		if sender == nil || !strings.EqualFold(n, sender.Username) {
+			names = append(names, n)
+		}
+	}
+	obj[domain.CardReadersKey], _ = json.Marshal(names)
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return metadata
+	}
+	s := string(out)
+	return &s
+}
+
 // newCardFor returns the revision-1 record of a message about to be sent, or
 // nil when it carries no card. The readers of action payloads are the
 // identities holding the card's reply_to handles right now.

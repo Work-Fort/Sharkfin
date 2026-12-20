@@ -27,7 +27,7 @@ import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
-import { cardActionMark, cardFor } from '../lib/card-action';
+import { cardActionMark, cardFor, cardMarkLabel, cardReaders, stripCardRef } from '../lib/card-action';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
 import { CommandCard } from './command-card';
 import { parseCommandCard, resultFromCard } from '../lib/commands';
@@ -279,7 +279,7 @@ export function Message(props: MessageProps) {
     <Show when={hasText()}>
       <div class="sf-msg__text">
         <MarkdownContent
-          content={props.body}
+          content={cardMark() ? stripCardRef(props.body) : props.body}
           renderText={renderRichText}
           renderCode={renderEntityCode}
           onNavigateDeepLink={props.onNavigateDeepLink}
@@ -566,8 +566,28 @@ export function Message(props: MessageProps) {
         </Show>
         <Show when={cardMark()}>
           {(m) => (
-            <div class="sf-card-mark" data-testid="card-action-mark" title={`This text was written by the card's agent (card #${props.channel ?? ''}#${m().seq}, revision ${m().revision}). It was not typed by ${props.from}.`}>
-              From a card · #{props.channel}#{m().seq} · written by the card, not typed by {props.from}
+            <div
+              class="sf-card-mark"
+              data-testid="card-action-mark"
+              data-text={m().text}
+              title={
+                m().text === 'fixed'
+                  ? `This text was written by the card's agent (card #${props.channel ?? ''}#${m().seq}, revision ${m().revision}). It was not typed by ${props.from}.`
+                  : `This text comes from the card's data (card #${props.channel ?? ''}#${m().seq}, revision ${m().revision}), where ${props.from} may have typed it.`
+              }
+            >
+              From a card ·{' '}
+              <Show when={props.onNavigateDeepLink && props.channel} fallback={<span>#{props.channel}#{m().seq}</span>}>
+                <button
+                  type="button"
+                  class="sf-card-mark__ref"
+                  data-testid="card-action-mark-ref"
+                  onClick={() => props.onNavigateDeepLink?.({ channel: props.channel, seq: m().seq })}
+                >
+                  #{props.channel}#{m().seq}
+                </button>
+              </Show>{' '}
+              · {cardMarkLabel(m().text, props.from)}
             </div>
           )}
         </Show>
@@ -587,7 +607,7 @@ export function Message(props: MessageProps) {
                       channel={props.channel}
                       seq={props.messageSeq ?? props.messageId}
                       senderName={props.from}
-                      replyTo={replyTo()}
+                      readers={cardReaders(props.metadata)}
                       forUsers={cardFor(props.metadata)}
                       currentUsername={props.currentUsername}
                       renderText={renderRichText}

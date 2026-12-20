@@ -133,6 +133,9 @@ function deriveBaseUrl(wsUrl: string): string {
   return base;
 }
 
+/** How long an action on a card waits for its answer before the caller may retry the same click. */
+const CARD_ACTION_TIMEOUT_MS = 15000;
+
 export class SharkfinClient extends Emitter {
   private ws: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
@@ -437,7 +440,7 @@ export class SharkfinClient extends Emitter {
     });
   }
 
-  private async request(type: string, d?: unknown): Promise<unknown> {
+  private async request(type: string, d?: unknown, timeoutMs?: number): Promise<unknown> {
     if (!this.ws || this.ws.readyState !== 1) throw new Error("client: not connected");
 
     const ref = this.nextRef();
@@ -447,7 +450,18 @@ export class SharkfinClient extends Emitter {
     }
 
     return new Promise<unknown>((resolve, reject) => {
-      this.pending.set(ref, { resolve, reject });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = <T>(f: (v: T) => void) => (v: T) => {
+        if (timer) clearTimeout(timer);
+        f(v);
+      };
+      this.pending.set(ref, { resolve: done(resolve), reject: done(reject) });
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          this.pending.delete(ref);
+          reject(new Error("client: timeout"));
+        }, timeoutMs);
+      }
       this.ws!.send(JSON.stringify(envelope));
     });
   }
@@ -883,7 +897,7 @@ export class SharkfinClient extends Emitter {
     };
     if (req.dataModel !== undefined) d.dataModel = req.dataModel;
     if (req.confirmedText !== undefined) d.confirmed_text = req.confirmedText;
-    return toCamel<CardActionResult>(await this.request("a2ui_card_action", d));
+    return toCamel<CardActionResult>(await this.request("a2ui_card_action", d, CARD_ACTION_TIMEOUT_MS));
   }
 
   /**

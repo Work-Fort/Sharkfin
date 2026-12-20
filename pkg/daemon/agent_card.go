@@ -107,7 +107,7 @@ func writeCardError(w http.ResponseWriter, err error) {
 
 // applyCardFor stores who may act on the card sent in metadata. Names are
 // usernames, with an optional leading "@"; none means anyone who can post.
-func applyCardFor(metadata *string, names []string) (*string, error) {
+func applyCardFor(store domain.Store, metadata *string, names []string) (*string, error) {
 	if len(names) == 0 {
 		return metadata, nil
 	}
@@ -124,6 +124,10 @@ func applyCardFor(metadata *string, names []string) (*string, error) {
 		if !seen[n] {
 			seen[n] = true
 			list = append(list, n)
+			// A typo would make a card nobody can act on.
+			if _, err := store.GetIdentityByUsername(n); err != nil {
+				return nil, fmt.Errorf("for: unknown user %q", n)
+			}
 		}
 	}
 	if len(list) > 50 {

@@ -27,6 +27,21 @@ export function cardHasEvents(card: AgentCard): boolean {
   return false;
 }
 
+/**
+ * True when `s` shows exactly as written when drawn as Markdown. The same rule as the server's `cardTextIsPlain`
+ * (pkg/daemon/card_text.go); both are tested with pkg/daemon/testdata/card_text_cases.json.
+ */
+export function isPlainText(s: string): boolean {
+  if (s === '' || /[\\`*_~[\]()<>#|@:&\n\r\t]/.test(s)) return false;
+  if (s !== s.replace(/^ +/, '')) return false;
+  return !/^(?:[-+=]+|\d+[.)])(?:\s|$)/.test(s) && !/www\./i.test(s);
+}
+
+/** The text as posted: line breaks kept, only the ends trimmed. The same as the server's `cleanCardText`. */
+export function cleanText(s: string): string {
+  return s.replace(/\r\n?/g, '\n').trim();
+}
+
 const norm = (s: string): string => s.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 
 export interface ActionText {
@@ -57,7 +72,7 @@ export function actionText(
     return { text: typeof action.userMessage === 'string' ? action.userMessage : '', bound: true, needsConfirm: true };
   }
   const text = typeof ev.userMessage === 'string' ? ev.userMessage : `chose ${ev.name}`;
-  return { text, bound: false, needsConfirm: label === '' || norm(text) !== norm(label) };
+  return { text, bound: false, needsConfirm: !isPlainText(label) || !isPlainText(text) || norm(text) !== norm(label) };
 }
 
 /** An ID for one click: a retry of it sends the same one, so it counts once. */
@@ -67,13 +82,23 @@ export function newClickId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Who will be able to read what the person typed, as the notice before they act. */
-export function readersNotice(sender: string, replyTo: string[]): string {
-  const names = [sender, ...replyTo.filter((r) => r.toLowerCase() !== sender.toLowerCase())];
+/**
+ * Who will be able to read what the person typed, as the notice before they act. `readers` are the reply handles
+ * saved with the card when it was sent; a card sent before they were saved has none (null), and there only the
+ * sender can read it.
+ */
+export function readersNotice(sender: string, readers: string[] | null): string {
+  const names = [sender, ...(readers ?? []).filter((r) => r.toLowerCase() !== sender.toLowerCase())];
   const list = names.map((n) => `@${n}`).join(', ');
   return `What you type is sent only when you press a button. It can then be read by ${list} (the agent that sent this card${
     names.length > 1 ? ' and the one that gets its replies' : ''
-  }) and you; it is not in the channel.`;
+  }) and you. Only text you agree to post appears in the channel.`;
+}
+
+/** The reply handles saved as readers of a card's input (`a2ui_card_readers`), or null for a card sent before. */
+export function cardReaders(metadata: unknown): string[] | null {
+  const v = (metadata as Record<string, unknown> | undefined)?.a2ui_card_readers;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
 }
 
 /** The people a card is limited to (`a2ui_card_for`), or none. */
@@ -83,7 +108,9 @@ export function cardFor(metadata: unknown): string[] {
 }
 
 /** What a reply that came from a card carries (`a2ui_card_action`), or null. */
-export function cardActionMark(metadata: unknown): { messageId: number; seq: number; revision: number; name: string } | null {
+export function cardActionMark(
+  metadata: unknown,
+): { messageId: number; seq: number; revision: number; name: string; text: 'fixed' | 'bound' } | null {
   const v = (metadata as Record<string, unknown> | undefined)?.a2ui_card_action as Record<string, unknown> | undefined;
   if (!v || typeof v !== 'object') return null;
   return {
@@ -91,5 +118,19 @@ export function cardActionMark(metadata: unknown): { messageId: number; seq: num
     seq: Number(v.seq) || 0,
     revision: Number(v.revision) || 1,
     name: typeof v.name === 'string' ? v.name : '',
+    // Cards answered before the server said which: the text may have come from the data model.
+    text: v.text === 'fixed' ? 'fixed' : 'bound',
   };
+}
+
+/** The mark's wording: fixed text was written by the card, bound text may be what the person typed. */
+export function cardMarkLabel(text: 'fixed' | 'bound', person: string): string {
+  return text === 'fixed'
+    ? `written by the card, not typed by ${person}`
+    : `text from the card's data: ${person} may have typed it`;
+}
+
+/** The reply's text without its `[card #channel#seq, action N]` part, which the mark shows (the body keeps it for CLI and MCP). */
+export function stripCardRef(body: string): string {
+  return body.replace(/\s*\[card #[^\]\s,]+#\d+, action \d+\]/, '');
 }

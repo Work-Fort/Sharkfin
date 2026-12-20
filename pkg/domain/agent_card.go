@@ -13,6 +13,12 @@ const AgentCardKey = "a2ui_card"
 // card (its --for list). Empty or absent means anyone who can post.
 const CardForKey = "a2ui_card_for"
 
+// CardReadersKey is the metadata key the server sets when a card is sent: the
+// reply_to handles whose holders may read action payloads (besides the sender
+// and the actor). Cards sent before payloads were kept have no such key, and
+// there only the sender and the actor may read them.
+const CardReadersKey = "a2ui_card_readers"
+
 // CardWithRevision returns card (a JSON object) with "revision" set.
 func CardWithRevision(card []byte, revision int) []byte {
 	var obj map[string]json.RawMessage

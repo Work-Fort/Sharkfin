@@ -418,12 +418,13 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}
-	if metadata, err = applyCardFor(metadata, req.GetStringSlice("for", nil)); err != nil {
+	if metadata, err = applyCardFor(s.store, metadata, req.GetStringSlice("for", nil)); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	if metadata, err = domain.ApplyReplyToForSender(s.store, metadata, req.GetStringSlice("reply_to", nil), sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	metadata = stampCardReaders(metadata, sender)
 	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
 
 	sent, err := s.store.SendMessageOnce(domain.NewMessage{

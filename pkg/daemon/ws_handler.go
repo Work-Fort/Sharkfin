@@ -829,7 +829,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if metadata, err = applyCardFor(metadata, d.For); err != nil {
+	if metadata, err = applyCardFor(h.store, metadata, d.For); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -837,6 +837,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	metadata = stampCardReaders(metadata, sender)
 	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
 
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
