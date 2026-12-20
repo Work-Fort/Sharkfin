@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+// A card an agent sent: the strict Voidable A2UI surface of the message's `a2ui_card`, or its plain text if it can't
+// be shown. Part 1 is display only: the server refuses actions, so nothing here sends anything back.
+import { Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { render, type JSX } from '@solidjs/web';
+import type { Attachment } from '@workfort/sharkfin-client';
+import { attachmentKind } from '../lib/attachments';
+import type { DeepLinkTarget } from '../lib/deeplink';
+import { parseMarkdown } from '../lib/markdown';
+import { AGENT_CARD_ATTACHMENT_SCHEME, agentCardMediaIds, type AgentCard } from '../lib/agent-card';
+import { PlayerAttachment, QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
+import { loadQuestionSurface } from './question-card';
+
+type SurfaceElement = HTMLElement & {
+  payload: unknown;
+  strict: boolean;
+  allowPasswordFields: boolean;
+  renderers?: Record<string, unknown>;
+  markdownRenderer?: (text: string, node: { componentId: string }) => Node;
+  updateComplete?: Promise<unknown>;
+};
+type Node1 = { componentId: string; properties?: Record<string, unknown> };
+
+export interface AgentCardProps {
+  card: AgentCard;
+  attachments?: Attachment[];
+  refreshLink?: RefreshLink;
+  group: string;
+  sender?: ViewerSender;
+  /** The plain text, shown until the card has loaded or if it can't be shown. */
+  fallback: JSX.Element;
+  renderText?: RenderText;
+  renderCode?: RenderCode;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+}
+
+export function AgentCard(props: AgentCardProps) {
+  let host!: HTMLDivElement;
+  const [ready, setReady] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+
+  const mediaIds = createMemo(() =>
+    [...agentCardMediaIds(props.card)].filter((id) => props.attachments?.some((a) => a.id === id)),
+  );
+  const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => host);
+  const media = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  const texts = new Set<() => void>();
+  onCleanup(() => {
+    for (const m of media.values()) m.dispose();
+    for (const d of texts) d();
+    media.clear();
+    texts.clear();
+  });
+
+  /** The card's own file named by `attachment:<id>`, in a host that is kept so a re-render never reloads it. */
+  function attached(kind: string, id: string, caption: string): HTMLElement | null {
+    const key = `${kind}\u0000${id}`;
+    const cached = media.get(key);
+    if (cached) return cached.node;
+    const attachment = props.attachments?.find((a) => a.id === id);
+    if (!attachment) return null;
+    const node = document.createElement('div');
+    node.className = kind === 'image' ? 'sf-question__picture' : kind === 'video' ? 'sf-question__player' : 'sf-agent-card__audio';
+    const dispose = render(() => {
+      const a = () => props.attachments?.find((x) => x.id === id) ?? attachment;
+      if (kind === 'image' && attachmentKind(a()) === 'image') {
+        return <QuestionImage attachment={a()} group={props.group} gallery={gallery} refreshLink={props.refreshLink} sender={props.sender} caption={caption} />;
+      }
+      if (kind === 'audio') return <PlayerAttachment kind="audio" attachment={a()} refreshLink={props.refreshLink} caption={caption} />;
+      return <QuestionVideo attachment={a()} group={props.group} gallery={gallery} refreshLink={props.refreshLink} sender={props.sender} caption={caption} />;
+    }, node);
+    media.set(key, { node, dispose });
+    return node;
+  }
+
+  /** Text as Markdown drawn as in a message: mentions, #channel refs and links work. */
+  function markdown(text: string): Node {
+    const blocks = parseMarkdown(text);
+    const inline = blocks.length === 0 || (blocks.length === 1 && blocks[0]!.type === 'paragraph');
+    const el = document.createElement(inline ? 'span' : 'div');
+    el.className = 'sf-question__md';
+    const dispose = render(() => {
+      if (inline) {
+        const nodes = blocks[0]?.type === 'paragraph' ? blocks[0].children : [];
+        return <InlineNodes nodes={nodes} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />;
+      }
+      return <MarkdownContent content={text} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />;
+    }, el);
+    texts.add(dispose);
+    return el;
+  }
+
+  onSettled(() => {
+    loadQuestionSurface().then(
+      (mod) => {
+        if (!host.isConnected && !host.parentNode) return;
+        const el = document.createElement('void-a2ui-surface') as SurfaceElement;
+        el.strict = true;
+        el.allowPasswordFields = false;
+        const mediaRenderer = (kind: 'image' | 'video' | 'audio', fallback: (n: never, c: never, d: number) => unknown, caption: string) =>
+          (node: Node1, ctx: unknown, depth: number) => {
+            const p = mod.readProps(node as never) as Record<string, unknown>;
+            const url = mod.unwrapString(p.url);
+            if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
+              return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
+            }
+            return fallback(node as never, ctx as never, depth);
+          };
+        const defaults = mod.defaultRenderers as unknown as Record<string, (n: never, c: never, d: number) => unknown>;
+        el.renderers = {
+          Image: mediaRenderer('image', defaults.Image!, 'description'),
+          Video: mediaRenderer('video', defaults.Video!, ''),
+          AudioPlayer: mediaRenderer('audio', defaults.AudioPlayer!, ''),
+        };
+        el.markdownRenderer = markdown;
+        el.addEventListener('void-a2ui-error', () => setFailed(true));
+        el.payload = props.card.messages;
+        host.appendChild(el);
+        void Promise.resolve(el.updateComplete).then(() => setReady(true));
+      },
+      () => setFailed(true),
+    );
+  });
+
+  return (
+    <div class="sf-agent-card" data-agent-card-state={failed() ? 'failed' : ready() ? 'ready' : 'loading'}>
+      <Show when={failed() || !ready()}>{props.fallback}</Show>
+      <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} />
+    </div>
+  );
+}
