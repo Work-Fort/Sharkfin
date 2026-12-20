@@ -17,6 +17,8 @@ import { safeLinkUrl } from '../lib/agent-card';
 import { getClient } from '../client';
 import { SharkfinError } from '@workfort/sharkfin-client';
 import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
+import { keepTypedText } from '../lib/card-update';
+import { formatFullTimestamp, formatTime } from '../lib/date';
 
 type SurfaceElement = HTMLElement & {
   payload: unknown;
@@ -48,6 +50,12 @@ export interface AgentCardProps {
   readers?: string[] | null;
   forUsers?: string[];
   currentUsername?: string;
+  /** When the latest revision was stored (a card never updated has none); shown as "Updated <time>". */
+  updatedAt?: string | null;
+  /** The agent closed the card: it shows its plain text and refuses actions. */
+  closed?: boolean;
+  /** An old revision opened from a reply: shown as it was, nothing on it can be pressed. */
+  readOnly?: boolean;
   /** Told when the card can't be shown, so its files can be listed as ordinary attachments. */
   onFailedChange?: (failed: boolean) => void;
 }
@@ -67,6 +75,15 @@ export function AgentCard(props: AgentCardProps) {
   /** A click whose answer is missing (timeout, connection lost): "Try again" sends the same click ID, so it counts once. */
   const [retry, setRetry] = createSignal<{ a: PendingAction; confirmed?: string } | null>(null);
   const [sending, setSending] = createSignal(false);
+  /** Fields where the agent's update replaced what the person had typed. */
+  const [replaced, setReplaced] = createSignal<string[]>([]);
+  /** The card as drawn (an update may bring typed text back into it), the surface drawing it, and its module. */
+  let shownCard: AgentCard = props.card;
+  let shownClosed = !!props.closed;
+  let surface: SurfaceElement | undefined;
+  let surfaceMod: Awaited<ReturnType<typeof loadQuestionSurface>> | undefined;
+  /** A button can change just as someone presses it: a click this soon after a live update is ignored. */
+  let ignoreUntil = 0;
   const mayAct = () => !props.forUsers?.length || (!!props.currentUsername && props.forUsers.includes(props.currentUsername));
   const hasEvents = createMemo(() => cardHasEvents(props.card));
   /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
@@ -131,6 +148,15 @@ export function AgentCard(props: AgentCardProps) {
   function onMessage(detail: { message?: Record<string, unknown>; dataModel?: unknown }): boolean {
     const act = detail.message?.action as Record<string, unknown> | undefined;
     if (!act) return false;
+    if (props.readOnly) return true;
+    if (props.closed) {
+      setNotice({ kind: 'error', text: 'This card is closed.' });
+      return true;
+    }
+    if (Date.now() < ignoreUntil) {
+      setNotice({ kind: 'error', text: 'The card just changed: look at it and press again.' });
+      return true;
+    }
     if (!mayAct()) {
       setNotice({ kind: 'error', text: `This card is for ${props.forUsers!.map((u) => '@' + u).join(', ')}: you can't act on it.` });
       return true;
@@ -211,57 +237,146 @@ export function AgentCard(props: AgentCardProps) {
     return el;
   }
 
+  /** The data model on screen now, with what the person typed (the surface keeps it, apart from the card). */
+  function liveModel(): unknown {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = surface as any;
+    try {
+      const m = el?._activeProcessor?.model?.surfacesMap?.get(shownCard.surfaceId)?.dataModel?.get('/');
+      if (m !== undefined) return m;
+    } catch {
+      /* fall through to the public snapshot */
+    }
+    return el?.getDataModel?.()?.surfaces?.[shownCard.surfaceId];
+  }
+
+  function unmountSurface(): void {
+    surface?.remove();
+    surface = undefined;
+  }
+
+  /** Draws `card` as a new surface (its media stay in their kept hosts, so a pass never reloads them). */
+  function mountSurface(card: AgentCard): void {
+    const mod = surfaceMod;
+    if (!mod) return;
+    unmountSurface();
+    const el = document.createElement('void-a2ui-surface') as SurfaceElement;
+    el.strict = true;
+    el.allowPasswordFields = false;
+    const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
+      (node: Node1) => {
+        const p = mod.readProps(node as never) as Record<string, unknown>;
+        const url = mod.unwrapString(p.url);
+        if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
+          return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
+        }
+        // Never load remote media: only the message's own attachments are shown.
+        return '';
+      };
+    el.renderers = {
+      Image: mediaRenderer('image', 'description'),
+      Video: mediaRenderer('video', ''),
+      AudioPlayer: mediaRenderer('audio', ''),
+    };
+    el.markdownRenderer = markdown;
+    // Attached before the payload is set: without a listener the renderer opens a tab at once. Always
+    // cancelled; the address is checked again here because it can come from the data model.
+    el.addEventListener('void-a2ui-open-url', (e) => {
+      e.preventDefault();
+      if (props.readOnly || props.closed) return;
+      const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
+      if (url) {
+        if (!pendingUrl()) opener = deepActive();
+        setPendingUrl(url);
+      }
+    });
+    // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
+    el.addEventListener('void-a2ui-message', (e) => {
+      const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
+      if (handled) e.preventDefault();
+    });
+    el.addEventListener('void-a2ui-error', () => setFailed(true));
+    el.payload = card.messages;
+    host.appendChild(el);
+    surface = el;
+    shownCard = card;
+    void Promise.resolve(el.updateComplete).then(() => {
+      if (surface === el) setReady(true);
+    });
+  }
+
+  onCleanup(unmountSurface);
+
   onSettled(() => {
     loadQuestionSurface().then(
       (mod) => {
         if (!host.isConnected && !host.parentNode) return;
-        const el = document.createElement('void-a2ui-surface') as SurfaceElement;
-        el.strict = true;
-        el.allowPasswordFields = false;
-        const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
-          (node: Node1) => {
-            const p = mod.readProps(node as never) as Record<string, unknown>;
-            const url = mod.unwrapString(p.url);
-            if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
-              return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
-            }
-            // Never load remote media: only the message's own attachments are shown.
-            return '';
-          };
-        el.renderers = {
-          Image: mediaRenderer('image', 'description'),
-          Video: mediaRenderer('video', ''),
-          AudioPlayer: mediaRenderer('audio', ''),
-        };
-        el.markdownRenderer = markdown;
-        // Attached before the payload is set: without a listener the renderer opens a tab at once. Always
-        // cancelled; the address is checked again here because it can come from the data model.
-        el.addEventListener('void-a2ui-open-url', (e) => {
-          e.preventDefault();
-          const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
-          if (url) {
-            if (!pendingUrl()) opener = deepActive();
-            setPendingUrl(url);
-          }
-        });
-        // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
-        el.addEventListener('void-a2ui-message', (e) => {
-          const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
-          if (handled) e.preventDefault();
-        });
-        el.addEventListener('void-a2ui-error', () => setFailed(true));
-        el.payload = props.card.messages;
-        host.appendChild(el);
-        void Promise.resolve(el.updateComplete).then(() => setReady(true));
+        surfaceMod = mod;
+        // A card closed before it was drawn is never drawn: its text stands in for it.
+        if (!props.closed) mountSurface(props.card);
       },
       () => setFailed(true),
     );
   });
 
+  /** An update or a close while a confirm step is open: what the person was about to agree to is no longer on the card. */
+  function dropOpenConfirmations(closing: boolean): void {
+    if (!pendingAction() && !pendingUrl()) return;
+    setPendingAction(null);
+    setPendingUrl(null);
+    opener = null;
+    setNotice({
+      kind: 'error',
+      text: closing
+        ? 'The agent closed this card: nothing was posted. What you were about to agree to is gone.'
+        : 'The agent updated this card: nothing was posted. Look at it again before you act.',
+    });
+  }
+
+  // A live update (or a close) of the card the person is looking at.
+  createEffect(
+    () => ({ card: props.card, closed: !!props.closed }),
+    ({ card, closed }) => {
+      if (!surfaceMod) return; // not drawn yet: it will be drawn with the latest card
+      if (card.revision === shownCard.revision && closed === shownClosed) return;
+      ignoreUntil = Date.now() + 1000;
+      dropOpenConfirmations(closed);
+      if (closed) {
+        shownClosed = true;
+        shownCard = card;
+        unmountSurface();
+        setReady(false);
+        return;
+      }
+      const prev = shownCard;
+      const live = surface ? liveModel() : undefined;
+      const merged = keepTypedText(prev, card, live);
+      setReplaced(merged.replaced);
+      shownClosed = false;
+      mountSurface(merged.card);
+    },
+  );
+
   return (
     <div class="sf-agent-card" data-agent-card-state={failed() ? 'failed' : ready() ? 'ready' : 'loading'}>
       <Show when={failed() || !ready()}>{props.fallback}</Show>
-      <Show when={hasEvents() && ready() && !failed()}>
+      <Show when={props.closed}>
+        <div class="sf-agent-card__note" data-testid="agent-card-closed">The agent closed this card.</div>
+      </Show>
+      <Show when={props.card.revision > 1 && props.updatedAt && !props.closed}>
+        <div class="sf-agent-card__note" data-testid="agent-card-updated">
+          Updated{' '}
+          <time datetime={props.updatedAt!} title={formatFullTimestamp(props.updatedAt!)}>
+            {formatTime(props.updatedAt!)}
+          </time>
+        </div>
+      </Show>
+      <Show when={replaced().length > 0 && !props.closed}>
+        <div class="sf-agent-card__note" role="status" data-testid="agent-card-replaced">
+          The agent&apos;s update replaced what you typed in {replaced().join(', ')}.
+        </div>
+      </Show>
+      <Show when={hasEvents() && ready() && !failed() && !props.readOnly && !props.closed}>
         <Show
           when={mayAct()}
           fallback={<div class="sf-agent-card__note" data-testid="agent-card-for">This card is for {props.forUsers!.map((u) => '@' + u).join(', ')}.</div>}
