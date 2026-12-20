@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
-import { request } from './files';
+import { request, png, imageLoaded } from './files';
 
 const SHOTS = process.env.AGENT_CARD_SHOTS_DIR;
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
@@ -273,4 +273,79 @@ test('an update does not take the focus from the field someone is typing in', as
   await expect(field(page, 'Name')).toBeFocused();
   await page.keyboard.type('a');
   await expect(field(page, 'Name')).toHaveValue('Ada');
+});
+
+async function upload(channel: string, name: string, mimeType: string, buffer: Buffer, size: [number, number]): Promise<string> {
+  const res = await fetch(
+    `http://${getConfig().daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(name)}&width=${size[0]}&height=${size[1]}`,
+    { method: 'POST', headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': mimeType }, body: new Uint8Array(buffer) },
+  );
+  expect(res.ok, `upload ${name}: ${res.status}`).toBe(true);
+  return ((await res.json()) as { attachment: { id: string } }).attachment.id;
+}
+
+test('an old revision of an image card shows its picture, and is inert', async ({ page }) => {
+  const channel = await newChannel();
+  const pic = await png(page, 'rev-pic.png', 64, 48);
+  const id = await upload(channel, pic.name, pic.mimeType, pic.buffer, [64, 48]);
+  const c = card();
+  const surfaceMsg = c.a2ui[0]!.createSurface;
+  surfaceMsg.components[0]!.children = ['title', 'pic', 'name', 'note', 'approve', 'send'];
+  surfaceMsg.components.push({ id: 'pic', component: 'Image', url: 'attachment:rev-pic.png', description: 'A blue box' } as never);
+  const r = await request('send_message', { channel, ...c, attachment_ids: [id] }, tokens().asker);
+  const seq = r.seq as number;
+  await openAs(page, channel);
+  await btn(page, 'Approve').click();
+  await expect(replies(page)).toHaveCount(1);
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+
+  await replies(page).first().getByTestId('card-action-mark-revision').click();
+  const rev = page.getByTestId('card-revision');
+  await expect(rev.locator('.sf-agent-card')).toHaveAttribute('data-agent-card-state', 'ready');
+  await imageLoaded(rev.locator('.sf-agent-card img').first());
+  await expect(rev.locator('void-a2ui-surface')).toHaveJSProperty('inert', true);
+  await shots(page, 'old-revision-image');
+});
+
+test('a link button is ignored within a second of a live update, like the other buttons', async ({ page }) => {
+  const channel = await newChannel();
+  const link = [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'main',
+        catalogId: CATALOG,
+        components: [
+          { id: 'root', component: 'Column', children: ['title', 'go'] },
+          { id: 'title', component: 'Text', text: 'Release v1' },
+          { id: 'go', component: 'Button', child: 'go_t', action: { functionCall: { '@call': 'openUrl', args: { url: 'https://example.com/notes' } } } },
+          { id: 'go_t', component: 'Text', text: 'Read more' },
+        ],
+      },
+    },
+  ];
+  const r = await request('send_message', { channel, body: 'link card', a2ui: link }, tokens().asker);
+  await openAs(page, channel);
+  await updateCard(channel, r.seq as number, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await btn(page, 'Read more').click();
+  await expect(page.getByTestId('agent-card-notice')).toContainText('just changed');
+  await expect(page.getByTestId('agent-card-open-url')).toHaveCount(0);
+  await page.waitForTimeout(1100);
+  await btn(page, 'Read more').click();
+  await expect(page.getByTestId('agent-card-open-url')).toHaveText('https://example.com/notes');
+});
+
+test('"Updated" carries the date when the update was on another day', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel);
+  await updateCard(channel, seq, update('Release v2'));
+  await page.clock.setFixedTime(new Date(Date.now() + 3 * 86400_000));
+  await openAs(page, channel);
+  const note = page.getByTestId('agent-card-updated');
+  await expect(note).toContainText('Updated');
+  // The time alone is not enough three days later: a month and a day come with it.
+  await expect(note.locator('time')).toHaveText(/[A-Z][a-z]+ \d+/);
+  await shots(page, 'updated-with-date');
 });

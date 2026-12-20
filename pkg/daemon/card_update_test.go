@@ -371,3 +371,32 @@ func TestCardUpdate_ConcurrentUpdatesNeverLoseOne(t *testing.T) {
 	require.Greater(t, ok, 0)
 	require.Equal(t, 1+ok, latest.Revision)
 }
+
+// A card sent before revisions existed has no stored revision; its first update stores the old card as
+// revision 1 and the update as revision 2.
+func TestCardUpdate_CardSentBeforeRevisionsGetsItsFirstUpdate(t *testing.T) {
+	c := newUpdFx(t)
+	card, _ := metadataCard(mustMessage(t, c.store, c.id).Metadata)
+	md := `{"` + domain.AgentCardKey + `":` + card + `}`
+	id, seq, err := c.store.SendMessage(c.chID, c.asker.ID, "an old card", nil, nil, &md)
+	require.NoError(t, err)
+	_, err = c.store.GetCardRevision(id, 1)
+	require.ErrorIs(t, err, domain.ErrCardRevisionNotFound)
+
+	b, _ := json.Marshal(map[string]any{"a2ui": json.RawMessage(updTextLabel)})
+	rec := c.doReq(c.asker, http.MethodPost, fmt.Sprintf("/api/v1/channels/design/messages/%d/card-updates", seq), string(b))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.EqualValues(t, 2, out["revision"])
+
+	r1, err := c.store.GetCardRevision(id, 1)
+	require.NoError(t, err)
+	require.JSONEq(t, card, r1.Card)
+	r2, err := c.store.GetCardRevision(id, 2)
+	require.NoError(t, err)
+	require.Contains(t, r2.Card, "Approve v2")
+	latest, ok := metadataCard(mustMessage(t, c.store, id).Metadata)
+	require.True(t, ok)
+	require.Contains(t, latest, "Approve v2")
+}

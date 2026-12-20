@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import type { AgentCard } from '../../src/lib/agent-card';
-import { boundPaths, keepTypedText } from '../../src/lib/card-update';
+import { boundPaths, formatUpdatedAt, keepTypedText } from '../../src/lib/card-update';
 import { cardClosed, cardUpdatedAt, withCardUpdate } from '../../src/lib/card-action';
 
 const card = (dataModel: Record<string, unknown>, extra: unknown[] = [], revision = 1): AgentCard => ({
@@ -86,5 +86,21 @@ describe('the card.updated push in a message list', () => {
   it('ignores an older revision and an unknown message', () => {
     expect(withCardUpdate(list, { messageId: 1, revision: 1, updatedAt: '2026-12-20T10:00:00Z', card: { revision: 1 } })).toBe(list);
     expect(withCardUpdate(list, { messageId: 9, revision: 5, updatedAt: '2026-12-20T10:00:00Z', card: {} })).toBe(list);
+  });
+});
+
+describe('formatUpdatedAt', () => {
+  it('shows only the time for an update made today', () => {
+    const now = new Date();
+    const iso = new Date(now.getTime() - 60_000).toISOString();
+    if (new Date(iso).toDateString() !== now.toDateString()) return; // a minute past midnight
+    expect(formatUpdatedAt(iso, now)).not.toMatch(/Today|Yesterday/);
+  });
+  it('adds the date for an update made on another day', () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    expect(formatUpdatedAt('2026-12-19T12:00:00Z', now)).toMatch(/^Yesterday .*\d/);
+    const older = formatUpdatedAt('2026-12-10T12:00:00Z', now);
+    expect(older).toMatch(/December 10/);
+    expect(older).toMatch(/\d:\d\d|\d{2}/);
   });
 });
