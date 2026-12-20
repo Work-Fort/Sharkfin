@@ -294,3 +294,18 @@ describe('checklists', () => {
     await expect(sendChecklistToggle(client as never, 2, 'A', false, applyState, applyResponse)).rejects.toThrow('already answered');
   });
 });
+
+describe('buildQuestionSurface: Insert timestamp', () => {
+  const q = parseQuestion({
+    a2ui: [{}],
+    a2ui_prompt: { kind: 'question', mode: 'single', question: 'Q?', options: [{ id: 'A', label: 'Yes' }], other: true },
+  })!;
+  const ids = (m: unknown[]) =>
+    ((m[1] as { updateComponents: { components: { id: string; children?: string[] }[] } }).updateComponents.components);
+  it('adds the button between the field and Send only when asked', () => {
+    const on = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set(), timestamp: true }));
+    expect(on.find((c) => c.id === 'other-row')!.children).toEqual(['other', 'other-timestamp', 'other-send']);
+    const off = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set() }));
+    expect(off.find((c) => c.id === 'other-timestamp')).toBeUndefined();
+  });
+});

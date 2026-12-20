@@ -67,6 +67,15 @@ interface Entry {
   onChange?: (live: boolean) => void;
 }
 
+const entries = new WeakMap<HTMLVideoElement, Entry>();
+
+/** Where a pooled clip is now: a released clip, or one still waiting to seek to where it was, reports its saved position. */
+export function playbackTime(video: HTMLVideoElement): number {
+  const e = entries.get(video);
+  if (e?.saved && (!video.hasAttribute('src') || video.readyState < 1)) return e.saved.time;
+  return Number.isFinite(video.currentTime) ? video.currentTime : 0;
+}
+
 /** The clips holding a slot, least recently used first. */
 const live: Entry[] = [];
 /** The clips near the viewport waiting for a slot, in the order they asked. */
@@ -206,6 +215,8 @@ export function poolVideo(
   onChange?: (live: boolean) => void,
 ): VideoSlot {
   const e: Entry = { video, src, near: false, pinned: false, lent: false, live: false, waiting: false, released: false, saved: null, onChange };
+
+  entries.set(video, e);
 
   // A play from code on a clip without a src: it plays once the src is back. (The native controls of a clip without a
   // src don't play, and Chromium's keep the press to themselves: the player shows a play button of its own instead.)

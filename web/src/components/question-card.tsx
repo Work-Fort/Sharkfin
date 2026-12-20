@@ -12,9 +12,13 @@ import { parseMarkdown } from '../lib/markdown';
 import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { attachmentKind } from '../lib/attachments';
+import { MAX_NOTE_BYTES, clearNote, formatVideoTime, insertAtSelection, loadNote, noteLimit, saveNote } from '../lib/question-note';
+import { playbackTime } from '../lib/video-pool';
 import {
   ATTACHMENT_SCHEME,
   OTHER_FIELD_ID,
+  TIMESTAMP_ACTION,
+  otherLabel,
   PROMPT_MEDIA_ID,
   QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
@@ -202,7 +206,22 @@ export function QuestionCard(props: QuestionCardProps) {
     const a = props.attachments?.find((x) => x.id === id);
     return a ? (attachmentKind(a) === 'image' ? 'image' : 'video') : undefined;
   };
-  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen() }, kindOf), {
+  // One viewer for all of them, in the card's order: Next from the first shows the second in the first one's dialog.
+  const mediaIds = createMemo(() =>
+    [props.prompt.media, ...props.prompt.options.map(optionMediaId)].filter(
+      (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id)),
+    ),
+  );
+  // The unsent note (the free text answer), shared by the card's field and the viewer's: kept per message.
+  const [note, setNote] = createSignal(loadNote(props.messageId));
+  const hasNote = () => !checklist() && Boolean(props.prompt.other);
+  // How much of the limit the note uses: counted from 90%, and Send is off over it (the text is kept).
+  const limit = createMemo(() => noteLimit(note()));
+  const limitText = () =>
+    limit().over
+      ? `The note is ${-limit().left} bytes over the ${MAX_NOTE_BYTES} byte limit. Shorten it to send; the text is kept.`
+      : `${limit().left} bytes left in the note.`;
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
@@ -248,14 +267,56 @@ export function QuestionCard(props: QuestionCardProps) {
    */
   function GalleryActions(p: { attachmentId: string }) {
     const option = () => galleryOption(p.attachmentId);
+    // A video of a question that takes a note: the note is written beside it, as on the card.
+    const noteHere = () => hasNote() && allowed() && !response() && kindOf(p.attachmentId) === 'video';
+    let noteField: HTMLElement | undefined;
+    let noteFocused = false;
+    const fieldValue = () => nativeInput(noteField)?.value ?? note();
     const multi = () => props.prompt.mode === 'multi';
     const isChosen = () => {
       const o = option();
       return Boolean(o && chosen().has(o.id!));
     };
     return (
-      <Show when={!checklist() && (response() || (allowed() && option()))}>
+      <Show when={!checklist() && (response() || (allowed() && (option() || noteHere())))}>
         <div class="sf-gallery-actions" data-question-state={response() ? 'answered' : sending() ? 'sending' : 'open'}>
+          <Show when={!response() && noteHere()}>
+            <div class="sf-gallery-note">
+              <void-input
+                class="sf-gallery-note__field"
+                size="sm"
+                aria-label={otherLabel(props.prompt)}
+                placeholder={otherLabel(props.prompt)}
+                value={note()}
+                disabled={sending()}
+                ref={(el) => {
+                  noteField = el;
+                  el.addEventListener('void-input', (e) => changeNote((e as CustomEvent<{ value: string }>).detail.value, true));
+                  el.addEventListener('focusin', () => (noteFocused = true));
+                  // Typing is text, not the viewer's keys (play, seek, browse); Escape still closes it.
+                  el.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') return;
+                    e.stopPropagation();
+                    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                      e.preventDefault();
+                      void answer('other', { other_text: fieldValue() });
+                    }
+                  });
+                }}
+              />
+              <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
+                Insert timestamp
+              </void-button>
+              <void-button size="sm" disabled={sending() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
+                Send
+              </void-button>
+              <Show when={limit().show}>
+                <span class="sf-gallery-note__limit" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
+                  {limitText()}
+                </span>
+              </Show>
+            </div>
+          </Show>
           <Show
             when={!response()}
             fallback={
@@ -321,12 +382,6 @@ export function QuestionCard(props: QuestionCardProps) {
   // per attachment, so a rebuild of the surface never reloads them or closes their viewer.
   const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
   const videos = new Map<string, { node: HTMLElement; dispose: () => void }>();
-  // One viewer for all of them, in the card's order: Next from the first shows the second in the first one's dialog.
-  const mediaIds = createMemo(() =>
-    [props.prompt.media, ...props.prompt.options.map(optionMediaId)].filter(
-      (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id)),
-    ),
-  );
   const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => {
     for (const p of [...pictures.values(), ...videos.values()]) {
       const open = p.node.querySelector('dialog[open]');
@@ -339,6 +394,78 @@ export function QuestionCard(props: QuestionCardProps) {
     pictures.clear();
     videos.clear();
   });
+  /** The card's videos in its order. */
+  function videoIds(): string[] {
+    return mediaIds().filter((id) => kindOf(id) === 'video');
+  }
+  const noteModel = (text = note()) => ({ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: text } });
+  /** The text field the card shows, and the native input inside it. */
+  // The surface's own note field (not the viewer's, which can sit inside the surface's element too).
+  const cardField = () =>
+    [...(surface?.querySelectorAll<HTMLElement>('void-input') ?? []), ...(surface?.shadowRoot?.querySelectorAll<HTMLElement>('void-input') ?? [])].find(
+      (f) => !f.closest('.sf-gallery-note'),
+    ) ?? null;
+  const nativeInput = (field: Element | null | undefined): HTMLInputElement | null =>
+    !field ? null : field instanceof HTMLInputElement ? field : (field.shadowRoot?.querySelector('input') ?? field.querySelector('input'));
+  /** The card's text field an event came from (through the surface's shadow root, if it has one). */
+  const fieldIn = (e: Event): HTMLElement | undefined =>
+    e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-INPUT');
+  // Whether the card's field was ever focused (a caret to insert at), and the clip played or sought last.
+  let fieldTouched = false;
+  let cardSel: [number, number] | null = null;
+  let lastVideo: string | undefined;
+  /** The note changed (typed, or inserted): kept for a reload, and shown in the card's field. */
+  function changeNote(text: string, toCard: boolean): void {
+    setNote(text);
+    saveNote(props.messageId, text);
+    if (toCard) surface?.processPayload?.([noteModel(text)]);
+  }
+  /** The attachment whose time goes into the note, and the option ID to prefix it with, if any. */
+  function timestampSource(preferred?: string): { id: string; prefix: string } | undefined {
+    const ids = videoIds();
+    if (ids.length === 0) return undefined;
+    const id = preferred && ids.includes(preferred)
+      ? preferred
+      : ids.includes(props.prompt.media ?? '')
+        ? props.prompt.media!
+        : lastVideo && ids.includes(lastVideo)
+          ? lastVideo
+          : ids[0]!;
+    const option = props.prompt.options.find((o) => optionMediaId(o) === id);
+    return { id, prefix: ids.length > 1 && option && id !== props.prompt.media ? `${option.id} ` : '' };
+  }
+  /**
+   * Puts the time of a video at the caret of a field (the card's, or the viewer's), replacing the selection; at the end
+   * when the field was never focused. Leaves the field focused with the caret after it. Doesn't touch playback.
+   */
+  function insertTimestamp(input: HTMLInputElement | null, focused: boolean, preferred?: string, sel?: [number, number] | null): void {
+    const source = timestampSource(preferred);
+    const node = source ? videos.get(source.id)?.node.querySelector('video') : null;
+    if (!source || !node || !interactive()) return;
+    const stamp = source.prefix + formatVideoTime(playbackTime(node));
+    const text = input?.value ?? note();
+    // The caret as Insert timestamp was pressed (the press blurs the field, and its value sync can move the caret).
+    const at = sel && focused ? sel : focused && input ? [input.selectionStart ?? text.length, input.selectionEnd ?? text.length] : [text.length, text.length];
+    const next = insertAtSelection(text, at[0]!, at[1]!, stamp);
+    if (input) {
+      input.value = next.text;
+      input.focus();
+      input.setSelectionRange(next.caret, next.caret);
+    }
+    // The field elements keep their own value in step with the model.
+    for (const f of [cardField(), input?.getRootNode() instanceof ShadowRoot ? (input.getRootNode() as ShadowRoot).host : null]) {
+      if (f && 'value' in f) (f as HTMLInputElement).value = next.text;
+    }
+    changeNote(next.text, true);
+    fieldTouched = true;
+    const keep = () => {
+      if (!input || !input.isConnected) return;
+      input.focus();
+      input.setSelectionRange(next.caret, next.caret);
+    };
+    keep();
+    requestAnimationFrame(keep);
+  }
   /** The caption of a card video: the question for its own, "A: label" for an option's. */
   function mediaCaption(componentId: string): string {
     if (componentId === PROMPT_MEDIA_ID) return props.prompt.question;
@@ -494,8 +621,47 @@ export function QuestionCard(props: QuestionCardProps) {
         });
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
+          if (detail.name === TIMESTAMP_ACTION) {
+            insertTimestamp(nativeInput(cardField()), fieldTouched, undefined, cardSel);
+            return;
+          }
           void answer(detail.name, detail.context ?? {});
         });
+        // Typing in the note: kept as a draft, and what the viewer's field shows.
+        const typed = (e: Event) => {
+          const t = fieldIn(e);
+          if (!t) return;
+          const value = (e as CustomEvent<{ value?: string }>).detail?.value ?? (t as HTMLInputElement).value ?? '';
+          if (value !== note()) changeNote(value, false);
+        };
+        el.addEventListener('void-input', typed);
+        el.addEventListener('void-change', typed);
+        // The caret as Insert timestamp is pressed, before the press blurs the note.
+        for (const type of ['pointerdown', 'mousedown']) {
+          el.addEventListener(
+            type,
+            (e) => {
+              const b = e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-BUTTON');
+              const i = b?.textContent?.trim() === 'Insert timestamp' ? nativeInput(cardField()) : null;
+              if (i && i.selectionStart !== null) cardSel = [i.selectionStart, i.selectionEnd ?? i.selectionStart];
+            },
+            true,
+          );
+        }
+        el.addEventListener('focusin', (e) => {
+          if (fieldIn(e)) fieldTouched = true;
+        });
+        // The clip played or sought last, for a note on options with videos.
+        for (const type of ['play', 'seeked']) {
+          host.addEventListener(
+            type,
+            (e) => {
+              const id = [...videos].find(([, v]) => v.node.contains(e.target as Node))?.[0];
+              if (id) lastVideo = id;
+            },
+            true,
+          );
+        }
         // Enter in the Other field sends it, as its Send button does (same guards and validation).
         el.addEventListener('void-a2ui-submit', (e) => {
           const detail = (e as CustomEvent<VoidA2uiSubmitDetail>).detail;
@@ -506,7 +672,7 @@ export function QuestionCard(props: QuestionCardProps) {
         surface = el;
         applied = payload();
         inertIds = controlTextIds(applied);
-        el.payload = applied;
+        el.payload = note() ? [...applied, noteModel()] : applied;
         host.appendChild(el);
         void Promise.resolve(el.updateComplete).then(() => {
           setReady(true);
@@ -537,7 +703,9 @@ export function QuestionCard(props: QuestionCardProps) {
             version: 'v0.9',
             updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: `/items/${id}`, value },
           }));
-      surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p, ...kept];
+      surface.payload = [{ version: 'v0.9', deleteSurface: { surfaceId: QUESTION_SURFACE_ID } }, ...p, ...kept, ...(note() ? [noteModel()] : [])];
+      fieldTouched = false;
+      cardSel = null;
       const shown = surface;
       void Promise.resolve(shown.updateComplete).then(() => {
         for (const v of playing) if (v.isConnected && v.paused) void Promise.resolve(v.play()).catch(() => {});
@@ -546,6 +714,19 @@ export function QuestionCard(props: QuestionCardProps) {
       });
     },
   );
+
+  // Answered by this person elsewhere (another tab): the note is no longer wanted. Someone else's answer leaves the
+  // unsent note, shown on the locked card.
+  createEffect(
+    () => response(),
+    (r) => {
+      if (!r || !props.currentUsername || r.responder !== props.currentUsername) return;
+      clearNote(props.messageId);
+      setNote('');
+    },
+  );
+  // The note of a card someone else answered: kept, shown and copyable, labelled as not sent.
+  const unsent = () => (response() && note().trim() !== '' ? note() : '');
 
   // Not reactive state: setSending(true) is only seen after the next flush, and a second
   // action dispatched before then (a double click) must still be refused.
@@ -560,6 +741,10 @@ export function QuestionCard(props: QuestionCardProps) {
       setError(req.error);
       return;
     }
+    if (name === 'other' && noteLimit(req.otherText ?? '').over) {
+      setError(limitText());
+      return;
+    }
     answering = true;
     // Answered from the open gallery: its button is about to be disabled and then swapped for the badge. Not every
     // viewer keeps focus when a focused child goes (a video's, a caption lent to another picture's viewer), so focus
@@ -570,12 +755,23 @@ export function QuestionCard(props: QuestionCardProps) {
     try {
       const res = await props.onAnswer(props.messageId, req);
       if (checklist()) {
-        // A note leaves the checklist open: clear the field for the next one.
-        surface?.processPayload?.([{ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: '' } }]);
-        if (res?.conflict) setError('This checklist is already closed.');
+        if (res?.conflict) {
+          // Not accepted: the note stays in the field.
+          setError('This checklist is already closed.');
+        } else {
+          // A note leaves the checklist open: clear the field and its draft for the next one.
+          clearNote(props.messageId);
+          setNote('');
+          surface?.processPayload?.([noteModel('')]);
+        }
       } else {
         if (res?.response) setWon(res.response);
         if (res?.conflict) setError('Someone else answered first.');
+        // Only this person's own accepted answer clears the note; after a conflict it stays, shown as not sent.
+        if (res?.response && !res.conflict) {
+          clearNote(props.messageId);
+          setNote('');
+        }
       }
     } catch (err) {
       setError(errorText(err, checklist()));
@@ -607,8 +803,16 @@ export function QuestionCard(props: QuestionCardProps) {
   }
   /** Sets the boxes' disabled state, which a payload rebuild alone doesn't change (e.g. on lock). */
   function syncDisabled(): void {
-    if (!checklist() || !surface) return;
+    if (!surface) return;
     const roots: ParentNode[] = [surface, ...(surface.shadowRoot ? [surface.shadowRoot] : [])];
+    // The note's Send is off while the note is over the limit (the text is kept).
+    for (const root of roots) {
+      // The note's Send is the last button (an option is drawn "A: Send", and the options come first).
+      const sends = [...root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')].filter((b) => b.textContent?.trim() === 'Send');
+      const send = sends[sends.length - 1];
+      if (send) send.disabled = limit().over;
+    }
+    if (!checklist()) return;
     for (const root of roots) {
       for (const box of root.querySelectorAll<HTMLElement & { disabled: boolean }>(`void-checkbox[data-component-id^="${CHECKLIST_ITEM_PREFIX}"]`)) {
         box.disabled = itemDisabled(checklistItemId(props.prompt, box.getAttribute('data-component-id')));
@@ -616,7 +820,7 @@ export function QuestionCard(props: QuestionCardProps) {
     }
   }
   createEffect(
-    () => ({ i: interactive(), p: pending() }),
+    () => ({ i: interactive(), p: pending(), o: limit().over }),
     () => syncDisabled(),
   );
   /** Puts a box back to the stored state (a refused or failed tick). */
@@ -712,6 +916,17 @@ export function QuestionCard(props: QuestionCardProps) {
               : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
             </p>
           )}
+        </Show>
+        <Show when={props.prompt.other && interactive() && limit().show}>
+          <p class="sf-question__note" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
+            {limitText()}
+          </p>
+        </Show>
+        <Show when={unsent()}>
+          <div class="sf-question__unsent" data-unsent-note>
+            <span class="sf-question__note">Your note was not sent:</span>
+            <textarea class="sf-question__unsent-text" readonly rows={3} aria-label="Your note was not sent" value={unsent()} />
+          </div>
         </Show>
         <Show when={error()}>
           <p class="sf-question__error" role="alert">

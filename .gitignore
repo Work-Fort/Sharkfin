@@ -21,3 +21,4 @@ web/.__mf__temp/
 
 # Screenshots (Playwright, debug)
 *.png
+/test-results/

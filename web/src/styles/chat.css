@@ -806,6 +806,12 @@ void-image > :is(void-image-header, void-image-caption) {
 .sf-viewer-caption__row > .sf-gallery-actions {
   flex: none;
 }
+.sf-viewer-caption__row:has(.sf-gallery-note) {
+  flex-wrap: wrap;
+}
+.sf-viewer-caption__row > .sf-gallery-actions:has(.sf-gallery-note) {
+  flex: 1 1 100%;
+}
 .sf-gallery-actions {
   display: flex;
   flex-wrap: wrap;
@@ -813,6 +819,29 @@ void-image > :is(void-image-header, void-image-caption) {
   justify-content: flex-end;
   gap: var(--void-space-xs);
   margin-inline-start: auto;
+}
+/* The note beside a video in the viewer: the field, Insert timestamp and Send; it wraps rather than squeezing the field. */
+.sf-gallery-note {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--void-space-xs);
+  min-inline-size: 0;
+}
+.sf-gallery-note__field {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+.sf-gallery-note__limit {
+  flex-basis: 100%;
+  text-align: end;
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+.sf-gallery-note__limit[data-over='true'] {
+  color: var(--void-color-error, var(--void-color-text));
 }
 .sf-gallery-actions__check {
   inline-size: 1em;
@@ -1734,8 +1763,26 @@ void-compose-input-suggestions > void-option[active] {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
 }
-.sf-question__error {
+.sf-question__error,
+.sf-question__note[data-over='true'] {
   color: var(--void-color-error, var(--void-color-text));
+}
+.sf-question__unsent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+}
+.sf-question__unsent-text {
+  box-sizing: border-box;
+  inline-size: 100%;
+  resize: vertical;
+  padding: var(--void-space-xs) var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm);
+  background: var(--void-color-surface);
+  color: var(--void-color-text);
+  font: inherit;
+  font-size: var(--void-text-sm);
 }
 /* Markdown in a question and its options (#sharkfin#1460): the chips and links of a message, kept inline so an
    option's text stays on its button's line. */
