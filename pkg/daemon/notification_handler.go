@@ -49,6 +49,10 @@ type notificationPayload struct {
 	// Attachments are metadata only (no URLs) to keep watch output lean;
 	// clients fetch URLs on demand.
 	Attachments []attachmentBrief `json:"attachments,omitempty"`
+	// CardAction is the message's a2ui_card_action object (set on the reply
+	// a person's card action posts). Only this object is forwarded, never
+	// the A2UI surface, to keep watch output lean.
+	CardAction map[string]any `json:"a2ui_card_action,omitempty"`
 }
 
 // dismissPayload tells mobile/client subscribers to clear already-delivered
@@ -554,8 +558,30 @@ func classifyNotificationForMode(store domain.Store, msg domain.MessageEvent, us
 	n, chID := classifyNotificationUrgency(store, msg, username, identityID, mode, wantFull)
 	if n != nil {
 		n.Sound = notificationSoundFor(n.Urgency)
+		n.CardAction = cardActionFromMetadata(msg.Metadata)
 	}
 	return n, chID
+}
+
+// cardActionFromMetadata returns the a2ui_card_action object of a message's
+// metadata JSON, or nil when absent or not an object.
+func cardActionFromMetadata(metadata *string) map[string]any {
+	if metadata == nil || *metadata == "" {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil {
+		return nil
+	}
+	raw, ok := obj[domain.CardActionKey]
+	if !ok {
+		return nil
+	}
+	var action map[string]any
+	if err := json.Unmarshal(raw, &action); err != nil || len(action) == 0 {
+		return nil
+	}
+	return action
 }
 
 // storedNotifyMode returns the identity's stored notification mode for

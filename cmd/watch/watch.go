@@ -59,6 +59,9 @@ type Notification struct {
 	UpToID int64 `json:"up_to_id,omitempty"`
 	// Attachments carry metadata only; fetch with `sharkfin attachment get`.
 	Attachments []media.TagInfo `json:"attachments,omitempty"`
+	// A2UICardAction is the a2ui_card_action object of the reply a person's
+	// card action posted (message_id, seq, revision, name, action_id, text).
+	A2UICardAction map[string]any `json:"a2ui_card_action,omitempty"`
 }
 
 type watchOptions struct {
