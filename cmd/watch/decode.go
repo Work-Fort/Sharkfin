@@ -72,8 +72,9 @@ type wireNotification struct {
 	UpToID      flexInt64        `json:"up_to_id"`
 	Attachments []wireAttachment `json:"attachments"`
 	Metadata    *struct {
-		Seq         *flexInt64       `json:"seq"`
-		Attachments []wireAttachment `json:"attachments"`
+		Seq            *flexInt64       `json:"seq"`
+		Attachments    []wireAttachment `json:"attachments"`
+		A2UICardAction map[string]any   `json:"a2ui_card_action"`
 	} `json:"metadata"`
 }
 
@@ -108,6 +109,7 @@ func DecodeNotification(data []byte) (Notification, error) {
 		if atts == nil {
 			atts = w.Metadata.Attachments
 		}
+		n.A2UICardAction = w.Metadata.A2UICardAction
 	}
 	if seq != nil {
 		n.Seq = int64(*seq)

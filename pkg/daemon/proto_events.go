@@ -41,7 +41,7 @@ func idString(id int64) string { return strconv.FormatInt(id, 10) }
 
 // notificationToProto converts a notification frame to
 // workfort.common.v1.Notification: the id becomes a decimal string, sent_at a
-// Timestamp, and seq / attachments move into metadata.
+// Timestamp, and seq / attachments / a2ui_card_action move into metadata.
 func notificationToProto(p notificationPayload) (*commonv1.Notification, error) {
 	n := &commonv1.Notification{
 		Id:          idString(p.ID),
@@ -80,6 +80,13 @@ func notificationToProto(p notificationPayload) (*commonv1.Notification, error) 
 			}})
 		}
 		fields["attachments"] = structpb.NewListValue(&structpb.ListValue{Values: list})
+	}
+	if len(p.CardAction) > 0 {
+		action, err := structpb.NewStruct(p.CardAction)
+		if err != nil {
+			return nil, fmt.Errorf("notification %s: %w", domain.CardActionKey, err)
+		}
+		fields[domain.CardActionKey] = structpb.NewStructValue(action)
 	}
 	if len(fields) > 0 {
 		n.Metadata = &structpb.Struct{Fields: fields}

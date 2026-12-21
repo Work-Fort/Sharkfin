@@ -65,3 +65,18 @@ func TestDecodeNotificationRejectsBadID(t *testing.T) {
 		t.Fatal("expected error for non-numeric id")
 	}
 }
+
+func TestDecodeNotificationCardAction(t *testing.T) {
+	raw := `{"id":"5","channel":"design","metadata":{"seq":2,"a2ui_card_action":{"message_id":1,"seq":1,"revision":1,"name":"approve","action_id":3,"text":"fixed"}}}`
+	n, err := DecodeNotification([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.A2UICardAction["name"] != "approve" || n.A2UICardAction["action_id"] != float64(3) {
+		t.Fatalf("a2ui_card_action: %+v", n.A2UICardAction)
+	}
+	n, err = DecodeNotification([]byte(`{"id":"6","metadata":{"seq":1}}`))
+	if err != nil || n.A2UICardAction != nil {
+		t.Fatalf("plain notification: %+v %v", n.A2UICardAction, err)
+	}
+}
