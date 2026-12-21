@@ -48,6 +48,55 @@ describe('runtimeDetails', () => {
     expect(runtimeDetails({}, { model: 'model-b' })?.source).toBe('current');
   });
 
+  it('shows the requested model beside an alias, never as the one that ran', () => {
+    const alias = { model: 'opus', requested_model: 'claude-opus-5-5', provider: 'provider-a' };
+    expect(runtimeDetails(alias, undefined)?.rows).toEqual([
+      { label: 'Model', value: 'opus' },
+      { label: 'Requested', value: 'claude-opus-5-5' },
+      { label: 'Provider', value: 'provider-a' },
+    ]);
+  });
+
+  it('shows the resolved model in the Model row when the provider reported one', () => {
+    const resolved = { model: 'opus', requested_model: 'claude-opus-5-5', resolved_model: 'claude-opus-5-5-20261201' };
+    expect(runtimeDetails(resolved, undefined)?.rows).toEqual([
+      { label: 'Model', value: 'claude-opus-5-5-20261201' },
+      { label: 'Requested', value: 'claude-opus-5-5' },
+    ]);
+    expect(runtimeDetails({ resolved_model: 'claude-opus-5-5' }, undefined)?.rows).toEqual([
+      { label: 'Model', value: 'claude-opus-5-5' },
+    ]);
+  });
+
+  it('leaves out the Requested row when it matches the Model row', () => {
+    expect(runtimeDetails({ model: 'claude-opus-5-5', requested_model: 'claude-opus-5-5' }, undefined)?.rows).toEqual([
+      { label: 'Model', value: 'claude-opus-5-5' },
+    ]);
+    expect(
+      runtimeDetails({ model: 'opus', requested_model: 'claude-opus-5-5', resolved_model: 'claude-opus-5-5' }, undefined)
+        ?.rows,
+    ).toEqual([{ label: 'Model', value: 'claude-opus-5-5' }]);
+  });
+
+  it('compares the live model by its effective value, and names a changed requested model', () => {
+    const recorded = { model: 'opus', requested_model: 'claude-opus-5-5' };
+    const same = runtimeDetails(recorded, { model: 'opus', requested_model: 'claude-opus-5-5' });
+    expect(same?.currentModel).toBeUndefined();
+    expect(same?.currentRequested).toBeUndefined();
+    // The provider now reports the version the alias resolved to: that is the live model.
+    const resolved = runtimeDetails(recorded, { ...recorded, resolved_model: 'claude-opus-5-6' });
+    expect(resolved?.currentModel).toBe('claude-opus-5-6');
+    expect(resolved?.currentRequested).toBeUndefined();
+    // Same alias, different requested model.
+    const requested = runtimeDetails(recorded, { model: 'opus', requested_model: 'claude-opus-5-6' });
+    expect(requested?.currentModel).toBe('opus');
+    expect(requested?.currentRequested).toBe('claude-opus-5-6');
+    // A resolved recorded model equal to the live alias's effective value is no change.
+    expect(
+      runtimeDetails({ resolved_model: 'claude-opus-5-5', model: 'opus' }, { model: 'claude-opus-5-5' })?.currentModel,
+    ).toBeUndefined();
+  });
+
   it('ignores values that are not text', () => {
     expect(runtimeDetails({ model: { a: 1 }, provider: 3, harness: '  ', runtime: null }, undefined)).toBeUndefined();
     expect(runtimeDetails('nope', null)).toBeUndefined();

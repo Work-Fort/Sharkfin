@@ -21,8 +21,12 @@ const (
 )
 
 // IdentityMetadataFields are the only keys allowed in identity metadata.
+// model is what the session reports (may be an alias); requested_model is the
+// full model the agent was launched with; resolved_model is the versioned ID
+// the provider reported, set only when that evidence exists.
 var IdentityMetadataFields = []string{
-	"model", "provider", "harness", "harness_version", "runtime", "adjutant_version", "label",
+	"model", "requested_model", "resolved_model",
+	"provider", "harness", "harness_version", "runtime", "adjutant_version", "label",
 }
 
 // ErrInvalidIdentityMetadata is wrapped by every metadata validation error.

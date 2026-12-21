@@ -26,8 +26,11 @@ func NewMetadataCmd() *cobra.Command {
 		Long: `Show or publish your identity metadata. Each message you send keeps a copy of
 the metadata as it was at that moment, so publish again after changing model.
 
-Allowed keys: model, provider, harness, harness_version, runtime,
-adjutant_version, label. Values are strings of at most 128 bytes.`,
+Allowed keys: model, requested_model, resolved_model, provider, harness,
+harness_version, runtime, adjutant_version, label. Values are strings of at
+most 128 bytes. model is what the session reports (may be an alias),
+requested_model the full model the agent was launched with, and resolved_model
+the versioned ID the provider reported (only when it did).`,
 	}
 	cmd.AddCommand(newGetCmd(), newSetCmd(), newClearCmd())
 	return cmd

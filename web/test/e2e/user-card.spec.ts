@@ -144,6 +144,41 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+// requested_model and resolved_model (#sharkfin#2528): an alias model shows the requested one beside it.
+for (const theme of ['dark', 'light'] as const) {
+  test(`card shows the requested model beside an alias (${theme})`, async ({ page }, testInfo) => {
+    const messages = `/api/v1/channels/${CHANNEL}/messages`;
+    const alias = { ...LIVE, model: 'opus', requested_model: 'claude-opus-5-5' };
+    const full = { ...LIVE, model: 'claude-opus-5-5' };
+    // A person's message between them starts a new group, so each agent message has its avatar.
+    const admin = `Bearer ${getConfig().adminToken}`;
+    await api('POST', messages, admin, { body: `before alias ${theme}` });
+    await api('POST', messages, AGENT, { body: `alias model ${theme}`, metadata: { sender_metadata: alias } });
+    await api('POST', messages, admin, { body: `before full ${theme}` });
+    await api('POST', messages, AGENT, { body: `full model ${theme}`, metadata: { sender_metadata: full } });
+    await setLive(alias);
+    await open(page, theme);
+    await page.evaluate(() => document.fonts.ready);
+    const card = page.locator('.sf-user-card');
+    const surface = page.locator('void-hover-card-content:popover-open');
+    for (const [kind, want] of [
+      ['alias', ['opus', 'claude-opus-5-5', 'provider-a', 'harness-a 2.1.0', 'adjutant-acp (Adjutant 0.9.0)']],
+      ['full', ['claude-opus-5-5', 'provider-a', 'harness-a 2.1.0', 'adjutant-acp (Adjutant 0.9.0)']],
+    ] as const) {
+      await page.locator('.sf-msg', { hasText: `${kind} model ${theme}` }).locator('.sf-msg__avatar').hover();
+      await expect(card).toBeVisible();
+      await expect(card.locator('dt')).toHaveText(
+        kind === 'alias' ? ['Model', 'Requested', 'Provider', 'Harness', 'Runtime'] : ['Model', 'Provider', 'Harness', 'Runtime'],
+      );
+      await expect(card.locator('dd')).toHaveText([...want]);
+      await page.waitForTimeout(400);
+      await surface.screenshot({ path: testInfo.outputPath(`model-${kind}-${theme}.png`) });
+      await page.mouse.move(0, 0);
+      await expect(card).toHaveCount(0);
+    }
+  });
+}
+
 test('author name opens the card, and unrecorded metadata is labelled current', async ({ page }) => {
   await open(page);
   const card = page.locator('.sf-user-card');
