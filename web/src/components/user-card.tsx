@@ -82,8 +82,12 @@ export function UserCard(props: UserCardProps) {
                 )}
               </For>
             </dl>
-            <Show when={d().currentModel}>
-              {(model) => <div class="sf-user-card__current">Currently: {model()}</div>}
+            <Show when={d().currentModel || d().currentRequested}>
+              <div class="sf-user-card__current">
+                Currently: {[d().currentModel, d().currentRequested && `requested ${d().currentRequested}`]
+                  .filter(Boolean)
+                  .join(', ')}
+              </div>
             </Show>
           </div>
         )}

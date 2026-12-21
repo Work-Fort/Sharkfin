@@ -8,7 +8,12 @@ export type PresenceState = "active" | "idle" | "waking" | "working" | (string &
  * The server accepts only the named keys; readers should tolerate others.
  */
 export interface UserMetadata {
+  /** What the session reports; may be an alias such as `opus`. */
   model?: string;
+  /** The full model the agent was launched with, e.g. `claude-opus-5-5`. */
+  requested_model?: string;
+  /** The versioned model ID the provider reported, set only when it did. */
+  resolved_model?: string;
   provider?: string;
   harness?: string;
   harness_version?: string;

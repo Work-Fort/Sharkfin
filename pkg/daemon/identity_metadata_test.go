@@ -336,3 +336,26 @@ func TestReadsIncludeMessageMetadata(t *testing.T) {
 	require.False(t, isErr, text)
 	checkAll("mcp history", []byte(text))
 }
+
+// requested_model and resolved_model are published beside model (#sharkfin#2528)
+// and copied into each message's sender_metadata like the other keys.
+func TestModelVersionMetadata(t *testing.T) {
+	e := newMetadataEnv(t)
+	put := `{"model":"opus","requested_model":"claude-opus-5-5"}`
+	rec := e.http(http.MethodPut, "/api/v1/me/metadata", put)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = e.http(http.MethodPatch, "/api/v1/me/metadata", `{"resolved_model":"claude-opus-5-5-20261201"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	all := `{"model":"opus","requested_model":"claude-opus-5-5","resolved_model":"claude-opus-5-5-20261201"}`
+	require.JSONEq(t, `{"username":"alice","metadata":`+all+`}`, rec.Body.String())
+
+	for name, send := range e.sendPaths() {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, send(name+"-live", ""))
+			require.Empty(t, send(name+"-own", `{"sender_metadata":{"model":"sonnet","requested_model":"claude-sonnet-5-5"}}`))
+			got := e.stored()
+			require.JSONEq(t, `{"sender_metadata":`+all+`}`, *got[name+"-live"])
+			require.JSONEq(t, `{"sender_metadata":{"model":"sonnet","requested_model":"claude-sonnet-5-5"}}`, *got[name+"-own"])
+		})
+	}
+}

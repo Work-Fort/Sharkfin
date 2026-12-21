@@ -146,6 +146,20 @@ describe('sender card', () => {
     expect(rows(card).Model).toBe('model-a');
   });
 
+  it('shows the requested model under an alias model, and a changed live requested model', async () => {
+    const alias = { model: 'opus', requested_model: 'claude-opus-5-5', provider: 'provider-a' };
+    const { el, client } = await setup({ metadata: alias }, { metadata: { sender_metadata: alias } });
+    const { card } = await openFromAvatar(el);
+    expect(rows(card)).toEqual({ Model: 'opus', Requested: 'claude-opus-5-5', Provider: 'provider-a' });
+    expect(Object.keys(rows(card))).toEqual(['Model', 'Requested', 'Provider']);
+    expect(card.textContent).not.toContain('Currently:');
+
+    client._emit('user.updated', { username: 'helper', metadata: { model: 'opus', requested_model: 'claude-opus-5-6' } });
+    expect(card.querySelector('.sf-user-card__current')?.textContent?.trim()).toBe(
+      'Currently: opus, requested claude-opus-5-6',
+    );
+  });
+
   it('updates while open on user.updated and presence events', async () => {
     const { el, client } = await setup({ metadata: recorded }, { metadata: { sender_metadata: recorded } });
     const { card } = await openFromAvatar(el);

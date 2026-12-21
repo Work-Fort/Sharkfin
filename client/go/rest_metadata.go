@@ -15,8 +15,8 @@ func (c *RESTClient) GetMyMetadata(ctx context.Context) (map[string]any, error) 
 
 // SetMyMetadata replaces the caller's identity metadata and returns the
 // result. An empty or nil map clears it. The server accepts only the string
-// keys model, provider, harness, harness_version, runtime, adjutant_version
-// and label.
+// keys model, requested_model, resolved_model, provider, harness,
+// harness_version, runtime, adjutant_version and label.
 func (c *RESTClient) SetMyMetadata(ctx context.Context, metadata map[string]any) (map[string]any, error) {
 	if metadata == nil {
 		metadata = map[string]any{}
