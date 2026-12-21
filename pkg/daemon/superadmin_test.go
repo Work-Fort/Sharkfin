@@ -127,7 +127,7 @@ func TestSuperAdminBootstrapAndProtectionInvariants(t *testing.T) {
 	// Spoofing a stored super_admin username with a mismatched AuthID must STILL be rejected.
 	spoofCoowner := auth.Identity{ID: "uuid-attacker", Username: "coowner", Type: "user", AuthMethod: "oidc"}
 	_, _, err = provisionCaller(auth.ContextWithIdentity(t.Context(), spoofCoowner), store, polRel, boot)
-	require.ErrorIs(t, err, errForbidden)
+	require.ErrorIs(t, err, domain.ErrIdentityConflict)
 
 	// 3. Admin ("infra") CANNOT modify/demote/escalate/type-edit/revoke-sessions for any super_admin, nor delete/revoke super_admin role.
 	require.Equal(t, http.StatusForbidden, doReq(http.MethodPut, "/api/v1/admin/identities/owner/role", `{"role":"user"}`, infraAuth).Code)

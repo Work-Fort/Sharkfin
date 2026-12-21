@@ -33,7 +33,7 @@ func TestNotificationSubscribe_CarriesCardAction(t *testing.T) {
 	replayActionID := out["action_id"]
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: c.asker.ID, Username: "asker", Type: "agent"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: c.asker.AuthID, Username: "asker", Type: "agent"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()

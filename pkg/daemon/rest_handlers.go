@@ -36,6 +36,10 @@ func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, po
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return auth.Identity{}, nil
 		}
+		if errors.Is(err, domain.ErrIdentityConflict) {
+			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			return auth.Identity{}, nil
+		}
 		log.Error("rest: identity provisioning", "err", err)
 		http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 		return auth.Identity{}, nil

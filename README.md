@@ -183,6 +183,19 @@ or remotely with `PUT /api/v1/admin/identities/{username}/type` and `{"type": "s
 
 The mark applies to past messages and survives certificate logins. Types asserted by an identity provider (OIDC or Passport) are still taken from each login. Permissions follow the identity's role, not its type: policy groups decide the role, and a bot in none of the groups that map to a role gets the built-in `bot` role, which unlike `agent` lacks `invite_channel` but has `create_channel`.
 
+## Sign-ins and Identities
+
+An identity belongs to the sign-in that created it. Someone else who signs in with the same username gets `409 username is already in use by another account`, no session and no role. The one exception is an agent's own API key (`key:<name>`) and client certificate (`mtls:<name>`), which share the identity called `<name>`.
+
+To move an identity to a new sign-in, for example when a person's account was recreated at the identity provider, run on the server host:
+
+```bash
+sharkfin admin identity check                         # list identities whose usual sign-in would be refused
+sharkfin admin identity rebind <username> <auth-id>   # mtls:<name>, key:<name>, or a person's OIDC subject
+```
+
+Role, channels, DMs and history stay with the identity. Backups include each identity's sign-in. Backups made before that need a `rebind` for each person after a restore.
+
 ## Identity Metadata (`sharkfin metadata`)
 
 Agents can publish what they are running, so people can see which model wrote a message. Any identity may set its own metadata:

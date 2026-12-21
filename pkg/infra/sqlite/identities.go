@@ -2,76 +2,139 @@
 package sqlite
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"fmt"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/charmbracelet/log"
 )
 
+// maxUpsertAttempts bounds retries when sign-ins for one name race.
+const maxUpsertAttempts = 5
+
+// UpsertIdentity finds the identity for authID and refreshes its profile, or
+// creates it. A username never links a new authID to an existing identity,
+// except between the key and the certificate of the same agent; any other
+// clash returns domain.ErrIdentityConflict and changes nothing.
 func (s *Store) UpsertIdentity(authID, username, displayName, identityType, role string) (*domain.Identity, error) {
+	for range maxUpsertAttempts {
+		id, err := s.tryUpsertIdentity(authID, username, displayName, identityType, role)
+		if err != nil {
+			return nil, err
+		}
+		if id != "" {
+			return s.GetIdentityByID(id)
+		}
+	}
+	return nil, fmt.Errorf("upsert identity %s: too many concurrent sign-ins", username)
+}
+
+// tryUpsertIdentity returns "" when a concurrent sign-in changed the row first.
+func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, role string) (string, error) {
+	// otherAuthID also matches the row, for the key and certificate of one agent.
+	otherAuthID := domain.OtherAgentAuthID(authID, username)
+	if otherAuthID == "" {
+		otherAuthID = authID
+	}
+
+	var holder domain.Identity
+	err := s.db.QueryRow("SELECT id, COALESCE(auth_id, ''), username, type FROM identities WHERE username = ?", username).
+		Scan(&holder.ID, &holder.AuthID, &holder.Username, &holder.Type)
+	if err != nil && err != sql.ErrNoRows {
+		return "", fmt.Errorf("upsert identity lookup by username: %w", err)
+	}
+	if err == nil && !holder.AllowsSignIn(authID) {
+		return "", fmt.Errorf("upsert identity: %w", domain.ErrIdentityConflict)
+	}
+
+	existingID := holder.ID
+	if existingID == "" {
+		err := s.db.QueryRow("SELECT id FROM identities WHERE auth_id = ?", authID).Scan(&existingID)
+		if err != nil && err != sql.ErrNoRows {
+			return "", fmt.Errorf("upsert identity lookup by auth_id: %w", err)
+		}
+	}
+
+	if existingID != "" {
+		res, err := s.db.Exec(`
+			UPDATE identities
+			SET auth_id = ?, username = ?, display_name = ?, type = ?
+			WHERE id = ? AND (auth_id = ? OR (auth_id = ? AND type <> 'user'))
+		`, authID, username, displayName, identityType, existingID, authID, otherAuthID)
+		if err != nil {
+			return "", fmt.Errorf("upsert identity update: %w", err)
+		}
+		return idIfChanged(res, existingID)
+	}
+
 	if role == "" {
 		role = "user"
 	}
 	var count int
-	s.db.QueryRow("SELECT COUNT(*) FROM identities").Scan(&count)
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM identities").Scan(&count); err != nil {
+		return "", fmt.Errorf("upsert identity count: %w", err)
+	}
 	if count == 0 {
 		role = "admin"
 	} else if identityType == "service" && role != "admin" {
 		role = "bot"
 	}
-
-	// 1. Look up existing identity by auth_id.
-	var existingID string
-	err := s.db.QueryRow("SELECT id FROM identities WHERE auth_id = ?", authID).Scan(&existingID)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, fmt.Errorf("upsert identity lookup by auth_id: %w", err)
+	newID, err := newIdentityID()
+	if err != nil {
+		return "", err
 	}
-
-	// 2. If not found by auth_id, try by username.
-	if err == sql.ErrNoRows {
-		err = s.db.QueryRow("SELECT id FROM identities WHERE username = ?", username).Scan(&existingID)
-		if err != nil && err != sql.ErrNoRows {
-			return nil, fmt.Errorf("upsert identity lookup by username: %w", err)
-		}
-	}
-
-	if existingID != "" {
-		// Found existing identity — check if auth_id changed.
-		var oldAuthID sql.NullString
-		s.db.QueryRow("SELECT auth_id FROM identities WHERE id = ?", existingID).Scan(&oldAuthID)
-		if oldAuthID.Valid && oldAuthID.String != authID {
-			log.Warn("identity auth_id changed", "internal_id", existingID, "old_auth_id", oldAuthID.String, "new_auth_id", authID)
-		}
-
-		_, err = s.db.Exec(`
-			UPDATE identities
-			SET auth_id = ?, username = ?, display_name = ?, type = ?
-			WHERE id = ?
-		`, authID, username, displayName, identityType, existingID)
-		if err != nil {
-			return nil, fmt.Errorf("upsert identity update: %w", err)
-		}
-		return s.GetIdentityByID(existingID)
-	}
-
-	// Not found — generate a new internal UUID and INSERT.
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		return nil, fmt.Errorf("upsert identity generate id: %w", err)
-	}
-	newID := hex.EncodeToString(buf)
-
-	_, err = s.db.Exec(`
+	res, err := s.db.Exec(`
 		INSERT INTO identities (id, auth_id, username, display_name, type, role)
-		VALUES (?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
 	`, newID, authID, username, displayName, identityType, role)
 	if err != nil {
-		return nil, fmt.Errorf("upsert identity insert: %w", err)
+		return "", fmt.Errorf("upsert identity insert: %w", err)
 	}
-	return s.GetIdentityByID(newID)
+	return idIfChanged(res, newID)
+}
+
+func idIfChanged(res sql.Result, id string) (string, error) {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", fmt.Errorf("upsert identity: %w", err)
+	}
+	if n == 0 {
+		return "", nil
+	}
+	return id, nil
+}
+
+// RebindIdentity links username's identity to a new auth ID and returns the
+// previous one. Only the admin CLI calls it.
+func (s *Store) RebindIdentity(username, authID string) (string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var id, oldAuthID string
+	err = tx.QueryRow("SELECT id, COALESCE(auth_id, '') FROM identities WHERE username = ?", username).Scan(&id, &oldAuthID)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("identity not found: %s", username)
+	}
+	if err != nil {
+		return "", fmt.Errorf("rebind identity: %w", err)
+	}
+	var other string
+	err = tx.QueryRow("SELECT username FROM identities WHERE auth_id = ? AND id <> ?", authID, id).Scan(&other)
+	if err == nil {
+		return "", fmt.Errorf("auth ID %q already belongs to identity %q", authID, other)
+	}
+	if err != sql.ErrNoRows {
+		return "", fmt.Errorf("rebind identity: %w", err)
+	}
+	if _, err := tx.Exec("UPDATE identities SET auth_id = ? WHERE id = ?", authID, id); err != nil {
+		return "", fmt.Errorf("rebind identity: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit identity rebind: %w", err)
+	}
+	return oldAuthID, nil
 }
 
 func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {

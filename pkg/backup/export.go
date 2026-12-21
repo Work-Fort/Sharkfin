@@ -29,6 +29,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 			Password: "", // Passport owns credentials now
 			Role:     ident.Role,
 			Type:     ident.Type,
+			AuthID:   ident.AuthID,
 		})
 	}
 

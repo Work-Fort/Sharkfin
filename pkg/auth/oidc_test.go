@@ -269,6 +269,28 @@ func TestOIDCWebPKCEFlow(t *testing.T) {
 
 	_, _, err = sessions.Validate(sessCookie.Value)
 	require.ErrorIs(t, err, ErrInvalidSession)
+
+	// Step 4: the username now belongs to another sign-in, which also makes it
+	// an admin. The callback is refused and starts no session.
+	_, err = store.RebindIdentity("alice", "sub-someone-else")
+	require.NoError(t, err)
+	before, err := store.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+
+	rec = httptest.NewRecorder()
+	p.HandleLogin(rec, httptest.NewRequest(http.MethodGet, "http://chat.example.com/auth/login", nil))
+	loc, err = url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	expectedNonce = loc.Query().Get("nonce")
+	cbRec = httptest.NewRecorder()
+	p.HandleCallback(store, sessions, rel)(cbRec, httptest.NewRequest(http.MethodGet,
+		"http://chat.example.com/auth/callback?code=abc&state="+url.QueryEscape(loc.Query().Get("state")), nil))
+	require.Equal(t, http.StatusConflict, cbRec.Code)
+	require.Equal(t, "username is already in use by another account\n", cbRec.Body.String())
+	require.Empty(t, cbRec.Result().Cookies())
+	after, err := store.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }
 
 func TestNormalizeOIDCIdentityType(t *testing.T) {

@@ -661,7 +661,7 @@ func TestNotificationHandler_PublicNonMemberMentionLiveAndReplay(t *testing.T) {
 
 	// Offline replay from since=0 only replays the @mention.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "agent"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.AuthID, Username: "alice", Type: "agent"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()
@@ -710,7 +710,7 @@ func TestNotificationHandler_DelaySuppressesWhenReadAndEmitsDismiss(t *testing.T
 	require.NoError(t, store.MarkRead(alice.ID, chGen.ID, &mRead))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.AuthID, Username: "alice", Type: "user"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()
@@ -867,7 +867,7 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	require.NoError(t, store.MarkRead(alice.ID, chID, &m2))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.AuthID, Username: "alice", Type: "user"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()

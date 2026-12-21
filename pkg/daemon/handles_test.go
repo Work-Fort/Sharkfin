@@ -58,7 +58,7 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 
 	as := func(i *domain.Identity) auth.Identity {
-		return auth.Identity{ID: i.ID, Username: i.Username, DisplayName: i.DisplayName, Type: i.Type}
+		return auth.Identity{ID: i.AuthID, Username: i.Username, DisplayName: i.DisplayName, Type: i.Type}
 	}
 	do := func(caller *domain.Identity, method, target, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, bytes.NewReader([]byte(body)))
@@ -265,7 +265,7 @@ func TestHandles_BroadcastHandleChanged(t *testing.T) {
 	}
 
 	svc := &handleService{store: store, hub: hub}
-	caller := auth.Identity{ID: claude.ID, Username: claude.Username, Type: "agent"}
+	caller := auth.Identity{ID: claude.AuthID, Username: claude.Username, Type: "agent"}
 	_, err = svc.Claim(caller, claude, "sharkfin")
 	require.NoError(t, err)
 	typ, ch := next()

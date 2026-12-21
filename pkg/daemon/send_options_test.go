@@ -64,7 +64,7 @@ func newSendOptionsEnv(t *testing.T) *sendOptionsEnv {
 func (e *sendOptionsEnv) post(user, channel, body string) *httptest.ResponseRecorder {
 	u := e.users[user]
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/"+channel+"/messages", bytes.NewBufferString(body))
-	req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: u.ID, Username: u.Username, Type: u.Type}))
+	req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: u.AuthID, Username: u.Username, Type: u.Type}))
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)
 	return rec
@@ -253,7 +253,7 @@ func TestExplicitMentionsFlagOnWSWire(t *testing.T) {
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 	for _, body := range []string{`{"body":"@bob","mentions":[]}`, `{"body":"@bob"}`} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/channels/eng/messages", strings.NewReader(body))
-		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"}))
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: alice.AuthID, Username: "alice", Type: "user"}))
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())

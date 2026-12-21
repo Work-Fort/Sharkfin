@@ -120,7 +120,12 @@ func TestUpsertIdentityAuthIDChange(t *testing.T) {
 	require.Equal(t, "old-passport-id", ident1.AuthID)
 	internalID := ident1.ID
 
-	// Passport recreates user with new UUID
+	// A recreated user has a new subject. It is refused until an admin rebinds.
+	_, err = store.UpsertIdentity("new-passport-id", "alice", "Alice Updated", "user", "user")
+	require.ErrorIs(t, err, domain.ErrIdentityConflict)
+	old, err := store.RebindIdentity("alice", "new-passport-id")
+	require.NoError(t, err)
+	require.Equal(t, "old-passport-id", old)
 	ident2, err := store.UpsertIdentity("new-passport-id", "alice", "Alice Updated", "user", "user")
 	require.NoError(t, err)
 	require.Equal(t, internalID, ident2.ID, "internal ID must not change")

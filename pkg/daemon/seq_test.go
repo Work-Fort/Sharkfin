@@ -322,7 +322,7 @@ func TestSeq_MCP_SendHistoryAndReactions(t *testing.T) {
 	require.NoError(t, err)
 	mcpSrv := NewSharkfinMCP(store, hub, NewPresenceHandler(20*time.Second), "test")
 	ctx := context.WithValue(context.Background(), usernameKey, "alice")
-	ctx = context.WithValue(ctx, callerKey, auth.Identity{ID: alice.ID, Username: "alice", DisplayName: "Alice", Type: "agent"})
+	ctx = context.WithValue(ctx, callerKey, auth.Identity{ID: alice.AuthID, Username: "alice", DisplayName: "Alice", Type: "agent"})
 	req := func(args map[string]any) mcp.CallToolRequest {
 		r := mcp.CallToolRequest{}
 		r.Params.Arguments = args

@@ -17,6 +17,9 @@ var (
 	ErrChannelNotFound = errors.New("channel not found")
 	// ErrMentionGroupNotExclusive is returned when claim/release targets a broadcast mention group.
 	ErrMentionGroupNotExclusive = errors.New("mention group is not a claimable (exclusive) handle")
+	// ErrIdentityConflict is returned when a sign-in names a username that
+	// belongs to an identity it may not use.
+	ErrIdentityConflict = errors.New("username is already in use by another account")
 	// ErrChannelExists is returned when a target channel name is already taken.
 	ErrChannelExists = errors.New("channel name already exists")
 

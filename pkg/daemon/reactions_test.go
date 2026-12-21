@@ -75,9 +75,9 @@ func TestReactions_REST_WorkflowAndAccess(t *testing.T) {
 	mux.HandleFunc("PUT /api/v1/messages/{id}/reactions/{emoji}", rest.handleAddReaction)
 	mux.HandleFunc("DELETE /api/v1/messages/{id}/reactions/{emoji}", rest.handleRemoveReaction)
 
-	aliceAuth := auth.Identity{ID: alice.ID, Username: "alice", DisplayName: "Alice", Type: "user"}
-	bobAuth := auth.Identity{ID: bob.ID, Username: "bob", DisplayName: "Bob", Type: "user"}
-	outAuth := auth.Identity{ID: outsider.ID, Username: "outsider", DisplayName: "Outsider", Type: "user"}
+	aliceAuth := auth.Identity{ID: alice.AuthID, Username: "alice", DisplayName: "Alice", Type: "user"}
+	bobAuth := auth.Identity{ID: bob.AuthID, Username: "bob", DisplayName: "Bob", Type: "user"}
+	outAuth := auth.Identity{ID: outsider.AuthID, Username: "outsider", DisplayName: "Outsider", Type: "user"}
 
 	doReq := func(caller auth.Identity, method, target, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, bytes.NewReader([]byte(body)))
@@ -184,7 +184,7 @@ func TestReactions_WS_BroadcastAndNotificationsSilent(t *testing.T) {
 
 	// Open /notifications/subscribe for bob and verify reaction mutations do NOT produce notifications.
 	notifSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: bob.ID, Username: "bob", DisplayName: "Bob", Type: "user"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: bob.AuthID, Username: "bob", DisplayName: "Bob", Type: "user"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer notifSrv.Close()
@@ -289,7 +289,7 @@ func TestReactions_MCP(t *testing.T) {
 
 	mcpSrv := NewSharkfinMCP(store, hub, NewPresenceHandler(20*time.Second), "test")
 	ctx := context.WithValue(context.Background(), usernameKey, "alice")
-	ctx = context.WithValue(ctx, callerKey, auth.Identity{ID: alice.ID, Username: "alice", DisplayName: "Alice", Type: "agent"})
+	ctx = context.WithValue(ctx, callerKey, auth.Identity{ID: alice.AuthID, Username: "alice", DisplayName: "Alice", Type: "agent"})
 
 	req := func(args map[string]any) mcp.CallToolRequest {
 		r := mcp.CallToolRequest{}

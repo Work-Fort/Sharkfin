@@ -143,14 +143,14 @@ func TestAtAllNotificationLiveAndReplay(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user := r.URL.Query().Get("user")
-		id := bob.ID
+		id := bob.AuthID
 		switch user {
 		case "muted":
-			id = muted.ID
+			id = muted.AuthID
 		case "outsider":
-			id = outsider.ID
+			id = outsider.AuthID
 		case "alice":
-			id = alice.ID
+			id = alice.AuthID
 		}
 		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: id, Username: user, Type: "user"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))

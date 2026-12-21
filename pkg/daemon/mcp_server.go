@@ -175,6 +175,9 @@ func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHan
 			if errors.Is(err, errUnauthorized) {
 				return mcp.NewToolResultError("unauthorized: no valid token"), nil
 			}
+			if errors.Is(err, domain.ErrIdentityConflict) {
+				return mcp.NewToolResultError(domain.ErrIdentityConflict.Error()), nil
+			}
 			log.Warn("identity provisioning failed", "err", err)
 			return mcp.NewToolResultError("identity provisioning failed"), nil
 		}

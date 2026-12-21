@@ -656,6 +656,12 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			return
 		}
 
+		// Everything below trusts the username, so refuse a clash first.
+		if err := CheckSignIn(store, ident); err != nil {
+			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			return
+		}
+
 		isBootstrapSuper := boot.Matches(ident.ID, ident.Username)
 		activePol := pol.Current()
 		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.ID, ident.Username, ident.Groups) && !IsStoredSuperAdmin(store, ident.ID, ident.Username) {
@@ -677,6 +683,10 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			return
 		}
 		localIdent, err := store.UpsertIdentity(ident.ID, ident.Username, ident.DisplayName, ident.Type, role)
+		if errors.Is(err, domain.ErrIdentityConflict) {
+			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 			return

@@ -261,7 +261,7 @@ func TestRESTPresence(t *testing.T) {
 
 	do := func(caller *domain.Identity, method, target, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, bytes.NewReader([]byte(body)))
-		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: caller.ID, Username: caller.Username, Type: caller.Type}))
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: caller.AuthID, Username: caller.Username, Type: caller.Type}))
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec
