@@ -18,6 +18,9 @@ import (
 
 	"github.com/charmbracelet/log"
 
+	hivev1 "github.com/Work-Fort/Proto/gen/go/workfort/hive/v1"
+	"github.com/Work-Fort/Proto/wire"
+
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -151,23 +154,31 @@ func (c *client) fetch(ctx context.Context, etag string) (*domain.TeamSnapshot, 
 
 // decode validates a directory response. Anything that breaks the contract
 // rejects the whole response, so the saved snapshot stays in use.
+//
+// The body is read with the shared Proto type (hivev1.TeamDirectory), which
+// accepts both today's Hive JSON and the ProtoJSON form. ProtoJSON leaves out
+// an empty teams list, so a missing list is accepted only when team_count is
+// present and 0; without team_count, teams must be present as before.
 func decode(body []byte, headerETag string) (*domain.TeamSnapshot, error) {
-	var payload struct {
-		ETag  string         `json:"etag"`
-		Teams *[]domain.Team `json:"teams"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	var dir hivev1.TeamDirectory
+	if err := wire.Unmarshal(body, &dir); err != nil {
 		return nil, fmt.Errorf("invalid Hive response: %w", err)
 	}
-	if payload.Teams == nil {
+	if dir.TeamCount != nil {
+		if int(dir.GetTeamCount()) != len(dir.Teams) {
+			return nil, fmt.Errorf("invalid Hive response: team_count is %d but %d teams were sent",
+				dir.GetTeamCount(), len(dir.Teams))
+		}
+	} else if !hasTeams(body) {
 		return nil, errors.New("invalid Hive response: teams is missing")
 	}
 
-	teams := *payload.Teams
+	teams := make([]domain.Team, len(dir.Teams))
 	slugs := make(map[string]bool, len(teams))
 	handles := make(map[string]bool, len(teams))
-	for i := range teams {
+	for i, pt := range dir.Teams {
 		t := &teams[i]
+		*t = teamFromProto(pt)
 		if t.ID == "" || t.Slug == "" {
 			return nil, fmt.Errorf("invalid Hive response: team %d has no id or slug", i)
 		}
@@ -176,7 +187,6 @@ func decode(body []byte, headerETag string) (*domain.TeamSnapshot, error) {
 		}
 		slugs[t.Slug] = true
 
-		t.SharkfinHandle = strings.TrimPrefix(t.SharkfinHandle, "@")
 		if t.SharkfinHandle != "" {
 			if handles[t.SharkfinHandle] {
 				return nil, fmt.Errorf("invalid Hive response: duplicate handle %q", t.SharkfinHandle)
@@ -192,12 +202,47 @@ func decode(body []byte, headerETag string) (*domain.TeamSnapshot, error) {
 		}
 	}
 
+	payloadETag := dir.GetEtag()
 	etag := headerETag
-	if etag == "" && payload.ETag != "" {
-		etag = payload.ETag
+	if etag == "" && payloadETag != "" {
+		etag = payloadETag
 		if !strings.HasSuffix(etag, `"`) {
 			etag = `"` + etag + `"`
 		}
 	}
 	return &domain.TeamSnapshot{ETag: etag, Teams: teams}, nil
+}
+
+// hasTeams reports whether the body carries a non-null teams list. The Proto
+// type cannot tell a missing list from an empty one.
+func hasTeams(body []byte) bool {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(body, &probe) != nil {
+		return false
+	}
+	raw, ok := probe["teams"]
+	return ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+// teamFromProto converts a directory team to the domain type. The handle is
+// stored without a leading "@".
+func teamFromProto(pt *hivev1.DirectoryTeam) domain.Team {
+	t := domain.Team{
+		ID:             pt.GetId(),
+		Slug:           pt.GetSlug(),
+		DisplayName:    pt.GetDisplayName(),
+		SharkfinHandle: strings.TrimPrefix(pt.GetSharkfinHandle(), "@"),
+	}
+	if len(pt.Members) > 0 {
+		t.Members = make([]domain.TeamMember, len(pt.Members))
+		for i, m := range pt.Members {
+			t.Members[i] = domain.TeamMember{
+				Kind:          m.GetKind(),
+				Principal:     m.GetPrincipal(),
+				Username:      m.GetUsername(),
+				CanHoldHandle: m.GetCanHoldHandle(),
+			}
+		}
+	}
+	return t
 }
