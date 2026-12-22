@@ -111,6 +111,8 @@ interface MessageProps {
   reactions?: ReactionGroup[];
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: string) => void;
+  /** The message's emoji picker or Reply menu opened or closed (also when the row goes away while open). */
+  onOverlayOpenChange?: (open: boolean, row: HTMLElement) => void;
   /** Opens the right-side Message Info drawer for this message. */
   onShowInfo?: (messageId: number) => void;
   /** True while this message is shown in the Message Info drawer. */
@@ -184,6 +186,17 @@ export function Message(props: MessageProps) {
   // A memo, so the placement listeners are set up again only when the bar shows or hides.
   const activeForActions = createMemo(
     () => hovered() || focusedWithin() || touched() || actionPickerOpen() || replyMenuOpen() || barPickerOpen(),
+  );
+
+  const overlayOpen = createMemo(() => actionPickerOpen() || replyMenuOpen() || barPickerOpen());
+  createEffect(
+    () => overlayOpen(),
+    (open) => {
+      const notify = props.onOverlayOpenChange;
+      if (!open || !notify) return;
+      notify(true, msgEl);
+      return () => notify(false, msgEl);
+    },
   );
 
   createEffect(

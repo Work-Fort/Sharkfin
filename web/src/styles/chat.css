@@ -23,6 +23,9 @@
   flex: 1;
   min-width: 0;
 }
+.sf-sidebar__search input {
+  text-overflow: ellipsis;
+}
 .sf-sidebar__title {
   font-size: var(--void-text-base);
   font-weight: 600;
@@ -122,8 +125,16 @@
   color: var(--void-color-text);
 }
 void-list-item.sf-channel-item {
-  gap: var(--void-space-xs, 0.25rem);
+  --sf-row-gap: var(--void-space-xs, 0.25rem);
+  gap: var(--sf-row-gap);
   padding-left: var(--sf-channel-row-inset, 1.125rem);
+}
+void-list-item.sf-dm-item {
+  --sf-row-gap: var(--void-space-3);
+}
+/* In a narrow sidebar the name gives way, not the counts. */
+:is(.sf-channel-item, .sf-dm-item) > :is(void-badge, void-status-dot) {
+  flex-shrink: 0;
 }
 void-list-item.sf-channel-item--parent {
   padding-left: 0.125rem;
@@ -148,7 +159,9 @@ void-list-item.sf-channel-item--child {
 /* Hover actions stay in layout (visibility, not display) at the chevron's
    compact size, so revealing them never moves the row, its name or its
    badges (#sharkfin#759). :has(:focus-visible) rather than :focus-within so a
-   mouse click does not leave them pinned after the pointer leaves. */
+   mouse click does not leave them pinned after the pointer leaves.
+   While hidden they lie over the end of the name, which then has the whole
+   row; revealing them pads the name, so its ellipsis moves out of their way. */
 .sf-channel__add-sub,
 .sf-channel__star {
   visibility: hidden;
@@ -170,6 +183,22 @@ void-list-item.sf-channel-item--child {
 .sf-dm-item:has(:focus-visible) .sf-channel__star,
 .sf-channel__star.sf-star--on {
   visibility: visible;
+}
+:is(.sf-channel-item, .sf-dm-item) {
+  --sf-action-size: calc(1.25rem + var(--sf-row-gap));
+  --sf-hidden-actions: 0px;
+}
+:is(.sf-channel-item, .sf-dm-item):has(> :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on))) {
+  --sf-hidden-actions: var(--sf-action-size);
+}
+.sf-channel-item:has(> .sf-channel__add-sub + .sf-channel__star:not(.sf-star--on)) {
+  --sf-hidden-actions: calc(2 * var(--sf-action-size));
+}
+:is(.sf-channel__name, .sf-dm__name) + :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on)) {
+  margin-inline-start: calc(-1 * var(--sf-hidden-actions));
+}
+:is(.sf-channel-item, .sf-dm-item):is(:hover, :focus-visible, :has(:focus-visible)) > :is(.sf-channel__name, .sf-dm__name) {
+  padding-inline-end: var(--sf-hidden-actions);
 }
 .sf-star--on {
   color: var(--void-color-warning);
@@ -1264,8 +1293,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
     display: inline-flex;
   }
 
-  .sf-standalone__sidebar,
-  .sf-sidebar-resizer {
+  .sf-standalone__sidebar {
     display: none;
   }
 
@@ -1509,24 +1537,6 @@ body,
   color: var(--void-color-text);
 }
 
-.sf-sidebar-resizer {
-  width: 5px;
-  flex-shrink: 0;
-  cursor: col-resize;
-  background: transparent;
-  border-left: 1px solid var(--void-color-border);
-  touch-action: none;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
-}
-
-.sf-sidebar-resizer:hover,
-.sf-sidebar-resizer:focus-visible,
-.sf-sidebar-resizer--active {
-  background: color-mix(in srgb, var(--void-color-accent) 20%, transparent);
-  border-left-color: var(--void-color-accent);
-  outline: none;
-}
-
 .sf-settings__section-title {
   margin: 0;
   font-size: var(--void-text-xs);
@@ -1671,11 +1681,6 @@ void-compose-input-suggestions > void-option[active] {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-/* Gives the resize handle a landmark without changing the flex layout. */
-.sf-sidebar-resizer-region {
-  display: flex;
-  flex-shrink: 0;
 }
 
 /* Questions in chat (A2UI card): layout only, the surface draws its own Voidable components. */

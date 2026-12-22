@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
 import { bodyMentionsUser, hasExplicitMentions } from './mentions';
+import { patchPreferences, readPreferences, watchPreferences } from './preferences';
 import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 
 export type NotificationSoundKind = 'message' | 'mention';
@@ -23,6 +24,8 @@ export function isAndroidShell(): boolean {
 }
 
 function readInitialSoundEnabled(): boolean {
+  const { sound } = readPreferences();
+  if (typeof sound === 'boolean') return sound;
   if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return true;
   try {
     const raw = localStorage.getItem(SOUND_STORAGE_KEY);
@@ -46,9 +49,15 @@ function setRawSoundEnabled(enabled: boolean): void {
 
 export { soundEnabled };
 
-/** Updates notification sound preference and persists it to localStorage. */
+// Toggled on another device, or the user switched to a fort with another preference.
+watchPreferences(({ sound }) => {
+  if (typeof sound === 'boolean' && sound !== enabledNow) setRawSoundEnabled(sound);
+});
+
+/** Updates the notification sound preference and saves it in the host's preferences and localStorage. */
 export function setSoundEnabled(enabled: boolean): void {
   setRawSoundEnabled(enabled);
+  patchPreferences({ sound: enabled });
   if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
     try {
       localStorage.setItem(SOUND_STORAGE_KEY, enabled ? 'on' : 'off');

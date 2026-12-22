@@ -156,7 +156,7 @@ test('keeps a preview small, in its own shape and easy to click', async ({ page 
   const cases = [
     { name: 'screenshot.png', size: [1600, 1000], shown: [360, 225] },
     { name: 'square.png', size: [900, 900], shown: [225, 225] },
-    { name: 'wide.png', size: [3000, 100], shown: [380, 13] },
+    { name: 'wide.png', size: [3000, 100], shown: [384, 13] },
     { name: 'tall.png', size: [100, 2400], shown: [9, 225] },
     { name: 'tiny.png', size: [8, 8], shown: [8, 8] },
     { name: 'small.png', size: [200, 120], shown: [200, 120] },

@@ -132,6 +132,11 @@ export function MessageArea(props: MessageAreaProps) {
   let releasedKey: string | null = null;
   // A jump whose target is loaded, but which waits for the pane to have a size.
   let unplacedJump: { key: string; targetId: number } | null = null;
+  // While a message's emoji picker or menu is open, its row stays in place and pinnedToBottom is false
+  // (#sharkfin#2496). `resume`: go back to following the tail once it is closed.
+  let hold: { row: HTMLElement; resume: boolean } | null = null;
+  let openOverlays = 0;
+  let pointerPressed = false;
 
   function cancelSettle() {
     if (settleFrame !== null) cancelAnimationFrame(settleFrame);
@@ -164,6 +169,38 @@ export function MessageArea(props: MessageAreaProps) {
     cancelSettle();
     releasedKey = highlightKey();
     unplacedJump = null;
+  }
+
+  function onOverlayOpenChange(open: boolean, row: HTMLElement) {
+    if (!open) {
+      openOverlays--;
+      releaseHold();
+      return;
+    }
+    openOverlays++;
+    if (jumpActive()) endJump();
+    hold = { row, resume: hold?.resume ?? pinnedToBottom };
+    pinnedToBottom = false;
+    captureScrollAnchor(messagesEl);
+    recordScrollMetrics(messagesEl);
+  }
+
+  function releaseHold() {
+    // A press outside closes the overlay before its click: moving the list now would pull the click's target away.
+    if (!hold || openOverlays > 0 || pointerPressed) return;
+    const { resume } = hold;
+    hold = null;
+    if (!resume) return;
+    pinnedToBottom = true;
+    setShowJumpLatest(false);
+    setNewBelowCount(0);
+    scheduleScrollBottom();
+  }
+
+  function onPointerPress(ev: Event) {
+    pointerPressed = ev.type === 'pointerdown';
+    // After the click, which may have opened another overlay.
+    if (!pointerPressed && hold) setTimeout(releaseHold);
   }
 
   /** Input by which the reader moves the list, as opposed to typing in or clicking on its contents. */
@@ -211,6 +248,13 @@ export function MessageArea(props: MessageAreaProps) {
     }
     const scrollerRect = scroller.getBoundingClientRect();
     if (scrollerRect.height <= 0) return;
+    if (hold) {
+      const rect = hold.row.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > scrollerRect.top + 1) {
+        scrollAnchor = anchorAt(hold.row, rect.top - scrollerRect.top, rect.height);
+        return;
+      }
+    }
     const rows = scroller.querySelectorAll<HTMLElement>('.sf-msg');
     for (const row of rows) {
       const rect = row.getBoundingClientRect();
@@ -279,6 +323,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   function jumpToLatest() {
     if (!messagesEl) return;
+    hold = null;
     endJump();
     jumpGeneration++;
     pinnedToBottom = true;
@@ -312,7 +357,7 @@ export function MessageArea(props: MessageAreaProps) {
         loadingOlderInFlight = false;
         if (prepended) {
           keepPlaceAfterPrepend(prevTop, prevHeight, channelGen, jumpGen);
-        } else if (messagesEl && isNearBottom(messagesEl)) {
+        } else if (messagesEl && !hold && isNearBottom(messagesEl)) {
           pinnedToBottom = true;
         }
       }
@@ -344,8 +389,11 @@ export function MessageArea(props: MessageAreaProps) {
   onSettled(() => {
     const el = messagesEl;
     for (const type of READER_INPUTS) el.addEventListener(type, onReaderInput, { passive: true });
+    const presses = ['pointerdown', 'pointerup', 'pointercancel'];
+    for (const type of presses) window.addEventListener(type, onPointerPress, true);
     return () => {
       for (const type of READER_INPUTS) el.removeEventListener(type, onReaderInput);
+      for (const type of presses) window.removeEventListener(type, onPointerPress, true);
     };
   });
 
@@ -458,6 +506,7 @@ export function MessageArea(props: MessageAreaProps) {
   function placeJump(key: string, targetId: number) {
     const targetEl = rowById(targetId);
     if (!targetEl) return;
+    hold = null;
     cancelSettle();
     if (!positionDeepLinkTarget(targetId)) {
       unplacedJump = { key, targetId };
@@ -495,6 +544,7 @@ export function MessageArea(props: MessageAreaProps) {
       pendingHighlight = null;
       releasedKey = null;
       unplacedJump = null;
+      hold = null;
       pinnedToBottom = true;
       lastTailKey = undefined;
       lastScrollTop = 0;
@@ -516,6 +566,7 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
+      hold = null;
       endJump();
       jumpGeneration++;
       pinnedToBottom = true;
@@ -553,7 +604,8 @@ export function MessageArea(props: MessageAreaProps) {
       const tailKey = tailId ?? tailSent;
       const isNewTail = lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey;
       const isOwnTail = Boolean(isNewTail && props.currentUsername && tailFrom === props.currentUsername);
-      if (isOwnTail) {
+      if (isOwnTail && hold) hold.resume = true;
+      if (isOwnTail && !hold) {
         pinnedToBottom = true;
         setShowJumpLatest(false);
         setNewBelowCount(0);
@@ -620,6 +672,27 @@ export function MessageArea(props: MessageAreaProps) {
             return;
           }
           anchorAdjustTarget = null;
+          if (hold) {
+            if (paneResized(messagesEl) && performance.now() - lastReaderInput > READER_SCROLL_MS) {
+              restoreScrollAnchor(messagesEl);
+              recordScrollMetrics(messagesEl);
+              return;
+            }
+            // The reader scrolled with the overlay open: hold the new place.
+            if (Math.abs(messagesEl.scrollTop - lastScrollTop) > 1.5) {
+              hold.resume = isNearBottom(messagesEl);
+              if (hold.resume) setNewBelowCount(0);
+              setShowJumpLatest(
+                !hold.resume && (distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0),
+              );
+            }
+            recordScrollMetrics(messagesEl);
+            captureScrollAnchor(messagesEl);
+            if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {
+              void handleLoadOlder();
+            }
+            return;
+          }
           if (isHolding()) {
             if (Math.abs(messagesEl.scrollTop - lastScrollTop) <= 1.5) return;
             if (paneResized(messagesEl)) {
@@ -774,6 +847,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onNavigateDeepLink={props.onNavigateDeepLink}
                     onInsertReference={props.onInsertReference}
                     onShowInfo={props.onShowInfo}
+                    onOverlayOpenChange={onOverlayOpenChange}
                     infoActive={props.infoMessageId != null && row().id === props.infoMessageId}
                   />
                   <Show when={seenBy() && seenBy()!.length > 0}>
