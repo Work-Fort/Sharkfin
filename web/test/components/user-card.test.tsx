@@ -160,6 +160,22 @@ describe('sender card', () => {
     );
   });
 
+  it('shows the account recorded on the message, never the live one', async () => {
+    const live = { ...recorded, account: 'claude-home', profile_revision: '14' };
+    const own = { ...recorded, account: 'claude-work', profile_revision: '13' };
+    const { el } = await setup({ metadata: live }, { metadata: { sender_metadata: own } });
+    const { card } = await openFromAvatar(el);
+    expect(Object.keys(rows(card))).toEqual(['Model', 'Provider', 'Account', 'Harness', 'Runtime']);
+    expect(rows(card).Account).toBe('claude-work');
+
+    for (const metadata of [{ sender_metadata: recorded }, undefined]) {
+      const older = await setup({ metadata: live }, { metadata });
+      const { card: olderCard } = await openFromAvatar(older.el);
+      expect(Object.keys(rows(olderCard))).toEqual(['Model', 'Provider', 'Harness', 'Runtime']);
+      expect(olderCard.textContent).not.toContain('claude-home');
+    }
+  });
+
   it('updates while open on user.updated and presence events', async () => {
     const { el, client } = await setup({ metadata: recorded }, { metadata: { sender_metadata: recorded } });
     const { card } = await openFromAvatar(el);

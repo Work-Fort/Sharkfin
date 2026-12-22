@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseIdentityMetadata(t *testing.T) {
-	full := `{"model":"m","requested_model":"rq","resolved_model":"rs","provider":"p","harness":"h","harness_version":"1","runtime":"r","adjutant_version":"2","label":"<a&b>"}`
+	full := `{"model":"m","requested_model":"rq","resolved_model":"rs","provider":"p","account":"ac","profile_revision":"13","harness":"h","harness_version":"1","runtime":"r","adjutant_version":"2","label":"<a&b>"}`
 	m, err := ParseIdentityMetadata([]byte(full))
 	require.NoError(t, err)
 	require.JSONEq(t, full, m.JSON())
@@ -37,6 +37,7 @@ func TestParseIdentityMetadata(t *testing.T) {
 		"unknown":        {`{"model":"m","foo":"x"}`, `"foo"`},
 		"case":           {`{"Model":"m"}`, `"Model"`},
 		"number":         {`{"model":1}`, `"model"`},
+		"revision":       {`{"profile_revision":13}`, `"profile_revision"`},
 		"object":         {`{"label":{}}`, `"label"`},
 		"null value":     {`{"runtime":null}`, `"runtime"`},
 		"value too long": {`{"harness":"` + strings.Repeat("x", 129) + `"}`, `"harness"`},
@@ -78,6 +79,9 @@ func TestStampSenderMetadata(t *testing.T) {
 		"not an object":       {str(`[1]`), sender, str(`[1]`)},
 		"not JSON":            {str(`oops`), sender, str(`oops`)},
 		"override":            {str(`{"sender_metadata":{"model":"mine"}}`), sender, str(`{"sender_metadata":{"model":"mine"}}`)},
+		"account not copied":  {str(`{"a":1}`), str(`{"account":"x","model":"<live>","profile_revision":"13"}`), str(`{"a":1,"sender_metadata":{"model":"<live>"}}`)},
+		"only account":        {nil, str(`{"account":"x","profile_revision":"13"}`), nil},
+		"own account":         {str(`{"sender_metadata":{"account":"mine"}}`), str(`{"account":"x"}`), str(`{"sender_metadata":{"account":"mine"}}`)},
 		"override unset":      {str(`{"sender_metadata":{"model":"mine"}}`), nil, str(`{"sender_metadata":{"model":"mine"}}`)},
 		"duplicate override":  {str(`{"sender_metadata":"unchecked","sender_metadata":{"model":"unchecked","model":"mine"}}`), nil, str(`{"sender_metadata":{"model":"mine"}}`)},
 	} {

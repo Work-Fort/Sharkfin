@@ -3,6 +3,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import { WebSocketServer, type WebSocket as WSType } from "ws";
 import { SharkfinClient } from "../src/client.js";
+import type { UserMetadata } from "../src/types.js";
+import wire from "../../../pkg/daemon/testdata/sender_metadata_wire.json";
 
 let wss: WebSocketServer | undefined;
 let httpServer: Server | undefined;
@@ -67,6 +69,18 @@ describe("metadata", () => {
     for (const got of results) {
       expect(got.map((m) => m.metadata)).toEqual([SNAPSHOT, undefined, undefined, undefined, undefined]);
     }
+  });
+
+  it("keeps the account and profile revision of the shared wire fixture", async () => {
+    const messages = [wire.with_account, wire.without_account].map((metadata, i) => ({
+      id: i + 1, channel: "dev", from: "a", body: "x", sent_at: "2026-12-14T10:00:00Z", metadata: JSON.stringify(metadata),
+    }));
+    const c = await connect(await startServer(() => ({ messages, has_more: false })));
+    const [withAccount, without] = (await c.history("dev")).map((m) => m.metadata?.sender_metadata);
+    const known: Pick<UserMetadata, "account" | "profile_revision"> = withAccount!;
+    expect([known.account, known.profile_revision]).toEqual(["claude-work", "13"]);
+    expect(without).toEqual(wire.without_account.sender_metadata);
+    expect(without).not.toHaveProperty("account");
   });
 
   it("exposes metadata on message.new, user_list and user.updated", async () => {

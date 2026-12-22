@@ -147,3 +147,19 @@ func TestProcessStdinRereadsSenderMetadataFile(t *testing.T) {
 	require.Empty(t, stderr.String())
 	require.Contains(t, stdout.String(), `"id":7`)
 }
+
+func TestSenderMetadataFileWithAccount(t *testing.T) {
+	const meta = `{"account":"claude-work","profile_revision":"13"}`
+	path := filepath.Join(t.TempDir(), "sender.json")
+	require.NoError(t, os.WriteFile(path, []byte(meta), 0o600))
+	t.Setenv("SHARKFIN_SENDER_METADATA", "")
+	t.Setenv("SHARKFIN_SENDER_METADATA_FILE", path)
+	var stderr bytes.Buffer
+	b := &bridge{stderr: &stderr}
+
+	args := argsOf(t, b.withSenderMetadata(toolCall(t, "send_message", map[string]any{"channel": "dev", "message": "hi"})))
+	require.Empty(t, stderr.String())
+	require.JSONEq(t, `{"sender_metadata":`+meta+`}`, args["metadata"].(string))
+	args = argsOf(t, b.withSenderMetadata(toolCall(t, "ask", map[string]any{"channel": "dev", "question": "q"})))
+	require.JSONEq(t, meta, args["sender_metadata"].(string))
+}
