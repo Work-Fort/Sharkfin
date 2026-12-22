@@ -34,7 +34,14 @@ const testerPolicy = `{
 	]%s
 }`
 
+// openPolicy lets everyone use every channel, as an install without outsiders may.
+const openPolicy = `{"channels": [{"channel": "*", "read": ["*"], "write": ["*"], "manage": ["*"]}]}`
+
 func testerServer(extraPolicy string) configureServer {
+	return teamsServer(testerPolicyWith(extraPolicy))
+}
+
+func teamsServer(pol string) configureServer {
 	return func(t *testing.T, store domain.Store, cfg *pkgdaemon.ServerConfig) {
 		ids := map[string]string{}
 		for _, i := range []struct{ sub, name, kind string }{
@@ -69,7 +76,6 @@ func testerServer(extraPolicy string) configureServer {
 				require.NoError(t, store.AddMentionGroupMember(id, ids[m]))
 			}
 		}
-		pol := testerPolicyWith(extraPolicy)
 		_, err := store.SavePolicyRevision(pol, "test", "")
 		require.NoError(t, err)
 
@@ -379,6 +385,21 @@ func TestTester_ExplicitGrants(t *testing.T) {
 	}, testerServer(`,
 		"dms": [{"from": ["team:t1"], "to": ["group:human"]}],
 		"directory": {"read": ["group:human"]}`))
+}
+
+// An install open to all limits nobody, team member or not.
+func TestTester_OpenToAll(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, s *signInServer) {
+		ws := s.person("tess").ws(t)
+		ok, body := ws.call("dm_open", map[string]string{"username": "tim"})
+		require.True(t, ok, body)
+		ok, body = ws.call("user_list", nil)
+		require.True(t, ok, body)
+		names := field(t, body, "users", "username")
+		for _, name := range []string{"tim", "t2-agent", "ops-agent", "kaz"} {
+			require.Contains(t, names, name)
+		}
+	}, teamsServer(openPolicy))
 }
 
 func TestRequirePolicy_NoPolicyDeniesEveryone(t *testing.T) {

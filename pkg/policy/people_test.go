@@ -59,6 +59,37 @@ func TestPeople_Defaults(t *testing.T) {
 	require.True(t, none.CanReadDirectory(user("tess")))
 }
 
+// Only "*" reading every channel makes an install open to all; see hasOwnGrant.
+func TestPeople_OpenToAll(t *testing.T) {
+	const open = `{"channel": "*", "read": ["*"], "write": ["*"], "manage": ["*"]}`
+	for name, tc := range map[string]struct {
+		doc     string
+		limited bool
+	}{
+		"every channel":           {`{"channels": [` + open + `]}`, false},
+		"every channel, read":     {`{"channels": [{"channel": "*", "read": ["*"]}]}`, false},
+		"beside a team rule":      {`{"channels": [{"channel": "t1-room", "read": ["team:t1"]}, ` + open + `]}`, false},
+		"named channel":           {`{"channels": [{"channel": "welcome", "read": ["*"], "write": ["*"]}]}`, true},
+		"narrower pattern":        {`{"channels": [{"channel": "welcome-*", "read": ["*"]}]}`, true},
+		"every channel, no read":  {`{"channels": [{"channel": "*", "write": ["*"], "manage": ["*"]}]}`, true},
+		"every channel, one team": {`{"channels": [{"channel": "*", "read": ["team:t1"]}]}`, true},
+		"public channels":         {`{"public_channels": {"read": ["*"], "write": ["*"]}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pol := parsePeople(t, tc.doc)
+			require.Equal(t, !tc.limited, pol.CanMessage(user("tess"), user("tim")))
+			require.Equal(t, !tc.limited, pol.CanReadDirectory(user("tess")))
+		})
+	}
+
+	dms := parsePeople(t, `{"channels": [`+open+`], "dms": []}`)
+	require.False(t, dms.CanMessage(user("tess"), user("tim")), "an explicit dms section wins")
+	require.True(t, dms.CanReadDirectory(user("tess")), "the directory default is separate")
+	dir := parsePeople(t, `{"channels": [`+open+`], "directory": {"read": ["kaz"]}}`)
+	require.False(t, dir.CanReadDirectory(user("tess")), "an explicit directory section wins")
+	require.True(t, dir.CanMessage(user("tess"), user("tim")))
+}
+
 func TestPeople_Sections(t *testing.T) {
 	pol := parsePeople(t, `{`+peopleBase+`,
 		"dms": [{"from": ["team:t1"], "to": ["group:human"]}, {"from": ["group:human"], "to": ["*"]}],

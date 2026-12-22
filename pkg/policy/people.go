@@ -46,7 +46,8 @@ func (p *Policy) DeniesAll() bool { return p != nil && p.denyAll }
 // CanMessage reports whether from may open a direct message with to, or name
 // them in a question card. Super admins and teammates always may. Otherwise the
 // dms rules decide; without a dms section, everyone may except callers whose
-// access comes only from a team or "*" (see hasOwnGrant).
+// access comes only from a team or "*", unless the policy lets "*" read every
+// channel (see hasOwnGrant).
 func (p *Policy) CanMessage(from, to Person) bool {
 	if p == nil {
 		return true
@@ -67,7 +68,7 @@ func (p *Policy) CanMessage(from, to Person) bool {
 
 // CanReadDirectory reports whether the caller may see every identity. Without a
 // directory section, everyone may except callers whose access comes only from a
-// team or "*" (see hasOwnGrant).
+// team or "*", unless the policy lets "*" read every channel (see hasOwnGrant).
 func (p *Policy) CanReadDirectory(caller Person) bool {
 	if p == nil || p.IsSuperAdmin(caller.Subject, caller.Username, caller.Groups) {
 		return true
@@ -88,9 +89,16 @@ func (p *Policy) ShareTeam(a, b Person) bool {
 // policy knows, or its name in a channel rule. It is false for callers that
 // only get in through a "team:" or "*" entry, such as outside testers, and for
 // login-token groups the policy never mentions.
+//
+// A policy that lets "*" read channel "*" is open to all, so it is true for
+// everyone. "*" on a named channel, on a narrower pattern or in public_channels
+// doesn't count: one shared channel must not show outside testers everyone.
 func (p *Policy) hasOwnGrant(caller Person) bool {
 	var principals []string
 	for _, r := range p.Channels {
+		if r.Channel == "*" && slices.Contains(r.Read, "*") {
+			return true
+		}
 		principals = slices.Concat(principals, r.Read, r.Write, r.Manage)
 	}
 	if p.PublicChannels != nil {
