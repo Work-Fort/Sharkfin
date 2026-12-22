@@ -31,7 +31,7 @@ func newPolicyShowCmd() *cobra.Command {
 		Short: "Print the latest stored DB policy revision",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -65,7 +65,7 @@ func newPolicyImportCmd() *cobra.Command {
 			if _, err := policy.Parse(data); err != nil {
 				return fmt.Errorf("validate policy: %w", err)
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -93,7 +93,7 @@ func newPolicyRevisionsCmd() *cobra.Command {
 		Short: "List stored DB policy revisions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}

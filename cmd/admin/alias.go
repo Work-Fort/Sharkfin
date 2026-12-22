@@ -36,7 +36,7 @@ func newAliasAddCmd() *cobra.Command {
 			if err := domain.ValidateChannelName(alias); err != nil {
 				return err
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -61,7 +61,7 @@ func newAliasListCmd() *cobra.Command {
 		Short: "List channel aliases, optionally for one channel",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -107,7 +107,7 @@ func newAliasRmCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			alias := domain.NormalizeChannelAlias(args[0])
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
