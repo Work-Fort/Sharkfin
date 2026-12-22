@@ -38,11 +38,12 @@ export function reportFromDetail(detail: { code?: unknown; componentId?: unknown
 
 /** A report for an `error` message of the renderer (the spec's envelope). Its text is never read. */
 export function reportFromMessage(message: Record<string, unknown> | undefined): ErrorReport | null {
-  const err = message?.error as { code?: unknown; path?: unknown } | undefined;
+  const err = message?.error as { code?: unknown; componentId?: unknown; path?: unknown } | undefined;
   if (!err) return null;
   const code = reportCode(err.code);
   if (!code) return null;
   const r: ErrorReport = { code };
+  if (typeof err.componentId === 'string' && err.componentId) r.componentId = err.componentId;
   if (typeof err.path === 'string' && err.path) r.path = err.path;
   return r;
 }

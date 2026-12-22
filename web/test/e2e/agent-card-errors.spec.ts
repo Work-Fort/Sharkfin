@@ -88,6 +88,20 @@ test('a card broken as the agent sent it is reported, and the agent reads it', a
   expect(((history.messages ?? history) as unknown[]).length).toBe(1);
 });
 
+test("a failing expression's report names its component, once", async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await send(channel, broken());
+  await openAs(page, channel, 'failed');
+  await expect.poll(() => reported(channel, seq)).not.toEqual([]);
+  await quiet(page);
+  const r = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages/${seq}/card-errors`, { headers: { Authorization: `Bearer ${tokens().asker}` } });
+  const raw = await r.text();
+  const errors = (JSON.parse(raw) as { errors: { error: Record<string, unknown> }[] }).errors.map((e) => e.error);
+  expect(errors, raw).toHaveLength(1);
+  expect(errors[0]!.code).toBe('EXPRESSION_ERROR');
+  expect(errors[0]!.message).toBe('the card failed to draw at component bad');
+});
+
 test('an error before any input is reported', async ({ page }) => {
   const channel = await newChannel();
   const seq = await send(channel, fields());

@@ -23,6 +23,8 @@ describe('reports hold no text', () => {
   it('reads only the code, component and path', () => {
     expect(reportFromDetail({ code: 'VALIDATION_FAILED', componentId: 'a', message: 'typed secret', details: { v: 'typed secret' } } as never)).toEqual({ code: 'VALIDATION_FAILED', componentId: 'a' });
     expect(reportFromMessage({ error: { code: 'VALIDATION_FAILED', surfaceId: 's', path: '/components/0', message: 'typed secret' } })).toEqual({ code: 'VALIDATION_FAILED', path: '/components/0' });
+    expect(reportFromMessage({ error: { code: 'EXPRESSION_ERROR', surfaceId: 's', componentId: 'bad', message: 'typed secret' } })).toEqual({ code: 'EXPRESSION_ERROR', componentId: 'bad' });
+    expect(reportFromMessage({ error: { code: 'EXPRESSION_ERROR', surfaceId: 's', componentId: 7 } })).toEqual({ code: 'EXPRESSION_ERROR' });
     expect(reportFromMessage({ action: {} })).toBeNull();
     expect(reportFromDetail({ code: 'BLOCKED_URL' })).toBeNull();
   });
