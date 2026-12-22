@@ -2434,6 +2434,10 @@ void-compose-input-suggestions > void-option[active] {
 .sf-agent-card__audio {
   max-width: 100%;
 }
+/* Only carries the component's ID and path: the file in it lays out as if it weren't there. */
+.sf-agent-card__media {
+  display: contents;
+}
 
 /* "Try again" sits after the text with the usual gap. */
 .sf-agent-card__note void-button {

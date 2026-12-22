@@ -418,3 +418,149 @@ test('the picture of an old revision is not shown as sent by the person who pres
   // Never the person who pressed: the card's own sender sent the picture.
   await expect(page.locator('.sf-viewer-header__author')).toHaveText(`asker-${test.info().project.name}`);
 });
+
+// ---- Voidable's public data method and component IDs ----
+
+async function sendCard(channel: string, components: object[], dataModel: object, extra: object = {}): Promise<number> {
+  const a2ui = [{ version: '1.0', createSurface: { surfaceId: 'main', catalogId: CATALOG, dataModel, components: [{ id: 'title', component: 'Text', text: 'Release v1' }, ...components], ...extra } }];
+  return (await request('send_message', { channel, body: 'card', a2ui }, tokens().asker)).seq as number;
+}
+const NAME = { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } };
+const NOTE = { id: 'note', component: 'TextField', label: 'Note', value: { '@path': '/note' } };
+const active = (page: Page) => page.evaluate(() => document.activeElement?.localName ?? '');
+
+test('typed text survives on a card without sendDataModel, and is never sent to the agent', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await sendCard(
+    channel,
+    [{ id: 'root', component: 'Column', children: ['title', 'name', 'note', 'approve'] }, NAME, NOTE, ...button('approve', 'Approve', { name: 'approve', userMessage: 'Approve' })],
+    { name: '', note: '' },
+  );
+  const frames: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', (f) => frames.push(String(f.payload))));
+  await openAs(page, channel);
+  await field(page, 'Name').fill('Ada-private');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await expect(field(page, 'Name')).toHaveValue('Ada-private');
+  await page.waitForTimeout(1100);
+  await btn(page, 'Approve').click();
+  await expect(replies(page)).toHaveCount(1);
+  expect(frames.some((f) => f.includes('a2ui_card_action'))).toBe(true);
+  expect(frames.filter((f) => f.includes('Ada-private'))).toEqual([]);
+});
+
+const LIST = [
+  { id: 'root', component: 'Column', children: ['title', 'people'] },
+  { id: 'people', component: 'List', children: { componentId: 'person', path: '/items' } },
+  { id: 'person', component: 'TextField', label: 'Person', value: { '@path': 'name' } },
+];
+const ITEMS = { items: [{ name: 'one' }, { name: 'two' }, { name: 'three' }] };
+
+test('the focus stays in the same copy of a field in a list', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await sendCard(channel, LIST, ITEMS);
+  await openAs(page, channel);
+  await field(page, 'Person').nth(1).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await expect(field(page, 'Person').nth(1)).toBeFocused();
+  await page.keyboard.type('?');
+  await expect(field(page, 'Person').nth(1)).toHaveValue('two!?');
+  await expect(field(page, 'Person').nth(0)).toHaveValue('one');
+  await expect(field(page, 'Person').nth(2)).toHaveValue('three');
+});
+
+test('when the agent changes the list, the focus is not put into whichever copy has that place now', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await sendCard(channel, LIST, ITEMS);
+  await openAs(page, channel);
+  await field(page, 'Person').nth(1).click();
+  await updateCard(channel, seq, [
+    ...update('Release v2'),
+    { version: '1.0', updateDataModel: { surfaceId: 'main', path: '/items', value: [{ name: 'new' }, ...ITEMS.items] } },
+  ]);
+  await expect(field(page, 'Person')).toHaveCount(4);
+  await page.waitForTimeout(500);
+  await page.keyboard.type('zzz');
+  for (const [i, v] of ['new', 'one', 'two', 'three'].entries()) await expect(field(page, 'Person').nth(i)).toHaveValue(v);
+});
+
+test('the focus stays in the same field in a tab, and that tab stays open', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await sendCard(
+    channel,
+    [
+      { id: 'root', component: 'Column', children: ['title', 'tabs'] },
+      { id: 'tabs', component: 'Tabs', tabs: [{ title: 'First', child: 'name' }, { title: 'Second', child: 'note' }] },
+      NAME,
+      NOTE,
+    ],
+    { name: '', note: '' },
+  );
+  await openAs(page, channel);
+  await surface(page).getByRole('tab', { name: 'Second' }).click();
+  await field(page, 'Note').click();
+  await page.keyboard.type('ab');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeVisible();
+  await expect(field(page, 'Note')).toBeFocused();
+  await expect(surface(page).getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.type('c');
+  await expect(field(page, 'Note')).toHaveValue('abc');
+});
+
+test('the focus stays in the same field in a modal, which stays open and still closes and opens', async ({ page }) => {
+  const channel = await newChannel();
+  const seq = await sendCard(
+    channel,
+    [
+      { id: 'root', component: 'Column', children: ['title', 'modal'] },
+      { id: 'modal', component: 'Modal', trigger: 'open', content: 'form' },
+      ...button('open', 'Details', { name: 'details' }),
+      { id: 'form', component: 'Column', children: ['name', 'note'] },
+      NAME,
+      NOTE,
+    ],
+    { name: '', note: '' },
+  );
+  await openAs(page, channel);
+  await btn(page, 'Details').click();
+  await field(page, 'Note').click();
+  await page.keyboard.type('ab');
+  await updateCard(channel, seq, update('Release v2'));
+  await expect(page.getByText('Release v2')).toBeAttached();
+  await expect(field(page, 'Note')).toBeFocused();
+  await expect(surface(page).locator('void-dialog')).toHaveJSProperty('open', true);
+  await page.keyboard.type('c');
+  await expect(field(page, 'Note')).toHaveValue('abc');
+  await expect(field(page, 'Name')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(field(page, 'Note')).toBeHidden();
+  await btn(page, 'Details').click();
+  await expect(field(page, 'Note')).toBeVisible();
+});
+
+for (const [name, props] of Object.entries({
+  'radio buttons': {},
+  checkboxes: { variant: 'multipleSelection' },
+  chips: { displayStyle: 'chips' },
+})) {
+  test(`the focus stays on the same option of a ChoicePicker (${name}), also when an option is added above`, async ({ page }) => {
+    const channel = await newChannel();
+    const picker = (options: string[]) => ({
+      id: 'pick', component: 'ChoicePicker', label: 'Pick', value: { '@path': '/pick' }, options: options.map((v) => ({ label: `Option ${v}`, value: v })), ...props,
+    });
+    const seq = await sendCard(channel, [{ id: 'root', component: 'Column', children: ['title', 'pick'] }, picker(['a', 'b', 'c'])], { pick: [] });
+    await openAs(page, channel);
+    await surface(page).getByText('Option b').click();
+    expect(await active(page)).toMatch(/^void-/);
+    await updateCard(channel, seq, [
+      { version: '1.0', updateComponents: { surfaceId: 'main', components: [{ id: 'title', component: 'Text', text: 'Release v2' }, picker(['new', 'a', 'b', 'c'])] } },
+    ]);
+    await expect(page.getByText('Release v2')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('Option b');
+  });
+}
