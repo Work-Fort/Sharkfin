@@ -163,6 +163,7 @@ test('withdrawn: a page that missed it gets the conflict on a late answer, then 
   expect(await withdraw(id)).toBe(200);
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await option(page, 'A: Yes').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'withdrawn');
   await expect(card(page).getByRole('alert')).toContainText('This question was withdrawn');
 });
