@@ -29,7 +29,6 @@ export default defineConfig(({ mode }) => {
         },
         shared: {
           '@voidable/ui': { singleton: true },
-          '@workfort/auth': { singleton: true, import: false },
         },
       }),
     ],

@@ -1,6 +1,6 @@
 // The host page of the Scope module-federation tests. It imitates Scope's shell: it loads the
-// Voidable theme, registers @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton
-// (as Scope does), and mounts the chat and sidebar from the real remoteEntry.js.
+// Voidable theme, registers @voidable/ui eagerly, shares nothing else, and mounts the
+// chat and sidebar from the real remoteEntry.js.
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -118,25 +118,10 @@ function hostHtml(old: boolean, muted: boolean): string {
       }
     };
     ${muted ? "// Scope's mute toggle or quiet hours.\n    window.__WORKFORT_NOTIFICATIONS_MUTED__ = true;\n    document.documentElement.dataset.notificationsMuted = 'true';" : ''}
-    // Scope shares @workfort/auth but never calls init(), so getUser() is null.
-    const auth = {
-      getAuthClient: () => ({
-        getUser: () => null, getSession: () => null, isAuthenticated: false,
-        on() {}, off() {}, init: async () => {}, refresh: async () => {}, logout: async () => {},
-      }),
-    };
     ${old ? "await import('/host-assets/voidable.js');" : ''}
     await import('${BFF}/ui/${voidableChunk()}');
     const container = await import('${BFF}/ui/remoteEntry.js');
-    await container.init({
-      '@workfort/auth': {
-        '0.1.1': {
-          version: '0.1.1', from: 'scope', loaded: true, scope: ['default'],
-          get: () => Promise.resolve(() => auth),
-          shareConfig: { singleton: true, requiredVersion: '^0.1.1' },
-        },
-      },
-    });
+    await container.init({});
     const remote = (await container.get('./index'))();
     window.__sharkfinRemote = remote;
     remote.mount(document.getElementById('chat'), { connected: true, route: '/chat' });

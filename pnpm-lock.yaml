@@ -45,9 +45,6 @@ importers:
       '@voidable/ui':
         specifier: 0.51.0
         version: 0.51.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
-      '@workfort/auth':
-        specifier: ^0.1.0
-        version: 0.1.1
       '@workfort/sharkfin-client':
         specifier: workspace:*
         version: link:../client/ts
@@ -1254,9 +1251,6 @@ packages:
         optional: true
       vue:
         optional: true
-
-  '@workfort/auth@0.1.1':
-    resolution: {integrity: sha512-mD65LQj9Jj8Evmt+o50tBy676Qc1oJAwce1ZXQ8Yt/UzVRMQZPlLky/IfQpfeCjefxMjL1JRmDRj3/JzJiWC0g==}
 
   '@workfort/proto@0.23.0':
     resolution: {integrity: sha512-3Tim0vDytT5Y9kSrNR3PqLa0WyqU0NaBDaqIOwtYqBFPdosYglcxaDk79Lf5/zUVOPbHt90klbYQOub9N8IgrQ==}
@@ -3364,8 +3358,6 @@ snapshots:
     optionalDependencies:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       solid-js: 2.0.5
-
-  '@workfort/auth@0.1.1': {}
 
   '@workfort/proto@0.23.0':
     dependencies:

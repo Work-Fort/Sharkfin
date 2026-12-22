@@ -6,11 +6,10 @@ import { getApiBaseUrl } from '../client';
  * Sharkfin's own view of the signed-in identity, for module-federation mode.
  *
  * Inside Scope the chat (`mount`) and the sidebar (`mountSidebar`) are separate
- * roots that can mount in either order, and the host's shared `@workfort/auth`
- * singleton is never initialised, so it cannot tell us who we are. Both roots
- * call `ensureSessionIdentity()`, which issues at most one request per API base
- * (`/forts/<fort>/api/sharkfin` in Scope, `''` when served directly) and
- * publishes the username through a module-level signal.
+ * roots that can mount in either order, and the host does not tell us who is
+ * signed in. Both roots call `ensureSessionIdentity()`, which issues at most
+ * one request per API base (`/forts/<fort>/api/sharkfin` in Scope, `''` when
+ * served directly) and publishes the username through a module-level signal.
  */
 
 interface SessionResponse {
