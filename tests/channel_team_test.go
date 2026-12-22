@@ -84,15 +84,28 @@ func channelTeamServer(hive **teamstest.Hive) configureServer {
 	}
 }
 
+// teamClient is a person with one open connection per API.
+type teamClient struct {
+	credential
+	ws   wsConn
+	tool func(tool string, args map[string]any) (bool, string)
+}
+
+func (s *signInServer) teamClient(t *testing.T, name string) *teamClient {
+	t.Helper()
+	c := s.person(name)
+	return &teamClient{credential: c, ws: c.ws(t), tool: c.mcp(t)}
+}
+
 // channelViews returns every way a client lists channels, by name.
-func channelViews(t *testing.T, c credential) map[string]map[string]*teamJSON {
+func channelViews(t *testing.T, c *teamClient) map[string]map[string]*teamJSON {
 	t.Helper()
 	code, rest, err := c.do(http.MethodGet, "/api/v1/channels", "")
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, code, rest)
-	ok, ws := c.ws(t).call("channel_list", nil)
+	ok, ws := c.ws.call("channel_list", nil)
 	require.True(t, ok, ws)
-	ok, mcp := c.mcp(t)("channel_list", nil)
+	ok, mcp := c.tool("channel_list", nil)
 	require.True(t, ok, mcp)
 	views := map[string]map[string]*teamJSON{}
 	for via, body := range map[string]string{"rest": `{"channels":` + rest + `}`, "ws": ws, "mcp": `{"channels":` + mcp + `}`} {
@@ -107,10 +120,9 @@ func channelViews(t *testing.T, c credential) map[string]map[string]*teamJSON {
 }
 
 // access records what the person can do with each channel, over every API.
-func access(t *testing.T, c credential) map[string]string {
+func access(t *testing.T, c *teamClient) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	ws, tool := c.ws(t), c.mcp(t)
 	for via, chans := range channelViews(t, c) {
 		for name := range chans {
 			out["list "+via+" "+name] = "yes"
@@ -122,22 +134,22 @@ func access(t *testing.T, c credential) map[string]string {
 			require.NoError(t, err)
 			out["rest "+name+path] = fmt.Sprint(code)
 		}
-		ok, _ := ws.call("history", map[string]string{"channel": name})
+		ok, _ := c.ws.call("history", map[string]string{"channel": name})
 		out["ws history "+name] = fmt.Sprint(ok)
-		ok, _ = tool("history", map[string]any{"channel": name})
+		ok, _ = c.tool("history", map[string]any{"channel": name})
 		out["mcp history "+name] = fmt.Sprint(ok)
 	}
 	return out
 }
 
-func patchChannel(t *testing.T, c credential, channel, body string) (int, string) {
+func patchChannel(t *testing.T, c *teamClient, channel, body string) (int, string) {
 	t.Helper()
 	code, out, err := c.do(http.MethodPatch, "/api/v1/channels/"+channel, body)
 	require.NoError(t, err)
 	return code, out
 }
 
-func setTeam(t *testing.T, c credential, channel, slug string) {
+func setTeam(t *testing.T, c *teamClient, channel, slug string) {
 	t.Helper()
 	code, body := patchChannel(t, c, channel, `{"team":"`+slug+`"}`)
 	require.Equal(t, http.StatusOK, code, body)
@@ -146,20 +158,20 @@ func setTeam(t *testing.T, c credential, channel, slug string) {
 func TestChannelTeam_NeverChangesAccess(t *testing.T) {
 	var hive *teamstest.Hive
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele, tess, tim := s.person("adele"), s.person("tess"), s.person("tim")
+		adele, tess, tim := s.teamClient(t, "adele"), s.teamClient(t, "tess"), s.teamClient(t, "tim")
 		setters := map[string]func(ch, slug string) (bool, string){
 			"rest": func(ch, slug string) (bool, string) {
 				code, body := patchChannel(t, adele, ch, `{"team":"`+slug+`"}`)
 				return code == http.StatusOK, body
 			},
 			"ws": func(ch, slug string) (bool, string) {
-				return adele.ws(t).call("channel_set_team", map[string]string{"channel": ch, "team": slug})
+				return adele.ws.call("channel_set_team", map[string]string{"channel": ch, "team": slug})
 			},
 			"mcp": func(ch, slug string) (bool, string) {
-				return adele.mcp(t)("channel_set_team", map[string]any{"channel": ch, "team": slug})
+				return adele.tool("channel_set_team", map[string]any{"channel": ch, "team": slug})
 			},
 		}
-		people := map[string]credential{"tess": tess, "tim": tim}
+		people := map[string]*teamClient{"tess": tess, "tim": tim}
 		before := map[string]map[string]string{}
 		for name, c := range people {
 			before[name] = access(t, c)
@@ -190,12 +202,12 @@ func TestChannelTeam_NeverChangesAccess(t *testing.T) {
 func TestChannelTeam_Refusals(t *testing.T) {
 	var hive *teamstest.Hive
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele, kaz := s.person("adele"), s.person("kaz")
+		adele, kaz := s.teamClient(t, "adele"), s.teamClient(t, "kaz")
 		dm, _, err := s.store.OpenDM(s.identity("adele").ID, s.identity("kaz").ID, "kaz")
 		require.NoError(t, err)
 		for _, tc := range []struct {
 			name, channel, body, contains string
-			who                           credential
+			who                           *teamClient
 			code                          int
 		}{
 			{"role without the permission", "secret", `{"team":"red"}`, "set_channel_team", kaz, 403},
@@ -214,19 +226,23 @@ func TestChannelTeam_Refusals(t *testing.T) {
 			require.Contains(t, body, tc.contains, tc.name)
 		}
 		for via, set := range map[string]func() (bool, string){
-			"ws":  func() (bool, string) { return kaz.ws(t).call("channel_set_team", map[string]string{"channel": "secret", "team": "red"}) },
-			"mcp": func() (bool, string) { return kaz.mcp(t)("channel_set_team", map[string]any{"channel": "secret", "team": "red"}) },
+			"ws": func() (bool, string) {
+				return kaz.ws.call("channel_set_team", map[string]string{"channel": "secret", "team": "red"})
+			},
+			"mcp": func() (bool, string) {
+				return kaz.tool("channel_set_team", map[string]any{"channel": "secret", "team": "red"})
+			},
 		} {
 			ok, body := set()
 			require.False(t, ok, via)
 			require.Contains(t, body, "set_channel_team", via)
 		}
-		ok, body := adele.ws(t).call("channel_set_team", map[string]string{"channel": "secret"})
+		ok, body := adele.ws.call("channel_set_team", map[string]string{"channel": "secret"})
 		require.False(t, ok)
 		require.Contains(t, body, "team is required")
 		require.Nil(t, channelViews(t, adele)["rest"]["secret"], "refused requests change nothing")
 
-		create := func(c credential, body string) (int, string) {
+		create := func(c *teamClient, body string) (int, string) {
 			code, out, err := c.do(http.MethodPost, "/api/v1/channels", body)
 			require.NoError(t, err)
 			return code, out
@@ -245,9 +261,9 @@ func TestChannelTeam_Refusals(t *testing.T) {
 		code, body = create(adele, `{"name":"made-d","public":true,"team":"red"}`)
 		require.Equal(t, 201, code, body)
 		require.Contains(t, body, `"slug":"red"`)
-		ok, body = adele.mcp(t)("channel_create", map[string]any{"name": "made-e", "public": true, "team": "blue"})
+		ok, body = adele.tool("channel_create", map[string]any{"name": "made-e", "public": true, "team": "blue"})
 		require.True(t, ok, body)
-		ok, body = adele.ws(t).call("channel_create", map[string]any{"name": "made-f", "public": true, "team": "red"})
+		ok, body = adele.ws.call("channel_create", map[string]any{"name": "made-f", "public": true, "team": "red"})
 		require.True(t, ok, body)
 		got := channelViews(t, adele)["rest"]
 		require.Equal(t, []*teamJSON{&red, &blue, &red}, []*teamJSON{got["made-d"], got["made-e"], got["made-f"]})
@@ -257,7 +273,7 @@ func TestChannelTeam_Refusals(t *testing.T) {
 func TestChannelTeam_SubChannelsRenamesAndOutages(t *testing.T) {
 	var hive *teamstest.Hive
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele := s.person("adele")
+		adele := s.teamClient(t, "adele")
 		setTeam(t, adele, "secret", "red")
 		for via, chans := range channelViews(t, adele) {
 			require.Equal(t, &red, chans["secret"], via)
@@ -300,7 +316,7 @@ func TestChannelTeam_SubChannelsRenamesAndOutages(t *testing.T) {
 
 func TestChannelTeam_WithoutHive(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele := s.person("adele")
+		adele := s.teamClient(t, "adele")
 		require.Contains(t, channelViews(t, adele)["rest"], "secret")
 		code, body := patchChannel(t, adele, "secret", `{"team":"red"}`)
 		require.Equal(t, http.StatusServiceUnavailable, code, body)
@@ -317,7 +333,7 @@ func TestChannelTeam_WithoutHive(t *testing.T) {
 		ch, err = s.store.GetChannelByName("secret")
 		require.NoError(t, err)
 		require.Empty(t, ch.TeamID)
-		ok, caps := adele.ws(t).call("capabilities", nil)
+		ok, caps := adele.ws.call("capabilities", nil)
 		require.True(t, ok)
 		require.Contains(t, caps, "set_channel_team")
 	}, channelTeamServer(nil))
@@ -327,10 +343,10 @@ func TestChannelTeam_WithoutHive(t *testing.T) {
 func TestChannelTeam_TestersSeeOnlyTheirTeam(t *testing.T) {
 	var hive *teamstest.Hive
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele, tess, tim := s.person("adele"), s.person("tess"), s.person("tim")
-		own := func(c credential) []teamJSON {
+		adele, tess, tim := s.teamClient(t, "adele"), s.teamClient(t, "tess"), s.teamClient(t, "tim")
+		own := func(c *teamClient) []teamJSON {
 			t.Helper()
-			ok, body := c.ws(t).call("capabilities", nil)
+			ok, body := c.ws.call("capabilities", nil)
 			require.True(t, ok, body)
 			var d struct {
 				Permissions []string   `json:"permissions"`
@@ -364,7 +380,7 @@ func TestChannelTeam_TestersSeeOnlyTheirTeam(t *testing.T) {
 				}
 			}
 		}
-		adeleWS, tessWS, timWS := adele.ws(t), tess.ws(t), tim.ws(t)
+		adeleWS, tessWS, timWS := adele.ws, tess.ws, tim.ws
 		for _, w := range []wsConn{adeleWS, tessWS, timWS} {
 			updates(w)
 		}

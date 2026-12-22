@@ -72,6 +72,14 @@ func (c *RESTClient) SetChannelPublic(ctx context.Context, channel string, publi
 	return err
 }
 
+// SetChannelTeam groups a channel, identified by name or UUID, under the team
+// with the given slug, or under none when it is empty. It changes no access.
+func (c *RESTClient) SetChannelTeam(ctx context.Context, channel, teamSlug string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"team": teamSlug}, nil)
+	return err
+}
+
 // ListChannelAliases lists channel aliases (admin). A non-empty channel
 // (name, alias or UUID) limits the list to that channel.
 func (c *RESTClient) ListChannelAliases(ctx context.Context, channel string) ([]ChannelAlias, error) {

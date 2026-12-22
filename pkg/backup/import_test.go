@@ -217,6 +217,33 @@ func TestImportDataRoundtripChannelAliases(t *testing.T) {
 	}
 }
 
+func TestImportDataRoundtripChannelTeam(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	secret, err := src.GetChannelByName("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetChannelTeam(secret.ID, "tm_1"); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	dst := newTestStore(t)
+	dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+	if err := backup.ImportData(dst, exported, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	for name, want := range map[string]string{"secret": "tm_1", "dev": ""} {
+		ch, err := dst.GetChannelByName(name)
+		if err != nil || ch.TeamID != want {
+			t.Fatalf("%s after import: %+v %v, want team %q", name, ch, err, want)
+		}
+	}
+}
+
 func TestImportDataWithoutAliasesField(t *testing.T) {
 	// Backups taken before channel aliases existed have no "aliases" key.
 	raw := `{"version":1,"users":[{"username":"alice","role":"user","type":"user"}],"channels":[{"name":"dev","public":true,"type":"channel"}],"channel_members":{"dev":["alice"]}}`

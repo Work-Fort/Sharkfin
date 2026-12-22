@@ -22,7 +22,7 @@ func NewChannelCmd() *cobra.Command {
 		Use:   "channel",
 		Short: "Manage a channel",
 	}
-	cmd.AddCommand(newVisibilityCmd())
+	cmd.AddCommand(newVisibilityCmd(), newTeamCmd())
 	return cmd
 }
 
@@ -81,6 +81,63 @@ channels cannot be changed.`,
 				word = "public"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "#%s is now %s\n", res.Name, word)
+			return nil
+		},
+	}
+	opts.AddFlags(cmd)
+	return cmd
+}
+
+func newTeamCmd() *cobra.Command {
+	var opts restcall.Options
+	cmd := &cobra.Command{
+		Use:   "team <channel> <slug>|none",
+		Short: "Group a channel under a team",
+		Long: `Groups a channel under a Hive team, or under no team with "none".
+
+The team is for grouping only, such as in the sidebar. It never gives or
+removes access: members of the team get no access from it, and nobody loses any.
+Who can use a channel stays with the policy file (including its "team:<slug>"
+entries), roles and channel membership.
+
+Sub-channels always have their parent's team and cannot be set. The channel
+keeps its team when the team is renamed.
+
+Needs the set_channel_team permission (admins have it) and, when a policy is
+active, "manage" on the channel. Direct messages and archived channels cannot
+be changed. Setting a team needs the server to be connected to Hive
+(--hive-url); "none" always works.`,
+		Example: `  sharkfin channel team release-notes core
+  sharkfin channel team release-notes none`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := strings.TrimPrefix(strings.TrimSpace(args[0]), "#")
+			if ref == "" {
+				return errors.New("channel cannot be empty")
+			}
+			slug := strings.TrimSpace(args[1])
+			if slug == "" {
+				return errors.New(`team cannot be empty (use "none" for no team)`)
+			}
+			if slug == "none" {
+				slug = ""
+			}
+			opts.Resolve(cmd)
+			raw, err := restcall.Do(cmd.Context(), &opts, http.MethodPatch, "/api/v1/channels/"+url.PathEscape(ref), map[string]string{"team": slug})
+			if err != nil {
+				return err
+			}
+			var res struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(raw, &res); err != nil {
+				return fmt.Errorf("decode response: %w", err)
+			}
+			if slug == "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "#%s has no team\n", res.Name)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "#%s is now grouped under %s\n", res.Name, slug)
+			}
 			return nil
 		},
 	}

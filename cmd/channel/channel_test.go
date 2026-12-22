@@ -55,3 +55,39 @@ func TestVisibilityCommand(t *testing.T) {
 		t.Fatalf("invalid visibility: err=%v, request=%q", err, method)
 	}
 }
+
+func TestTeamCommand(t *testing.T) {
+	var method, path, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		method, path, body = r.Method, r.URL.Path, string(raw)
+		_, _ = w.Write([]byte(`{"id":1,"uuid":"u","name":"design"}`))
+	}))
+	defer srv.Close()
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", nil) })
+	t.Setenv("SHARKFIN_TOKEN", "test-token")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+
+	for arg, want := range map[string][2]string{
+		"core": {`{"team":"core"}`, "#design is now grouped under core\n"},
+		"none": {`{"team":""}`, "#design has no team\n"},
+	} {
+		out, err := run(t, "team", "#design", arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method != http.MethodPatch || path != "/api/v1/channels/design" || body != want[0] {
+			t.Fatalf("request = %s %s %s, want %s", method, path, body, want[0])
+		}
+		if out != want[1] {
+			t.Fatalf("output = %q", out)
+		}
+	}
+
+	method = ""
+	if _, err := run(t, "team", "design", " "); err == nil || method != "" {
+		t.Fatalf("empty team: err=%v, request=%q", err, method)
+	}
+}
