@@ -119,6 +119,10 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if errors.Is(err, domain.ErrIdentityConflict) {
+			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
 		return
 	}

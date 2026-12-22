@@ -32,6 +32,11 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		return auth.Identity{}, nil, errUnauthorized
 	}
 
+	// Everything below trusts the username, so refuse a clash first.
+	if err := auth.CheckSignIn(store, caller); err != nil {
+		return auth.Identity{}, nil, err
+	}
+
 	var boot *auth.BootstrapSuperAdmins
 	if len(bootstrap) > 0 {
 		boot = bootstrap[0]

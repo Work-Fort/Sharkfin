@@ -62,7 +62,7 @@ func newPromptFixture(t *testing.T) *promptFixture {
 	require.NoError(t, err)
 	f.svc = &promptService{store: store, hub: hub, bus: hub.bus}
 	f.authOf = func(i *domain.Identity) auth.Identity {
-		return auth.Identity{ID: i.ID, Username: i.Username, DisplayName: i.Username, Type: i.Type}
+		return auth.Identity{ID: i.AuthID, Username: i.Username, DisplayName: i.Username, Type: i.Type}
 	}
 	f.defaultQuestionReq = askRequest{
 		Channel:  "design",

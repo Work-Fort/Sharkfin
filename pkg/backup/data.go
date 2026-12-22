@@ -33,6 +33,8 @@ type BackupUser struct {
 	Password string `json:"password"`
 	Role     string `json:"role"`
 	Type     string `json:"type"`
+	// AuthID links the identity to its sign-in. Older backups lack it.
+	AuthID string `json:"auth_id,omitempty"`
 }
 
 // BackupChannel represents a non-DM channel in the backup.

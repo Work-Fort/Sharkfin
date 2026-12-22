@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	alertmanagerIdentityID       = "service:alertmanager"
-	alertmanagerUsername         = "alertmanager"
+	alertmanagerIdentityID       = domain.AlertmanagerAuthID
+	alertmanagerUsername         = domain.AlertmanagerUsername
 	alertmanagerDisplayName      = "Alertmanager"
 	maxAlertmanagerAlertsSummary = 20
 )

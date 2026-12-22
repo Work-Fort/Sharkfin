@@ -22,7 +22,13 @@ type BackupStore interface {
 }
 
 type IdentityStore interface {
+	// UpsertIdentity finds or creates the identity for authID. It returns
+	// ErrIdentityConflict, changing nothing, when username belongs to an
+	// identity that does not allow this sign-in (see Identity.AllowsSignIn).
 	UpsertIdentity(authID, username, displayName, identityType, role string) (*Identity, error)
+	// RebindIdentity links an identity to a new auth ID and returns the old
+	// one. It is for admin use only, never for a sign-in.
+	RebindIdentity(username, authID string) (string, error)
 	GetIdentityByID(id string) (*Identity, error)
 	GetIdentityByUsername(username string) (*Identity, error)
 	ListIdentities() ([]Identity, error)

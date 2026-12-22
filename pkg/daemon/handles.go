@@ -28,8 +28,8 @@ import (
 // team_handles.go instead of the policy's.
 
 const (
-	handlesBotIdentityID  = "service:sharkfin-handles"
-	handlesBotUsername    = "sharkfin-bot"
+	handlesBotIdentityID  = domain.HandlesBotAuthID
+	handlesBotUsername    = domain.HandlesBotUsername
 	handlesBotDisplayName = "Sharkfin"
 
 	// handleListenGrace is how long after its last watcher disconnected a

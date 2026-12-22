@@ -154,7 +154,7 @@ func TestNotificationSubscribe_CommonV1WireFormat(t *testing.T) {
 	require.Positive(t, seq1)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.ID, Username: "alice", Type: "user"})
+		ctx := auth.ContextWithIdentity(r.Context(), auth.Identity{ID: alice.AuthID, Username: "alice", Type: "user"})
 		wh.handleNotificationSubscribe(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()

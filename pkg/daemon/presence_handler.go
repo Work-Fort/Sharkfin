@@ -85,6 +85,13 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.store != nil {
+		if err := auth.CheckSignIn(h.store, identity); err != nil {
+			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			return
+		}
+	}
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})

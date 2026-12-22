@@ -33,9 +33,6 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 	// 1. Identities (formerly Users)
 	identityIDByName := make(map[string]string, len(b.Users))
 	for _, u := range b.Users {
-		// Generate a synthetic identity ID for backup imports.
-		// In production, Passport assigns these; during restore we mint fresh UUIDs.
-		identityID := uuid.New().String()
 		identityType := u.Type
 		if identityType == "" {
 			identityType = "user"
@@ -44,7 +41,7 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if role == "" {
 			role = "user"
 		}
-		ident, err := s.UpsertIdentity(identityID, u.Username, u.Username, identityType, role)
+		ident, err := s.UpsertIdentity(importAuthID(u.AuthID, u.Username, identityType), u.Username, u.Username, identityType, role)
 		if err != nil {
 			return fmt.Errorf("import identity %s: %w", u.Username, err)
 		}
@@ -204,4 +201,21 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 	}
 
 	return nil
+}
+
+// importAuthID returns the auth ID to restore. Backups made before auth IDs
+// were exported need one derived: agents get their key's, which their
+// certificate may also use. A person's subject is unknown, so they get a
+// placeholder and need "sharkfin admin identity rebind" before signing in.
+func importAuthID(authID, username, identityType string) string {
+	if authID != "" {
+		return authID
+	}
+	if system := domain.SystemAuthID(username); system != "" {
+		return system
+	}
+	if identityType != domain.IdentityTypeUser {
+		return domain.AuthIDPrefixKey + username
+	}
+	return uuid.New().String()
 }
