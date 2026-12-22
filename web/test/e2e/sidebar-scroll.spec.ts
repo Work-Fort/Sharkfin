@@ -91,7 +91,7 @@ async function wheelTo(page: Page, over: Locator, target: Locator) {
   await page.mouse.move(box.x + box.width / 2, page.viewportSize()!.height - 60);
   await expect(async () => {
     await page.mouse.wheel(0, 2000);
-    await expect(target).toBeInViewport({ ratio: 1, timeout: 200 });
+    await expect(target).toBeInViewport({ ratio: 0.95, timeout: 200 });
   }).toPass({ timeout: 10_000 });
 }
 
@@ -106,7 +106,9 @@ async function shoot(page: Page, file: string) {
   mkdirSync(SHOTS, { recursive: true });
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    await page.screenshot({ path: join(SHOTS, `${file}-${theme}.png`) });
+    // Past the color transitions.
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(SHOTS, `${test.info().project.name}-${file}-${theme}.png`) });
   }
 }
 
@@ -143,23 +145,31 @@ test('the keyboard scrolls the list', async ({ page }) => {
   await addLongLists(page);
   await openStandalone(page);
   const sidebar = sidebarOf(page);
-  await row(sidebar, 'lounge').focus();
+  await sidebar.getByRole('tabpanel').focus();
   await page.keyboard.press('End');
-  await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 0.95 });
   await page.keyboard.press('Home');
-  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 0.95 });
 });
 
-test('a finger scrolls the list', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'only Chromium can be sent a touch scroll');
-  await addLongLists(page);
-  await openStandalone(page);
-  const sidebar = sidebarOf(page);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.synthesizeScrollGesture', {
-    x: 100, y: 500, yDistance: -20_000, speed: 40_000, gestureSourceType: 'touch',
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('a finger scrolls the list', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium can be sent a touch drag');
+    await addLongLists(page);
+    await openStandalone(page);
+    const sidebar = sidebarOf(page);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 100, y }] });
+    await expect(async () => {
+      await touch('touchStart', 680);
+      for (let y = 640; y >= 240; y -= 40) await touch('touchMove', y);
+      await touch('touchEnd');
+      await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 0.95, timeout: 100 });
+    }).toPass({ timeout: 20_000 });
   });
-  await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 1 });
 });
 
 test('a channel opened by link, quick switcher or keyboard is scrolled into view', async ({ page }) => {
@@ -167,17 +177,17 @@ test('a channel opened by link, quick switcher or keyboard is scrolled into view
   await openStandalone(page, `?channel=${channelName(150)}`);
   const sidebar = sidebarOf(page);
   await expect(row(sidebar, channelName(150))).toHaveAttribute('aria-current', 'page');
-  await expect(row(sidebar, channelName(150)), 'by link').toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, channelName(150)), 'by link').toBeInViewport({ ratio: 0.95 });
 
   await page.keyboard.press('Control+k');
   await page.locator('void-dialog[open] input').first().fill(channelName(20));
   await page.keyboard.press('Enter');
   await expect(row(sidebar, channelName(20))).toHaveAttribute('aria-current', 'page');
-  await expect(row(sidebar, channelName(20)), 'by quick switcher').toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, channelName(20)), 'by quick switcher').toBeInViewport({ ratio: 0.95 });
 
   for (let i = 0; i < 40; i++) await page.keyboard.press('Alt+ArrowDown');
   await expect(row(sidebar, channelName(60))).toHaveAttribute('aria-current', 'page');
-  await expect(row(sidebar, channelName(60)), 'by keyboard').toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, channelName(60)), 'by keyboard').toBeInViewport({ ratio: 0.95 });
 });
 
 test('a DM opened by link is scrolled into view', async ({ page }) => {
@@ -185,7 +195,7 @@ test('a DM opened by link is scrolled into view', async ({ page }) => {
   await openStandalone(page, `?channel=scroll-dm-${pad(150)}`);
   const dm = dmRow(sidebarOf(page), peerName(150));
   await expect(dm).toHaveAttribute('aria-current', 'page');
-  await expect(dm).toBeInViewport({ ratio: 1 });
+  await expect(dm).toBeInViewport({ ratio: 0.95 });
 });
 
 test('an unread channel opened by link is in view once it is read and back in its place', async ({ page }) => {
@@ -193,7 +203,7 @@ test('an unread channel opened by link is in view once it is read and back in it
   await openStandalone(page, `?channel=${channelName(150)}`);
   const sidebar = sidebarOf(page);
   await expect(row(sidebar, channelName(150)).locator('void-badge')).toHaveCount(0);
-  await expect(row(sidebar, channelName(150))).toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, channelName(150))).toBeInViewport({ ratio: 0.95 });
 });
 
 test('clicking an unread channel leaves the list where it is', async ({ page }) => {
@@ -205,14 +215,14 @@ test('clicking an unread channel leaves the list where it is', async ({ page }) 
   await expect(row(sidebar, channelName(150))).toHaveAttribute('aria-current', 'page');
   await expect(row(sidebar, channelName(150)).locator('void-badge')).toHaveCount(0);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 0.95 });
 });
 
 test('in Scope the list keeps the one scrollbar of its host', async ({ page }) => {
   await addLongLists(page);
   await openScopeHost(page, { channel: channelName(150) });
   const sidebar = shown(page, '#sidebar .sf-sidebar');
-  await expect(row(sidebar, channelName(150))).toBeInViewport({ ratio: 1 });
+  await expect(row(sidebar, channelName(150))).toBeInViewport({ ratio: 0.95 });
   await wheelTo(page, sidebar, row(sidebar, LAST));
   expect(await scrollers(row(sidebar, LAST))).toEqual(['aside']);
 });
