@@ -44,6 +44,7 @@ func NewAskCmd() *cobra.Command {
 The web app shows it as a card; the first answer locks it and is posted as a
 message that mentions you ("@you Answer to #channel#seq: B - Label"), so
 'sharkfin watch' wakes you up. ask does not wait for the answer.
+'sharkfin ask withdraw <channel#N>' closes a question you no longer need.
 
 --option takes "ID:Label" or "Label" (then A, B, C... are assigned).
 --image ID=path attaches a picture to an option (uploaded like send --attach).
@@ -114,6 +115,7 @@ checked. With --other, notes can be sent without locking the checklist.`,
 	flags.StringArrayVar(&opts.forWho, "for", nil, "Username who may answer (repeatable)")
 	flags.StringVar(&opts.senderMetadata, sendermeta.FlagName, "", sendermeta.FlagUsage)
 	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, "Who the answers, ticks and notes mention instead of you: a user, mention group or project handle (repeatable, max 10). Default for an agent holding a claimed handle in a channel: that handle; pass your own username to opt out")
+	cmd.AddCommand(newWithdrawCmd())
 	return cmd
 }
 

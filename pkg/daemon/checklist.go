@@ -21,6 +21,9 @@ type checklistToggleRequest struct {
 	Seq       int64  `json:"seq"`
 	ItemID    string `json:"item_id"`
 	Checked   *bool  `json:"checked"`
+	// SenderMetadata, when set, replaces the responder's identity metadata
+	// in the wake message's sender_metadata snapshot.
+	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
 }
 
 // checklistToggleResult is a stored tick.
@@ -92,6 +95,10 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: %q", domain.ErrUnknownChecklistItem, strings.TrimSpace(req.ItemID))
 	}
 	checked := *req.Checked
+	sender, err := senderSnapshot(req.SenderMetadata, identity)
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 
 	// Resolve mentions before the store transaction (Build runs inside it
 	// and must not query the store). The counts in the body do not change
@@ -139,7 +146,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 				action = "uncheck"
 				body = domain.ChecklistTickBody(replyMention, ch.Name, msg.Seq, item, false, done, total)
 			}
-			metadata, err := checklistEventMetadata(identity, msg, map[string]any{
+			metadata, err := checklistEventMetadata(sender, msg, map[string]any{
 				"action": action, "item_id": item.ID, "checked": checked, "done": done, "total": total,
 			})
 			if err != nil {
@@ -218,13 +225,14 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 }
 
 // noteOnChecklist posts a note on an open checklist without locking it.
-func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.Identity, msg *domain.Message, ch *domain.Channel, prompt domain.Prompt, req answerRequest) (*answerResult, int, error) {
+// sender is the note's senderSnapshot.
+func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.Identity, msg *domain.Message, ch *domain.Channel, prompt domain.Prompt, req answerRequest, sender *string) (*answerResult, int, error) {
 	note, err := domain.ValidateChecklistNote(prompt, req.Choices, req.OtherText)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
 	body := domain.ChecklistNoteBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, note)
-	metadata, err := checklistEventMetadata(identity, msg, map[string]any{"action": "note", "other_text": note})
+	metadata, err := checklistEventMetadata(sender, msg, map[string]any{"action": "note", "other_text": note})
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
@@ -260,11 +268,8 @@ func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.I
 	}, 0, nil
 }
 
-func checklistEventMetadata(identity *domain.Identity, question *domain.Message, event map[string]any) (*string, error) {
-	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
-	if err != nil {
-		return nil, err
-	}
+// checklistEventMetadata adds event to base, a senderSnapshot.
+func checklistEventMetadata(base *string, question *domain.Message, event map[string]any) (*string, error) {
 	obj := map[string]any{}
 	if base != nil {
 		if err := json.Unmarshal([]byte(*base), &obj); err != nil {

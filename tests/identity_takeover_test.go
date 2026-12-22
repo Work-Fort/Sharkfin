@@ -51,8 +51,8 @@ type credential struct {
 
 // forEachBackend runs fn on SQLite and, when SHARKFIN_DB names one, Postgres.
 // Postgres runs in its own schema, so it can't disturb other packages' tests.
-func forEachBackend(t *testing.T, fn func(t *testing.T, s *signInServer)) {
-	forEachDSN(t, func(t *testing.T, dsn string) { fn(t, startSignInServer(t, dsn)) })
+func forEachBackend(t *testing.T, fn func(t *testing.T, s *signInServer), configure ...configureServer) {
+	forEachDSN(t, func(t *testing.T, dsn string) { fn(t, startSignInServer(t, dsn, configure...)) })
 }
 
 // forEachDSN is forEachBackend for tests that start their own server.
@@ -83,7 +83,11 @@ func forEachDSN(t *testing.T, fn func(t *testing.T, dsn string)) {
 	})
 }
 
-func startSignInServer(t *testing.T, dsn string) *signInServer {
+// configureServer prepares the store and changes the config before the server
+// starts.
+type configureServer func(t *testing.T, store domain.Store, cfg *pkgdaemon.ServerConfig)
+
+func startSignInServer(t *testing.T, dsn string, configure ...configureServer) *signInServer {
 	t.Helper()
 	store, err := infra.Open(dsn)
 	require.NoError(t, err)
@@ -102,7 +106,7 @@ func startSignInServer(t *testing.T, dsn string) *signInServer {
 	cert, key := makeIntLeaf(t, ca, caKey, "127.0.0.1", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.ExtKeyUsageServerAuth)
 
 	s := &signInServer{t: t, store: store, issuer: startOIDCTestIssuer(t), httpAddr: freeTCPAddr(t), mtlsAddr: freeTCPAddr(t)}
-	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), pkgdaemon.ServerConfig{
+	cfg := pkgdaemon.ServerConfig{
 		Addr:        s.httpAddr,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
@@ -118,7 +122,11 @@ func startSignInServer(t *testing.T, dsn string) *signInServer {
 			KeyFile:      write("srv.key", key),
 			ClientCAFile: write("ca.crt", caPEM),
 		},
-	})
+	}
+	for _, fn := range configure {
+		fn(t, store, &cfg)
+	}
+	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
 	go func() { _ = srv.Start() }()
 	t.Cleanup(func() {

@@ -128,6 +128,63 @@ describe('QuestionCard', () => {
     expect(el.textContent).toContain('Someone else answered first.');
   });
 
+  const withdrawal: PromptResponse = {
+    messageId: 7, responder: 'ann', choices: [], respondedAt: '2026-12-16T12:00:00Z', withdrawn: true, reason: 'Wrong channel',
+  };
+
+  it('a withdrawn question locks with who and why, no option chosen', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ responses: [withdrawal], onAnswer });
+    expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('withdrawn');
+    expect(el.querySelector('[role="status"]')?.textContent).toMatch(/^Withdrawn by @ann at .+: Wrong channel$/);
+    expect(el.textContent).not.toContain('Answered');
+    expect(JSON.stringify((el.querySelector('void-a2ui-surface') as unknown as { payload: unknown }).payload)).not.toContain('chosen');
+    act(el, 'choose', { choice: 'A' });
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('a withdrawal without a reason ends after the time', async () => {
+    const el = await mount({ responses: [{ ...withdrawal, reason: undefined }], onAnswer: vi.fn() });
+    expect(el.querySelector('[role="status"]')?.textContent).not.toMatch(/: ?$/);
+  });
+
+  it('a withdrawn checklist says so', async () => {
+    const el = await mount({ prompt: { ...prompt, kind: 'checklist', mode: 'checklist' }, responses: [withdrawal], onToggleChecklist: vi.fn() });
+    expect(el.textContent).toContain('Withdrawn by @ann');
+    expect(el.textContent).not.toContain('Resolved by');
+  });
+
+  it('a late answer to a withdrawn question shows the withdrawal', async () => {
+    const el = await mount({ onAnswer: vi.fn().mockResolvedValue({ response: withdrawal, conflict: true }) });
+    act(el, 'choose', { choice: 'A' });
+    sendNow(el);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.textContent).toContain('Withdrawn by @ann');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('This question was withdrawn');
+    expect(el.textContent).not.toContain('Someone else answered first.');
+  });
+
+  it('a withdrawal drops an answer that waits to be sent', async () => {
+    const onAnswer = vi.fn();
+    const [responses, setResponses] = createSignal<PromptResponse[]>([]);
+    const el = await mount({ onAnswer, get responses() { return responses(); } });
+    const state = () => el.querySelector('.sf-question')?.getAttribute('data-question-state');
+    vi.useFakeTimers();
+    try {
+      act(el, 'choose', { choice: 'A' });
+      flush();
+      expect(state()).toBe('waiting');
+      setResponses([withdrawal]);
+      flush();
+      expect(state()).toBe('withdrawn');
+      expect(el.querySelector('[data-question-waiting]')).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(onAnswer).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is read-only with who it is for when the viewer may not answer', async () => {
     const onAnswer = vi.fn();
     const el = await mount({ currentUsername: 'bob', onAnswer });

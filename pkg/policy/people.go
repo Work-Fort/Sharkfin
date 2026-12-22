@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+package policy
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// DMRule lets the From principals open direct messages with, and address
+// question cards to, the To principals. Entries are principals as in channel
+// rules ("*", "group:<name>", "team:<slug>", subject, username or prefix-"*").
+// For To entries only groups defined in the policy count, since login-token
+// groups of other identities are not known.
+//
+// Members of the same Hive team may always message each other.
+type DMRule struct {
+	From []string `json:"from"`
+	To   []string `json:"to"`
+}
+
+// DirectoryRule names who may see every user, agent, handle and mention group.
+// Everyone else sees only identities they share a team or a channel with.
+type DirectoryRule struct {
+	Read []string `json:"read,omitempty"`
+}
+
+// Person identifies a caller or a target of a policy decision.
+type Person struct {
+	Subject  string
+	Username string
+	// Groups are the caller's login-token groups; leave empty for targets.
+	Groups []string
+}
+
+// DenyAll returns a policy that grants nothing to anyone, not even to callers
+// with groups in their login token. It stands in for a missing policy when one
+// is required.
+func DenyAll() *Policy {
+	return &Policy{Groups: map[string][]string{}, denyAll: true}
+}
+
+// DeniesAll reports whether p is the DenyAll stand-in.
+func (p *Policy) DeniesAll() bool { return p != nil && p.denyAll }
+
+// CanMessage reports whether from may open a direct message with to, or name
+// them in a question card. Super admins and teammates always may. Otherwise the
+// dms rules decide; without a dms section, everyone may except callers whose
+// access comes only from a team or "*", unless the policy lets "*" read every
+// channel (see hasOwnGrant).
+func (p *Policy) CanMessage(from, to Person) bool {
+	if p == nil {
+		return true
+	}
+	if p.IsSuperAdmin(from.Subject, from.Username, from.Groups) || p.ShareTeam(from, to) {
+		return true
+	}
+	if p.DMs == nil {
+		return p.hasOwnGrant(from)
+	}
+	fromGroups := p.groupSet(from.Subject, from.Username, from.Groups)
+	toGroups := p.groupSet(to.Subject, to.Username, nil)
+	return slices.ContainsFunc(p.DMs, func(r DMRule) bool {
+		return p.matchesPrincipal(r.From, from.Subject, from.Username, fromGroups) &&
+			p.matchesPrincipal(r.To, to.Subject, to.Username, toGroups)
+	})
+}
+
+// CanReadDirectory reports whether the caller may see every identity. Without a
+// directory section, everyone may except callers whose access comes only from a
+// team or "*", unless the policy lets "*" read every channel (see hasOwnGrant).
+func (p *Policy) CanReadDirectory(caller Person) bool {
+	if p == nil || p.IsSuperAdmin(caller.Subject, caller.Username, caller.Groups) {
+		return true
+	}
+	if p.Directory == nil {
+		return p.hasOwnGrant(caller)
+	}
+	return p.matchesPrincipal(p.Directory.Read, caller.Subject, caller.Username,
+		p.groupSet(caller.Subject, caller.Username, caller.Groups))
+}
+
+// ShareTeam reports whether both people are in the same Hive team.
+func (p *Policy) ShareTeam(a, b Person) bool {
+	return p != nil && p.teams != nil && p.teams.ShareTeam(a.Subject, a.Username, b.Subject, b.Username)
+}
+
+// hasOwnGrant reports whether the caller has access of its own: a group the
+// policy knows, or its name in a channel rule. It is false for callers that
+// only get in through a "team:" or "*" entry, such as outside testers, and for
+// login-token groups the policy never mentions.
+//
+// A policy that lets "*" read channel "*" is open to all, so it is true for
+// everyone. "*" on a named channel, on a narrower pattern or in public_channels
+// doesn't count: one shared channel must not show outside testers everyone.
+func (p *Policy) hasOwnGrant(caller Person) bool {
+	var principals []string
+	for _, r := range p.Channels {
+		if r.Channel == "*" && slices.Contains(r.Read, "*") {
+			return true
+		}
+		principals = slices.Concat(principals, r.Read, r.Write, r.Manage)
+	}
+	if p.PublicChannels != nil {
+		principals = slices.Concat(principals, p.PublicChannels.Read, p.PublicChannels.Write)
+	}
+	principals = slices.DeleteFunc(principals, func(entry string) bool {
+		return entry == "*" || strings.HasPrefix(entry, teamPrefix)
+	})
+	principals = append(principals, defaultPublicChannelGroups...)
+	for name := range p.Groups {
+		principals = append(principals, groupPrefix+name)
+	}
+	return p.matchesPrincipal(principals, caller.Subject, caller.Username,
+		p.groupSet(caller.Subject, caller.Username, caller.Groups))
+}
+
+func validatePeople(p *Policy, check func(where string, principals []string) error) error {
+	for i, r := range p.DMs {
+		where := fmt.Sprintf("dms rule %d", i)
+		if len(r.From) == 0 || len(r.To) == 0 {
+			return fmt.Errorf("%s: from and to are required", where)
+		}
+		if err := check(where, slices.Concat(r.From, r.To)); err != nil {
+			return err
+		}
+	}
+	if p.Directory != nil {
+		return check("directory", p.Directory.Read)
+	}
+	return nil
+}

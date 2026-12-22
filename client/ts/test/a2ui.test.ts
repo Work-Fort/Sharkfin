@@ -97,6 +97,33 @@ describe("questions (a2ui)", () => {
   });
 });
 
+describe("withdrawn questions", () => {
+  it("emits a2ui.withdrawn, not a2ui.responded, and hydrates history", async () => {
+    const wire = { message_id: 5, responder: "asker", choices: [], responded_at: "x", withdrawn: true, reason: "moved" };
+    const want = { messageId: 5, responder: "asker", choices: [], respondedAt: "x", withdrawn: true, reason: "moved" };
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        ws.send(JSON.stringify({ type: "a2ui.withdrawn", d: { channel: "design", message_id: 5, seq: 3, response: wire } }));
+        ws.send(JSON.stringify({
+          type: "reply", ref: req.ref, ok: true,
+          d: { messages: [{ id: 5, seq: 3, from: "asker", body: "q", sent_at: "x", prompt_responses: [wire] }] },
+        }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const events: AnswerResult[] = [];
+    const answers: unknown[] = [];
+    client.on("a2ui.withdrawn", (ev) => events.push(ev as AnswerResult));
+    client.on("a2ui.responded", (ev) => answers.push(ev));
+    const msgs = await client.history("design");
+    expect(msgs[0].promptResponses).toEqual([want]);
+    expect(events.map((e) => e.response)).toEqual([want]);
+    expect(answers).toEqual([]);
+  });
+});
+
 describe("questions with media", () => {
   it("sends prompt media, option media and the other label", async () => {
     let got: unknown;
@@ -255,5 +282,30 @@ describe("card updates", () => {
     expect(path).toBe("http://x/api/v1/channels/design/messages/3/card-revisions/1");
     expect(v).toMatchObject({ messageId: 5, revision: 1, latestRevision: 2, createdAt: "t" });
     expect(v.card).toEqual(card);
+  });
+});
+
+describe("sender metadata on card answers", () => {
+  it("is sent only when given, on answers, ticks and card actions", async () => {
+    const got: Array<{ type: string; sender: unknown }> = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (!req.type.startsWith("a2ui_")) return;
+        got.push({ type: req.type, sender: req.d.sender_metadata });
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: { message_id: 5, seq: 3, channel: "design" } }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const target = { channel: "design", seq: 3 };
+    const sender = { account: "claude-work", profile_revision: "13" };
+    for (const senderMetadata of [undefined, sender]) {
+      await client.a2uiRespond(target, { choices: ["A"], senderMetadata });
+      await client.a2uiChecklistToggle(target, "A", true, { senderMetadata });
+      await client.cardAction(target, { revision: 1, clickId: "c", action: { name: "approve" }, senderMetadata });
+    }
+    expect(got).toEqual([undefined, sender].flatMap((s) =>
+      ["a2ui_respond", "a2ui_checklist_toggle", "a2ui_card_action"].map((type) => ({ type, sender: s }))));
   });
 });

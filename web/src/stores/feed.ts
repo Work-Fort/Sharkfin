@@ -152,6 +152,8 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
   };
   client.on?.('a2ui.responded', onResponded);
   onCleanup(() => client.off?.('a2ui.responded', onResponded));
+  client.on?.('a2ui.withdrawn', onResponded);
+  onCleanup(() => client.off?.('a2ui.withdrawn', onResponded));
 
   function applyChecklistState(messageId: number, state: ChecklistItemState[]): void {
     setMessages((prev) => withChecklistState(prev, messageId, state));

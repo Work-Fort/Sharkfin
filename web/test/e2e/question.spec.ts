@@ -19,7 +19,7 @@ test.afterAll(async () => {
   for (const channel of created.splice(0)) await request('channel_archive', { channel }, getConfig().adminToken);
 });
 
-const user = (role: 'answerer' | 'bystander') => `${role}-${test.info().project.name}`;
+const user = (role: 'asker' | 'answerer' | 'bystander') => `${role}-${test.info().project.name}`;
 
 async function ask(channel: string, d: Record<string, unknown>): Promise<{ id: number }> {
   return request('ask', { channel, ...d }, tokens().asker);
@@ -113,6 +113,58 @@ test('pick one: one click answers, a double click sends once, stays locked after
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page)).toContainText('B: Bundle with 0.23 (chosen)');
   await other.close();
+});
+
+/** Withdraws a question as its asker, like `sharkfin ask withdraw`. */
+async function withdraw(id: number, reason?: string): Promise<number> {
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/messages/${id}/a2ui-resolve`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ withdrawn: true, summary: reason }),
+  });
+  return res.status;
+}
+
+test('withdrawn: open cards lock live with who and why, also after a reload; answered ones cannot be withdrawn', async ({ page }) => {
+  const channel = await newChannel();
+  const q = { question: 'Start the planned downtime now?', options: [{ label: 'Start now' }, { label: 'Wait until tonight' }], for: [user('answerer')], other: true };
+  const answered = await ask(channel, q);
+  await request('a2ui_respond', { message_id: answered.id, choices: ['B'] }, tokens().answerer);
+  expect(await withdraw(answered.id)).toBe(409);
+  const { id } = await ask(channel, q);
+  await open(page, channel, tokens().answerer);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await expect(option(page, 'A: Start now')).toBeVisible();
+
+  expect(await withdraw(id, 'The downtime is **cancelled**')).toBe(200);
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(card(page)).toHaveAttribute('data-question-state', 'withdrawn');
+    await expect(card(page).getByRole('status')).toContainText(`Withdrawn by @${user('asker')}`);
+    await expect(card(page).getByRole('status')).toContainText('The downtime is cancelled');
+    await expect(card(page).getByRole('button')).toHaveCount(0);
+    await expect(card(page)).not.toContainText('(chosen)');
+  }
+  await expect(page.locator('.sf-question').first()).toHaveAttribute('data-question-state', 'answered');
+  await shot(page, 'withdrawn-beside-answered', page.locator('.sf-messages'));
+});
+
+test('withdrawn: a page that missed it gets the conflict on a late answer, then shows the withdrawal', async ({ page }) => {
+  const channel = await newChannel();
+  const { id } = await ask(channel, { question: 'Still needed?', options: [{ label: 'Yes' }, { label: 'No' }], for: [user('answerer')] });
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((raw) => {
+      if (!String(raw).includes('"a2ui.withdrawn"')) ws.send(raw);
+    });
+  });
+  await open(page, channel, tokens().answerer);
+  await expect(option(page, 'A: Yes')).toBeVisible();
+  expect(await withdraw(id)).toBe(200);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await option(page, 'A: Yes').click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'withdrawn');
+  await expect(card(page).getByRole('alert')).toContainText('This question was withdrawn');
 });
 
 test('people not in for see the card read-only, with who it is for', async ({ page }) => {
