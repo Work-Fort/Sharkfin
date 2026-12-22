@@ -64,6 +64,7 @@ test('agent, question and checklist cards work in the Scope mount with @voidable
   // Question card: one answer.
   const question = page.locator('.sf-question').filter({ hasText: 'Which one?' });
   await question.getByRole('button', { name: 'B: Blue' }).click();
+  await question.getByRole('button', { name: 'Send now' }).click();
   await expect(question).toHaveAttribute('data-question-state', 'answered');
 
   // Checklist card: both items.

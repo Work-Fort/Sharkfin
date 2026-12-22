@@ -463,12 +463,20 @@ void-list-item.sf-channel-item--child {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
+/* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within .sf-msg__actions,
+.sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
 .sf-msg--picker-open .sf-msg__actions,
 .sf-msg--touched .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* A touch leaves :hover behind on what it pressed. */
+@media (hover: none) {
+  .sf-msg:has([data-question-state='waiting']):not(.sf-msg--picker-open, .sf-msg--touched):hover .sf-msg__actions {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .sf-msg--bot {
   background-color: color-mix(in srgb, var(--void-color-info) 10%, transparent);
@@ -1386,7 +1394,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-msg:hover .sf-msg__actions-col,
-  .sf-msg:focus-within .sf-msg__actions-col,
+  .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col,
   .sf-msg--touched .sf-msg__actions-col {
     display: flex;
@@ -1722,6 +1730,7 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Questions in chat (A2UI card): layout only, the surface draws its own Voidable components. */
 .sf-question {
+  position: relative;
   max-width: 40rem;
   margin-block: var(--void-space-xs);
 }
@@ -1808,6 +1817,18 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__error,
 .sf-question__note[data-over='true'] {
   color: var(--void-color-error, var(--void-color-text));
+}
+/* A one-tap answer before it is sent: where the answer will stand, with Undo and Send now. */
+.sf-question__waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+  margin-block-start: var(--void-space-xs);
+}
+.sf-question__waiting > .sf-question__note {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .sf-question__unsent {
   display: flex;

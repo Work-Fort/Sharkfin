@@ -279,6 +279,7 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 
   await card(page).getByRole('button', { name: 'B: Tall', exact: true }).click();
+  await card(page).getByRole('button', { name: 'Send now' }).click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).getByRole('status')).toContainText('B: Tall');
   await expect(grid.locator('void-player video')).toHaveCount(3);
