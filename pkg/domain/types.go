@@ -13,6 +13,8 @@ import (
 var (
 	// ErrSessionNotFound is returned when a session token hash does not exist.
 	ErrSessionNotFound = errors.New("session not found")
+	// ErrSettingNotFound is returned when a setting has never been set.
+	ErrSettingNotFound = errors.New("setting not found")
 	// ErrChannelNotFound is returned when a requested channel does not exist.
 	ErrChannelNotFound = errors.New("channel not found")
 	// ErrMentionGroupNotExclusive is returned when claim/release targets a broadcast mention group.

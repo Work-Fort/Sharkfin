@@ -380,7 +380,7 @@ func (s *SharkfinMCP) handleSettingsGet(_ context.Context, _ mcp.CallToolRequest
 	return mcp.NewToolResultText(string(data)), nil
 }
 
-func (s *SharkfinMCP) handleSettingsSet(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleSettingsSet(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	key := strings.TrimSpace(req.GetString("key", ""))
 	if key == "" {
 		return mcp.NewToolResultError("key is required"), nil
@@ -389,7 +389,7 @@ func (s *SharkfinMCP) handleSettingsSet(_ context.Context, req mcp.CallToolReque
 	if err != nil {
 		return mcp.NewToolResultError("value is required"), nil
 	}
-	value, err := SetServerSetting(s.store, key, raw)
+	value, err := executeSetSetting(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), key, raw)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

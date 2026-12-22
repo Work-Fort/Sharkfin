@@ -3,15 +3,23 @@ package daemon
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func defaultChannelStore(t *testing.T) domain.Store {
@@ -68,7 +76,7 @@ func TestMigrateDefaultChannelsKeepsAutoJoin(t *testing.T) {
 	require.NoError(t, migrateDefaultChannels(store, []string{"ops", "alerts", "secret", "missing"}))
 	settings, err := ServerSettings(store)
 	require.NoError(t, err)
-	require.Equal(t, "alerts:none,ops:mentions", settings[domain.SettingAutoJoinChannels])
+	require.Equal(t, "alerts:none,missing:mentions,ops:mentions", settings[domain.SettingAutoJoinChannels])
 
 	_, err = SetServerSetting(store, domain.SettingAutoJoinChannels, "")
 	require.NoError(t, err)
@@ -147,4 +155,154 @@ func TestMediaMaxUploadSetting(t *testing.T) {
 	require.NoError(t, err)
 	code, _ = f.upload(t, "alice", "open", "a.png", "image/png", testPNG(t, 8, 8))
 	require.Equal(t, http.StatusCreated, code)
+}
+
+// failingSettings is a store whose settings table cannot be read one by one.
+type failingSettings struct{ domain.Store }
+
+func (failingSettings) GetSetting(string) (string, error) {
+	return "", errors.New("database is locked")
+}
+
+func TestMigrateDefaultChannelsStopsOnReadError(t *testing.T) {
+	store := defaultChannelStore(t)
+	require.NoError(t, migrateDefaultChannels(store, nil))
+	_, err := SetServerSetting(store, domain.SettingAutoJoinChannels, "")
+	require.NoError(t, err)
+
+	require.ErrorContains(t, migrateDefaultChannels(failingSettings{store}, []string{"general"}), "database is locked")
+	general, err := store.GetChannelByName("general")
+	require.NoError(t, err)
+	require.Empty(t, general.DefaultLevel, "a read error must not bring back a flag an admin removed")
+}
+
+func TestMigrateDefaultChannelsCreatesListedChannelsOnce(t *testing.T) {
+	store := defaultChannelStore(t)
+	require.NoError(t, migrateDefaultChannels(store, []string{"general", "news", "not a name", "7f3c1f0e-3d3e-4c43-9a51-1f8a1c2b3d4e"}))
+	settings, err := ServerSettings(store)
+	require.NoError(t, err)
+	require.Equal(t, "general:all,news:mentions", settings[domain.SettingAutoJoinChannels])
+	news, err := store.GetChannelByName("news")
+	require.NoError(t, err)
+	require.True(t, news.Public)
+
+	require.NoError(t, migrateDefaultChannels(store, []string{"later"}))
+	_, err = store.GetChannelByName("later")
+	require.ErrorIs(t, err, domain.ErrChannelNotFound)
+}
+
+func TestMigrateDefaultChannelsIsAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.db")
+	store, err := sqlite.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	_, err = store.CreateChannel("ops", true, nil, "channel")
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TRIGGER no_marker BEFORE INSERT ON settings
+		WHEN NEW.key = 'default_channels_migrated' BEGIN SELECT RAISE(ABORT, 'crash'); END`)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, migrateDefaultChannels(store, []string{"ops"}), "crash")
+	ops, err := store.GetChannelByName("ops")
+	require.NoError(t, err)
+	require.Empty(t, ops.DefaultLevel, "no flag is set unless the migration is recorded")
+
+	_, err = db.Exec("DROP TRIGGER no_marker")
+	require.NoError(t, err)
+	require.NoError(t, migrateDefaultChannels(store, []string{"ops"}))
+	ops, err = store.GetChannelByName("ops")
+	require.NoError(t, err)
+	require.Equal(t, domain.NotifyMentions, ops.DefaultLevel)
+}
+
+// Writing auto_join_channels sets the same flags as channel_set_default, so it
+// needs the same rights.
+func TestSetAutoJoinNeedsDefaultChannelRights(t *testing.T) {
+	env := newWSTestEnv(t)
+	for _, name := range []string{"ops", "extra", "locked"} {
+		_, err := env.store.CreateChannel(name, true, nil, "channel")
+		require.NoError(t, err)
+	}
+	require.NoError(t, env.store.ReplaceDefaultChannels(map[int64]string{}))
+	// Rae may change settings but not default channels.
+	require.NoError(t, env.store.GrantPermission("user", "manage_roles"))
+	watcher := connectUser(t, env, "watcher")
+	rae, adele := connectUser(t, env, "rae"), connectUser(t, env, "adele")
+	grantAdmin(t, env, "adele")
+
+	path := filepath.Join(t.TempDir(), "policy.hujson")
+	require.NoError(t, os.WriteFile(path, []byte(`{"groups": {"admin": ["adele"]}, "channels": [
+		{"channel": "*", "read": ["*"]},
+		{"channel": "ops", "read": ["*"], "manage": ["adele", "rae"]},
+		{"channel": "extra", "read": ["*"], "manage": ["adele", "rae"]},
+	]}`), 0o600))
+	pol, err := policy.NewReloader(t.Context(), path, 0)
+	require.NoError(t, err)
+	defer pol.Close()
+	rest := NewRESTHandler(env.store, env.hub, nil)
+	rest.SetPolicy(pol)
+	env.wh.SetPolicy(pol)
+
+	put := func(who, value string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"key": domain.SettingAutoJoinChannels, "value": value})
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings", bytes.NewReader(body))
+		ident, err := env.store.GetIdentityByUsername(who)
+		require.NoError(t, err)
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: ident.AuthID, Username: who, Type: "user"}))
+		rec := httptest.NewRecorder()
+		rest.handleAdminSetSetting(rec, req)
+		return rec
+	}
+	defaults := func() string {
+		settings, err := ServerSettings(env.store)
+		require.NoError(t, err)
+		return settings[domain.SettingAutoJoinChannels]
+	}
+	set := map[string]any{"key": domain.SettingAutoJoinChannels, "value": "ops"}
+
+	rec := put("rae", "ops")
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), permSetDefaultChannel)
+	denied := wsReq(t, rae, "set_setting", set, "s1")
+	require.True(t, denied.OK != nil && !*denied.OK, "%+v", denied)
+	mcpSrv := &SharkfinMCP{store: env.store, hub: env.hub, policy: pol}
+	var call mcp.CallToolRequest
+	call.Params.Arguments = set
+	res, err := mcpSrv.handleSettingsSet(context.WithValue(t.Context(), usernameKey, "rae"), call)
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	require.Empty(t, defaults())
+
+	rec = put("adele", "ops,locked")
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "manage locked")
+	require.Empty(t, defaults(), "one refused channel refuses the whole list")
+
+	// A channel whose flag stays the same needs no right and sends no event.
+	locked, err := env.store.GetChannelByName("locked")
+	require.NoError(t, err)
+	require.NoError(t, env.store.SetChannelDefault(locked.ID, domain.NotifyAll))
+	require.Equal(t, http.StatusOK, put("adele", "locked,ops").Code)
+	require.Equal(t, http.StatusForbidden, put("adele", "ops").Code, "removing a flag needs manage too")
+	allowed := wsReq(t, adele, "set_setting", map[string]any{"key": domain.SettingAutoJoinChannels, "value": "locked,extra"}, "s2")
+	require.True(t, allowed.OK != nil && *allowed.OK, "%+v", allowed)
+	require.Equal(t, "extra:all,locked:all", defaults())
+
+	var got []string
+	for len(got) < 3 {
+		msg := readWSEnvelope(t, watcher)
+		if msg.Type != domain.EventChannelUpdated {
+			continue
+		}
+		d := msg.D.(map[string]any)
+		state := "off"
+		if d["default"] == true {
+			state = "on"
+		}
+		got = append(got, d["name"].(string)+" "+state)
+	}
+	require.Equal(t, []string{"ops on", "extra on", "ops off"}, got)
 }

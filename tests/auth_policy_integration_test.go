@@ -550,7 +550,7 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	polFile := filepath.Join(tmp, "policy.hujson")
 	require.NoError(t, os.WriteFile(polFile, []byte(`{
 		"groups": {"admin": ["alice"], "human": ["bob"]},
-		"channels": [{"channel": "general", "read": ["*"], "write": ["*"]}]
+		"channels": [{"channel": "*", "read": ["*"], "write": ["*"], "manage": ["group:admin"]}]
 	}`), 0600))
 
 	oidcIssuer := startOIDCTestIssuer(t)

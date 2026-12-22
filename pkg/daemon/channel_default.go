@@ -157,14 +157,25 @@ func joinDefaultChannels(store domain.Store, polRel *policy.Reloader, caller aut
 
 // migrateDefaultChannels fills the default channel flags once, at the first
 // start of a version that has them: from the auto_join_channels setting, which
-// decided until then, and from the --seed-channels list. It never creates a
-// channel. Later starts ignore the list.
+// decided until then, and from the --seed-channels list. It creates the listed
+// channels that do not exist yet, so a new server gets them. Later starts ignore
+// the list, so a renamed channel never comes back.
 func migrateDefaultChannels(store domain.Store, seedChannels []string) error {
-	if done, err := store.GetSetting(domain.SettingDefaultChannelsMigrated); err == nil && done != "" {
+	done, err := store.GetSetting(domain.SettingDefaultChannelsMigrated)
+	if err != nil && !errors.Is(err, domain.ErrSettingNotFound) {
+		// Migrating again would undo what admins set since.
+		return fmt.Errorf("check default channel migration: %w", err)
+	}
+	if done != "" {
 		if len(seedChannels) > 0 {
 			log.Warn("--seed-channels (SHARKFIN_SEED_CHANNELS) is ignored: default channels are set in the database; remove it from the configuration")
 		}
 		return nil
+	}
+	for _, name := range seedChannels {
+		if err := createSeedChannel(store, name); err != nil {
+			return err
+		}
 	}
 	settings, err := store.ListSettings()
 	if err != nil {
@@ -180,8 +191,7 @@ func migrateDefaultChannels(store domain.Store, seedChannels []string) error {
 	for _, name := range seedChannels {
 		ch, err := store.GetChannelByRef(name)
 		if errors.Is(err, domain.ErrChannelNotFound) {
-			log.Warn("default channels: --seed-channels names an unknown channel", "channel", name)
-			continue
+			continue // createSeedChannel warned about it
 		}
 		if err != nil {
 			return fmt.Errorf("get channel %q: %w", name, err)
@@ -198,9 +208,27 @@ func migrateDefaultChannels(store domain.Store, seedChannels []string) error {
 	if err := store.ReplaceDefaultChannels(levels); err != nil {
 		return err
 	}
-	if err := store.SetSetting(domain.SettingDefaultChannelsMigrated, "true"); err != nil {
-		return fmt.Errorf("record default channel migration: %w", err)
-	}
 	log.Info("default channels are now set in the database", "count", len(levels))
+	return nil
+}
+
+// createSeedChannel creates a public channel unless the name already refers to
+// one. A name that cannot be a channel is skipped with a warning.
+func createSeedChannel(store domain.Store, name string) error {
+	_, err := store.GetChannelByRef(name)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, domain.ErrChannelNotFound) {
+		return fmt.Errorf("get channel %q: %w", name, err)
+	}
+	if policy.IsUUID(name) || domain.ValidateChannelName(name) != nil {
+		log.Warn("default channels: --seed-channels names an unknown channel", "channel", name)
+		return nil
+	}
+	if _, err := store.CreateChannel(name, true, nil, "channel"); err != nil {
+		return fmt.Errorf("create channel %q: %w", name, err)
+	}
+	log.Info("daemon: seeded public channel", "channel", name)
 	return nil
 }

@@ -65,7 +65,8 @@ type ChannelStore interface {
 	// notification level; "" stops that.
 	SetChannelDefault(id int64, level string) error
 	// ReplaceDefaultChannels makes exactly these channels (ID to notification
-	// level) the default channels.
+	// level) the default channels and records, in the same transaction, that
+	// the flags are migrated (SettingDefaultChannelsMigrated).
 	ReplaceDefaultChannels(levels map[int64]string) error
 	// HasJoinedDefaults reports whether the identity already got the default
 	// channels, and MarkDefaultsJoined records it.
@@ -264,6 +265,7 @@ type AttachmentStore interface {
 }
 
 type SettingsStore interface {
+	// GetSetting returns ErrSettingNotFound for a key that was never set.
 	GetSetting(key string) (string, error)
 	SetSetting(key, value string) error
 	ListSettings() (map[string]string, error)

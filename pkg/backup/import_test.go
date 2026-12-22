@@ -247,6 +247,13 @@ func TestImportDataRoundtripChannelTeam(t *testing.T) {
 func TestImportDataDefaultChannels(t *testing.T) {
 	src := newTestStore(t)
 	populateSource(t, src)
+	// Carol and dan only have a direct message, eve has nothing.
+	carol, _ := src.UpsertIdentity("uuid-carol", "carol", "Carol", "user", "user")
+	dan, _ := src.UpsertIdentity("uuid-dan", "dan", "Dan", "user", "user")
+	src.UpsertIdentity("uuid-eve", "eve", "Eve", "user", "user")
+	if _, _, err := src.OpenDM(carol.ID, dan.ID, "dan"); err != nil {
+		t.Fatal(err)
+	}
 	dev, err := src.GetChannelByName("dev")
 	if err != nil {
 		t.Fatal(err)
@@ -280,12 +287,14 @@ func TestImportDataDefaultChannels(t *testing.T) {
 		if err != nil || ch.DefaultLevel != want {
 			t.Fatalf("dev after import: %+v %v, want level %q", ch, err, want)
 		}
-		alice, err := dst.GetIdentityByUsername("alice")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if joined, err := dst.HasJoinedDefaults(alice.ID); err != nil || !joined {
-			t.Fatalf("restored user counts as new: %v %v", joined, err)
+		for name, want := range map[string]bool{"alice": true, "carol": true, "dan": true, "eve": false} {
+			ident, err := dst.GetIdentityByUsername(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if joined, err := dst.HasJoinedDefaults(ident.ID); err != nil || joined != want {
+				t.Fatalf("%s got the default channels = %v (%v), want %v", name, joined, err, want)
+			}
 		}
 	}
 }

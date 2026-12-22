@@ -914,9 +914,24 @@ func TestSetSettingUpsert(t *testing.T) {
 func TestGetSettingNotFound(t *testing.T) {
 	s := newTestStore(t)
 	_, err := s.GetSetting("nonexistent")
-	if err == nil {
-		t.Error("expected error for missing setting")
-	}
+	require.ErrorIs(t, err, domain.ErrSettingNotFound)
+}
+
+func TestReplaceDefaultChannelsRecordsMigration(t *testing.T) {
+	s := newTestStore(t)
+	id, err := s.CreateChannel("ops", true, nil, "channel")
+	require.NoError(t, err)
+	require.ErrorIs(t, s.ReplaceDefaultChannels(map[int64]string{id: domain.NotifyAll, id + 1000: domain.NotifyAll}), domain.ErrChannelNotFound)
+	ch, err := s.GetChannelByID(id)
+	require.NoError(t, err)
+	require.Empty(t, ch.DefaultLevel)
+	_, err = s.GetSetting(domain.SettingDefaultChannelsMigrated)
+	require.ErrorIs(t, err, domain.ErrSettingNotFound)
+
+	require.NoError(t, s.ReplaceDefaultChannels(map[int64]string{id: domain.NotifyAll}))
+	done, err := s.GetSetting(domain.SettingDefaultChannelsMigrated)
+	require.NoError(t, err)
+	require.Equal(t, "true", done)
 }
 
 func TestListSettings(t *testing.T) {

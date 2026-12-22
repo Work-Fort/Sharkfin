@@ -360,7 +360,8 @@ func (s *Store) SetChannelDefault(id int64, level string) error {
 }
 
 // ReplaceDefaultChannels makes exactly the given channels (ID to notification
-// level) the default channels.
+// level) the default channels. The same transaction records that the flags are
+// migrated, so the one-time migration never runs over them.
 func (s *Store) ReplaceDefaultChannels(levels map[int64]string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -374,6 +375,9 @@ func (s *Store) ReplaceDefaultChannels(levels map[int64]string) error {
 		if err := setChannelDefault(tx, id, level); err != nil {
 			return err
 		}
+	}
+	if err := setSetting(tx, domain.SettingDefaultChannelsMigrated, "true"); err != nil {
+		return fmt.Errorf("record default channel migration: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit default channels: %w", err)

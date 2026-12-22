@@ -88,12 +88,14 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 
 	// 4. Channels (non-DM)
 	channelIDByName := make(map[string]int64)
+	hasChannel := make(map[string]bool) // identity IDs with a membership
 	for _, ch := range b.Channels {
 		memberNames := b.ChannelMembers[ch.Name]
 		memberIDs := make([]string, 0, len(memberNames))
 		for _, name := range memberNames {
 			if id, ok := identityIDByName[name]; ok {
 				memberIDs = append(memberIDs, id)
+				hasChannel[id] = true
 			}
 		}
 
@@ -149,6 +151,7 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if !ok1 || !ok2 {
 			return fmt.Errorf("dm identities not found: %q, %q", dm.User1, dm.User2)
 		}
+		hasChannel[identity1ID], hasChannel[identity2ID] = true, true
 		chName, _, err := s.OpenDM(identity1ID, identity2ID, dm.User2)
 		if err != nil {
 			return fmt.Errorf("open dm %q<->%q: %w", dm.User1, dm.User2, err)
@@ -222,11 +225,8 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 	if err := s.ReplaceDefaultChannels(levels); err != nil {
 		return fmt.Errorf("restore default channels: %w", err)
 	}
-	if err := s.SetSetting(domain.SettingDefaultChannelsMigrated, "true"); err != nil {
-		return fmt.Errorf("record default channels: %w", err)
-	}
-	// Restored people are not new: they keep the channels they had.
-	for _, id := range identityIDByName {
+	// Restored people who had channels are not new: they keep the ones they had.
+	for id := range hasChannel {
 		if err := s.MarkDefaultsJoined(id); err != nil {
 			return err
 		}

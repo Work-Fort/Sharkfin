@@ -1347,7 +1347,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := h.callerIdentity(w, r)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -1369,14 +1369,18 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "key is required", http.StatusBadRequest)
 		return
 	}
-	req.Value, err = SetServerSetting(h.store, req.Key, req.Value)
+	req.Value, err = executeSetSetting(h.store, h.hub, h.policy, caller, identity.Username, req.Key, req.Value)
 	if errors.Is(err, errSettingStore) {
 		log.Error("rest: set setting", "key", req.Key, "err", err)
 		http.Error(w, "set setting failed", http.StatusInternalServerError)
 		return
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if e := (*channelRenameError)(nil); errors.As(err, &e) {
+			status = e.status
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
