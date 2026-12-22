@@ -91,3 +91,131 @@ for (const theme of ['dark', 'light'] as const) {
     }
   });
 }
+
+// On a phone the channel's actions are in one menu, so none of them ends up off-screen.
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const LONG = 'a-long-channel-name-that-cannot-fit-a-phone';
+  const unique = (base: string) => `${base}-${test.info().project.name}-${Date.now().toString(36)}`;
+  const header = (page: Page) => page.locator('.sf-main__header');
+  const more = (page: Page) => header(page).getByRole('button', { name: 'Channel actions' });
+  const items = (page: Page) => header(page).locator('void-menu-item');
+  const pick = async (page: Page, name: string) => {
+    await more(page).click();
+    await items(page).filter({ hasText: name }).click();
+    await expect(items(page)).toHaveCount(0);
+  };
+
+  for (const [length, base] of [['short', 'ops'], ['long', LONG]] as const) {
+    test(`the header of a private channel with a ${length} name fits for an admin`, async ({ page }) => {
+      const channel = unique(base);
+      await createPrivateChannel(channel);
+      await open(page, getConfig().adminToken, channel, 'dark');
+      await expect(header(page).locator('.sf-main__channel-name')).toHaveText(channel);
+      await expect(header(page).locator('.sf-main__notify')).toBeVisible();
+
+      const size = await header(page).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(size.scroll, 'the header does not overflow').toBeLessThanOrEqual(size.client);
+      expect(size.client).toBeLessThanOrEqual(390);
+      // Every control is on screen, whole.
+      for (const control of await header(page).locator('void-button, void-select').all()) {
+        const box = (await control.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+      }
+      const name = await header(page)
+        .locator('.sf-main__channel-name')
+        .evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, width: el.clientWidth, lines: el.getClientRects().length }));
+      expect(name.width).toBeGreaterThan(20);
+      if (length === 'long') expect(name.cut, 'the name is truncated').toBe(true);
+    });
+  }
+
+  test('every channel action works from the menu', async ({ page }) => {
+    const channel = unique('act');
+    await createPrivateChannel(channel);
+    await open(page, getConfig().adminToken, channel, 'dark');
+    const button = (root: ReturnType<Page['locator']>, name: string) =>
+      root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
+
+    await more(page).click();
+    await expect(items(page)).toHaveText(['Rename', 'Make public', 'Archive', 'Invite']);
+    await page.keyboard.press('Escape');
+
+    await pick(page, 'Invite');
+    const invite = page.locator('void-dialog[open]');
+    await expect(invite).toContainText('Invite');
+    await page.keyboard.press('Escape');
+    await expect(invite).toHaveCount(0);
+
+    await pick(page, 'Make public');
+    const visibility = page.locator('.sf-visibility-dialog');
+    await button(visibility, 'Make public').click();
+    await more(page).click();
+    await expect(items(page)).toHaveText(['Rename', 'Make private', 'Archive']);
+    await page.keyboard.press('Escape');
+
+    await pick(page, 'Rename');
+    const rename = page.locator('void-dialog[open]');
+    const renamed = `${channel}-new`;
+    await rename.locator('input').first().fill(renamed);
+    await button(rename, 'Rename').click();
+    await expect(header(page).locator('.sf-main__channel-name')).toHaveText(renamed);
+
+    await pick(page, 'Archive');
+    await button(page.locator('void-dialog[open]'), 'Archive').click();
+    // Archiving leaves the channel; its history stays readable at its link.
+    await expect(header(page).locator('.sf-main__channel-name')).not.toHaveText(renamed);
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${renamed}`);
+    await expect(header(page).getByText('Archived')).toBeVisible();
+
+    await more(page).click();
+    await expect(items(page)).toHaveText(['Unarchive']);
+    await items(page).click();
+    await expect(header(page).getByText('Archived')).toHaveCount(0);
+  });
+
+  test('the menu works with the keyboard and closes with Escape', async ({ page }) => {
+    const channel = unique('keys');
+    await createPrivateChannel(channel);
+    await open(page, getConfig().adminToken, channel, 'dark');
+
+    await more(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(items(page).first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(items(page)).toHaveCount(0);
+    await expect(more(page)).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(items(page).first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items(page).nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.sf-visibility-dialog').getByText(WARNING)).toBeVisible();
+  });
+
+  test('someone without channel permissions gets no menu', async ({ page }) => {
+    await open(page, getConfig().aliceToken, 'lounge', 'dark');
+    await expect(header(page).locator('.sf-main__notify')).toBeVisible();
+    await expect(more(page)).toHaveCount(0);
+  });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`the open menu is whole on screen (${theme})`, async ({ page }) => {
+      const channel = unique(`menu-${theme}`);
+      await createPrivateChannel(channel);
+      await open(page, getConfig().adminToken, channel, theme);
+      await expect(more(page)).toBeVisible();
+      const shot = (state: string) =>
+        SHOTS ? page.screenshot({ path: `${SHOTS}/${test.info().project.name}-phone-${state}-${theme}.png` }) : undefined;
+      await shot('closed');
+      await more(page).click();
+      for (const item of await items(page).all()) {
+        await expect(item).toBeInViewport({ ratio: 1 });
+      }
+      await shot('open');
+    });
+  }
+});

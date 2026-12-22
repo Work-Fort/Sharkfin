@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { ChannelHeader } from '../../src/components/channel-header';
 
@@ -233,5 +234,65 @@ describe('ChannelHeader', () => {
     expect(starred.querySelector('void-button[aria-label="Unstar #old"]')).toBeTruthy();
     const dm = renderInto(() => <ChannelHeader name="dm-1" displayName="amy" isDM onToggleStar={onToggle} />);
     expect(dm.querySelector('void-button[aria-label="Star DM with @amy"]')).toBeTruthy();
+  });
+
+  describe('on a phone', () => {
+    const original = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((q: string) => ({
+        matches: q.includes('max-width: 640px'),
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      window.matchMedia = original;
+    });
+
+    const handlers = () => ({
+      onRename: vi.fn(),
+      onChangeVisibility: vi.fn(),
+      onArchive: vi.fn(),
+      onUnarchive: vi.fn(),
+      onInvite: vi.fn(),
+    });
+    const openMenu = (el: HTMLElement) => {
+      el.querySelector('void-popover')!.dispatchEvent(new CustomEvent('void-open'));
+      flush();
+      return el.querySelector('void-menu')!;
+    };
+    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-menu-item')).map((i) => i.textContent?.trim());
+
+    it('moves the allowed actions into one menu', () => {
+      const on = handlers();
+      const el = renderInto(() => <ChannelHeader name="ops" isPublic={false} can={() => true} {...on} />);
+      expect(Array.from(el.querySelectorAll('void-button')).map((b) => b.getAttribute('aria-label'))).toEqual(['Channel actions']);
+      const menu = openMenu(el);
+      expect(labels(el)).toEqual(['Rename', 'Make public', 'Archive', 'Invite']);
+      for (const [value, handler] of [
+        ['rename', on.onRename],
+        ['visibility', on.onChangeVisibility],
+        ['archive', on.onArchive],
+        ['invite', on.onInvite],
+      ] as const) {
+        menu.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
+        expect(handler).toHaveBeenCalledOnce();
+      }
+    });
+
+    it('offers only Unarchive for an archived channel', () => {
+      const on = handlers();
+      const el = renderInto(() => <ChannelHeader name="ops" archived can={() => true} {...on} />);
+      openMenu(el).dispatchEvent(new CustomEvent('void-select', { detail: { value: 'unarchive' } }));
+      expect(labels(el)).toEqual(['Unarchive']);
+      expect(on.onUnarchive).toHaveBeenCalledOnce();
+    });
+
+    it('has no menu when nothing is allowed', () => {
+      const el = renderInto(() => <ChannelHeader name="ops" isPublic={true} can={() => false} {...handlers()} />);
+      expect(el.querySelector('void-popover')).toBeFalsy();
+      expect(el.querySelector('void-button')).toBeFalsy();
+    });
   });
 });

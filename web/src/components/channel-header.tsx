@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createMemo } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { detectCompactViewport } from './input-bar';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
 
@@ -53,6 +54,35 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const canUnarchive = createMemo(
     () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
   );
+  // On a phone the actions don't fit beside the name: they move into one menu.
+  const [compact, setCompact] = createSignal(detectCompactViewport());
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  onSettled(() => {
+    const mql = window.matchMedia?.('(max-width: 640px)');
+    const sync = () => setCompact(detectCompactViewport());
+    mql?.addEventListener?.('change', sync);
+    return () => mql?.removeEventListener?.('change', sync);
+  });
+  const menuActions = createMemo(() => [
+    ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
+    ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
+    ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
+    ...(canUnarchive() ? [{ value: 'unarchive', label: 'Unarchive' }] : []),
+    ...(canInvite() ? [{ value: 'invite', label: 'Invite' }] : []),
+  ]);
+  let actionsEl: HTMLElement | undefined;
+  // The menu is only rendered while open, so the popover finds nothing to focus by itself.
+  const handleMenuOpen = () => {
+    setMenuOpen(true);
+    requestAnimationFrame(() => actionsEl?.querySelector<HTMLElement>('void-menu-item')?.focus());
+  };
+  const runAction = (action: string | undefined) => {
+    if (action === 'rename') props.onRename?.();
+    else if (action === 'visibility') props.onChangeVisibility?.();
+    else if (action === 'archive') props.onArchive?.();
+    else if (action === 'unarchive') props.onUnarchive?.();
+    else if (action === 'invite') props.onInvite?.();
+  };
   const titleLabel = () => props.displayName || props.name;
   const effectiveNotify = (): NotifyLevel => props.notifyLevel || 'none';
 
@@ -116,30 +146,83 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             </select>
           </void-select>
         </Show>
-        <Show when={canRename()}>
-          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
-            Rename
-          </void-button>
-        </Show>
-        <Show when={canChangeVisibility()}>
-          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
-            {props.isPublic ? 'Make private' : 'Make public'}
-          </void-button>
-        </Show>
-        <Show when={canArchive()}>
-          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
-            Archive
-          </void-button>
-        </Show>
-        <Show when={canUnarchive()}>
-          <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onUnarchive?.() })}>
-            Unarchive
-          </void-button>
-        </Show>
-        <Show when={canInvite()}>
-          <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onInvite?.() })}>
-            Invite
-          </void-button>
+        <Show
+          when={compact()}
+          fallback={
+            <>
+            <Show when={canRename()}>
+              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
+                Rename
+              </void-button>
+            </Show>
+            <Show when={canChangeVisibility()}>
+              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
+                {props.isPublic ? 'Make private' : 'Make public'}
+              </void-button>
+            </Show>
+            <Show when={canArchive()}>
+              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
+                Archive
+              </void-button>
+            </Show>
+            <Show when={canUnarchive()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onUnarchive?.() })}>
+                Unarchive
+              </void-button>
+            </Show>
+            <Show when={canInvite()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onInvite?.() })}>
+                Invite
+              </void-button>
+            </Show>
+            </>
+          }
+        >
+          <Show when={menuActions().length > 0}>
+            <void-popover
+              class="sf-main__actions"
+              side="bottom"
+              align="end"
+              close-on-select
+              ref={[
+                (el: HTMLElement) => (actionsEl = el),
+                voidEvents('void-popover', {
+                  'void-open': handleMenuOpen,
+                  'void-close': () => setMenuOpen(false),
+                }),
+              ]}
+            >
+              <void-popover-trigger>
+                <void-button size="sm" variant="ghost" aria-label="Channel actions">
+                  <svg class="sf-main__more-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <circle cx="3" cy="8" r="1.5" />
+                    <circle cx="8" cy="8" r="1.5" />
+                    <circle cx="13" cy="8" r="1.5" />
+                  </svg>
+                </void-button>
+              </void-popover-trigger>
+              <void-popover-content>
+                <Show when={menuOpen()}>
+                  <void-menu
+                    open
+                    size="sm"
+                    aria-label="Channel actions"
+                    ref={[
+                      // Escape is left to the popover, which closes and returns focus to the button.
+                      (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
+                      voidEvents('void-menu', { 'void-select': (e) => runAction(e.detail?.value) }),
+                    ]}
+                  >
+                    <void-menu-content>
+                      <For each={menuActions()}>
+                        {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                      </For>
+                    </void-menu-content>
+                  </void-menu>
+                </Show>
+              </void-popover-content>
+            </void-popover>
+          </Show>
         </Show>
       </div>
       <void-divider />
