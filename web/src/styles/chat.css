@@ -23,7 +23,7 @@
   flex: 1;
   min-width: 0;
 }
-.sf-sidebar__search input::placeholder {
+.sf-sidebar__search input {
   text-overflow: ellipsis;
 }
 .sf-sidebar__title {
