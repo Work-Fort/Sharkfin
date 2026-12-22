@@ -1778,12 +1778,11 @@ void-compose-input-suggestions > void-option[active] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-sm);
   margin-block-start: var(--void-space-xs);
 }
 .sf-question__waiting > .sf-question__note {
   margin: 0;
-  margin-inline-end: var(--void-space-xs);
   overflow-wrap: anywhere;
 }
 .sf-question__unsent {

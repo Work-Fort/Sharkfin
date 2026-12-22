@@ -34,6 +34,8 @@ async function open(page: Page, channel: string, token: string): Promise<void> {
 
 const card = (page: Page) => page.locator('.sf-question').last();
 const option = (page: Page, name: string) => card(page).getByRole('button', { name });
+/** Sends a one-tap answer without waiting out its Undo time. */
+const sendNow = (page: Page) => card(page).getByRole('button', { name: 'Send now' }).click();
 
 /** The colour at the middle of a picture, as it is drawn on screen. */
 async function centreColour(page: Page, img: Locator): Promise<number[]> {
@@ -98,6 +100,7 @@ test('pick one: one click answers, a double click sends once, stays locked after
   await shot(page, 'open');
 
   await option(page, 'B: Bundle with 0.23').dblclick();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(sent).toHaveLength(1);
   await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
@@ -273,6 +276,7 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await expect(viewer).toBeHidden();
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await option(page, 'B: Blue').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   // The pictures are in the card, not again in the file list.
   await expect(page.locator('.sf-msg').last().locator('void-attachment-list, .sf-attachments')).toHaveCount(0);
@@ -431,6 +435,7 @@ test('keyboard: Tab reaches an option and Enter answers; names for screen reader
   await expect(card(page).getByRole('group', { name: 'Question: Keyboard?' })).toBeVisible();
   await option(page, 'A: Yes').focus();
   await page.keyboard.press('Enter');
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).getByRole('status')).toContainText('A: Yes');
 });
@@ -441,6 +446,7 @@ test('in the Scope mount: the card loads and answers', async ({ page }) => {
   const errors = await openScopeHost(page, { token: tokens().answerer, channel });
   await expect(option(page, 'B: No')).toBeVisible();
   await option(page, 'B: No').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(errors).toEqual([]);
 });
@@ -645,6 +651,7 @@ test('pictures: options line up in shared columns, open, several and answered', 
   expect(Math.abs(field!.y + field!.height - (send!.y + send!.height)), 'Other and Send on one row').toBeLessThan(field!.height);
 
   await option(page, 'C: Green with the logo moved to the corner').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page)).toContainText('C: Green with the logo moved to the corner (chosen)');
   await bothWidths(page, 'answered');
@@ -735,6 +742,7 @@ test('markdown: the question and options are formatted; links work; a formatted 
 
   // Clicking the formatted text inside an option button answers with that option.
   await option(page, optA).locator('code').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   const status = card(page).getByRole('status');
   await expect(status).toContainText(optA);
@@ -793,6 +801,7 @@ test('markdown: unsafe links and raw HTML stay inert', async ({ page }) => {
   await expect(surface.locator('p.void-a2ui-text').first()).toContainText('<img src=x');
   await surface.locator('p.void-a2ui-text').first().click();
   await option(page, /^A:/).click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   expect(dialogs).toEqual([]);
@@ -808,6 +817,7 @@ test('markdown: in the Scope mount the card is formatted and answers', async ({ 
   await noRawMarkdown(page);
   await noNestedControls(page);
   await option(page, optA).locator('code').click();
+  await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).getByRole('status').locator('code')).toHaveText('@workfort/proto');
   expect(errors).toEqual([]);

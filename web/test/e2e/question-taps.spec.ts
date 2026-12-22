@@ -215,7 +215,7 @@ test('screenshots: waiting beside an open and an answered card', async ({ page }
   }
   await open(page, channel);
   const middle = page.locator('.sf-question').nth(1);
-  for (const [name, size] of [['desktop', { width: 1280, height: 1000 }], ['phone', { width: 390, height: 1000 }]] as const) {
+  for (const [name, size] of [['desktop', { width: 1280, height: 1000 }], ['phone', { width: 390, height: 1200 }]] as const) {
     await page.setViewportSize(size);
     for (const theme of ['dark', 'light']) {
       await page.evaluate((t) => {
