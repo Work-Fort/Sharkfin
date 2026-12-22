@@ -31,7 +31,7 @@ export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..'
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
 /** An older Scope's Voidable, which Chat runs on until Scope upgrades. */
 const OLD_VOIDABLE = '0.28';
-/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.50.1). */
+/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.51.0). */
 const SCOPE_VOIDABLE = '0.48';
 type VoidableVersion = typeof OLD_VOIDABLE | typeof SCOPE_VOIDABLE;
 const themeDir = (v: VoidableVersion) => join(WEB_ROOT, 'node_modules', '@voidable', `theme-${v}`, 'dist');
@@ -156,7 +156,7 @@ export interface HostOptions {
   oldTheme?: boolean;
   /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
   oldVoidable?: boolean;
-  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.50.1 A2UI package. */
+  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.51.0 A2UI package. */
   scopeVoidable?: boolean;
   /** A Scope with notifications muted: sets window.__WORKFORT_NOTIFICATIONS_MUTED__ before mounting. */
   notificationsMuted?: boolean;

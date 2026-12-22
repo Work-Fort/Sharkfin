@@ -1,5 +1,5 @@
 // The cards of this build (agent, question, checklist) inside the Scope mount, on a host whose @voidable/ui is 0.48.0
-// (what Scope ships now) while this build's @voidable/a2ui is 0.50.1: every card works once, nothing is missing
+// (what Scope ships now) while this build's @voidable/a2ui is 0.51.0: every card works once, nothing is missing
 // and the console holds nothing but the known "does not satisfy the requirement" warning.
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
