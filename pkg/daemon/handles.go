@@ -117,6 +117,15 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 	if err := validateHandleSlug(slug); err != nil {
 		return nil, err
 	}
+	v, err := newDirectoryView(s.store, s.policy, caller, ident.ID)
+	if err != nil {
+		return nil, err
+	}
+	if v.limited() {
+		if err := s.checkLimitedClaim(v, caller, ident, slug); err != nil {
+			return nil, err
+		}
+	}
 	if other, err := s.store.GetIdentityByUsername(slug); err == nil && other != nil {
 		return nil, fmt.Errorf("handle conflicts with existing username: %s", slug)
 	}
@@ -145,13 +154,40 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 			s.announce(slug, fmt.Sprintf("**%s** claimed `@%s`.", ident.Username, slug))
 		}
 	}
+	if !v.seesName(res.PreviousHolder) {
+		res.PreviousHolder = ""
+	}
 	return res, nil
+}
+
+// checkLimitedClaim refuses a claim by a caller whose directory is limited
+// without telling it whether the name is in use: a handle it may not claim, and
+// a user or broadcast group it may not see, all get the same answer.
+func (s *handleService) checkLimitedClaim(v *directoryView, caller auth.Identity, ident *domain.Identity, slug string) error {
+	g, err := s.store.GetMentionGroup(slug)
+	if err != nil {
+		g = nil
+	}
+	if s.checkClaim(caller, ident, slug, g) != nil {
+		return errHandleClaimDenied
+	}
+	if g != nil && g.Mode != domain.MentionGroupModeExclusive && !s.sees(v, *g) {
+		return errHandleClaimDenied
+	}
+	if _, err := s.store.GetIdentityByUsername(slug); err == nil && v.find(s.store, slug) == nil {
+		return errHandleClaimDenied
+	}
+	return nil
 }
 
 // Release clears the holder of slug. Only the holder or an admin may release.
 func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, slug string) (*HandleChange, error) {
 	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
-	g, err := s.store.GetMentionGroup(slug)
+	v, err := newDirectoryView(s.store, s.policy, caller, ident.ID)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.findGroup(v, slug)
 	if err != nil {
 		return nil, err
 	}

@@ -406,3 +406,160 @@ func TestTester_ResolvedBy(t *testing.T) {
 		require.Less(t, code, 300, body)
 	}, testerServer(""))
 }
+
+// groupCallers returns ways to call a mention group operation. args holds slug
+// and, for member changes, username.
+func (c credential) groupCallers(t *testing.T) map[string]func(op string, args map[string]any) (bool, string) {
+	ws, tool := c.ws(t), c.mcp(t)
+	return map[string]func(string, map[string]any) (bool, string){
+		"ws":  func(op string, args map[string]any) (bool, string) { return ws.call(op, args) },
+		"mcp": tool,
+	}
+}
+
+func TestTester_MentionGroupManage(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, s *signInServer) {
+		members := func(slug string) []string {
+			g, err := s.store.GetMentionGroup(slug)
+			require.NoError(t, err)
+			return g.Members
+		}
+		ops := []string{"mention_group_delete", "mention_group_add_member", "mention_group_remove_member"}
+		for via, call := range s.person("tess").groupCallers(t) {
+			for _, op := range ops {
+				ok, want := call(op, map[string]any{"slug": noName, "username": "t1-agent"})
+				require.False(t, ok, "%s %s", via, op)
+				require.Contains(t, want, "mention group not found", "%s %s", via, op)
+				for _, slug := range append([]string{"ops-crew", "ops-role"}, hiddenNames...) {
+					ok, got := call(op, map[string]any{"slug": slug, "username": "t1-agent"})
+					require.False(t, ok, "%s %s: %s", via, op, slug)
+					sameReply(t, via+" "+op, slug, got, want)
+				}
+				// Groups tess can see still say why.
+				ok, got := call(op, map[string]any{"slug": "mixed-crew", "username": "t1-agent"})
+				require.False(t, ok, "%s %s", via, op)
+				require.Contains(t, got, "only the group creator", "%s %s", via, op)
+			}
+
+			// In a group of tess's own, hidden people don't exist, member or not.
+			slug := "tess-crew-" + via
+			id, err := s.store.CreateMentionGroup(slug, s.identity("tess").ID)
+			require.NoError(t, err)
+			for _, name := range []string{"kaz", "t1-agent"} {
+				require.NoError(t, s.store.AddMentionGroupMember(id, s.identity(name).ID))
+			}
+			for _, op := range ops[1:] {
+				ok, want := call(op, map[string]any{"slug": slug, "username": noName})
+				require.False(t, ok, "%s %s", via, op)
+				require.Contains(t, want, "user not found", "%s %s", via, op)
+				for _, name := range hiddenNames {
+					ok, got := call(op, map[string]any{"slug": slug, "username": name})
+					require.False(t, ok, "%s %s: %s", via, op, name)
+					sameReply(t, via+" "+op, name, got, want)
+				}
+			}
+			require.ElementsMatch(t, []string{"kaz", "t1-agent"}, members(slug), via)
+			ok, body := call("mention_group_add_member", map[string]any{"slug": slug, "username": "visitor"})
+			require.True(t, ok, "%s: %s", via, body)
+			ok, body = call("mention_group_remove_member", map[string]any{"slug": slug, "username": "t1-agent"})
+			require.True(t, ok, "%s: %s", via, body)
+			require.ElementsMatch(t, []string{"kaz", "visitor"}, members(slug), via)
+			ok, body = call("mention_group_delete", map[string]any{"slug": slug})
+			require.True(t, ok, "%s: %s", via, body)
+		}
+
+		// Callers with the directory grant: unchanged.
+		for via, call := range s.person("kaz").groupCallers(t) {
+			for _, op := range ops {
+				ok, body := call(op, map[string]any{"slug": "ops-crew", "username": "tim"})
+				require.False(t, ok, "%s %s", via, op)
+				require.Contains(t, body, "only the group creator", "%s %s", via, op)
+			}
+		}
+		for via, call := range s.byCert("ops-agent").groupCallers(t) {
+			for _, op := range ops[1:] {
+				ok, body := call(op, map[string]any{"slug": "ops-crew", "username": "tim"})
+				require.True(t, ok, "%s %s: %s", via, op, body)
+			}
+			ok, body := call("mention_group_add_member", map[string]any{"slug": "ops-role", "username": "tim"})
+			require.False(t, ok, via)
+			require.Contains(t, body, "exclusive handle", via)
+		}
+	}, testerServer(""))
+}
+
+// handleCallers returns ways to claim or release a handle. The REST reply
+// includes the status code.
+func (c credential) handleCallers(t *testing.T) map[string]func(op, slug string) (bool, string) {
+	ws, tool := c.ws(t), c.mcp(t)
+	return map[string]func(string, string) (bool, string){
+		"rest": func(op, slug string) (bool, string) {
+			code, body := c.post(t, "/api/v1/handles/"+slug+"/"+op, nil)
+			return code == http.StatusOK, strconv.Itoa(code) + " " + body
+		},
+		"ws":  func(op, slug string) (bool, string) { return ws.call("handle_"+op, map[string]any{"handle": slug}) },
+		"mcp": func(op, slug string) (bool, string) { return tool("handle_"+op, map[string]any{"handle": slug}) },
+	}
+}
+
+func TestTester_HandleClaimRelease(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, s *signInServer) {
+		// Names tess may claim, but which hidden people already use.
+		_, err := s.store.UpsertIdentity("sub-own-user", "own-user", "own-user", "user", "user")
+		require.NoError(t, err)
+		_, err = s.store.CreateMentionGroup("own-crew", s.identity("kaz").ID)
+		require.NoError(t, err)
+
+		for via, call := range s.person("tess").handleCallers(t) {
+			for op, reason := range map[string]string{"claim": "not allowed to claim", "release": "mention group not found"} {
+				ok, want := call(op, noName)
+				require.False(t, ok, "%s %s", via, op)
+				require.Contains(t, want, reason, "%s %s", via, op)
+				for _, name := range append([]string{"ops-role", "ops-crew"}, hiddenNames...) {
+					ok, got := call(op, name)
+					require.False(t, ok, "%s %s: %s", via, op, name)
+					sameReply(t, via+" "+op, name, got, want)
+				}
+			}
+			_, denied := call("claim", noName)
+			for _, name := range []string{"own-user", "own-crew"} {
+				ok, got := call("claim", name)
+				require.False(t, ok, "%s: %s", via, name)
+				sameReply(t, via, name, got, denied)
+			}
+			// A handle that tess may claim looks free when a hidden person has it.
+			held, free := "own-held-"+via, "own-free-"+via
+			id, err := s.store.CreateMentionGroupWithMode(held, s.identity("kaz").ID, domain.MentionGroupModeExclusive)
+			require.NoError(t, err)
+			require.NoError(t, s.store.AddMentionGroupMember(id, s.identity("kaz").ID))
+			ok, want := call("claim", free)
+			require.True(t, ok, "%s: %s", via, want)
+			ok, got := call("claim", held)
+			require.True(t, ok, "%s: %s", via, got)
+			require.Equal(t, strings.ReplaceAll(want, free, "X"), strings.ReplaceAll(got, held, "X"), via)
+			ok, body := call("release", free)
+			require.True(t, ok, "%s: %s", via, body)
+
+			// Handles tess can see still say why.
+			ok, got = call("release", "t1-role")
+			require.False(t, ok, via)
+			require.Contains(t, got, "only the current holder", via)
+		}
+
+		// Callers with the directory grant: unchanged.
+		for via, call := range s.person("kaz").handleCallers(t) {
+			for _, want := range []struct{ op, slug, reason string }{
+				{"claim", "tim", "conflicts with existing username"},
+				{"claim", "ops-crew", domain.ErrMentionGroupNotExclusive.Error()},
+				{"claim", "ops-role", "not allowed to claim"},
+				{"release", "ops-crew", domain.ErrMentionGroupNotExclusive.Error()},
+				{"release", "ops-role", "only the current holder"},
+				{"release", "tim", "mention group not found"},
+			} {
+				ok, body := call(want.op, want.slug)
+				require.False(t, ok, "%s %s %s", via, want.op, want.slug)
+				require.Contains(t, body, want.reason, "%s %s %s", via, want.op, want.slug)
+			}
+		}
+	}, testerServer(`, "handles": [{"handle": "own-*", "claim": ["tess"]}]`))
+}

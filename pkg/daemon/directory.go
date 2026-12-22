@@ -190,6 +190,19 @@ func (s *handleService) sees(v *directoryView, g domain.MentionGroup) bool {
 	return ok
 }
 
+// findGroup returns the group or handle called slug. One the caller may not see
+// gets the same error as one that doesn't exist.
+func (s *handleService) findGroup(v *directoryView, slug string) (*domain.MentionGroup, error) {
+	g, err := s.store.GetMentionGroup(slug)
+	if err != nil {
+		return nil, err
+	}
+	if !s.sees(v, *g) {
+		return nil, fmt.Errorf("mention group not found: %s", slug)
+	}
+	return g, nil
+}
+
 // errGroupCreateDenied doesn't depend on the slug, so it doesn't tell a limited
 // caller which names are taken.
 var errGroupCreateDenied = errors.New("permission denied by policy: create mention groups")
