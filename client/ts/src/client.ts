@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Emitter } from "./emitter.js";
 import { SharkfinError } from "./errors.js";
+import type { ClientCapabilities, SetChannelTeamRequest } from "@workfort/proto";
 import type {
+  Fields,
   User,
   UserMetadata,
   UserUpdated,
@@ -535,7 +537,8 @@ export class SharkfinClient extends Emitter {
 
   /** Groups a channel (name or UUID) under a team, or under none with "". Changes no access. */
   async setChannelTeam(channel: string, teamSlug: string): Promise<ChannelTeamResult> {
-    const data = (await this.request("channel_set_team", { channel, team: teamSlug })) as unknown;
+    const req: Fields<SetChannelTeamRequest> = { channel, team: teamSlug };
+    const data = (await this.request("channel_set_team", req)) as unknown;
     return toCamel<ChannelTeamResult>(data);
   }
 
@@ -774,13 +777,13 @@ export class SharkfinClient extends Emitter {
   }
 
   async capabilities(): Promise<string[]> {
-    const data = (await this.request("capabilities")) as { permissions: string[] };
+    const data = (await this.request("capabilities")) as Pick<ClientCapabilities, "permissions">;
     return data.permissions;
   }
 
   /** The teams the signed-in person is in. Empty when the server has no teams. */
   async myTeams(): Promise<ChannelTeam[]> {
-    const data = (await this.request("capabilities")) as { teams?: ChannelTeam[] };
+    const data = (await this.request("capabilities")) as Partial<Pick<ClientCapabilities, "teams">>;
     return data.teams ?? [];
   }
 

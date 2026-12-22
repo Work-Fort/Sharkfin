@@ -7,6 +7,10 @@ settings:
 importers:
 
   client/ts:
+    dependencies:
+      '@workfort/proto':
+        specifier: 0.23.0
+        version: 0.23.0
     devDependencies:
       tsup:
         specifier: ^8.0.0
@@ -193,6 +197,9 @@ packages:
 
   '@braintree/sanitize-url@7.1.2':
     resolution: {integrity: sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==}
+
+  '@bufbuild/protobuf@2.17.0':
+    resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
 
   '@chevrotain/cst-dts-gen@13.2.0':
     resolution: {integrity: sha512-bA9dvWlhAUcHkNwU+8w9yiUxJPlj/Lm3VqS7MD+NbIR/7LmpNLuK/AWNFdCo/T3SK5ND0/UHf3IJvl/Jn/i6yg==}
@@ -1250,6 +1257,9 @@ packages:
 
   '@workfort/auth@0.1.1':
     resolution: {integrity: sha512-mD65LQj9Jj8Evmt+o50tBy676Qc1oJAwce1ZXQ8Yt/UzVRMQZPlLky/IfQpfeCjefxMjL1JRmDRj3/JzJiWC0g==}
+
+  '@workfort/proto@0.23.0':
+    resolution: {integrity: sha512-3Tim0vDytT5Y9kSrNR3PqLa0WyqU0NaBDaqIOwtYqBFPdosYglcxaDk79Lf5/zUVOPbHt90klbYQOub9N8IgrQ==}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -2589,6 +2599,8 @@ snapshots:
 
   '@braintree/sanitize-url@7.1.2': {}
 
+  '@bufbuild/protobuf@2.17.0': {}
+
   '@chevrotain/cst-dts-gen@13.2.0':
     dependencies:
       '@chevrotain/gast': 13.2.0
@@ -3354,6 +3366,10 @@ snapshots:
       solid-js: 2.0.5
 
   '@workfort/auth@0.1.1': {}
+
+  '@workfort/proto@0.23.0':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
 
   '@xmldom/xmldom@0.8.15': {}
 

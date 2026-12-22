@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -264,22 +265,22 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // channelResp is the metadata-only JSON shape of a channel shared by
 // GET /api/v1/channels and GET /api/v1/channels/{channel}.
 type channelResp struct {
-	ID          int64        `json:"id"`
-	UUID        string       `json:"uuid"`
-	Name        string       `json:"name"`
-	DisplayName string       `json:"display_name,omitempty"`
-	ParentID    *int64       `json:"parent_id,omitempty"`
-	ParentUUID  string       `json:"parent_uuid,omitempty"`
-	ParentName  string       `json:"parent_name,omitempty"`
-	Public      bool         `json:"public"`
-	Member      bool         `json:"member"`
-	NotifyLevel string       `json:"notify_level,omitempty"`
-	Archived    bool         `json:"archived"`
-	ArchivedAt  string       `json:"archived_at,omitempty"`
-	ArchivedBy  string       `json:"archived_by,omitempty"`
-	Starred     bool         `json:"starred,omitempty"`
-	Aliases     []string     `json:"aliases,omitempty"`
-	Team        *channelTeam `json:"team,omitempty"`
+	ID          int64                   `json:"id"`
+	UUID        string                  `json:"uuid"`
+	Name        string                  `json:"name"`
+	DisplayName string                  `json:"display_name,omitempty"`
+	ParentID    *int64                  `json:"parent_id,omitempty"`
+	ParentUUID  string                  `json:"parent_uuid,omitempty"`
+	ParentName  string                  `json:"parent_name,omitempty"`
+	Public      bool                    `json:"public"`
+	Member      bool                    `json:"member"`
+	NotifyLevel string                  `json:"notify_level,omitempty"`
+	Archived    bool                    `json:"archived"`
+	ArchivedAt  string                  `json:"archived_at,omitempty"`
+	ArchivedBy  string                  `json:"archived_by,omitempty"`
+	Starred     bool                    `json:"starred,omitempty"`
+	Aliases     []string                `json:"aliases,omitempty"`
+	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 }
 
 func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
@@ -484,7 +485,7 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 	var req struct {
 		Name   *string `json:"name"`
 		Public *bool   `json:"public"`
-		Team   *string `json:"team"`
+		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)

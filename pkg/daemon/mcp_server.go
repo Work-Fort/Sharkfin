@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -255,14 +256,14 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	}
 
 	type channelInfo struct {
-		UUID        string       `json:"uuid"`
-		Name        string       `json:"name"`
-		DisplayName string       `json:"display_name,omitempty"`
-		ParentUUID  string       `json:"parent_uuid,omitempty"`
-		ParentName  string       `json:"parent_name,omitempty"`
-		Public      bool         `json:"public"`
-		Aliases     []string     `json:"aliases,omitempty"`
-		Team        *channelTeam `json:"team,omitempty"`
+		UUID        string                  `json:"uuid"`
+		Name        string                  `json:"name"`
+		DisplayName string                  `json:"display_name,omitempty"`
+		ParentUUID  string                  `json:"parent_uuid,omitempty"`
+		ParentName  string                  `json:"parent_name,omitempty"`
+		Public      bool                    `json:"public"`
+		Aliases     []string                `json:"aliases,omitempty"`
+		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 	}
 	caller := callerFromCtx(ctx)
 	view := newTeamView(s.teams, s.policy, caller)
