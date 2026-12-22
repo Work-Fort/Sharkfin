@@ -54,7 +54,7 @@ func TestPublicChannelPolicyFallback(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/channels", rest.handleListChannels)
 	mux.HandleFunc("POST /api/v1/channels", rest.handleCreateChannel)
-	mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleRenameChannel)
+	mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleUpdateChannel)
 	mux.HandleFunc("PUT /api/v1/channels/{channel}/notify", rest.handleSetChannelNotify)
 	mux.HandleFunc("GET /api/v1/watches", rest.handleListWatches)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)

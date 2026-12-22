@@ -131,13 +131,13 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 	return chID, nil
 }
 
-const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by`
+const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by, COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, '')`
 
 func scanChannel(scan func(dest ...any) error) (domain.Channel, error) {
 	var ch domain.Channel
 	var parentID sql.NullInt64
 	var archivedAt sql.NullTime
-	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy); err != nil {
+	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID); err != nil {
 		return domain.Channel{}, err
 	}
 	if parentID.Valid {
@@ -319,6 +319,40 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 	return nil
 }
 
+// SetChannelPublic sets a non-DM channel's visibility. It never touches the
+// channel's sub-channels, members or messages.
+func (s *Store) SetChannelPublic(id int64, public bool) error {
+	res, err := s.db.Exec("UPDATE channels SET public = $1 WHERE id = $2 AND type = 'channel'", public, id)
+	if err != nil {
+		return fmt.Errorf("set channel visibility: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel visibility rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
+// SetChannelTeam sets the Hive team ID of a top-level channel, or clears it when
+// teamID is empty. Sub-channels always read as their parent's team.
+func (s *Store) SetChannelTeam(id int64, teamID string) error {
+	res, err := s.db.Exec("UPDATE channels SET team_id = NULLIF($1, '') WHERE id = $2 AND type = 'channel' AND parent_id IS NULL", teamID, id)
+	if err != nil {
+		return fmt.Errorf("set channel team: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel team rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
 // SetChannelArchived sets or clears archived_at / archived_by for a non-DM channel.
 func (s *Store) SetChannelArchived(id int64, archived bool, archivedBy string) (*domain.Channel, error) {
 	var name, chType string
@@ -379,7 +413,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -426,7 +460,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {

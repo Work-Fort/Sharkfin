@@ -22,6 +22,7 @@ func newChannelCreateTool() mcp.Tool {
 		mcp.WithBoolean("public", mcp.Description("Whether the channel is visible to all users (inherits parent visibility when parent is set)")),
 		mcp.WithString("parent", mcp.Description("Optional parent top-level channel name or UUID to create a sub-channel under")),
 		mcp.WithArray("members", mcp.Description("Usernames of initial members"), mcp.WithStringItems()),
+		mcp.WithString("team", mcp.Description("Optional Hive team slug to group a top-level channel under. Grouping only: it gives nobody access. Needs the set_channel_team permission")),
 	)
 }
 
@@ -30,6 +31,22 @@ func newChannelRenameTool() mcp.Tool {
 		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Existing channel name or UUID")),
 		mcp.WithString("name", mcp.Required(), mcp.Description("New channel name")),
+	)
+}
+
+func newChannelSetVisibilityTool() mcp.Tool {
+	return mcp.NewTool("channel_set_visibility",
+		mcp.WithDescription("Make a channel public or private. Making it public shows its whole history to everyone who can read public channels. Sub-channels keep their own visibility, and a sub-channel of a private channel cannot be made public. Explicit channel rules in the server's policy file still win over this setting. Needs the change_channel_visibility permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithBoolean("public", mcp.Required(), mcp.Description("true for public, false for private (members only)")),
+	)
+}
+
+func newChannelSetTeamTool() mcp.Tool {
+	return mcp.NewTool("channel_set_team",
+		mcp.WithDescription("Group a channel under a Hive team, or under none. For grouping only: it never gives or removes access, which stays with the policy, roles and membership. Sub-channels follow their parent and cannot be set. Needs the set_channel_team permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithString("team", mcp.Required(), mcp.Description("Team slug, or an empty string for no team")),
 	)
 }
 

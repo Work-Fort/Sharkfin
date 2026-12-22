@@ -1,5 +1,5 @@
 // The cards of this build (agent, question, checklist) inside the Scope mount, on a host whose @voidable/ui is 0.48.0
-// (what Scope ships now) while this build's @voidable/a2ui is 0.50.1: every card works once, nothing is missing
+// (what Scope ships now) while this build's @voidable/a2ui is 0.51.0: every card works once, nothing is missing
 // and the console holds nothing but the known "does not satisfy the requirement" warning.
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
@@ -64,6 +64,7 @@ test('agent, question and checklist cards work in the Scope mount with @voidable
   // Question card: one answer.
   const question = page.locator('.sf-question').filter({ hasText: 'Which one?' });
   await question.getByRole('button', { name: 'B: Blue' }).click();
+  await question.getByRole('button', { name: 'Send now' }).click();
   await expect(question).toHaveAttribute('data-question-state', 'answered');
 
   // Checklist card: both items.

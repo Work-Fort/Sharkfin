@@ -26,6 +26,7 @@ import { CommandCardRow } from './command-card';
 import { getCommandStore } from '../stores/commands';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
+import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, sidebarChannelOrder, unreadLookup } from '../lib/channel-rank';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
@@ -154,6 +155,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [visibilityOpen, setVisibilityOpen] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   const [archiving, setArchiving] = createSignal(false);
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
@@ -482,6 +484,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         switcherOpen() ||
         inviteOpen() ||
         renameOpen() ||
+        visibilityOpen() ||
         archiveOpen() ||
         Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
       if (modalOpen) return;
@@ -893,6 +896,15 @@ function ChatContent(props: { route?: string; username?: string }) {
     setRenameOpen(false);
   }
 
+  async function handleVisibility(isPublic: boolean) {
+    const cur = channels.activeChannel();
+    const ref = activeChannelObj()?.uuid || cur;
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().setChannelPublic(ref, isPublic);
+    setVisibilityOpen(false);
+  }
+
   async function handleArchiveConfirm() {
     const cur = channels.activeChannel();
     const uuid = activeChannelObj()?.uuid;
@@ -981,6 +993,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
+          onChangeVisibility={() => setVisibilityOpen(true)}
           onArchive={() => setArchiveOpen(true)}
           onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
@@ -1145,6 +1158,13 @@ function ChatContent(props: { route?: string; username?: string }) {
           uuid={activeChannelObj()?.uuid}
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
+        />
+        <ChannelVisibilityDialog
+          open={visibilityOpen()}
+          channel={channels.activeChannel()}
+          isPublic={Boolean(activeChannelObj()?.public)}
+          onConfirm={handleVisibility}
+          onClose={() => setVisibilityOpen(false)}
         />
         <void-dialog size="sm" open={archiveOpen() || undefined}
           ref={voidEvents('void-dialog', { 'void-close': () => setArchiveOpen(false) })}

@@ -243,6 +243,16 @@ void-list-item.sf-channel-item--child {
 .sf-main__notify {
   flex-shrink: 0;
 }
+.sf-main__actions {
+  flex-shrink: 0;
+}
+.sf-main__actions > void-popover-content {
+  padding: 0;
+}
+.sf-main__more-icon {
+  width: 1rem;
+  height: 1rem;
+}
 
 /* Chat body: timeline column + optional right-side Message Info drawer */
 .sf-chat-body {
@@ -453,12 +463,20 @@ void-list-item.sf-channel-item--child {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
+/* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within .sf-msg__actions,
+.sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
 .sf-msg--picker-open .sf-msg__actions,
 .sf-msg--touched .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* A touch leaves :hover behind on what it pressed. */
+@media (hover: none) {
+  .sf-msg:has([data-question-state='waiting']):not(.sf-msg--picker-open, .sf-msg--touched):hover .sf-msg__actions {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .sf-msg--bot {
   background-color: color-mix(in srgb, var(--void-color-info) 10%, transparent);
@@ -1316,6 +1334,12 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-main__header {
     padding: var(--void-space-xs) var(--void-space-md);
   }
+  .sf-main__channel-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
   .sf-messages {
     --sf-pane-padding: var(--void-space-md);
@@ -1376,7 +1400,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-msg:hover .sf-msg__actions-col,
-  .sf-msg:focus-within .sf-msg__actions-col,
+  .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col,
   .sf-msg--touched .sf-msg__actions-col {
     display: flex;
@@ -1438,6 +1462,27 @@ body,
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* The list under the tabs scrolls, and what is above it stays in place. In Scope and in the phone drawer the host
+   around the sidebar scrolls instead. */
+.sf-standalone__sidebar .sf-sidebar,
+.sf-standalone__sidebar .sf-sidebar > void-stack,
+.sf-standalone__sidebar .sf-sidebar__tabs {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.sf-standalone__sidebar .sf-sidebar__tabs > void-tabs-list {
+  flex-shrink: 0;
+}
+.sf-standalone__sidebar .sf-sidebar__tabs > void-tabs-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--void-color-border) transparent;
 }
 
 .sf-standalone__main {
@@ -1691,6 +1736,7 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Questions in chat (A2UI card): layout only, the surface draws its own Voidable components. */
 .sf-question {
+  position: relative;
   max-width: 40rem;
   margin-block: var(--void-space-xs);
 }
@@ -1777,6 +1823,18 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__error,
 .sf-question__note[data-over='true'] {
   color: var(--void-color-error, var(--void-color-text));
+}
+/* A one-tap answer before it is sent: where the answer will stand, with Undo and Send now. */
+.sf-question__waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+  margin-block-start: var(--void-space-xs);
+}
+.sf-question__waiting > .sf-question__note {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .sf-question__unsent {
   display: flex;
@@ -2423,6 +2481,10 @@ void-compose-input-suggestions > void-option[active] {
 }
 .sf-agent-card__audio {
   max-width: 100%;
+}
+/* Only carries the component's ID and path: the file in it lays out as if it weren't there. */
+.sf-agent-card__media {
+  display: contents;
 }
 
 /* "Try again" sits after the text with the usual gap. */

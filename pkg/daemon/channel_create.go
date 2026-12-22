@@ -10,22 +10,25 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 type channelCreateResult struct {
-	ID          int64  `json:"id"`
-	UUID        string `json:"uuid"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name,omitempty"`
-	Public      bool   `json:"public"`
-	ParentID    *int64 `json:"parent_id,omitempty"`
-	ParentUUID  string `json:"parent_uuid,omitempty"`
-	ParentName  string `json:"parent_name,omitempty"`
+	ID          int64        `json:"id"`
+	UUID        string       `json:"uuid"`
+	Name        string       `json:"name"`
+	DisplayName string       `json:"display_name,omitempty"`
+	Public      bool         `json:"public"`
+	ParentID    *int64       `json:"parent_id,omitempty"`
+	ParentUUID  string       `json:"parent_uuid,omitempty"`
+	ParentName  string       `json:"parent_name,omitempty"`
+	Team        *channelTeam `json:"team,omitempty"`
 }
 
 func executeChannelCreate(
 	store domain.Store,
 	polRel *policy.Reloader,
+	dir *teams.Directory,
 	caller auth.Identity,
 	creator *domain.Identity,
 	rawName string,
@@ -33,6 +36,7 @@ func executeChannelCreate(
 	publicSet bool,
 	parentRef string,
 	memberUsernames []string,
+	teamSlug string,
 ) (*channelCreateResult, error) {
 	cleanName := strings.TrimPrefix(strings.TrimSpace(rawName), "#")
 	if cleanName == "" {
@@ -67,6 +71,16 @@ func executeChannelCreate(
 		if !checkPolicyChannel(polRel, caller, "", cleanName, "manage") {
 			return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + cleanName}
 		}
+		var team *domain.Team
+		if teamSlug = strings.TrimSpace(teamSlug); teamSlug != "" {
+			if err := requireSetChannelTeam(store, creator.Username); err != nil {
+				return nil, err
+			}
+			var err error
+			if team, err = findTeam(dir, teamSlug); err != nil {
+				return nil, err
+			}
+		}
 		chID, err := store.CreateChannel(cleanName, public, memberIDs, "channel")
 		if err != nil {
 			if errors.Is(err, domain.ErrChannelExists) || strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -79,12 +93,21 @@ func executeChannelCreate(
 			Name:   cleanName,
 			Public: public,
 		}
+		if team != nil {
+			if err := store.SetChannelTeam(chID, team.ID); err != nil {
+				return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("channel created, but without its team: %v", err)}
+			}
+			res.Team = newTeamView(dir, polRel, caller).team(team.ID)
+		}
 		if created, err := store.GetChannelByID(chID); err == nil {
 			res.UUID = created.UUID
 		}
 		return res, nil
 	}
 
+	if strings.TrimSpace(teamSlug) != "" {
+		return nil, errSubChannelTeam
+	}
 	parent, err := store.GetChannelByRef(pRef)
 	if err != nil {
 		if errors.Is(err, domain.ErrChannelNotFound) {

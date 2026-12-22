@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/config"
@@ -21,12 +20,8 @@ import (
 
 var lineCollapser = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
-func openStore() (domain.Store, error) {
-	dsn := viper.GetString("db")
-	if dsn == "" {
-		dsn = filepath.Join(config.GlobalPaths.StateDir, "sharkfin.db")
-	}
-	return infra.Open(dsn)
+func openStore(cmd *cobra.Command) (domain.Store, error) {
+	return infra.Open(config.DatabaseDSN(cmd.Flags()))
 }
 
 // NewAdminCmd creates the admin subcommand for direct DB role management.
@@ -37,7 +32,6 @@ func NewAdminCmd() *cobra.Command {
 	}
 
 	cmd.PersistentFlags().String("db", "", "Database DSN (postgres://... or path to SQLite file)")
-	_ = viper.BindPFlag("db", cmd.PersistentFlags().Lookup("db"))
 
 	cmd.AddCommand(
 		newSetRoleCmd(),
@@ -76,7 +70,7 @@ func newSetNotifyCmd() *cobra.Command {
 				return fmt.Errorf("invalid notify level %q (want all, mentions, or none)", args[2])
 			}
 
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -105,7 +99,7 @@ func newListChannelsCmd() *cobra.Command {
 		Short: "List all non-DM channels with their immutable UUIDs",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -145,7 +139,7 @@ func newRenameChannelCmd() *cobra.Command {
 				return err
 			}
 
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -176,7 +170,7 @@ func newSetRoleCmd() *cobra.Command {
 		Short: "Set a user's role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -197,7 +191,7 @@ func newCreateRoleCmd() *cobra.Command {
 		Short: "Create a custom role",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -218,7 +212,7 @@ func newDeleteRoleCmd() *cobra.Command {
 		Short: "Delete a custom role",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -239,7 +233,7 @@ func newGrantCmd() *cobra.Command {
 		Short: "Grant a permission to a role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -260,7 +254,7 @@ func newRevokeCmd() *cobra.Command {
 		Short: "Revoke a permission from a role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -281,7 +275,7 @@ func newListRolesCmd() *cobra.Command {
 		Short: "List all roles and their permissions",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -387,7 +381,7 @@ func newKeyCreateCmd() *cobra.Command {
 				}
 			}
 
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -475,7 +469,7 @@ func newKeyRevokeCmd() *cobra.Command {
 				return fmt.Errorf("key is empty")
 			}
 
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}

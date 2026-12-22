@@ -138,6 +138,15 @@ test('one answer: Select on a slide answers, the gallery stays open with a locke
   await lightbox(page).getByRole('button', { name: 'Previous' }).click();
 
   await bar(page).getByRole('button', { name: 'Select A' }).click();
+  await expect(bar(page)).toContainText('Answering: A: Red');
+  await expect(bar(page).getByRole('button', { name: 'Undo' })).toBeFocused();
+  await barFits(page);
+  await shot(page, 'single-waiting');
+  await bar(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Select A' })).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await bar(page).getByRole('button', { name: 'Select A' }).click();
+  await bar(page).getByRole('button', { name: 'Send now' }).click();
   await expect(bar(page).locator('void-badge')).toHaveText('Answered: A');
   await expect(lightbox(page)).toBeVisible();
   await expect(bar(page).getByRole('button')).toHaveCount(0);
@@ -260,6 +269,7 @@ test("an option's video slide answers as a picture's does", async ({ page }) => 
   await expect(bar(page).getByRole('button', { name: 'Select B' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await bar(page).getByRole('button', { name: 'Select A' }).click();
+  await bar(page).getByRole('button', { name: 'Send now' }).click();
   await expect(bar(page).locator('void-badge')).toHaveText('Answered: A');
   expect(sent).toHaveLength(1);
   // The answered button goes away, but focus stays in the viewer: the keys browse straight away.
