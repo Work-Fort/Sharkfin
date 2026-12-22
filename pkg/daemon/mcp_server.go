@@ -215,15 +215,29 @@ func callerFromCtx(ctx context.Context) auth.Identity {
 	return auth.Identity{}
 }
 
+// directoryView returns what the caller may see of the other identities.
+func (s *SharkfinMCP) directoryView(ctx context.Context) (*directoryView, error) {
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	return newDirectoryView(s.store, s.policy, callerFromCtx(ctx), identity.ID)
+}
+
 // --- Tool handlers ---
 
-func (s *SharkfinMCP) handleUserList(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleUserList(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	identities, err := s.store.ListIdentities()
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
 
-	data, _ := json.Marshal(buildUserList(s.hub, s.presence, identities))
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	data, _ := json.Marshal(buildUserList(s.hub, s.presence, view.identities(identities)))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -815,9 +829,9 @@ func (s *SharkfinMCP) handleDMOpen(ctx context.Context, req mcp.CallToolRequest)
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	other, err := s.store.GetIdentityByUsername(targetUsername)
+	other, err := resolveDMTarget(s.store, s.policy, callerFromCtx(ctx), targetUsername)
 	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", targetUsername)), nil
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	dmName, created, err := s.store.OpenDM(caller.ID, other.ID, targetUsername)
@@ -1034,25 +1048,34 @@ func (s *SharkfinMCP) handleMentionGroupDelete(ctx context.Context, req mcp.Call
 	return mcp.NewToolResultText(fmt.Sprintf("deleted mention group @%s", slug)), nil
 }
 
-func (s *SharkfinMCP) handleMentionGroupGet(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleMentionGroupGet(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	slug := req.GetString("slug", "")
 	g, err := s.store.GetMentionGroup(slug)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(g)
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen, ok := s.handles().visible(view, *g)
+	if !ok {
+		return mcp.NewToolResultError("mention group not found: " + slug), nil
+	}
+	data, _ := json.Marshal(seen)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
-func (s *SharkfinMCP) handleMentionGroupList(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleMentionGroupList(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	groups, err := s.store.ListMentionGroups()
 	if err != nil {
 		return nil, fmt.Errorf("list mention groups: %w", err)
 	}
-	if groups == nil {
-		groups = []domain.MentionGroup{}
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
 	}
-	data, _ := json.Marshal(groups)
+	data, _ := json.Marshal(view.groups(groups))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1069,8 +1092,12 @@ func (s *SharkfinMCP) handleMentionGroupAddMember(ctx context.Context, req mcp.C
 	if g.CreatedBy != usernameFromCtx(ctx) {
 		return mcp.NewToolResultError("only the group creator can manage members"), nil
 	}
-	identity, err := s.store.GetIdentityByUsername(username)
+	view, err := s.directoryView(ctx)
 	if err != nil {
+		return nil, err
+	}
+	identity, err := s.store.GetIdentityByUsername(username)
+	if err != nil || !view.sees(*identity) {
 		return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", username)), nil
 	}
 	if err := s.store.AddMentionGroupMember(g.ID, identity.ID); err != nil {
@@ -1265,7 +1292,11 @@ func (s *SharkfinMCP) handleHandleRelease(ctx context.Context, req mcp.CallToolR
 }
 
 func (s *SharkfinMCP) handleHandleList(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	views, err := s.handles().List(!req.GetBool("all", false))
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	views, err := s.handles().List(view, !req.GetBool("all", false))
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -1316,6 +1347,8 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 		MessageID: msgID,
 		Choices:   req.GetStringSlice("choices", nil),
 		OtherText: optionalString(req, "other_text"),
+
+		SenderMetadata: mcpSenderMetadata(req),
 	})
 	if err != nil {
 		if status >= 500 {
@@ -1325,6 +1358,15 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+// mcpSenderMetadata reads a tool's sender_metadata argument, a JSON object
+// string; nil when it is absent or blank.
+func mcpSenderMetadata(req mcp.CallToolRequest) json.RawMessage {
+	if sm := strings.TrimSpace(req.GetString(domain.SenderMetadataKey, "")); sm != "" {
+		return json.RawMessage(sm)
+	}
+	return nil
 }
 
 // mcpAskRequest reads the ask tool's arguments. errText is set for bad
@@ -1343,9 +1385,8 @@ func mcpAskRequest(args map[string]any) (askRequest, string) {
 		Media:         strings.TrimSpace(req.GetString("media", "")),
 		OtherLabel:    req.GetString("other_label", ""),
 		ReplyTo:       req.GetStringSlice("reply_to", nil),
-	}
-	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
-		ask.SenderMetadata = json.RawMessage(sm)
+
+		SenderMetadata: mcpSenderMetadata(req),
 	}
 	for _, spec := range req.GetStringSlice("options", nil) {
 		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
@@ -1397,6 +1438,8 @@ func (s *SharkfinMCP) handleChecklistToggle(ctx context.Context, req mcp.CallToo
 		MessageID: msgID,
 		ItemID:    req.GetString("item_id", ""),
 		Checked:   &checked,
+
+		SenderMetadata: mcpSenderMetadata(req),
 	})
 	if err != nil {
 		if status >= 500 {

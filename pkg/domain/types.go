@@ -538,6 +538,7 @@ const (
 	EventReactionAdded     = "reaction.added"
 	EventReactionRemoved   = "reaction.removed"
 	EventPromptResponded   = "a2ui.responded"
+	EventPromptWithdrawn   = "a2ui.withdrawn"
 )
 
 // PromptRespondedEvent is the EventBus payload emitted when a question is answered.
@@ -561,6 +562,11 @@ type PromptRespondedEvent struct {
 	// webhooks are not told about the resolution (no echo loops).
 	ResolverIdentityID string
 }
+
+// PromptWithdrawnEvent is the EventBus payload emitted when a question is
+// withdrawn. It is a type and an event of its own so that no subscriber of
+// a2ui.responded takes a withdrawal for an answer.
+type PromptWithdrawnEvent PromptRespondedEvent
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.
 type ReactionEvent struct {

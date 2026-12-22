@@ -24,7 +24,7 @@ sharkfin send design "Please review" --a2ui card.json --for kazw
 - at most 60 actions per person per minute
 
 REST: `POST /api/v1/channels/{channel}/messages/{seq}/card-actions` (or `/api/v1/messages/{id}/card-actions`).
-WebSocket: request `a2ui_card_action` with the same body: `revision`, `click_id`, `action`, `dataModel`, `confirmed_text`.
+WebSocket: request `a2ui_card_action` with the same body: `revision`, `click_id`, `action`, `dataModel`, `confirmed_text`, and optionally `sender_metadata`, recorded on the reply instead of the identity's metadata.
 
 ## The text posted under the person's name (`userMessage`)
 

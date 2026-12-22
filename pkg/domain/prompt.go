@@ -103,7 +103,7 @@ func (p Prompt) OtherName() string {
 	return DefaultOtherLabel
 }
 
-// PromptResponse is a stored answer to a question.
+// PromptResponse is a stored answer to a question, or its withdrawal.
 type PromptResponse struct {
 	MessageID      int64     `json:"message_id"`
 	Responder      string    `json:"responder"`
@@ -112,6 +112,10 @@ type PromptResponse struct {
 	ReplyMessageID *int64    `json:"reply_message_id,omitempty"`
 	ReplySeq       *int64    `json:"reply_seq,omitempty"`
 	RespondedAt    time.Time `json:"responded_at"`
+	// Withdrawn marks a question closed without an answer: Responder is who
+	// withdrew it, Choices is empty and Reason says why (optional).
+	Withdrawn bool    `json:"withdrawn,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
 }
 
 // NewPromptAnswer is an answer to store with AnswerPrompt.
@@ -121,6 +125,9 @@ type NewPromptAnswer struct {
 	ResponderIdentityID string
 	Choices             []string
 	OtherText           *string
+	// Withdrawn and Reason store a withdrawal instead of an answer.
+	Withdrawn bool
+	Reason    *string
 }
 
 // NormalizePrompt validates p and fills in defaults (kind, mode, option IDs

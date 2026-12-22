@@ -352,6 +352,7 @@ func newAnswerTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the question (with channel)")),
 		mcp.WithArray("choices", mcp.Description("Chosen option IDs"), mcp.WithStringItems()),
 		mcp.WithString("other_text", mcp.Description("Free text answer, if the question allows it")),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account for the message this posts, replacing the identity's metadata, as for ask. Everyone who can read the message can see it`)),
 	)
 }
 
@@ -363,6 +364,7 @@ func newChecklistToggleTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the checklist (with channel)")),
 		mcp.WithString("item_id", mcp.Required(), mcp.Description("Item ID (e.g. A)")),
 		mcp.WithBoolean("checked", mcp.Description("true to tick (default), false to untick")),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account for the message this posts, replacing the identity's metadata, as for ask. Everyone who can read the message can see it`)),
 	)
 }
 

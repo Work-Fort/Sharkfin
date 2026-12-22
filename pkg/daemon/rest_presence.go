@@ -82,24 +82,26 @@ func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identit
 }
 
 // requireUserList authenticates the caller and checks the user_list
-// permission. It writes the error response and returns false on failure.
-func (h *RESTHandler) requireUserList(w http.ResponseWriter, r *http.Request) bool {
-	_, identity := h.callerIdentity(w, r)
+// permission. It returns what the caller may see, or writes the error response
+// and returns nil.
+func (h *RESTHandler) requireUserList(w http.ResponseWriter, r *http.Request) *directoryView {
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
-		return false
+		return nil
 	}
 	ok, err := h.store.HasPermission(identity.Username, "user_list")
 	if err != nil || !ok {
 		http.Error(w, "permission denied: user_list", http.StatusForbidden)
-		return false
+		return nil
 	}
-	return true
+	return h.directoryViewFor(w, caller, identity)
 }
 
 // --- GET /api/v1/presence[?online=true|false][&type=agent|user|service] ---
 
 func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request) {
-	if !h.requireUserList(w, r) {
+	view := h.requireUserList(w, r)
+	if view == nil {
 		return
 	}
 	q := r.URL.Query()
@@ -130,7 +132,7 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	users := []PresenceEntry{}
-	for _, ident := range identities {
+	for _, ident := range view.identities(identities) {
 		if ident.IsDeactivated() {
 			continue
 		}
@@ -153,22 +155,30 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 // (optional leading @) resolved to its current holder.
 
 func (h *RESTHandler) handleGetPresence(w http.ResponseWriter, r *http.Request) {
-	if !h.requireUserList(w, r) {
+	view := h.requireUserList(w, r)
+	if view == nil {
 		return
 	}
 	target := strings.TrimSpace(r.PathValue("target"))
-	if ident, err := h.store.GetIdentityByUsername(target); err == nil && ident != nil && !ident.IsDeactivated() {
+	if ident, err := h.store.GetIdentityByUsername(target); err == nil && ident != nil && !ident.IsDeactivated() && view.sees(*ident) {
 		writeJSON(w, http.StatusOK, presenceEntryFor(h.hub, h.presence, *ident))
 		return
 	}
 	slug := strings.TrimPrefix(target, "@")
 	if slug != target {
-		if ident, err := h.store.GetIdentityByUsername(slug); err == nil && ident != nil && !ident.IsDeactivated() {
+		if ident, err := h.store.GetIdentityByUsername(slug); err == nil && ident != nil && !ident.IsDeactivated() && view.sees(*ident) {
 			writeJSON(w, http.StatusOK, presenceEntryFor(h.hub, h.presence, *ident))
 			return
 		}
 	}
 	g, err := h.store.GetMentionGroup(slug)
+	if err == nil && g != nil {
+		if seen, ok := h.handles().visible(view, *g); ok {
+			g = &seen
+		} else {
+			g = nil
+		}
+	}
 	if err != nil || g == nil || g.Mode != domain.MentionGroupModeExclusive {
 		http.Error(w, "user or handle not found: "+target, http.StatusNotFound)
 		return

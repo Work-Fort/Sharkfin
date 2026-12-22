@@ -560,7 +560,7 @@ export interface AskResult {
   prompt: Prompt;
 }
 
-/** A stored answer to a question. */
+/** A stored answer to a question, or its withdrawal. */
 export interface PromptResponse {
   messageId: number;
   responder: string;
@@ -569,6 +569,10 @@ export interface PromptResponse {
   replyMessageId?: number;
   replySeq?: number;
   respondedAt: string;
+  /** The question was closed without an answer: `responder` withdrew it and `choices` is empty. */
+  withdrawn?: boolean;
+  /** Why it was withdrawn. */
+  reason?: string;
 }
 
 /** The state of one checklist item. */
@@ -603,7 +607,7 @@ export interface ChecklistUpdate {
   response?: PromptResponse;
 }
 
-/** Result of a2uiRespond and payload of the `a2ui.responded` push. */
+/** Result of a2uiRespond and payload of the `a2ui.responded` and `a2ui.withdrawn` pushes. */
 export interface AnswerResult {
   messageId: number;
   seq: number;

@@ -33,6 +33,7 @@ type Reloader struct {
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 	closed   atomic.Bool
+	required atomic.Bool
 }
 
 // NewDynamicReloader creates an in-memory Reloader (without an fsnotify file
@@ -82,13 +83,25 @@ func NewReloader(ctx context.Context, filePath string, debounce time.Duration) (
 	return r, nil
 }
 
-// Current returns the active validated policy.
+// Current returns the active validated policy. Without one it returns nil, or
+// a policy that grants nothing after Require.
 func (r *Reloader) Current() *Policy {
 	if r == nil {
 		return nil
 	}
-	return r.current.Load()
+	if pol := r.current.Load(); pol != nil {
+		return pol
+	}
+	if r.required.Load() {
+		return denyAll
+	}
+	return nil
 }
+
+var denyAll = DenyAll()
+
+// Require makes a missing policy deny everyone instead of leaving access open.
+func (r *Reloader) Require() { r.required.Store(true) }
 
 // SetPolicy atomically replaces the active policy and stores a copy of its
 // raw HuJSON bytes.

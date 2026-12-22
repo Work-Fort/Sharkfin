@@ -341,13 +341,15 @@ func (c *RESTClient) resolve(ctx context.Context, path string, req ResolvePrompt
 // AnswerBySeq answers the question #channel#seq. otherText is nil without
 // a free text answer.
 func (c *RESTClient) AnswerBySeq(ctx context.Context, channel string, seq int64, choices []string, otherText *string) (*AnswerResult, error) {
-	body := map[string]any{"choices": choices}
-	if otherText != nil {
-		body["other_text"] = *otherText
-	}
+	return c.SendAnswerBySeq(ctx, channel, seq, AnswerRequest{Choices: choices, OtherText: otherText})
+}
+
+// SendAnswerBySeq answers the question #channel#seq like AnswerBySeq, with
+// the responder's own sender metadata when req has it.
+func (c *RESTClient) SendAnswerBySeq(ctx context.Context, channel string, seq int64, req AnswerRequest) (*AnswerResult, error) {
 	var out AnswerResult
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-respond"
-	if _, err := c.transport.do(ctx, http.MethodPost, path, body, &out); err != nil {
+	if _, err := c.transport.do(ctx, http.MethodPost, path, req.body(), &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -357,20 +359,31 @@ func (c *RESTClient) AnswerBySeq(ctx context.Context, channel string, seq int64,
 // checklist #channel#seq. Returns an error wrapping ErrConflict when the
 // checklist is already completed or resolved.
 func (c *RESTClient) ToggleChecklistBySeq(ctx context.Context, channel string, seq int64, itemID string, checked bool) (*ChecklistToggleResult, error) {
+	return c.SendChecklistToggleBySeq(ctx, channel, seq, ChecklistToggleRequest{ItemID: itemID, Checked: checked})
+}
+
+// SendChecklistToggleBySeq ticks or unticks an item like
+// ToggleChecklistBySeq, with the responder's own sender metadata when req has
+// it.
+func (c *RESTClient) SendChecklistToggleBySeq(ctx context.Context, channel string, seq int64, req ChecklistToggleRequest) (*ChecklistToggleResult, error) {
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/a2ui-checklist"
-	return c.toggleChecklist(ctx, path, itemID, checked)
+	return c.toggleChecklist(ctx, path, req)
 }
 
 // ToggleChecklistByID ticks or unticks an item of the checklist with global
 // message ID messageID. See ToggleChecklistBySeq.
 func (c *RESTClient) ToggleChecklistByID(ctx context.Context, messageID int64, itemID string, checked bool) (*ChecklistToggleResult, error) {
-	return c.toggleChecklist(ctx, "/api/v1/messages/"+strconv.FormatInt(messageID, 10)+"/a2ui-checklist", itemID, checked)
+	return c.SendChecklistToggleByID(ctx, messageID, ChecklistToggleRequest{ItemID: itemID, Checked: checked})
 }
 
-func (c *RESTClient) toggleChecklist(ctx context.Context, path, itemID string, checked bool) (*ChecklistToggleResult, error) {
+// SendChecklistToggleByID is SendChecklistToggleBySeq for a global message ID.
+func (c *RESTClient) SendChecklistToggleByID(ctx context.Context, messageID int64, req ChecklistToggleRequest) (*ChecklistToggleResult, error) {
+	return c.toggleChecklist(ctx, "/api/v1/messages/"+strconv.FormatInt(messageID, 10)+"/a2ui-checklist", req)
+}
+
+func (c *RESTClient) toggleChecklist(ctx context.Context, path string, req ChecklistToggleRequest) (*ChecklistToggleResult, error) {
 	var out ChecklistToggleResult
-	body := map[string]any{"item_id": itemID, "checked": checked}
-	if _, err := c.transport.do(ctx, http.MethodPost, path, body, &out); err != nil {
+	if _, err := c.transport.do(ctx, http.MethodPost, path, req.body(), &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

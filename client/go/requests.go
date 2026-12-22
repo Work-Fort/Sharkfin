@@ -490,10 +490,14 @@ func (c *Client) Ask(ctx context.Context, channel, question string, opts AskOpts
 // Answer answers the question #channel#seq. otherText is nil without a
 // free text answer.
 func (c *Client) Answer(ctx context.Context, channel string, seq int64, choices []string, otherText *string) (*AnswerResult, error) {
-	d := map[string]any{"channel": channel, "seq": seq, "choices": choices}
-	if otherText != nil {
-		d["other_text"] = *otherText
-	}
+	return c.SendAnswer(ctx, channel, seq, AnswerRequest{Choices: choices, OtherText: otherText})
+}
+
+// SendAnswer answers the question #channel#seq like Answer, with the
+// responder's own sender metadata when req has it.
+func (c *Client) SendAnswer(ctx context.Context, channel string, seq int64, req AnswerRequest) (*AnswerResult, error) {
+	d := req.body()
+	d["channel"], d["seq"] = channel, seq
 	raw, err := c.request(ctx, "a2ui_respond", d)
 	if err != nil {
 		return nil, err
@@ -508,9 +512,15 @@ func (c *Client) Answer(ctx context.Context, channel string, seq int64, choices 
 // ToggleChecklist ticks (checked true) or unticks item itemID of the
 // checklist #channel#seq.
 func (c *Client) ToggleChecklist(ctx context.Context, channel string, seq int64, itemID string, checked bool) (*ChecklistToggleResult, error) {
-	raw, err := c.request(ctx, "a2ui_checklist_toggle", map[string]any{
-		"channel": channel, "seq": seq, "item_id": itemID, "checked": checked,
-	})
+	return c.SendChecklistToggle(ctx, channel, seq, ChecklistToggleRequest{ItemID: itemID, Checked: checked})
+}
+
+// SendChecklistToggle ticks or unticks an item like ToggleChecklist, with the
+// responder's own sender metadata when req has it.
+func (c *Client) SendChecklistToggle(ctx context.Context, channel string, seq int64, req ChecklistToggleRequest) (*ChecklistToggleResult, error) {
+	d := req.body()
+	d["channel"], d["seq"] = channel, seq
+	raw, err := c.request(ctx, "a2ui_checklist_toggle", d)
 	if err != nil {
 		return nil, err
 	}
