@@ -71,6 +71,9 @@ type answerRequest struct {
 	Seq       int64    `json:"seq"`
 	Choices   []string `json:"choices"`
 	OtherText *string  `json:"other_text"`
+	// SenderMetadata, when set, replaces the responder's identity metadata
+	// in the answer message's sender_metadata snapshot.
+	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
 }
 
 // answerResult is a recorded answer.
@@ -162,16 +165,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	}
 
 	body := domain.PromptBody(prompt)
-	var override *string
-	if raw := bytes.TrimSpace(req.SenderMetadata); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-		wrapped, err := json.Marshal(map[string]json.RawMessage{domain.SenderMetadataKey: raw})
-		if err != nil {
-			return nil, http.StatusBadRequest, fmt.Errorf("%s: %w: must be a JSON object", domain.SenderMetadataKey, domain.ErrInvalidIdentityMetadata)
-		}
-		w := string(wrapped)
-		override = &w
-	}
-	base, err := domain.StampSenderMetadata(override, identity.Metadata)
+	base, err := senderSnapshot(req.SenderMetadata, identity)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
@@ -246,9 +240,13 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered
 	}
+	sender, err := senderSnapshot(req.SenderMetadata, identity)
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 	if prompt.IsChecklist() {
 		// A note on an open checklist: posted, but the checklist stays open.
-		return p.noteOnChecklist(caller, identity, msg, ch, prompt, req)
+		return p.noteOnChecklist(caller, identity, msg, ch, prompt, req, sender)
 	}
 	choices, other, err := domain.ValidateAnswer(prompt, req.Choices, req.OtherText)
 	if err != nil {
@@ -257,7 +255,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 
 	summary := domain.AnswerSummary(prompt, choices, other)
 	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, summary)
-	metadata, err := answerMetadata(identity, msg, choices, other)
+	metadata, err := answerMetadata(sender, msg, choices, other)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
@@ -320,11 +318,24 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	}, 0, nil
 }
 
-func answerMetadata(identity *domain.Identity, question *domain.Message, choices []string, other *string) (*string, error) {
-	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
-	if err != nil {
-		return nil, err
+// senderSnapshot returns message metadata holding only sender_metadata: raw,
+// a request's own record (validated), or identity's metadata when raw is
+// absent or null. Nil when there is neither.
+func senderSnapshot(raw json.RawMessage, identity *domain.Identity) (*string, error) {
+	var override *string
+	if raw = bytes.TrimSpace(raw); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		wrapped, err := json.Marshal(map[string]json.RawMessage{domain.SenderMetadataKey: raw})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w: must be a JSON object", domain.SenderMetadataKey, domain.ErrInvalidIdentityMetadata)
+		}
+		w := string(wrapped)
+		override = &w
 	}
+	return domain.StampSenderMetadata(override, identity.Metadata)
+}
+
+// answerMetadata adds the answer to base, a senderSnapshot.
+func answerMetadata(base *string, question *domain.Message, choices []string, other *string) (*string, error) {
 	obj := map[string]any{}
 	if base != nil {
 		if err := json.Unmarshal([]byte(*base), &obj); err != nil {
@@ -578,7 +589,11 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 }
 
 func resolveMetadata(identity *domain.Identity, question *domain.Message, choices []string, other *string, resolvedBy, source string) (*string, error) {
-	base, err := answerMetadata(identity, question, choices, other)
+	sender, err := senderSnapshot(nil, identity)
+	if err != nil {
+		return nil, err
+	}
+	base, err := answerMetadata(sender, question, choices, other)
 	if err != nil {
 		return nil, err
 	}

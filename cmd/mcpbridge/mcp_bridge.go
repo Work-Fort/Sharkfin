@@ -463,7 +463,7 @@ func (b *bridge) respondToolError(id json.RawMessage, msg string) {
 
 // withSenderMetadata adds the sender metadata from the environment (read
 // fresh for every line, so a worker that switches models is reflected on its
-// next call) to send_message and ask tool calls.
+// next call) to the tool calls that post a message.
 func (b *bridge) withSenderMetadata(line string) string {
 	if !strings.Contains(line, `"tools/call"`) {
 		return line
@@ -473,8 +473,8 @@ func (b *bridge) withSenderMetadata(line string) string {
 }
 
 // injectSenderMetadata returns line, a JSON-RPC request, with m added to a
-// send_message call's metadata or an ask call's sender_metadata. Anything
-// else, including calls that already carry sender metadata, metadata that is
+// send_message call's metadata or to the sender_metadata of an ask,
+// a2ui_respond or a2ui_checklist_toggle call. Anything else, including calls that already carry sender metadata, metadata that is
 // not a JSON object string, batches and notifications, is returned unchanged.
 func injectSenderMetadata(line string, m domain.IdentityMetadata) string {
 	if len(m) == 0 {
@@ -532,7 +532,7 @@ func injectSenderMetadata(line string, m domain.IdentityMetadata) string {
 		if args["metadata"], err = json.Marshal(string(enc)); err != nil {
 			return line
 		}
-	case "ask":
+	case "ask", "a2ui_respond", "a2ui_checklist_toggle":
 		if raw, ok := args[domain.SenderMetadataKey]; ok {
 			var s string
 			if err := json.Unmarshal(raw, &s); err != nil || strings.TrimSpace(s) != "" {

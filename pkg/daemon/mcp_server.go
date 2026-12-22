@@ -1301,6 +1301,8 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 		MessageID: msgID,
 		Choices:   req.GetStringSlice("choices", nil),
 		OtherText: optionalString(req, "other_text"),
+
+		SenderMetadata: mcpSenderMetadata(req),
 	})
 	if err != nil {
 		if status >= 500 {
@@ -1310,6 +1312,15 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+// mcpSenderMetadata reads a tool's sender_metadata argument, a JSON object
+// string; nil when it is absent or blank.
+func mcpSenderMetadata(req mcp.CallToolRequest) json.RawMessage {
+	if sm := strings.TrimSpace(req.GetString(domain.SenderMetadataKey, "")); sm != "" {
+		return json.RawMessage(sm)
+	}
+	return nil
 }
 
 // mcpAskRequest reads the ask tool's arguments. errText is set for bad
@@ -1328,9 +1339,8 @@ func mcpAskRequest(args map[string]any) (askRequest, string) {
 		Media:         strings.TrimSpace(req.GetString("media", "")),
 		OtherLabel:    req.GetString("other_label", ""),
 		ReplyTo:       req.GetStringSlice("reply_to", nil),
-	}
-	if sm := strings.TrimSpace(req.GetString("sender_metadata", "")); sm != "" {
-		ask.SenderMetadata = json.RawMessage(sm)
+
+		SenderMetadata: mcpSenderMetadata(req),
 	}
 	for _, spec := range req.GetStringSlice("options", nil) {
 		ask.Options = append(ask.Options, domain.ParseOptionSpec(spec))
@@ -1382,6 +1392,8 @@ func (s *SharkfinMCP) handleChecklistToggle(ctx context.Context, req mcp.CallToo
 		MessageID: msgID,
 		ItemID:    req.GetString("item_id", ""),
 		Checked:   &checked,
+
+		SenderMetadata: mcpSenderMetadata(req),
 	})
 	if err != nil {
 		if status >= 500 {
