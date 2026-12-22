@@ -32,7 +32,7 @@ func newUserListCmd() *cobra.Command {
 		Short: "List all identities with their role, type, and active/deactivated status",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -72,7 +72,7 @@ func newUserSetTypeCmd() *cobra.Command {
 			if err := domain.ValidateIdentityType(identType); err != nil {
 				return err
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -98,7 +98,7 @@ func newUserDeactivateCmd() *cobra.Command {
 			if username == "" {
 				return fmt.Errorf("username is required")
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -125,7 +125,7 @@ func newUserReactivateCmd() *cobra.Command {
 			if username == "" {
 				return fmt.Errorf("username is required")
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
