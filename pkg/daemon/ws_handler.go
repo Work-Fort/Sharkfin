@@ -224,6 +224,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if h.checkPermission(sendCh, req.Ref, username, "rename_channel") {
 				h.handleWSChannelRename(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "channel_set_visibility":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, permChangeChannelVisibility) {
+				h.handleWSChannelSetVisibility(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "channel_archive":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -615,6 +621,23 @@ func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD
 		return
 	}
 	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, username, d.Channel, d.Name)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d struct {
+		Channel string `json:"channel"`
+		Public  *bool  `json:"public"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelVisibility(h.store, h.hub, h.policy, caller, username, d.Channel, d.Public)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

@@ -77,6 +77,15 @@ func (c *Client) RenameChannel(ctx context.Context, channel, newName string) err
 	return err
 }
 
+// SetChannelPublic makes a channel, identified by name or UUID, public or private.
+func (c *Client) SetChannelPublic(ctx context.Context, channel string, public bool) error {
+	_, err := c.request(ctx, "channel_set_visibility", map[string]any{
+		"channel": channel,
+		"public":  public,
+	})
+	return err
+}
+
 // --- Messages ---
 
 // SendMessage sends a message to a channel. Returns the message ID.

@@ -572,6 +572,22 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
+// BroadcastChannelVisibility tells clients a channel became public or private.
+// It reaches everyone who can read the channel while it is public, so that
+// non-members also learn when it goes away.
+func (h *Hub) BroadcastChannelVisibility(channelID int64, channelUUID, name string, public bool, store domain.Store) {
+	data, _ := json.Marshal(wsEnvelope{
+		Type: domain.EventChannelUpdated,
+		D: map[string]interface{}{
+			"id":     channelID,
+			"uuid":   channelUUID,
+			"name":   name,
+			"public": public,
+		},
+	})
+	h.broadcastChannelEvent(channelID, channelUUID, true, name, name, data, store)
+}
+
 // BroadcastChannelAliases tells readers of a channel its alias list changed.
 func (h *Hub) BroadcastChannelAliases(ch *domain.Channel, store domain.Store) {
 	event := wsEnvelope{

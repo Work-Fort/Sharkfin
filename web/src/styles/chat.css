@@ -243,6 +243,16 @@ void-list-item.sf-channel-item--child {
 .sf-main__notify {
   flex-shrink: 0;
 }
+.sf-main__actions {
+  flex-shrink: 0;
+}
+.sf-main__actions > void-popover-content {
+  padding: 0;
+}
+.sf-main__more-icon {
+  width: 1rem;
+  height: 1rem;
+}
 
 /* Chat body: timeline column + optional right-side Message Info drawer */
 .sf-chat-body {
@@ -1318,6 +1328,12 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-main__header {
     padding: var(--void-space-xs) var(--void-space-md);
   }
+  .sf-main__channel-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
   .sf-messages {
     --sf-pane-padding: var(--void-space-md);
@@ -1440,6 +1456,27 @@ body,
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* The list under the tabs scrolls, and what is above it stays in place. In Scope and in the phone drawer the host
+   around the sidebar scrolls instead. */
+.sf-standalone__sidebar .sf-sidebar,
+.sf-standalone__sidebar .sf-sidebar > void-stack,
+.sf-standalone__sidebar .sf-sidebar__tabs {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.sf-standalone__sidebar .sf-sidebar__tabs > void-tabs-list {
+  flex-shrink: 0;
+}
+.sf-standalone__sidebar .sf-sidebar__tabs > void-tabs-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--void-color-border) transparent;
 }
 
 .sf-standalone__main {

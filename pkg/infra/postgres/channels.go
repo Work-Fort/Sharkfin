@@ -319,6 +319,23 @@ func (s *Store) RenameChannel(id int64, newName string) error {
 	return nil
 }
 
+// SetChannelPublic sets a non-DM channel's visibility. It never touches the
+// channel's sub-channels, members or messages.
+func (s *Store) SetChannelPublic(id int64, public bool) error {
+	res, err := s.db.Exec("UPDATE channels SET public = $1 WHERE id = $2 AND type = 'channel'", public, id)
+	if err != nil {
+		return fmt.Errorf("set channel visibility: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel visibility rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
 // SetChannelArchived sets or clears archived_at / archived_by for a non-DM channel.
 func (s *Store) SetChannelArchived(id int64, archived bool, archivedBy string) (*domain.Channel, error) {
 	var name, chType string

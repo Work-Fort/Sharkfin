@@ -83,6 +83,32 @@ export function ChannelSidebar(props: SidebarProps) {
   // The highlighted conversation row; none while the Latest feed is shown.
   const selectedChannel = () => (props.latestFeedActive ? '' : props.activeChannel);
 
+  // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
+  // was in view already, and reading it can move its row far down: the list stays with the user then.
+  let navEl: HTMLElement | undefined;
+  let pickedHere = '';
+  createEffect(
+    () => {
+      const name = selectedChannel();
+      const listed = props.channels.some((c) => c.name === name) || props.dms.some((d) => d.channel === name);
+      return listed ? name : '';
+    },
+    (name) => {
+      const picked = pickedHere;
+      pickedHere = '';
+      if (!name || name === picked) return;
+      // Next frame: its tab is showing by then, and its row has moved to where read conversations go.
+      const frame = requestAnimationFrame(() => {
+        navEl?.querySelector('.sf-channel-item[selected], .sf-dm-item[selected]')?.scrollIntoView?.({ block: 'nearest' });
+      });
+      return () => cancelAnimationFrame(frame);
+    },
+  );
+  function pick(channel: string) {
+    if (channel !== selectedChannel()) pickedHere = channel;
+    props.onSelectChannel(channel);
+  }
+
   const unreadFor = (channel: string) =>
     props.unreads.find((u) => u.channel === channel);
 
@@ -142,7 +168,7 @@ export function ChannelSidebar(props: SidebarProps) {
 
   function handleSelectOrJoin(ch: Channel) {
     if (ch.member || ch.public) {
-      props.onSelectChannel(ch.name);
+      pick(ch.name);
     } else if (canJoinChannel()) {
       props.onJoinChannel?.(ch.name);
     }
@@ -302,7 +328,7 @@ export function ChannelSidebar(props: SidebarProps) {
   );
 
   return (
-    <nav class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
+    <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
       <void-stack gap="inside">
         <Show
           when={!props.hideTitle}
@@ -553,7 +579,7 @@ export function ChannelSidebar(props: SidebarProps) {
                           ref={voidEvents('void-list-item', {
                             'void-click': (e) => {
                               if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
-                              props.onSelectChannel(dm.channel);
+                              pick(dm.channel);
                             },
                           })}
                         >

@@ -33,36 +33,37 @@ const (
 // Tools not in this map (e.g. capabilities, set_state) pass through
 // without permission checks.
 var toolPermissions = map[string]string{
-	"user_list":             "user_list",
-	"channel_list":          "channel_list",
-	"channel_create":        "create_channel",
-	"channel_rename":        "rename_channel",
-	"channel_invite":        "invite_channel",
-	"channel_join":          "join_channel",
-	"watch_set":             "join_channel",
-	"watch_list":            "channel_list",
-	"send_message":          "send_message",
-	"unread_messages":       "unread_messages",
-	"unread_counts":         "unread_counts",
-	"mark_read":             "mark_read",
-	"read_cursors":          "history",
-	"history":               "history",
-	"dm_list":               "dm_list",
-	"dm_open":               "dm_open",
-	"set_role":              "manage_roles",
-	"create_role":           "manage_roles",
-	"delete_role":           "manage_roles",
-	"grant_permission":      "manage_roles",
-	"revoke_permission":     "manage_roles",
-	"list_roles":            "manage_roles",
-	"reaction_add":          "send_message",
-	"reaction_remove":       "send_message",
-	"reaction_list":         "history",
-	"ask":                   "send_message",
-	"a2ui_respond":          "send_message",
-	"a2ui_checklist_toggle": "send_message",
-	"update_card":           "send_message",
-	"card_errors":           "history",
+	"user_list":              "user_list",
+	"channel_list":           "channel_list",
+	"channel_create":         "create_channel",
+	"channel_rename":         "rename_channel",
+	"channel_set_visibility": permChangeChannelVisibility,
+	"channel_invite":         "invite_channel",
+	"channel_join":           "join_channel",
+	"watch_set":              "join_channel",
+	"watch_list":             "channel_list",
+	"send_message":           "send_message",
+	"unread_messages":        "unread_messages",
+	"unread_counts":          "unread_counts",
+	"mark_read":              "mark_read",
+	"read_cursors":           "history",
+	"history":                "history",
+	"dm_list":                "dm_list",
+	"dm_open":                "dm_open",
+	"set_role":               "manage_roles",
+	"create_role":            "manage_roles",
+	"delete_role":            "manage_roles",
+	"grant_permission":       "manage_roles",
+	"revoke_permission":      "manage_roles",
+	"list_roles":             "manage_roles",
+	"reaction_add":           "send_message",
+	"reaction_remove":        "send_message",
+	"reaction_list":          "history",
+	"ask":                    "send_message",
+	"a2ui_respond":           "send_message",
+	"a2ui_checklist_toggle":  "send_message",
+	"update_card":            "send_message",
+	"card_errors":            "history",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -112,6 +113,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newChannelListTool(), Handler: s.handleChannelList},
 		server.ServerTool{Tool: newChannelCreateTool(), Handler: s.handleChannelCreate},
 		server.ServerTool{Tool: newChannelRenameTool(), Handler: s.handleChannelRename},
+		server.ServerTool{Tool: newChannelSetVisibilityTool(), Handler: s.handleChannelSetVisibility},
 		server.ServerTool{Tool: newChannelInviteTool(), Handler: s.handleChannelInvite},
 		server.ServerTool{Tool: newChannelJoinTool(), Handler: s.handleChannelJoin},
 		server.ServerTool{Tool: newWatchSetTool(), Handler: s.handleWatchSet},
@@ -309,6 +311,19 @@ func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolR
 	newName := req.GetString("name", "")
 
 	res, err := executeChannelRename(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), channelRef, newName)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleChannelSetVisibility(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var public *bool
+	if v, err := req.RequireBool("public"); err == nil {
+		public = &v
+	}
+	res, err := executeChannelVisibility(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), req.GetString("channel", ""), public)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
