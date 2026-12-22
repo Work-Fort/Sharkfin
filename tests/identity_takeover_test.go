@@ -3,7 +3,6 @@ package tests
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -105,9 +104,11 @@ func startSignInServer(t *testing.T, dsn string, configure ...configureServer) *
 	ca, caKey, caPEM := makeIntCA(t, "test-ca")
 	cert, key := makeIntLeaf(t, ca, caKey, "127.0.0.1", nil, []net.IP{net.ParseIP("127.0.0.1")}, x509.ExtKeyUsageServerAuth)
 
-	s := &signInServer{t: t, store: store, issuer: startOIDCTestIssuer(t), httpAddr: freeTCPAddr(t), mtlsAddr: freeTCPAddr(t)}
+	httpLn, mtlsLn := listenLocal(t), listenLocal(t)
+	s := &signInServer{t: t, store: store, issuer: startOIDCTestIssuer(t), httpAddr: httpLn.Addr().String(), mtlsAddr: mtlsLn.Addr().String()}
 	cfg := pkgdaemon.ServerConfig{
 		Addr:        s.httpAddr,
+		Listener:    httpLn,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -122,18 +123,14 @@ func startSignInServer(t *testing.T, dsn string, configure ...configureServer) *
 			KeyFile:      write("srv.key", key),
 			ClientCAFile: write("ca.crt", caPEM),
 		},
+		MTLSListener: mtlsLn,
 	}
 	for _, fn := range configure {
 		fn(t, store, &cfg)
 	}
 	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-	})
+	startDaemon(t, srv)
 
 	pool := x509.NewCertPool()
 	require.True(t, pool.AppendCertsFromPEM(caPEM))
@@ -144,16 +141,8 @@ func startSignInServer(t *testing.T, dsn string, configure ...configureServer) *
 		return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, Certificates: []tls.Certificate{pair}}}}
 	}
 	probe := s.client("probe")
-	require.Eventually(t, func() bool {
-		for _, u := range []string{"http://" + s.httpAddr, "https://" + s.mtlsAddr} {
-			resp, err := probe.Get(u + "/ui/health")
-			if err != nil {
-				return false
-			}
-			resp.Body.Close()
-		}
-		return true
-	}, 5*time.Second, 25*time.Millisecond)
+	waitHealthy(t, probe, "http://"+s.httpAddr+"/ui/health")
+	waitHealthy(t, probe, "https://"+s.mtlsAddr+"/ui/health")
 	return s
 }
 
