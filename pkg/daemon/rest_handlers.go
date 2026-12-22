@@ -820,6 +820,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		mentionIDs, mentionUsernames = resolveMentions(h.store, ch.ID, identity.ID, req.Body)
 		mentionNames = mentionCandidates(req.Body)
 	}
+	notes := mentionNotes{
+		unresolved: unresolved,
+		unreadable: h.handles().unreadableMentions(caller, identity, ch, mentionNames),
+	}
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
 		IdentityID:         identity.ID,
@@ -860,7 +864,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			sentAt = stored.CreatedAt
 		}
 		if sent.Duplicate {
-			h.writeSentMessage(w, r, http.StatusOK, ch, stored, unresolved)
+			h.writeSentMessage(w, r, http.StatusOK, ch, stored, notes)
 			return
 		}
 	}
@@ -919,11 +923,17 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		Metadata:    metadataStr,
 		Attachments: attachments,
 		CreatedAt:   sentAt,
-	}, unresolved)
+	}, notes)
+}
+
+// mentionNotes tells the sender which mentions reached nobody.
+type mentionNotes struct {
+	unresolved []string // match nobody (explicit lists only)
+	unreadable []string // can't read the channel
 }
 
 // writeSentMessage writes the send-message response for m.
-func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, unresolved []string) {
+func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, notes mentionNotes) {
 	var metadata json.RawMessage
 	if m.Metadata != nil {
 		metadata = json.RawMessage(*m.Metadata)
@@ -939,8 +949,11 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 	if len(m.Attachments) > 0 {
 		resp["attachments"] = h.media.attachmentViews(r.Context(), m.Attachments)
 	}
-	if len(unresolved) > 0 {
-		resp["unresolved_mentions"] = unresolved
+	if len(notes.unresolved) > 0 {
+		resp["unresolved_mentions"] = notes.unresolved
+	}
+	if len(notes.unreadable) > 0 {
+		resp["unreadable_mentions"] = notes.unreadable
 	}
 	writeJSON(w, status, resp)
 }

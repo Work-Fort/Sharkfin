@@ -513,9 +513,11 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	}
 	s.hub.recordMessage(transportMCP)
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
-	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionCandidates(message))
+	mentionNames := mentionCandidates(message)
+	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionNames)
 
-	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq)), nil
+	unreadable := s.handles().unreadableMentions(callerFromCtx(ctx), sender, ch, mentionNames)
+	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq) + unreadableMentionsText(ch, unreadable)), nil
 }
 
 func (s *SharkfinMCP) handles() *handleService {

@@ -22,6 +22,12 @@ export function createMockClient() {
     history: vi.fn().mockResolvedValue([]),
     unreadCounts: vi.fn().mockResolvedValue([]),
     sendMessage: vi.fn().mockResolvedValue(1),
+    /** Answers with sendMessage's id, so tests can set and check either one. */
+    sendMessageResult: vi.fn(
+      async (...args: unknown[]): Promise<{ id: number; seq?: number; unreadableMentions?: string[] }> => ({
+        id: await mock.sendMessage(...args),
+      }),
+    ),
     markRead: vi.fn().mockResolvedValue(undefined),
     readCursors: vi.fn().mockResolvedValue({ channel: '', latestMessageId: 0, cursors: [] }),
     renameChannel: vi.fn().mockResolvedValue(undefined),

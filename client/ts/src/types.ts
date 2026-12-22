@@ -450,6 +450,8 @@ export interface SendMessageResult {
   id: number;
   /** Per-channel sequential message number. Undefined on older servers. */
   seq?: number;
+  /** Mentioned names that can't read the channel and so weren't notified. Unset when there are none. */
+  unreadableMentions?: string[];
 }
 
 /**
