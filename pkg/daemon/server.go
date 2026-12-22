@@ -204,6 +204,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	hub := NewHub(cfg.Bus)
 	hub.SetPolicy(polReloader)
 	hub.SetDirectory(cfg.Store)
+	hub.SetTeams(teamDir)
 	hub.SetMetrics(metrics)
 	health := newHealthChecker(cfg.Store, hub, metrics, cfg.Version, cfg.Bus != nil)
 	if teamDir != nil {

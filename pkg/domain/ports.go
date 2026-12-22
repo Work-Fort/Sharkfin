@@ -59,6 +59,8 @@ type ChannelStore interface {
 	ListChannelAliases() ([]ChannelAlias, error)
 	// SetChannelPublic makes a non-DM channel public or private.
 	SetChannelPublic(id int64, public bool) error
+	// SetChannelTeam sets a top-level channel's Hive team ID; "" clears it.
+	SetChannelTeam(id int64, teamID string) error
 	SetChannelArchived(id int64, archived bool, archivedBy string) (*Channel, error)
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)
