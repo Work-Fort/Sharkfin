@@ -285,8 +285,9 @@ func mentionCandidates(body string) []string {
 // WarnUnattended posts a notice in ch when names (mentionCandidates of the
 // body, or the sender's explicit list) include an exclusive handle that has no
 // holder, or whose holder has no active watcher. Only public channels get
-// notices (the bot is not added to private channels or DMs).
-func (s *handleService) WarnUnattended(ch *domain.Channel, senderUsername string, names []string) {
+// notices (the bot is not added to private channels or DMs). Handles hidden
+// from the sender's directory view v get none.
+func (s *handleService) WarnUnattended(ch *domain.Channel, v *directoryView, senderUsername string, names []string) {
 	if s == nil || ch == nil || !ch.Public || ch.Type == "dm" || senderUsername == handlesBotUsername || senderUsername == alertmanagerUsername {
 		return
 	}
@@ -296,7 +297,7 @@ func (s *handleService) WarnUnattended(ch *domain.Channel, senderUsername string
 			continue
 		}
 		g, err := s.store.GetMentionGroup(tok)
-		if err != nil || g.Mode != domain.MentionGroupModeExclusive {
+		if err != nil || g.Mode != domain.MentionGroupModeExclusive || !s.sees(v, *g) {
 			continue
 		}
 		if len(g.Members) == 0 {

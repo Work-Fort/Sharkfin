@@ -348,7 +348,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupCreate(sendCh, req.Ref, req.D, identityID)
+				h.handleWSMentionGroupCreate(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "mention_group_delete":
 			if notificationsOnly {
@@ -720,8 +720,13 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 		return
 	}
 
-	invitee, err := h.store.GetIdentityByUsername(d.Username)
+	view, err := newDirectoryView(h.store, h.policy, caller, callerID)
 	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	invitee := view.find(h.store, d.Username)
+	if invitee == nil {
 		sendError(sendCh, ref, fmt.Sprintf("user not found: %s", d.Username))
 		return
 	}
@@ -889,6 +894,11 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 	senderType = sender.Type
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	metadata, err := domain.StampSenderMetadata(d.Metadata, sender.Metadata)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
@@ -898,7 +908,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if metadata, err = applyCardFor(h.store, metadata, d.For); err != nil {
+	if metadata, err = applyCardFor(h.store, view, metadata, d.For); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -906,8 +916,12 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	if metadata, err = h.handles().limitReplyTo(view, metadata); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	metadata = stampCardReaders(metadata, sender)
-	mentionIDs, mentionUsernames := resolveMentions(h.store, ch.ID, identityID, d.Body)
+	mentionIDs, mentionUsernames := resolveMentionsFor(h.store, view, ch.ID, identityID, d.Body)
 
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadID,
@@ -923,7 +937,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 
 	mentionNames := mentionCandidates(d.Body)
 	reply := map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name}
-	if names := h.handles().unreadableMentions(caller, sender, ch, mentionNames); len(names) > 0 {
+	if names := h.handles().unreadableMentions(view, sender, ch, mentionNames); len(names) > 0 {
 		reply["unreadable_mentions"] = names
 	}
 	sendReply(sendCh, ref, true, reply)
@@ -945,7 +959,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	}
 	h.hub.recordMessage(transportWS)
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
-	h.handles().WarnUnattended(ch, username, mentionNames)
+	h.handles().WarnUnattended(ch, view, username, mentionNames)
 }
 
 // handleWSAttachmentURLs refreshes signed media URLs (same rules as
@@ -1486,7 +1500,16 @@ func (h *WSHandler) handleWSGetSettings(sendCh chan<- []byte, ref string) {
 
 // --- Mention group handlers ---
 
-func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, identityID string) {
+func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if view.limited() {
+		sendError(sendCh, ref, errGroupCreateDenied.Error())
+		return
+	}
 	var d struct {
 		Slug string `json:"slug"`
 	}

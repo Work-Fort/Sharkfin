@@ -106,8 +106,9 @@ func writeCardError(w http.ResponseWriter, err error) {
 }
 
 // applyCardFor stores who may act on the card sent in metadata. Names are
-// usernames, with an optional leading "@"; none means anyone who can post.
-func applyCardFor(store domain.Store, metadata *string, names []string) (*string, error) {
+// usernames, with an optional leading "@"; none means anyone who can post. Users
+// the sender v may neither see nor message are unknown to it.
+func applyCardFor(store domain.Store, v *directoryView, metadata *string, names []string) (*string, error) {
 	if len(names) == 0 {
 		return metadata, nil
 	}
@@ -125,7 +126,8 @@ func applyCardFor(store domain.Store, metadata *string, names []string) (*string
 			seen[n] = true
 			list = append(list, n)
 			// A typo would make a card nobody can act on.
-			if _, err := store.GetIdentityByUsername(n); err != nil {
+			i, err := store.GetIdentityByUsername(n)
+			if err != nil || (v.limited() && !v.sees(*i) && !v.pol.CanMessage(v.caller, targetPerson(*i))) {
 				return nil, fmt.Errorf("for: unknown user %q", n)
 			}
 		}

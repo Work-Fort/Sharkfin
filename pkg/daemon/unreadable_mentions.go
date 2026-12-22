@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/log"
-
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -14,57 +12,37 @@ import (
 // unreadableMentions returns which of names (mentionCandidates of the body, or
 // the sender's explicit list) can't read ch, so the mention reached nobody. A
 // handle or group is listed when it has members and none of them can read ch.
-// Unknown and deactivated names, unheld handles and the sender are left out,
-// and so are names outside the sender's directory: listing them would reveal
-// that they exist.
-func (s *handleService) unreadableMentions(caller auth.Identity, sender *domain.Identity, ch *domain.Channel, names []string) []string {
+// Unknown and deactivated names, unheld handles and the sender are left out.
+// So are names and group members outside the sender's view v: they would
+// reveal that they exist.
+func (s *handleService) unreadableMentions(v *directoryView, sender *domain.Identity, ch *domain.Channel, names []string) []string {
 	var out []string
-	var view *directoryView
 	for _, name := range names {
-		targets, group := s.mentionTargets(name)
-		if len(targets) == 0 || s.anyCanRead(ch, sender, targets) {
-			continue
-		}
-		if view == nil {
-			var err error
-			if view, err = newDirectoryView(s.store, s.policy, caller, sender.ID); err != nil {
-				log.Warn("unreadable mentions: directory", "err", err)
-				return nil
-			}
-		}
-		visible := false
-		if group != nil {
-			_, visible = s.visible(view, *group)
-		} else {
-			visible = view.sees(*targets[0])
-		}
-		if visible {
+		if targets := s.mentionTargets(v, name); len(targets) > 0 && !s.anyCanRead(ch, sender, targets) {
 			out = append(out, name)
 		}
 	}
 	return out
 }
 
-// mentionTargets returns the active identities @name notifies, and the group
-// when name is a handle or mention group.
-func (s *handleService) mentionTargets(name string) ([]*domain.Identity, *domain.MentionGroup) {
-	if ident, err := s.store.GetIdentityByUsername(name); err == nil {
-		if ident.IsDeactivated() {
-			return nil, nil
+// mentionTargets returns the active identities @name notifies, as far as v
+// sees them.
+func (s *handleService) mentionTargets(v *directoryView, name string) []*domain.Identity {
+	members := []string{name}
+	if v.find(s.store, name) == nil {
+		g, err := s.store.GetMentionGroup(name)
+		if err != nil {
+			return nil
 		}
-		return []*domain.Identity{ident}, nil
-	}
-	g, err := s.store.GetMentionGroup(name)
-	if err != nil {
-		return nil, nil
+		members = g.Members
 	}
 	var out []*domain.Identity
-	for _, m := range g.Members {
-		if ident, err := s.store.GetIdentityByUsername(m); err == nil && !ident.IsDeactivated() {
+	for _, m := range members {
+		if ident := v.find(s.store, m); ident != nil && !ident.IsDeactivated() {
 			out = append(out, ident)
 		}
 	}
-	return out, g
+	return out
 }
 
 func (s *handleService) anyCanRead(ch *domain.Channel, sender *domain.Identity, targets []*domain.Identity) bool {

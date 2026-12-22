@@ -378,8 +378,12 @@ func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolR
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
-	invitee, err := s.store.GetIdentityByUsername(username)
+	view, err := newDirectoryView(s.store, s.policy, callerFromCtx(ctx), caller.ID)
 	if err != nil {
+		return nil, err
+	}
+	invitee := view.find(s.store, username)
+	if invitee == nil {
 		return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", username)), nil
 	}
 
@@ -464,6 +468,10 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
+	view, err := newDirectoryView(s.store, s.policy, callerFromCtx(ctx), sender.ID)
+	if err != nil {
+		return nil, err
+	}
 	metadata, err := domain.StampSenderMetadata(optionalString(req, "metadata"), sender.Metadata)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -474,14 +482,17 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}
-	if metadata, err = applyCardFor(s.store, metadata, req.GetStringSlice("for", nil)); err != nil {
+	if metadata, err = applyCardFor(s.store, view, metadata, req.GetStringSlice("for", nil)); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	if metadata, err = domain.ApplyReplyToForSender(s.store, metadata, req.GetStringSlice("reply_to", nil), sender, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	if metadata, err = s.handles().limitReplyTo(view, metadata); err != nil {
+		return nil, fmt.Errorf("limit reply_to: %w", err)
+	}
 	metadata = stampCardReaders(metadata, sender)
-	mentionIdentityIDs, mentionUsernames := resolveMentions(s.store, ch.ID, sender.ID, message)
+	mentionIdentityIDs, mentionUsernames := resolveMentionsFor(s.store, view, ch.ID, sender.ID, message)
 
 	sent, err := s.store.SendMessageOnce(domain.NewMessage{
 		ChannelID: ch.ID, IdentityID: sender.ID, Body: message, ThreadID: threadID,
@@ -515,9 +526,9 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	s.hub.recordMessage(transportMCP)
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
 	mentionNames := mentionCandidates(message)
-	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionNames)
+	s.handles().WarnUnattended(ch, view, usernameFromCtx(ctx), mentionNames)
 
-	unreadable := s.handles().unreadableMentions(callerFromCtx(ctx), sender, ch, mentionNames)
+	unreadable := s.handles().unreadableMentions(view, sender, ch, mentionNames)
 	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq) + unreadableMentionsText(ch, unreadable)), nil
 }
 
@@ -1032,6 +1043,13 @@ func optionalString(req mcp.CallToolRequest, key string) *string {
 // --- Mention group handlers ---
 
 func (s *SharkfinMCP) handleMentionGroupCreate(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if view.limited() {
+		return mcp.NewToolResultError(errGroupCreateDenied.Error()), nil
+	}
 	slug := req.GetString("slug", "")
 	if !slugRe.MatchString(slug) {
 		return mcp.NewToolResultError("invalid slug: must match [a-zA-Z0-9_-]+"), nil

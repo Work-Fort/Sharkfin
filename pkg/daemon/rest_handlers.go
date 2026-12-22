@@ -798,7 +798,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		writeCardError(w, err)
 		return
 	}
-	if metadataStr, err = applyCardFor(h.store, metadataStr, req.For); err != nil {
+	view := h.directoryViewFor(w, caller, identity)
+	if view == nil {
+		return
+	}
+	if metadataStr, err = applyCardFor(h.store, view, metadataStr, req.For); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -806,24 +810,29 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if metadataStr, err = h.handles().limitReplyTo(view, metadataStr); err != nil {
+		log.Error("rest: limit reply_to", "err", err)
+		http.Error(w, "send message failed", http.StatusInternalServerError)
+		return
+	}
 	metadataStr = stampCardReaders(metadataStr, identity)
 
 	sentAt := time.Now()
 	var mentionIDs, mentionUsernames, unresolved []string
 	if explicitMentions {
-		mentionIDs, mentionUsernames, unresolved, err = resolveMentionList(h.store, mentionNames)
+		mentionIDs, mentionUsernames, unresolved, err = h.handles().resolveMentionList(view, mentionNames)
 		if err != nil {
 			log.Error("rest: resolve mentions", "err", err)
 			http.Error(w, "send message failed", http.StatusInternalServerError)
 			return
 		}
 	} else {
-		mentionIDs, mentionUsernames = resolveMentions(h.store, ch.ID, identity.ID, req.Body)
+		mentionIDs, mentionUsernames = resolveMentionsFor(h.store, view, ch.ID, identity.ID, req.Body)
 		mentionNames = mentionCandidates(req.Body)
 	}
 	notes := mentionNotes{
 		unresolved: unresolved,
-		unreadable: h.handles().unreadableMentions(caller, identity, ch, mentionNames),
+		unreadable: h.handles().unreadableMentions(view, identity, ch, mentionNames),
 	}
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
@@ -890,7 +899,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		}
 		h.hub.recordMessage(transportREST)
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
-		h.handles().WarnUnattended(ch, identity.Username, mentionNames)
+		h.handles().WarnUnattended(ch, view, identity.Username, mentionNames)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,

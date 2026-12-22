@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +25,7 @@ type directoryView struct {
 	caller policy.Person
 	full   bool
 	shared map[string]bool // usernames in the caller's channels; unset when full
+	named  map[string]bool // see allowing
 }
 
 func callerPerson(caller auth.Identity) policy.Person {
@@ -90,6 +92,107 @@ func (v *directoryView) seesName(username string) bool {
 	i, err := v.store.GetIdentityByUsername(username)
 	return err == nil && i != nil && v.sees(*i)
 }
+
+// limited reports whether v hides anyone. A nil view, used for Sharkfin's own
+// messages, hides nobody.
+func (v *directoryView) limited() bool { return v != nil && !v.full }
+
+// allowing returns v for one message that may also mention names, because
+// Sharkfin puts them there itself: whoever asked the question being answered.
+func (v *directoryView) allowing(names ...string) *directoryView {
+	if !v.limited() {
+		return v
+	}
+	out := *v
+	out.named = make(map[string]bool, len(names))
+	for _, n := range names {
+		out.named[n] = true
+	}
+	return &out
+}
+
+// find returns the user called name, or nil when there is none or the caller
+// may not see it.
+func (v *directoryView) find(store domain.Store, name string) *domain.Identity {
+	i, err := store.GetIdentityByUsername(name)
+	if err != nil || i == nil || (v.limited() && !v.named[name] && !v.sees(*i)) {
+		return nil
+	}
+	return i
+}
+
+// expandGroups returns the member IDs of the mention groups among slugs,
+// without the members the caller may not see and the groups that leaves empty.
+func (v *directoryView) expandGroups(store domain.Store, slugs []string) (map[string][]string, error) {
+	expanded, err := store.ExpandMentionGroups(slugs)
+	if err != nil || !v.limited() {
+		return expanded, err
+	}
+	for slug, ids := range expanded {
+		if v.named[slug] {
+			continue
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool {
+			i, err := store.GetIdentityByID(id)
+			return err != nil || !v.sees(*i)
+		})
+		if len(ids) == 0 {
+			delete(expanded, slug)
+			continue
+		}
+		expanded[slug] = ids
+	}
+	return expanded, nil
+}
+
+// limitReplyTo drops the reply_to targets the caller may not mention, so that
+// a reply to its message doesn't mention them either.
+func (s *handleService) limitReplyTo(v *directoryView, metadata *string) (*string, error) {
+	names := domain.ParseReplyToPtr(metadata)
+	if !v.limited() || len(names) == 0 {
+		return metadata, nil
+	}
+	kept := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !s.mentionable(v, n) })
+	if len(kept) == len(names) {
+		return metadata, nil
+	}
+	obj := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(*metadata), &obj); err != nil {
+		return nil, err
+	}
+	delete(obj, domain.ReplyToKey)
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	out, err := domain.MergeReplyToMetadata(string(b), kept)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// mentionable reports whether name is a user, group or handle the caller sees.
+func (s *handleService) mentionable(v *directoryView, name string) bool {
+	if v.find(s.store, name) != nil {
+		return true
+	}
+	g, err := s.store.GetMentionGroup(name)
+	return err == nil && s.sees(v, *g)
+}
+
+// sees reports whether the caller may see g.
+func (s *handleService) sees(v *directoryView, g domain.MentionGroup) bool {
+	if !v.limited() {
+		return true
+	}
+	_, ok := s.visible(v, g)
+	return ok
+}
+
+// errGroupCreateDenied doesn't depend on the slug, so it doesn't tell a limited
+// caller which names are taken.
+var errGroupCreateDenied = errors.New("permission denied by policy: create mention groups")
 
 func (v *directoryView) identities(list []domain.Identity) []domain.Identity {
 	if v.full {

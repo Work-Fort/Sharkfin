@@ -55,6 +55,12 @@ func isMentionEnd(s string, i int) bool {
 // current channel members excluding senderID, resolves direct usernames, and
 // expands mention groups to their members. Unknown tokens are silently ignored.
 func resolveMentions(store domain.Store, channelID int64, senderID string, body string) ([]string, []string) {
+	return resolveMentionsFor(store, nil, channelID, senderID, body)
+}
+
+// resolveMentionsFor is resolveMentions for a sender with the directory view v:
+// names it may not see are ignored like unknown ones.
+func resolveMentionsFor(store domain.Store, v *directoryView, channelID int64, senderID string, body string) ([]string, []string) {
 	cleaned := stripCodeForMentions(body)
 	seen := make(map[string]bool)
 	seenIDs := make(map[string]bool)
@@ -107,8 +113,8 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 		}
 		seen[u] = true
 
-		identity, err := store.GetIdentityByUsername(u)
-		if err != nil {
+		identity := v.find(store, u)
+		if identity == nil {
 			unresolved = append(unresolved, u)
 			continue
 		}
@@ -120,7 +126,7 @@ func resolveMentions(store domain.Store, channelID int64, senderID string, body 
 
 	// Expand unresolved candidates as group slugs.
 	if len(unresolved) > 0 {
-		expanded, err := store.ExpandMentionGroups(unresolved)
+		expanded, err := v.expandGroups(store, unresolved)
 		if err == nil {
 			for slug, memberIDs := range expanded {
 				if !seenUsernames[slug] {
@@ -165,6 +171,13 @@ func normalizeMentionList(names []string) ([]string, error) {
 // role handles and mention groups. An unheld handle resolves to nobody; names
 // that match nothing, or only a deactivated user, are returned as unresolved.
 func resolveMentionList(store domain.Store, names []string) (identityIDs, usernames, unresolved []string, err error) {
+	return (&handleService{store: store}).resolveMentionList(nil, names)
+}
+
+// resolveMentionList is the function of that name for a sender with the
+// directory view v: names it may not see are unresolved like unknown ones.
+func (s *handleService) resolveMentionList(v *directoryView, names []string) (identityIDs, usernames, unresolved []string, err error) {
+	store := s.store
 	seenIDs := make(map[string]bool)
 	add := func(id string) {
 		if !seenIDs[id] {
@@ -173,7 +186,7 @@ func resolveMentionList(store domain.Store, names []string) (identityIDs, userna
 		}
 	}
 	for _, name := range names {
-		if identity, err := store.GetIdentityByUsername(name); err == nil {
+		if identity := v.find(store, name); identity != nil {
 			if identity.IsDeactivated() {
 				unresolved = append(unresolved, name)
 				continue
@@ -182,11 +195,11 @@ func resolveMentionList(store domain.Store, names []string) (identityIDs, userna
 			usernames = append(usernames, identity.Username)
 			continue
 		}
-		if _, err := store.GetMentionGroup(name); err != nil {
+		if g, err := store.GetMentionGroup(name); err != nil || !s.sees(v, *g) {
 			unresolved = append(unresolved, name)
 			continue
 		}
-		expanded, err := store.ExpandMentionGroups([]string{name})
+		expanded, err := v.expandGroups(store, []string{name})
 		if err != nil {
 			return nil, nil, nil, err
 		}

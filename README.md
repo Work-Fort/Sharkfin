@@ -207,7 +207,7 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 }
 ```
 
-When a mentioned user, handle holder or group can't read the channel, the message is still sent but the response lists those names in `unreadable_mentions` (a group only when none of its members can read it). Only the sender gets the list and it is not stored. WebSocket `send_message` returns the same field, MCP `send_message` adds an `unreadable_mentions:` line, `sharkfin send` prints a warning on stderr (the exit code stays 0), and the web shows a note under the message until reload. Names the sender may not see in the directory are left out.
+When a mentioned user, handle holder or group can't read the channel, the message is still sent but the response lists those names in `unreadable_mentions` (a group only when none of its members can read it). Only the sender gets the list and it is not stored. WebSocket `send_message` returns the same field, MCP `send_message` adds an `unreadable_mentions:` line, `sharkfin send` prints a warning on stderr (the exit code stays 0), and the web shows a note under the message until reload. Names the sender may not see in the directory are left out, and group members they may not see are not counted.
 
 ## Attachments
 
@@ -317,6 +317,7 @@ Two optional policy sections decide who may message whom and who may see everyon
 
 - **`dms`**: who may open a DM with whom, and whom they may name in a question card's `for`. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists. DMs that are already open keep working.
 - **`directory`**: who sees every user, agent, handle and mention group. Everyone else sees only themselves, their teammates and the members of channels and DMs they are in, in the REST, WebSocket and MCP lists, in single lookups (`404`) and in live events (`presence`, `user.updated`, `handle.changed`).
+- **Hidden names look free**: to a limited caller, a name it can't see behaves like one that doesn't exist. Mentions of it notify nobody (and are listed in `unresolved_mentions`), group mentions reach only the members it can see, `reply_to` drops it, and inviting it to a channel or adding it to a new one answers `user not found`. Answers to a question still notify whoever asked. Limited callers can't create mention groups.
 - **Without a section**, nobody is limited except callers who only have access through a `team:` or `*` entry, such as outside testers. Callers in a group the policy uses, or named in a channel rule, keep full access. If a rule for channel `*` has `*` in `read`, the install is open to all and nobody is limited. `*` on a named channel, on a narrower pattern or in `public_channels` doesn't do that, so a shared welcome channel shows testers nobody new. A section replaces this default, so list everyone who needs the grant.
 - **Principals** are the same as in channel rules. In `to`, only groups defined in the policy's `groups` count, not groups from login tokens.
 - **Policy tests**: use the actions `dm` (with `target`, a username) and `directory`.
