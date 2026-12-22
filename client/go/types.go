@@ -353,6 +353,9 @@ type SentMessage struct {
 	Channel string `json:"channel,omitempty"`
 	// UnresolvedMentions lists SendOpts.Mentions names that matched nobody.
 	UnresolvedMentions []string `json:"unresolved_mentions,omitempty"`
+	// UnreadableMentions lists the mentioned names that can't read the channel
+	// and so weren't notified.
+	UnreadableMentions []string `json:"unreadable_mentions,omitempty"`
 }
 
 // ReactionGroup is one emoji's reactions on a message.

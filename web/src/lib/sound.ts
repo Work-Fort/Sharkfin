@@ -7,6 +7,8 @@ import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 export type NotificationSoundKind = 'message' | 'mention';
 
 const SOUND_STORAGE_KEY = 'sharkfin:sound';
+/** Sharkfin's name in Scope's sound bridge. */
+const SOUND_SERVICE = 'sharkfin';
 const COOLDOWN_MS = 1200;
 const MASTER_GAIN = 0.16;
 const RESUME_GRACE_MS = 1500;
@@ -41,21 +43,52 @@ function readInitialSoundEnabled(): boolean {
  * toggling and playing read this instead.
  */
 let enabledNow = readInitialSoundEnabled();
-const [soundEnabled, setSoundEnabledSignal] = createSignal<boolean>(enabledNow);
+const [ownSoundEnabled, setSoundEnabledSignal] = createSignal<boolean>(enabledNow);
 function setRawSoundEnabled(enabled: boolean): void {
   enabledNow = enabled;
   setSoundEnabledSignal(enabled);
 }
 
-export { soundEnabled };
+/** Scope's mute for Sharkfin, for the UI; null when Scope doesn't keep one (standalone, an older Scope). */
+const [appMuted, setAppMuted] = createSignal<boolean | null>(readAppMuted());
+
+/**
+ * Whether Sharkfin's sounds are on, for the UI. Where Scope keeps the setting its value wins, and Sharkfin's own
+ * preference is neither used nor changed.
+ */
+export function soundEnabled(): boolean {
+  const muted = appMuted();
+  return muted === null ? ownSoundEnabled() : !muted;
+}
+
+/** {@link soundEnabled} as of now, for toggling and playing. */
+function soundEnabledNow(): boolean {
+  const muted = readAppMuted();
+  return muted === null ? enabledNow : !muted;
+}
+
+/** Follows Sharkfin's mute in Scope until the returned release runs. Re-reads it on acquire. */
+export function watchAppMuted(): () => void {
+  setAppMuted(readAppMuted());
+  return getMuteBridge()?.onMutedChange(SOUND_SERVICE, (muted) => setAppMuted(muted)) ?? (() => {});
+}
 
 // Toggled on another device, or the user switched to a fort with another preference.
 watchPreferences(({ sound }) => {
   if (typeof sound === 'boolean' && sound !== enabledNow) setRawSoundEnabled(sound);
 });
 
-/** Updates the notification sound preference and saves it in the host's preferences and localStorage. */
+/**
+ * Turns Sharkfin's notification sounds on or off: in Scope where it keeps the setting, else as Sharkfin's own
+ * preference, saved in the host's preferences and localStorage.
+ */
 export function setSoundEnabled(enabled: boolean): void {
+  const bridge = getMuteBridge();
+  if (bridge) {
+    bridge.setMuted(SOUND_SERVICE, !enabled);
+    setAppMuted(readAppMuted());
+    return;
+  }
   setRawSoundEnabled(enabled);
   patchPreferences({ sound: enabled });
   if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
@@ -72,8 +105,8 @@ export function setSoundEnabled(enabled: boolean): void {
  * nothing while Scope has notifications muted: sound is managed in Scope then.
  */
 export function toggleSound(): boolean {
-  if (hostMutedNow) return enabledNow;
-  const next = !enabledNow;
+  if (hostMutedNow) return soundEnabledNow();
+  const next = !soundEnabledNow();
   setSoundEnabled(next);
   if (next) {
     playNotificationSound('mention', { force: true });
@@ -142,9 +175,26 @@ export function watchHostNotificationsMuted(): () => void {
 export interface WorkFortSoundBridge {
   handlesBackground?: boolean;
   play?: (service: string, key: string) => unknown;
+  /** Scope's per-app mute, per device; it excludes the global mute and quiet hours. Absent on older Scope builds. */
+  isMuted?: (service: string) => boolean;
+  setMuted?: (service: string, muted: boolean) => void;
+  /** Reports changes only, not the current value. Returns an unsubscribe function. */
+  onMutedChange?: (service: string, cb: (muted: boolean) => void) => () => void;
 }
 
-const SOUND_SERVICE = 'sharkfin';
+type MuteBridge = Required<Pick<WorkFortSoundBridge, 'isMuted' | 'setMuted' | 'onMutedChange'>>;
+
+/** Returns Scope's sound bridge when it keeps a mute per app, else null. */
+function getMuteBridge(): MuteBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as { __WORKFORT_SOUNDS__?: WorkFortSoundBridge }).__WORKFORT_SOUNDS__;
+  return typeof bridge?.setMuted === 'function' ? (bridge as MuteBridge) : null;
+}
+
+/** Whether Sharkfin is muted in Scope now; null when Scope doesn't keep a mute per app. */
+function readAppMuted(): boolean | null {
+  return getMuteBridge()?.isMuted(SOUND_SERVICE) ?? null;
+}
 
 /** Maps a chime kind to its ServiceManifest.notification_sounds key. */
 const SOUND_KEYS: Record<NotificationSoundKind, string> = {
@@ -314,7 +364,7 @@ export function playNotificationSound(
   opts?: { force?: boolean },
 ): boolean {
   if (isAndroidShell()) return false;
-  if (!opts?.force && (!enabledNow || hostNotificationsMuted())) return false;
+  if (!opts?.force && (!soundEnabledNow() || hostNotificationsMuted())) return false;
 
   const nowMs = Date.now();
   if (!opts?.force) {
@@ -488,4 +538,5 @@ export function resetSoundStateForTests(): void {
   lastPlayedKind = null;
   setRawSoundEnabled(true);
   setHostMuted(false);
+  setAppMuted(readAppMuted());
 }

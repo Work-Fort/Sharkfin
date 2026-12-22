@@ -171,3 +171,47 @@ func TestSendHelpHidesThreadAndDocumentsConventions(t *testing.T) {
 	require.Contains(t, help, "sharkfin send general <<'EOF'")
 	require.Contains(t, help, "sharkfin skills show sharkfin-agent-quickstart")
 }
+
+func TestSendWarnsAboutUnreadableMentions(t *testing.T) {
+	names := `["sharkfin"]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":42,"seq":5,"channel":"alerts","unreadable_mentions":` + names + `}`))
+	}))
+	defer srv.Close()
+	xdg := t.TempDir()
+	t.Chdir(xdg)
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("SHARKFIN_CREDENTIALS_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN_FILE", "")
+	t.Setenv("SHARKFIN_TOKEN", "sf_sess_test")
+	viper.Set("daemon", srv.URL)
+	t.Cleanup(func() { viper.Set("daemon", "") })
+
+	send := func(args ...string) (string, string) {
+		t.Helper()
+		cmd := NewSendCmd()
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"alerts", "@sharkfin hi"}, args...))
+		require.NoError(t, cmd.Execute())
+		return stdout.String(), stderr.String()
+	}
+
+	out, errOut := send()
+	require.Equal(t, "sent #alerts#5 (id=42)\n", out)
+	require.Equal(t, "warning: @sharkfin can't read #alerts and wasn't notified\n", errOut)
+
+	out, errOut = send("--format", "json")
+	require.JSONEq(t, `{"id":42,"seq":5,"channel":"alerts","unreadable_mentions":["sharkfin"]}`, out)
+	require.Equal(t, "warning: @sharkfin can't read #alerts and wasn't notified\n", errOut)
+
+	names = `["sharkfin","bob"]`
+	_, errOut = send()
+	require.Equal(t, "warning: @sharkfin, @bob can't read #alerts and weren't notified\n", errOut)
+
+	names = `[]`
+	_, errOut = send()
+	require.Empty(t, errOut)
+}

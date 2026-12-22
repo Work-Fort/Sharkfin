@@ -245,10 +245,19 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 		ID      int64  `json:"id"`
 		Seq     int64  `json:"seq,omitempty"`
 		Channel string `json:"channel"`
+
+		UnreadableMentions []string `json:"unreadable_mentions,omitempty"`
 	}
 	_ = json.Unmarshal(respBody, &parsed)
 	if parsed.Channel == "" {
 		parsed.Channel = channel
+	}
+	if names := parsed.UnreadableMentions; len(names) > 0 {
+		verb := "wasn't"
+		if len(names) > 1 {
+			verb = "weren't"
+		}
+		fmt.Fprintf(opts.errOut, "warning: @%s can't read #%s and %s notified\n", strings.Join(names, ", @"), parsed.Channel, verb)
 	}
 
 	if opts.format == "json" {

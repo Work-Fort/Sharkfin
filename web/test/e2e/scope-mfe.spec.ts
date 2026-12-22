@@ -9,6 +9,7 @@ import WebSocket from 'ws';
 import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable } from './sidebar-metrics';
 import { installChimeCounter } from './chime-counter';
+import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
 
@@ -119,6 +120,89 @@ test.describe('Scope module-federation mount', () => {
     await toggle.click();
     await expect(mutedIcon).toHaveCount(1);
     expect(await stored()).toBe('off');
+  });
+
+  test("the Sound toggle mutes Sharkfin's sounds in Scope, and only Sharkfin's", async ({ page }) => {
+    const config = getConfig();
+    const channel = await channelWith(config, 'app-mute', [config.aliceToken]);
+    try {
+      await installChimeCounter(page);
+      await installScopeSounds(page);
+      // Left from before Scope kept the setting: must not silence what Scope shows as on.
+      await page.addInitScript(() => localStorage.setItem('sharkfin:sound', 'off'));
+      await openScopeHost(page);
+      const scope = scopeSounds(page);
+      const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
+      const mutedIcon = toggle.locator('line[x1="22"]');
+      const soundIcon = toggle.locator('path[d^="M15.54"]');
+      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
+      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+      await expect(soundIcon).toHaveCount(1);
+      expect(await scope.setCalls()).toEqual([]);
+
+      // Off: nothing plays for Sharkfin, in the page or from Scope. The other app still does.
+      await toggle.click();
+      await expect(mutedIcon).toHaveCount(1);
+      await postAsAdmin(channel, `@alice while muted ${Date.now()}`);
+      await expect(mentionBadge).toHaveText('@1');
+      await scope.notify('sharkfin');
+      await scope.notify('flow');
+      expect(await scope.played()).toEqual(['flow:background']);
+      expect(await scope.setCalls()).toEqual([['sharkfin', true]]);
+
+      // Unmuted in Scope's settings, and the other app muted there: the button follows Sharkfin's setting only.
+      await scope.settings('sharkfin', false);
+      await expect(soundIcon).toHaveCount(1);
+      await scope.settings('flow', true);
+      await scope.notify('flow');
+      await postAsAdmin(channel, `@alice while the other app is muted ${Date.now()}`);
+      await expect.poll(scope.played).toEqual(['flow:background', 'sharkfin:urgent']);
+      await expect(soundIcon).toHaveCount(1);
+
+      // Muted in Scope's settings; turning it on with the button plays one preview.
+      await scope.settings('sharkfin', true);
+      await expect(mutedIcon).toHaveCount(1);
+      await toggle.click();
+      await expect(soundIcon).toHaveCount(1);
+      await page.waitForTimeout(300);
+      expect(await scope.played()).toEqual(['flow:background', 'sharkfin:urgent', 'sharkfin:urgent']);
+      expect(await scope.setCalls()).toEqual([['sharkfin', true], ['sharkfin', false]]);
+
+      // Never Scope's global mute, Sharkfin's old setting or a local chime.
+      expect(await page.evaluate(() => '__WORKFORT_NOTIFICATIONS_MUTED__' in window)).toBe(false);
+      expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');
+      expect(await page.evaluate(() => (window as unknown as { __chimes: number }).__chimes)).toBe(0);
+
+      expect(await scope.subscribers()).toBe(1);
+      await page.evaluate(() => {
+        const w = window as unknown as { __sharkfinRemote: { unmountSidebar(el: HTMLElement): void } };
+        w.__sharkfinRemote.unmountSidebar(document.getElementById('sidebar')!);
+      });
+      await expect.poll(scope.subscribers).toBe(0);
+    } finally {
+      await archiveChannel(config, channel);
+    }
+  });
+
+  test('on an older Scope without the per-app mute, the Sound toggle keeps its own setting', async ({ page }) => {
+    const config = getConfig();
+    const channel = await channelWith(config, 'old-mute', [config.aliceToken]);
+    try {
+      await installScopeSounds(page, { appMute: false });
+      await openScopeHost(page);
+      const scope = scopeSounds(page);
+      const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
+      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
+      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+      await toggle.click();
+      await expect(toggle.locator('line[x1="22"]')).toHaveCount(1);
+      expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');
+      await postAsAdmin(channel, `@alice on an older Scope ${Date.now()}`);
+      await expect(mentionBadge).toHaveText('@1');
+      expect(await scope.played()).toEqual([]);
+    } finally {
+      await archiveChannel(config, channel);
+    }
   });
 
   test('highlights mentions of the signed-in user', async ({ page }) => {

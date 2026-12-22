@@ -263,7 +263,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	}
 
 	summary := domain.AnswerSummary(prompt, choices, other)
-	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, summary)
+	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.AnswerText(prompt, choices, other))
 	metadata, err := answerMetadata(sender, msg, choices, other)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err

@@ -173,6 +173,75 @@ func TestTester_AnswerMentions(t *testing.T) {
 	}, testerServer(""))
 }
 
+// soloPolicy adds channels that team t1 and kaz can read, but visitor, tim and
+// ops-agent can't. tess sees visitor, who is in t1-room, but not the others.
+var soloPolicy = strings.Replace(testerPolicyWith(""), `"channels": [`,
+	`"channels": [{"channel": "solo-*", "read": ["team:t1", "group:human"], "write": ["team:t1", "group:human"]},`, 1)
+
+// The note about mentions that can't read the channel must not tell that a
+// hidden person exists, nor that a group has hidden members.
+func TestTester_UnreadableMentions(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, s *signInServer) {
+		// kaz can read tess's channel but isn't in it, so tess can't see kaz.
+		for channel, member := range map[string]string{"solo-tess": "tess", "solo-kaz": "kaz"} {
+			_, err := s.store.CreateChannel(channel, true, []string{s.identity(member).ID}, "channel")
+			require.NoError(t, err)
+		}
+		crew, err := s.store.CreateMentionGroup("solo-crew", s.identity("ops-agent").ID)
+		require.NoError(t, err)
+		for _, name := range []string{"visitor", "kaz"} {
+			require.NoError(t, s.store.AddMentionGroupMember(crew, s.identity(name).ID))
+		}
+		unreadable := func(body string) []string {
+			var m struct {
+				Names []string `json:"unreadable_mentions"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(body), &m), body)
+			return m.Names
+		}
+		senders := func(c credential, channel string) map[string]func(name string) []string {
+			ws, tool := c.ws(t), c.mcp(t)
+			rest := func(req map[string]any) []string {
+				code, body := c.post(t, "/api/v1/channels/"+channel+"/messages", req)
+				require.Equal(t, http.StatusCreated, code, body)
+				return unreadable(body)
+			}
+			return map[string]func(string) []string{
+				"rest":      func(name string) []string { return rest(map[string]any{"body": "@" + name + " look"}) },
+				"rest list": func(name string) []string { return rest(map[string]any{"body": "look", "mentions": []string{name}}) },
+				"ws": func(name string) []string {
+					ok, body := ws.call("send_message", map[string]any{"channel": channel, "body": "@" + name + " look"})
+					require.True(t, ok, body)
+					return unreadable(body)
+				},
+				"mcp": func(name string) []string {
+					ok, body := tool("send_message", map[string]any{"channel": channel, "message": "@" + name + " look"})
+					require.True(t, ok, body)
+					_, list, found := strings.Cut(body, "\nunreadable_mentions: ")
+					if !found {
+						return nil
+					}
+					list, _, _ = strings.Cut(list, " (")
+					return strings.Split(list, ", ")
+				},
+			}
+		}
+
+		for via, send := range senders(s.person("kaz"), "solo-kaz") {
+			require.Equal(t, []string{"tim"}, send("tim"), via)
+			require.Empty(t, send("solo-crew"), "%s: kaz can read it", via)
+		}
+		for via, send := range senders(s.person("tess"), "solo-tess") {
+			want := send(noName)
+			for _, name := range append([]string{"ops-role", "ops-crew"}, hiddenNames...) {
+				require.Equal(t, want, send(name), "%s: %s must look like a free name", via, name)
+			}
+			require.Equal(t, []string{"visitor"}, send("visitor"), via)
+			require.Equal(t, []string{"solo-crew"}, send("solo-crew"), "%s: only the member tess can see counts", via)
+		}
+	}, teamsServer(soloPolicy))
+}
+
 func TestTester_MentionGroupCreate(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
 		creators := func(c credential) map[string]func(slug string) (bool, string) {

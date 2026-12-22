@@ -4,8 +4,9 @@ import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import {
   buildChannelTree,
   channelShortName,
-  rollupSubchannelUnreads,
 } from '../../src/lib/channel-tree';
+import { unreadLookup } from '../../src/lib/channel-rank';
+import { sumCounts } from '../../src/lib/team-sections';
 
 describe('channel-tree helpers', () => {
   const channels: Channel[] = [
@@ -39,7 +40,7 @@ describe('channel-tree helpers', () => {
       { channel: 'sharkfin-ci', type: 'channel', unreadCount: 4, mentionCount: 1 },
       { channel: 'sharkfin-debug', type: 'channel', unreadCount: 2, mentionCount: 0 },
     ];
-    expect(rollupSubchannelUnreads([channels[2], channels[3]], unreads)).toEqual({
+    expect(sumCounts([channels[2], channels[3]], unreadLookup(unreads))).toEqual({
       unreadCount: 6,
       mentionCount: 1,
     });

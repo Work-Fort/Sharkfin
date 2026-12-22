@@ -124,6 +124,14 @@ func TestAnswerSummary_OtherLabel(t *testing.T) {
 	}
 }
 
+func TestAnswerText_KeepsLineBreaks(t *testing.T) {
+	p := Prompt{Options: []PromptOption{{ID: "A", Label: "Approve"}}, Other: true, OtherLabel: "Notes"}
+	other := "0:07 too slow\n0:12 good"
+	if got := AnswerText(p, []string{"A"}, &other); got != "A - Approve, Notes - 0:07 too slow\n0:12 good" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
 func TestPromptA2UI_OtherFieldLabel(t *testing.T) {
 	label := func(p Prompt) string {
 		b, _ := json.Marshal(PromptA2UI(p))
