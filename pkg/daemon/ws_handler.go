@@ -354,7 +354,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupDelete(sendCh, req.Ref, req.D, username)
+				h.handleWSMentionGroupDelete(sendCh, req.Ref, req.D, caller, username, identityID)
 			}
 		case "mention_group_get":
 			if notificationsOnly {
@@ -378,7 +378,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupRemoveMember(sendCh, req.Ref, req.D, username)
+				h.handleWSMentionGroupRemoveMember(sendCh, req.Ref, req.D, caller, username, identityID)
 			}
 		case "handle_claim", "handle_release":
 			if notificationsOnly {
@@ -1537,7 +1537,7 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 	sendReply(sendCh, ref, true, map[string]interface{}{"id": id, "slug": d.Slug})
 }
 
-func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string) {
+func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d struct {
 		Slug string `json:"slug"`
 	}
@@ -1545,7 +1545,12 @@ func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string,
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	g, err := h.store.GetMentionGroup(d.Slug)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	g, err := h.handles().findGroup(view, d.Slug)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1610,7 +1615,12 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	g, err := h.store.GetMentionGroup(d.Slug)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	g, err := h.handles().findGroup(view, d.Slug)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1623,13 +1633,8 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 		sendError(sendCh, ref, "only the group creator can manage members")
 		return
 	}
-	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
-	if err != nil {
-		sendError(sendCh, ref, err.Error())
-		return
-	}
-	identity, err := h.store.GetIdentityByUsername(d.Username)
-	if err != nil || !view.sees(*identity) {
+	identity := view.find(h.store, d.Username)
+	if identity == nil {
 		sendError(sendCh, ref, fmt.Sprintf("user not found: %s", d.Username))
 		return
 	}
@@ -1640,7 +1645,7 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 	sendReply(sendCh, ref, true, nil)
 }
 
-func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string) {
+func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d struct {
 		Slug     string `json:"slug"`
 		Username string `json:"username"`
@@ -1649,7 +1654,12 @@ func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref s
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	g, err := h.store.GetMentionGroup(d.Slug)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	g, err := h.handles().findGroup(view, d.Slug)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1658,8 +1668,8 @@ func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref s
 		sendError(sendCh, ref, "only the group creator can manage members")
 		return
 	}
-	identity, err := h.store.GetIdentityByUsername(d.Username)
-	if err != nil {
+	identity := view.find(h.store, d.Username)
+	if identity == nil {
 		sendError(sendCh, ref, fmt.Sprintf("user not found: %s", d.Username))
 		return
 	}

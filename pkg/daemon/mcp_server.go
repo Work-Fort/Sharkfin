@@ -1074,7 +1074,11 @@ func (s *SharkfinMCP) handleMentionGroupCreate(ctx context.Context, req mcp.Call
 
 func (s *SharkfinMCP) handleMentionGroupDelete(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	slug := req.GetString("slug", "")
-	g, err := s.store.GetMentionGroup(slug)
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.handles().findGroup(view, slug)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -1121,7 +1125,11 @@ func (s *SharkfinMCP) handleMentionGroupList(ctx context.Context, _ mcp.CallTool
 func (s *SharkfinMCP) handleMentionGroupAddMember(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	slug := req.GetString("slug", "")
 	username := req.GetString("username", "")
-	g, err := s.store.GetMentionGroup(slug)
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.handles().findGroup(view, slug)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -1131,12 +1139,8 @@ func (s *SharkfinMCP) handleMentionGroupAddMember(ctx context.Context, req mcp.C
 	if g.CreatedBy != usernameFromCtx(ctx) {
 		return mcp.NewToolResultError("only the group creator can manage members"), nil
 	}
-	view, err := s.directoryView(ctx)
-	if err != nil {
-		return nil, err
-	}
-	identity, err := s.store.GetIdentityByUsername(username)
-	if err != nil || !view.sees(*identity) {
+	identity := view.find(s.store, username)
+	if identity == nil {
 		return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", username)), nil
 	}
 	if err := s.store.AddMentionGroupMember(g.ID, identity.ID); err != nil {
@@ -1148,15 +1152,19 @@ func (s *SharkfinMCP) handleMentionGroupAddMember(ctx context.Context, req mcp.C
 func (s *SharkfinMCP) handleMentionGroupRemoveMember(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	slug := req.GetString("slug", "")
 	username := req.GetString("username", "")
-	g, err := s.store.GetMentionGroup(slug)
+	view, err := s.directoryView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.handles().findGroup(view, slug)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	if g.CreatedBy != usernameFromCtx(ctx) {
 		return mcp.NewToolResultError("only the group creator can manage members"), nil
 	}
-	identity, err := s.store.GetIdentityByUsername(username)
-	if err != nil {
+	identity := view.find(s.store, username)
+	if identity == nil {
 		return mcp.NewToolResultError(fmt.Sprintf("user not found: %s", username)), nil
 	}
 	if err := s.store.RemoveMentionGroupMember(g.ID, identity.ID); err != nil {
