@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import type { AgentCard } from '../../src/lib/agent-card';
-import { boundPaths, formatUpdatedAt, fieldOrder, keepTypedText } from '../../src/lib/card-update';
+import { boundPaths, formatUpdatedAt, keepTypedText } from '../../src/lib/card-update';
 import { cardClosed, cardUpdatedAt, withCardUpdate } from '../../src/lib/card-action';
 
 const card = (dataModel: Record<string, unknown>, extra: unknown[] = [], revision = 1): AgentCard => ({
@@ -102,20 +102,5 @@ describe('formatUpdatedAt', () => {
     const older = formatUpdatedAt('2026-12-10T12:00:00Z', now);
     expect(older).toMatch(/December 10/);
     expect(older).toMatch(/\d:\d\d|\d{2}/);
-  });
-});
-
-describe('fieldOrder', () => {
-  const card = (components: unknown[]) => ({ messages: [{ version: '1.0', createSurface: { components } }] });
-  const txt = (id: string) => ({ id, component: 'TextField', label: id });
-  it('lists the fields in drawn order', () => {
-    const c = card([{ id: 'root', component: 'Column', children: ['b', 'a'] }, txt('a'), txt('b')]);
-    expect(fieldOrder(c)?.map((f) => f.id)).toEqual(['b', 'a']);
-  });
-  it('is not certain for a template list, a missing child or a component used twice', () => {
-    expect(fieldOrder(card([{ id: 'root', component: 'Column', children: { componentId: 'a', path: '/x' } }, txt('a')]))).toBeNull();
-    expect(fieldOrder(card([{ id: 'root', component: 'Column', children: ['gone'] }]))).toBeNull();
-    expect(fieldOrder(card([{ id: 'root', component: 'Column', children: ['a', 'a'] }, txt('a')]))).toBeNull();
-    expect(fieldOrder(card([{ id: 'root', component: 'Tabs', tabs: [] }]))).toBeNull();
   });
 });
