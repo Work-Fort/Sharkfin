@@ -140,6 +140,16 @@ sharkfin ask general "Where should the emoji button go?" \
     --option "A:Approve" --other --other-label "Notes" --for alice
   ```
 
+### Withdraw a question (`ask withdraw`)
+
+Close a question you no longer need answered; a message saying so leaves the card open, and someone may still answer it:
+
+```bash
+sharkfin ask withdraw general#1234 --reason "Asked again with better options"
+```
+
+The card locks and reads "Withdrawn by @you", with the reason. No message is posted. It works for checklists too, takes the same references as `react` (`general#1234`, `-c general 1234`, a message ID), and fails with a conflict if the question is already answered.
+
 ### Ask for several choices at once (`--multi`)
 
 The person selects any number of options and submits once. You get one answer, and the card locks:

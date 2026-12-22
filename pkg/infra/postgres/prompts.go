@@ -51,7 +51,7 @@ func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewM
 	}
 	defer tx.Rollback()
 
-	respID, err := insertPromptResponseTx(tx, a.MessageID, a.Kind, a.ResponderIdentityID, string(choices), a.OtherText)
+	respID, err := insertPromptResponseTx(tx, a, string(choices))
 	if err != nil {
 		return domain.PromptResponse{}, nil, err
 	}
@@ -81,14 +81,14 @@ func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewM
 
 // insertPromptResponseTx inserts a response row; a conflict on the
 // single-answer index returns domain.ErrPromptAnswered.
-func insertPromptResponseTx(tx *sql.Tx, messageID int64, kind, responderID, choices string, other *string) (int64, error) {
+func insertPromptResponseTx(tx *sql.Tx, a domain.NewPromptAnswer, choices string) (int64, error) {
 	var respID int64
 	err := tx.QueryRow(
-		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text)
-		 VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text, withdrawn, withdraw_reason)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT DO NOTHING
 		 RETURNING id`,
-		messageID, kind, responderID, choices, other,
+		a.MessageID, a.Kind, a.ResponderIdentityID, choices, a.OtherText, a.Withdrawn, a.Reason,
 	).Scan(&respID)
 	if err == sql.ErrNoRows {
 		return 0, domain.ErrPromptAnswered
@@ -137,7 +137,7 @@ func loadPromptResponses(q promptQuerier, messages []domain.Message) error {
 // message then insertion.
 func queryPromptResponses(q promptQuerier, where string, args ...any) ([]domain.PromptResponse, error) {
 	rows, err := q.Query(`
-		SELECT r.message_id, i.username, r.choices, r.other_text, r.reply_message_id, rm.seq, r.responded_at
+		SELECT r.message_id, i.username, r.choices, r.other_text, r.reply_message_id, rm.seq, r.responded_at, r.withdrawn, r.withdraw_reason
 		FROM message_prompt_responses r
 		JOIN identities i ON i.id = r.responder_identity_id
 		LEFT JOIN messages rm ON rm.id = r.reply_message_id
@@ -152,7 +152,7 @@ func queryPromptResponses(q promptQuerier, where string, args ...any) ([]domain.
 		var r domain.PromptResponse
 		var choices string
 		var at time.Time
-		if err := rows.Scan(&r.MessageID, &r.Responder, &choices, &r.OtherText, &r.ReplyMessageID, &r.ReplySeq, &at); err != nil {
+		if err := rows.Scan(&r.MessageID, &r.Responder, &choices, &r.OtherText, &r.ReplyMessageID, &r.ReplySeq, &at, &r.Withdrawn, &r.Reason); err != nil {
 			return nil, fmt.Errorf("scan answer: %w", err)
 		}
 		r.RespondedAt = at.UTC()

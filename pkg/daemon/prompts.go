@@ -383,6 +383,9 @@ type resolveRequest struct {
 	Seq       int64  `json:"seq,omitempty"`
 	// Summary is the readable resolution; optional when Choices is set.
 	Summary string `json:"summary"`
+	// Withdrawn closes the question without an answer; Summary is then the
+	// optional reason, and ResolvedBy defaults to (and must be) the caller.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 	// ResolvedBy is the username shown as the responder.
 	ResolvedBy string `json:"resolved_by"`
 	// Silent, when nil or true, posts no chat reply.
@@ -457,6 +460,17 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: %s", domain.ErrInvalidAnswer, fmt.Sprintf(format, a...))
 	}
 	resolvedBy := strings.TrimSpace(req.ResolvedBy)
+	if req.Withdrawn {
+		switch {
+		case resolvedBy != "" && resolvedBy != identity.Username:
+			return bad("resolved_by must be yourself when withdrawing")
+		case len(req.Choices) > 0:
+			return bad("a withdrawn question has no choices")
+		case !silent:
+			return bad("a withdrawal posts no reply (silent must not be false)")
+		}
+		resolvedBy = identity.Username
+	}
 	if resolvedBy == "" {
 		return bad("resolved_by is required")
 	}
@@ -486,17 +500,22 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	if prompt.Mode == domain.PromptModeSingle && len(choices) > 1 {
 		return bad("this question takes one choice")
 	}
-	if summary == "" && len(choices) == 0 {
+	if summary == "" && len(choices) == 0 && !req.Withdrawn {
 		return bad("summary is required without choices")
 	}
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered
 	}
 
-	var other *string
-	if summary != "" {
+	var other, reason *string
+	switch {
+	case req.Withdrawn:
+		if summary != "" {
+			reason = &summary
+		}
+	case summary != "":
 		other = &summary
-	} else {
+	default:
 		summary = domain.AnswerSummary(prompt, choices, nil)
 	}
 	answer := domain.NewPromptAnswer{
@@ -505,6 +524,8 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		ResponderIdentityID: actor.ID,
 		Choices:             choices,
 		OtherText:           other,
+		Withdrawn:           req.Withdrawn,
+		Reason:              reason,
 	}
 
 	var reply *domain.NewMessage
@@ -565,9 +586,14 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		Source:             source,
 		ResolverIdentityID: identity.ID,
 	}
-	if p.hub != nil {
+	switch {
+	case p.hub != nil && req.Withdrawn:
+		p.hub.BroadcastPromptWithdrawn(domain.PromptWithdrawnEvent(ev), p.store)
+	case p.hub != nil:
 		p.hub.BroadcastPromptResponse(ev, p.store)
-	} else if p.bus != nil {
+	case p.bus != nil && req.Withdrawn:
+		p.bus.Publish(domain.Event{Type: domain.EventPromptWithdrawn, Payload: domain.PromptWithdrawnEvent(ev)})
+	case p.bus != nil:
 		p.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
 	}
 

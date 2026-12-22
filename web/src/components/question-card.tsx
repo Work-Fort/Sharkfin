@@ -181,6 +181,8 @@ export function QuestionCard(props: QuestionCardProps) {
   const [won, setWon] = createSignal<PromptResponse | null>(null);
 
   const response = () => props.responses?.[0] ?? won() ?? null;
+  const withdrawn = () => Boolean(response()?.withdrawn);
+  const lockedState = () => (withdrawn() ? 'withdrawn' : 'answered');
   const checklist = () => isChecklist(props.prompt);
   const allowed = () =>
     props.messageId != null && Boolean(checklist() ? props.onToggleChecklist : props.onAnswer) &&
@@ -279,7 +281,7 @@ export function QuestionCard(props: QuestionCardProps) {
     };
     return (
       <Show when={!checklist() && (response() || (allowed() && (option() || noteHere())))}>
-        <div class="sf-gallery-actions" data-question-state={response() ? 'answered' : sending() ? 'sending' : 'open'}>
+        <div class="sf-gallery-actions" data-question-state={response() ? lockedState() : sending() ? 'sending' : 'open'}>
           <Show when={!response() && noteHere()}>
             <div class="sf-gallery-note">
               <void-input
@@ -321,7 +323,7 @@ export function QuestionCard(props: QuestionCardProps) {
             when={!response()}
             fallback={
               <void-badge size="sm" color={isChosen() ? 'success' : 'default'}>
-                {isChosen() ? `Answered: ${option()!.id}` : 'Answered'}
+                {withdrawn() ? 'Withdrawn' : isChosen() ? `Answered: ${option()!.id}` : 'Answered'}
               </void-badge>
             }
           >
@@ -720,7 +722,7 @@ export function QuestionCard(props: QuestionCardProps) {
   createEffect(
     () => response(),
     (r) => {
-      if (!r || !props.currentUsername || r.responder !== props.currentUsername) return;
+      if (!r || r.withdrawn || !props.currentUsername || r.responder !== props.currentUsername) return;
       clearNote(props.messageId);
       setNote('');
     },
@@ -757,7 +759,7 @@ export function QuestionCard(props: QuestionCardProps) {
       if (checklist()) {
         if (res?.conflict) {
           // Not accepted: the note stays in the field.
-          setError('This checklist is already closed.');
+          setError(withdrawn() ? 'This checklist was withdrawn.' : 'This checklist is already closed.');
         } else {
           // A note leaves the checklist open: clear the field and its draft for the next one.
           clearNote(props.messageId);
@@ -766,7 +768,7 @@ export function QuestionCard(props: QuestionCardProps) {
         }
       } else {
         if (res?.response) setWon(res.response);
-        if (res?.conflict) setError('Someone else answered first.');
+        if (res?.conflict) setError(res.response?.withdrawn ? 'This question was withdrawn, so your answer was not sent.' : 'Someone else answered first.');
         // Only this person's own accepted answer clears the note; after a conflict it stays, shown as not sent.
         if (res?.response && !res.conflict) {
           clearNote(props.messageId);
@@ -871,7 +873,7 @@ export function QuestionCard(props: QuestionCardProps) {
           'sf-question--checklist': checklist(),
         },
       ]}
-      data-question-state={response() ? 'answered' : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
+      data-question-state={response() ? lockedState() : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
       aria-busy={sending() ? 'true' : undefined}
     >
       <Show when={!ready() || failed()}>{props.fallback}</Show>
@@ -882,7 +884,23 @@ export function QuestionCard(props: QuestionCardProps) {
             {checklistProgress(props.prompt, chosen())}
           </p>
         </Show>
-        <Show when={checklist() && response()}>
+        <Show when={withdrawn() && response()}>
+          {(r) => (
+            <p class="sf-question__note" role="status">
+              Withdrawn by <strong>@{r().responder}</strong>
+              <Show when={r().respondedAt}>
+                {' '}
+                <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
+                  at {formatTime(r().respondedAt)}
+                </time>
+              </Show>
+              <Show when={r().reason}>
+                : <AnswerText text={r().reason!} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+              </Show>
+            </p>
+          )}
+        </Show>
+        <Show when={checklist() && !withdrawn() && response()}>
           {(r) => (
             <p class="sf-question__note" role="status">
               {describeChecklistLock(props.prompt, r()).verb} by <strong>@{r().responder}</strong>
@@ -897,7 +915,7 @@ export function QuestionCard(props: QuestionCardProps) {
           )}
         </Show>
         <Show
-          when={!checklist() && response()}
+          when={!checklist() && !withdrawn() && response()}
           fallback={
             <Show when={!allowed() && !response()}>
               <p class="sf-question__note">For {forText()} to {checklist() ? 'tick' : 'answer'}.</p>

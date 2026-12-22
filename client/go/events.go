@@ -40,7 +40,7 @@ func (e Event) AsChecklistUpdate() (*ChecklistToggleResult, error) {
 	return &out, nil
 }
 
-// AsPromptResponse decodes an a2ui.responded event.
+// AsPromptResponse decodes an a2ui.responded or a2ui.withdrawn event.
 func (e Event) AsPromptResponse() (*AnswerResult, error) {
 	var r AnswerResult
 	if err := json.Unmarshal(e.Data, &r); err != nil {

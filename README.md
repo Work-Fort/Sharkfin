@@ -162,6 +162,13 @@ Services register webhooks with `POST /api/v1/webhooks`. Besides `message.new`, 
 
 `selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
 
+A withdrawn question never sends `a2ui.responded`. The same webhooks (except those of whoever withdrew it) get an event of its own, with no answer fields:
+
+```json
+{"event":"a2ui.withdrawn","channel_id":12,"channel_uuid":"…","channel_name":"design","channel_type":"public",
+ "question_message_id":123,"question_seq":45,"withdrawn_by":"flow","withdrawn_by_type":"service","reason":"…","withdrawn_at":"2026-12-22T09:00:00Z"}
+```
+
 With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
 
 ### Hive teams (`--hive-url`)
@@ -346,6 +353,10 @@ When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate ap
   ```
 - **Fields:** `resolved_by` (required, an existing username, shown as the responder), `summary` (required without `choices`, up to 2000 bytes, stored as the free text), `choices` (option IDs; one for single-choice questions), `source` (up to 64 letters, digits, `.`, `_` or `-`) and `silent` (default `true`: no chat reply; `false` posts `@<asker> Resolved #channel#seq by @<resolved_by>: <summary>`, which needs `send_message`).
 - **Effects:** open cards lock at once (`a2ui.responded`, with `source`), later answers and resolves get `409`, and webhooks get `a2ui.responded` with `source`, except the resolver's own webhooks. Go client: `RESTClient.ResolveBySeq` / `ResolveByID`; policy test action `resolve_prompt`.
+
+### Withdrawing a question
+
+`sharkfin ask withdraw <channel>#<seq> [--reason "<text>"]` closes your own open question or checklist. It posts `{"withdrawn": true, "summary": "<reason>"}` to `a2ui-resolve`, under the same permission rule. `resolved_by` may be left out (only the caller is accepted), `choices` and `silent: false` are refused, and an already answered question gets `409`. The card locks with "Withdrawn by @<asker>" and the reason; later answers get `409`. The stored response has `withdrawn: true`, `reason` and empty `choices`. Clients get `a2ui.withdrawn` instead of `a2ui.responded`.
 
 ## Notification Watcher (`sharkfin watch`)
 
