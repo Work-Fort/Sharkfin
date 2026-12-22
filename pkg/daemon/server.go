@@ -26,15 +26,17 @@ import (
 
 // ServerConfig configures all listeners, auth providers, and policies for the daemon.
 type ServerConfig struct {
-	Addr                      string
-	Store                     domain.Store
-	PongTimeout               time.Duration
-	WebhookURL                string
-	Bus                       domain.EventBus
-	Version                   string
-	PassportURL               string
-	UIDir                     string
-	OIDC                      *auth.OIDCConfig
+	Addr        string
+	Store       domain.Store
+	PongTimeout time.Duration
+	WebhookURL  string
+	Bus         domain.EventBus
+	Version     string
+	PassportURL string
+	UIDir       string
+	OIDC        *auth.OIDCConfig
+	// ExtraOIDC are further issuers, kept in their own namespaces.
+	ExtraOIDC                 []auth.OIDCConfig
 	SessionTTL                time.Duration
 	PolicyFile                string
 	MTLS                      *auth.MTLSConfig
@@ -118,10 +120,13 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	var jwtValidator auth.Validator
 	var apiKeyValidator auth.Validator
-	var oidcProvider *auth.OIDCProvider
+	var oidcProvider *auth.OIDCIssuers
 
+	if len(cfg.ExtraOIDC) > 0 && (cfg.OIDC == nil || cfg.OIDC.Issuer == "") {
+		return nil, errors.New("additional OIDC issuers need a primary OIDC issuer")
+	}
 	if cfg.OIDC != nil && cfg.OIDC.Issuer != "" {
-		p, err := auth.NewOIDCProvider(ctx, *cfg.OIDC)
+		p, err := auth.NewOIDCIssuers(ctx, *cfg.OIDC, cfg.ExtraOIDC...)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init OIDC provider: %w", err)

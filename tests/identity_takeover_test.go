@@ -52,8 +52,13 @@ type credential struct {
 // forEachBackend runs fn on SQLite and, when SHARKFIN_DB names one, Postgres.
 // Postgres runs in its own schema, so it can't disturb other packages' tests.
 func forEachBackend(t *testing.T, fn func(t *testing.T, s *signInServer), configure ...configureServer) {
+	forEachDSN(t, func(t *testing.T, dsn string) { fn(t, startSignInServer(t, dsn, configure...)) })
+}
+
+// forEachDSN is forEachBackend for tests that start their own server.
+func forEachDSN(t *testing.T, fn func(t *testing.T, dsn string)) {
 	t.Run("sqlite", func(t *testing.T) {
-		fn(t, startSignInServer(t, filepath.Join(t.TempDir(), "sharkfin.db"), configure...))
+		fn(t, filepath.Join(t.TempDir(), "sharkfin.db"))
 	})
 	t.Run("postgres", func(t *testing.T) {
 		dsn := os.Getenv("SHARKFIN_DB")
@@ -74,7 +79,7 @@ func forEachBackend(t *testing.T, fn func(t *testing.T, s *signInServer), config
 		q := u.Query()
 		q.Set("search_path", schema)
 		u.RawQuery = q.Encode()
-		fn(t, startSignInServer(t, u.String(), configure...))
+		fn(t, u.String())
 	})
 }
 
@@ -382,7 +387,7 @@ func TestSignIn_PersonAcrossClients(t *testing.T) {
 		ident, err := s.store.CreateIdentityIfAbsent("sub-early", "early", "Early", "user", "user")
 		require.NoError(t, err)
 		raw := auth.SessionTokenPrefix + strings.Repeat("ab", 32)
-		require.NoError(t, s.store.CreateSession(auth.HashToken(raw), ident.ID, "oidc", nil, time.Now().Add(time.Hour)))
+		require.NoError(t, s.store.CreateSession(auth.HashToken(raw), ident.ID, "oidc", "", nil, time.Now().Add(time.Hour)))
 		require.NoError(t, s.byToken(raw).work())
 		require.Equal(t, ident.ID, s.identity("early").ID)
 	})

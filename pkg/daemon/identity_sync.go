@@ -68,7 +68,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		role = pol.ResolvedRole(caller.ID, caller.Username, caller.Groups, caller.Type)
 	}
 
-	localIdent, err := store.UpsertIdentity(caller.ID, caller.Username, caller.DisplayName, caller.Type, role)
+	localIdent, err := auth.UpsertCaller(store, caller, role)
 	if err != nil {
 		return auth.Identity{}, nil, err
 	}
