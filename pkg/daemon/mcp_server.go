@@ -40,6 +40,9 @@ var toolPermissions = map[string]string{
 	"channel_rename":         "rename_channel",
 	"channel_set_visibility": permChangeChannelVisibility,
 	"channel_set_team":       permSetChannelTeam,
+	"channel_set_default":    permSetDefaultChannel,
+	"settings_get":           "manage_roles",
+	"settings_set":           "manage_roles",
 	"channel_invite":         "invite_channel",
 	"channel_join":           "join_channel",
 	"watch_set":              "join_channel",
@@ -117,6 +120,9 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newChannelRenameTool(), Handler: s.handleChannelRename},
 		server.ServerTool{Tool: newChannelSetVisibilityTool(), Handler: s.handleChannelSetVisibility},
 		server.ServerTool{Tool: newChannelSetTeamTool(), Handler: s.handleChannelSetTeam},
+		server.ServerTool{Tool: newChannelSetDefaultTool(), Handler: s.handleChannelSetDefault},
+		server.ServerTool{Tool: newSettingsGetTool(), Handler: s.handleSettingsGet},
+		server.ServerTool{Tool: newSettingsSetTool(), Handler: s.handleSettingsSet},
 		server.ServerTool{Tool: newChannelInviteTool(), Handler: s.handleChannelInvite},
 		server.ServerTool{Tool: newChannelJoinTool(), Handler: s.handleChannelJoin},
 		server.ServerTool{Tool: newWatchSetTool(), Handler: s.handleWatchSet},
@@ -264,6 +270,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 		Public      bool                    `json:"public"`
 		Aliases     []string                `json:"aliases,omitempty"`
 		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
+		Default     bool                    `json:"default,omitempty"`
 	}
 	caller := callerFromCtx(ctx)
 	view := newTeamView(s.teams, s.policy, caller)
@@ -284,6 +291,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 			Public:      ch.Public,
 			Aliases:     ch.Aliases,
 			Team:        view.team(ch.TeamID),
+			Default:     ch.DefaultLevel != "",
 		})
 	}
 
@@ -348,6 +356,44 @@ func (s *SharkfinMCP) handleChannelSetTeam(ctx context.Context, req mcp.CallTool
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleChannelSetDefault(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var isDefault *bool
+	if v, err := req.RequireBool("default"); err == nil {
+		isDefault = &v
+	}
+	res, err := executeChannelDefault(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), req.GetString("channel", ""), isDefault)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleSettingsGet(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	settings, err := ServerSettings(s.store)
+	if err != nil {
+		return nil, fmt.Errorf("list settings: %w", err)
+	}
+	data, _ := json.Marshal(settings)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleSettingsSet(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	key := strings.TrimSpace(req.GetString("key", ""))
+	if key == "" {
+		return mcp.NewToolResultError("key is required"), nil
+	}
+	raw, err := req.RequireString("value")
+	if err != nil {
+		return mcp.NewToolResultError("value is required"), nil
+	}
+	value, err := SetServerSetting(s.store, key, raw)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("%s = %q", key, value)), nil
 }
 
 func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

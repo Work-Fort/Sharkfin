@@ -131,13 +131,13 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 	return chID, nil
 }
 
-const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by, COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, '')`
+const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by, COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, ''), COALESCE(c.default_level, '')`
 
 func scanChannel(scan func(dest ...any) error) (domain.Channel, error) {
 	var ch domain.Channel
 	var parentID sql.NullInt64
 	var archivedAt sql.NullTime
-	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID); err != nil {
+	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel); err != nil {
 		return domain.Channel{}, err
 	}
 	if parentID.Valid {
@@ -353,6 +353,68 @@ func (s *Store) SetChannelTeam(id int64, teamID string) error {
 	return nil
 }
 
+// SetChannelDefault makes new users join a non-DM channel at the given
+// notification level, or stops that when level is empty.
+func (s *Store) SetChannelDefault(id int64, level string) error {
+	return setChannelDefault(s.db, id, level)
+}
+
+// ReplaceDefaultChannels makes exactly the given channels (ID to notification
+// level) the default channels.
+func (s *Store) ReplaceDefaultChannels(levels map[int64]string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE channels SET default_level = NULL WHERE default_level IS NOT NULL"); err != nil {
+		return fmt.Errorf("clear default channels: %w", err)
+	}
+	for id, level := range levels {
+		if err := setChannelDefault(tx, id, level); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit default channels: %w", err)
+	}
+	return nil
+}
+
+func setChannelDefault(db interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}, id int64, level string) error {
+	res, err := db.Exec("UPDATE channels SET default_level = NULLIF($1, '') WHERE id = $2 AND type = 'channel'", level, id)
+	if err != nil {
+		return fmt.Errorf("set default channel: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set default channel rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
+// HasJoinedDefaults reports whether the identity already got the default channels.
+func (s *Store) HasJoinedDefaults(identityID string) (bool, error) {
+	var joined bool
+	if err := s.db.QueryRow("SELECT defaults_joined FROM identities WHERE id = $1", identityID).Scan(&joined); err != nil {
+		return false, fmt.Errorf("get defaults joined: %w", err)
+	}
+	return joined, nil
+}
+
+// MarkDefaultsJoined records that the identity got the default channels.
+func (s *Store) MarkDefaultsJoined(identityID string) error {
+	if _, err := s.db.Exec("UPDATE identities SET defaults_joined = TRUE WHERE id = $1", identityID); err != nil {
+		return fmt.Errorf("mark defaults joined: %w", err)
+	}
+	return nil
+}
+
 // SetChannelArchived sets or clears archived_at / archived_by for a non-DM channel.
 func (s *Store) SetChannelArchived(id int64, archived bool, archivedBy string) (*domain.Channel, error) {
 	var name, chType string
@@ -413,7 +475,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -460,7 +522,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {

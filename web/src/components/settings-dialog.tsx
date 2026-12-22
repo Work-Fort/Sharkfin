@@ -137,6 +137,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [initialPresenceTimeout, setInitialPresenceTimeout] = createSignal('');
   const [alertChannel, setAlertChannel] = createSignal('');
   const [initialAlertChannel, setInitialAlertChannel] = createSignal('');
+  const [maxUpload, setMaxUpload] = createSignal('');
+  const [initialMaxUpload, setInitialMaxUpload] = createSignal('');
+  const [initialAutoJoin, setInitialAutoJoin] = createSignal('');
 
   // Policy tab state.
   const [policyLoading, setPolicyLoading] = createSignal(false);
@@ -478,7 +481,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
     getClient()
       .getSettings()
       .then((settings) => {
-        setEntries(parseAutoJoinSetting(settings['auto_join_channels']));
+        const autoJoin = parseAutoJoinSetting(settings['auto_join_channels']);
+        setEntries(autoJoin);
+        setInitialAutoJoin(serializeAutoJoinSetting(autoJoin));
+        const mu = settings['media_max_upload'] ?? '';
+        setMaxUpload(mu);
+        setInitialMaxUpload(mu);
         const ttl = settings['session_ttl'] ?? '';
         const pt = settings['presence_timeout'] ?? '';
         const am = settings['alertmanager_channel'] ?? '';
@@ -521,7 +529,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
     setError('');
     try {
       const client = getClient();
-      await client.setSetting('auto_join_channels', serializeAutoJoinSetting(entries()));
+      // Only when changed: a channel's own header can change the default channels meanwhile.
+      const autoJoin = serializeAutoJoinSetting(entries());
+      if (autoJoin !== initialAutoJoin()) {
+        await client.setSetting('auto_join_channels', autoJoin);
+        setInitialAutoJoin(autoJoin);
+      }
       if (sessionTTL().trim() !== initialSessionTTL().trim()) {
         await client.setSetting('session_ttl', sessionTTL().trim());
         setInitialSessionTTL(sessionTTL().trim());
@@ -533,6 +546,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
       if (alertChannel().trim() !== initialAlertChannel().trim()) {
         await client.setSetting('alertmanager_channel', alertChannel().trim());
         setInitialAlertChannel(alertChannel().trim());
+      }
+      if (maxUpload().trim() !== initialMaxUpload().trim()) {
+        await client.setSetting('media_max_upload', maxUpload().trim());
+        setInitialMaxUpload(maxUpload().trim());
       }
       props.onClose();
     } catch (err) {
@@ -752,14 +769,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 </Show>
 
                 <Show when={!loading()}>
-                  <h4 class="sf-settings__section-title">Auto-Join Public Channels</h4>
+                  <h4 class="sf-settings__section-title">Default Channels</h4>
                   <div class="sf-settings__desc">
-                    Public channels automatically joined (and their initial watch level) when a new user or agent connects.
+                    Public channels a new user or agent joins when first connecting, and their initial watch level. Nobody already here is added.
                   </div>
 
                   <Show
                     when={entries().length > 0}
-                    fallback={<div class="sf-muted">No auto-join channels configured.</div>}
+                    fallback={<div class="sf-muted">No default channels.</div>}
                   >
                     <void-stack gap="tight">
                       <For each={entries()}>
@@ -867,6 +884,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         placeholder="alerts (server default)"
                         value={alertChannel()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setAlertChannel(e.detail.value) })}
+                      />
+                    </void-field>
+
+                    <void-field label="Max Upload Size" helper="Largest attachment (e.g. 100MiB)">
+                      <void-input
+                        size="sm"
+                        name="media_max_upload"
+                        placeholder="50MiB (server default)"
+                        value={maxUpload()}
+                        ref={voidEvents('void-input', { 'void-input': (e) => setMaxUpload(e.detail.value) })}
                       />
                     </void-field>
                   </div>

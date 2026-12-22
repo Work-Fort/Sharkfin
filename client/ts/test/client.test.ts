@@ -462,6 +462,21 @@ describe("SharkfinClient", () => {
     expect(events).toEqual([updated]);
   });
 
+  it("setChannelDefault sends channel_set_default", async () => {
+    const result = { id: 4, uuid: "u-4", name: "ops", default: false };
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_set_default");
+        expect(req.d).toEqual({ channel: "ops", default: false });
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: result }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    expect(await client.setChannelDefault("ops", false)).toEqual(result);
+  });
+
   it("setChannelTeam sends channel_set_team and myTeams reads capabilities", async () => {
     const team = { id: "tm_1", slug: "core", name: "Core Team" };
     const seen: unknown[] = [];

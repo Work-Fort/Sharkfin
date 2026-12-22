@@ -26,12 +26,12 @@ func mediaViper(overrides map[string]string) *viper.Viper {
 
 func TestParseByteSize(t *testing.T) {
 	for in, want := range map[string]int64{"1024": 1024, "50MiB": 50 << 20, "512 KiB": 512 << 10, "1GiB": 1 << 30, "10B": 10} {
-		got, err := parseByteSize(in)
+		got, err := media.ParseSize(in)
 		require.NoError(t, err, in)
 		require.Equal(t, want, got, in)
 	}
 	for _, in := range []string{"", "0", "-1", "ten", "5MB"} {
-		_, err := parseByteSize(in)
+		_, err := media.ParseSize(in)
 		require.Error(t, err, in)
 	}
 }

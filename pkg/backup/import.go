@@ -197,11 +197,38 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 
 	// 7. Settings
 	for key, value := range b.Settings {
-		if domain.IsSecretSetting(key) {
+		if domain.IsSecretSetting(key) || key == domain.SettingAutoJoinChannels {
 			continue
 		}
 		if err := s.SetSetting(key, value); err != nil {
 			return fmt.Errorf("set setting %q: %w", key, err)
+		}
+	}
+
+	// 8. Default channels. Backups from before the flags have the setting instead.
+	levels := map[int64]string{}
+	if b.Settings[domain.SettingDefaultChannelsMigrated] != "" {
+		for _, ch := range b.Channels {
+			if ch.DefaultLevel != "" {
+				levels[channelIDByName[ch.Name]] = ch.DefaultLevel
+			}
+		}
+	} else {
+		var err error
+		if levels, _, err = domain.DefaultLevelsFromAutoJoin(s, b.Settings); err != nil {
+			return fmt.Errorf("restore default channels: %w", err)
+		}
+	}
+	if err := s.ReplaceDefaultChannels(levels); err != nil {
+		return fmt.Errorf("restore default channels: %w", err)
+	}
+	if err := s.SetSetting(domain.SettingDefaultChannelsMigrated, "true"); err != nil {
+		return fmt.Errorf("record default channels: %w", err)
+	}
+	// Restored people are not new: they keep the channels they had.
+	for _, id := range identityIDByName {
+		if err := s.MarkDefaultsJoined(id); err != nil {
+			return err
 		}
 	}
 

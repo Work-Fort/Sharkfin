@@ -72,6 +72,14 @@ func (c *RESTClient) SetChannelPublic(ctx context.Context, channel string, publi
 	return err
 }
 
+// SetChannelDefault sets whether new users join a public channel, identified by
+// name or UUID. Existing users stay as they are.
+func (c *RESTClient) SetChannelDefault(ctx context.Context, channel string, isDefault bool) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]bool{"default": isDefault}, nil)
+	return err
+}
+
 // SetChannelTeam groups a channel, identified by name or UUID, under the team
 // with the given slug, or under none when it is empty. It changes no access.
 func (c *RESTClient) SetChannelTeam(ctx context.Context, channel, teamSlug string) error {

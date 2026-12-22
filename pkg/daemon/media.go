@@ -121,14 +121,24 @@ func loadMediaSigner(store domain.Store) (*media.Signer, error) {
 	return media.NewSigner(key, previous...)
 }
 
-// MaxUpload reports the configured upload cap in bytes.
-func (m *MediaService) MaxUpload() int64 { return m.cfg.MaxUpload }
+// MaxUpload reports the upload cap in bytes: the media_max_upload setting, or
+// the startup value while that is unset.
+func (m *MediaService) MaxUpload() int64 {
+	if m.store != nil {
+		if raw, err := m.store.GetSetting(domain.SettingMediaMaxUpload); err == nil && raw != "" {
+			if n, err := media.ParseSize(raw); err == nil {
+				return n
+			}
+		}
+	}
+	return m.cfg.MaxUpload
+}
 
 // uploadTimeout is the time allowed to receive and store an upload. An unknown
 // length (-1) is treated as the largest allowed upload.
 func (m *MediaService) uploadTimeout(contentLength int64) time.Duration {
-	if contentLength < 0 || contentLength > m.cfg.MaxUpload {
-		contentLength = m.cfg.MaxUpload
+	if limit := m.MaxUpload(); contentLength < 0 || contentLength > limit {
+		contentLength = limit
 	}
 	return media.TransferTimeout(contentLength)
 }
@@ -431,8 +441,9 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "upload rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
-	if r.ContentLength > m.cfg.MaxUpload {
-		http.Error(w, fmt.Sprintf("file exceeds max upload size (%d bytes)", m.cfg.MaxUpload), http.StatusRequestEntityTooLarge)
+	limit := m.MaxUpload()
+	if r.ContentLength > limit {
+		http.Error(w, fmt.Sprintf("file exceeds max upload size (%d bytes)", limit), http.StatusRequestEntityTooLarge)
 		return
 	}
 
@@ -444,7 +455,7 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	a, status, err := m.ingest(r.Context(), http.MaxBytesReader(w, r.Body, m.cfg.MaxUpload), r.Header.Get("Content-Type"), filename, hints)
+	a, status, err := m.ingest(r.Context(), http.MaxBytesReader(w, r.Body, limit), r.Header.Get("Content-Type"), filename, hints)
 	if err != nil {
 		if status >= 500 {
 			log.Error("media: upload", "err", err)
@@ -517,7 +528,7 @@ func (m *MediaService) ingest(ctx context.Context, body io.Reader, declared, fil
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("file exceeds max upload size (%d bytes)", m.cfg.MaxUpload)
+			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("file exceeds max upload size (%d bytes)", maxErr.Limit)
 		}
 		return nil, http.StatusBadRequest, errors.New("upload interrupted")
 	}
@@ -753,7 +764,7 @@ func (h *RESTHandler) handleMediaConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":                 true,
-		"max_upload_bytes":        h.media.cfg.MaxUpload,
+		"max_upload_bytes":        h.media.MaxUpload(),
 		"max_attachments":         domain.MaxAttachmentsPerMessage,
 		"inline_types":            types,
 		"pending_ttl_seconds":     int64(h.media.cfg.PendingTTL / time.Second),

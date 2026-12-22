@@ -318,7 +318,7 @@ func firstNonEmptyLabel(vals ...string) string {
 
 // seedInitialChannels ensures explicit channels, the Alertmanager channel (if enabled),
 // and any literal non-glob channel names declared in the policy file exist as public channels.
-func seedInitialChannels(store domain.Store, polRel *policy.Reloader, explicit []string, alertmanagerChannel string) {
+func seedInitialChannels(store domain.Store, polRel *policy.Reloader, alertmanagerChannel string) {
 	seen := make(map[string]bool)
 	addName := func(raw string) {
 		name := strings.TrimSpace(raw)
@@ -336,9 +336,6 @@ func seedInitialChannels(store domain.Store, polRel *policy.Reloader, explicit [
 		}
 	}
 
-	for _, name := range explicit {
-		addName(name)
-	}
 	if alertmanagerChannel != "" {
 		addName(alertmanagerChannel)
 	}

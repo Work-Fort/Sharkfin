@@ -608,6 +608,8 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, r.StatusCode)
 
 	// Admin Alice updates and reads auto_join_channels cleanly
+	_, err = store.CreateChannel("alerts", true, nil, "channel")
+	require.NoError(t, err)
 	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general,alerts:mentions"}`)
 	require.Equal(t, http.StatusOK, r.StatusCode)
 	var putResp struct {
@@ -626,5 +628,5 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	}
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&getResp))
 	r.Body.Close()
-	require.Equal(t, "general:all,alerts:mentions", getResp.Settings["auto_join_channels"])
+	require.Equal(t, "alerts:mentions,general:all", getResp.Settings["auto_join_channels"])
 }

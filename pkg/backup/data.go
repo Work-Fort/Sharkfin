@@ -45,6 +45,8 @@ type BackupChannel struct {
 	Type   string `json:"type"`
 	// TeamID is the Hive team the channel is grouped under.
 	TeamID string `json:"team_id,omitempty"`
+	// DefaultLevel is the level new users join with, or "" if not a default channel.
+	DefaultLevel string `json:"default_level,omitempty"`
 	// Aliases are former names that still resolve to this channel. Absent in
 	// backups taken before channel aliases existed.
 	Aliases []string `json:"aliases,omitempty"`

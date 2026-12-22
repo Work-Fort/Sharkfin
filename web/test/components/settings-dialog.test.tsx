@@ -190,6 +190,7 @@ describe('SettingsDialog', () => {
       'general:all,alerts:mentions',
     );
     expect((mockClient as any).setSetting).toHaveBeenCalledWith('session_ttl', '48h');
+    expect((mockClient as any).setSetting).not.toHaveBeenCalledWith('media_max_upload', expect.anything());
     expect(onClose).toHaveBeenCalledOnce();
   });
 

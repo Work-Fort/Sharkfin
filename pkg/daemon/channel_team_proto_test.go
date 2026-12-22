@@ -29,12 +29,12 @@ func TestChannelTeamProtoJSON(t *testing.T) {
 			`{"id":4,"uuid":"u-4","name":"ops"}`,
 		},
 		"private channel updated": {
-			channelUpdatedEvent{ID: 4, ChannelUpdated: &sharkfinv1.ChannelUpdated{Uuid: "u-4", Name: "ops", Public: proto.Bool(false), Team: team}},
-			`{"id":4,"uuid":"u-4","name":"ops","public":false,"team":` + teamJSON + `}`,
+			channelUpdatedEvent{ID: 4, ChannelUpdated: &sharkfinv1.ChannelUpdated{Uuid: "u-4", Name: "ops", Public: proto.Bool(false), Team: team}, Default: true},
+			`{"id":4,"uuid":"u-4","name":"ops","public":false,"team":` + teamJSON + `,"default":true}`,
 		},
 		"public channel updated without team": {
 			channelUpdatedEvent{ID: 4, ChannelUpdated: &sharkfinv1.ChannelUpdated{Uuid: "u-4", Name: "ops", Public: proto.Bool(true)}},
-			`{"id":4,"uuid":"u-4","name":"ops","public":true}`,
+			`{"id":4,"uuid":"u-4","name":"ops","public":true,"default":false}`,
 		},
 		"capabilities": {
 			clientCapabilities{&sharkfinv1.ClientCapabilities{Permissions: []string{"history"}, Teams: []*sharkfinv1.ChannelTeam{team}}},

@@ -32,6 +32,7 @@ export function createMockClient() {
     readCursors: vi.fn().mockResolvedValue({ channel: '', latestMessageId: 0, cursors: [] }),
     renameChannel: vi.fn().mockResolvedValue(undefined),
     setChannelPublic: vi.fn().mockResolvedValue(undefined),
+    setChannelDefault: vi.fn().mockResolvedValue(undefined),
     setChannelNotify: vi.fn().mockResolvedValue({ channel: '', notifyLevel: 'all' }),
     dmList: vi.fn().mockResolvedValue([]),
     dmOpen: vi.fn().mockResolvedValue({ channel: 'dm-1', participant: 'user', created: false }),

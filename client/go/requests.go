@@ -86,6 +86,16 @@ func (c *Client) SetChannelPublic(ctx context.Context, channel string, public bo
 	return err
 }
 
+// SetChannelDefault sets whether new users join a public channel, identified by
+// name or UUID. Existing users stay as they are.
+func (c *Client) SetChannelDefault(ctx context.Context, channel string, isDefault bool) error {
+	_, err := c.request(ctx, "channel_set_default", map[string]any{
+		"channel": channel,
+		"default": isDefault,
+	})
+	return err
+}
+
 // SetChannelTeam groups a channel, identified by name or UUID, under the team
 // with the given slug, or under none when it is empty. It changes no access.
 func (c *Client) SetChannelTeam(ctx context.Context, channel, teamSlug string) error {

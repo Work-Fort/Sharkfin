@@ -154,9 +154,9 @@ func TestSeedInitialChannels(t *testing.T) {
 	require.NoError(t, err)
 	defer rel.Close()
 
-	seedInitialChannels(store, rel, []string{"agent-sharkfin-antigravity", " ", "ops-feed"}, "alerts")
+	seedInitialChannels(store, rel, "alerts")
 
-	for _, name := range []string{"general", "agent-sharkfin-antigravity", "ops-feed", "alerts"} {
+	for _, name := range []string{"general", "ops-feed", "alerts"} {
 		ch, err := store.GetChannelByName(name)
 		require.NoError(t, err, "expected channel %s to be seeded", name)
 		require.True(t, ch.Public)

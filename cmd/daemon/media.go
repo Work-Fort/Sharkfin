@@ -24,7 +24,7 @@ var mediaFlags = []struct {
 }{
 	{"media-backend", "fs", "Attachment storage backend: fs, s3, or none (disables uploads)"},
 	{"media-dir", "", "Directory for fs media storage (defaults to <state dir>/media)"},
-	{"media-max-upload", "50MiB", "Maximum attachment size (bytes, or with KiB/MiB/GiB suffix)"},
+	{"media-max-upload", "50MiB", "Initial maximum attachment size (bytes, or with KiB/MiB/GiB suffix); the media_max_upload server setting overrides it"},
 	{"media-image-url-ttl", "15m", "Lifetime of signed URLs for images"},
 	{"media-av-url-ttl", "1h", "Lifetime of signed URLs for audio, video and other (non-image) files"},
 	{"media-pending-ttl", "24h", "How long unsent uploads are kept before cleanup"},
@@ -36,26 +36,6 @@ var mediaFlags = []struct {
 	{"media-s3-secret-key-file", "", "Path to file containing the S3 secret access key (falls back to $SHARKFIN_MEDIA_S3_SECRET_KEY)"},
 	{"media-s3-path-style", "auto", "S3 addressing: auto (path-style when an endpoint is set), true, or false"},
 	{"media-s3-proxy", "false", "Stream S3 media through sharkfind instead of handing out presigned S3 URLs (use when browsers can't reach the S3 endpoint)"},
-}
-
-// parseByteSize parses "52428800", "50MiB", "512KiB" or "1GiB".
-func parseByteSize(raw string) (int64, error) {
-	s := strings.TrimSpace(raw)
-	mult := int64(1)
-	for _, u := range []struct {
-		suffix string
-		mult   int64
-	}{{"GiB", 1 << 30}, {"MiB", 1 << 20}, {"KiB", 1 << 10}, {"B", 1}} {
-		if strings.HasSuffix(s, u.suffix) {
-			s, mult = strings.TrimSpace(strings.TrimSuffix(s, u.suffix)), u.mult
-			break
-		}
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("invalid size %q", raw)
-	}
-	return n * mult, nil
 }
 
 // readSecretFile reads a secret from the file named by --flag. When the flag
@@ -90,7 +70,7 @@ func parsePathStyle(raw string) (*bool, error) {
 
 // buildMediaConfig turns the media flags into a server config (nil = disabled).
 func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, error) {
-	maxUpload, err := parseByteSize(v.GetString("media-max-upload"))
+	maxUpload, err := media.ParseSize(v.GetString("media-max-upload"))
 	if err != nil {
 		return nil, fmt.Errorf("--media-max-upload: %w", err)
 	}

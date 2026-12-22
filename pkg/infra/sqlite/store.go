@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 	var channelCount int
 	_ = sqldb.QueryRow("SELECT COUNT(*) FROM channels").Scan(&channelCount)
 	if channelCount == 0 {
-		_, _ = sqldb.Exec("INSERT INTO channels (uuid, name, public, type) VALUES (?, 'general', 1, 'channel')", uuid.New().String())
+		_, _ = sqldb.Exec("INSERT INTO channels (uuid, name, public, type, default_level) VALUES (?, 'general', 1, 'channel', 'all')", uuid.New().String())
 	}
 
 	return &Store{db: sqldb}, nil
