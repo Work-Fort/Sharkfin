@@ -86,6 +86,16 @@ func (c *Client) SetChannelPublic(ctx context.Context, channel string, public bo
 	return err
 }
 
+// SetChannelTeam groups a channel, identified by name or UUID, under the team
+// with the given slug, or under none when it is empty. It changes no access.
+func (c *Client) SetChannelTeam(ctx context.Context, channel, teamSlug string) error {
+	_, err := c.request(ctx, "channel_set_team", map[string]any{
+		"channel": channel,
+		"team":    teamSlug,
+	})
+	return err
+}
+
 // --- Messages ---
 
 // SendMessage sends a message to a channel. Returns the message ID.

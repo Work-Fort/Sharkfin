@@ -107,15 +107,6 @@ func (m *oidcTestIssuer) sign(t *testing.T, sub, username, aud string, groups []
 	return string(signed)
 }
 
-func freeTCPAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	require.NoError(t, err)
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
-	return addr
-}
-
 func makeIntCA(t *testing.T, cn string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -177,13 +168,15 @@ func TestIntegration_OIDCSessionOfflineAndPolicyHotReload(t *testing.T) {
 	}`), 0600))
 
 	store := openIntegrationStore(t)
-	addr := freeTCPAddr(t)
+	ln := listenLocal(t)
+	addr := ln.Addr().String()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
 		Addr:        addr,
+		Listener:    ln,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -198,22 +191,10 @@ func TestIntegration_OIDCSessionOfflineAndPolicyHotReload(t *testing.T) {
 		PolicyFile: polFile,
 	})
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer scancel()
-		_ = srv.Shutdown(sctx)
-	})
+	startDaemon(t, srv)
 
 	baseURL := "http://" + addr
-	require.Eventually(t, func() bool {
-		resp, err := http.Get(baseURL + "/ui/health")
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	}, 3*time.Second, 25*time.Millisecond)
+	waitHealthy(t, http.DefaultClient, baseURL+"/ui/health")
 
 	// Shut down mock OIDC server now — cached JWKS must keep working!
 	oidcIssuer.srv.Close()
@@ -324,14 +305,17 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 
 	oidcIssuer := startOIDCTestIssuer(t)
 	store := openIntegrationStore(t)
-	httpAddr := freeTCPAddr(t)
-	mtlsAddr := freeTCPAddr(t)
+	httpLn := listenLocal(t)
+	httpAddr := httpLn.Addr().String()
+	mtlsLn := listenLocal(t)
+	mtlsAddr := mtlsLn.Addr().String()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
 		Addr:        httpAddr,
+		Listener:    httpLn,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -348,14 +332,10 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 			ClientCAFile: agentCAFile,
 			SANSuffix:    ".agents.example.com",
 		},
+		MTLSListener: mtlsLn,
 	})
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer scancel()
-		_ = srv.Shutdown(sctx)
-	})
+	startDaemon(t, srv)
 
 	// Prepare agent mTLS client
 	agentCert, agentKey := makeIntLeaf(t, agentCA, agentCAKey, "agent-example", []string{"agent-example.agents.example.com"}, nil, x509.ExtKeyUsageClientAuth)
@@ -372,14 +352,7 @@ func TestIntegration_MTLSAgentListenerAndNotificationStream(t *testing.T) {
 		},
 	}
 
-	require.Eventually(t, func() bool {
-		r, err := agentClient.Get("https://" + mtlsAddr + "/ui/health")
-		if err != nil {
-			return false
-		}
-		r.Body.Close()
-		return r.StatusCode == http.StatusOK
-	}, 3*time.Second, 25*time.Millisecond)
+	waitHealthy(t, agentClient, "https://"+mtlsAddr+"/ui/health")
 
 	// Alice joins #general and subscribes to /notifications/subscribe via OIDC JWT
 	aliceJWT := oidcIssuer.sign(t, "sub-alice", "alice", "sharkfin-client", nil)
@@ -480,12 +453,14 @@ func TestIntegration_WatchesAndNotifyEndpointsWithPolicy(t *testing.T) {
 	_, err = store.CreateChannel("ops-only", false, nil, "channel")
 	require.NoError(t, err)
 
-	httpAddr := freeTCPAddr(t)
+	httpLn := listenLocal(t)
+	httpAddr := httpLn.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
 		Addr:        httpAddr,
+		Listener:    httpLn,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -497,21 +472,9 @@ func TestIntegration_WatchesAndNotifyEndpointsWithPolicy(t *testing.T) {
 		PolicyFile: polFile,
 	})
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer scancel()
-		_ = srv.Shutdown(sctx)
-	})
+	startDaemon(t, srv)
 
-	require.Eventually(t, func() bool {
-		r, err := http.Get("http://" + httpAddr + "/ui/health")
-		if err != nil {
-			return false
-		}
-		r.Body.Close()
-		return r.StatusCode == http.StatusOK
-	}, 3*time.Second, 25*time.Millisecond)
+	waitHealthy(t, http.DefaultClient, "http://"+httpAddr+"/ui/health")
 
 	aliceJWT := oidcIssuer.sign(t, "sub-alice", "alice", "sharkfin-client", nil)
 	doReq := func(method, path, body string) *http.Response {
@@ -592,12 +555,14 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 
 	oidcIssuer := startOIDCTestIssuer(t)
 	store := openIntegrationStore(t)
-	httpAddr := freeTCPAddr(t)
+	httpLn := listenLocal(t)
+	httpAddr := httpLn.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	srv, err := pkgdaemon.NewServerWithConfig(ctx, pkgdaemon.ServerConfig{
 		Addr:        httpAddr,
+		Listener:    httpLn,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -609,21 +574,9 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 		PolicyFile: polFile,
 	})
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer scancel()
-		_ = srv.Shutdown(sctx)
-	})
+	startDaemon(t, srv)
 
-	require.Eventually(t, func() bool {
-		r, err := http.Get("http://" + httpAddr + "/ui/health")
-		if err != nil {
-			return false
-		}
-		r.Body.Close()
-		return r.StatusCode == http.StatusOK
-	}, 3*time.Second, 25*time.Millisecond)
+	waitHealthy(t, http.DefaultClient, "http://"+httpAddr+"/ui/health")
 
 	aliceJWT := oidcIssuer.sign(t, "sub-alice", "alice", "sharkfin-client", nil)
 	bobJWT := oidcIssuer.sign(t, "sub-bob", "bob", "sharkfin-client", nil)

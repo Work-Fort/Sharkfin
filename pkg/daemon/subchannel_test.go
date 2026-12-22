@@ -142,23 +142,23 @@ func TestSubChannelCreate_PrivateVisibilityAndPolicy(t *testing.T) {
 	rest.SetPolicy(polRel)
 
 	// Public sub-channel under a private parent must be rejected.
-	_, err = executeChannelCreate(store, polRel, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "secrets", true, true, "ops", nil)
+	_, err = executeChannelCreate(store, polRel, nil, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "secrets", true, true, "ops", nil, "")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cannot be public")
 
 	// Omitting public under private parent inherits public=false.
-	subPriv, err := executeChannelCreate(store, polRel, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "audit", false, false, "ops", nil)
+	subPriv, err := executeChannelCreate(store, polRel, nil, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "audit", false, false, "ops", nil, "")
 	require.NoError(t, err)
 	require.Equal(t, "ops-audit", subPriv.Name)
 	require.False(t, subPriv.Public)
 
 	// Bob lacks manage permission on parent sharkfin -> denied even if he tries to create a child.
-	_, err = executeChannelCreate(store, polRel, auth.Identity{ID: bob.AuthID, Username: "bob"}, bob, "debug", true, true, "sharkfin", nil)
+	_, err = executeChannelCreate(store, polRel, nil, auth.Identity{ID: bob.AuthID, Username: "bob"}, bob, "debug", true, true, "sharkfin", nil, "")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "permission denied")
 
 	// Alice manages sharkfin* -> succeeds even if already prefixed ("sharkfin-ci").
-	subPub, err := executeChannelCreate(store, polRel, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "sharkfin-ci", true, true, "sharkfin", nil)
+	subPub, err := executeChannelCreate(store, polRel, nil, auth.Identity{ID: alice.AuthID, Username: "alice"}, alice, "sharkfin-ci", true, true, "sharkfin", nil, "")
 	require.NoError(t, err)
 	require.Equal(t, "sharkfin-ci", subPub.Name)
 	require.Equal(t, "ci", subPub.DisplayName)

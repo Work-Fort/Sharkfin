@@ -89,7 +89,8 @@ func executeChannelVisibility(
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}
 	}
 	if hub != nil {
-		hub.BroadcastChannelVisibility(ch.ID, ch.UUID, ch.Name, *public, store)
+		ch.Public = *public
+		hub.BroadcastChannelUpdated(ch, true, store)
 	}
 	return res, nil
 }

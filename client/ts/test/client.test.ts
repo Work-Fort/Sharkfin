@@ -462,6 +462,33 @@ describe("SharkfinClient", () => {
     expect(events).toEqual([updated]);
   });
 
+  it("setChannelTeam sends channel_set_team and myTeams reads capabilities", async () => {
+    const team = { id: "tm_1", slug: "core", name: "Core Team" };
+    const seen: unknown[] = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        seen.push([req.type, req.d]);
+        const d =
+          req.type === "capabilities"
+            ? { permissions: ["history"], teams: [team] }
+            : { id: 4, uuid: "u-4", name: "ops", ...(req.d.team ? { team } : {}) };
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    expect(await client.setChannelTeam("ops", "core")).toEqual({ id: 4, uuid: "u-4", name: "ops", team });
+    expect(await client.setChannelTeam("ops", "")).toEqual({ id: 4, uuid: "u-4", name: "ops" });
+    expect(await client.myTeams()).toEqual([team]);
+    expect(seen.slice(0, 2)).toEqual([
+      ["channel_set_team", { channel: "ops", team: "core" }],
+      ["channel_set_team", { channel: "ops", team: "" }],
+    ]);
+  });
+
   it("channels carries aliases and channel.aliases push is emitted camelCased", async () => {
     const url = await startServer((ws) => {
       ws.once("message", (data) => {

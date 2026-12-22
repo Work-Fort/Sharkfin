@@ -150,52 +150,27 @@ func startTestServer(t *testing.T) *testEnv {
 
 	jwks := startJWKSStub(t)
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find free port: %v", err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-
 	store, err := sqlite.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 
-	ctx := context.Background()
-	bus := domain.NewEventBus()
-	srv, err := pkgdaemon.NewServer(ctx, addr, store, 20*time.Second, "", bus, "test", jwks.passportURL(), "")
+	ln := listenLocal(t)
+	addr := ln.Addr().String()
+	srv, err := pkgdaemon.NewServerWithConfig(context.Background(), pkgdaemon.ServerConfig{
+		Addr:        addr,
+		Listener:    ln,
+		Store:       store,
+		PongTimeout: 20 * time.Second,
+		Bus:         domain.NewEventBus(),
+		Version:     "test",
+		PassportURL: jwks.passportURL(),
+	})
 	if err != nil {
 		t.Fatalf("create server: %v", err)
 	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		if err := srv.Start(); err != nil && err != http.ErrServerClosed {
-			errCh <- err
-		}
-	}()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			break
-		}
-		select {
-		case err := <-errCh:
-			t.Fatalf("server start failed: %v", err)
-		default:
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	t.Cleanup(func() {
-		shutCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer shutCancel()
-		srv.Shutdown(shutCtx)
-	})
+	startDaemon(t, srv)
+	waitHealthy(t, http.DefaultClient, "http://"+addr+"/ui/health")
 
 	return &testEnv{t: t, srv: srv, addr: addr, jwks: jwks}
 }

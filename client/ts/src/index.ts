@@ -9,6 +9,8 @@ export type {
   NotifyLevel,
   ChannelRenamed,
   ChannelUpdated,
+  ChannelTeam,
+  ChannelTeamResult,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -51,15 +50,6 @@ type healthEnv struct {
 	chID   int64
 }
 
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	require.NoError(t, err)
-	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
-	return addr
-}
-
 func newHealthEnv(t *testing.T, mutate func(*ServerConfig)) *healthEnv {
 	t.Helper()
 	raw, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
@@ -81,9 +71,11 @@ func newHealthEnv(t *testing.T, mutate func(*ServerConfig)) *healthEnv {
 	env.chID, err = store.CreateChannel("lobby", true, []string{env.ids["kazw"].ID, env.ids["bob"].ID}, "channel")
 	require.NoError(t, err)
 
-	addr := freeAddr(t)
+	ln := listenLocal(t)
+	addr := ln.Addr().String()
 	cfg := ServerConfig{
 		Addr:        addr,
+		Listener:    ln,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -95,22 +87,10 @@ func newHealthEnv(t *testing.T, mutate func(*ServerConfig)) *healthEnv {
 	}
 	srv, err := NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-	})
+	startDaemon(t, srv)
 	env.srv = srv
 	env.base = "http://" + addr
-	require.Eventually(t, func() bool {
-		resp, err := http.Get(env.base + "/ui/health")
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		return true
-	}, 5*time.Second, 20*time.Millisecond)
+	waitHealthy(t, http.DefaultClient, env.base+"/ui/health")
 	return env
 }
 

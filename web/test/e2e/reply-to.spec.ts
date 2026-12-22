@@ -86,6 +86,7 @@ test('answers to a question asked with reply_to mention the reply_to targets', a
   );
   await open(page, channel, tokens().answerer);
   await page.locator('.sf-question').last().getByRole('button', { name: 'A: Yes' }).click();
+  await page.locator('.sf-question').last().getByRole('button', { name: 'Send now' }).click();
   await expect(message(page, `@flow @${user('answerer')} Answer to #${channel}#${q.seq}: A - Yes`)).toBeVisible();
 });
 
