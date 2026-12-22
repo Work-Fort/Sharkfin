@@ -137,6 +137,17 @@ func NewDaemonCmd(version string) *cobra.Command {
 				}
 			}
 
+			var extraOIDC []auth.OIDCConfig
+			if issuersFile := viper.GetString("oidc-issuers-file"); issuersFile != "" {
+				if oidcCfg == nil {
+					return fmt.Errorf("--oidc-issuers-file requires --oidc-issuer")
+				}
+				extraOIDC, err = auth.LoadIssuersFile(issuersFile, config.GlobalPaths.StateDir)
+				if err != nil {
+					return fmt.Errorf("--oidc-issuers-file: %w", err)
+				}
+			}
+
 			var mtlsCfg *auth.MTLSConfig
 			if mtlsAddr != "" {
 				mtlsCfg = &auth.MTLSConfig{
@@ -210,6 +221,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				PassportURL:               passportURL,
 				UIDir:                     viper.GetString("ui-dir"),
 				OIDC:                      oidcCfg,
+				ExtraOIDC:                 extraOIDC,
 				SessionTTL:                sessionTTL,
 				PolicyFile:                viper.GetString("policy-file"),
 				MTLS:                      mtlsCfg,
@@ -298,6 +310,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"oidc-audiences", "", "Comma-separated list of additional allowed OIDC token audiences"},
 		{"oidc-redirect-url", "", "Explicit OIDC callback URL (defaults to request host + /auth/callback)"},
 		{"oidc-ca-cert", "", "Path to PEM CA bundle for OIDC provider HTTPS calls"},
+		{"oidc-issuers-file", "", "Path to HuJSON file listing additional OIDC issuers, such as one for outside testers"},
 		{"jwks-cache-file", "", "Path to disk-cached OIDC discovery and JWKS JSON"},
 		{"session-ttl", "720h", "Persistent session token lifetime (e.g. 720h for 30 days)"},
 		{"policy-file", "", "Path to HuJSON policy file for groups and channel ACLs"},

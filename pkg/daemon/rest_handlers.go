@@ -153,7 +153,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 		effectiveGroups = caller.Groups
 	}
 
-	rawToken, expiresAt, err := h.sessions.Create(identity.ID, caller.AuthMethod, effectiveGroups)
+	rawToken, expiresAt, err := h.sessions.CreateFor(caller, identity.ID, effectiveGroups)
 	if err != nil {
 		log.Error("rest: create session", "err", err)
 		http.Error(w, "create session failed", http.StatusInternalServerError)
