@@ -9,23 +9,20 @@ import { getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
 import { Show, createEffect, createSignal, onSettled } from 'solid-js';
-import { useAuth } from './lib/hooks';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { syncMfeBusyAttribute } from './lib/rollout';
 import { acquireSoundListener } from './lib/sound-listener';
 
 /**
- * The signed-in username in module-federation mode. Sharkfin's own session is
- * authoritative; the host's `@workfort/auth` user only fills the gap until it
- * resolves (Scope never initialises that singleton, so it is usually null).
+ * The signed-in username in module-federation mode, from Sharkfin's own session
+ * (`/api/v1/auth/session`). Empty until that resolves.
  */
 function useMfUsername() {
-  const { user } = useAuth();
   onSettled(() => {
     void ensureSessionIdentity();
   });
-  return () => sessionUsername() || user()?.username || '';
+  return sessionUsername;
 }
 
 /**
@@ -152,6 +149,7 @@ function SidebarLoaded() {
     <>
       <ChannelSidebar
         channels={channels.channels()}
+        myTeams={channels.myTeams?.()}
         dms={channels.dms()}
         unreads={unread.unreads()}
         users={users.users()}

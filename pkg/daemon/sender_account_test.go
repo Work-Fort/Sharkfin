@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,4 +86,38 @@ func TestIdempotentRetryKeepsAccount(t *testing.T) {
 		require.JSONEq(t, first, string(resp.Metadata))
 	}
 	require.JSONEq(t, first, *e.stored()["once"])
+}
+
+// hold_target is stored only when the send or question carries it, and a bad
+// one refuses the send.
+func TestSendRecordsHoldTarget(t *testing.T) {
+	e := newMetadataEnv(t)
+	e.publish(`{"model":"m1","hold_target":"worker:wkr_other"}`)
+	const own = `{"model":"m2","hold_target":"worker:wkr_wi_1234abcd"}`
+	bad := []string{"wkr_1", "team:x", "worker:", "worker:*", "agent:" + strings.Repeat("x", 129)}
+	paths := e.askPaths()
+	for name, send := range e.sendPaths() {
+		paths[name+"-send"] = func(body, sender string) string {
+			if sender != "" {
+				sender = `{"sender_metadata":` + sender + `}`
+			}
+			return send(body, sender)
+		}
+	}
+	require.Len(t, paths, 5)
+	for name, post := range paths {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, post(name+"-own", own))
+			require.Empty(t, post(name+"-none", ""))
+			require.Empty(t, post(name+"-without", `{"model":"m3"}`))
+			for _, v := range bad {
+				require.Contains(t, post(name+"-bad", `{"hold_target":"`+v+`"}`), "hold_target", v)
+			}
+			got := e.storedSender()
+			require.JSONEq(t, own, got[name+"-own"])
+			require.JSONEq(t, `{"model":"m1"}`, got[name+"-none"])
+			require.JSONEq(t, `{"model":"m3"}`, got[name+"-without"])
+			require.NotContains(t, got, name+"-bad")
+		})
+	}
 }

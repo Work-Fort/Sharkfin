@@ -1,6 +1,6 @@
 // The host page of the Scope module-federation tests. It imitates Scope's shell: it loads the
-// Voidable theme, registers @voidable/ui eagerly, shares an *uninitialised* @workfort/auth singleton
-// (as Scope does), and mounts the chat and sidebar from the real remoteEntry.js.
+// Voidable theme, registers @voidable/ui eagerly, shares nothing else, and mounts the
+// chat and sidebar from the real remoteEntry.js.
 import { expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -31,7 +31,7 @@ export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..'
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
 /** An older Scope's Voidable, which Chat runs on until Scope upgrades. */
 const OLD_VOIDABLE = '0.28';
-/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.52.0). */
+/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.55.0). */
 const SCOPE_VOIDABLE = '0.48';
 type VoidableVersion = typeof OLD_VOIDABLE | typeof SCOPE_VOIDABLE;
 const themeDir = (v: VoidableVersion) => join(WEB_ROOT, 'node_modules', '@voidable', `theme-${v}`, 'dist');
@@ -118,25 +118,10 @@ function hostHtml(old: boolean, muted: boolean): string {
       }
     };
     ${muted ? "// Scope's mute toggle or quiet hours.\n    window.__WORKFORT_NOTIFICATIONS_MUTED__ = true;\n    document.documentElement.dataset.notificationsMuted = 'true';" : ''}
-    // Scope shares @workfort/auth but never calls init(), so getUser() is null.
-    const auth = {
-      getAuthClient: () => ({
-        getUser: () => null, getSession: () => null, isAuthenticated: false,
-        on() {}, off() {}, init: async () => {}, refresh: async () => {}, logout: async () => {},
-      }),
-    };
     ${old ? "await import('/host-assets/voidable.js');" : ''}
     await import('${BFF}/ui/${voidableChunk()}');
     const container = await import('${BFF}/ui/remoteEntry.js');
-    await container.init({
-      '@workfort/auth': {
-        '0.1.1': {
-          version: '0.1.1', from: 'scope', loaded: true, scope: ['default'],
-          get: () => Promise.resolve(() => auth),
-          shareConfig: { singleton: true, requiredVersion: '^0.1.1' },
-        },
-      },
-    });
+    await container.init({});
     const remote = (await container.get('./index'))();
     window.__sharkfinRemote = remote;
     remote.mount(document.getElementById('chat'), { connected: true, route: '/chat' });
@@ -156,7 +141,7 @@ export interface HostOptions {
   oldTheme?: boolean;
   /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
   oldVoidable?: boolean;
-  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.52.0 A2UI package. */
+  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.55.0 A2UI package. */
   scopeVoidable?: boolean;
   /** A Scope with notifications muted: sets window.__WORKFORT_NOTIFICATIONS_MUTED__ before mounting. */
   notificationsMuted?: boolean;

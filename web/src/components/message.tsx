@@ -106,6 +106,9 @@ interface MessageProps {
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
+  /** Mentioned names that can't read the channel; set only for the sender. */
+  unreadableMentions?: string[];
+  isDM?: boolean;
   /** The sender supplied `mentions`; mention-like body text does not count. */
   mentionsExplicit?: boolean;
   reactions?: ReactionGroup[];
@@ -140,6 +143,12 @@ interface MessageProps {
   /** Per-item state of a checklist card (history or the a2ui.checklist_updated push). */
   checklistState?: ChecklistItemState[];
   onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
+}
+
+function formatUnreadableMentions(names: string[], where: string): string {
+  const people = names.map((n) => `@${n}`);
+  const list = people.length > 1 ? `${people.slice(0, -1).join(', ')} and ${people.at(-1)}` : people[0];
+  return `${list} can't read ${where} and ${people.length > 1 ? "weren't" : "wasn't"} notified.`;
 }
 
 export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
@@ -731,6 +740,13 @@ export function Message(props: MessageProps) {
             renderCode={renderEntityCode}
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
+        </Show>
+        <Show when={props.unreadableMentions?.length ? props.unreadableMentions : undefined}>
+          {(names) => (
+            <div class="sf-msg__unreadable" role="status">
+              {formatUnreadableMentions(names(), props.isDM ? 'this conversation' : `#${props.channel ?? ''}`)}
+            </div>
+          )}
         </Show>
         <Show when={(props.reactions?.length ?? 0) > 0}>
           <void-reaction-bar class="sf-msg__reactions">

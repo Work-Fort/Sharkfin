@@ -1,24 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, getOwner, onCleanup } from 'solid-js';
-import { getAuthClient, type User } from '@workfort/auth';
-
-/** Tracks the signed-in user exposed by the host shell's shared @workfort/auth singleton. */
-export function useAuth() {
-  const client = getAuthClient();
-  const [user, setUser] = createSignal<User | null>(client.getUser());
-  const isAuthenticated = () => user() !== null;
-
-  const onChange = (u: User | null) => setUser(u);
-  const onLogout = () => setUser(null);
-  client.on('change', onChange);
-  client.on('logout', onLogout);
-  onCleanup(() => {
-    client.off('change', onChange);
-    client.off('logout', onLogout);
-  });
-
-  return { user, isAuthenticated };
-}
 
 /** Signal-backed permission set for gating UI affordances from Sharkfin capabilities. */
 export function usePermissions(initial: string[] = []) {

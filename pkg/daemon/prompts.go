@@ -174,13 +174,20 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if base, err = domain.ApplyReplyToForSender(p.store, base, req.ReplyTo, identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	view, err := newDirectoryView(p.store, p.policy, caller, identity.ID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	if base, err = (&handleService{store: p.store}).limitReplyTo(view, base); err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
 	metaStr, err := domain.PromptMetadata(base, prompt)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
 	metadata := &metaStr
 
-	mentionIDs, mentionUsernames := resolveMentions(p.store, ch.ID, identity.ID, body)
+	mentionIDs, mentionUsernames := resolveMentionsFor(p.store, view.allowing(prompt.For...), ch.ID, identity.ID, body)
 	sent, err := p.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
 		IdentityID:         identity.ID,
@@ -256,12 +263,16 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	}
 
 	summary := domain.AnswerSummary(prompt, choices, other)
-	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, summary)
+	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.AnswerText(prompt, choices, other))
 	metadata, err := answerMetadata(sender, msg, choices, other)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
-	mentionIDs, mentionUsernames := resolveMentions(p.store, ch.ID, identity.ID, body)
+	view, err := newDirectoryView(p.store, p.policy, caller, identity.ID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	mentionIDs, mentionUsernames := resolveMentionsFor(p.store, view.allowing(replyNames(msg)...), ch.ID, identity.ID, body)
 	resp, sent, err := p.store.AnswerPrompt(domain.NewPromptAnswer{
 		MessageID:           msg.ID,
 		Kind:                prompt.Kind,
@@ -318,6 +329,11 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	return &answerResult{
 		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID, Summary: summary, Response: resp,
 	}, 0, nil
+}
+
+// replyNames are the names a reply to msg starts with.
+func replyNames(msg *domain.Message) []string {
+	return append(domain.ParseReplyToPtr(msg.Metadata), msg.From)
 }
 
 // senderSnapshot returns message metadata holding only sender_metadata: raw,
@@ -487,8 +503,12 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	if resolvedBy == "" {
 		return bad("resolved_by is required")
 	}
-	actor, err := p.store.GetIdentityByUsername(resolvedBy)
+	view, err := newDirectoryView(p.store, p.policy, caller, identity.ID)
 	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	actor, err := p.store.GetIdentityByUsername(resolvedBy)
+	if err != nil || (view.limited() && !view.sees(*actor) && !p.canResolvePrompt(caller, identity)) {
 		return bad("unknown user %q in resolved_by", resolvedBy)
 	}
 	summary := strings.TrimSpace(req.Summary)
@@ -553,7 +573,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		if err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
-		mentionIDs, mentionUsernames = resolveMentions(p.store, ch.ID, identity.ID, body)
+		mentionIDs, mentionUsernames = resolveMentionsFor(p.store, view.allowing(append(replyNames(msg), actor.Username)...), ch.ID, identity.ID, body)
 		reply = &domain.NewMessage{
 			ChannelID:          ch.ID,
 			IdentityID:         identity.ID,

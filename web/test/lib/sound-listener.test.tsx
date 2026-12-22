@@ -48,10 +48,6 @@ vi.mock('../../src/lib/session-identity', () => ({
   resetSessionIdentity: () => setSessionUser(''),
 }));
 
-vi.mock('../../src/lib/hooks', () => ({
-  useAuth: () => ({ user: () => null, isAuthenticated: () => false }),
-}));
-
 const [channelList] = createSignal([
   { name: 'general', public: true, member: true, notifyLevel: 'all' },
 ]);

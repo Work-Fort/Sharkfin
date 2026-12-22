@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -264,22 +265,22 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // channelResp is the metadata-only JSON shape of a channel shared by
 // GET /api/v1/channels and GET /api/v1/channels/{channel}.
 type channelResp struct {
-	ID          int64        `json:"id"`
-	UUID        string       `json:"uuid"`
-	Name        string       `json:"name"`
-	DisplayName string       `json:"display_name,omitempty"`
-	ParentID    *int64       `json:"parent_id,omitempty"`
-	ParentUUID  string       `json:"parent_uuid,omitempty"`
-	ParentName  string       `json:"parent_name,omitempty"`
-	Public      bool         `json:"public"`
-	Member      bool         `json:"member"`
-	NotifyLevel string       `json:"notify_level,omitempty"`
-	Archived    bool         `json:"archived"`
-	ArchivedAt  string       `json:"archived_at,omitempty"`
-	ArchivedBy  string       `json:"archived_by,omitempty"`
-	Starred     bool         `json:"starred,omitempty"`
-	Aliases     []string     `json:"aliases,omitempty"`
-	Team        *channelTeam `json:"team,omitempty"`
+	ID          int64                   `json:"id"`
+	UUID        string                  `json:"uuid"`
+	Name        string                  `json:"name"`
+	DisplayName string                  `json:"display_name,omitempty"`
+	ParentID    *int64                  `json:"parent_id,omitempty"`
+	ParentUUID  string                  `json:"parent_uuid,omitempty"`
+	ParentName  string                  `json:"parent_name,omitempty"`
+	Public      bool                    `json:"public"`
+	Member      bool                    `json:"member"`
+	NotifyLevel string                  `json:"notify_level,omitempty"`
+	Archived    bool                    `json:"archived"`
+	ArchivedAt  string                  `json:"archived_at,omitempty"`
+	ArchivedBy  string                  `json:"archived_by,omitempty"`
+	Starred     bool                    `json:"starred,omitempty"`
+	Aliases     []string                `json:"aliases,omitempty"`
+	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 }
 
 func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
@@ -484,7 +485,7 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 	var req struct {
 		Name   *string `json:"name"`
 		Public *bool   `json:"public"`
-		Team   *string `json:"team"`
+		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -797,7 +798,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		writeCardError(w, err)
 		return
 	}
-	if metadataStr, err = applyCardFor(h.store, metadataStr, req.For); err != nil {
+	view := h.directoryViewFor(w, caller, identity)
+	if view == nil {
+		return
+	}
+	if metadataStr, err = applyCardFor(h.store, view, metadataStr, req.For); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -805,20 +810,29 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if metadataStr, err = h.handles().limitReplyTo(view, metadataStr); err != nil {
+		log.Error("rest: limit reply_to", "err", err)
+		http.Error(w, "send message failed", http.StatusInternalServerError)
+		return
+	}
 	metadataStr = stampCardReaders(metadataStr, identity)
 
 	sentAt := time.Now()
 	var mentionIDs, mentionUsernames, unresolved []string
 	if explicitMentions {
-		mentionIDs, mentionUsernames, unresolved, err = resolveMentionList(h.store, mentionNames)
+		mentionIDs, mentionUsernames, unresolved, err = h.handles().resolveMentionList(view, mentionNames)
 		if err != nil {
 			log.Error("rest: resolve mentions", "err", err)
 			http.Error(w, "send message failed", http.StatusInternalServerError)
 			return
 		}
 	} else {
-		mentionIDs, mentionUsernames = resolveMentions(h.store, ch.ID, identity.ID, req.Body)
+		mentionIDs, mentionUsernames = resolveMentionsFor(h.store, view, ch.ID, identity.ID, req.Body)
 		mentionNames = mentionCandidates(req.Body)
+	}
+	notes := mentionNotes{
+		unresolved: unresolved,
+		unreadable: h.handles().unreadableMentions(view, identity, ch, mentionNames),
 	}
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
@@ -860,7 +874,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			sentAt = stored.CreatedAt
 		}
 		if sent.Duplicate {
-			h.writeSentMessage(w, r, http.StatusOK, ch, stored, unresolved)
+			h.writeSentMessage(w, r, http.StatusOK, ch, stored, notes)
 			return
 		}
 	}
@@ -885,7 +899,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		}
 		h.hub.recordMessage(transportREST)
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
-		h.handles().WarnUnattended(ch, identity.Username, mentionNames)
+		h.handles().WarnUnattended(ch, view, identity.Username, mentionNames)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
 			Type: domain.EventMessageNew,
@@ -919,11 +933,17 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		Metadata:    metadataStr,
 		Attachments: attachments,
 		CreatedAt:   sentAt,
-	}, unresolved)
+	}, notes)
+}
+
+// mentionNotes tells the sender which mentions reached nobody.
+type mentionNotes struct {
+	unresolved []string // match nobody (explicit lists only)
+	unreadable []string // can't read the channel
 }
 
 // writeSentMessage writes the send-message response for m.
-func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, unresolved []string) {
+func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, notes mentionNotes) {
 	var metadata json.RawMessage
 	if m.Metadata != nil {
 		metadata = json.RawMessage(*m.Metadata)
@@ -939,8 +959,11 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 	if len(m.Attachments) > 0 {
 		resp["attachments"] = h.media.attachmentViews(r.Context(), m.Attachments)
 	}
-	if len(unresolved) > 0 {
-		resp["unresolved_mentions"] = unresolved
+	if len(notes.unresolved) > 0 {
+		resp["unresolved_mentions"] = notes.unresolved
+	}
+	if len(notes.unreadable) > 0 {
+		resp["unreadable_mentions"] = notes.unreadable
 	}
 	writeJSON(w, status, resp)
 }

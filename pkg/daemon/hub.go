@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -600,11 +601,13 @@ func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store d
 		data, _ := json.Marshal(wsEnvelope{
 			Type: domain.EventChannelUpdated,
 			D: channelUpdatedEvent{
-				ID:     ch.ID,
-				UUID:   ch.UUID,
-				Name:   ch.Name,
-				Public: ch.Public,
-				Team:   newTeamView(dir, polRel, to).team(ch.TeamID),
+				ID: ch.ID,
+				ChannelUpdated: &sharkfinv1.ChannelUpdated{
+					Uuid:   ch.UUID,
+					Name:   ch.Name,
+					Public: &ch.Public,
+					Team:   newTeamView(dir, polRel, to).team(ch.TeamID),
+				},
 			},
 		})
 		return data

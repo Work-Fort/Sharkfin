@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach } from 'vitest';
-import { formatVideoTime, insertAtSelection, loadNote, saveNote, clearNote, MAX_NOTE_BYTES, noteBytes, noteLimit } from '../../src/lib/question-note';
+import { formatVideoTime, insertAtSelection, loadNote, saveNote, clearNote, MAX_NOTE_BYTES, noteBytes, noteLimit, isSendKey } from '../../src/lib/question-note';
 import { resetDrafts } from '../../src/lib/drafts';
 
 describe('formatVideoTime', () => {
@@ -69,5 +69,15 @@ describe('note limit', () => {
     expect(over.over).toBe(true);
     expect(over.left).toBe(-1);
     expect(noteLimit('é'.repeat(MAX_NOTE_BYTES / 2 + 1)).over).toBe(true);
+  });
+});
+
+describe('isSendKey', () => {
+  const key = (init: KeyboardEventInit) => isSendKey(new KeyboardEvent('keydown', { key: 'Enter', ...init }));
+  it('Enter sends; Shift+Enter and an IME\'s Enter do not', () => {
+    expect(key({})).toBe(true);
+    expect(key({ shiftKey: true })).toBe(false);
+    expect(key({ isComposing: true })).toBe(false);
+    expect(key({ key: 'a' })).toBe(false);
   });
 });

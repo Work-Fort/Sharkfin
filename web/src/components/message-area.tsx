@@ -21,6 +21,10 @@ export interface EphemeralRow {
 
 interface MessageAreaProps {
   channel?: string;
+  /** The channel is a direct message, so its name means nothing to people. */
+  isDM?: boolean;
+  /** Mentions that can't read the channel, by ID of a message you just sent. */
+  unreadableMentions?: ReadonlyMap<number, string[]>;
   messages: Msg[];
   knownUsers?: ReadonlySet<string>;
   /** Live user records, for the cards of senders and mentioned users. */
@@ -827,6 +831,8 @@ export function MessageArea(props: MessageAreaProps) {
                     sentAt={row().sentAt}
                     continuation={isContinuation()}
                     mentions={row().mentions}
+                    unreadableMentions={row().id != null ? props.unreadableMentions?.get(row().id!) : undefined}
+                    isDM={props.isDM}
                     mentionsExplicit={hasExplicitMentions(row())}
                     reactions={row().reactions}
                     canReact={props.canReact}

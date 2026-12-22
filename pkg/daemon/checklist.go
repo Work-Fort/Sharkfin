@@ -103,9 +103,14 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 	// Resolve mentions before the store transaction (Build runs inside it
 	// and must not query the store). The counts in the body do not change
 	// who is mentioned.
+	view, err := newDirectoryView(p.store, p.policy, caller, identity.ID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	view = view.allowing(replyNames(msg)...)
 	type mentions struct{ ids, usernames []string }
 	resolve := func(body string) mentions {
-		ids, names := resolveMentions(p.store, ch.ID, identity.ID, body)
+		ids, names := resolveMentionsFor(p.store, view, ch.ID, identity.ID, body)
 		return mentions{ids, names}
 	}
 	replyMention := domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata))
@@ -236,7 +241,11 @@ func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.I
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
-	mentionIDs, mentionUsernames := resolveMentions(p.store, ch.ID, identity.ID, body)
+	view, err := newDirectoryView(p.store, p.policy, caller, identity.ID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	mentionIDs, mentionUsernames := resolveMentionsFor(p.store, view.allowing(replyNames(msg)...), ch.ID, identity.ID, body)
 	sent, err := p.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
 		IdentityID:         identity.ID,

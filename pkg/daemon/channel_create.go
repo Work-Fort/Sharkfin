@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
@@ -14,15 +16,15 @@ import (
 )
 
 type channelCreateResult struct {
-	ID          int64        `json:"id"`
-	UUID        string       `json:"uuid"`
-	Name        string       `json:"name"`
-	DisplayName string       `json:"display_name,omitempty"`
-	Public      bool         `json:"public"`
-	ParentID    *int64       `json:"parent_id,omitempty"`
-	ParentUUID  string       `json:"parent_uuid,omitempty"`
-	ParentName  string       `json:"parent_name,omitempty"`
-	Team        *channelTeam `json:"team,omitempty"`
+	ID          int64                   `json:"id"`
+	UUID        string                  `json:"uuid"`
+	Name        string                  `json:"name"`
+	DisplayName string                  `json:"display_name,omitempty"`
+	Public      bool                    `json:"public"`
+	ParentID    *int64                  `json:"parent_id,omitempty"`
+	ParentUUID  string                  `json:"parent_uuid,omitempty"`
+	ParentName  string                  `json:"parent_name,omitempty"`
+	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 }
 
 func executeChannelCreate(
@@ -52,9 +54,16 @@ func executeChannelCreate(
 
 	memberIDs := []string{creator.ID}
 	seenIDs := map[string]bool{creator.ID: true}
+	var view *directoryView
+	if len(memberUsernames) > 0 {
+		var err error
+		if view, err = newDirectoryView(store, polRel, caller, creator.ID); err != nil {
+			return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}
+		}
+	}
 	for _, m := range memberUsernames {
-		ident, err := store.GetIdentityByUsername(m)
-		if err != nil {
+		ident := view.find(store, m)
+		if ident == nil {
 			return nil, &channelRenameError{status: http.StatusBadRequest, message: fmt.Sprintf("user not found: %s", m)}
 		}
 		if ident.IsDeactivated() {

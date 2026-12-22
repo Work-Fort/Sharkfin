@@ -161,6 +161,9 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   const [hasMore, setHasMore] = createSignal(false);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [detachedFromTail, setDetachedFromTail] = createSignal(false);
+  // Mentions in messages sent from this page that can't read the channel, by
+  // message ID. Only the send reply has them, so a reload drops them.
+  const [unreadableMentions, setUnreadableMentions] = createSignal<ReadonlyMap<number, string[]>>(new Map());
   const pendingFallbackTimers = new Set<ReturnType<typeof setTimeout>>();
   const inFlightReactions = new Set<string>();
   let fetchSeq = 0;
@@ -414,9 +417,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     if (!ch) return;
     const attachmentIds = opts?.attachmentIds ?? [];
     if (!body.trim() && attachmentIds.length === 0) throw new Error('A message needs text or an attachment.');
-    const msgId = await (attachmentIds.length > 0
-      ? client.sendMessage(ch, body, { attachmentIds })
-      : client.sendMessage(ch, body));
+    const { id: msgId, unreadableMentions: unreadable } = await (attachmentIds.length > 0
+      ? client.sendMessageResult(ch, body, { attachmentIds })
+      : client.sendMessageResult(ch, body));
+    if (unreadable?.length) setUnreadableMentions((prev) => new Map(prev).set(msgId, unreadable));
     if (typeof msgId === 'number' && !listNow.some((m) => m.id === msgId)) {
       const timer = setTimeout(() => {
         pendingFallbackTimers.delete(timer);
@@ -526,6 +530,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     hasMore,
     loadingOlder,
     detachedFromTail,
+    unreadableMentions,
     sendMessage,
     refresh,
     loadOlder,

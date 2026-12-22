@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
+import type { Channel } from '@workfort/sharkfin-client';
 
 export interface ChannelTreeNode {
   channel: Channel;
@@ -68,23 +68,6 @@ export function buildChannelTree(channels: Channel[], searchTerm = ''): ChannelT
   }
 
   return nodes;
-}
-
-/** Aggregates unread and mention counts across a collapsed parent's sub-channels. */
-export function rollupSubchannelUnreads(
-  children: Channel[],
-  unreads: UnreadCount[],
-): { unreadCount: number; mentionCount: number } {
-  let unreadCount = 0;
-  let mentionCount = 0;
-  for (const child of children) {
-    const u = unreads.find((item) => item.channel === child.name);
-    if (u) {
-      unreadCount += u.unreadCount ?? 0;
-      mentionCount += u.mentionCount ?? 0;
-    }
-  }
-  return { unreadCount, mentionCount };
 }
 
 /** Loads persisted collapsed parent channel names from localStorage safely. */

@@ -22,6 +22,12 @@ export function createMockClient() {
     history: vi.fn().mockResolvedValue([]),
     unreadCounts: vi.fn().mockResolvedValue([]),
     sendMessage: vi.fn().mockResolvedValue(1),
+    /** Answers with sendMessage's id, so tests can set and check either one. */
+    sendMessageResult: vi.fn(
+      async (...args: unknown[]): Promise<{ id: number; seq?: number; unreadableMentions?: string[] }> => ({
+        id: await mock.sendMessage(...args),
+      }),
+    ),
     markRead: vi.fn().mockResolvedValue(undefined),
     readCursors: vi.fn().mockResolvedValue({ channel: '', latestMessageId: 0, cursors: [] }),
     renameChannel: vi.fn().mockResolvedValue(undefined),
@@ -86,4 +92,40 @@ export function fakePreferences(initial: Record<string, unknown>) {
     },
   };
   return { bridge, patches, set };
+}
+
+/**
+ * Scope's sound bridge with the per-app mute (`isMuted`, `setMuted`, `onMutedChange`). Like Scope's, it reports a
+ * change only when the value changes, never the current value, and `play` is silent for a muted app.
+ */
+export function fakeSoundBridge(mutedApps: string[] = []) {
+  const muted = new Set(mutedApps);
+  const subscribers = new Set<{ service: string; cb: (muted: boolean) => void }>();
+  const setCalls: [string, boolean][] = [];
+  const played: string[] = [];
+  /** Changes an app's mute, as Scope's Settings does. */
+  const change = (service: string, value: boolean) => {
+    if (muted.has(service) === value) return;
+    if (value) muted.add(service);
+    else muted.delete(service);
+    for (const sub of [...subscribers]) if (sub.service === service) sub.cb(value);
+  };
+  const bridge = Object.freeze({
+    handlesBackground: true,
+    play: (service: string, key: string) => {
+      if (!muted.has(service)) played.push(`${service}:${key}`);
+      return Promise.resolve(true);
+    },
+    isMuted: (service: string) => muted.has(service),
+    setMuted: (service: string, value: boolean) => {
+      setCalls.push([service, value]);
+      change(service, value);
+    },
+    onMutedChange: (service: string, cb: (muted: boolean) => void) => {
+      const sub = { service, cb };
+      subscribers.add(sub);
+      return () => void subscribers.delete(sub);
+    },
+  });
+  return { bridge, change, setCalls, played, subscribers };
 }

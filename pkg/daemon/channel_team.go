@@ -2,11 +2,13 @@
 package daemon
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -17,54 +19,44 @@ import (
 
 const permSetChannelTeam = "set_channel_team"
 
-// The JSON below follows workfort.sharkfin.v1 channel.proto (ChannelTeam,
-// SetChannelTeamRequest, SetChannelTeamResponse, ChannelUpdated and
-// ClientCapabilities), plus the numeric id that existing clients read. Use the
-// generated types once a Proto release has them.
-
-// channelTeam is the team a channel is grouped under.
-type channelTeam struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
-}
-
-type setChannelTeamRequest struct {
-	Channel string  `json:"channel"`
-	Team    *string `json:"team"`
-}
+// These add to the generated workfort.sharkfin.v1 types what existing clients
+// read and the types leave out: the numeric channel id, and empty lists. All of
+// it goes through encoding/json, which gives these messages (only strings, bools
+// and lists) the same field names and order as wire.Marshal.
 
 type channelTeamResult struct {
-	ID   int64        `json:"id"`
-	UUID string       `json:"uuid"`
-	Name string       `json:"name"`
-	Team *channelTeam `json:"team,omitempty"`
+	ID int64 `json:"id"`
+	*sharkfinv1.SetChannelTeamResponse
 }
 
 type channelUpdatedEvent struct {
-	ID     int64        `json:"id"`
-	UUID   string       `json:"uuid"`
-	Name   string       `json:"name"`
-	Public bool         `json:"public"`
-	Team   *channelTeam `json:"team,omitempty"`
+	ID int64 `json:"id"`
+	*sharkfinv1.ChannelUpdated
 }
 
 type clientCapabilities struct {
-	Permissions []string      `json:"permissions"`
-	Teams       []channelTeam `json:"teams"`
+	*sharkfinv1.ClientCapabilities
 }
 
-func newChannelTeam(t *domain.Team) channelTeam {
+// MarshalJSON writes both lists also when they are empty.
+func (c clientCapabilities) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Permissions []string                  `json:"permissions"`
+		Teams       []*sharkfinv1.ChannelTeam `json:"teams"`
+	}{c.GetPermissions(), c.GetTeams()})
+}
+
+func newChannelTeam(t *domain.Team) *sharkfinv1.ChannelTeam {
 	name := t.DisplayName
 	if name == "" {
 		name = t.Slug
 	}
-	return channelTeam{ID: t.ID, Slug: t.Slug, Name: name}
+	return &sharkfinv1.ChannelTeam{Id: t.ID, Slug: t.Slug, Name: name}
 }
 
 // ownTeams returns the teams the caller is in, never nil.
-func ownTeams(dir *teams.Directory, caller auth.Identity) []channelTeam {
-	out := []channelTeam{}
+func ownTeams(dir *teams.Directory, caller auth.Identity) []*sharkfinv1.ChannelTeam {
+	out := []*sharkfinv1.ChannelTeam{}
 	for _, t := range dir.TeamsOf(caller.ID, caller.Username) {
 		out = append(out, newChannelTeam(t))
 	}
@@ -86,13 +78,12 @@ func newTeamView(dir *teams.Directory, polRel *policy.Reloader, caller auth.Iden
 
 // team returns the team to show for a channel, or nil when it has none, Hive no
 // longer has it, or the caller may not see it.
-func (v teamView) team(id string) *channelTeam {
+func (v teamView) team(id string) *sharkfinv1.ChannelTeam {
 	t := v.dir.TeamByID(id)
 	if t == nil || (!v.full && !t.HasMember(v.caller.Subject, v.caller.Username)) {
 		return nil
 	}
-	out := newChannelTeam(t)
-	return &out
+	return newChannelTeam(t)
 }
 
 var errSubChannelTeam = &channelRenameError{status: http.StatusBadRequest, message: "a sub-channel always has its parent's team"}
@@ -173,7 +164,11 @@ func executeChannelTeam(
 		}
 		teamID = team.ID
 	}
-	res := &channelTeamResult{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Team: newTeamView(dir, polRel, caller).team(teamID)}
+	res := &channelTeamResult{ID: ch.ID, SetChannelTeamResponse: &sharkfinv1.SetChannelTeamResponse{
+		Uuid: ch.UUID,
+		Name: ch.Name,
+		Team: newTeamView(dir, polRel, caller).team(teamID),
+	}}
 	if ch.TeamID == teamID {
 		return res, nil
 	}
