@@ -3,6 +3,7 @@ import { Emitter } from "./emitter.js";
 import { SharkfinError } from "./errors.js";
 import type {
   User,
+  UserMetadata,
   UserUpdated,
   Channel,
   NotifyLevel,
@@ -870,13 +871,17 @@ export class SharkfinClient extends Emitter {
     return res;
   }
 
-  /** Answer a question. The server checks choices against its stored options. */
+  /**
+   * Answer a question. The server checks choices against its stored options. `senderMetadata` is recorded on the
+   * answer message instead of the identity's metadata.
+   */
   async a2uiRespond(
     target: MessageTarget,
-    answer: { choices?: string[]; otherText?: string },
+    answer: { choices?: string[]; otherText?: string; senderMetadata?: UserMetadata },
   ): Promise<AnswerResult> {
     const d: Record<string, unknown> = { ...reactionTarget(target), choices: answer.choices ?? [] };
     if (answer.otherText !== undefined) d.other_text = answer.otherText;
+    if (answer.senderMetadata !== undefined) d.sender_metadata = answer.senderMetadata;
     const data = (await this.request("a2ui_respond", d)) as unknown;
     return toAnswerResult(data);
   }
@@ -895,6 +900,8 @@ export class SharkfinClient extends Emitter {
       action: unknown;
       dataModel?: unknown;
       confirmedText?: string;
+      /** Recorded on the reply instead of the identity's metadata. */
+      senderMetadata?: UserMetadata;
     },
   ): Promise<CardActionResult> {
     const d: Record<string, unknown> = {
@@ -905,6 +912,7 @@ export class SharkfinClient extends Emitter {
     };
     if (req.dataModel !== undefined) d.dataModel = req.dataModel;
     if (req.confirmedText !== undefined) d.confirmed_text = req.confirmedText;
+    if (req.senderMetadata !== undefined) d.sender_metadata = req.senderMetadata;
     return toCamel<CardActionResult>(await this.request("a2ui_card_action", d, CARD_ACTION_TIMEOUT_MS));
   }
 
@@ -956,12 +964,19 @@ export class SharkfinClient extends Emitter {
    * Tick (`checked` true) or untick an item of a checklist card. Every
    * change posts a wake message mentioning the asker and is pushed as
    * `a2ui.checklist_updated`; the last tick locks the checklist.
+   * `senderMetadata` is recorded on the wake message instead of the identity's metadata.
    */
-  async a2uiChecklistToggle(target: MessageTarget, itemId: string, checked: boolean): Promise<ChecklistUpdate> {
+  async a2uiChecklistToggle(
+    target: MessageTarget,
+    itemId: string,
+    checked: boolean,
+    opts: { senderMetadata?: UserMetadata } = {},
+  ): Promise<ChecklistUpdate> {
     const data = (await this.request("a2ui_checklist_toggle", {
       ...reactionTarget(target),
       item_id: itemId,
       checked,
+      ...(opts.senderMetadata !== undefined ? { sender_metadata: opts.senderMetadata } : {}),
     })) as unknown;
     return toChecklistUpdate(data);
   }

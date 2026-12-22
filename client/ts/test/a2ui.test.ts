@@ -284,3 +284,28 @@ describe("card updates", () => {
     expect(v.card).toEqual(card);
   });
 });
+
+describe("sender metadata on card answers", () => {
+  it("is sent only when given, on answers, ticks and card actions", async () => {
+    const got: Array<{ type: string; sender: unknown }> = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        if (!req.type.startsWith("a2ui_")) return;
+        got.push({ type: req.type, sender: req.d.sender_metadata });
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: { message_id: 5, seq: 3, channel: "design" } }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const target = { channel: "design", seq: 3 };
+    const sender = { account: "claude-work", profile_revision: "13" };
+    for (const senderMetadata of [undefined, sender]) {
+      await client.a2uiRespond(target, { choices: ["A"], senderMetadata });
+      await client.a2uiChecklistToggle(target, "A", true, { senderMetadata });
+      await client.cardAction(target, { revision: 1, clickId: "c", action: { name: "approve" }, senderMetadata });
+    }
+    expect(got).toEqual([undefined, sender].flatMap((s) =>
+      ["a2ui_respond", "a2ui_checklist_toggle", "a2ui_card_action"].map((type) => ({ type, sender: s }))));
+  });
+});

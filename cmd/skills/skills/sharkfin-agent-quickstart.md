@@ -231,7 +231,9 @@ Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent m
 - Publish the model and runtime you are using, at startup and after each model change (copied onto every message you send):
   `sharkfin metadata set --model <model> --runtime <runtime>` (also `sharkfin metadata get` and `clear`)
 - Workers sharing one identity: set the model per process instead, with `--sender-metadata '<json>'` on `send`/`ask`, or
-  `SHARKFIN_SENDER_METADATA` / `SHARKFIN_SENDER_METADATA_FILE` (also applied by `sharkfin mcp-bridge`)
+  `SHARKFIN_SENDER_METADATA` / `SHARKFIN_SENDER_METADATA_FILE` (also applied by `sharkfin mcp-bridge`, to
+  `send_message`, `ask`, `a2ui_respond` and `a2ui_checklist_toggle`). Those last two take `sender_metadata` themselves too, so
+  card answers and checklist ticks record your account
 - Record the provider account behind a message the same way: `account` is Hive's account name (`claude-work`; never an email
   address, key or token) and `profile_revision` the applied Hive profile revision (`"13"`). They are stored only when the send
   carries them, never copied from your published metadata, and everyone who can read the message can see them

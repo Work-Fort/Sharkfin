@@ -519,3 +519,41 @@ type WakeEvent struct {
 	Body           string `json:"body"`
 	SentAt         string `json:"sent_at"`
 }
+
+// AnswerRequest answers a question.
+type AnswerRequest struct {
+	Choices []string
+	// OtherText is nil without a free text answer.
+	OtherText *string
+	// SenderMetadata, when not empty, is recorded on the answer message
+	// instead of the identity's metadata (see SetMyMetadata for its keys).
+	SenderMetadata map[string]any
+}
+
+func (r AnswerRequest) body() map[string]any {
+	d := map[string]any{"choices": r.Choices}
+	if r.OtherText != nil {
+		d["other_text"] = *r.OtherText
+	}
+	return withSenderMetadata(d, r.SenderMetadata)
+}
+
+// ChecklistToggleRequest ticks (Checked true) or unticks a checklist item.
+type ChecklistToggleRequest struct {
+	ItemID  string
+	Checked bool
+	// SenderMetadata, when not empty, is recorded on the wake message instead
+	// of the identity's metadata (see SetMyMetadata for its keys).
+	SenderMetadata map[string]any
+}
+
+func (r ChecklistToggleRequest) body() map[string]any {
+	return withSenderMetadata(map[string]any{"item_id": r.ItemID, "checked": r.Checked}, r.SenderMetadata)
+}
+
+func withSenderMetadata(d, sender map[string]any) map[string]any {
+	if len(sender) > 0 {
+		d["sender_metadata"] = sender
+	}
+	return d
+}
