@@ -99,13 +99,14 @@ func TestSenderAccount(t *testing.T) {
 	const messages = "/api/v1/channels/work/messages"
 	wsOK("channel_create", map[string]any{"name": "work", "public": true})
 	rest(http.MethodPut, "/api/v1/me/metadata",
-		map[string]any{"model": "live", "account": "claude-live", "profile_revision": "9"}, http.StatusOK)
+		map[string]any{"model": "live", "account": "claude-live", "profile_revision": "9", "hold_target": "agent:live"}, http.StatusOK)
 
 	want := map[string]map[string]string{"none": {"model": "live"}}
 	dir := t.TempDir()
 	for round := range 2 {
 		for _, account := range []string{"claude-work", "claude-home"} {
-			sender := map[string]string{"account": account, "profile_revision": fmt.Sprint(13 + round)}
+			sender := map[string]string{"account": account, "profile_revision": fmt.Sprint(13 + round),
+				"hold_target": "worker:wkr_" + account}
 			meta, _ := json.Marshal(map[string]any{"sender_metadata": sender})
 			file := filepath.Join(dir, account+".json")
 			raw, _ := json.Marshal(sender)
@@ -126,6 +127,9 @@ func TestSenderAccount(t *testing.T) {
 	rest(http.MethodPost, messages, map[string]any{"body": "none"}, http.StatusCreated)
 	rest(http.MethodPost, messages, map[string]any{"body": "bad",
 		"metadata": map[string]any{"sender_metadata": map[string]any{"profile_revision": 13}}}, http.StatusBadRequest)
+
+	rest(http.MethodPost, messages, map[string]any{"body": "bad",
+		"metadata": map[string]any{"sender_metadata": map[string]any{"hold_target": "worker:*"}}}, http.StatusBadRequest)
 
 	// A retry after an account change returns the original.
 	for i, account := range []string{"claude-work", "claude-home"} {
