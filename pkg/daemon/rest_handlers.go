@@ -468,20 +468,37 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 
 // --- PATCH /api/v1/channels/{channel} ---
 
-func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request) {
+// handleUpdateChannel renames a channel ({"name": ...}) or changes its
+// visibility ({"public": true|false}), one change per request.
+func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name   *string `json:"name"`
+		Public *bool   `json:"public"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Name)
+	if req.Name != nil && req.Public != nil {
+		http.Error(w, "change name and public in separate requests", http.StatusBadRequest)
+		return
+	}
+	var res any
+	var err error
+	if req.Public != nil {
+		res, err = executeChannelVisibility(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Public)
+	} else {
+		name := ""
+		if req.Name != nil {
+			name = *req.Name
+		}
+		res, err = executeChannelRename(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), name)
+	}
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)

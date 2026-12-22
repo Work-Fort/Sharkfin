@@ -533,6 +533,7 @@ const (
 	// adds or removes an alias.
 	EventChannelAliases    = "channel.aliases"
 	EventChannelArchived   = "channel.archived"
+	EventChannelUpdated    = "channel.updated"
 	EventReadCursorUpdated = "read_cursor.updated"
 	EventReactionAdded     = "reaction.added"
 	EventReactionRemoved   = "reaction.removed"

@@ -89,6 +89,33 @@ describe('createChannelStore', () => {
     expect(store.activeChannel()).toBe('ops');
   });
 
+  it('follows channel.updated: shows the new visibility and drops a channel the user can no longer see', async () => {
+    const client = createMockClient();
+    const ops = { uuid: 'uuid-1', name: 'ops', public: true, member: false };
+    const general = { uuid: 'uuid-2', name: 'general', public: true, member: true };
+    client.channels.mockResolvedValue([ops, general]);
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    store.setActiveChannel('ops');
+    flush();
+    await flushPromises();
+
+    client.channels.mockResolvedValue([general]);
+    client._emit('channel.updated', { id: 1, uuid: 'uuid-1', name: 'ops', public: false });
+    flush();
+    expect(store.channels()[0].public).toBe(false);
+    await flushPromises();
+    expect(store.channels()).toEqual([general]);
+    expect(store.activeChannel()).toBe('general');
+
+    client.channels.mockResolvedValue([ops, general]);
+    client._emit('channel.updated', { id: 1, uuid: 'uuid-1', name: 'ops', public: true });
+    await flushPromises();
+    expect(store.channels()).toEqual([ops, general]);
+  });
+
   it('records the old name as an alias on channel.renamed and drops a reused one', async () => {
     const client = createMockClient();
     client.channels.mockResolvedValue([

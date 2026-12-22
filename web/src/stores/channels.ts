@@ -7,6 +7,7 @@ import type {
   ChannelArchived,
   ChannelRenamed,
   ChannelStarred,
+  ChannelUpdated,
   DM,
 } from '@workfort/sharkfin-client';
 
@@ -175,6 +176,16 @@ export function createChannelStore(client: SharkfinClient) {
     }
     client.channels().then(setChannels).catch(() => {});
   };
+  const onUpdated = (raw: unknown) => {
+    const ev = raw as ChannelUpdated;
+    setRawChannels((prev) =>
+      prev.map((ch) =>
+        (ev.uuid && ch.uuid === ev.uuid) || (!ev.uuid && ch.name === ev.name) ? { ...ch, public: ev.public } : ch,
+      ),
+    );
+    // The server knows whether this user can still (or now) see the channel.
+    client.channels().then(setChannels).catch(() => {});
+  };
   const onAliases = (raw: unknown) => {
     const ev = raw as ChannelAliasesUpdated;
     const aliases = Array.isArray(ev.aliases) ? ev.aliases : [];
@@ -190,11 +201,13 @@ export function createChannelStore(client: SharkfinClient) {
   };
   client.on?.('channel.starred', onStarred);
   client.on?.('channel.renamed', onRenamed);
+  client.on?.('channel.updated', onUpdated);
   client.on?.('channel.aliases', onAliases);
   client.on?.('channel.archived', onArchived);
   onCleanup(() => {
     client.off?.('channel.starred', onStarred);
     client.off?.('channel.renamed', onRenamed);
+    client.off?.('channel.updated', onUpdated);
     client.off?.('channel.aliases', onAliases);
     client.off?.('channel.archived', onArchived);
   });

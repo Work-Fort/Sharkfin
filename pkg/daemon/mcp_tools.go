@@ -33,6 +33,14 @@ func newChannelRenameTool() mcp.Tool {
 	)
 }
 
+func newChannelSetVisibilityTool() mcp.Tool {
+	return mcp.NewTool("channel_set_visibility",
+		mcp.WithDescription("Make a channel public or private. Making it public shows its whole history to everyone who can read public channels. Sub-channels keep their own visibility, and a sub-channel of a private channel cannot be made public. Explicit channel rules in the server's policy file still win over this setting. Needs the change_channel_visibility permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithBoolean("public", mcp.Required(), mcp.Description("true for public, false for private (members only)")),
+	)
+}
+
 func newChannelInviteTool() mcp.Tool {
 	return mcp.NewTool("channel_invite",
 		mcp.WithDescription("Add a user to a channel. You must be a participant of the channel."),

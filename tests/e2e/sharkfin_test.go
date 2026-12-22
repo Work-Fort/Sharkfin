@@ -374,7 +374,7 @@ func TestToolsList(t *testing.T) {
 
 	expected := []string{
 		"user_list", "channel_list",
-		"channel_create", "channel_rename", "channel_invite", "channel_join", "send_message", "unread_messages",
+		"channel_create", "channel_rename", "channel_set_visibility", "channel_invite", "channel_join", "send_message", "unread_messages",
 		"unread_counts", "mark_read", "read_cursors", "history", "dm_list", "dm_open",
 		"capabilities", "set_state", "set_role", "create_role", "delete_role",
 		"grant_permission", "revoke_permission", "list_roles", "wait_for_messages",
