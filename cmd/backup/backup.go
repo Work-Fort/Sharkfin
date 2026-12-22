@@ -39,14 +39,6 @@ func getPassphrase(cmd *cobra.Command) (string, error) {
 	return "", fmt.Errorf("passphrase required: use --passphrase flag or SHARKFIN_BACKUP_PASSPHRASE env var")
 }
 
-func openDSN(cmd *cobra.Command) string {
-	dsn, _ := cmd.Flags().GetString("db")
-	if dsn == "" {
-		dsn = filepath.Join(config.GlobalPaths.StateDir, "sharkfin.db")
-	}
-	return dsn
-}
-
 // NewBackupCmd creates the backup subcommand with export, import, and list.
 func NewBackupCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -89,7 +81,7 @@ func newExportCmd() *cobra.Command {
 				return err
 			}
 
-			dsn := openDSN(cmd)
+			dsn := config.DatabaseDSN(cmd.Flags())
 			store, err := infra.Open(dsn)
 			if err != nil {
 				return fmt.Errorf("open store: %w", err)
@@ -204,7 +196,7 @@ func newImportCmd() *cobra.Command {
 				return fmt.Errorf("parse data.json: %w", err)
 			}
 
-			dsn := openDSN(cmd)
+			dsn := config.DatabaseDSN(cmd.Flags())
 			store, err := infra.Open(dsn)
 			if err != nil {
 				return fmt.Errorf("open store: %w", err)

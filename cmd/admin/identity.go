@@ -35,7 +35,7 @@ Fix one with "sharkfin admin identity rebind". Agents and services that sign in
 through the identity provider are listed too; leave those as they are.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -86,7 +86,7 @@ the identity provider issues for a person. Existing sessions and keys stay valid
 			if username == "" || authID == "" {
 				return fmt.Errorf("username and auth ID are required")
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
