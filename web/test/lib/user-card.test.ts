@@ -97,6 +97,26 @@ describe('runtimeDetails', () => {
     ).toBeUndefined();
   });
 
+  it('shows the recorded account after the provider, but not the profile revision', () => {
+    expect(runtimeDetails({ ...full, account: 'claude-work', profile_revision: '13' }, undefined)?.rows).toEqual([
+      { label: 'Model', value: 'model-a' },
+      { label: 'Provider', value: 'provider-a' },
+      { label: 'Account', value: 'claude-work' },
+      { label: 'Harness', value: 'harness-a 2.1.0' },
+      { label: 'Runtime', value: 'adjutant-acp (Adjutant 0.9.0)' },
+    ]);
+  });
+
+  it('never shows the live account, with or without a record on the message', () => {
+    const live = { model: 'model-a', account: 'claude-home' };
+    const model = [{ label: 'Model', value: 'model-a' }];
+    expect(runtimeDetails({ model: 'model-a' }, live)).toEqual({ source: 'message', rows: model });
+    for (const recorded of [undefined, {}, { label: 'x' }, { profile_revision: '13' }]) {
+      expect(runtimeDetails(recorded, live)).toEqual({ source: 'current', rows: model });
+      expect(runtimeDetails(recorded, { account: 'claude-home' })).toBeUndefined();
+    }
+  });
+
   it('ignores values that are not text', () => {
     expect(runtimeDetails({ model: { a: 1 }, provider: 3, harness: '  ', runtime: null }, undefined)).toBeUndefined();
     expect(runtimeDetails('nope', null)).toBeUndefined();

@@ -86,6 +86,7 @@ func InitViper() {
 	viper.SetDefault("oidc-audiences", "")
 	viper.SetDefault("oidc-redirect-url", "")
 	viper.SetDefault("oidc-ca-cert", "")
+	viper.SetDefault("oidc-issuers-file", "")
 	viper.SetDefault("jwks-cache-file", "")
 	viper.SetDefault("session-ttl", "720h")
 	viper.SetDefault("policy-file", "")

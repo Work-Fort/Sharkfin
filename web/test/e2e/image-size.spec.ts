@@ -182,7 +182,7 @@ test('follows the sidebar as it is dragged wider', async ({ page }) => {
   await openStandalone(page);
   await loadAll(page);
   const before = (await page.locator('.sf-messages').boundingBox())!.width;
-  const handle = (await page.locator('.sf-sidebar-resizer').boundingBox())!;
+  const handle = (await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox())!;
   await page.mouse.move(handle.x + 2, 300);
   await page.mouse.down();
   for (let x = 20; x <= 180; x += 20) {

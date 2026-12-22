@@ -23,11 +23,21 @@ const (
 // IdentityMetadataFields are the only keys allowed in identity metadata.
 // model is what the session reports (may be an alias); requested_model is the
 // full model the agent was launched with; resolved_model is the versioned ID
-// the provider reported, set only when that evidence exists.
+// the provider reported, set only when that evidence exists. account is Hive's
+// name for the provider account in use (e.g. claude-work), never an email
+// address, key or token; profile_revision is the revision of the Hive profile
+// the runner had applied, as a decimal string. Everyone who can read a message
+// can see its sender_metadata.
 var IdentityMetadataFields = []string{
 	"model", "requested_model", "resolved_model",
-	"provider", "harness", "harness_version", "runtime", "adjutant_version", "label",
+	"provider", "account", "profile_revision",
+	"harness", "harness_version", "runtime", "adjutant_version", "label",
 }
+
+// perSendMetadataFields are recorded only when the send itself carries them.
+// Workers share one identity, so a copy from the identity could name another
+// worker's account.
+var perSendMetadataFields = []string{"account", "profile_revision"}
 
 // ErrInvalidIdentityMetadata is wrapped by every metadata validation error.
 var ErrInvalidIdentityMetadata = errors.New("invalid metadata")
@@ -97,7 +107,8 @@ func (m IdentityMetadata) JSON() string {
 }
 
 // StampSenderMetadata returns message metadata with sender, the sender's
-// current identity metadata (nil when unset), stored under SenderMetadataKey.
+// current identity metadata (nil when unset), stored under SenderMetadataKey
+// without perSendMetadataFields.
 // All other keys keep their values. A SenderMetadataKey already in message
 // takes precedence and is validated. Metadata that is not a JSON object cannot
 // carry a snapshot and is returned unchanged.
@@ -120,16 +131,40 @@ func StampSenderMetadata(message, sender *string) (*string, error) {
 		// validation never saw.
 		obj[SenderMetadataKey] = json.RawMessage(m.JSON())
 	} else {
-		if sender == nil {
+		snapshot, ok := identitySnapshot(sender)
+		if !ok {
 			return message, nil
 		}
 		if obj == nil {
 			obj = make(map[string]json.RawMessage, 1)
 		}
-		obj[SenderMetadataKey] = json.RawMessage(*sender)
+		obj[SenderMetadataKey] = snapshot
 	}
 	s := encodeJSON(obj)
 	return &s, nil
+}
+
+// identitySnapshot returns the identity metadata to copy onto a message, false
+// when there is none.
+func identitySnapshot(sender *string) (json.RawMessage, bool) {
+	if sender == nil {
+		return nil, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*sender), &fields); err != nil {
+		return nil, false
+	}
+	n := len(fields)
+	for _, k := range perSendMetadataFields {
+		delete(fields, k)
+	}
+	if len(fields) == n {
+		return json.RawMessage(*sender), true
+	}
+	if len(fields) == 0 {
+		return nil, false
+	}
+	return json.RawMessage(encodeJSON(fields)), true
 }
 
 // encodeJSON marshals a map of valid JSON values without HTML escaping.

@@ -62,3 +62,28 @@ export function flushPromises(): Promise<void> {
     }, 0),
   );
 }
+
+/** A stand-in for Scope's window.__WORKFORT_PREFERENCES__ holding the "sharkfin" namespace. */
+export function fakePreferences(initial: Record<string, unknown>) {
+  let value = initial;
+  const callbacks = new Set<(value: Record<string, unknown>) => void>();
+  const patches: unknown[][] = [];
+  /** Changes keys as another session would. */
+  const set = (partial: Record<string, unknown>) => {
+    value = { ...value, ...partial };
+    for (const cb of [...callbacks]) cb({ ...value });
+  };
+  const bridge = {
+    get: <T = Record<string, unknown>>(ns: string) => (ns === 'sharkfin' ? { ...value } : {}) as T,
+    patch: async (ns: string, partial: Record<string, unknown>, options?: { immediate?: boolean }) => {
+      patches.push([ns, partial, options]);
+      set(partial);
+    },
+    reset: async () => {},
+    subscribe: (_ns: string, cb: (value: Record<string, unknown>) => void) => {
+      callbacks.add(cb);
+      return () => void callbacks.delete(cb);
+    },
+  };
+  return { bridge, patches, set };
+}

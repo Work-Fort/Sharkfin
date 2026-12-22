@@ -415,6 +415,7 @@ type Session struct {
 	TokenHash  string
 	IdentityID string
 	AuthMethod string
+	Issuer     string // OIDC issuer that signed it in; may be empty
 	Groups     []string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time

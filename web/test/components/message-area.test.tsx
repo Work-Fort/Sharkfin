@@ -207,6 +207,80 @@ describe('MessageArea', () => {
     expect(scrollTopVal).toBe(1400);
   });
 
+  describe('while a message\'s emoji picker or menu is open (#sharkfin#2496)', () => {
+    function setup() {
+      const msg = (id: number, from = 'alice'): Msg => ({ id, seq: id, from, body: `m${id}`, sentAt: '2026-12-12T00:00:00Z' });
+      const [msgs, setMsgs] = createSignal<Msg[]>([1, 2, 3].map((id) => msg(id)));
+      const el = renderInto(() => (
+        <MessageArea channel="general" messages={msgs()} currentUsername="me" canReact onToggleReaction={() => {}} />
+      ));
+      flush();
+      const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+      let height = 1200;
+      let top = 800;
+      Object.defineProperty(scroller, 'clientHeight', { value: 400 });
+      Object.defineProperty(scroller, 'scrollHeight', { get: () => height });
+      Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = Math.min(v, height - 400); } });
+      const popover = (kind: string) => el.querySelector(`[data-message-id="2"] .sf-msg__actions .sf-msg__${kind}-popover`)!;
+      return {
+        top: () => top,
+        scrollTo: (v: number) => { top = v; scroller.dispatchEvent(new Event('scroll')); flush(); },
+        set: (kind: string, open: boolean) => { popover(kind).dispatchEvent(new CustomEvent(open ? 'void-open' : 'void-close')); flush(); },
+        add: (id: number, from?: string) => { height += 100; setMsgs((prev) => [...prev, msg(id, from)]); flush(); },
+        remove: (id: number) => { setMsgs((prev) => prev.filter((m) => m.id !== id)); flush(); },
+        pill: () => el.querySelector('.sf-jump-latest')?.textContent?.trim(),
+      };
+    }
+
+    it.each(['react', 'reply'])('holds the list, counts what came in, and follows the tail again once closed (%s)', (kind) => {
+      const a = setup();
+      a.set(kind, true);
+      a.add(4);
+      a.add(5, 'me'); // Sent from another device.
+      expect(a.top()).toBe(800);
+      expect(a.pill()).toBe('2 new ↓');
+      a.set(kind, false);
+      expect(a.top()).toBe(1000);
+      expect(a.pill()).toBeUndefined();
+    });
+
+    it('stays put after closing when the reader was scrolled up', () => {
+      const a = setup();
+      a.scrollTo(300);
+      a.set('reply', true);
+      a.add(4);
+      a.set('reply', false);
+      expect(a.top()).toBe(300);
+      expect(a.pill()).toBe('1 new ↓');
+    });
+
+    it('waits for the end of the press that closed it, and keeps holding if that press opened another', async () => {
+      const a = setup();
+      a.set('react', true);
+      a.add(4);
+      window.dispatchEvent(new Event('pointerdown'));
+      a.set('react', false);
+      expect(a.top()).toBe(800);
+      window.dispatchEvent(new Event('pointerup'));
+      a.set('reply', true);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(a.top()).toBe(800);
+      window.dispatchEvent(new Event('pointerdown'));
+      a.set('reply', false);
+      window.dispatchEvent(new Event('pointerup'));
+      await new Promise((r) => setTimeout(r, 5));
+      expect(a.top()).toBe(900);
+    });
+
+    it('follows the tail again when the message goes away while open', () => {
+      const a = setup();
+      a.set('react', true);
+      a.add(4);
+      a.remove(2);
+      expect(a.top()).toBe(900);
+    });
+  });
+
   it('highlights and scrolls deep-linked message into view', async () => {
     const msgs: Msg[] = [
       { id: 10, from: 'alice', body: 'before', sentAt: '2026-12-12T00:00:00Z' },

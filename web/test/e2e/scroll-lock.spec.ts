@@ -267,3 +267,114 @@ test('a remount of the chat by Scope keeps the channel, highlights nothing and p
   expect(await caret(again)).toEqual([6, 6]);
   expect(await page.evaluate(() => (window as unknown as { __highlightSeen: boolean }).__highlightSeen)).toBe(false);
 });
+
+// While a message's emoji picker or Reply menu is open, new messages never move it (#sharkfin#2496).
+const fromBottom = (page: Page) => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+const overlays = {
+  'emoji picker': { trigger: 'Add reaction', content: 'void-emoji-picker', pick: (page: Page) => page.locator('void-emoji-picker').getByRole('button').first().click() },
+  'reply menu': { trigger: 'Reply options', content: 'void-menu.sf-msg__reply-menu', pick: (page: Page) => page.getByRole('menuitem', { name: 'Put in message' }).click() },
+};
+type Overlay = (typeof overlays)[keyof typeof overlays];
+
+/** Opens the picker or menu of a message and returns where the message and it are on screen. */
+async function openOverlay(page: Page, overlay: Overlay, seq: number) {
+  const row = page.locator(`.sf-msg[data-message-seq="${seq}"]`);
+  await row.hover();
+  await row.locator(`.sf-msg__actions void-button[aria-label="${overlay.trigger}"]`).click();
+  const content = row.locator(`.sf-msg__actions ${overlay.content}`);
+  await expect(content).toBeVisible();
+  await page.waitForTimeout(400); // Its opening animation.
+  return async () => {
+    const [message, open] = [await row.boundingBox(), await content.boundingBox()];
+    return { message: Math.round(message!.y), overlay: Math.round(open!.y) };
+  };
+}
+
+async function openAtTail(page: Page): Promise<string> {
+  const channel = await newChannel('held');
+  await seed(channel, 1, 25);
+  await openStandalone(page, channel);
+  await expect(page.locator('.sf-msg[data-message-seq="25"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await fromBottom(page)).toBeLessThanOrEqual(2);
+  return channel;
+}
+
+for (const [name, overlay] of Object.entries(overlays)) {
+  test(`new messages do not move a message whose ${name} is open`, async ({ page }) => {
+    const channel = await openAtTail(page);
+    const jump = page.locator('.sf-jump-latest');
+
+    // Hovering alone changes nothing: the list follows the tail.
+    await page.locator('.sf-msg[data-message-seq="22"]').hover();
+    await post(channel, 'while only hovering');
+    await expect(page.getByText('while only hovering')).toBeInViewport();
+    await expect(jump).toHaveCount(0);
+
+    const position = await openOverlay(page, overlay, 23);
+    const before = await position();
+    await post(channel, 'short');
+    await expect(page.locator('.sf-msg[data-message-seq="27"]')).toBeAttached();
+    await page.waitForTimeout(300);
+    expect(await position()).toEqual(before);
+    await seed(channel, 28, 3);
+    await expect(page.locator('.sf-msg[data-message-seq="30"]')).toBeAttached();
+    await page.waitForTimeout(300);
+    expect(await position()).toEqual(before);
+    await expect(jump).toContainText('4 new');
+    if (process.env.HELD_SHOTS) {
+      for (const colorScheme of ['dark', 'light'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), colorScheme);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${process.env.HELD_SHOTS}/${name.replace(' ', '-')}-${test.info().project.name}-${colorScheme}.png` });
+      }
+    }
+
+    // Closed again: back to the latest, and following it.
+    await page.keyboard.press('Escape');
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(2);
+    await post(channel, 'after closing');
+    await expect(page.getByText('after closing')).toBeInViewport();
+  });
+
+  test(`picking from or clicking outside the ${name} goes back to the latest`, async ({ page }) => {
+    const channel = await openAtTail(page);
+    const jump = page.locator('.sf-jump-latest');
+    await openOverlay(page, overlay, 23);
+    await seed(channel, 26, 2);
+    await expect(jump).toContainText('2 new');
+    await overlay.pick(page);
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(2);
+
+    await openOverlay(page, overlay, 25);
+    await seed(channel, 28, 2);
+    await expect(jump).toContainText('2 new');
+    await page.locator('void-compose-input textarea').click();
+    await expect(jump).toHaveCount(0);
+    await expect.poll(() => fromBottom(page)).toBeLessThanOrEqual(2);
+  });
+
+  test(`closing the ${name} while scrolled up leaves the list where it is`, async ({ page }) => {
+    const channel = await openAtTail(page);
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -500);
+    await page.waitForTimeout(1200);
+    const seq = await scroller(page).evaluate((list) => {
+      const { top, height } = list.getBoundingClientRect();
+      const row = [...list.querySelectorAll<HTMLElement>('.sf-msg')].find((r) => r.getBoundingClientRect().top > top + height / 2);
+      return Number(row!.dataset.messageSeq);
+    });
+    const position = await openOverlay(page, overlay, seq);
+    const [before, top] = [await position(), await scrollTop(page)];
+    await seed(channel, 26, 2);
+    await expect(page.locator('.sf-jump-latest')).toContainText('2 new');
+    expect(await position()).toEqual(before);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    expect(Math.abs((await scrollTop(page)) - top)).toBeLessThanOrEqual(2);
+    await expect(page.locator('.sf-jump-latest')).toContainText('2 new');
+  });
+}
