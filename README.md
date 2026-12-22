@@ -132,7 +132,7 @@ With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sh
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, `dms` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -251,6 +251,28 @@ The optional `autocomplete` policy section shortens the list the web UI suggests
 - **Live updates:** open web clients update when a handle is claimed, released or fails over, and when an admin changes an identity's type through the API. A policy edit reaches them the next time the window regains focus or reconnects.
 - **API:** the WebSocket `user_list` marks hidden identities with `autocomplete_hidden: true`.
 
+## Who People Can Reach (policy `dms`, `directory`)
+
+Two optional policy sections decide who may message whom and who may see everyone:
+
+```hujson
+"dms": [
+  {"from": ["group:human", "group:agent-operations"], "to": ["*"]},
+  {"from": ["team:tester-a"], "to": ["support"]}
+],
+"directory": {"read": ["group:human", "group:agent-operations"]}
+```
+
+- **`dms`**: who may open a DM with whom, and whom they may name in a question card's `for`. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists. DMs that are already open keep working.
+- **`directory`**: who sees every user, agent, handle and mention group. Everyone else sees only themselves, their teammates and the members of channels and DMs they are in, in the REST, WebSocket and MCP lists, in single lookups (`404`) and in live events (`presence`, `user.updated`, `handle.changed`).
+- **Without a section**, nobody is limited except callers who only have access through a `team:` or `*` entry, such as outside testers. Callers in a group the policy uses, or named in a channel rule, keep full access. A section replaces this default, so list everyone who needs the grant.
+- **Principals** are the same as in channel rules. In `to`, only groups defined in the policy's `groups` count, not groups from login tokens.
+- **Policy tests**: use the actions `dm` (with `target`, a username) and `directory`.
+
+For a server that outsiders can reach, also set `--require-policy`: without an active policy it then refuses everyone except bootstrap and stored super admins, instead of leaving everything open.
+
+Sign-in requests (`/auth/login`, `/auth/callback` and `/api/v1/auth/session`) are limited per client address (`--auth-rate-limit`, per minute; IPv6 clients count per `/64`) and answer `429` with `Retry-After` above that. The agent mTLS listener is not limited. **Behind a reverse proxy, set `--trusted-proxies`** to the proxy's addresses; otherwise all clients behind it share one limit.
+
 ## Wake Events (policy `wake`, `GET /api/v1/wake/events`)
 
 An orchestrator such as Flow can follow a Server-Sent Events stream of `offline_mention` events to start offline agents when someone needs them. The optional `wake` policy section decides who may follow it and whose messages produce events:
@@ -340,6 +362,9 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | JWKS disk cache | `--jwks-cache-file` | `SHARKFIN_JWKS_CACHE_FILE` | `$XDG_STATE_HOME/sharkfin/oidc-cache.json` |
 | Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
 | Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
+| Refuse everyone without a policy | `--require-policy` | `SHARKFIN_REQUIRE_POLICY` | `false` |
+| Sign-in requests per minute and address (`0`: no limit) | `--auth-rate-limit` | `SHARKFIN_AUTH_RATE_LIMIT` | `120` |
+| Proxies trusted for `X-Forwarded-For` | `--trusted-proxies` | `SHARKFIN_TRUSTED_PROXIES` | — |
 | Bootstrap `super_admin` | `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | — |
 | Hive URL (teams) | `--hive-url` | `SHARKFIN_HIVE_URL` | — |
 | Hive CA bundle | `--hive-ca-cert` | `SHARKFIN_HIVE_CA_CERT` | system roots |

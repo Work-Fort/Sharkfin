@@ -156,6 +156,28 @@ func isDMDenied(err error) bool {
 // channel memberships.
 const channelMatesTTL = 10 * time.Second
 
+// directoryGrant is a cached policy.CanReadDirectory answer.
+type directoryGrant struct {
+	pol  *policy.Policy
+	full bool
+	at   time.Time
+}
+
+// seesEveryone reports whether the client may see every identity. Live events
+// ask this for every connected client, so the answer is kept until the policy
+// changes or, since team membership can change too, until it is a little old.
+func (c *WSClient) seesEveryone(pol *policy.Policy) bool {
+	if pol == nil {
+		return true
+	}
+	if g := c.grant.Load(); g != nil && g.pol == pol && time.Since(g.at) < channelMatesTTL {
+		return g.full
+	}
+	full := pol.CanReadDirectory(callerPerson(c.authIdentity))
+	c.grant.Store(&directoryGrant{pol: pol, full: full, at: time.Now()})
+	return full
+}
+
 // clientSees reports whether a client whose directory is limited may see all
 // of the names. It runs queries, so call it without holding h.mu.
 func (h *Hub) clientSees(client *WSClient, polRel *policy.Reloader, store domain.Store, names []string) bool {
@@ -195,7 +217,7 @@ func (h *Hub) broadcastAbout(data []byte, skipUser string, names ...string) {
 			continue
 		}
 		for client := range conns {
-			if pol.CanReadDirectory(callerPerson(client.authIdentity)) {
+			if client.seesEveryone(pol) {
 				send(client)
 			} else {
 				limited = append(limited, client)

@@ -58,6 +58,8 @@ type WSClient struct {
 	matesMu sync.Mutex
 	mates   map[string]bool
 	matesAt time.Time
+	// grant caches whether the client may see everyone.
+	grant atomic.Pointer[directoryGrant]
 }
 
 // NewHub creates a new hub.
