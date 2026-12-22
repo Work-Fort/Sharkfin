@@ -15,8 +15,12 @@ func (c *RESTClient) GetMyMetadata(ctx context.Context) (map[string]any, error) 
 
 // SetMyMetadata replaces the caller's identity metadata and returns the
 // result. An empty or nil map clears it. The server accepts only the string
-// keys model, requested_model, resolved_model, provider, harness,
-// harness_version, runtime, adjutant_version and label.
+// keys model, requested_model, resolved_model, provider, account,
+// profile_revision, harness, harness_version, runtime, adjutant_version and
+// label. account is Hive's name for the provider account in use (never an email
+// address, key or token) and profile_revision the applied Hive profile
+// revision, as a decimal string. Neither is copied from the identity onto
+// messages: send them in a message's own sender_metadata.
 func (c *RESTClient) SetMyMetadata(ctx context.Context, metadata map[string]any) (map[string]any, error) {
 	if metadata == nil {
 		metadata = map[string]any{}
