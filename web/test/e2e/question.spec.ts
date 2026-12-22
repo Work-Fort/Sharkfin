@@ -692,9 +692,11 @@ test('pictures: options line up in shared columns, open, several and answered', 
   await expect(option(page, 'A: Red')).toBeVisible();
   await bothWidths(page, 'open');
   await shot(page, 'grid-open');
-  // The Other row is no grid: its field and Send button stay on one line.
+  // The Other row is no grid: Send sits right under its field, ending where the field does.
   const [field, send] = [await card(page).getByRole('textbox', { name: 'Other' }).boundingBox(), await card(page).getByRole('button', { name: 'Send' }).boundingBox()];
-  expect(Math.abs(field!.y + field!.height - (send!.y + send!.height)), 'Other and Send on one row').toBeLessThan(field!.height);
+  expect(send!.y - (field!.y + field!.height), 'Send under Other').toBeGreaterThan(0);
+  expect(send!.y - (field!.y + field!.height), 'Send close under Other').toBeLessThan(24);
+  expect(Math.abs(send!.x + send!.width - (field!.x + field!.width)), 'right edges line up').toBeLessThan(4);
 
   await option(page, 'C: Green with the logo moved to the corner').click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
@@ -917,7 +919,7 @@ for (const width of [1280, 375]) {
     await settled(page);
     sameWidth(await optionBoxes(page), 'mixed');
     await staysInside(page, 'mixed');
-    // Send keeps its own width beside the Other field.
+    // Send keeps its own width under the Other field.
     const send = card(page).locator('void-button').filter({ hasText: /^\s*Send\s*$/ });
     const [sendBox, otherBox] = await send.evaluate((el) => {
       const row = el.closest('.void-a2ui-row')!;

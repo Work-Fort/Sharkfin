@@ -410,8 +410,17 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// AnswerSummary is the readable answer, e.g. "B - Beside Send".
+// AnswerSummary is the readable answer on one line, e.g. "B - Beside Send".
 func AnswerSummary(p Prompt, choices []string, other *string) string {
+	if other != nil {
+		line := strings.ReplaceAll(*other, "\n", " ")
+		other = &line
+	}
+	return AnswerText(p, choices, other)
+}
+
+// AnswerText is AnswerSummary with the free text's line breaks kept.
+func AnswerText(p Prompt, choices []string, other *string) string {
 	var parts []string
 	for _, c := range choices {
 		if o, ok := p.Option(c); ok {
@@ -419,15 +428,15 @@ func AnswerSummary(p Prompt, choices []string, other *string) string {
 		}
 	}
 	if other != nil {
-		parts = append(parts, p.OtherName()+" - "+strings.ReplaceAll(*other, "\n", " "))
+		parts = append(parts, p.OtherName()+" - "+*other)
 	}
 	return strings.Join(parts, ", ")
 }
 
-// AnswerBody is the text of the answer message. mention is the
+// AnswerBody is the text of the answer message. answer is its AnswerText, mention the
 // FormatReplyMentionPrefix of the question message.
-func AnswerBody(mention, channel string, seq int64, summary string) string {
-	return fmt.Sprintf("%s Answer to #%s#%d: %s", mention, channel, seq, summary)
+func AnswerBody(mention, channel string, seq int64, answer string) string {
+	return fmt.Sprintf("%s Answer to #%s#%d: %s", mention, channel, seq, answer)
 }
 
 // RejectReservedMetadata fails when a client-supplied metadata object sets a

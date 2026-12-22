@@ -33,6 +33,12 @@ export function insertAtSelection(
   return { text: before + lead + insert + trail + after, caret };
 }
 
+/** Lines a note field shows: at least `min`, growing with the text up to `max`, then it scrolls. */
+export const NOTE_ROWS = { min: 2, max: 6 } as const;
+
+/** Enter sends a note; Shift+Enter adds a line, and an IME's Enter only commits its text. */
+export const isSendKey = (e: KeyboardEvent): boolean => e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229;
+
 const KEY_PREFIX = 'question-note:';
 
 /** The unsent note of a question message (per message, in sessionStorage as the channel drafts are). */

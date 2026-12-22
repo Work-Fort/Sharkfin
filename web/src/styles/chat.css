@@ -849,19 +849,25 @@ void-image > :is(void-image-header, void-image-caption) {
   gap: var(--void-space-xs);
   margin-inline-start: auto;
 }
-/* The note beside a video in the viewer: the field, Insert timestamp and Send; it wraps rather than squeezing the field. */
+/* The note beside a video in the viewer: the field, and Insert timestamp and Send on one row beside it, or under it
+   where the field would be squeezed. */
 .sf-gallery-note {
   display: flex;
   flex: 1 1 100%;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: var(--void-space-xs);
   min-inline-size: 0;
 }
 .sf-gallery-note__field {
-  flex: 1 1 12rem;
+  flex: 1 1 18rem;
   min-inline-size: 0;
+}
+.sf-gallery-note__buttons {
+  display: flex;
+  flex: none;
+  gap: var(--void-space-xs);
 }
 .sf-gallery-note__limit {
   flex-basis: 100%;
@@ -899,6 +905,9 @@ void-image > :is(void-image-header, void-image-caption) {
   .sf-gallery-actions {
     justify-content: center;
     margin-inline-start: 0;
+  }
+  .sf-gallery-note {
+    justify-content: center;
   }
   .sf-gallery-actions__error {
     text-align: center;
@@ -1788,6 +1797,10 @@ void-compose-input-suggestions > void-option[active] {
   color: var(--void-color-text);
   font: inherit;
   font-size: var(--void-text-sm);
+}
+/* An answer of several paragraphs or lists, as written: its line breaks show. */
+.sf-question__plain {
+  white-space: pre-wrap;
 }
 /* Markdown in a question and its options (#sharkfin#1460): the chips and links of a message, kept inline so an
    option's text stays on its button's line. */

@@ -12,7 +12,7 @@ import { parseMarkdown } from '../lib/markdown';
 import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { attachmentKind } from '../lib/attachments';
-import { MAX_NOTE_BYTES, clearNote, formatVideoTime, insertAtSelection, loadNote, noteLimit, saveNote } from '../lib/question-note';
+import { MAX_NOTE_BYTES, NOTE_ROWS, clearNote, formatVideoTime, insertAtSelection, isSendKey, loadNote, noteLimit, saveNote } from '../lib/question-note';
 import { playbackTime } from '../lib/video-pool';
 import {
   ATTACHMENT_SCHEME,
@@ -39,7 +39,7 @@ import {
 import { QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
-type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox');
+type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox') & typeof import('../lib/question-note-field');
 type SurfaceElement = HTMLElement & {
   payload: unknown;
   strict: boolean;
@@ -61,8 +61,9 @@ export function loadQuestionSurface(): Promise<SurfaceModule> {
   loading ??= Promise.all([
     import('@voidable/a2ui'),
     import('../lib/question-checkbox'),
+    import('../lib/question-note-field'),
     import('@voidable/a2ui/styles.css'),
-  ]).then(([m, checkbox]) => ({ ...m, ...checkbox }));
+  ]).then(([m, checkbox, note]) => ({ ...m, ...checkbox, ...note }));
   loading.catch(() => {
     loading = null;
   });
@@ -123,7 +124,7 @@ function AnswerText(props: {
 }) {
   const blocks = createMemo(() => parseMarkdown(props.text));
   return (
-    <Show when={blocks().length === 1 && blocks()[0]!.type === 'paragraph' && blocks()[0]} fallback={props.text}>
+    <Show when={blocks().length === 1 && blocks()[0]!.type === 'paragraph' && blocks()[0]} fallback={<span class="sf-question__plain">{props.text}</span>}>
       {(b) => (
         <span class="sf-question__md">
           <InlineNodes
@@ -284,9 +285,12 @@ export function QuestionCard(props: QuestionCardProps) {
         <div class="sf-gallery-actions" data-question-state={response() ? lockedState() : sending() ? 'sending' : 'open'}>
           <Show when={!response() && noteHere()}>
             <div class="sf-gallery-note">
-              <void-input
+              <void-textarea
                 class="sf-gallery-note__field"
                 size="sm"
+                autosize
+                rows={NOTE_ROWS.min}
+                max-rows={NOTE_ROWS.max}
                 aria-label={otherLabel(props.prompt)}
                 placeholder={otherLabel(props.prompt)}
                 value={note()}
@@ -299,19 +303,21 @@ export function QuestionCard(props: QuestionCardProps) {
                   el.addEventListener('keydown', (e) => {
                     if (e.key === 'Escape') return;
                     e.stopPropagation();
-                    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                    if (isSendKey(e)) {
                       e.preventDefault();
                       void answer('other', { other_text: fieldValue() });
                     }
                   });
                 }}
               />
-              <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
-                Insert timestamp
-              </void-button>
-              <void-button size="sm" disabled={sending() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
-                Send
-              </void-button>
+              <div class="sf-gallery-note__buttons">
+                <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
+                  Insert timestamp
+                </void-button>
+                <void-button size="sm" disabled={sending() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
+                  Send
+                </void-button>
+              </div>
               <Show when={limit().show}>
                 <span class="sf-gallery-note__limit" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
                   {limitText()}
@@ -401,17 +407,17 @@ export function QuestionCard(props: QuestionCardProps) {
     return mediaIds().filter((id) => kindOf(id) === 'video');
   }
   const noteModel = (text = note()) => ({ version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/other', value: text } });
-  /** The text field the card shows, and the native input inside it. */
+  /** The text field the card shows, and the native textarea inside it. */
   // The surface's own note field (not the viewer's, which can sit inside the surface's element too).
   const cardField = () =>
-    [...(surface?.querySelectorAll<HTMLElement>('void-input') ?? []), ...(surface?.shadowRoot?.querySelectorAll<HTMLElement>('void-input') ?? [])].find(
+    [...(surface?.querySelectorAll<HTMLElement>('void-textarea') ?? []), ...(surface?.shadowRoot?.querySelectorAll<HTMLElement>('void-textarea') ?? [])].find(
       (f) => !f.closest('.sf-gallery-note'),
     ) ?? null;
-  const nativeInput = (field: Element | null | undefined): HTMLInputElement | null =>
-    !field ? null : field instanceof HTMLInputElement ? field : (field.shadowRoot?.querySelector('input') ?? field.querySelector('input'));
+  const nativeInput = (field: Element | null | undefined): HTMLTextAreaElement | null =>
+    !field ? null : field instanceof HTMLTextAreaElement ? field : (field.shadowRoot?.querySelector('textarea') ?? field.querySelector('textarea'));
   /** The card's text field an event came from (through the surface's shadow root, if it has one). */
   const fieldIn = (e: Event): HTMLElement | undefined =>
-    e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-INPUT');
+    e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-TEXTAREA');
   // Whether the card's field was ever focused (a caret to insert at), and the clip played or sought last.
   let fieldTouched = false;
   let cardSel: [number, number] | null = null;
@@ -440,7 +446,7 @@ export function QuestionCard(props: QuestionCardProps) {
    * Puts the time of a video at the caret of a field (the card's, or the viewer's), replacing the selection; at the end
    * when the field was never focused. Leaves the field focused with the caret after it. Doesn't touch playback.
    */
-  function insertTimestamp(input: HTMLInputElement | null, focused: boolean, preferred?: string, sel?: [number, number] | null): void {
+  function insertTimestamp(input: HTMLTextAreaElement | null, focused: boolean, preferred?: string, sel?: [number, number] | null): void {
     const source = timestampSource(preferred);
     const node = source ? videos.get(source.id)?.node.querySelector('video') : null;
     if (!source || !node || !interactive()) return;
@@ -603,6 +609,8 @@ export function QuestionCard(props: QuestionCardProps) {
               ${nodes.map((child) => keyed(child.id, ctx.renderNode(child, depth + 1)))}
             </void-card-grid>`;
           },
+          // The surface's only TextField is the note.
+          TextField: mod.noteField,
           CheckBox: checklist()
             ? mod.createMarkdownCheckBox((componentId) => itemDisabled(checklistItemId(props.prompt, componentId)))
             : mod.markdownCheckBox,
