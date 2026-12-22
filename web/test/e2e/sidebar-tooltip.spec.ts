@@ -109,14 +109,14 @@ async function tooltips(target: Locator): Promise<string[]> {
 
 test('a channel name has a tooltip only while it is cut off', async ({ page }) => {
   await open(page);
-  await resizeSidebar(page, 420);
+  await resizeSidebar(page, 480);
   for (const name of [SHORT, SUB, LONG]) expect(await tooltips(row(page, name)), name).toEqual([]);
 
   await resizeSidebar(page, 180);
   expect(await tooltips(row(page, LONG))).toEqual([`#${LONG}`]);
   expect(await tooltips(row(page, SUB))).toEqual([]);
 
-  await resizeSidebar(page, 420);
+  await resizeSidebar(page, 480);
   expect(await tooltips(row(page, LONG))).toEqual([]);
 });
 
@@ -128,7 +128,7 @@ test('a starred channel follows the same rule and buttons keep their tooltips', 
   await expect(star).toHaveClass(/sf-star--on/);
   await expect(star).toHaveAttribute('title', /.+/);
 
-  await resizeSidebar(page, 420);
+  await resizeSidebar(page, 480);
   expect(await tooltips(row(page, LONG))).toEqual([]);
   await resizeSidebar(page, 180);
   expect(await tooltips(row(page, LONG))).toEqual([`#${LONG}`]);
@@ -138,7 +138,7 @@ test('a DM name has a tooltip only while it is cut off', async ({ page }) => {
   await open(page);
   await page.getByRole('tab', { name: 'DMs' }).filter({ visible: true }).click();
   const dm = page.locator('.sf-dm-item').filter({ hasText: PEER, visible: true });
-  await resizeSidebar(page, 420);
+  await resizeSidebar(page, 480);
   expect(await tooltips(dm)).toEqual([]);
   await resizeSidebar(page, 180);
   expect(await tooltips(dm)).toEqual([PEER]);

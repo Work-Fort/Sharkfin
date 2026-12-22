@@ -25,12 +25,12 @@ import {
   DEFAULT_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
-  clampSidebarWidth,
   loadSidebarWidth,
   saveSidebarWidth,
+  watchSidebarWidth,
 } from './lib/sidebar-width';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
-import { voidEvents } from './lib/void-events';
+import { domEvent, voidEvents } from './lib/void-events';
 import { loadLastChannel, saveLastChannel } from './lib/last-channel';
 import { navEntryFromUrl } from './lib/nav-history';
 
@@ -82,64 +82,27 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [mobileNavOpen, setMobileNavOpen] = createSignal(false);
-  const [sidebarWidth, setSidebarWidth] = createSignal(loadSidebarWidth());
-  const [resizingSidebar, setResizingSidebar] = createSignal(false);
+  // Only the width to start from: void-sidebar keeps the one the user resizes to.
+  const startWidth = loadSidebarWidth();
+  let sidebarEl: HTMLElementTagNameMap['void-sidebar'] | undefined;
   const [standaloneRoute, setStandaloneRoute] = createSignal<string | undefined>(getInitialStandaloneRoute());
   const [notifPermission, setNotifPermission] = createSignal<NotificationPermission | 'unsupported'>(
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
-  let stopResizeDrag: (() => void) | null = null;
 
-  onCleanup(() => {
-    stopResizeDrag?.();
-  });
+  onCleanup(
+    watchSidebarWidth((px) => {
+      if (sidebarEl) sidebarEl.width = `${px}px`;
+    }),
+  );
 
-  function handleResizeStart(e: PointerEvent) {
-    if (e.button !== 0 || typeof window === 'undefined') return;
-    e.preventDefault();
-    stopResizeDrag?.();
-
-    const startX = e.clientX;
-    const startWidth = sidebarWidth();
-    setResizingSidebar(true);
-
-    const onMove = (ev: PointerEvent) => {
-      setSidebarWidth(clampSidebarWidth(startWidth + (ev.clientX - startX)));
-    };
-    const cleanup = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      stopResizeDrag = null;
-      setResizingSidebar(false);
-    };
-    const onUp = () => {
-      cleanup();
-      saveSidebarWidth(sidebarWidth());
-    };
-
-    stopResizeDrag = cleanup;
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  }
-
-  function handleResizeReset() {
-    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+  /**
+   * void-sidebar resets to its `width`, which is the saved one after a reload. Listens on the separator itself, so
+   * it runs before the sidebar handles the same event.
+   */
+  function resetSidebarWidth() {
+    if (sidebarEl) sidebarEl.width = `${DEFAULT_SIDEBAR_WIDTH}px`;
     saveSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
-  }
-
-  function handleResizeKeyDown(e: KeyboardEvent) {
-    let next: number | null = null;
-    if (e.key === 'ArrowLeft') next = clampSidebarWidth(sidebarWidth() - 16);
-    else if (e.key === 'ArrowRight') next = clampSidebarWidth(sidebarWidth() + 16);
-    else if (e.key === 'Home') next = MIN_SIDEBAR_WIDTH;
-    else if (e.key === 'End') next = MAX_SIDEBAR_WIDTH;
-    else if (e.key === '0' || e.key === 'Enter') next = DEFAULT_SIDEBAR_WIDTH;
-    if (next === null) return;
-    e.preventDefault();
-    setSidebarWidth(next);
-    saveSidebarWidth(next);
   }
 
   const label = () => props.identity.display_name || props.identity.username;
@@ -351,7 +314,17 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       </Show>
 
       <div class="sf-standalone__body">
-        <void-sidebar class="sf-standalone__sidebar" width={`${sidebarWidth()}px`}>
+        <void-sidebar
+          class="sf-standalone__sidebar"
+          resizable
+          width={`${startWidth}px`}
+          min-width={`${MIN_SIDEBAR_WIDTH}px`}
+          max-width={`${MAX_SIDEBAR_WIDTH}px`}
+          ref={[
+            (el: HTMLElementTagNameMap['void-sidebar']) => (sidebarEl = el),
+            voidEvents('void-sidebar', { 'void-resize': (e) => saveSidebarWidth(parseFloat(e.detail.width)) }),
+          ]}
+        >
           <ChannelSidebar
             channels={channels.channels()}
             dms={channels.dms()}
@@ -378,23 +351,16 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             can={(p) => permissions.can(p)}
             hideTitle={true}
           />
-        </void-sidebar>
-        <div class="sf-sidebar-resizer-region" role="region" aria-label="Sidebar width">
-          <div
-            class={['sf-sidebar-resizer', { 'sf-sidebar-resizer--active': resizingSidebar() }]}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize sidebar"
-            aria-valuemin={MIN_SIDEBAR_WIDTH}
-            aria-valuemax={MAX_SIDEBAR_WIDTH}
-            aria-valuenow={sidebarWidth()}
-            tabindex={0}
+          <void-sidebar-separator
             title="Drag to resize sidebar (double-click to reset)"
-            onPointerDown={handleResizeStart}
-            onDblClick={handleResizeReset}
-            onKeyDown={handleResizeKeyDown}
+            ref={[
+              domEvent('dblclick', resetSidebarWidth),
+              domEvent('keydown', (e) => {
+                if (e.key === 'Enter') resetSidebarWidth();
+              }),
+            ]}
           />
-        </div>
+        </void-sidebar>
 
         <void-drawer
           class="sf-standalone__drawer"
