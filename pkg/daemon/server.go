@@ -26,7 +26,9 @@ import (
 
 // ServerConfig configures all listeners, auth providers, and policies for the daemon.
 type ServerConfig struct {
-	Addr        string
+	Addr string
+	// Listener, when set, serves the main API instead of binding Addr.
+	Listener    net.Listener
 	Store       domain.Store
 	PongTimeout time.Duration
 	WebhookURL  string
@@ -36,10 +38,13 @@ type ServerConfig struct {
 	UIDir       string
 	OIDC        *auth.OIDCConfig
 	// ExtraOIDC are further issuers, kept in their own namespaces.
-	ExtraOIDC                 []auth.OIDCConfig
-	SessionTTL                time.Duration
-	PolicyFile                string
-	MTLS                      *auth.MTLSConfig
+	ExtraOIDC  []auth.OIDCConfig
+	SessionTTL time.Duration
+	PolicyFile string
+	MTLS       *auth.MTLSConfig
+	// MTLSListener is a plain TCP listener that, when set, serves mTLS instead
+	// of binding MTLS.Addr. It has no effect while mTLS is off.
+	MTLSListener              net.Listener
 	AlertmanagerWebhookSecret string
 	AlertmanagerChannel       string
 	SeedChannels              []string
@@ -69,7 +74,9 @@ type ServerConfig struct {
 
 type Server struct {
 	addr           string
+	listener       net.Listener
 	mtlsAddr       string
+	mtlsListener   net.Listener
 	store          domain.Store
 	httpServer     *http.Server
 	mtlsServer     *http.Server
@@ -405,6 +412,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	srv := &Server{
 		addr:           cfg.Addr,
+		listener:       cfg.Listener,
 		store:          cfg.Store,
 		policyReloader: polReloader,
 		closers:        closers,
@@ -438,6 +446,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		registerAPIRoutes(mtlsMux, mtlsMW, nil) // certificates already limit who can connect
 
 		srv.mtlsAddr = cfg.MTLS.Addr
+		srv.mtlsListener = cfg.MTLSListener
 		srv.mtlsTLSConfig = mtlsRel.TLSConfig()
 		srv.mtlsServer = &http.Server{
 			Addr:              cfg.MTLS.Addr,
@@ -493,8 +502,16 @@ func (s *Server) MetricsAddr() string {
 	return s.boundMetricsAddr
 }
 
+// listenOr returns ln if the caller supplied one, and otherwise binds addr.
+func listenOr(ln net.Listener, addr string) (net.Listener, error) {
+	if ln != nil {
+		return ln, nil
+	}
+	return net.Listen("tcp4", addr)
+}
+
 func (s *Server) Start() error {
-	ln, err := net.Listen("tcp4", s.addr)
+	ln, err := listenOr(s.listener, s.addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
@@ -502,7 +519,7 @@ func (s *Server) Start() error {
 
 	var mtlsLn, metricsLn net.Listener
 	if s.mtlsServer != nil {
-		mtlsRawLn, err := net.Listen("tcp4", s.mtlsAddr)
+		mtlsRawLn, err := listenOr(s.mtlsListener, s.mtlsAddr)
 		if err != nil {
 			ln.Close()
 			return fmt.Errorf("listen mtls: %w", err)

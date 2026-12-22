@@ -2,7 +2,6 @@
 package tests
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -139,13 +138,14 @@ func startTwoIssuerServer(t *testing.T, dsn, policyJSON string, configure ...con
 		require.NoError(t, err)
 	}
 	same := map[string]any{"sub": "sub-1", "preferred_username": "kazw"}
+	ln := listenLocal(t)
 	s := &twoIssuerServer{
-		t: t, store: store, addr: freeTCPAddr(t),
+		t: t, store: store, addr: ln.Addr().String(),
 		internal: startTestIdP(t, "internal-client", same),
 		testers:  startTestIdP(t, "tester-client", same),
 	}
 	cfg := pkgdaemon.ServerConfig{
-		Addr: s.addr, Store: store, PongTimeout: 20 * time.Second, Bus: domain.NewEventBus(), Version: "test",
+		Addr: s.addr, Listener: ln, Store: store, PongTimeout: 20 * time.Second, Bus: domain.NewEventBus(), Version: "test",
 		SessionTTL: time.Hour,
 		OIDC:       &auth.OIDCConfig{Issuer: s.internal.URL, ClientID: s.internal.client},
 		ExtraOIDC: []auth.OIDCConfig{{
@@ -158,20 +158,8 @@ func startTwoIssuerServer(t *testing.T, dsn, policyJSON string, configure ...con
 	}
 	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-	})
-	require.Eventually(t, func() bool {
-		resp, err := http.Get("http://" + s.addr + "/ui/health")
-		if err != nil {
-			return false
-		}
-		resp.Body.Close()
-		return true
-	}, 5*time.Second, 25*time.Millisecond)
+	startDaemon(t, srv)
+	waitHealthy(t, http.DefaultClient, "http://"+s.addr+"/ui/health")
 	return s
 }
 
