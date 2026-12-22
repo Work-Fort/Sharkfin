@@ -14,6 +14,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
+	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
 // Hub manages connected WebSocket clients and broadcasts events.
@@ -38,6 +39,7 @@ type Hub struct {
 	bus         domain.EventBus
 	policy      *policy.Reloader
 	directory   domain.Store // looks up who limited clients may see
+	teams       *teams.Directory
 
 	media *MediaService
 
@@ -319,6 +321,13 @@ func (h *Hub) ClearState(username string) {
 	h.mu.Unlock()
 }
 
+// SetTeams enables Hive teams.
+func (h *Hub) SetTeams(dir *teams.Directory) {
+	h.mu.Lock()
+	h.teams = dir
+	h.mu.Unlock()
+}
+
 // SetDirectory configures the store used to decide which users' events reach
 // clients that may not see everyone. Without it they get none.
 func (h *Hub) SetDirectory(store domain.Store) {
@@ -505,6 +514,12 @@ func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, isPu
 }
 
 func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, isPublic bool, oldName, newName string, data []byte, store domain.Store) {
+	h.broadcastChannelEventFor(channelID, channelUUID, isPublic, oldName, newName, func(auth.Identity) []byte { return data }, store)
+}
+
+// broadcastChannelEventFor sends each user who can read the channel the event
+// encode returns for them.
+func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPublic bool, oldName, newName string, encode func(to auth.Identity) []byte, store domain.Store) {
 	type target struct {
 		username     string
 		identityID   string
@@ -525,24 +540,25 @@ func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, isPubli
 	}
 	h.mu.RUnlock()
 
-	eligible := make(map[string]bool, len(targets))
+	events := make(map[string][]byte, len(targets))
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, newName, isPublic, "read") &&
 			!checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, oldName, isPublic, "read") {
 			continue
 		}
 		if isPublic {
-			eligible[t.username] = true
+			events[t.username] = encode(t.authIdentity)
 			continue
 		}
 		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
-			eligible[t.username] = true
+			events[t.username] = encode(t.authIdentity)
 		}
 	}
 
 	h.mu.RLock()
 	for username, conns := range h.clients {
-		if !eligible[username] {
+		data, ok := events[username]
+		if !ok {
 			continue
 		}
 		for client := range conns {
@@ -572,20 +588,27 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
-// BroadcastChannelVisibility tells clients a channel became public or private.
-// It reaches everyone who can read the channel while it is public, so that
-// non-members also learn when it goes away.
-func (h *Hub) BroadcastChannelVisibility(channelID int64, channelUUID, name string, public bool, store domain.Store) {
-	data, _ := json.Marshal(wsEnvelope{
-		Type: domain.EventChannelUpdated,
-		D: map[string]interface{}{
-			"id":     channelID,
-			"uuid":   channelUUID,
-			"name":   name,
-			"public": public,
-		},
-	})
-	h.broadcastChannelEvent(channelID, channelUUID, true, name, name, data, store)
+// BroadcastChannelUpdated tells clients a channel's visibility or team changed.
+// ch is the channel after the change. With toPublic it reaches everyone who can
+// read the channel while it is public, so that non-members also learn when it
+// goes away. Each receiver only gets a team it may see.
+func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store domain.Store) {
+	h.mu.RLock()
+	polRel, dir := h.policy, h.teams
+	h.mu.RUnlock()
+	h.broadcastChannelEventFor(ch.ID, ch.UUID, toPublic, ch.Name, ch.Name, func(to auth.Identity) []byte {
+		data, _ := json.Marshal(wsEnvelope{
+			Type: domain.EventChannelUpdated,
+			D: channelUpdatedEvent{
+				ID:     ch.ID,
+				UUID:   ch.UUID,
+				Name:   ch.Name,
+				Public: ch.Public,
+				Team:   newTeamView(dir, polRel, to).team(ch.TeamID),
+			},
+		})
+		return data
+	}, store)
 }
 
 // BroadcastChannelAliases tells readers of a channel its alias list changed.

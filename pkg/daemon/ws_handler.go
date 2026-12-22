@@ -183,7 +183,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, err.Error())
 				break
 			}
-			sendReply(sendCh, req.Ref, true, map[string]interface{}{"permissions": perms})
+			sendReply(sendCh, req.Ref, true, clientCapabilities{Permissions: perms, Teams: ownTeams(h.teams, caller)})
 		case "set_state":
 			var d struct {
 				State    string `json:"state"`
@@ -229,6 +229,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, permChangeChannelVisibility) {
 				h.handleWSChannelSetVisibility(sendCh, req.Ref, req.D, caller, username)
+			}
+		case "channel_set_team":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, permSetChannelTeam) {
+				h.handleWSChannelSetTeam(sendCh, req.Ref, req.D, caller, username)
 			}
 		case "channel_archive":
 			if notificationsOnly {
@@ -526,21 +532,23 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	}
 	dbElapsed := time.Since(t0)
 	type channelInfo struct {
-		UUID        string   `json:"uuid"`
-		Name        string   `json:"name"`
-		DisplayName string   `json:"display_name,omitempty"`
-		ParentID    *int64   `json:"parent_id,omitempty"`
-		ParentUUID  string   `json:"parent_uuid,omitempty"`
-		ParentName  string   `json:"parent_name,omitempty"`
-		Public      bool     `json:"public"`
-		Member      bool     `json:"member"`
-		NotifyLevel string   `json:"notify_level,omitempty"`
-		Archived    bool     `json:"archived,omitempty"`
-		ArchivedAt  string   `json:"archived_at,omitempty"`
-		ArchivedBy  string   `json:"archived_by,omitempty"`
-		Starred     bool     `json:"starred,omitempty"`
-		Aliases     []string `json:"aliases,omitempty"`
+		UUID        string       `json:"uuid"`
+		Name        string       `json:"name"`
+		DisplayName string       `json:"display_name,omitempty"`
+		ParentID    *int64       `json:"parent_id,omitempty"`
+		ParentUUID  string       `json:"parent_uuid,omitempty"`
+		ParentName  string       `json:"parent_name,omitempty"`
+		Public      bool         `json:"public"`
+		Member      bool         `json:"member"`
+		NotifyLevel string       `json:"notify_level,omitempty"`
+		Archived    bool         `json:"archived,omitempty"`
+		ArchivedAt  string       `json:"archived_at,omitempty"`
+		ArchivedBy  string       `json:"archived_by,omitempty"`
+		Starred     bool         `json:"starred,omitempty"`
+		Aliases     []string     `json:"aliases,omitempty"`
+		Team        *channelTeam `json:"team,omitempty"`
 	}
+	view := newTeamView(h.teams, h.policy, caller)
 	list := []channelInfo{}
 	for _, ch := range channels {
 		if ch.IsArchived() && !d.IncludeArchived {
@@ -572,6 +580,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 			ArchivedBy:  ch.ArchivedBy,
 			Starred:     ch.Starred,
 			Aliases:     ch.Aliases,
+			Team:        view.team(ch.TeamID),
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -588,6 +597,7 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 		Public  *bool    `json:"public"`
 		Parent  string   `json:"parent"`
 		Members []string `json:"members"`
+		Team    string   `json:"team"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -603,7 +613,7 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 	if publicSet {
 		public = *d.Public
 	}
-	res, err := executeChannelCreate(h.store, h.policy, caller, creator, d.Name, public, publicSet, d.Parent, d.Members)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, creator, d.Name, public, publicSet, d.Parent, d.Members, d.Team)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -638,6 +648,20 @@ func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref strin
 		return
 	}
 	res, err := executeChannelVisibility(h.store, h.hub, h.policy, caller, username, d.Channel, d.Public)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d setChannelTeamRequest
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelTeam(h.store, h.hub, h.policy, h.teams, caller, username, d.Channel, d.Team)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

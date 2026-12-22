@@ -52,14 +52,16 @@ type Directory struct {
 
 type index struct {
 	snap     domain.TeamSnapshot
+	byID     map[string]*domain.Team
 	bySlug   map[string]*domain.Team
 	byHandle map[string]*domain.Team
 }
 
 func newIndex(snap domain.TeamSnapshot) *index {
-	idx := &index{snap: snap, bySlug: make(map[string]*domain.Team), byHandle: make(map[string]*domain.Team)}
+	idx := &index{snap: snap, byID: make(map[string]*domain.Team), bySlug: make(map[string]*domain.Team), byHandle: make(map[string]*domain.Team)}
 	for i := range snap.Teams {
 		t := &snap.Teams[i]
+		idx.byID[t.ID] = t
 		idx.bySlug[t.Slug] = t
 		if t.SharkfinHandle != "" {
 			idx.byHandle[t.SharkfinHandle] = t
@@ -242,6 +244,51 @@ func (d *Directory) Exists(slug string) bool {
 	}
 	cur, err := d.fresh()
 	return err == nil && cur.bySlug[slug] != nil
+}
+
+// TeamBySlug returns the team, nil when Hive does not have it, or an error when
+// the snapshot is not usable.
+func (d *Directory) TeamBySlug(slug string) (*domain.Team, error) {
+	if d == nil {
+		return nil, ErrDisabled
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil, err
+	}
+	return cur.bySlug[slug], nil
+}
+
+// TeamByID returns the team, or nil. It also consults an expired snapshot, so
+// use it only to show a team, never to decide access.
+func (d *Directory) TeamByID(id string) *domain.Team {
+	if d == nil || id == "" {
+		return nil
+	}
+	cur := d.current.Load()
+	if cur == nil {
+		return nil
+	}
+	return cur.byID[id]
+}
+
+// TeamsOf returns the teams the caller is in. Like TeamByID it also consults an
+// expired snapshot and must not decide access.
+func (d *Directory) TeamsOf(subject, username string) []*domain.Team {
+	if d == nil {
+		return nil
+	}
+	cur := d.current.Load()
+	if cur == nil {
+		return nil
+	}
+	var out []*domain.Team
+	for i := range cur.snap.Teams {
+		if t := &cur.snap.Teams[i]; t.HasMember(subject, username) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // HandleTeam returns the team that owns the handle, or nil. Unlike the other

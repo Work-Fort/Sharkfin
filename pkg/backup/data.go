@@ -43,6 +43,8 @@ type BackupChannel struct {
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Type   string `json:"type"`
+	// TeamID is the Hive team the channel is grouped under.
+	TeamID string `json:"team_id,omitempty"`
 	// Aliases are former names that still resolve to this channel. Absent in
 	// backups taken before channel aliases existed.
 	Aliases []string `json:"aliases,omitempty"`

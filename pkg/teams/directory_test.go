@@ -224,3 +224,48 @@ func TestDirectory_Health(t *testing.T) {
 	require.Error(t, h.LastPollErr)
 	require.ErrorIs(t, h.Usable, teams.ErrNoSnapshot)
 }
+
+// The lookups that only show teams keep working on an expired list; the one
+// that picks a team for a channel does not.
+func TestDirectory_ShowLookups(t *testing.T) {
+	store, hive := openStore(t), teamstest.New(t)
+	hive.SetTeams(core, domain.Team{ID: "t2", Slug: "other"})
+	d := newDirectory(t, store, hive)
+	_, err := d.TeamBySlug("core")
+	require.ErrorIs(t, err, teams.ErrNoSnapshot)
+	require.Nil(t, d.TeamByID("t1"))
+	require.NoError(t, d.Poll(t.Context()))
+
+	check := func(d *teams.Directory) {
+		t.Helper()
+		require.Equal(t, "core", d.TeamByID("t1").Slug)
+		require.Nil(t, d.TeamByID("gone"))
+		require.Nil(t, d.TeamByID(""))
+		mine := d.TeamsOf("sub-1", "renamed")
+		require.Len(t, mine, 1)
+		require.Equal(t, "t1", mine[0].ID)
+		require.Empty(t, d.TeamsOf("sub-2", "kaz"))
+	}
+	check(d)
+	got, err := d.TeamBySlug("core")
+	require.NoError(t, err)
+	require.Equal(t, "t1", got.ID)
+	got, err = d.TeamBySlug("nope")
+	require.NoError(t, err)
+	require.Nil(t, got)
+
+	snap, err := store.GetTeamSnapshot()
+	require.NoError(t, err)
+	snap.CheckedAt = time.Now().Add(-teams.MaxAge)
+	require.NoError(t, store.SaveTeamSnapshot(*snap))
+	expired := newDirectory(t, store, hive)
+	check(expired)
+	_, err = expired.TeamBySlug("core")
+	require.ErrorIs(t, err, teams.ErrExpired)
+
+	var off *teams.Directory
+	require.Nil(t, off.TeamByID("t1"))
+	require.Empty(t, off.TeamsOf("sub-1", "kaz"))
+	_, err = off.TeamBySlug("core")
+	require.ErrorIs(t, err, teams.ErrDisabled)
+}

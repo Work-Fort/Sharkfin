@@ -9,6 +9,8 @@ import type {
   NotifyLevel,
   ChannelRenamed,
   ChannelUpdated,
+  ChannelTeam,
+  ChannelTeamResult,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
@@ -531,6 +533,12 @@ export class SharkfinClient extends Emitter {
     return toCamel<ChannelUpdated>(data);
   }
 
+  /** Groups a channel (name or UUID) under a team, or under none with "". Changes no access. */
+  async setChannelTeam(channel: string, teamSlug: string): Promise<ChannelTeamResult> {
+    const data = (await this.request("channel_set_team", { channel, team: teamSlug })) as unknown;
+    return toCamel<ChannelTeamResult>(data);
+  }
+
   async archiveChannel(channel: string): Promise<ChannelArchived> {
     const data = (await this.request("channel_archive", { channel })) as unknown;
     return toCamel<ChannelArchived>(data);
@@ -768,6 +776,12 @@ export class SharkfinClient extends Emitter {
   async capabilities(): Promise<string[]> {
     const data = (await this.request("capabilities")) as { permissions: string[] };
     return data.permissions;
+  }
+
+  /** The teams the signed-in person is in. Empty when the server has no teams. */
+  async myTeams(): Promise<ChannelTeam[]> {
+    const data = (await this.request("capabilities")) as { teams?: ChannelTeam[] };
+    return data.teams ?? [];
   }
 
   // --- Settings ---
