@@ -170,7 +170,7 @@ test('a sent note does not come back when the next item is ticked, and a failed 
   await open(page, channel, tokens().answerer);
   const field = card(page).getByRole('textbox', { name: 'Notes' });
   const value = () =>
-    field.evaluate((el) => ((el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!) as HTMLInputElement).value);
+    field.evaluate((el) => ((el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!) as HTMLTextAreaElement).value);
   await field.fill('image build is slow');
   await card(page).getByRole('button', { name: 'Send', exact: true }).click();
   await expect(card(page).getByRole('alert')).toContainText('boom');

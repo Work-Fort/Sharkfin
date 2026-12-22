@@ -53,6 +53,29 @@
   /* Plus the 1px border a list item draws before its padding. */
   padding-inline-start: calc(var(--sf-channel-row-inset) + 1px);
 }
+/* One section per team, its chevron where a parent channel has it. */
+.sf-teams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-sidebar__section > .sf-team__head {
+  /* As the rows: their padding and 1px border. */
+  padding-inline: calc(0.125rem + 1px) calc(var(--void-space-3) + 1px);
+  cursor: pointer;
+}
+.sf-team__head > h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-team__head > void-badge {
+  flex-shrink: 0;
+}
+.sf-teams__more {
+  font-size: var(--void-text-xs);
+}
 .sf-sidebar__tabs void-tabs-trigger {
   display: inline-flex;
   align-items: center;
@@ -665,6 +688,12 @@ void-list-item.sf-channel-item--child {
 .sf-msg__reactions {
   margin-top: var(--void-space-xs);
 }
+.sf-msg__unreadable {
+  margin-top: var(--void-space-xs);
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+  overflow-wrap: anywhere;
+}
 .sf-msg__react-icon {
   width: 0.875rem;
   height: 0.875rem;
@@ -867,19 +896,25 @@ void-image > :is(void-image-header, void-image-caption) {
   gap: var(--void-space-xs);
   margin-inline-start: auto;
 }
-/* The note beside a video in the viewer: the field, Insert timestamp and Send; it wraps rather than squeezing the field. */
+/* The note beside a video in the viewer: the field, and Insert timestamp and Send on one row beside it, or under it
+   where the field would be squeezed. */
 .sf-gallery-note {
   display: flex;
   flex: 1 1 100%;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: var(--void-space-xs);
   min-inline-size: 0;
 }
 .sf-gallery-note__field {
-  flex: 1 1 12rem;
+  flex: 1 1 18rem;
   min-inline-size: 0;
+}
+.sf-gallery-note__buttons {
+  display: flex;
+  flex: none;
+  gap: var(--void-space-xs);
 }
 .sf-gallery-note__limit {
   flex-basis: 100%;
@@ -917,6 +952,9 @@ void-image > :is(void-image-header, void-image-caption) {
   .sf-gallery-actions {
     justify-content: center;
     margin-inline-start: 0;
+  }
+  .sf-gallery-note {
+    justify-content: center;
   }
   .sf-gallery-actions__error {
     text-align: center;
@@ -1846,6 +1884,10 @@ void-compose-input-suggestions > void-option[active] {
   color: var(--void-color-text);
   font: inherit;
   font-size: var(--void-text-sm);
+}
+/* An answer of several paragraphs or lists, as written: its line breaks show. */
+.sf-question__plain {
+  white-space: pre-wrap;
 }
 /* Markdown in a question and its options (#sharkfin#1460): the chips and links of a message, kept inline so an
    option's text stays on its button's line. */

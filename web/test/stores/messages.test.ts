@@ -252,6 +252,25 @@ describe('createMessageStore', () => {
     }
   });
 
+  it('keeps the unreadable mentions of a sent message across channel switches', async () => {
+    const client = createMockClient();
+    let store!: ReturnType<typeof createMessageStore>;
+    const [active, setActive] = createSignal('alerts');
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+
+    client.sendMessageResult.mockResolvedValueOnce({ id: 60, unreadableMentions: ['sharkfin'] });
+    await store.sendMessage('@sharkfin look');
+    client.sendMessageResult.mockResolvedValueOnce({ id: 61 });
+    await store.sendMessage('nobody mentioned');
+    setActive('general');
+    await flushPromises();
+
+    expect([...store.unreadableMentions()]).toEqual([[60, ['sharkfin']]]);
+  });
+
   it('updates cached message channels on channel.renamed event', async () => {
     const client = createMockClient();
     client.history.mockResolvedValue([

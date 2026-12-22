@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -255,14 +256,14 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	}
 
 	type channelInfo struct {
-		UUID        string       `json:"uuid"`
-		Name        string       `json:"name"`
-		DisplayName string       `json:"display_name,omitempty"`
-		ParentUUID  string       `json:"parent_uuid,omitempty"`
-		ParentName  string       `json:"parent_name,omitempty"`
-		Public      bool         `json:"public"`
-		Aliases     []string     `json:"aliases,omitempty"`
-		Team        *channelTeam `json:"team,omitempty"`
+		UUID        string                  `json:"uuid"`
+		Name        string                  `json:"name"`
+		DisplayName string                  `json:"display_name,omitempty"`
+		ParentUUID  string                  `json:"parent_uuid,omitempty"`
+		ParentName  string                  `json:"parent_name,omitempty"`
+		Public      bool                    `json:"public"`
+		Aliases     []string                `json:"aliases,omitempty"`
+		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 	}
 	caller := callerFromCtx(ctx)
 	view := newTeamView(s.teams, s.policy, caller)
@@ -513,9 +514,11 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	}
 	s.hub.recordMessage(transportMCP)
 	s.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, threadID, s.store, mentionIdentityIDs)
-	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionCandidates(message))
+	mentionNames := mentionCandidates(message)
+	s.handles().WarnUnattended(ch, usernameFromCtx(ctx), mentionNames)
 
-	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq)), nil
+	unreadable := s.handles().unreadableMentions(callerFromCtx(ctx), sender, ch, mentionNames)
+	return mcp.NewToolResultText(fmt.Sprintf("message sent (id: %d, seq: %d, ref: #%s#%d)", msgID, msgSeq, ch.Name, msgSeq) + unreadableMentionsText(ch, unreadable)), nil
 }
 
 func (s *SharkfinMCP) handles() *handleService {

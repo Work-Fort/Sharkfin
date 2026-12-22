@@ -3,6 +3,7 @@ import { createSignal, onCleanup } from 'solid-js';
 import type {
   SharkfinClient,
   Channel,
+  ChannelTeam,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelRenamed,
@@ -30,6 +31,8 @@ export function createChannelStore(client: SharkfinClient) {
   const [activeChannelUUID, setActiveChannelUUID] = createSignal('');
   const [archivedPreview, setArchivedPreview] = createSignal<Channel | null>(null);
   const [dms, setDms] = createSignal<DM[]>([]);
+  /** The teams the signed-in person is in; empty without team data. */
+  const [myTeams, setMyTeams] = createSignal<ChannelTeam[]>([]);
   // Main view: a single conversation, or the cross-channel Latest feed.
   const [activeView, setActiveView] = createSignal<'channel' | 'feed'>('channel');
 
@@ -140,9 +143,14 @@ export function createChannelStore(client: SharkfinClient) {
     }
   }
 
+  function refreshMyTeams() {
+    client.myTeams?.().then(setMyTeams).catch(() => {});
+  }
+
   // Fetch initial data.
   client.channels().then(setChannels).catch(() => {});
   client.dmList().then(setDms).catch(() => {});
+  refreshMyTeams();
 
   const onRenamed = (raw: unknown) => {
     const ev = raw as ChannelRenamed;
@@ -220,6 +228,8 @@ export function createChannelStore(client: SharkfinClient) {
     openLatestFeed,
     readableChannel,
     dms,
+    myTeams,
+    refreshMyTeams,
     setChannels,
     setDms,
     archivedPreview,

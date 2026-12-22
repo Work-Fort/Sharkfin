@@ -3,6 +3,7 @@ import { createSignal, createRoot, onCleanup } from 'solid-js';
 import { resetDeepLinkGuard } from '../lib/deeplink-guard';
 import { resetCaretMemory } from '../lib/caret-memory';
 import { getClient } from '../client';
+import { resetTeamSections } from './team-sections';
 import { createChannelStore } from './channels';
 import { createMessageStore } from './messages';
 import { createUserStore } from './users';
@@ -102,6 +103,7 @@ function refreshAll(): void {
   const activeCh = stores.channels.readableChannel();
 
   client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
+  stores.channels.refreshMyTeams?.();
   client.dmList().then((dms) => stores.channels.setDms?.(dms)).catch(() => {});
   client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
   stores.handles.refresh().catch(() => {});
@@ -247,4 +249,5 @@ export function resetStores(): void {
   resetSoundListener();
   resetDeepLinkGuard();
   resetCaretMemory();
+  resetTeamSections();
 }

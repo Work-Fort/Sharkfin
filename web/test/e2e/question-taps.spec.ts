@@ -117,6 +117,29 @@ test('Undo after a tap sends nothing and gives the card back with its note', asy
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 });
 
+test('while an answer waits the note and its Send are off, and Enter in the note sends nothing', async ({ page }) => {
+  const { channel } = await asked();
+  const sent = await open(page, channel);
+  const note = card(page).getByRole('textbox', { name: 'Other' });
+  const send = card(page).getByRole('button', { name: 'Send', exact: true });
+  await note.fill('maybe later\nor not');
+  await page.waitForTimeout(400);
+  await option(page, 'A: Now').tap();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await expect(note).toBeDisabled();
+  await expect(send).toBeDisabled();
+  // Even an Enter that still reaches the field is refused.
+  await note.dispatchEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+  await page.waitForTimeout(300);
+  expect(sent).toHaveLength(0);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await waiting(page).getByRole('button', { name: 'Undo' }).tap();
+  await expect(note).toBeEnabled();
+  await expect(note).toHaveValue('maybe later\nor not');
+  await expect(send).toBeEnabled();
+  expect(sent).toHaveLength(0);
+});
+
 test('a tap is sent once, after 5 seconds', async ({ page }) => {
   const { channel } = await asked();
   const sent = await open(page, channel);

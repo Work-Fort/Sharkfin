@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	"github.com/gorilla/websocket"
 
@@ -183,7 +184,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, err.Error())
 				break
 			}
-			sendReply(sendCh, req.Ref, true, clientCapabilities{Permissions: perms, Teams: ownTeams(h.teams, caller)})
+			sendReply(sendCh, req.Ref, true, clientCapabilities{&sharkfinv1.ClientCapabilities{Permissions: perms, Teams: ownTeams(h.teams, caller)}})
 		case "set_state":
 			var d struct {
 				State    string `json:"state"`
@@ -532,21 +533,21 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	}
 	dbElapsed := time.Since(t0)
 	type channelInfo struct {
-		UUID        string       `json:"uuid"`
-		Name        string       `json:"name"`
-		DisplayName string       `json:"display_name,omitempty"`
-		ParentID    *int64       `json:"parent_id,omitempty"`
-		ParentUUID  string       `json:"parent_uuid,omitempty"`
-		ParentName  string       `json:"parent_name,omitempty"`
-		Public      bool         `json:"public"`
-		Member      bool         `json:"member"`
-		NotifyLevel string       `json:"notify_level,omitempty"`
-		Archived    bool         `json:"archived,omitempty"`
-		ArchivedAt  string       `json:"archived_at,omitempty"`
-		ArchivedBy  string       `json:"archived_by,omitempty"`
-		Starred     bool         `json:"starred,omitempty"`
-		Aliases     []string     `json:"aliases,omitempty"`
-		Team        *channelTeam `json:"team,omitempty"`
+		UUID        string                  `json:"uuid"`
+		Name        string                  `json:"name"`
+		DisplayName string                  `json:"display_name,omitempty"`
+		ParentID    *int64                  `json:"parent_id,omitempty"`
+		ParentUUID  string                  `json:"parent_uuid,omitempty"`
+		ParentName  string                  `json:"parent_name,omitempty"`
+		Public      bool                    `json:"public"`
+		Member      bool                    `json:"member"`
+		NotifyLevel string                  `json:"notify_level,omitempty"`
+		Archived    bool                    `json:"archived,omitempty"`
+		ArchivedAt  string                  `json:"archived_at,omitempty"`
+		ArchivedBy  string                  `json:"archived_by,omitempty"`
+		Starred     bool                    `json:"starred,omitempty"`
+		Aliases     []string                `json:"aliases,omitempty"`
+		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
 	}
 	view := newTeamView(h.teams, h.policy, caller)
 	list := []channelInfo{}
@@ -656,7 +657,7 @@ func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref strin
 }
 
 func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d setChannelTeamRequest
+	var d sharkfinv1.SetChannelTeamRequest
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -920,7 +921,12 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	msgID, msgSeq := sent.ID, sent.Seq
 	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
-	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name})
+	mentionNames := mentionCandidates(d.Body)
+	reply := map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name}
+	if names := h.handles().unreadableMentions(caller, sender, ch, mentionNames); len(names) > 0 {
+		reply["unreadable_mentions"] = names
+	}
+	sendReply(sendCh, ref, true, reply)
 
 	// Broadcast to other WS clients
 	msg := domain.Message{
@@ -939,7 +945,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	}
 	h.hub.recordMessage(transportWS)
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
-	h.handles().WarnUnattended(ch, username, mentionCandidates(d.Body))
+	h.handles().WarnUnattended(ch, username, mentionNames)
 }
 
 // handleWSAttachmentURLs refreshes signed media URLs (same rules as

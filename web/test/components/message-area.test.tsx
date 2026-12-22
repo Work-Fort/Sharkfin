@@ -23,6 +23,25 @@ describe('MessageArea', () => {
     expect(msgEls.length).toBe(2);
   });
 
+  it("notes under a sent message who can't read the channel", () => {
+    const msgs: Msg[] = [
+      { id: 1, from: 'alice', body: '@sharkfin @bob look', sentAt: '2026-03-15T09:00:00Z' },
+      { id: 2, from: 'alice', body: 'hi', sentAt: '2026-03-15T09:01:00Z' },
+    ];
+    const notes = (channel: string, names: string[], isDM = false) =>
+      [
+        ...renderInto(() => (
+          <MessageArea channel={channel} isDM={isDM} messages={msgs} unreadableMentions={new Map([[1, names]])} />
+        )).querySelectorAll('.sf-msg__unreadable'),
+      ].map((n) => `${n.closest('.sf-msg')?.getAttribute('data-message-id')}: ${n.textContent}`);
+
+    expect(notes('alerts', ['sharkfin'])).toEqual(["1: @sharkfin can't read #alerts and wasn't notified."]);
+    expect(notes('alerts', ['sharkfin', 'bob'])).toEqual([
+      "1: @sharkfin and @bob can't read #alerts and weren't notified.",
+    ]);
+    expect(notes('dm-1', ['sharkfin'], true)).toEqual(["1: @sharkfin can't read this conversation and wasn't notified."]);
+  });
+
   it('groups consecutive messages from same author as continuations', () => {
     const msgs: Msg[] = [
       { id: 1, from: 'alice', body: 'first', sentAt: '2026-03-15T09:00:00Z' },
