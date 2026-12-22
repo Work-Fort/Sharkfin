@@ -141,10 +141,15 @@ async function layoutProblems(sidebar: Locator): Promise<string[]> {
     }
     const rows = [...nav.querySelectorAll('.sf-channel-item, .sf-dm-item')].filter(visible);
     for (const row of rows) {
-      const items = [...row.children].filter((c) => c.getBoundingClientRect().width > 0);
-      const boxes = items.map((c) => c.getBoundingClientRect());
-      for (let i = 1; i < boxes.length; i++) {
-        if (boxes[i]!.left < boxes[i - 1]!.right - 2.5) problems.push(`${name(items[i]!)} overlaps ${name(items[i - 1]!)}`);
+      // Hidden actions lie over the end of the name; what shows must not. The name's text ends at its padding.
+      const items = [...row.children].filter(
+        (c) => c.getBoundingClientRect().width > 0 && getComputedStyle(c).visibility === 'visible',
+      );
+      const end = (c: Element) => c.getBoundingClientRect().right - parseFloat(getComputedStyle(c).paddingInlineEnd);
+      for (let i = 1; i < items.length; i++) {
+        const last = items[i - 1]!;
+        const edge = last.matches('.sf-channel__name, .sf-dm__name') ? end(last) : last.getBoundingClientRect().right;
+        if (items[i]!.getBoundingClientRect().left < edge - 2.5) problems.push(`${name(items[i]!)} overlaps ${name(items[i - 1]!)}`);
       }
       for (const badge of row.querySelectorAll<HTMLElement>('void-badge')) {
         const width = badge.getBoundingClientRect().width;
@@ -178,10 +183,15 @@ async function checkSidebar(page: Page, sidebar: Locator, width: number, file: s
   expect(await layoutProblems(sidebar), `channels at ${width}px`).toEqual([]);
   await sweepHover(page, sidebar, `channels at ${width}px`);
   await shown(sidebar, `[data-channel="${LONG}"]`).hover();
+  expect(await layoutProblems(sidebar), `hovered channel at ${width}px`).toEqual([]);
   await shoot(page, sidebar, `${file}-${width}-channels`);
   await sidebar.getByRole('tab', { name: 'DMs' }).click();
-  await expect(shown(sidebar, '.sf-dm-item').first()).toBeVisible();
+  const dm = shown(sidebar, '.sf-dm-item').first();
+  await expect(dm).toBeVisible();
   expect(await layoutProblems(sidebar), `DMs at ${width}px`).toEqual([]);
+  await dm.hover();
+  await expect(dm.locator('.sf-channel__star')).toBeVisible();
+  expect(await layoutProblems(sidebar), `hovered DM at ${width}px`).toEqual([]);
   await shoot(page, sidebar, `${file}-${width}-dms`);
   await sidebar.getByRole('tab', { name: 'Channels' }).click();
 }
@@ -204,6 +214,22 @@ for (const width of WIDTHS) {
     await checkSidebar(page, sidebar, width, 'scope');
   });
 }
+
+test('a row with both hover actions fits at 180px', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${HOME}`);
+  const row = shown(page, `[data-channel="${LONG}"]`);
+  await expect(row).toBeVisible();
+  await dragTo(page, 180);
+  await expectWidth(page, 180);
+  const sidebar = shown(page, '.sf-sidebar');
+  expect(await layoutProblems(sidebar)).toEqual([]);
+  await row.hover();
+  await expect(row.locator('.sf-channel__add-sub')).toBeVisible();
+  await expect(row.locator('.sf-channel__star')).toBeVisible();
+  expect(await layoutProblems(sidebar), 'hovered').toEqual([]);
+  await shoot(page, sidebar, 'admin-180-channels');
+});
 
 test('dragging stops at 180 and 480 px, and the width survives a reload', async ({ page }) => {
   await openStandalone(page);
