@@ -302,10 +302,13 @@ describe('buildQuestionSurface: Insert timestamp', () => {
   })!;
   const ids = (m: unknown[]) =>
     ((m[1] as { updateComponents: { components: { id: string; children?: string[] }[] } }).updateComponents.components);
-  it('adds the button between the field and Send only when asked', () => {
+  it('puts a multi-line field across the card, its buttons in a row under it, with the button only when asked', () => {
     const on = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set(), timestamp: true }));
-    expect(on.find((c) => c.id === 'other-row')!.children).toEqual(['other', 'other-timestamp', 'other-send']);
+    expect(on.find((c) => c.id === 'other-row')!.children).toEqual(['other-timestamp', 'other-send']);
+    expect(on.find((c) => c.id === 'body')!.children!.slice(-2)).toEqual(['other', 'other-row']);
+    expect(on.find((c) => c.id === 'other')).toMatchObject({ component: 'TextField', variant: 'longText' });
     const off = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set() }));
     expect(off.find((c) => c.id === 'other-timestamp')).toBeUndefined();
+    expect(off.find((c) => c.id === 'other-row')!.children).toEqual(['other-send']);
   });
 });

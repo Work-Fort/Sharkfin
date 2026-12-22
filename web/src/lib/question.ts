@@ -130,9 +130,41 @@ export const TIMESTAMP_ACTION = 'timestamp';
 
 type Component = Record<string, unknown> & { id: string; component: string };
 
+/** The note: a field of several lines as wide as the card, and a row with its buttons under it. */
+function noteComponents(prompt: Prompt, timestamp: boolean): Component[] {
+  const out: Component[] = [
+    { id: OTHER_FIELD_ID, component: 'TextField', variant: 'longText', label: otherLabel(prompt), value: { path: '/other' } },
+    { id: 'other-send-text', component: 'Text', text: 'Send' },
+    {
+      id: 'other-send',
+      component: 'Button',
+      child: 'other-send-text',
+      action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
+    },
+  ];
+  if (timestamp) {
+    out.push(
+      { id: 'other-timestamp-text', component: 'Text', text: 'Insert timestamp' },
+      {
+        id: TIMESTAMP_BUTTON_ID,
+        component: 'Button',
+        child: 'other-timestamp-text',
+        action: { event: { name: TIMESTAMP_ACTION, context: {} } },
+      },
+    );
+  }
+  out.push({
+    id: 'other-row',
+    component: 'Row',
+    children: timestamp ? [TIMESTAMP_BUTTON_ID, 'other-send'] : ['other-send'],
+    justify: 'end',
+  });
+  return out;
+}
+
 /**
  * The card's A2UI messages: one button per option (pick one), checkboxes and Submit (several),
- * and a text field with its own Send button (other). A picture sits above its option's button,
+ * and a note field with its Send button under it (other). A picture sits above its option's button,
  * outside it, so looking at it never chooses. A video is a strict v0.9 `Video` (url and accessibility only), which
  * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures.
  */
@@ -204,30 +236,8 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindO
     children.push('submit');
   }
   if (prompt.other && state.interactive) {
-    components.push(
-      { id: OTHER_FIELD_ID, component: 'TextField', label: otherLabel(prompt), value: { path: '/other' } },
-      { id: 'other-send-text', component: 'Text', text: 'Send' },
-      {
-        id: 'other-send',
-        component: 'Button',
-        child: 'other-send-text',
-        action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
-      },
-      { id: 'other-row', component: 'Row', children: [OTHER_FIELD_ID, 'other-send'], align: 'end' },
-    );
-    if (state.timestamp) {
-      components.push(
-        { id: 'other-timestamp-text', component: 'Text', text: 'Insert timestamp' },
-        {
-          id: TIMESTAMP_BUTTON_ID,
-          component: 'Button',
-          child: 'other-timestamp-text',
-          action: { event: { name: TIMESTAMP_ACTION, context: {} } },
-        },
-      );
-      components.find((c) => c.id === 'other-row')!.children = [OTHER_FIELD_ID, TIMESTAMP_BUTTON_ID, 'other-send'];
-    }
-    children.push('other-row');
+    components.push(...noteComponents(prompt, Boolean(state.timestamp)));
+    children.push(OTHER_FIELD_ID, 'other-row');
   }
   components.push({ id: 'body', component: 'Column', children });
   const choices: Record<string, boolean> = {};
@@ -394,18 +404,8 @@ function buildChecklistSurface(prompt: Prompt, state: QuestionState, kindOf?: Qu
   components.push({ id: QUESTION_OPTIONS_ID, component: hasMedia ? 'Row' : 'Column', children: itemIds });
   children.push(QUESTION_OPTIONS_ID);
   if (prompt.other && state.interactive) {
-    components.push(
-      { id: OTHER_FIELD_ID, component: 'TextField', label: otherLabel(prompt), value: { path: '/other' } },
-      { id: 'other-send-text', component: 'Text', text: 'Send' },
-      {
-        id: 'other-send',
-        component: 'Button',
-        child: 'other-send-text',
-        action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
-      },
-      { id: 'other-row', component: 'Row', children: [OTHER_FIELD_ID, 'other-send'], align: 'end' },
-    );
-    children.push('other-row');
+    components.push(...noteComponents(prompt, Boolean(state.timestamp)));
+    children.push(OTHER_FIELD_ID, 'other-row');
   }
   components.push({ id: 'body', component: 'Column', children });
   return [

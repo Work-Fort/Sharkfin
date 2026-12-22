@@ -408,7 +408,7 @@ const noteField = (page: Page) => card(page).getByRole('textbox', { name: 'Notes
 const insertButton = (page: Page) => card(page).getByRole('button', { name: 'Insert timestamp' });
 const fieldState = (field: Locator) =>
   field.evaluate((el) => {
-    const input = (el instanceof HTMLInputElement ? el : (el.shadowRoot?.querySelector('input') ?? el)) as HTMLInputElement;
+    const input = (el instanceof HTMLTextAreaElement ? el : (el.shadowRoot?.querySelector('textarea') ?? el)) as HTMLTextAreaElement;
     return { value: input.value, start: input.selectionStart, end: input.selectionEnd, focused: input === document.activeElement || input.getRootNode() instanceof ShadowRoot && (input.getRootNode() as ShadowRoot).activeElement === input };
   });
 
@@ -434,7 +434,7 @@ test('Insert timestamp: the time at the caret, again later, playback untouched, 
   });
   // Caret after "cut here, ": the time goes there, with a space where one is missing.
   await noteField(page).evaluate((el) => {
-    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!);
+    const input = (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!);
     input.focus();
     input.setSelectionRange(10, 10);
   });
@@ -476,7 +476,7 @@ test('Insert timestamp: a selection is replaced, an unfocused field is appended 
   expect((await fieldState(noteField(page))).value).toBe('0:05');
   await pauseAt(video, 9);
   await noteField(page).evaluate((el) => {
-    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!);
+    const input = (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!);
     input.focus();
     input.setSelectionRange(0, 4);
   });
@@ -550,7 +550,7 @@ test('the viewer shares the note with the card; typing there does not play, seek
 
   const before = await big.evaluate((v: HTMLVideoElement) => v.currentTime);
   // Typing: space, arrows, Home/End edit the text and do nothing else.
-  await viewerNote.evaluate((el) => (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!).focus());
+  await viewerNote.evaluate((el) => (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!).focus());
   await page.keyboard.press('End');
   await page.keyboard.type(' a b');
   await page.keyboard.press('ArrowLeft');
@@ -651,7 +651,7 @@ const TOO_LONG = 'free text must be valid UTF-8 of at most 2000 bytes';
 /** Sets a field's text without typing it (a long note), as input events the card follows. */
 async function setText(field: Locator, text: string): Promise<void> {
   await field.evaluate((el, value) => {
-    const input = (el instanceof HTMLInputElement ? el : el.shadowRoot!.querySelector('input')!) as HTMLInputElement;
+    const input = (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!) as HTMLTextAreaElement;
     input.focus();
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -789,4 +789,115 @@ test('an answer option called Send is not disabled by an over-limit note; the no
   // The option renders as "A: Send"; the note's Send is the last button, in the note row.
   await expect(card(page).getByRole('button', { name: 'A: Send' })).toBeEnabled();
   await expect(sendButton(page)).toBeDisabled();
+});
+
+// --- A roomier note: several lines, the card's full width ---
+
+const LONG_NOTE = Array.from({ length: 14 }, (_, i) => `0:${String(i * 3).padStart(2, '0')} the cut is late here, trim it`).join('\n');
+/** The field's height, whether its text scrolls inside it, and its line height. */
+const fieldSize = (field: Locator) =>
+  field.evaluate((el) => {
+    const t = (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!) as HTMLTextAreaElement;
+    return { height: t.getBoundingClientRect().height, scrolls: t.scrollHeight > t.clientHeight + 1, line: parseFloat(getComputedStyle(t).lineHeight) };
+  });
+
+for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]] as const) {
+  test(`the note is as wide as the card and grows, then scrolls (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const channel = await askNote(page, `Roomy note ${name}`);
+    await open(page, channel);
+    await ready(card(page).locator('.sf-question__player void-player video'));
+    const field = noteField(page);
+    // The content box of the card: what the question's own column takes.
+    const content = await card(page).locator('.void-a2ui-column').first().evaluate((el) => el.getBoundingClientRect().width);
+    expect((await field.boundingBox())!.width, 'as wide as the card').toBeGreaterThan(content - 8);
+    const empty = await fieldSize(field);
+    await setText(field, 'one\ntwo\nthree\nfour');
+    await expect.poll(async () => (await fieldSize(field)).height).toBeGreaterThan(empty.height + empty.line);
+    expect((await fieldSize(field)).scrolls, 'four lines all show').toBe(false);
+    await shot(page, `note-four-${name}`);
+    await setText(field, LONG_NOTE);
+    await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
+    expect((await fieldSize(field)).height, 'capped at a few lines').toBeLessThan(empty.line * 8);
+    await noOverflow(page, `${name} long note`);
+    // Insert timestamp and Send share a row under it.
+    const buttons = async (scope: Locator) => [
+      (await scope.getByRole('button', { name: 'Insert timestamp' }).boundingBox())!,
+      (await scope.getByRole('button', { name: 'Send', exact: true }).boundingBox())!,
+    ];
+    let [ts, send] = await buttons(card(page));
+    expect(Math.abs(ts!.y - send!.y), 'card buttons on one row').toBeLessThan(4);
+    await shot(page, `note-long-${name}`);
+
+    await card(page).getByRole('button', { name: /Expand/ }).click();
+    await expect(lightbox(page)).toBeVisible();
+    await settled(page);
+    const viewer = lightbox(page).getByRole('textbox', { name: 'Notes' });
+    await expect.poll(async () => (await fieldState(viewer)).value).toBe(LONG_NOTE);
+    const big = await fieldSize(viewer);
+    expect(big.height, 'several lines in the viewer').toBeGreaterThan(big.line * 2);
+    expect(big.scrolls).toBe(true);
+    [ts, send] = await buttons(lightbox(page));
+    expect(Math.abs(ts!.y - send!.y), 'viewer buttons on one row').toBeLessThan(4);
+    for (const el of [viewer, lightbox(page).getByRole('button', { name: 'Send', exact: true }), lightbox(page).locator('video')]) await inViewport(page, el, 'viewer');
+    // The clip is small (320 by 180): it still shows at its own size, not squeezed by the note.
+    const shown = await lightbox(page).locator('video').evaluate((v: HTMLVideoElement) => [v.getBoundingClientRect().height, v.videoHeight]);
+    expect(shown[0], 'the video keeps its room').toBeGreaterThanOrEqual(shown[1]! - 1);
+    await shot(page, `note-long-lightbox-${name}`, true);
+    await setText(viewer, 'one\ntwo\nthree\nfour');
+    await expect.poll(async () => (await fieldSize(viewer)).scrolls, 'four lines all show in the viewer').toBe(false);
+    await shot(page, `note-four-lightbox-${name}`, true);
+  });
+}
+
+for (const where of ['card', 'viewer'] as const) {
+  test(`Shift+Enter adds a line and Enter sends, breaks kept in the answer and the reply (${where})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const channel = await askNote(page, `Lines from the ${where}`);
+    await open(page, channel);
+    await ready(card(page).locator('.sf-question__player void-player video'));
+    if (where === 'viewer') {
+      await card(page).getByRole('button', { name: /Expand/ }).click();
+      await expect(lightbox(page)).toBeVisible();
+    }
+    const field = where === 'card' ? noteField(page) : lightbox(page).getByRole('textbox', { name: 'Notes' });
+    await field.click();
+    await page.keyboard.type('0:07 too slow');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('0:12 good');
+    await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+    expect((await fieldState(field)).value).toBe('0:07 too slow\n0:12 good');
+    await page.keyboard.press('Enter');
+    await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+    const { messages } = await request('history', { channel }, tokens().answerer);
+    expect(JSON.stringify(messages)).toContain('"0:07 too slow\\n0:12 good"');
+    expect(messages.map((m: { body: string }) => m.body).join('|')).toContain('Notes - 0:07 too slow\n0:12 good');
+    if (where === 'viewer') await page.keyboard.press('Escape');
+    // Two lines on the locked card too.
+    const text = await card(page).getByRole('status').evaluate((el) => (el as HTMLElement).innerText);
+    expect(text).toMatch(/0:07 too slow\n0:12 good/);
+    await shot(page, `note-lines-answered-${where}`);
+  });
+}
+
+test('while an answer waits in the viewer the note is off there and on the card, and Enter in it sends nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const channel = await askNote(page, 'Waiting with a note');
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  const note = lightbox(page).getByRole('textbox', { name: 'Notes' });
+  await setText(note, 'first\nsecond');
+  await lightbox(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await expect(note).toBeDisabled();
+  for (const name of ['Send', 'Insert timestamp']) await expect(lightbox(page).getByRole('button', { name, exact: true })).toBeDisabled();
+  await note.dispatchEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await lightbox(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(note).toBeEnabled();
+  expect((await fieldState(note)).value).toBe('first\nsecond');
+  const { messages } = await request('history', { channel }, tokens().answerer);
+  expect(messages, 'only the question').toHaveLength(1);
 });
