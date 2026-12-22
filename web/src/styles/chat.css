@@ -2253,6 +2253,10 @@ void-compose-input-suggestions > void-option[active] {
   gap: var(--void-space-sm);
   min-width: 0;
 }
+.sf-quotas__window-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 .sf-quotas__provider {
   font-size: var(--void-text-sm);
   font-weight: 600;

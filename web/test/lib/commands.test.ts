@@ -10,6 +10,7 @@ import {
   paceColor,
   paceTarget,
   formatPaceDelta,
+  formatTimeLeft,
   parseCommandCard,
   parseSlashInput,
   quotasSummary,
@@ -23,6 +24,7 @@ import {
   formatVersion,
   isSafeIconUrl,
   toIsoUtc,
+  windowLabel,
 } from '../../src/lib/commands';
 
 const LIST: SlashCommandDescriptor[] = [
@@ -166,10 +168,10 @@ describe('sharing', () => {
     expect(isShareable({ ok: false, code: 'failed', message: 'x' })).toBe(false);
   });
   it('builds a plain-text summary with UTC Z timestamps', () => {
-    const s = quotasSummary(QUOTAS);
+    const s = quotasSummary(QUOTAS, Date.UTC(2026, 11, 18, 10, 0));
     expect(s).toContain('LLM quotas');
     expect(s).toContain('anthropic / team (stale)');
-    expect(s).toContain('5h: 42% (pace 30%, +12% vs pace, over), resets 2026-12-18T12:00:00Z');
+    expect(s).toContain('5h: 42% (pace 30%, +12% vs pace, over), resets 2026-12-18T12:00:00Z (in 2 hours)');
     expect(s).toContain('2026-12-18T10:00:00Z');
   });
   it('builds command_card metadata and parses it back', () => {
@@ -217,12 +219,75 @@ describe('/quotas idle Antigravity windows', () => {
     },
   };
   it('labels idle windows cleanly and omits bogus epoch resets from the summary', () => {
-    const s = quotasSummary(AGY);
-    expect(s).toContain('- Gemini weekly: 20% (pace 40%, -20% vs pace, under), resets 2026-12-21T00:00:00Z');
+    const s = quotasSummary(AGY, Date.UTC(2026, 11, 20, 0, 0));
+    expect(s).toContain('- Gemini weekly: 20% (pace 40%, -20% vs pace, under), resets 2026-12-21T00:00:00Z (in 1 day)');
     expect(s).toContain('- Other weekly: 0% (idle)\n');
     expect(s).toMatch(/- agy\.other\.5h: 0% \(idle\)$/m);
     expect(s).not.toContain('1970');
     expect(s).not.toContain('1969');
+  });
+});
+
+describe('/quotas window names and resets', () => {
+  const NOW = Date.UTC(2026, 11, 22, 20, 0);
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  // The windows as Allot's Antigravity provider sends them.
+  const ALLOT_AGY: QuotasResult = {
+    ok: true,
+    kind: 'quotas',
+    title: 'LLM quotas',
+    fetchedAt: '2026-12-22T20:00:00Z',
+    data: {
+      pools: [
+        {
+          id: 'agy', provider: 'antigravity', account: 'kaz',
+          windows: [
+            { window: 'agy.gemini.5h', label: 'gemini 5-hour', shortLabel: 'g-5h', percent: 30, active: true, resetsAt: NOW + 3 * HOUR + 12 * MIN },
+            { window: 'agy.gemini.weekly', label: 'gemini weekly', shortLabel: 'g-wk', percent: 12, active: true, resetsAt: NOW + 6 * DAY + 23 * HOUR },
+            { window: 'agy.other.5h', label: 'claude/gpt 5-hour', shortLabel: '3p-5h', percent: 0, active: false, paceStatus: 'idle', resetsAt: 0 },
+            { window: 'agy.other.weekly', label: 'claude/gpt weekly', shortLabel: '3p-wk', percent: 5, active: true, resetsAt: NOW + 4 * MIN },
+          ],
+        },
+      ],
+    },
+  };
+
+  it('names windows by their full label, then the short one, then the ID', () => {
+    expect(ALLOT_AGY.data.pools![0].windows!.map(windowLabel)).toEqual([
+      'gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly',
+    ]);
+    expect(windowLabel({ window: 'x', shortLabel: '5h', percent: 0 })).toBe('5h');
+    expect(windowLabel({ window: 'x', percent: 0 })).toBe('x');
+  });
+
+  it('keeps the ISO reset time in the summary and adds the time left', () => {
+    expect(quotasSummary(ALLOT_AGY, NOW).split('\n').filter((l) => l.startsWith('- '))).toEqual([
+      '- gemini 5-hour: 30%, resets 2026-12-22T23:12:00Z (in 3 hours 12 minutes)',
+      '- gemini weekly: 12%, resets 2026-12-29T19:00:00Z (in 6 days 23 hours)',
+      '- claude/gpt 5-hour: 0% (idle)',
+      '- claude/gpt weekly: 5%, resets 2026-12-22T20:04:00Z (in 4 minutes)',
+    ]);
+    // Read after the reset: no negative time left.
+    expect(quotasSummary(ALLOT_AGY, NOW + HOUR)).toContain('- claude/gpt weekly: 5%, reset 2026-12-22T20:04:00Z\n');
+  });
+
+  it.each([
+    [6 * DAY + 23 * HOUR + 59 * MIN, '6 days 23 hours'],
+    [DAY + HOUR, '1 day 1 hour'],
+    [2 * DAY, '2 days'],
+    [2 * DAY + 5 * MIN, '2 days'],
+    [3 * HOUR + 12 * MIN, '3 hours 12 minutes'],
+    [HOUR, '1 hour'],
+    [59 * MIN + 59_000, '59 minutes'],
+    [MIN, '1 minute'],
+    [30_000, 'less than a minute'],
+    [0, ''],
+    [-HOUR, ''],
+    [NaN, ''],
+  ])('formats %d ms left as "%s"', (ms, text) => {
+    expect(formatTimeLeft(ms)).toBe(text);
   });
 });
 

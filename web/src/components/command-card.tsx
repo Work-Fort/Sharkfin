@@ -2,7 +2,7 @@
 // The result of a slash command: only visible to you (with Refresh, Share to channel and Dismiss),
 // or a snapshot shared to the channel (message metadata `command_card`). /armory ("Equip your Fort")
 // is always only visible to you.
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
 import { getEntityBridge, isSafeEntityRoute } from '../lib/entities';
 import {
@@ -10,6 +10,7 @@ import {
   armoryAppName,
   filterArmoryApps,
   formatPaceDelta,
+  formatTimeLeft,
   formatVersion,
   isSafeIconUrl,
   isShareable,
@@ -55,7 +56,13 @@ function localTime(value: number | string | null | undefined): { short: string; 
   return { short: formatLocalizedTimestamp(iso), full: formatFullTimestamp(iso) };
 }
 
-function WindowRow(props: { window: QuotasWindow }) {
+/** `resets in 3 hours 12 minutes · 6:12 AM`, or `reset 6:12 AM` once it has passed. */
+function resetText(resetsAt: number | string, short: string, now: number): string {
+  const left = formatTimeLeft(new Date(resetsAt).getTime() - now);
+  return left ? `resets in ${left} · ${short}` : `reset ${short}`;
+}
+
+function WindowRow(props: { window: QuotasWindow; now: number }) {
   const w = () => props.window;
   const percent = () => Math.max(0, Math.min(100, Number.isFinite(w().percent) ? w().percent : 0));
   const resets = () => localTime(w().resetsAt);
@@ -72,7 +79,7 @@ function WindowRow(props: { window: QuotasWindow }) {
         <Show when={resets()}>
           {(r) => (
             <span class="sf-quotas__resets" title={r().full}>
-              resets {r().short}
+              {resetText(w().resetsAt!, r().short, props.now)}
             </span>
           )}
         </Show>
@@ -90,7 +97,7 @@ function WindowRow(props: { window: QuotasWindow }) {
   );
 }
 
-function PoolBlock(props: { pool: QuotasPool }) {
+function PoolBlock(props: { pool: QuotasPool; now: number }) {
   return (
     <div class="sf-quotas__pool">
       <div class="sf-quotas__pool-head">
@@ -100,17 +107,21 @@ function PoolBlock(props: { pool: QuotasPool }) {
           <void-badge size="sm" variant="outline" color="warning">stale</void-badge>
         </Show>
       </div>
-      <For each={props.pool.windows ?? []}>{(w) => <WindowRow window={w} />}</For>
+      <For each={props.pool.windows ?? []}>{(w) => <WindowRow window={w} now={props.now} />}</For>
     </div>
   );
 }
 
 function QuotasBody(props: { result: QuotasResult }) {
   const pools = () => (Array.isArray(props.result.data?.pools) ? props.result.data.pools! : []);
+  // Keeps the time left to each reset right while the card stays on screen.
+  const [now, setNow] = createSignal(Date.now());
+  const clock = setInterval(() => setNow(Date.now()), 30_000);
+  onCleanup(() => clearInterval(clock));
   return (
     <div class="sf-quotas">
       <Show when={pools().length > 0} fallback={<div class="sf-muted sf-quotas__empty">No pools to show.</div>}>
-        <For each={pools()}>{(pool) => <PoolBlock pool={pool} />}</For>
+        <For each={pools()}>{(pool) => <PoolBlock pool={pool} now={now()} />}</For>
       </Show>
     </div>
   );
