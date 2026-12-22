@@ -364,49 +364,50 @@ export function QuestionCard(props: QuestionCardProps) {
               </void-badge>
             }
           >
-            <Show when={!waiting()} fallback={<WaitingAnswer size="sm" />}>
-              <Show when={option()}>
-                {(o) => (
-                  <Show
-                    when={multi()}
-                    fallback={
-                      <void-button
-                        variant="filled"
-                        size="sm"
-                        disabled={sending()}
-                        aria-busy={sending() ? 'true' : undefined}
-                        onClick={() => choose({ choice: o().id })}
-                      >
-                        {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
-                      </void-button>
-                    }
-                  >
-                    <void-button
-                      size="sm"
-                      color={picks().has(o().id!) ? 'success' : 'default'}
-                      aria-pressed={picks().has(o().id!) ? 'true' : 'false'}
-                      disabled={sending()}
-                      onClick={() => togglePick(o().id!)}
-                    >
-                      <Show when={picks().has(o().id!)} fallback={`Select ${o().id}`}>
-                        Selected
-                        <svg class="sf-gallery-actions__check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                          <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                        </svg>
-                      </Show>
-                    </void-button>
+            <Show when={waiting()}>
+              <WaitingAnswer size="sm" />
+            </Show>
+            <Show when={!waiting() && option()}>
+              {(o) => (
+                <Show
+                  when={multi()}
+                  fallback={
                     <void-button
                       variant="filled"
                       size="sm"
-                      disabled={picks().size === 0 || sending()}
+                      disabled={sending()}
                       aria-busy={sending() ? 'true' : undefined}
-                      onClick={() => void answer('submit', { choices: picksModel(picks()) })}
+                      onClick={() => choose({ choice: o().id })}
                     >
-                      {`Submit (${picks().size})`}
+                      {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
                     </void-button>
-                  </Show>
-                )}
-              </Show>
+                  }
+                >
+                  <void-button
+                    size="sm"
+                    color={picks().has(o().id!) ? 'success' : 'default'}
+                    aria-pressed={picks().has(o().id!) ? 'true' : 'false'}
+                    disabled={sending()}
+                    onClick={() => togglePick(o().id!)}
+                  >
+                    <Show when={picks().has(o().id!)} fallback={`Select ${o().id}`}>
+                      Selected
+                      <svg class="sf-gallery-actions__check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </Show>
+                  </void-button>
+                  <void-button
+                    variant="filled"
+                    size="sm"
+                    disabled={picks().size === 0 || sending()}
+                    aria-busy={sending() ? 'true' : undefined}
+                    onClick={() => void answer('submit', { choices: picksModel(picks()) })}
+                  >
+                    {`Submit (${picks().size})`}
+                  </void-button>
+                </Show>
+              )}
             </Show>
           </Show>
           <span class="sf-visually-hidden" aria-live="polite">
