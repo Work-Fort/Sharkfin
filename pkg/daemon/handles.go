@@ -200,6 +200,33 @@ func (s *handleService) view(g domain.MentionGroup) HandleView {
 	return v
 }
 
+// visible returns the part of g the viewer may see, and whether there is any.
+// A free team handle is visible to the team.
+func (s *handleService) visible(v *directoryView, g domain.MentionGroup) (domain.MentionGroup, bool) {
+	out, ok := v.group(g)
+	if !ok && len(g.Members) == 0 {
+		if team := s.teams.HandleTeam(g.Slug); team != nil && s.teams.InTeam(team.Slug, v.caller.Subject, v.caller.Username) {
+			ok = true
+		}
+	}
+	return out, ok
+}
+
+// GetFor returns one handle as the viewer may see it.
+func (s *handleService) GetFor(v *directoryView, slug string) (*HandleView, error) {
+	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
+	g, err := s.store.GetMentionGroup(slug)
+	if err != nil {
+		return nil, err
+	}
+	seen, ok := s.visible(v, *g)
+	if !ok {
+		return nil, fmt.Errorf("mention group not found: %s", slug)
+	}
+	view := s.view(seen)
+	return &view, nil
+}
+
 // Get returns one handle.
 func (s *handleService) Get(slug string) (*HandleView, error) {
 	g, err := s.store.GetMentionGroup(strings.TrimPrefix(strings.TrimSpace(slug), "@"))
@@ -210,8 +237,9 @@ func (s *handleService) Get(slug string) (*HandleView, error) {
 	return &v, nil
 }
 
-// List returns all handles; exclusiveOnly filters out broadcast groups.
-func (s *handleService) List(exclusiveOnly bool) ([]HandleView, error) {
+// List returns the handles the viewer may see (nil: all of them);
+// exclusiveOnly filters out broadcast groups.
+func (s *handleService) List(v *directoryView, exclusiveOnly bool) ([]HandleView, error) {
 	groups, err := s.store.ListMentionGroups()
 	if err != nil {
 		return nil, err
@@ -220,6 +248,12 @@ func (s *handleService) List(exclusiveOnly bool) ([]HandleView, error) {
 	for _, g := range groups {
 		if exclusiveOnly && g.Mode != domain.MentionGroupModeExclusive {
 			continue
+		}
+		if v != nil {
+			var ok bool
+			if g, ok = s.visible(v, g); !ok {
+				continue
+			}
 		}
 		out = append(out, s.view(g))
 	}

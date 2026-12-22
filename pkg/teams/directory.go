@@ -216,6 +216,25 @@ func (d *Directory) InTeam(slug, subject, username string) bool {
 	return t != nil && t.HasMember(subject, username)
 }
 
+// ShareTeam reports whether two callers are in the same team. It is false
+// whenever the snapshot is not usable.
+func (d *Directory) ShareTeam(subjectA, usernameA, subjectB, usernameB string) bool {
+	if d == nil {
+		return false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return false
+	}
+	for i := range cur.snap.Teams {
+		t := &cur.snap.Teams[i]
+		if t.HasMember(subjectA, usernameA) && t.HasMember(subjectB, usernameB) {
+			return true
+		}
+	}
+	return false
+}
+
 // Exists reports whether a usable snapshot contains the team.
 func (d *Directory) Exists(slug string) bool {
 	if d == nil {

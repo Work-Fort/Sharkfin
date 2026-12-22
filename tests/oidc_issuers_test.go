@@ -129,7 +129,7 @@ const twoIssuerPolicy = `{
 	"channels": [{"channel": "secret", "read": ["group:admin"], "write": ["group:admin"], "manage": ["group:admin"]}],
 }`
 
-func startTwoIssuerServer(t *testing.T, dsn, policyJSON string) *twoIssuerServer {
+func startTwoIssuerServer(t *testing.T, dsn, policyJSON string, configure ...configureServer) *twoIssuerServer {
 	t.Helper()
 	store, err := infra.Open(dsn)
 	require.NoError(t, err)
@@ -144,7 +144,7 @@ func startTwoIssuerServer(t *testing.T, dsn, policyJSON string) *twoIssuerServer
 		internal: startTestIdP(t, "internal-client", same),
 		testers:  startTestIdP(t, "tester-client", same),
 	}
-	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), pkgdaemon.ServerConfig{
+	cfg := pkgdaemon.ServerConfig{
 		Addr: s.addr, Store: store, PongTimeout: 20 * time.Second, Bus: domain.NewEventBus(), Version: "test",
 		SessionTTL: time.Hour,
 		OIDC:       &auth.OIDCConfig{Issuer: s.internal.URL, ClientID: s.internal.client},
@@ -152,7 +152,11 @@ func startTwoIssuerServer(t *testing.T, dsn, policyJSON string) *twoIssuerServer
 			Issuer: s.testers.URL, ClientID: s.testers.client, Hosts: []string{testerHost},
 			Namespace: &auth.Namespace{PrincipalPrefix: "tester:", UsernamePrefix: "t-", GroupPrefix: "tester:"},
 		}},
-	})
+	}
+	for _, fn := range configure {
+		fn(t, store, &cfg)
+	}
+	srv, err := pkgdaemon.NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
 	go func() { _ = srv.Start() }()
 	t.Cleanup(func() {
