@@ -463,6 +463,16 @@ func TestWakeStreamExplicitMentions(t *testing.T) {
 	env.expectNext(c)
 }
 
+// A name in the text that was not a mention, such as one hidden from the
+// sender, wakes nobody.
+func TestWakeEventsOnlyForMentions(t *testing.T) {
+	env := newWakeEnv(t, "")
+	msg := domain.MessageEvent{ChannelName: "lobby", From: "kazw", Body: "@offline hi"}
+	require.Empty(t, env.rest.wakeEventsFor(env.rel.Current(), msg))
+	msg.MentionIdentityIDs = []string{env.ids["offline"].ID}
+	require.Len(t, env.rest.wakeEventsFor(env.rel.Current(), msg), 1)
+}
+
 func TestWakeStreamMultiTargetAndTypeFilter(t *testing.T) {
 	env := newWakeEnv(t, "")
 	c := env.subscribe("flow")
