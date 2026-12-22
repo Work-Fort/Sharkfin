@@ -97,6 +97,33 @@ describe("questions (a2ui)", () => {
   });
 });
 
+describe("withdrawn questions", () => {
+  it("emits a2ui.withdrawn, not a2ui.responded, and hydrates history", async () => {
+    const wire = { message_id: 5, responder: "asker", choices: [], responded_at: "x", withdrawn: true, reason: "moved" };
+    const want = { messageId: 5, responder: "asker", choices: [], respondedAt: "x", withdrawn: true, reason: "moved" };
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        ws.send(JSON.stringify({ type: "a2ui.withdrawn", d: { channel: "design", message_id: 5, seq: 3, response: wire } }));
+        ws.send(JSON.stringify({
+          type: "reply", ref: req.ref, ok: true,
+          d: { messages: [{ id: 5, seq: 3, from: "asker", body: "q", sent_at: "x", prompt_responses: [wire] }] },
+        }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const events: AnswerResult[] = [];
+    const answers: unknown[] = [];
+    client.on("a2ui.withdrawn", (ev) => events.push(ev as AnswerResult));
+    client.on("a2ui.responded", (ev) => answers.push(ev));
+    const msgs = await client.history("design");
+    expect(msgs[0].promptResponses).toEqual([want]);
+    expect(events.map((e) => e.response)).toEqual([want]);
+    expect(answers).toEqual([]);
+  });
+});
+
 describe("questions with media", () => {
   it("sends prompt media, option media and the other label", async () => {
     let got: unknown;

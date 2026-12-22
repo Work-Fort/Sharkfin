@@ -13,13 +13,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/msgref"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -37,59 +37,6 @@ type reactOptions struct {
 	channel         string
 	clientVersion   string
 	out             io.Writer
-}
-
-// target is the message a reaction applies to: a global id, or a
-// per-channel seq (#channel#seq).
-type target struct {
-	id      int64
-	channel string
-	seq     int64
-}
-
-func (t target) label() string {
-	if t.channel != "" {
-		return fmt.Sprintf("#%s#%d", t.channel, t.seq)
-	}
-	return fmt.Sprintf("id=%d", t.id)
-}
-
-func (t target) reactionsPath() string {
-	if t.channel != "" {
-		return "/api/v1/channels/" + url.PathEscape(t.channel) + "/messages/" + strconv.FormatInt(t.seq, 10) + "/reactions"
-	}
-	return "/api/v1/messages/" + strconv.FormatInt(t.id, 10) + "/reactions"
-}
-
-// parseTarget accepts sharkfin#42, #sharkfin#42, sharkfin/42 (channel + seq),
-// a bare seq with --channel, or a bare global message id.
-func parseTarget(arg, channel string) (target, error) {
-	arg = strings.TrimSpace(arg)
-	positive := func(v string) (int64, bool) {
-		n, err := strconv.ParseInt(v, 10, 64)
-		return n, err == nil && n > 0
-	}
-	if channel = strings.TrimPrefix(strings.TrimSpace(channel), "#"); channel != "" {
-		seq, ok := positive(arg)
-		if !ok {
-			return target{}, fmt.Errorf("invalid message number %q (must be a positive integer with --channel)", arg)
-		}
-		return target{channel: channel, seq: seq}, nil
-	}
-	ref := strings.TrimPrefix(arg, "#")
-	if i := strings.LastIndexAny(ref, "#/"); i > 0 {
-		ch, num := ref[:i], ref[i+1:]
-		seq, ok := positive(num)
-		if !ok || strings.ContainsAny(ch, "#/") {
-			return target{}, fmt.Errorf("invalid message reference %q (want channel#N)", arg)
-		}
-		return target{channel: ch, seq: seq}, nil
-	}
-	id, ok := positive(arg)
-	if !ok {
-		return target{}, fmt.Errorf("invalid message-id %q (must be a positive integer or channel#N)", arg)
-	}
-	return target{id: id}, nil
 }
 
 // NewReactCmd creates the react subcommand for adding, removing, toggling, or listing message reactions.
@@ -121,7 +68,7 @@ Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
 				opts.out = cmd.OutOrStdout()
 			}
 
-			tgt, err := parseTarget(args[0], opts.channel)
+			tgt, err := msgref.Parse(args[0], opts.channel)
 			if err != nil {
 				return err
 			}
@@ -162,7 +109,7 @@ Supports Unicode emoji as well as common shortcodes (+1, :rocket:, etc.).`,
 	return cmd
 }
 
-func runReact(ctx context.Context, opts *reactOptions, tgt target, emoji string) error {
+func runReact(ctx context.Context, opts *reactOptions, tgt msgref.Target, emoji string) error {
 	switch opts.format {
 	case "line", "json":
 	default:
@@ -202,7 +149,7 @@ func runReact(ctx context.Context, opts *reactOptions, tgt target, emoji string)
 		reqBody  io.Reader
 		haveBody bool
 	)
-	basePath := tgt.reactionsPath()
+	basePath := tgt.APIPath() + "/reactions"
 	switch {
 	case opts.list:
 		method = http.MethodGet
@@ -271,14 +218,14 @@ func runReact(ctx context.Context, opts *reactOptions, tgt target, emoji string)
 			return fmt.Errorf("decode reactions: %w", err)
 		}
 		if len(parsed.Reactions) == 0 {
-			fmt.Fprintf(opts.out, "%s (no reactions)\n", tgt.label())
+			fmt.Fprintf(opts.out, "%s (no reactions)\n", tgt.Label())
 			return nil
 		}
 		var parts []string
 		for _, g := range parsed.Reactions {
 			parts = append(parts, fmt.Sprintf("%s %d (%s)", g.Emoji, g.Count, strings.Join(g.Users, ", ")))
 		}
-		fmt.Fprintf(opts.out, "%s %s\n", tgt.label(), strings.Join(parts, " | "))
+		fmt.Fprintf(opts.out, "%s %s\n", tgt.Label(), strings.Join(parts, " | "))
 		return nil
 	}
 
@@ -300,7 +247,7 @@ func runReact(ctx context.Context, opts *reactOptions, tgt target, emoji string)
 	if parsed.Emoji == "" {
 		parsed.Emoji = emoji
 	}
-	fmt.Fprintf(opts.out, "reacted %s emoji=%s action=%s channel=%s\n", tgt.label(), parsed.Emoji, action, parsed.Channel)
+	fmt.Fprintf(opts.out, "reacted %s emoji=%s action=%s channel=%s\n", tgt.Label(), parsed.Emoji, action, parsed.Channel)
 	return nil
 }
 

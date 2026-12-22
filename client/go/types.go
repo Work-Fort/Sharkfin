@@ -423,7 +423,7 @@ type ChecklistToggleResult struct {
 	Response       *PromptResponse      `json:"response,omitempty"`
 }
 
-// PromptResponse is an answer to a question.
+// PromptResponse is an answer to a question, or its withdrawal.
 type PromptResponse struct {
 	MessageID      int64    `json:"message_id"`
 	Responder      string   `json:"responder"`
@@ -432,10 +432,14 @@ type PromptResponse struct {
 	ReplyMessageID *int64   `json:"reply_message_id,omitempty"`
 	ReplySeq       *int64   `json:"reply_seq,omitempty"`
 	RespondedAt    string   `json:"responded_at"`
+	// Withdrawn marks a question closed without an answer: Responder is who
+	// withdrew it, Choices is empty and Reason says why (optional).
+	Withdrawn bool    `json:"withdrawn,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
 }
 
 // AnswerResult is the result of answering a question; it is also the
-// payload of the a2ui.responded server push.
+// payload of the a2ui.responded and a2ui.withdrawn server pushes.
 type AnswerResult struct {
 	MessageID int64  `json:"message_id"`
 	Seq       int64  `json:"seq"`
@@ -452,10 +456,13 @@ type AnswerResult struct {
 // outside Sharkfin. ResolvedBy (required) is the username shown as the
 // responder. Summary is required when Choices is empty. Silent nil means
 // the server default (true: no chat reply). Source names the resolving
-// system (e.g. "flow").
+// system (e.g. "flow"). Withdrawn closes the caller's question without an
+// answer: Summary is then the optional reason, ResolvedBy may be empty and
+// Choices must be.
 type ResolvePromptRequest struct {
 	Summary    string   `json:"summary,omitempty"`
-	ResolvedBy string   `json:"resolved_by"`
+	ResolvedBy string   `json:"resolved_by,omitempty"`
+	Withdrawn  bool     `json:"withdrawn,omitempty"`
 	Silent     *bool    `json:"silent,omitempty"`
 	Choices    []string `json:"choices,omitempty"`
 	Source     string   `json:"source,omitempty"`

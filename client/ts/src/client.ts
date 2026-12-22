@@ -258,6 +258,9 @@ export class SharkfinClient extends Emitter {
           case "a2ui.responded":
             this.emit("a2ui.responded", toAnswerResult(env.d));
             break;
+          case "a2ui.withdrawn":
+            this.emit("a2ui.withdrawn", toAnswerResult(env.d));
+            break;
           case "a2ui.checklist_updated":
             this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
             break;
@@ -986,7 +989,7 @@ function reactionTarget(target: MessageTarget): Record<string, unknown> {
   return { channel: target.channel, seq: target.seq };
 }
 
-/** Decode an answer result or a2ui.responded payload. */
+/** Decode an answer result or a2ui.responded / a2ui.withdrawn payload. */
 function toAnswerResult(raw: unknown): AnswerResult {
   const r = toCamel<AnswerResult>(raw);
   if (r && r.response) r.response = toCamel<PromptResponse>(r.response);

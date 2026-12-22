@@ -948,6 +948,16 @@ func (h *Hub) IsListening(username string, grace time.Duration) bool {
 // BroadcastPromptResponse sends a2ui.responded to every connected client that
 // may read the question's channel, then publishes it on the bus.
 func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store domain.Store) {
+	h.broadcastPrompt(domain.EventPromptResponded, ev, ev, store)
+}
+
+// BroadcastPromptWithdrawn is BroadcastPromptResponse for a withdrawn
+// question: it sends and publishes a2ui.withdrawn instead.
+func (h *Hub) BroadcastPromptWithdrawn(ev domain.PromptWithdrawnEvent, store domain.Store) {
+	h.broadcastPrompt(domain.EventPromptWithdrawn, domain.PromptRespondedEvent(ev), ev, store)
+}
+
+func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payload any, store domain.Store) {
 	d := map[string]interface{}{
 		"channel":      ev.ChannelName,
 		"channel_type": ev.ChannelType,
@@ -961,11 +971,11 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 	if ev.Source != "" {
 		d["source"] = ev.Source
 	}
-	data, _ := json.Marshal(wsEnvelope{Type: domain.EventPromptResponded, D: d})
+	data, _ := json.Marshal(wsEnvelope{Type: event, D: d})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 
 	if h.bus != nil {
-		h.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+		h.bus.Publish(domain.Event{Type: event, Payload: payload})
 	}
 }
 
