@@ -1685,6 +1685,7 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Questions in chat (A2UI card): layout only, the surface draws its own Voidable components. */
 .sf-question {
+  position: relative;
   max-width: 40rem;
   margin-block: var(--void-space-xs);
 }
@@ -1771,6 +1772,19 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__error,
 .sf-question__note[data-over='true'] {
   color: var(--void-color-error, var(--void-color-text));
+}
+/* A one-tap answer before it is sent: where the answer will stand, with Undo and Send now. */
+.sf-question__waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-xs);
+  margin-block-start: var(--void-space-xs);
+}
+.sf-question__waiting > .sf-question__note {
+  margin: 0;
+  margin-inline-end: var(--void-space-xs);
+  overflow-wrap: anywhere;
 }
 .sf-question__unsent {
   display: flex;
