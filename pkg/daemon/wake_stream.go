@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -210,6 +211,13 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 		candidates = append(candidates, wakeCandidate{ident: ident, resolvedHandle: handle})
 	}
 
+	// The names are read from the message again here, so leave out those that
+	// were not mentions, such as people hidden from the sender.
+	addMentioned := func(ident *domain.Identity, handle string) {
+		if slices.Contains(msg.MentionIdentityIDs, ident.ID) {
+			add(ident, handle)
+		}
+	}
 	tokens := msg.Mentions
 	if !msg.MentionsExplicit {
 		// Mentions holds @all and broadcast group expansions; only direct
@@ -218,7 +226,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 	}
 	for _, tok := range tokens {
 		if ident, err := h.store.GetIdentityByUsername(tok); err == nil {
-			add(ident, "")
+			addMentioned(ident, "")
 			continue
 		}
 		g, err := h.store.GetMentionGroup(tok)
@@ -226,7 +234,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 			continue
 		}
 		if holder, err := h.store.GetIdentityByUsername(g.Members[0]); err == nil {
-			add(holder, g.Slug)
+			addMentioned(holder, g.Slug)
 		}
 	}
 	if ch.Type == "dm" {

@@ -301,7 +301,7 @@ func TestTeamHandles_Failover(t *testing.T) {
 	e.handles.run()
 	require.Equal(t, "a", e.holder("core"), "nobody eligible is connected")
 	require.Empty(t, e.changes())
-	e.svc.WarnUnattended(&domain.Channel{ID: e.channel, Name: "core", Public: true, Type: "channel"}, "d", []string{"core"})
+	e.svc.WarnUnattended(&domain.Channel{ID: e.channel, Name: "core", Public: true, Type: "channel"}, nil, "d", []string{"core"})
 	require.Len(t, e.notices(), before+1)
 	require.Contains(t, e.notices()[before], "no active watcher")
 
