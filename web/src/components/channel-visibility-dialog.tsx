@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createSignal } from 'solid-js';
+import { Show, createEffect, createSignal, untrack } from 'solid-js';
 
 import { voidEvents } from '../lib/void-events';
 
@@ -15,13 +15,16 @@ interface ChannelVisibilityDialogProps {
 export function ChannelVisibilityDialog(props: ChannelVisibilityDialogProps) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
-  const action = () => (props.isPublic ? 'Make private' : 'Make public');
+  // Fixed while the dialog is open: channel.updated flips isPublic before the dialog has closed.
+  const [next, setNext] = createSignal(true);
+  const action = () => (next() ? 'Make public' : 'Make private');
 
-  // Clear the last attempt each time the dialog opens.
+  // Start afresh each time the dialog opens (or the channel changes while open).
   createEffect(
-    () => props.open,
-    (open) => {
-      if (!open) return;
+    () => (props.open ? props.channel : undefined),
+    (channel) => {
+      if (channel === undefined) return;
+      setNext(!untrack(() => props.isPublic));
       setError('');
       setSaving(false);
     },
@@ -29,11 +32,10 @@ export function ChannelVisibilityDialog(props: ChannelVisibilityDialogProps) {
 
   async function handleConfirm() {
     if (saving()) return;
-    const next = !props.isPublic;
     setSaving(true);
     setError('');
     try {
-      await props.onConfirm(next);
+      await props.onConfirm(next());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to change the channel.');
     } finally {
@@ -59,9 +61,9 @@ export function ChannelVisibilityDialog(props: ChannelVisibilityDialogProps) {
             </void-alert>
           </Show>
           <div class="sf-settings__desc">
-            {props.isPublic
-              ? 'Only members will be able to read this channel. Sub-channels keep their own visibility.'
-              : 'Everyone who can read public channels will see its whole history. Sub-channels keep their own visibility.'}
+            {next()
+              ? 'Everyone who can read public channels will see its whole history. Sub-channels keep their own visibility.'
+              : 'Only members will be able to read this channel. Sub-channels keep their own visibility.'}
           </div>
         </void-stack>
       </void-dialog-body>

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
 import { ChannelVisibilityDialog } from '../../src/components/channel-visibility-dialog';
 import { flushPromises } from '../helpers';
 
@@ -34,6 +35,29 @@ describe('ChannelVisibilityDialog', () => {
     confirm();
     await flushPromises();
     expect(onConfirm).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps its action when the channel changes underneath it, so a second click cannot undo the first', async () => {
+    const [isPublic, setIsPublic] = createSignal(false);
+    const onConfirm = vi.fn(() => {
+      setIsPublic(true);
+    });
+    const el = document.createElement('div');
+    render(
+      () => <ChannelVisibilityDialog open={true} channel="ops" isPublic={isPublic()} onConfirm={onConfirm} onClose={() => {}} />,
+      el,
+    );
+    const confirm = () =>
+      Array.from(el.querySelectorAll('void-button'))
+        .find((b) => b.textContent?.includes('Make'))
+        ?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    confirm();
+    await flushPromises();
+    flush();
+    expect(el.querySelector('void-dialog-title')?.textContent).toContain('Make public');
+    confirm();
+    await flushPromises();
+    expect(onConfirm.mock.calls).toEqual([[true], [true]]);
   });
 
   it('shows why the server refused', async () => {
