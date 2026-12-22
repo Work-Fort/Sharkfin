@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import type {
+  ChannelTeam as ProtoChannelTeam,
+  ChannelUpdated as ProtoChannelUpdated,
+  SetChannelTeamResponse,
+} from "@workfort/proto";
+
+/** A generated message as the plain object this client returns, without Protobuf's own `$` fields. */
+export type Fields<M> = Omit<M, "$typeName" | "$unknown">;
 
 /** Presence state reported via set_state. */
 export type PresenceState = "active" | "idle" | "waking" | "working" | (string & {});
@@ -103,11 +111,7 @@ export interface Channel {
 }
 
 /** The team a channel is grouped under. It never gives or removes access. */
-export interface ChannelTeam {
-  id: string;
-  slug: string;
-  name: string;
-}
+export type ChannelTeam = Fields<ProtoChannelTeam>;
 
 /** Result of channel_star RPC, and payload of the channel.starred push. */
 export interface ChannelStarred {
@@ -297,20 +301,16 @@ export interface ChannelRenamed {
 }
 
 /** Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team changed. */
-export interface ChannelUpdated {
+export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
   id: number;
-  uuid: string;
-  name: string;
   public: boolean;
   /** Absent when the channel has no team or you may not see it. */
   team?: ChannelTeam;
 }
 
 /** Result of channel_set_team. */
-export interface ChannelTeamResult {
+export interface ChannelTeamResult extends Omit<Fields<SetChannelTeamResponse>, "team"> {
   id: number;
-  uuid: string;
-  name: string;
   team?: ChannelTeam;
 }
 
