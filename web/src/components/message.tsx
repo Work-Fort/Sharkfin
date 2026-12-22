@@ -506,7 +506,9 @@ export function Message(props: MessageProps) {
         domEvent('mouseenter', () => setHovered(true)),
         domEvent('mouseleave', () => setHovered(false)),
         domEvent('pointerup', (e) => {
-          if (e.pointerType === 'touch') setTouched(true);
+          if (e.pointerType !== 'touch') return;
+          // A press on a question's button is for the card: the bar would cover the next message (#general#302).
+          setTouched(!e.composedPath().some((n) => n instanceof Element && n.matches('.sf-question void-button')));
         }),
         domEvent('focusin', () => setFocusedWithin(true)),
         domEvent('focusout', (e) => {

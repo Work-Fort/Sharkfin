@@ -453,12 +453,20 @@ void-list-item.sf-channel-item--child {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
+/* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within .sf-msg__actions,
+.sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
 .sf-msg--picker-open .sf-msg__actions,
 .sf-msg--touched .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* A touch leaves :hover behind on what it pressed. */
+@media (hover: none) {
+  .sf-msg:has([data-question-state='waiting']):not(.sf-msg--picker-open, .sf-msg--touched):hover .sf-msg__actions {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .sf-msg--bot {
   background-color: color-mix(in srgb, var(--void-color-info) 10%, transparent);
@@ -1370,7 +1378,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
   }
 
   .sf-msg:hover .sf-msg__actions-col,
-  .sf-msg:focus-within .sf-msg__actions-col,
+  .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col,
   .sf-msg--touched .sf-msg__actions-col {
     display: flex;

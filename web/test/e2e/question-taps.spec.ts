@@ -205,6 +205,26 @@ test('several: the guard covers the boxes and Submit, and Submit sends without a
   expect(sent).toHaveLength(1);
 });
 
+test('on a phone, the action bar stays off the next card while an answer waits, until the message is tapped', async ({ page }) => {
+  const { channel } = await asked();
+  await request('ask', { channel, question: 'Which release?', options: [{ label: 'One' }], other: true, for: [user()] }, tokens().asker);
+  await open(page, channel);
+  const message = page.locator('.sf-msg', { hasText: 'When should it go?' });
+  const bar = message.locator('.sf-msg__actions');
+  await message.getByRole('button', { name: 'A: Now' }).tap();
+  await expect(message.locator('.sf-question')).toHaveAttribute('data-question-state', 'waiting');
+  await expect(message.getByRole('button', { name: 'Undo' })).toBeFocused();
+  // Longer than the bar's fade.
+  await page.waitForTimeout(300);
+  // opacity: a transparent bar still counts as visible to Playwright.
+  const shown = () => bar.evaluate((el) => el.getClientRects().length > 0 && getComputedStyle(el).opacity !== '0');
+  expect(await shown(), 'the bar shows while waiting').toBe(false);
+  // A tap on the message itself still opens it.
+  await message.locator('.sf-question__waiting').first().getByText('Answering:').tap();
+  await expect.poll(shown).toBe(true);
+  await expect(message.locator('.sf-question')).toHaveAttribute('data-question-state', 'waiting');
+});
+
 test('screenshots: waiting beside an open and an answered card', async ({ page }) => {
   test.skip(!SHOTS, 'screenshots only when QUESTION_SHOTS_DIR is set');
   mkdirSync(SHOTS!, { recursive: true });
