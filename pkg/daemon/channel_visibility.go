@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
+)
+
+const permChangeChannelVisibility = "change_channel_visibility"
+
+type channelVisibilityResult struct {
+	ID     int64  `json:"id"`
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Public bool   `json:"public"`
+}
+
+// executeChannelVisibility makes a channel public or private. Sub-channels
+// keep their own visibility. Setting the current visibility again succeeds
+// without a broadcast.
+func executeChannelVisibility(
+	store domain.Store,
+	hub *Hub,
+	polRel *policy.Reloader,
+	caller auth.Identity,
+	username string,
+	channelRef string,
+	public *bool,
+) (*channelVisibilityResult, error) {
+	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
+	if ref == "" {
+		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
+	}
+	if public == nil {
+		return nil, &channelRenameError{status: http.StatusBadRequest, message: "public is required (true or false)"}
+	}
+
+	ok, err := store.HasPermission(username, permChangeChannelVisibility)
+	if err != nil {
+		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
+	}
+	if !ok {
+		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied: " + permChangeChannelVisibility}
+	}
+
+	ch, err := store.GetChannelByRef(ref)
+	if err != nil {
+		if errors.Is(err, domain.ErrChannelNotFound) {
+			return nil, &channelRenameError{status: http.StatusNotFound, message: "channel not found"}
+		}
+		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("get channel: %v", err)}
+	}
+	if ch.Type != "channel" {
+		return nil, &channelRenameError{status: http.StatusBadRequest, message: "cannot change the visibility of a direct message"}
+	}
+	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
+		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}
+	}
+	if ch.IsArchived() {
+		return nil, &channelRenameError{status: http.StatusConflict, message: domain.ErrChannelArchived.Error()}
+	}
+
+	res := &channelVisibilityResult{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Public: *public}
+	if ch.Public == *public {
+		return res, nil
+	}
+
+	// Same rule as creating a sub-channel.
+	if *public && ch.ParentID != nil {
+		parent, err := store.GetChannelByID(*ch.ParentID)
+		if err != nil {
+			return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("get parent channel: %v", err)}
+		}
+		if !parent.Public {
+			return nil, &channelRenameError{status: http.StatusBadRequest, message: "sub-channel of a private channel cannot be public"}
+		}
+	}
+
+	if err := store.SetChannelPublic(ch.ID, *public); err != nil {
+		if errors.Is(err, domain.ErrChannelNotFound) {
+			return nil, &channelRenameError{status: http.StatusNotFound, message: "channel not found"}
+		}
+		return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}
+	}
+	if hub != nil {
+		hub.BroadcastChannelVisibility(ch.ID, ch.UUID, ch.Name, *public, store)
+	}
+	return res, nil
+}

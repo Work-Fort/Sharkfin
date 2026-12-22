@@ -65,6 +65,13 @@ func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string)
 	return err
 }
 
+// SetChannelPublic makes a channel, identified by name or UUID, public or private.
+func (c *RESTClient) SetChannelPublic(ctx context.Context, channel string, public bool) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]bool{"public": public}, nil)
+	return err
+}
+
 // ListChannelAliases lists channel aliases (admin). A non-empty channel
 // (name, alias or UUID) limits the list to that channel.
 func (c *RESTClient) ListChannelAliases(ctx context.Context, channel string) ([]ChannelAlias, error) {

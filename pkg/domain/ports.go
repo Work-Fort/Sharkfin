@@ -57,6 +57,8 @@ type ChannelStore interface {
 	RemoveChannelAlias(alias string) error
 	// ListChannelAliases returns all aliases ordered by channel name, then alias.
 	ListChannelAliases() ([]ChannelAlias, error)
+	// SetChannelPublic makes a non-DM channel public or private.
+	SetChannelPublic(id int64, public bool) error
 	SetChannelArchived(id int64, archived bool, archivedBy string) (*Channel, error)
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)

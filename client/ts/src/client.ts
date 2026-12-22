@@ -7,6 +7,7 @@ import type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelUpdated,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
@@ -232,6 +233,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
+            break;
+          case "channel.updated":
+            this.emit("channel.updated", toCamel<ChannelUpdated>(env.d));
             break;
           case "channel.aliases":
             this.emit("channel.aliases", toCamel<ChannelAliasesUpdated>(env.d));
@@ -515,6 +519,12 @@ export class SharkfinClient extends Emitter {
 
   async renameChannel(channel: string, name: string): Promise<void> {
     await this.request("channel_rename", { channel, name });
+  }
+
+  /** Makes a channel (name or UUID) public or private. */
+  async setChannelPublic(channel: string, isPublic: boolean): Promise<ChannelUpdated> {
+    const data = (await this.request("channel_set_visibility", { channel, public: isPublic })) as unknown;
+    return toCamel<ChannelUpdated>(data);
   }
 
   async archiveChannel(channel: string): Promise<ChannelArchived> {

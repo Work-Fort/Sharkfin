@@ -167,6 +167,15 @@ type ChannelRenamedEvent struct {
 	Aliases []string `json:"aliases,omitempty"`
 }
 
+// ChannelUpdatedEvent is the payload of a channel.updated server push, sent
+// when a channel becomes public or private.
+type ChannelUpdatedEvent struct {
+	ID     int64  `json:"id"`
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Public bool   `json:"public"`
+}
+
 // ChannelAliasesEvent is the payload of a channel.aliases server push, sent
 // after an admin adds or removes an alias.
 type ChannelAliasesEvent struct {

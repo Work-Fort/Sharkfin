@@ -274,6 +274,14 @@ export interface ChannelRenamed {
   aliases?: string[];
 }
 
+/** Payload of a channel.updated broadcast or RPC reply: a channel became public or private. */
+export interface ChannelUpdated {
+  id: number;
+  uuid: string;
+  name: string;
+  public: boolean;
+}
+
 /** Payload of a channel.aliases broadcast: an admin added or removed an alias. */
 export interface ChannelAliasesUpdated {
   id: number;
