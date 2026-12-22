@@ -56,10 +56,10 @@ function localTime(value: number | string | null | undefined): { short: string; 
   return { short: formatLocalizedTimestamp(iso), full: formatFullTimestamp(iso) };
 }
 
-/** `resets in 3 hours 12 minutes · 6:12 AM`, or `reset 6:12 AM` once it has passed. */
-function resetText(resetsAt: number | string, short: string, now: number): string {
+/** `resets in 3 hours 12 minutes ·`, or `reset` once it has passed; the local time follows. */
+function resetLead(resetsAt: number | string, now: number): string {
   const left = formatTimeLeft(new Date(resetsAt).getTime() - now);
-  return left ? `resets in ${left} · ${short}` : `reset ${short}`;
+  return left ? `resets in ${left} ·` : 'reset';
 }
 
 function WindowRow(props: { window: QuotasWindow; now: number }) {
@@ -79,7 +79,8 @@ function WindowRow(props: { window: QuotasWindow; now: number }) {
         <Show when={resets()}>
           {(r) => (
             <span class="sf-quotas__resets" title={r().full}>
-              {resetText(w().resetsAt!, r().short, props.now)}
+              <span class="sf-quotas__resets-part">{resetLead(w().resetsAt!, props.now)}</span>{' '}
+              <span class="sf-quotas__resets-part">{r().short}</span>
             </span>
           )}
         </Show>

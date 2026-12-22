@@ -463,12 +463,14 @@ test.describe('/quotas window names and resets', () => {
         const plain = (s: string) => s.replace(/\s/g, ' ');
         expect(plain(shown)).toContain(plain(edmonton));
         expect(title).not.toBe('');
-        // Nothing sticks out of the card or wraps mid-name.
+        // Nothing sticks out of the card, and no name, time left or local time wraps inside itself.
         const frame = (await card.boundingBox())!;
-        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets').all()) {
+        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets, .sf-quotas__resets-part').all()) {
           const b = (await el.boundingBox())!;
           expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width);
-          expect(b.height).toBeLessThan(24);
+        }
+        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets-part').all()) {
+          expect((await el.boundingBox())!.height).toBeLessThan(24);
         }
       });
     }
