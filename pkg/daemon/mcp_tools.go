@@ -33,6 +33,14 @@ func newChannelRenameTool() mcp.Tool {
 	)
 }
 
+func newChannelSetVisibilityTool() mcp.Tool {
+	return mcp.NewTool("channel_set_visibility",
+		mcp.WithDescription("Make a channel public or private. Making it public shows its whole history to everyone who can read public channels. Sub-channels keep their own visibility, and a sub-channel of a private channel cannot be made public. Explicit channel rules in the server's policy file still win over this setting. Needs the change_channel_visibility permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithBoolean("public", mcp.Required(), mcp.Description("true for public, false for private (members only)")),
+	)
+}
+
 func newChannelInviteTool() mcp.Tool {
 	return mcp.NewTool("channel_invite",
 		mcp.WithDescription("Add a user to a channel. You must be a participant of the channel."),
@@ -72,7 +80,7 @@ func newSendMessageTool() mcp.Tool {
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
 		mcp.WithString("message", mcp.Description("Message text (UTF-8). Required unless attachment_ids is given.")),
 		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<seq>)")),
-		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...}). Your published identity metadata is added as sender_metadata unless you set that key")),
+		mcp.WithString("metadata", mcp.Description("Optional JSON metadata string (e.g. {\"event_type\":\"task_transitioned\",...}). Your published identity metadata is added as sender_metadata unless you set that key, but without account (Hive's provider account name, never an email address, key or token) and profile_revision (decimal string): those are stored only when your own sender_metadata has them. Everyone who can read the message can see it")),
 		mcp.WithArray("reply_to", mcp.Description("Who replies should mention instead of you: users, mention groups or project handles (at most 10; stored as metadata.reply_to)"), mcp.WithStringItems()),
 		mcp.WithArray("attachment_ids", mcp.WithStringItems(), mcp.Description("Optional ids (att_...) of your pending uploads in this channel to attach (max 10). Upload with POST /api/v1/channels/{channel}/attachments or `sharkfin send --attach`.")),
 		mcp.WithString("a2ui", mcp.Description(a2uiFieldDescription)),
@@ -332,7 +340,7 @@ func newAskTool() mcp.Tool {
 		mcp.WithArray("option_media", mcp.Description(`Option videos or pictures as "ID=attachment_id" (the attachment must be in attachment_ids; an option has an image or media, not both)`), mcp.WithStringItems()),
 		mcp.WithString("media", mcp.Description("Attachment ID (in attachment_ids) of a video or picture shown above the options, e.g. a cut to review")),
 		mcp.WithString("other_label", mcp.Description(`Label of the free text answer when other is set (default "Other"), e.g. "Notes"`)),
-		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime for this question, replacing the identity's metadata (e.g. {"model":"...","harness":"..."})`)),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account for this question, replacing the identity's metadata (e.g. {"model":"...","harness":"...","account":"claude-work","profile_revision":"13"}). account is Hive's provider account name, never an email address, key or token. Everyone who can read the question can see it`)),
 	)
 }
 
@@ -344,6 +352,7 @@ func newAnswerTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the question (with channel)")),
 		mcp.WithArray("choices", mcp.Description("Chosen option IDs"), mcp.WithStringItems()),
 		mcp.WithString("other_text", mcp.Description("Free text answer, if the question allows it")),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account for the message this posts, replacing the identity's metadata, as for ask. Everyone who can read the message can see it`)),
 	)
 }
 
@@ -355,6 +364,7 @@ func newChecklistToggleTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the checklist (with channel)")),
 		mcp.WithString("item_id", mcp.Required(), mcp.Description("Item ID (e.g. A)")),
 		mcp.WithBoolean("checked", mcp.Description("true to tick (default), false to untick")),
+		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account for the message this posts, replacing the identity's metadata, as for ask. Everyone who can read the message can see it`)),
 	)
 }
 

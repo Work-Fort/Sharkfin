@@ -167,6 +167,15 @@ type ChannelRenamedEvent struct {
 	Aliases []string `json:"aliases,omitempty"`
 }
 
+// ChannelUpdatedEvent is the payload of a channel.updated server push, sent
+// when a channel becomes public or private.
+type ChannelUpdatedEvent struct {
+	ID     int64  `json:"id"`
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Public bool   `json:"public"`
+}
+
 // ChannelAliasesEvent is the payload of a channel.aliases server push, sent
 // after an admin adds or removes an alias.
 type ChannelAliasesEvent struct {
@@ -423,7 +432,7 @@ type ChecklistToggleResult struct {
 	Response       *PromptResponse      `json:"response,omitempty"`
 }
 
-// PromptResponse is an answer to a question.
+// PromptResponse is an answer to a question, or its withdrawal.
 type PromptResponse struct {
 	MessageID      int64    `json:"message_id"`
 	Responder      string   `json:"responder"`
@@ -432,10 +441,14 @@ type PromptResponse struct {
 	ReplyMessageID *int64   `json:"reply_message_id,omitempty"`
 	ReplySeq       *int64   `json:"reply_seq,omitempty"`
 	RespondedAt    string   `json:"responded_at"`
+	// Withdrawn marks a question closed without an answer: Responder is who
+	// withdrew it, Choices is empty and Reason says why (optional).
+	Withdrawn bool    `json:"withdrawn,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
 }
 
 // AnswerResult is the result of answering a question; it is also the
-// payload of the a2ui.responded server push.
+// payload of the a2ui.responded and a2ui.withdrawn server pushes.
 type AnswerResult struct {
 	MessageID int64  `json:"message_id"`
 	Seq       int64  `json:"seq"`
@@ -452,10 +465,13 @@ type AnswerResult struct {
 // outside Sharkfin. ResolvedBy (required) is the username shown as the
 // responder. Summary is required when Choices is empty. Silent nil means
 // the server default (true: no chat reply). Source names the resolving
-// system (e.g. "flow").
+// system (e.g. "flow"). Withdrawn closes the caller's question without an
+// answer: Summary is then the optional reason, ResolvedBy may be empty and
+// Choices must be.
 type ResolvePromptRequest struct {
 	Summary    string   `json:"summary,omitempty"`
-	ResolvedBy string   `json:"resolved_by"`
+	ResolvedBy string   `json:"resolved_by,omitempty"`
+	Withdrawn  bool     `json:"withdrawn,omitempty"`
 	Silent     *bool    `json:"silent,omitempty"`
 	Choices    []string `json:"choices,omitempty"`
 	Source     string   `json:"source,omitempty"`
@@ -511,4 +527,42 @@ type WakeEvent struct {
 	MessageID      int64  `json:"message_id"`
 	Body           string `json:"body"`
 	SentAt         string `json:"sent_at"`
+}
+
+// AnswerRequest answers a question.
+type AnswerRequest struct {
+	Choices []string
+	// OtherText is nil without a free text answer.
+	OtherText *string
+	// SenderMetadata, when not empty, is recorded on the answer message
+	// instead of the identity's metadata (see SetMyMetadata for its keys).
+	SenderMetadata map[string]any
+}
+
+func (r AnswerRequest) body() map[string]any {
+	d := map[string]any{"choices": r.Choices}
+	if r.OtherText != nil {
+		d["other_text"] = *r.OtherText
+	}
+	return withSenderMetadata(d, r.SenderMetadata)
+}
+
+// ChecklistToggleRequest ticks (Checked true) or unticks a checklist item.
+type ChecklistToggleRequest struct {
+	ItemID  string
+	Checked bool
+	// SenderMetadata, when not empty, is recorded on the wake message instead
+	// of the identity's metadata (see SetMyMetadata for its keys).
+	SenderMetadata map[string]any
+}
+
+func (r ChecklistToggleRequest) body() map[string]any {
+	return withSenderMetadata(map[string]any{"item_id": r.ItemID, "checked": r.Checked}, r.SenderMetadata)
+}
+
+func withSenderMetadata(d, sender map[string]any) map[string]any {
+	if len(sender) > 0 {
+		d["sender_metadata"] = sender
+	}
+	return d
 }

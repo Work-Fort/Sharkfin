@@ -415,6 +415,7 @@ type Session struct {
 	TokenHash  string
 	IdentityID string
 	AuthMethod string
+	Issuer     string // OIDC issuer that signed it in; may be empty
 	Groups     []string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
@@ -532,10 +533,12 @@ const (
 	// adds or removes an alias.
 	EventChannelAliases    = "channel.aliases"
 	EventChannelArchived   = "channel.archived"
+	EventChannelUpdated    = "channel.updated"
 	EventReadCursorUpdated = "read_cursor.updated"
 	EventReactionAdded     = "reaction.added"
 	EventReactionRemoved   = "reaction.removed"
 	EventPromptResponded   = "a2ui.responded"
+	EventPromptWithdrawn   = "a2ui.withdrawn"
 )
 
 // PromptRespondedEvent is the EventBus payload emitted when a question is answered.
@@ -559,6 +562,11 @@ type PromptRespondedEvent struct {
 	// webhooks are not told about the resolution (no echo loops).
 	ResolverIdentityID string
 }
+
+// PromptWithdrawnEvent is the EventBus payload emitted when a question is
+// withdrawn. It is a type and an event of its own so that no subscriber of
+// a2ui.responded takes a withdrawal for an answer.
+type PromptWithdrawnEvent PromptRespondedEvent
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.
 type ReactionEvent struct {

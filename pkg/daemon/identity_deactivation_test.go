@@ -79,7 +79,7 @@ func TestIdentityDeactivationHidesRosterAndBlocksAuthPreservingHistory(t *testin
 	// WS user_list omits deactivated identity while owner remains visible.
 	ws := NewWSHandler(store, hub, NewPresenceHandler(0), 0, "test")
 	sendCh := make(chan []byte, 4)
-	ws.handleWSUserList(sendCh, "u1")
+	ws.handleWSUserList(sendCh, "u1", auth.Identity{}, "")
 	var listReply struct {
 		OK bool `json:"ok"`
 		D  struct {
@@ -118,7 +118,7 @@ func TestIdentityDeactivationHidesRosterAndBlocksAuthPreservingHistory(t *testin
 	rec = doReq(http.MethodPost, "/api/v1/admin/identities/agent-infra-claude/reactivate", adminAuth)
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	ws.handleWSUserList(sendCh, "u2")
+	ws.handleWSUserList(sendCh, "u2", auth.Identity{}, "")
 	require.NoError(t, json.Unmarshal(<-sendCh, &listReply))
 	usernames = nil
 	for _, u := range listReply.D.Users {

@@ -204,7 +204,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "user_list") {
-				h.handleWSUserList(sendCh, req.Ref)
+				h.handleWSUserList(sendCh, req.Ref, caller, identityID)
 			}
 		case "channel_list":
 			if notificationsOnly {
@@ -223,6 +223,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "rename_channel") {
 				h.handleWSChannelRename(sendCh, req.Ref, req.D, caller, username)
+			}
+		case "channel_set_visibility":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, permChangeChannelVisibility) {
+				h.handleWSChannelSetVisibility(sendCh, req.Ref, req.D, caller, username)
 			}
 		case "channel_archive":
 			if notificationsOnly {
@@ -305,7 +311,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "dm_open") {
-				h.handleWSDMOpen(sendCh, req.Ref, req.D, username, identityID)
+				h.handleWSDMOpen(sendCh, req.Ref, req.D, caller, username, identityID)
 			}
 		case "mark_read":
 			if notificationsOnly {
@@ -347,19 +353,19 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupGet(sendCh, req.Ref, req.D)
+				h.handleWSMentionGroupGet(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "mention_group_list":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupList(sendCh, req.Ref)
+				h.handleWSMentionGroupList(sendCh, req.Ref, caller, identityID)
 			}
 		case "mention_group_add_member":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSMentionGroupAddMember(sendCh, req.Ref, req.D, username)
+				h.handleWSMentionGroupAddMember(sendCh, req.Ref, req.D, caller, username, identityID)
 			}
 		case "mention_group_remove_member":
 			if notificationsOnly {
@@ -377,7 +383,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
-				h.handleWSHandleList(sendCh, req.Ref, req.D)
+				h.handleWSHandleList(sendCh, req.Ref, req.D, caller, identityID)
 			}
 		case "ask":
 			if notificationsOnly {
@@ -460,13 +466,18 @@ func (h *WSHandler) checkPermission(sendCh chan<- []byte, ref, username, permiss
 
 // --- Request handlers ---
 
-func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string) {
+func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string, caller auth.Identity, identityID string) {
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	identities, err := h.store.ListIdentities()
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	users := buildUserList(h.hub, h.presence, identities)
+	users := buildUserList(h.hub, h.presence, view.identities(identities))
 	h.markAutocompleteHidden(users, identities)
 	sendReply(sendCh, ref, true, map[string]interface{}{"users": users})
 }
@@ -485,7 +496,7 @@ func (h *WSHandler) markAutocompleteHidden(users []userListEntry, identities []d
 		}
 	}
 	if pol.HideHandleHolders() {
-		handles, err := h.handles().List(true)
+		handles, err := h.handles().List(nil, true)
 		if err != nil {
 			log.Warn("ws: list handles for autocomplete", "err", err)
 		}
@@ -610,6 +621,23 @@ func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD
 		return
 	}
 	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, username, d.Channel, d.Name)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d struct {
+		Channel string `json:"channel"`
+		Public  *bool  `json:"public"`
+	}
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelVisibility(h.store, h.hub, h.policy, caller, username, d.Channel, d.Public)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1274,7 +1302,7 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 	sendReply(sendCh, ref, true, map[string]interface{}{"dms": list})
 }
 
-func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string, identityID string) {
+func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
 	var d struct {
 		Username string `json:"username"`
 	}
@@ -1291,9 +1319,9 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 		return
 	}
 
-	other, err := h.store.GetIdentityByUsername(d.Username)
+	other, err := resolveDMTarget(h.store, h.policy, caller, d.Username)
 	if err != nil {
-		sendError(sendCh, ref, fmt.Sprintf("user not found: %s", d.Username))
+		sendError(sendCh, ref, err.Error())
 		return
 	}
 
@@ -1480,7 +1508,7 @@ func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string,
 	sendReply(sendCh, ref, true, nil)
 }
 
-func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, rawD json.RawMessage) {
+func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Slug string `json:"slug"`
 	}
@@ -1493,22 +1521,34 @@ func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, ra
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, g)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	seen, ok := h.handles().visible(view, *g)
+	if !ok {
+		sendError(sendCh, ref, "mention group not found: "+d.Slug)
+		return
+	}
+	sendReply(sendCh, ref, true, seen)
 }
 
-func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string) {
+func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string, caller auth.Identity, identityID string) {
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	groups, err := h.store.ListMentionGroups()
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if groups == nil {
-		groups = []domain.MentionGroup{}
-	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"groups": groups})
+	sendReply(sendCh, ref, true, map[string]interface{}{"groups": view.groups(groups)})
 }
 
-func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string) {
+func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d struct {
 		Slug     string `json:"slug"`
 		Username string `json:"username"`
@@ -1530,8 +1570,13 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 		sendError(sendCh, ref, "only the group creator can manage members")
 		return
 	}
-	identity, err := h.store.GetIdentityByUsername(d.Username)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
 	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	identity, err := h.store.GetIdentityByUsername(d.Username)
+	if err != nil || !view.sees(*identity) {
 		sendError(sendCh, ref, fmt.Sprintf("user not found: %s", d.Username))
 		return
 	}
@@ -1704,14 +1749,19 @@ func (h *WSHandler) handleWSHandleMutate(sendCh chan<- []byte, ref string, rawD 
 	sendReply(sendCh, ref, true, res)
 }
 
-func (h *WSHandler) handleWSHandleList(sendCh chan<- []byte, ref string, rawD json.RawMessage) {
+func (h *WSHandler) handleWSHandleList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		All bool `json:"all"`
 	}
 	if len(rawD) > 0 {
 		_ = json.Unmarshal(rawD, &d)
 	}
-	views, err := h.handles().List(!d.All)
+	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	views, err := h.handles().List(view, !d.All)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

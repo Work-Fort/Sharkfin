@@ -106,3 +106,22 @@ func TestRESTClientGetAttachment(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRESTClientWithdraw(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Write([]byte(`{"message_id":123,"seq":45,"channel":"design","resolved_by":"asker","response":{"message_id":123,"responder":"asker","choices":[],"withdrawn":true,"reason":"moved"}}`))
+	}))
+	defer srv.Close()
+	res, err := NewRESTClient(srv.URL).ResolveBySeq(context.Background(), "design", 45, ResolvePromptRequest{Withdrawn: true, Summary: "moved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body, map[string]any{"withdrawn": true, "summary": "moved"}) {
+		t.Errorf("body = %v", body)
+	}
+	if !res.Response.Withdrawn || res.Response.Reason == nil || *res.Response.Reason != "moved" {
+		t.Errorf("response = %+v", res.Response)
+	}
+}

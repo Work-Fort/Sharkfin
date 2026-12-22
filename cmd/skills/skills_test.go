@@ -59,6 +59,7 @@ func TestQuickstartCommunicationConventions(t *testing.T) {
 			"private channel",
 		},
 		"single choice": {"### Ask a question (single choice)", "sharkfin ask general"},
+		"withdraw":      {"### Withdraw a question (`ask withdraw`)", "sharkfin ask withdraw general#1234"},
 		"multi choice":  {"### Ask for several choices at once (`--multi`)", "--multi \\\n"},
 		"checklist": {
 			"### Post a checklist (`--checklist`)",

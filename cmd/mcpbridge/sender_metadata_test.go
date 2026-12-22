@@ -147,3 +147,44 @@ func TestProcessStdinRereadsSenderMetadataFile(t *testing.T) {
 	require.Empty(t, stderr.String())
 	require.Contains(t, stdout.String(), `"id":7`)
 }
+
+func TestSenderMetadataFileWithAccount(t *testing.T) {
+	const meta = `{"account":"claude-work","profile_revision":"13"}`
+	path := filepath.Join(t.TempDir(), "sender.json")
+	require.NoError(t, os.WriteFile(path, []byte(meta), 0o600))
+	t.Setenv("SHARKFIN_SENDER_METADATA", "")
+	t.Setenv("SHARKFIN_SENDER_METADATA_FILE", path)
+	var stderr bytes.Buffer
+	b := &bridge{stderr: &stderr}
+
+	args := argsOf(t, b.withSenderMetadata(toolCall(t, "send_message", map[string]any{"channel": "dev", "message": "hi"})))
+	require.Empty(t, stderr.String())
+	require.JSONEq(t, `{"sender_metadata":`+meta+`}`, args["metadata"].(string))
+	args = argsOf(t, b.withSenderMetadata(toolCall(t, "ask", map[string]any{"channel": "dev", "question": "q"})))
+	require.JSONEq(t, meta, args["sender_metadata"].(string))
+}
+
+// Card answers and checklist ticks carry the record like ask does.
+func TestInjectCardAnswers(t *testing.T) {
+	const meta = `{"account":"claude-work","profile_revision":"13"}`
+	t.Setenv("SHARKFIN_SENDER_METADATA", meta)
+	t.Setenv("SHARKFIN_SENDER_METADATA_FILE", "")
+	var stderr bytes.Buffer
+	b := &bridge{stderr: &stderr}
+	for name, args := range map[string]map[string]any{
+		"a2ui_respond":          {"channel": "dev", "seq": 4, "choices": []any{"A"}},
+		"a2ui_checklist_toggle": {"message_id": 9, "item_id": "A", "checked": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := argsOf(t, b.withSenderMetadata(toolCall(t, name, args)))
+			require.Contains(t, got, "sender_metadata")
+			require.JSONEq(t, meta, got["sender_metadata"].(string))
+			require.Len(t, got, len(args)+1, "the other arguments are kept")
+
+			args["sender_metadata"] = `{"account":"mine"}`
+			line := toolCall(t, name, args)
+			require.Equal(t, line, b.withSenderMetadata(line), "a record already there is kept")
+		})
+	}
+	require.Empty(t, stderr.String())
+}

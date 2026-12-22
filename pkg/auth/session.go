@@ -97,16 +97,22 @@ func APIKeyRecord(raw, identityID, name string, scopes []string, expiresAt time.
 
 // Create mints a new session token and stores its hash in the database.
 func (m *SessionManager) Create(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
-	return m.createWithPrefix(identityID, authMethod, groups, SessionTokenPrefix)
+	return m.createWithPrefix(identityID, authMethod, "", groups, SessionTokenPrefix)
+}
+
+// CreateFor is Create for a signed-in caller; the session remembers the
+// caller's issuer.
+func (m *SessionManager) CreateFor(caller Identity, identityID string, groups []string) (rawToken string, expiresAt time.Time, err error) {
+	return m.createWithPrefix(identityID, caller.AuthMethod, caller.Issuer, groups, SessionTokenPrefix)
 }
 
 // CreateKey mints a new revocable agent/service key with the KeyTokenPrefix ("sfk_")
 // and stores its hash in the database.
 func (m *SessionManager) CreateKey(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
-	return m.createWithPrefix(identityID, authMethod, groups, KeyTokenPrefix)
+	return m.createWithPrefix(identityID, authMethod, "", groups, KeyTokenPrefix)
 }
 
-func (m *SessionManager) createWithPrefix(identityID, authMethod string, groups []string, prefix string) (rawToken string, expiresAt time.Time, err error) {
+func (m *SessionManager) createWithPrefix(identityID, authMethod, issuer string, groups []string, prefix string) (rawToken string, expiresAt time.Time, err error) {
 	if m == nil || m.store == nil {
 		return "", time.Time{}, errors.New("session store unavailable")
 	}
@@ -116,7 +122,7 @@ func (m *SessionManager) createWithPrefix(identityID, authMethod string, groups 
 	}
 	rawToken = prefix + hex.EncodeToString(buf)
 	expiresAt = time.Now().UTC().Add(m.TTL())
-	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, groups, expiresAt); err != nil {
+	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, issuer, groups, expiresAt); err != nil {
 		return "", time.Time{}, err
 	}
 	return rawToken, expiresAt, nil
@@ -167,7 +173,20 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		Type:        ident.Type,
 		Groups:      groups,
 		AuthMethod:  "session",
+		Issuer:      sess.Issuer,
 	}, sess, nil
+}
+
+// issuerOf returns the OIDC issuer that signed the session in, or "".
+func (m *SessionManager) issuerOf(rawToken string) string {
+	if m == nil || m.store == nil {
+		return ""
+	}
+	sess, err := m.store.GetSession(HashToken(rawToken))
+	if err != nil {
+		return ""
+	}
+	return sess.Issuer
 }
 
 // Revoke marks a raw session token as revoked.

@@ -87,7 +87,9 @@ func (s *Store) ToggleChecklistItem(t domain.ChecklistToggle) (domain.ChecklistT
 		if err != nil {
 			return res, err
 		}
-		respID, err = insertPromptResponseTx(tx, answer.MessageID, answer.Kind, answer.ResponderIdentityID, string(choices), answer.OtherText)
+		respID, err = insertPromptResponseTx(tx, domain.NewPromptAnswer{
+			MessageID: answer.MessageID, Kind: answer.Kind, ResponderIdentityID: answer.ResponderIdentityID, OtherText: answer.OtherText,
+		}, string(choices))
 		if err != nil {
 			return res, err
 		}

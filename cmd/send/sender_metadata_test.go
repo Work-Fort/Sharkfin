@@ -137,3 +137,13 @@ func TestAskSenderMetadata(t *testing.T) {
 	require.NoError(t, askWith(t, srv.URL, ""))
 	require.NotContains(t, *got, "sender_metadata")
 }
+
+func TestSenderMetadataFileWithAccount(t *testing.T) {
+	want := map[string]any{"account": "claude-work", "profile_revision": "13"}
+	srv, got := captureServer(t, `{"id":1,"seq":1,"channel":"dev"}`)
+	t.Setenv("SHARKFIN_SENDER_METADATA_FILE", metaFile(t, `{"account":"claude-work","profile_revision":"13"}`))
+	require.NoError(t, sendWith(t, srv.URL, ""))
+	require.Equal(t, map[string]any{"sender_metadata": want}, (*got)["metadata"])
+	require.NoError(t, askWith(t, srv.URL, ""))
+	require.Equal(t, want, (*got)["sender_metadata"])
+}

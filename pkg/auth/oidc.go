@@ -59,6 +59,12 @@ type OIDCConfig struct {
 	CACertPath      string
 	CacheFile       string
 	RefreshInterval time.Duration
+	// Hosts are the request hosts whose browser sign-in uses this issuer.
+	// Only additional issuers need them; the primary serves all other hosts.
+	Hosts []string
+	// Namespace keeps an additional issuer's callers apart from everyone
+	// else. It is nil for the primary issuer.
+	Namespace *Namespace
 }
 
 // DiscoveryDoc holds the subset of OIDC discovery metadata needed by Sharkfin.
@@ -379,10 +385,15 @@ func (p *OIDCProvider) loadCache() error {
 		return err
 	}
 
-	// With an explicit JWKS URL, only trust keys cached for that same issuer
-	// and URL, and never reuse endpoints from an earlier discovery.
+	// Another issuer's keys must never verify this issuer's tokens.
+	if strings.TrimRight(cached.Discovery.Issuer, "/") != p.cfg.Issuer {
+		return nil
+	}
+
+	// With an explicit JWKS URL, only trust keys cached for that same
+	// URL, and never reuse endpoints from an earlier discovery.
 	if p.cfg.JWKSURL != "" {
-		if cached.Discovery.Issuer != p.cfg.Issuer || cached.Discovery.JWKSURI != p.cfg.JWKSURL {
+		if cached.Discovery.JWKSURI != p.cfg.JWKSURL {
 			return nil
 		}
 		cached.Discovery = DiscoveryDoc{Issuer: p.cfg.Issuer, JWKSURI: p.cfg.JWKSURL}
@@ -475,19 +486,20 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 		return Identity{}, "", fmt.Errorf("decode oidc claims: %w", err)
 	}
 
-	username := firstNonEmpty(claims.PreferredUsername, claims.Username, claims.Email, tok.Subject)
-	displayName := firstNonEmpty(claims.DisplayName, claims.Name, username)
-	userType := normalizeOIDCIdentityType(claims.Type)
-
-	return Identity{
-		ID:          tok.Subject,
-		Username:    username,
-		Name:        claims.Name,
-		DisplayName: displayName,
-		Type:        userType,
-		Groups:      claims.Groups,
-		AuthMethod:  "oidc",
-	}, tok.Nonce, nil
+	id := Identity{
+		ID:         tok.Subject,
+		Username:   firstNonEmpty(claims.PreferredUsername, claims.Username, claims.Email, tok.Subject),
+		Name:       claims.Name,
+		Type:       normalizeOIDCIdentityType(claims.Type),
+		Groups:     claims.Groups,
+		AuthMethod: "oidc",
+		Issuer:     p.cfg.Issuer,
+	}
+	if p.cfg.Namespace != nil {
+		id = p.cfg.Namespace.apply(id)
+	}
+	id.DisplayName = firstNonEmpty(claims.DisplayName, claims.Name, id.Username)
+	return id, tok.Nonce, nil
 }
 
 func normalizeOIDCIdentityType(raw string) string {
@@ -587,6 +599,14 @@ func (p *OIDCProvider) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
+// isPending reports whether this provider started the sign-in with state.
+func (p *OIDCProvider) isPending(state string) bool {
+	p.pendingMu.Lock()
+	defer p.pendingMu.Unlock()
+	_, ok := p.pending[state]
+	return ok
+}
+
 // HandleCallback finishes the OIDC Authorization Code exchange, creates a
 // Sharkfin session, sets the HttpOnly session cookie, and redirects.
 func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManager, pol *policy.Reloader, bootstrap ...*BootstrapSuperAdmins) http.HandlerFunc {
@@ -682,7 +702,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			http.Error(w, "account deactivated", http.StatusForbidden)
 			return
 		}
-		localIdent, err := store.UpsertIdentity(ident.ID, ident.Username, ident.DisplayName, ident.Type, role)
+		localIdent, err := UpsertCaller(store, ident, role)
 		if errors.Is(err, domain.ErrIdentityConflict) {
 			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
 			return
@@ -728,7 +748,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			}
 		}
 
-		rawSess, _, err := sessions.Create(localIdent.ID, "oidc", effectiveGroups)
+		rawSess, _, err := sessions.CreateFor(ident, localIdent.ID, effectiveGroups)
 		if err != nil {
 			http.Error(w, "create session failed", http.StatusInternalServerError)
 			return

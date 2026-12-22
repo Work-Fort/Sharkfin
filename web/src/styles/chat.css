@@ -243,6 +243,16 @@ void-list-item.sf-channel-item--child {
 .sf-main__notify {
   flex-shrink: 0;
 }
+.sf-main__actions {
+  flex-shrink: 0;
+}
+.sf-main__actions > void-popover-content {
+  padding: 0;
+}
+.sf-main__more-icon {
+  width: 1rem;
+  height: 1rem;
+}
 
 /* Chat body: timeline column + optional right-side Message Info drawer */
 .sf-chat-body {
@@ -1309,6 +1319,12 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-main__header {
     padding: var(--void-space-xs) var(--void-space-md);
+  }
+  .sf-main__channel-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .sf-messages {

@@ -173,7 +173,7 @@ func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *Webho
 	hc.metrics = metrics
 	ws := &WebhookSubscriber{
 		store: store,
-		sub:   bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded),
+		sub:   bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded, domain.EventPromptWithdrawn),
 		hc:    hc,
 	}
 	go ws.run()
@@ -187,6 +187,8 @@ func (ws *WebhookSubscriber) run() {
 			ws.handleMessage(p)
 		case domain.PromptRespondedEvent:
 			ws.handlePromptResponded(p)
+		case domain.PromptWithdrawnEvent:
+			ws.handlePromptWithdrawn(p)
 		}
 	}
 }
@@ -274,6 +276,23 @@ type PromptRespondedWebhookPayload struct {
 	Source string `json:"source,omitempty"`
 }
 
+// PromptWithdrawnWebhookPayload is the JSON body POSTed for a2ui.withdrawn.
+// It has none of the answer fields of a2ui.responded.
+type PromptWithdrawnWebhookPayload struct {
+	Event             string  `json:"event"`
+	ChannelID         int64   `json:"channel_id"`
+	ChannelUUID       string  `json:"channel_uuid"`
+	ChannelName       string  `json:"channel_name"`
+	ChannelType       string  `json:"channel_type"` // public, private or dm
+	QuestionMessageID int64   `json:"question_message_id"`
+	QuestionSeq       int64   `json:"question_seq"`
+	WithdrawnBy       string  `json:"withdrawn_by"`
+	WithdrawnByType   string  `json:"withdrawn_by_type"`
+	Reason            *string `json:"reason,omitempty"`
+	WithdrawnAt       string  `json:"withdrawn_at"`
+	Source            string  `json:"source,omitempty"`
+}
+
 // webhookChannelType names a channel's visibility for webhook payloads.
 func webhookChannelType(chType string, public bool) string {
 	switch {
@@ -311,7 +330,31 @@ func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEven
 	if resp.ReplySeq != nil {
 		payload.ReplySeq = *resp.ReplySeq
 	}
+	ws.firePromptWebhooks(ev, payload)
+}
 
+// handlePromptWithdrawn tells the same webhooks that a question was
+// withdrawn.
+func (ws *WebhookSubscriber) handlePromptWithdrawn(ev domain.PromptWithdrawnEvent) {
+	ws.firePromptWebhooks(domain.PromptRespondedEvent(ev), PromptWithdrawnWebhookPayload{
+		Event:             domain.EventPromptWithdrawn,
+		ChannelID:         ev.ChannelID,
+		ChannelUUID:       ev.ChannelUUID,
+		ChannelName:       ev.ChannelName,
+		ChannelType:       webhookChannelType(ev.ChannelType, ev.ChannelPublic),
+		QuestionMessageID: ev.MessageID,
+		QuestionSeq:       ev.MessageSeq,
+		WithdrawnBy:       ev.Response.Responder,
+		WithdrawnByType:   ev.ResponderType,
+		Reason:            ev.Response.Reason,
+		WithdrawnAt:       ev.Response.RespondedAt.UTC().Format(time.RFC3339),
+		Source:            ev.Source,
+	})
+}
+
+// firePromptWebhooks POSTs payload once to each webhook of the question's
+// author and of the channel's service members, except the resolver's own.
+func (ws *WebhookSubscriber) firePromptWebhooks(ev domain.PromptRespondedEvent, payload any) {
 	var hooks []domain.IdentityWebhook
 	if ev.QuestionIdentityID != "" {
 		h, err := ws.store.GetActiveWebhooksForIdentity(ev.QuestionIdentityID)

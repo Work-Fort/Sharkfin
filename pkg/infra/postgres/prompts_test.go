@@ -158,3 +158,46 @@ func TestResolvePrompt(t *testing.T) {
 	_, _, err = s.ResolvePrompt(domain.NewPromptAnswer{MessageID: q2, ResponderIdentityID: kaz}, nil)
 	require.ErrorIs(t, err, domain.ErrPromptAnswered)
 }
+
+func TestWithdrawPrompt(t *testing.T) {
+	s := newTestStore(t)
+	asker := upsertIdentity(t, s, "uuid-asker", "asker")
+	kaz := upsertIdentity(t, s, "uuid-kaz", "kaz")
+	chID, err := s.CreateChannel("withdraw", true, []string{asker, kaz}, "channel")
+	require.NoError(t, err)
+	reason := "No longer needed"
+
+	for _, kind := range []string{domain.PromptKindQuestion, domain.PromptKindChecklist} {
+		qID, _, err := s.SendMessage(chID, asker, "question", nil, nil, nil)
+		require.NoError(t, err)
+		resp, sent, err := s.ResolvePrompt(domain.NewPromptAnswer{
+			MessageID: qID, Kind: kind, ResponderIdentityID: asker, Withdrawn: true, Reason: &reason,
+		}, nil)
+		require.NoError(t, err)
+		require.Nil(t, sent)
+		require.True(t, resp.Withdrawn)
+		require.Equal(t, reason, *resp.Reason)
+		require.Equal(t, "asker", resp.Responder)
+		require.Empty(t, resp.Choices)
+		require.Nil(t, resp.OtherText)
+
+		// An answer after the withdrawal is refused and changes nothing.
+		_, _, err = s.AnswerPrompt(domain.NewPromptAnswer{MessageID: qID, Kind: kind, ResponderIdentityID: kaz, Choices: []string{"A"}},
+			domain.NewMessage{ChannelID: chID, IdentityID: kaz, Body: "late"})
+		require.ErrorIs(t, err, domain.ErrPromptAnswered)
+		rs, err := s.ListPromptResponses(qID)
+		require.NoError(t, err)
+		require.Equal(t, []domain.PromptResponse{resp}, rs)
+	}
+
+	// An answered question can't be withdrawn, and an answer is not marked withdrawn.
+	qID, _, err := s.SendMessage(chID, asker, "answered", nil, nil, nil)
+	require.NoError(t, err)
+	resp, _, err := s.AnswerPrompt(domain.NewPromptAnswer{MessageID: qID, ResponderIdentityID: kaz, Choices: []string{"A"}},
+		domain.NewMessage{ChannelID: chID, IdentityID: kaz, Body: "answer"})
+	require.NoError(t, err)
+	require.False(t, resp.Withdrawn)
+	require.Nil(t, resp.Reason)
+	_, _, err = s.ResolvePrompt(domain.NewPromptAnswer{MessageID: qID, ResponderIdentityID: asker, Withdrawn: true}, nil)
+	require.ErrorIs(t, err, domain.ErrPromptAnswered)
+}

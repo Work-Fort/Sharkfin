@@ -15,6 +15,14 @@ export interface UserMetadata {
   /** The versioned model ID the provider reported, set only when it did. */
   resolved_model?: string;
   provider?: string;
+  /**
+   * Hive's name for the provider account in use, e.g. `claude-work`; never an
+   * email address, key or token. On a message it is set only when the send
+   * carried it, and everyone who can read the message can see it.
+   */
+  account?: string;
+  /** Revision of the applied Hive profile, as a decimal string (`"13"`). Recorded like `account`. */
+  profile_revision?: string;
   harness?: string;
   harness_version?: string;
   runtime?: string;
@@ -272,6 +280,14 @@ export interface ChannelRenamed {
   newName: string;
   /** The channel's alias list after the rename (newer daemons). */
   aliases?: string[];
+}
+
+/** Payload of a channel.updated broadcast or RPC reply: a channel became public or private. */
+export interface ChannelUpdated {
+  id: number;
+  uuid: string;
+  name: string;
+  public: boolean;
 }
 
 /** Payload of a channel.aliases broadcast: an admin added or removed an alias. */
@@ -544,7 +560,7 @@ export interface AskResult {
   prompt: Prompt;
 }
 
-/** A stored answer to a question. */
+/** A stored answer to a question, or its withdrawal. */
 export interface PromptResponse {
   messageId: number;
   responder: string;
@@ -553,6 +569,10 @@ export interface PromptResponse {
   replyMessageId?: number;
   replySeq?: number;
   respondedAt: string;
+  /** The question was closed without an answer: `responder` withdrew it and `choices` is empty. */
+  withdrawn?: boolean;
+  /** Why it was withdrawn. */
+  reason?: string;
 }
 
 /** The state of one checklist item. */
@@ -587,7 +607,7 @@ export interface ChecklistUpdate {
   response?: PromptResponse;
 }
 
-/** Result of a2uiRespond and payload of the `a2ui.responded` push. */
+/** Result of a2uiRespond and payload of the `a2ui.responded` and `a2ui.withdrawn` pushes. */
 export interface AnswerResult {
   messageId: number;
   seq: number;

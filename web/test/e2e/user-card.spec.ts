@@ -179,6 +179,39 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+// The provider account recorded with a message; the sender's live account is never shown for it.
+for (const theme of ['dark', 'light'] as const) {
+  test(`card shows the recorded account only (${theme})`, async ({ page }, testInfo) => {
+    const messages = `/api/v1/channels/${CHANNEL}/messages`;
+    const admin = `Bearer ${getConfig().adminToken}`;
+    await setLive({ ...LIVE, account: 'claude-home', profile_revision: '14' });
+    const own = { ...LIVE, account: 'claude-work', profile_revision: '13' };
+    // A person's message between them starts a new group, so each agent message has its avatar.
+    await api('POST', messages, admin, { body: `before account ${theme}` });
+    await api('POST', messages, AGENT, { body: `recorded account ${theme}`, metadata: { sender_metadata: own } });
+    await api('POST', messages, admin, { body: `before none ${theme}` });
+    await api('POST', messages, AGENT, { body: `unknown account ${theme}` });
+    await open(page, theme);
+    await page.evaluate(() => document.fonts.ready);
+    const card = page.locator('.sf-user-card');
+    const surface = page.locator('void-hover-card-content:popover-open');
+    for (const [kind, labels] of [
+      ['recorded', ['Model', 'Provider', 'Account', 'Harness', 'Runtime']],
+      ['unknown', ['Model', 'Provider', 'Harness', 'Runtime']],
+    ] as const) {
+      await page.locator('.sf-msg', { hasText: `${kind} account ${theme}` }).locator('.sf-msg__avatar').hover();
+      await expect(card).toBeVisible();
+      await expect(card.locator('dt')).toHaveText([...labels]);
+      if (kind === 'recorded') await expect(card.locator('dd').nth(2)).toHaveText('claude-work');
+      await expect(card).not.toContainText('claude-home');
+      await page.waitForTimeout(400);
+      await surface.screenshot({ path: testInfo.outputPath(`account-${kind}-${theme}.png`) });
+      await page.mouse.move(0, 0);
+      await expect(card).toHaveCount(0);
+    }
+  });
+}
+
 test('author name opens the card, and unrecorded metadata is labelled current', async ({ page }) => {
   await open(page);
   const card = page.locator('.sf-user-card');

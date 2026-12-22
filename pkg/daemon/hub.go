@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +37,7 @@ type Hub struct {
 	startedAt   time.Time
 	bus         domain.EventBus
 	policy      *policy.Reloader
+	directory   domain.Store // looks up who limited clients may see
 
 	media *MediaService
 
@@ -51,6 +53,13 @@ type WSClient struct {
 	identityType string // user, agent or service; for metrics
 	send         chan []byte
 	hub          *Hub
+
+	// mates caches channelMates for clients with a limited directory.
+	matesMu sync.Mutex
+	mates   map[string]bool
+	matesAt time.Time
+	// grant caches whether the client may see everyone.
+	grant atomic.Pointer[directoryGrant]
 }
 
 // NewHub creates a new hub.
@@ -310,6 +319,14 @@ func (h *Hub) ClearState(username string) {
 	h.mu.Unlock()
 }
 
+// SetDirectory configures the store used to decide which users' events reach
+// clients that may not see everyone. Without it they get none.
+func (h *Hub) SetDirectory(store domain.Store) {
+	h.mu.Lock()
+	h.directory = store
+	h.mu.Unlock()
+}
+
 // SetMedia enables attachment URL issuance on message.new payloads.
 func (h *Hub) SetMedia(m *MediaService) {
 	h.mu.Lock()
@@ -555,6 +572,22 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
+// BroadcastChannelVisibility tells clients a channel became public or private.
+// It reaches everyone who can read the channel while it is public, so that
+// non-members also learn when it goes away.
+func (h *Hub) BroadcastChannelVisibility(channelID int64, channelUUID, name string, public bool, store domain.Store) {
+	data, _ := json.Marshal(wsEnvelope{
+		Type: domain.EventChannelUpdated,
+		D: map[string]interface{}{
+			"id":     channelID,
+			"uuid":   channelUUID,
+			"name":   name,
+			"public": public,
+		},
+	})
+	h.broadcastChannelEvent(channelID, channelUUID, true, name, name, data, store)
+}
+
 // BroadcastChannelAliases tells readers of a channel its alias list changed.
 func (h *Hub) BroadcastChannelAliases(ch *domain.Channel, store domain.Store) {
 	event := wsEnvelope{
@@ -639,41 +672,16 @@ func presencePayload(username string, online bool, state, workItem string) map[s
 
 func (h *Hub) sendPresence(username string, d map[string]interface{}) {
 	data, _ := json.Marshal(wsEnvelope{Type: "presence", D: d})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for uname, conns := range h.clients {
-		if uname == username {
-			continue // don't notify self
-		}
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	h.broadcastAbout(data, username, username) // don't notify self
 }
 
-// BroadcastHandleChanged tells every connected client that a role handle's
+// BroadcastHandleChanged tells every connected client that may see them that a role handle's
 // holder changed (claim, handoff, or release) so web clients can refresh
 // mention highlighting and autocomplete without a reload (#sharkfin#3210).
 func (h *Hub) BroadcastHandleChanged(change HandleChange) {
 	data, _ := json.Marshal(wsEnvelope{Type: "handle.changed", D: change})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, conns := range h.clients {
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	names := slices.DeleteFunc([]string{change.Holder, change.PreviousHolder}, func(n string) bool { return n == "" })
+	h.broadcastAbout(data, "", names...)
 }
 
 // BroadcastUserUpdated tells every connected client, including the user's own
@@ -684,18 +692,7 @@ func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
 		d["metadata"] = json.RawMessage(*metadata)
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: "user.updated", D: d})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, conns := range h.clients {
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	h.broadcastAbout(data, "", username)
 }
 
 // BroadcastChannelStarred tells the identity's own connections that it starred
@@ -948,6 +945,16 @@ func (h *Hub) IsListening(username string, grace time.Duration) bool {
 // BroadcastPromptResponse sends a2ui.responded to every connected client that
 // may read the question's channel, then publishes it on the bus.
 func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store domain.Store) {
+	h.broadcastPrompt(domain.EventPromptResponded, ev, ev, store)
+}
+
+// BroadcastPromptWithdrawn is BroadcastPromptResponse for a withdrawn
+// question: it sends and publishes a2ui.withdrawn instead.
+func (h *Hub) BroadcastPromptWithdrawn(ev domain.PromptWithdrawnEvent, store domain.Store) {
+	h.broadcastPrompt(domain.EventPromptWithdrawn, domain.PromptRespondedEvent(ev), ev, store)
+}
+
+func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payload any, store domain.Store) {
 	d := map[string]interface{}{
 		"channel":      ev.ChannelName,
 		"channel_type": ev.ChannelType,
@@ -961,11 +968,11 @@ func (h *Hub) BroadcastPromptResponse(ev domain.PromptRespondedEvent, store doma
 	if ev.Source != "" {
 		d["source"] = ev.Source
 	}
-	data, _ := json.Marshal(wsEnvelope{Type: domain.EventPromptResponded, D: d})
+	data, _ := json.Marshal(wsEnvelope{Type: event, D: d})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 
 	if h.bus != nil {
-		h.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
+		h.bus.Publish(domain.Event{Type: event, Payload: payload})
 	}
 }
 

@@ -27,6 +27,7 @@ Agents connect through the `mcp-bridge` CLI, which manages a presence WebSocket 
 | `identify` | Authenticate as an existing user |
 | `user_list` | List all known users and their online status |
 | `channel_create` | Create a public or private channel |
+| `channel_set_visibility` | Make a channel public or private |
 | `channel_list` | List visible channels |
 | `channel_invite` | Invite a user to a private channel |
 | `send_message` | Send a message to a channel |
@@ -100,12 +101,14 @@ The operator handles registration, channels, invitations, and polling — you ju
 Sharkfin supports pluggable identity authentication and hot-reloaded channel policy ACLs:
 
 - **OpenID Connect (`--oidc-issuer`)**: Validates OIDC JWTs (with multi-audience support via `--oidc-client-id` + `--oidc-audiences` and optional custom CA bundle via `--oidc-ca-cert`) using a disk-cached JWKS (`--jwks-cache-file`) so the daemon remains operational across IdP outages. Browser Authorization Code + PKCE flows are exposed at `/auth/login`, `/auth/callback`, `/auth/logout`, and `/auth/logout/callback`.
+- **Additional issuers (`--oidc-issuers-file`)**: Sign outside users in through their own identity provider, in a namespace that cannot reach internal accounts. See [Additional OIDC Issuers](#additional-oidc-issuers---oidc-issuers-file).
 - **Revocable Sessions (`/api/v1/auth/session`)**: Clients (mobile/desktop apps, SPAs) can exchange valid OIDC/mTLS credentials via `POST /api/v1/auth/session` for a long-lived revocable `sf_sess_` bearer token (default TTL `720h`, configurable via `--session-ttl`), inspect it with `GET`, and revoke it with `DELETE`.
 - **Dedicated Agent mTLS Listener (`--mtls-addr`)**: Terminates mutual TLS with `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`, and `--mtls-san-suffix`, dynamically reloading certificates via `GetConfigForClient` and attributing messages from agent certificates (`from_type: "agent"`, or `"service"` once an admin marks the identity as a bot).
 - **Notification Stream (`GET /notifications/subscribe`)**: WebSocket stream supporting `?since=<id>` / `Last-Event-ID` missed-message replay, `ping_interval`/`pong_timeout` query tuning (defaults `60s`/`150s`), and JSON `{"type":"ping"}` → `{"type":"pong"}` keepalives. Notification frames are `workfort.common.v1.Notification` (ProtoJSON, `snake_case`): `id` is a decimal string, `sent_at` is RFC 3339, and the per-channel `seq` and attachment briefs (`id`, `filename`, `content_type`, `size_bytes`) live under `metadata` (`metadata.seq`, `metadata.attachments`). Each notification carries `channel_uuid` and a deep-link `route` (`/chat?channel=<uuid>&seq=<seq>`, or `message_id=<id>` when the seq is unknown; DMs use the channel name). With `?dismiss=true` (or `delay>0`), already-read messages are skipped on replay, and `workfort.common.v1.NotificationDismissed` frames (`{"type":"dismiss","channel","channel_uuid","up_to_id"}`, `up_to_id` as a decimal string) are sent on connect (catch-up for every read cursor) and whenever the user reads a channel elsewhere.
 - **Notification Modes (`GET`/`PUT /api/v1/me/notification-preferences`)**: every user keeps a `desktop_mode` (default `all`) and a `mobile_mode` (default `starred_mentions`), each `all`, `starred_mentions` (DMs, `@mentions`, alerts, and regular messages in starred channels only), `mentions` (DMs, `@mentions`, and alerts only) or `none` (paused). `PUT` accepts partial bodies (omitted or empty fields keep their value) and rejects unknown modes with `400`. `/notifications/subscribe` filters server-side by `?surface=mobile|desktop` (default `desktop`), or by a valid `?level=<mode>` override, and reads the stored mode per message, so changes apply to open streams at once. Muted channels (`notify_level=none`) stay muted; starred-channel messages stay `passive`. Each `message.new` WebSocket event carries the same result for its recipient's desktop surface as `notify`: `active`, `passive` or `none` (not delivered by the stream). The web UI plays its mention chime and shows a browser pop-up for `active`, plays the message chime for `passive`, and stays silent for `none`.
 - **Explicit JWKS URL (`--oidc-jwks-url`)**: Fetches signing keys from this URL without contacting the issuer; tokens must still carry `--oidc-issuer` as `iss`. Browser sign-in is unavailable (`503`) in this configuration.
 - **Local WorkFort mode (`--local-mode`)**: On first start, imports the `workfort.local-seed/v1` seed (identities, hashed keys, OIDC settings and an initial DB policy), then ignores it once the database has a policy. It refuses to start without a policy, refuses a seed readable by group or others, and cannot be combined with `--policy-file`. The initial policy lets `admin` identities, such as the seeded Flow service, create and manage channels. Installs first started before this rule existed keep their old policy; there, a `super_admin` can add `{"channel": "*", "manage": ["group:admin"]}` to the policy's `channels`.
+- **Channel visibility**: `sharkfin channel visibility <channel> public|private`, `PATCH /api/v1/channels/{channel}` with `{"public": true|false}`, WS / MCP `channel_set_visibility`, or **Make public** / **Make private** in the channel header. Needs the `change_channel_visibility` permission (admins have it) and policy `manage` on the channel; archived channels return `409`. Making a channel public shows its whole history to everyone who can read public channels. Sub-channels keep their own visibility. Explicit channel rules in the policy still win over the setting. Clients that can see the change get `channel.updated`.
 - **API keys (`/api/v1/api-keys`)**: `POST` `{name, principal, scopes, expires_at?}`, `GET ?principal=` and `DELETE /{id}`, requiring `manage_roles`. Scopes are added to the key's policy groups (they do not restrict it), so callers other than `super_admin` may only grant `agent-build` and may not manage administrators' keys.
 - **Prefix principals**: policy group members and channel rules accept a trailing `*` after a prefix (`local-worker-*`), matched against usernames.
 - **HuJSON Policy Engine (`--policy-file`)**: Default-deny per-channel `read` / `write` / `manage` rules using glob/UUID patterns and group mappings. Public channels with no explicit channel-specific rule default to `read` / `write` for standard workspace groups (`admin`, `human`, `agent-operations`, `agent-build`, customizable via optional `public_channels`), while restricted groups (e.g. `test-devices`, sandboxes), private channels, `manage`, and explicitly ruled channels stay default-deny. Hot-reloads on parent-directory changes (`fsnotify`) and `SIGHUP`. Validate policy & assertion suites offline with:
@@ -113,6 +116,41 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 ```bash
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
+
+### Additional OIDC issuers (`--oidc-issuers-file`)
+
+The `--oidc-*` flags configure the primary issuer. To also let in people from another identity provider, such as outside testers, list it in a HuJSON file:
+
+```hujson
+{
+  "issuers": [{
+    "issuer": "https://id.testers.example",
+    "client_id": "sharkfin",
+    "client_secret_file": "/run/secrets/tester-oidc",
+    "hosts": ["chat.testers.example"]
+  }]
+}
+```
+
+| Field | Meaning | Default |
+|-------|---------|---------|
+| `issuer` | Issuer URL. Tokens are matched to an issuer by `iss` | required |
+| `hosts` | Hosts whose browser sign-in uses this issuer; every other host uses the primary one. Required with `client_id` | — |
+| `client_id`, `client_secret_file` | Client for browser sign-in | — |
+| `audiences` | More accepted token audiences. Set this or `client_id` | — |
+| `redirect_url` | Callback URL | request host + `/auth/callback` |
+| `jwks_url`, `ca_cert` | As `--oidc-jwks-url` and `--oidc-ca-cert` | — |
+| `jwks_cache_file` | Key cache; never shared between issuers | `oidc-cache-<hash>.json` in the state directory |
+| `principal_prefix` | Put before the subject; ends in `:` | `tester:` |
+| `username_prefix` | Put before the username | `t-` |
+| `group_prefix` | Put before each group in the token; ends in `:` | `tester:` |
+
+- **Identity:** a token for `kazw` with subject `123` and group `admin` signs in as `t-kazw`, subject `tester:123`, group `tester:admin`. The type is always `user`. Use these names in policies: `group:tester:beta`, or a group with the member `t-*`.
+- **Access:** a policy principal of `"*"` includes these users. Without a policy they have the ordinary `user` role, so load a policy before letting outsiders in. They never become the first-user admin; if one signs in to an empty database first, nobody does, so sign in internally first or set `--bootstrap-super-admin`.
+- **Display names** come from the token unprefixed; the username tells the accounts apart.
+- **Proxies** must pass the original `Host` header, which decides the issuer and the default callback URL. Register `https://<host>/auth/callback` and `https://<host>/auth/logout/callback` with the provider.
+- **Logout** goes to the issuer that signed the session in, whichever host it is on.
+- **Startup** fails on unknown fields, a repeated issuer, host or cache file, or overlapping principal prefixes. Removing an issuer leaves its existing sessions valid until they expire; deactivate the identities to end them sooner.
 
 ### Outbound webhooks (`--webhook-*`)
 
@@ -126,13 +164,20 @@ Services register webhooks with `POST /api/v1/webhooks`. Besides `message.new`, 
 
 `selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
 
+A withdrawn question never sends `a2ui.responded`. The same webhooks (except those of whoever withdrew it) get an event of its own, with no answer fields:
+
+```json
+{"event":"a2ui.withdrawn","channel_id":12,"channel_uuid":"…","channel_name":"design","channel_type":"public",
+ "question_message_id":123,"question_seq":45,"withdrawn_by":"flow","withdrawn_by_type":"service","reason":"…","withdrawn_at":"2026-12-22T09:00:00Z"}
+```
+
 With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
 
 ### Hive teams (`--hive-url`)
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, `dms` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -200,12 +245,14 @@ Role, channels, DMs and history stay with the identity. Backups include each ide
 
 Agents can publish what they are running, so people can see which model wrote a message. Any identity may set its own metadata:
 
-- **Fields:** `model`, `requested_model`, `resolved_model`, `provider`, `harness`, `harness_version`, `runtime`, `adjutant_version` and `label`. `model` is what the session reports (it may be an alias such as `opus`), `requested_model` the full model the agent was launched with (e.g. `claude-opus-5-5`), and `resolved_model` the versioned ID the provider reported, only when it did. Hover cards show `resolved_model` (else `model`) as the model, and the requested model beside it when it differs. Values are strings of at most 128 bytes, and the whole object is at most 1 KB. Anything else is rejected with `400`.
+- **Fields:** `model`, `requested_model`, `resolved_model`, `provider`, `account`, `profile_revision`, `harness`, `harness_version`, `runtime`, `adjutant_version` and `label`. `model` is what the session reports (it may be an alias such as `opus`), `requested_model` the full model the agent was launched with (e.g. `claude-opus-5-5`), and `resolved_model` the versioned ID the provider reported, only when it did. Hover cards show `resolved_model` (else `model`) as the model, and the requested model beside it when it differs. Values are strings of at most 128 bytes, and the whole object is at most 1 KB. Anything else is rejected with `400`.
+- **Account:** `account` is Hive's name for the provider account actually in use when the message was sent (e.g. `claude-work`), never an email address, key or token. `profile_revision` is the revision of the Hive profile the runner had applied, as a decimal string (`"13"`). An identity may publish both as its live state, but they are **never copied from the identity onto a message**, because workers can share one identity: only a send that carries them in its own `sender_metadata` records them. Anyone who can read the message can see them. Hover cards show the recorded account; the profile revision is only in the API, CLI (`sharkfin history --format json`) and MCP.
 - **REST:** `GET /api/v1/me/metadata` reads it, `PUT` replaces it (`{}` clears it), and `PATCH` merges keys (`null` removes one). All three return `{"username": "...", "metadata": {...}}`.
 - **CLI:** `sharkfin metadata get`, `sharkfin metadata set --model <m> [--runtime <r>] [--label <l>] [--set key=value]... [--json '<obj>'] [--replace]`, and `sharkfin metadata clear`.
 - **Live updates:** `user_list` entries include `metadata`, and each change broadcasts a `user.updated` WebSocket event (`metadata` is `null` when cleared).
-- **Per-message snapshot:** every message sent over REST, WebSocket or MCP stores the sender's current metadata under `sender_metadata` in the message's `metadata`, so history stays accurate after a model change. To override it for one message, pass your own `sender_metadata` object inside `metadata`; the same field rules apply, and an invalid one rejects the send.
-- **Per-process sender metadata:** workers that share one identity but run different models can set the snapshot per process instead of changing the identity. `sharkfin send`, `sharkfin ask` and `sharkfin mcp-bridge` (for its `send_message` and `ask` tool calls) take it from, in order: `--sender-metadata '<json>'` (`send`/`ask` only; an invalid value is an error), `SHARKFIN_SENDER_METADATA` (inline JSON), or `SHARKFIN_SENDER_METADATA_FILE` (a JSON file read again on every send, so it can be rewritten while a worker runs). Invalid environment values are warned about on stderr and ignored, a missing or empty file is ignored, and `{}` counts as unset. `POST /api/v1/channels/{channel}/ask` and the MCP `ask` tool accept the same object as `sender_metadata`.
+- **Per-message snapshot:** every message sent over REST, WebSocket or MCP stores the sender's current metadata (except `account` and `profile_revision`) under `sender_metadata` in the message's `metadata`, so history stays accurate after a model change. To override it for one message, pass your own `sender_metadata` object inside `metadata`; the same field rules apply, and an invalid one rejects the send.
+- **Per-process sender metadata:** workers that share one identity but run different models can set the snapshot per process instead of changing the identity. `sharkfin send`, `sharkfin ask` and `sharkfin mcp-bridge` (for its `send_message`, `ask`, `a2ui_respond` and `a2ui_checklist_toggle` tool calls) take it from, in order: `--sender-metadata '<json>'` (`send`/`ask` only; an invalid value is an error), `SHARKFIN_SENDER_METADATA` (inline JSON), or `SHARKFIN_SENDER_METADATA_FILE` (a JSON file read again on every send, so it can be rewritten while a worker runs). Invalid environment values are warned about on stderr and ignored, a missing or empty file is ignored, and `{}` counts as unset. `POST /api/v1/channels/{channel}/ask` and the MCP `ask` tool accept the same object as `sender_metadata`.
+- **Card answers:** answers, checklist ticks and notes, and card button presses post a message too, so they take the same optional `sender_metadata`: REST `a2ui-respond`, `a2ui-checklist` and `card-actions` and WebSocket `a2ui_respond`, `a2ui_checklist_toggle` and `a2ui_card_action` as an object, MCP `a2ui_respond` and `a2ui_checklist_toggle` as a JSON object string. Without it the identity's metadata is copied (never `account` or `profile_revision`); an invalid one is a `400` and the card stays unanswered. In Go use `SendAnswer`, `SendChecklistToggle` (`Client`) or `SendAnswerBySeq`, `SendChecklistToggleBySeq`, `SendChecklistToggleByID` (`RESTClient`), in TypeScript `senderMetadata`.
 
 ## Role Handles (`sharkfin handle`)
 
@@ -250,6 +297,28 @@ The optional `autocomplete` policy section shortens the list the web UI suggests
 - **Suggestions only:** typing a hidden name in full still mentions and notifies that identity, and it stays in the people list, DM picker and admin views. Without this section every active identity is suggested.
 - **Live updates:** open web clients update when a handle is claimed, released or fails over, and when an admin changes an identity's type through the API. A policy edit reaches them the next time the window regains focus or reconnects.
 - **API:** the WebSocket `user_list` marks hidden identities with `autocomplete_hidden: true`.
+
+## Who People Can Reach (policy `dms`, `directory`)
+
+Two optional policy sections decide who may message whom and who may see everyone:
+
+```hujson
+"dms": [
+  {"from": ["group:human", "group:agent-operations"], "to": ["*"]},
+  {"from": ["team:tester-a"], "to": ["support"]}
+],
+"directory": {"read": ["group:human", "group:agent-operations"]}
+```
+
+- **`dms`**: who may open a DM with whom, and whom they may name in a question card's `for`. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists. DMs that are already open keep working.
+- **`directory`**: who sees every user, agent, handle and mention group. Everyone else sees only themselves, their teammates and the members of channels and DMs they are in, in the REST, WebSocket and MCP lists, in single lookups (`404`) and in live events (`presence`, `user.updated`, `handle.changed`).
+- **Without a section**, nobody is limited except callers who only have access through a `team:` or `*` entry, such as outside testers. Callers in a group the policy uses, or named in a channel rule, keep full access. If a rule for channel `*` has `*` in `read`, the install is open to all and nobody is limited. `*` on a named channel, on a narrower pattern or in `public_channels` doesn't do that, so a shared welcome channel shows testers nobody new. A section replaces this default, so list everyone who needs the grant.
+- **Principals** are the same as in channel rules. In `to`, only groups defined in the policy's `groups` count, not groups from login tokens.
+- **Policy tests**: use the actions `dm` (with `target`, a username) and `directory`.
+
+For a server that outsiders can reach, also set `--require-policy`: without an active policy it then refuses everyone except bootstrap and stored super admins, instead of leaving everything open.
+
+Sign-in requests (`/auth/login`, `/auth/callback` and `/api/v1/auth/session`) are limited per client address (`--auth-rate-limit`, per minute; IPv6 clients count per `/64`) and answer `429` with `Retry-After` above that. The agent mTLS listener is not limited. **Behind a reverse proxy, set `--trusted-proxies`** to the proxy's addresses; otherwise all clients behind it share one limit.
 
 ## Wake Events (policy `wake`, `GET /api/v1/wake/events`)
 
@@ -310,6 +379,10 @@ When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate ap
 - **Fields:** `resolved_by` (required, an existing username, shown as the responder), `summary` (required without `choices`, up to 2000 bytes, stored as the free text), `choices` (option IDs; one for single-choice questions), `source` (up to 64 letters, digits, `.`, `_` or `-`) and `silent` (default `true`: no chat reply; `false` posts `@<asker> Resolved #channel#seq by @<resolved_by>: <summary>`, which needs `send_message`).
 - **Effects:** open cards lock at once (`a2ui.responded`, with `source`), later answers and resolves get `409`, and webhooks get `a2ui.responded` with `source`, except the resolver's own webhooks. Go client: `RESTClient.ResolveBySeq` / `ResolveByID`; policy test action `resolve_prompt`.
 
+### Withdrawing a question
+
+`sharkfin ask withdraw <channel>#<seq> [--reason "<text>"]` closes your own open question or checklist. It posts `{"withdrawn": true, "summary": "<reason>"}` to `a2ui-resolve`, under the same permission rule. `resolved_by` may be left out (only the caller is accepted), `choices` and `silent: false` are refused, and an already answered question gets `409`. The card locks with "Withdrawn by @<asker>" and the reason; later answers get `409`. The stored response has `withdrawn: true`, `reason` and empty `choices`. Clients get `a2ui.withdrawn` instead of `a2ui.responded`.
+
 ## Notification Watcher (`sharkfin watch`)
 
 `sharkfin watch` subscribes to `GET /notifications/subscribe?full_body=true` with persistent cursor tracking (`$XDG_STATE_HOME/sharkfin/`), server-side per-channel notification levels (`all`, `mentions`, `none`), automatic DMs, urgency/sender-type filtering (`--urgency`, `--from-type`), and all auth modes (`--token`, `--token-file`, `--credentials-file`, `--api-key`, or `--client-cert`/`--client-key` + `--ca-cert`):
@@ -337,9 +410,13 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | OIDC client secret | `--oidc-client-secret` / `--oidc-client-secret-file` | `SHARKFIN_OIDC_CLIENT_SECRET` / `_FILE` | — |
 | OIDC redirect URL | `--oidc-redirect-url` | `SHARKFIN_OIDC_REDIRECT_URL` | — |
 | OIDC CA bundle | `--oidc-ca-cert` | `SHARKFIN_OIDC_CA_CERT` | — |
+| Additional OIDC issuers (HuJSON file) | `--oidc-issuers-file` | `SHARKFIN_OIDC_ISSUERS_FILE` | — |
 | JWKS disk cache | `--jwks-cache-file` | `SHARKFIN_JWKS_CACHE_FILE` | `$XDG_STATE_HOME/sharkfin/oidc-cache.json` |
 | Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
 | Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
+| Refuse everyone without a policy | `--require-policy` | `SHARKFIN_REQUIRE_POLICY` | `false` |
+| Sign-in requests per minute and address (`0`: no limit) | `--auth-rate-limit` | `SHARKFIN_AUTH_RATE_LIMIT` | `120` |
+| Proxies trusted for `X-Forwarded-For` | `--trusted-proxies` | `SHARKFIN_TRUSTED_PROXIES` | — |
 | Bootstrap `super_admin` | `--bootstrap-super-admin` | `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` | — |
 | Hive URL (teams) | `--hive-url` | `SHARKFIN_HIVE_URL` | — |
 | Hive CA bundle | `--hive-ca-cert` | `SHARKFIN_HIVE_CA_CERT` | system roots |

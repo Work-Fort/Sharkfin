@@ -36,7 +36,7 @@ type getChannelResp struct {
 func newGetChannelMux(rest *RESTHandler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/channels/{channel}", rest.handleGetChannel)
-	mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleRenameChannel)
+	mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleUpdateChannel)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/archive", rest.handleArchiveChannel)
 	return mux
 }

@@ -31,6 +31,9 @@ type cardActionRequest struct {
 	// ConfirmedText is the text the person agreed to post, where the card's
 	// text differs from the button's label or is bound to the data model.
 	ConfirmedText *string `json:"confirmed_text,omitempty"`
+	// SenderMetadata, when set, replaces the actor's identity metadata in the
+	// reply's sender_metadata snapshot.
+	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
 }
 
 // cardActionResult answers an action. It never holds the payload.
@@ -243,6 +246,10 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	}
 	name, _ := action["name"].(string)
 	source, _ := action["sourceComponentId"].(string)
+	sender, err := senderSnapshot(req.SenderMetadata, identity)
+	if err != nil {
+		return nil, cardFail(http.StatusBadRequest, "%s", err.Error())
+	}
 
 	result := func(a domain.CardAction, repeat bool) *cardActionResult {
 		return &cardActionResult{
@@ -337,7 +344,7 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 		Name: name, SourceComponentID: source, Payload: payload,
 		Build: func(actionID int64) (domain.NewMessage, error) {
 			body = fmt.Sprintf("%s [card #%s#%d, action %d] %s", domain.FormatReplyMentionPrefix(msg.From, replyTo), ch.Name, msg.Seq, actionID, text)
-			metadata, err := cardActionMetadata(identity, msg, rev.Revision, name, actionID, textSource)
+			metadata, err := cardActionMetadata(sender, msg, rev.Revision, name, actionID, textSource)
 			if err != nil {
 				return domain.NewMessage{}, err
 			}
@@ -419,11 +426,8 @@ func cardFor(metadata *string) []string {
 	return obj.For
 }
 
-func cardActionMetadata(identity *domain.Identity, card *domain.Message, revision int, name string, actionID int64, textSource string) (*string, error) {
-	base, err := domain.StampSenderMetadata(nil, identity.Metadata)
-	if err != nil {
-		return nil, err
-	}
+// cardActionMetadata adds the action's mark to base, a senderSnapshot.
+func cardActionMetadata(base *string, card *domain.Message, revision int, name string, actionID int64, textSource string) (*string, error) {
 	obj := map[string]any{}
 	if base != nil {
 		if err := json.Unmarshal([]byte(*base), &obj); err != nil {

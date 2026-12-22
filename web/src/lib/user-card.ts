@@ -44,6 +44,7 @@ function runtimeRows(metadata: unknown): RuntimeRow[] {
     { label: 'Model', value: effectiveModel(metadata) },
     { label: 'Requested', value: requestedModel(metadata) },
     { label: 'Provider', value: text(metadata, 'provider') },
+    { label: 'Account', value: text(metadata, 'account') },
     { label: 'Harness', value: harness && harnessVersion ? `${harness} ${harnessVersion}` : harness },
     { label: 'Runtime', value: runtime && adjutant ? `${runtime} (${adjutant})` : runtime || adjutant },
   ].filter((row) => row.value);
@@ -52,12 +53,13 @@ function runtimeRows(metadata: unknown): RuntimeRow[] {
 /**
  * What to show about the software behind a message: the metadata recorded on
  * the message, or the sender's live metadata when nothing was recorded. The two
- * are never mixed. Undefined when neither has anything to show.
+ * are never mixed. The live account is never shown: workers share an identity, so
+ * it may not be the one behind this message. Undefined when neither has anything to show.
  */
 export function runtimeDetails(recorded: unknown, live: unknown): RuntimeDetails | undefined {
   const rows = runtimeRows(recorded);
   if (rows.length === 0) {
-    const current = runtimeRows(live);
+    const current = runtimeRows(live).filter((row) => row.label !== 'Account');
     return current.length > 0 ? { source: 'current', rows: current } : undefined;
   }
   const liveModel = effectiveModel(live);
