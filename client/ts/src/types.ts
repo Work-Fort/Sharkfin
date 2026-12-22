@@ -27,6 +27,11 @@ export interface UserMetadata {
   harness_version?: string;
   runtime?: string;
   adjutant_version?: string;
+  /**
+   * What Flow holds to pause the sender: `agent:<id>` or `worker:<id>`.
+   * Recorded like `account`.
+   */
+  hold_target?: string;
   label?: string;
   [key: string]: unknown;
 }

@@ -27,16 +27,19 @@ func NewMetadataCmd() *cobra.Command {
 the metadata as it was at that moment, so publish again after changing model.
 
 Allowed keys: model, requested_model, resolved_model, provider, account,
-profile_revision, harness, harness_version, runtime, adjutant_version, label.
-Values are strings of at most 128 bytes. model is what the session reports (may be an alias),
+profile_revision, harness, harness_version, runtime, adjutant_version,
+hold_target, label. Values are strings of at most 128 bytes (hold_target has
+its own format). model is what the session reports (may be an alias),
 requested_model the full model the agent was launched with, and resolved_model
 the versioned ID the provider reported (only when it did).
 
 account is Hive's name for the provider account in use (claude-work), never an
 email address, key or token, and profile_revision the revision of the applied
-Hive profile, as a decimal string. These two are not copied onto your messages,
-because workers can share an identity: pass them per send with
---sender-metadata, SHARKFIN_SENDER_METADATA or SHARKFIN_SENDER_METADATA_FILE.
+Hive profile, as a decimal string. hold_target is what Flow holds to pause you:
+agent:<id> or worker:<id>, with an ID of 1 to 128 characters from A-Z, a-z,
+0-9, ".", "_" and "-". These three are not copied onto your messages, because
+workers can share an identity: pass them per send with --sender-metadata,
+SHARKFIN_SENDER_METADATA or SHARKFIN_SENDER_METADATA_FILE.
 Everyone who can read a message can see the metadata stored with it.`,
 	}
 	cmd.AddCommand(newGetCmd(), newSetCmd(), newClearCmd())

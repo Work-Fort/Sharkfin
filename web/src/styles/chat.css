@@ -53,6 +53,29 @@
   /* Plus the 1px border a list item draws before its padding. */
   padding-inline-start: calc(var(--sf-channel-row-inset) + 1px);
 }
+/* One section per team, its chevron where a parent channel has it. */
+.sf-teams {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-sidebar__section > .sf-team__head {
+  /* As the rows: their padding and 1px border. */
+  padding-inline: calc(0.125rem + 1px) calc(var(--void-space-3) + 1px);
+  cursor: pointer;
+}
+.sf-team__head > h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-team__head > void-badge {
+  flex-shrink: 0;
+}
+.sf-teams__more {
+  font-size: var(--void-text-xs);
+}
 .sf-sidebar__tabs void-tabs-trigger {
   display: inline-flex;
   align-items: center;

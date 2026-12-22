@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -13,7 +14,8 @@ import (
 const (
 	// MaxIdentityMetadataBytes caps the encoded identity metadata object.
 	MaxIdentityMetadataBytes = 1024
-	// MaxIdentityMetadataValueBytes caps each identity metadata value.
+	// MaxIdentityMetadataValueBytes caps each identity metadata value except
+	// hold_target, whose ID alone may be this long.
 	MaxIdentityMetadataValueBytes = 128
 	// SenderMetadataKey holds the sender's identity metadata, as it was at
 	// send time, in a message's metadata object.
@@ -26,18 +28,25 @@ const (
 // the provider reported, set only when that evidence exists. account is Hive's
 // name for the provider account in use (e.g. claude-work), never an email
 // address, key or token; profile_revision is the revision of the Hive profile
-// the runner had applied, as a decimal string. Everyone who can read a message
+// the runner had applied, as a decimal string. hold_target is what Flow holds
+// to pause the sender (see holdTargetPattern). Everyone who can read a message
 // can see its sender_metadata.
 var IdentityMetadataFields = []string{
 	"model", "requested_model", "resolved_model",
 	"provider", "account", "profile_revision",
-	"harness", "harness_version", "runtime", "adjutant_version", "label",
+	"harness", "harness_version", "runtime", "adjutant_version", "hold_target", "label",
 }
 
 // perSendMetadataFields are recorded only when the send itself carries them.
 // Workers share one identity, so a copy from the identity could name another
-// worker's account.
-var perSendMetadataFields = []string{"account", "profile_revision"}
+// worker's account or hold target.
+var perSendMetadataFields = []string{"account", "profile_revision", holdTargetField}
+
+const holdTargetField = "hold_target"
+
+// holdTargetPattern is the <kind>:<id> form of the target in Flow's holds API,
+// without wildcards. Whether the target exists is for Flow to check.
+var holdTargetPattern = regexp.MustCompile(`^(agent|worker):[A-Za-z0-9._-]{1,128}$`)
 
 // ErrInvalidIdentityMetadata is wrapped by every metadata validation error.
 var ErrInvalidIdentityMetadata = errors.New("invalid metadata")
@@ -87,7 +96,12 @@ func (m IdentityMetadata) merge(raw []byte, nullDeletes bool) (IdentityMetadata,
 			delete(out, k)
 			continue
 		}
-		if len(*v) > MaxIdentityMetadataValueBytes {
+		if k == holdTargetField {
+			if !holdTargetPattern.MatchString(*v) {
+				return nil, fmt.Errorf("%w: field %q must be agent:<id> or worker:<id>, with an ID of 1 to 128 characters from A-Z, a-z, 0-9, '.', '_' and '-'",
+					ErrInvalidIdentityMetadata, k)
+			}
+		} else if len(*v) > MaxIdentityMetadataValueBytes {
 			return nil, fmt.Errorf("%w: field %q exceeds %d bytes", ErrInvalidIdentityMetadata, k, MaxIdentityMetadataValueBytes)
 		}
 		out[k] = *v
