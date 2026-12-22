@@ -19,6 +19,18 @@ const CHANNELS: Channel[] = Array.from({ length: COUNT }, (_, i) => ({
   public: true,
   member: true,
 })) as unknown as Channel[];
+/**
+ * Channels sorted before and after those, half of the first ones unread. The other specs leave such channels on the
+ * shared daemon, so a run of this spec alone has them too: no test here may count on what is first or last.
+ */
+const crowdName = (i: number) => `${i < 40 ? 'aa' : 'zz'}-crowd-${pad(i)}`;
+const CROWD: Channel[] = Array.from({ length: 80 }, (_, i) => ({
+  id: 800_000 + i,
+  name: crowdName(i),
+  public: true,
+  member: true,
+})) as unknown as Channel[];
+const CROWD_UNREADS = Array.from({ length: 20 }, (_, i) => crowdName(i));
 const DMS: DM[] = Array.from({ length: COUNT }, (_, i) => ({
   channel: `scroll-dm-${pad(i + 1)}`,
   participants: ['alice', peerName(i + 1)],
@@ -42,7 +54,7 @@ async function addLongLists(page: Page, unread?: string) {
     ws.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as Frame;
       if (msg.ref && msg.type) asked.set(msg.ref, msg.type);
-      if (String(msg.d?.channel ?? '').startsWith('scroll-')) {
+      if (/^(scroll|aa-crowd|zz-crowd)-/.test(String(msg.d?.channel ?? ''))) {
         const d = msg.type === 'history' ? { messages: [] } : {};
         ws.send(JSON.stringify({ ref: msg.ref, ok: true, type: msg.type, d }));
         return;
@@ -52,10 +64,16 @@ async function addLongLists(page: Page, unread?: string) {
     server.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as Frame;
       const type = msg.ref ? asked.get(msg.ref) : undefined;
-      if (msg.ok && type === 'channel_list') msg.d.channels = [...(msg.d.channels ?? []), ...CHANNELS];
+      if (msg.ok && type === 'channel_list') msg.d.channels = [...(msg.d.channels ?? []), ...CROWD, ...CHANNELS];
       if (msg.ok && type === 'dm_list') msg.d.dms = [...(msg.d.dms ?? []), ...DMS];
-      if (msg.ok && type === 'unread_counts' && unread) {
-        msg.d.counts = [...(msg.d.counts ?? []), { channel: unread, type: 'channel', unread_count: 3, mention_count: 1 }];
+      if (msg.ok && type === 'unread_counts') {
+        const counts = [...CROWD_UNREADS, ...(unread ? [unread] : [])].map((channel) => ({
+          channel,
+          type: 'channel',
+          unread_count: 3,
+          mention_count: 1,
+        }));
+        msg.d.counts = [...(msg.d.counts ?? []), ...counts];
       }
       ws.send(JSON.stringify(msg));
     });
@@ -85,14 +103,49 @@ const scrollers = (anyRow: Locator) =>
     return found;
   });
 
-/** Turns the wheel over the list until it stops moving, or the row is on screen. */
+/** The box that scrolls the row: how far it is scrolled, and how far the row is outside it. */
+const scrollState = (anyRow: Locator) =>
+  anyRow.evaluate((el) => {
+    let n: Node | null = el;
+    while (n && !(n instanceof Element && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight)) {
+      n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host ?? null;
+    }
+    if (!n) return { top: 0, off: 0 };
+    const box = n as Element;
+    const [view, at] = [box.getBoundingClientRect(), el.getBoundingClientRect()];
+    const [above, below] = [at.top - view.top, at.bottom - view.bottom];
+    const off = above < 0 ? Math.floor(above) : below > 0 ? Math.ceil(below) : 0;
+    return { top: box.scrollTop, off };
+  });
+
+/** Waits until the list stands still, and returns how far it is scrolled. */
+async function settled(anyRow: Locator) {
+  let last = '';
+  await expect(async () => {
+    const before = last;
+    last = JSON.stringify(await scrollState(anyRow));
+    expect(last).toBe(before);
+  }).toPass({ intervals: [150], timeout: 10_000 });
+  return scrollState(anyRow);
+}
+
+/** The channel rows on screen in the standalone sidebar, and where each is. */
+const rowsInView = (sidebar: Locator) =>
+  shown(sidebar, 'void-tabs-content').evaluate((list) => {
+    const view = list.getBoundingClientRect();
+    return [...list.querySelectorAll<HTMLElement>('[data-channel]')]
+      .map((el) => ({ name: el.dataset.channel!, top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }))
+      .filter((at) => at.top >= view.top && at.bottom <= view.bottom);
+  });
+
+/** Turns the wheel over the list, by what is still missing, until the row is on screen. */
 async function wheelTo(page: Page, over: Locator, target: Locator) {
   const box = (await over.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, page.viewportSize()!.height - 60);
   await expect(async () => {
-    await page.mouse.wheel(0, 2000);
-    await expect(target).toBeInViewport({ ratio: 0.95, timeout: 200 });
-  }).toPass({ timeout: 10_000 });
+    await page.mouse.wheel(0, (await settled(target)).off);
+    await expect(target).toBeInViewport({ ratio: 0.95, timeout: 500 });
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Where the parts above the list are. */
@@ -147,9 +200,12 @@ test('the keyboard scrolls the list', async ({ page }) => {
   const sidebar = sidebarOf(page);
   await sidebar.getByRole('tabpanel').focus();
   await page.keyboard.press('End');
-  await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 0.95 });
+  const rows = shown(sidebar, '.sf-channel-item');
+  await expect(rows.last(), 'the last row').toBeInViewport({ ratio: 0.95 });
+  await expect(rows.first()).not.toBeInViewport();
   await page.keyboard.press('Home');
-  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 0.95 });
+  await expect(rows.first(), 'the first row').toBeInViewport({ ratio: 0.95 });
+  await expect(rows.last()).not.toBeInViewport();
 });
 
 test.describe('on a touch screen', () => {
@@ -163,12 +219,17 @@ test.describe('on a touch screen', () => {
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 100, y }] });
+    const target = row(sidebar, channelName(20));
+    await expect(target).not.toBeInViewport();
     await expect(async () => {
-      await touch('touchStart', 680);
-      for (let y = 640; y >= 240; y -= 40) await touch('touchMove', y);
+      // By what is still missing, as far as a finger gets in one go. A drag starts moving the list after a few pixels.
+      const by = Math.max(-400, Math.min(400, (await settled(target)).off * 1.1));
+      const from = by > 0 ? 680 : 280;
+      await touch('touchStart', from);
+      for (let i = 1; i <= 10; i++) await touch('touchMove', from - (by * i) / 10);
       await touch('touchEnd');
-      await expect(row(sidebar, LAST)).toBeInViewport({ ratio: 0.95, timeout: 100 });
-    }).toPass({ timeout: 20_000 });
+      await expect(target).toBeInViewport({ ratio: 0.95, timeout: 300 });
+    }).toPass({ intervals: [50], timeout: 20_000 });
   });
 });
 
@@ -185,9 +246,10 @@ test('a channel opened by link, quick switcher or keyboard is scrolled into view
   await expect(row(sidebar, channelName(20))).toHaveAttribute('aria-current', 'page');
   await expect(row(sidebar, channelName(20)), 'by quick switcher').toBeInViewport({ ratio: 0.95 });
 
-  for (let i = 0; i < 40; i++) await page.keyboard.press('Alt+ArrowDown');
-  await expect(row(sidebar, channelName(60))).toHaveAttribute('aria-current', 'page');
-  await expect(row(sidebar, channelName(60)), 'by keyboard').toBeInViewport({ ratio: 0.95 });
+  // More rows than fit on screen.
+  for (let i = 0; i < 20; i++) await page.keyboard.press('Alt+ArrowDown');
+  await expect(row(sidebar, channelName(40))).toHaveAttribute('aria-current', 'page');
+  await expect(row(sidebar, channelName(40)), 'by keyboard').toBeInViewport({ ratio: 0.95 });
 });
 
 test('a DM opened by link is scrolled into view', async ({ page }) => {
@@ -210,12 +272,23 @@ test('clicking an unread channel leaves the list where it is', async ({ page }) 
   await addLongLists(page, channelName(150));
   await openStandalone(page);
   const sidebar = sidebarOf(page);
-  await expect(row(sidebar, channelName(150)).locator('void-badge').first()).toBeVisible();
-  await row(sidebar, channelName(150)).click();
-  await expect(row(sidebar, channelName(150))).toHaveAttribute('aria-current', 'page');
-  await expect(row(sidebar, channelName(150)).locator('void-badge')).toHaveCount(0);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await expect(row(sidebar, 'lounge')).toBeInViewport({ ratio: 0.95 });
+  const unread = row(sidebar, channelName(150));
+  await expect(unread.locator('void-badge').first()).toBeVisible();
+  await wheelTo(page, sidebar, unread);
+  await settled(unread);
+  const height = (await unread.boundingBox())!.height;
+  const before = await rowsInView(sidebar);
+  expect(before.length).toBeGreaterThan(5);
+  await unread.click();
+  await expect(unread).toHaveAttribute('aria-current', 'page');
+  await expect(unread.locator('void-badge')).toHaveCount(0);
+  await expect(unread, 'its row went back to its place, far down').not.toBeInViewport();
+  await settled(unread);
+  // The rows on one side of it close the gap it left; nothing else moves.
+  for (const { name, top } of before.filter((b) => b.name !== channelName(150))) {
+    const now = (await row(sidebar, name).boundingBox())!.y;
+    expect(Math.abs(now - top), `${name} stays where it was`).toBeLessThanOrEqual(height + 1);
+  }
 });
 
 test('in Scope the list keeps the one scrollbar of its host', async ({ page }) => {
