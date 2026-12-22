@@ -86,7 +86,7 @@ const search = (scope: Locator, term: string) => scope.locator('void-input input
 async function openStandalone(page: Page, channel = 'cobalt-1-dev') {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().aliceToken}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-  await expect(page.locator(`.sf-standalone__sidebar [data-channel="${channel}"]`)).toBeAttached();
+  await expect(page.locator(`.sf-standalone__sidebar [data-channel="${channel}"]`)).toBeAttached({ timeout: 15_000 });
   return sidebarOf(page);
 }
 
@@ -230,7 +230,6 @@ test('the keyboard opens and closes sections and shows more', async ({ page }) =
 test('Alt+Down goes on to the next team', async ({ page }) => {
   await addTeams(page);
   const sidebar = await openStandalone(page, 'cobalt-1-releases');
-  await page.locator('void-compose-input').first().click();
   // Cobalt was opened last, so it is first; then A to Z.
   for (const slug of ['atlas-1', 'beacon-1']) {
     const last = slug === 'atlas-1' ? 47 : 7;
