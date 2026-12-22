@@ -222,8 +222,9 @@ test.describe('on a touch screen', () => {
     const target = row(sidebar, channelName(20));
     await expect(target).not.toBeInViewport();
     await expect(async () => {
-      // By what is still missing, as far as a finger gets in one go. A drag starts moving the list after a few pixels.
-      const by = Math.max(-400, Math.min(400, (await settled(target)).off * 1.1));
+      // By what is still missing and a row more, as far as a finger gets in one go: a drag of a few pixels is a tap.
+      const { off } = await settled(target);
+      const by = Math.sign(off) * Math.min(400, Math.abs(off) + 40);
       const from = by > 0 ? 680 : 280;
       await touch('touchStart', from);
       for (let i = 1; i <= 10; i++) await touch('touchMove', from - (by * i) / 10);
