@@ -179,12 +179,16 @@ export function TeamSections(props: TeamSectionsProps) {
     });
     let sectionEl: HTMLElement | undefined;
     const showAll = () => {
-      const first = hidden()[0]?.name;
+      const added = new Set(hidden().map((c) => c.name));
       setFull((prev) => new Set(prev).add(key));
       // The button is gone now: keep the keyboard in the list, at the first new channel.
       requestAnimationFrame(() => {
         const rows = [...(sectionEl?.querySelectorAll<HTMLElement>('[data-channel]') ?? [])];
-        (rows.find((el) => el.dataset.channel === first) ?? rows[0])?.focus();
+        const target = rows.find((el) => added.has(el.dataset.channel!)) ?? rows[0];
+        if (!target) return;
+        // Rows are not tab stops; Tab goes on from this one.
+        target.tabIndex = -1;
+        target.focus();
       });
     };
 

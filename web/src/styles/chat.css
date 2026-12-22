@@ -60,7 +60,8 @@
   gap: var(--void-space-sm);
 }
 .sf-sidebar__section > .sf-team__head {
-  padding-inline: calc(0.125rem + 1px) var(--void-space-sm);
+  /* As the rows: their padding and 1px border. */
+  padding-inline: calc(0.125rem + 1px) calc(var(--void-space-3) + 1px);
   cursor: pointer;
 }
 .sf-team__head > h3 {
