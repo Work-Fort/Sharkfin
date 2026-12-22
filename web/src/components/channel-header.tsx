@@ -22,6 +22,7 @@ interface ChannelHeaderProps {
   onNotifyChange?: (level: NotifyLevel) => void;
   onInvite?: () => void;
   onRename?: () => void;
+  onChangeVisibility?: () => void;
   onArchive?: () => void;
   onUnarchive?: () => void;
   can?: (permission: string) => boolean;
@@ -33,6 +34,13 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   );
   const canRename = createMemo(
     () => !props.archived && !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')),
+  );
+  const canChangeVisibility = createMemo(
+    () =>
+      !props.archived &&
+      !props.isDM &&
+      !!props.onChangeVisibility &&
+      Boolean(props.can?.('change_channel_visibility')),
   );
   const canArchive = createMemo(
     () =>
@@ -111,6 +119,11 @@ export function ChannelHeader(props: ChannelHeaderProps) {
         <Show when={canRename()}>
           <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
             Rename
+          </void-button>
+        </Show>
+        <Show when={canChangeVisibility()}>
+          <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
+            {props.isPublic ? 'Make private' : 'Make public'}
           </void-button>
         </Show>
         <Show when={canArchive()}>

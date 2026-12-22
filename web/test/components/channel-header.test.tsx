@@ -40,6 +40,32 @@ describe('ChannelHeader', () => {
     expect(el.querySelector('void-button')).toBeFalsy();
   });
 
+  it('offers the other visibility only to people allowed to change it', () => {
+    const onChangeVisibility = vi.fn();
+    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    const header = (over: object) =>
+      renderInto(() => (
+        <ChannelHeader
+          name="ops"
+          isPublic={true}
+          onChangeVisibility={onChangeVisibility}
+          can={(p) => p === 'change_channel_visibility'}
+          {...over}
+        />
+      ));
+
+    const el = header({});
+    expect(labels(el)).toEqual(['Make private']);
+    el.querySelector('void-button')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onChangeVisibility).toHaveBeenCalledOnce();
+    expect(labels(header({ isPublic: false }))).toEqual(['Make public']);
+
+    expect(labels(header({ can: () => false }))).toEqual([]);
+    expect(labels(header({ can: undefined }))).toEqual([]);
+    expect(labels(header({ isDM: true }))).toEqual([]);
+    expect(labels(header({ archived: true }))).toEqual([]);
+  });
+
   it('renders void-divider', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('void-divider')).toBeTruthy();
