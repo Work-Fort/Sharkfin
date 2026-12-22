@@ -147,3 +147,21 @@ func TestSenderMetadataFileWithAccount(t *testing.T) {
 	require.NoError(t, askWith(t, srv.URL, ""))
 	require.Equal(t, want, (*got)["sender_metadata"])
 }
+
+func TestSenderMetadataHoldTarget(t *testing.T) {
+	const meta = `{"hold_target":"worker:wkr_wi_1234abcd"}`
+	want := map[string]any{"hold_target": "worker:wkr_wi_1234abcd"}
+	srv, got := captureServer(t, `{"id":1,"seq":1,"channel":"dev"}`)
+	require.NoError(t, sendWith(t, srv.URL, meta))
+	require.Equal(t, map[string]any{"sender_metadata": want}, (*got)["metadata"])
+	require.NoError(t, askWith(t, srv.URL, meta))
+	require.Equal(t, want, (*got)["sender_metadata"])
+
+	t.Setenv("SHARKFIN_SENDER_METADATA_FILE", metaFile(t, meta))
+	require.NoError(t, sendWith(t, srv.URL, ""))
+	require.Equal(t, map[string]any{"sender_metadata": want}, (*got)["metadata"])
+
+	*got = nil
+	require.ErrorContains(t, sendWith(t, srv.URL, `{"hold_target":"worker:*"}`), "hold_target")
+	require.Nil(t, *got, "nothing is sent")
+}
