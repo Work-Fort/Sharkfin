@@ -4,6 +4,7 @@
 // (the data model) goes only to the agent and to whoever gets its replies, never into the channel.
 import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
+import { html } from 'lit';
 import type { Attachment } from '@workfort/sharkfin-client';
 import { attachmentKind } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
@@ -17,7 +18,8 @@ import { safeLinkUrl } from '../lib/agent-card';
 import { getClient } from '../client';
 import { SharkfinError } from '@workfort/sharkfin-client';
 import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from '../lib/card-action';
-import { cardDataModel, fieldOrder, formatUpdatedAt, keepTypedText } from '../lib/card-update';
+import { captureFocus, deepActive, restoreFocus, type CardFocus } from '../lib/card-focus';
+import { cardDataModel, formatUpdatedAt, keepTypedText } from '../lib/card-update';
 import { ErrorGate, INPUT_EVENTS, reportFromDetail, reportFromMessage, reportKey, type ErrorReport } from '../lib/card-errors';
 import { formatFullTimestamp } from '../lib/date';
 
@@ -28,6 +30,7 @@ type SurfaceElement = HTMLElement & {
   renderers?: Record<string, unknown>;
   markdownRenderer?: (text: string, node: { componentId: string }) => Node;
   updateComplete?: Promise<unknown>;
+  getSurfaceData(): Record<string, unknown> | undefined;
 };
 type Node1 = { componentId: string; properties?: Record<string, unknown> };
 
@@ -111,11 +114,6 @@ export function AgentCard(props: AgentCardProps) {
   const hasEvents = createMemo(() => cardHasEvents(props.card));
   /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
   let opener: HTMLElement | null = null;
-  const deepActive = (): HTMLElement | null => {
-    let a: Element | null = document.activeElement;
-    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-    return a instanceof HTMLElement ? a : null;
-  };
   const closePrompt = () => {
     setPendingUrl(null);
     const back = opener;
@@ -265,26 +263,22 @@ export function AgentCard(props: AgentCardProps) {
     return el;
   }
 
-  /** The data model on screen now, with what the person typed (the surface keeps it, apart from the card). */
-  function liveModel(): unknown {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const el = surface as any;
-    try {
-      const m = el?._activeProcessor?.model?.surfacesMap?.get(shownCard.surfaceId)?.dataModel?.get('/');
-      if (m !== undefined) return m;
-    } catch {
-      /* fall through to the public snapshot */
-    }
-    return el?.getDataModel?.()?.surfaces?.[shownCard.surfaceId];
-  }
+  /**
+   * The data model on screen now, with what the person typed, also when the card doesn't ask for it
+   * (`sendDataModel`). It stays in the page: never send, log or store it.
+   */
+  const liveModel = (): unknown => surface?.getSurfaceData();
 
   function unmountSurface(): void {
     surface?.remove();
     surface = undefined;
   }
 
-  /** Draws `card` as a new surface (its media stay in their kept hosts, so a pass never reloads them). */
-  function mountSurface(card: AgentCard): void {
+  /**
+   * Draws `card` as a new surface (its media stay in their kept hosts, so a pass never reloads them). `drawn` is
+   * called once it is on screen.
+   */
+  function mountSurface(card: AgentCard, drawn?: (el: SurfaceElement) => void): void {
     const mod = surfaceMod;
     if (!mod) return;
     unmountSurface();
@@ -294,11 +288,12 @@ export function AgentCard(props: AgentCardProps) {
     el.strict = true;
     el.allowPasswordFields = false;
     const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
-      (node: Node1) => {
+      (node: Node1, ctx: { componentAttrs: (node: never) => unknown }) => {
         const p = mod.readProps(node as never) as Record<string, unknown>;
         const url = mod.unwrapString(p.url);
         if (url.startsWith(AGENT_CARD_ATTACHMENT_SCHEME)) {
-          return attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '') ?? '';
+          const file = attached(kind, url.slice(AGENT_CARD_ATTACHMENT_SCHEME.length), caption === 'description' ? mod.unwrapString(p.description) : '');
+          return file ? html`<div class="sf-agent-card__media" ${ctx.componentAttrs(node as never)}>${file}</div>` : '';
         }
         // Never load remote media: only the message's own attachments are shown.
         return '';
@@ -341,76 +336,9 @@ export function AgentCard(props: AgentCardProps) {
     void Promise.resolve(el.updateComplete).then(() => {
       if (surface === el) {
         setReady(true);
-        restoreFocus(el, card);
+        drawn?.(el);
       }
     });
-  }
-
-  /**
-   * Where the person was typing when an update replaced the surface: the nth component of its tag, and the cursor.
-   * The update draws a new surface (the old one cannot take a changed card without losing what was typed), so the
-   * focus is put back into the same component of the new one.
-   */
-  let wantFocus: { id: string; type: string; start: number | null; end: number | null } | null = null;
-  /** Every input of the surface in drawn order, through the shadow roots of the components. */
-  function deepInputs(root: ParentNode): HTMLElement[] {
-    const out: HTMLElement[] = [];
-    const walk = (node: ParentNode): void => {
-      for (const el of node.querySelectorAll<HTMLElement>('*')) {
-        if (el.matches('input, textarea, select')) out.push(el);
-        if (el.shadowRoot) walk(el.shadowRoot);
-      }
-    };
-    walk(root);
-    return out;
-  }
-  /**
-   * Which field had the focus when an update replaced the surface, by its component ID: the surface has no IDs in
-   * its DOM, so the ID comes from the field's place among the fields of the old card's tree. If that place isn't
-   * certain, nothing is remembered: typing into the wrong field is worse than losing the focus.
-   */
-  function captureFocus(): void {
-    wantFocus = null;
-    if (!surface) return;
-    const active = deepActive();
-    if (!active || !active.matches('input, textarea, select')) return;
-    const inputs = deepInputs(surface);
-    const order = fieldOrder(agentCard);
-    const at = inputs.indexOf(active);
-    if (!order || at < 0 || order.length !== inputs.length) return;
-    const field = order[at]!;
-    const inner = active as HTMLInputElement | HTMLTextAreaElement;
-    const start = typeof inner.selectionStart === 'number' ? inner.selectionStart : null;
-    const end = typeof inner.selectionEnd === 'number' ? inner.selectionEnd : null;
-    wantFocus = { id: field.id, type: field.type, start, end };
-  }
-  function restoreFocus(el: SurfaceElement, card: AgentCard): void {
-    const want = wantFocus;
-    wantFocus = null;
-    if (!want) return;
-    const order = fieldOrder(card);
-    const at = order ? order.findIndex((f) => f.id === want.id && f.type === want.type) : -1;
-    if (!order || at < 0) return; // gone, another type, or the place isn't certain
-    let tries = 0;
-    const attempt = () => {
-      if (surface !== el) return;
-      const inputs = deepInputs(el);
-      if (inputs.length === order.length) {
-        const target = inputs[at]!;
-        target.focus();
-        const field = target as HTMLInputElement | HTMLTextAreaElement;
-        if (want.start !== null && want.end !== null && typeof field.setSelectionRange === 'function') {
-          try {
-            field.setSelectionRange(want.start, want.end);
-          } catch {
-            /* not a text input */
-          }
-        }
-        return;
-      }
-      if (++tries < 20) requestAnimationFrame(attempt);
-    };
-    attempt();
   }
 
   onCleanup(unmountSurface);
@@ -468,9 +396,12 @@ export function AgentCard(props: AgentCardProps) {
       if (carriedText) gate.touch();
       setReplaced(merged.replaced);
       shownClosed = false;
-      captureFocus();
+      // The new surface has none of the old one's focus: it goes back into the same field, if that is certain.
+      const focus: CardFocus | null = surface ? captureFocus(surface, prev) : null;
       agentCard = card;
-      mountSurface(merged.card);
+      mountSurface(merged.card, (el) => {
+        if (focus) void restoreFocus(el, focus, prev, card, () => surface === el);
+      });
     },
   );
 
