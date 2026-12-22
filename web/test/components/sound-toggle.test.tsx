@@ -4,6 +4,7 @@ import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { SoundToggleButton } from '../../src/components/sound-toggle';
 import { resetSoundStateForTests, setSoundEnabled, soundEnabled, toggleSound } from '../../src/lib/sound';
+import { fakeSoundBridge } from '../helpers';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -128,5 +129,34 @@ describe('SoundToggleButton', () => {
     expect(onToggle).toHaveBeenCalledOnce();
     expect(btn.querySelector(MUTED_PATH)).toBeTruthy();
     dispose();
+  });
+
+  it('shows and follows the mute Scope keeps, and unsubscribes on unmount', () => {
+    const scope = fakeSoundBridge(['sharkfin']);
+    const w = window as { __WORKFORT_SOUNDS__?: unknown };
+    w.__WORKFORT_SOUNDS__ = scope.bridge;
+    try {
+      const { container, dispose } = renderInto(() => (
+        <SoundToggleButton enabled={soundEnabled()} onToggle={() => toggleSound()} />
+      ));
+      flush();
+      const btn = () => container.querySelector('void-button.sf-sound-toggle') as HTMLElement;
+      expect(btn().querySelector(MUTED_PATH)).toBeTruthy();
+      expect(btn().hasAttribute('aria-disabled')).toBe(false);
+
+      scope.change('sharkfin', false);
+      flush();
+      expect(btn().querySelector(SOUND_PATH)).toBeTruthy();
+
+      btn().dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      flush();
+      expect(scope.setCalls).toEqual([['sharkfin', true]]);
+      expect(btn().querySelector(MUTED_PATH)).toBeTruthy();
+
+      dispose();
+      expect(scope.subscribers.size).toBe(0);
+    } finally {
+      delete w.__WORKFORT_SOUNDS__;
+    }
   });
 });
