@@ -41,8 +41,11 @@ const button = (root: ReturnType<Page['locator']>, name: string) =>
   root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
 for (const theme of ['dark', 'light'] as const) {
-  const shot = (page: Page, state: string) =>
-    SHOTS ? page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${state}-${theme}.png` }) : undefined;
+  const shot = async (page: Page, state: string) => {
+    if (!SHOTS) return;
+    await page.waitForTimeout(500); // let the dialog finish opening or closing
+    await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${state}-${theme}.png` });
+  };
 
   test(`an admin makes a channel default and removes it again (${theme})`, async ({ page, browser }) => {
     const { adminToken } = getConfig();
