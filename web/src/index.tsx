@@ -152,6 +152,7 @@ function SidebarLoaded() {
     <>
       <ChannelSidebar
         channels={channels.channels()}
+        myTeams={channels.myTeams?.()}
         dms={channels.dms()}
         unreads={unread.unreads()}
         users={users.users()}
