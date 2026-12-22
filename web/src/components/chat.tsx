@@ -997,7 +997,9 @@ function ChatContent(props: { route?: string; username?: string }) {
             >
               <MessageArea
                 channel={channels.activeChannel()}
+                isDM={isActiveDM()}
                 messages={messages.messages()}
+                unreadableMentions={messages.unreadableMentions?.()}
                 ephemeral={commandCards()}
                 renderEphemeral={renderCommandCard}
                 knownUsers={knownUsers()}

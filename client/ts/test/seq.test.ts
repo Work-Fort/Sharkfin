@@ -71,6 +71,16 @@ describe("per-channel message seq", () => {
     expect(res.seq).toBeUndefined();
   });
 
+  it("sendMessageResult returns the mentioned names that can't read the channel", async () => {
+    const url = await startServer(() => ({ id: 9, seq: 2, unreadable_mentions: ["sharkfin"] }));
+    const c = await connect(url);
+    await expect(c.sendMessageResult("alerts", "@sharkfin hi")).resolves.toEqual({
+      id: 9,
+      seq: 2,
+      unreadableMentions: ["sharkfin"],
+    });
+  });
+
   it("history sends before_seq / after_seq and surfaces seq on messages", async () => {
     const seen: Record<string, unknown>[] = [];
     const url = await startServer((req) => {

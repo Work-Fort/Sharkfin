@@ -203,6 +203,8 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 }
 ```
 
+When a mentioned user, handle holder or group can't read the channel, the message is still sent but the response lists those names in `unreadable_mentions` (a group only when none of its members can read it). Only the sender gets the list and it is not stored. WebSocket `send_message` returns the same field, MCP `send_message` adds an `unreadable_mentions:` line, `sharkfin send` prints a warning on stderr (the exit code stays 0), and the web shows a note under the message until reload. Names the sender may not see in the directory are left out.
+
 ## Attachments
 
 Files can be up to `--media-max-upload` (default `50MiB`).

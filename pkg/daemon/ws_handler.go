@@ -873,7 +873,12 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	msgID, msgSeq := sent.ID, sent.Seq
 	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
-	sendReply(sendCh, ref, true, map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name})
+	mentionNames := mentionCandidates(d.Body)
+	reply := map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name}
+	if names := h.handles().unreadableMentions(caller, sender, ch, mentionNames); len(names) > 0 {
+		reply["unreadable_mentions"] = names
+	}
+	sendReply(sendCh, ref, true, reply)
 
 	// Broadcast to other WS clients
 	msg := domain.Message{
@@ -892,7 +897,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	}
 	h.hub.recordMessage(transportWS)
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
-	h.handles().WarnUnattended(ch, username, mentionCandidates(d.Body))
+	h.handles().WarnUnattended(ch, username, mentionNames)
 }
 
 // handleWSAttachmentURLs refreshes signed media URLs (same rules as

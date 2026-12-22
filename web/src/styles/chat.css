@@ -647,6 +647,12 @@ void-list-item.sf-channel-item--child {
 .sf-msg__reactions {
   margin-top: var(--void-space-xs);
 }
+.sf-msg__unreadable {
+  margin-top: var(--void-space-xs);
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+  overflow-wrap: anywhere;
+}
 .sf-msg__react-icon {
   width: 0.875rem;
   height: 0.875rem;

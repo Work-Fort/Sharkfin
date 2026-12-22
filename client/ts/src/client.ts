@@ -560,9 +560,14 @@ export class SharkfinClient extends Emitter {
     if (opts?.metadata != null) {
       d.metadata = typeof opts.metadata === "string" ? opts.metadata : JSON.stringify(opts.metadata);
     }
-    const data = (await this.request("send_message", d)) as { id: number; seq?: number };
+    const data = (await this.request("send_message", d)) as {
+      id: number;
+      seq?: number;
+      unreadable_mentions?: string[];
+    };
     const result: SendMessageResult = { id: data.id };
     if (typeof data.seq === "number" && data.seq > 0) result.seq = data.seq;
+    if (data.unreadable_mentions?.length) result.unreadableMentions = data.unreadable_mentions;
     return result;
   }
 
