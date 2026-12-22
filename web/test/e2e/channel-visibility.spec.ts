@@ -165,9 +165,15 @@ test.describe('on a phone', () => {
 
     await pick(page, 'Archive');
     await button(page.locator('void-dialog[open]'), 'Archive').click();
-    // Archiving leaves the channel; its history stays readable at its link.
+    // Archiving leaves the channel; Settings opens it again, read-only. Settings is in the wide layout's sidebar.
     await expect(header(page).locator('.sf-main__channel-name')).not.toHaveText(renamed);
-    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${renamed}`);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(more(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Archived' }).click();
+    await button(page.locator('.sf-archived__row', { hasText: `#${renamed}` }), 'View').click();
+    await expect(button(header(page), 'Unarchive')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(header(page).getByText('Archived')).toBeVisible();
 
     await more(page).click();
