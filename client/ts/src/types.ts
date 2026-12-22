@@ -15,6 +15,14 @@ export interface UserMetadata {
   /** The versioned model ID the provider reported, set only when it did. */
   resolved_model?: string;
   provider?: string;
+  /**
+   * Hive's name for the provider account in use, e.g. `claude-work`; never an
+   * email address, key or token. On a message it is set only when the send
+   * carried it, and everyone who can read the message can see it.
+   */
+  account?: string;
+  /** Revision of the applied Hive profile, as a decimal string (`"13"`). Recorded like `account`. */
+  profile_revision?: string;
   harness?: string;
   harness_version?: string;
   runtime?: string;
