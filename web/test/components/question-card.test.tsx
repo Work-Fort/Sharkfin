@@ -745,7 +745,7 @@ describe('QuestionCard gallery actions', () => {
     close.className = 'void-lightbox-viewer-close';
     dlg.append(close, bar(el, 'p1'));
     // Inside the card, as Voidable's viewer is (inside the option's <void-image>).
-    el.append(dlg);
+    el.querySelector('.sf-question')!.append(dlg);
     try {
       const select = button(dlg, 'Select A')!;
       select.tabIndex = 0;
