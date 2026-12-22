@@ -47,8 +47,10 @@ type ServerConfig struct {
 	MTLSListener              net.Listener
 	AlertmanagerWebhookSecret string
 	AlertmanagerChannel       string
-	SeedChannels              []string
-	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
+	// SeedChannels is only read once, to create these channels and flag them
+	// as default.
+	SeedChannels         []string
+	BootstrapSuperAdmins *auth.BootstrapSuperAdmins
 	// RequirePolicy refuses to start when no policy is loaded.
 	RequirePolicy bool
 	// DenyWithoutPolicy starts without a policy, but then refuses everyone
@@ -391,7 +393,12 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			amChannel = "alerts"
 		}
 	}
-	seedInitialChannels(cfg.Store, polReloader, cfg.SeedChannels, amChannel)
+	seedInitialChannels(cfg.Store, polReloader, amChannel)
+	// After seeding, so that channels it creates can be flagged too.
+	if err := migrateDefaultChannels(cfg.Store, cfg.SeedChannels); err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("migrate default channels: %w", err)
+	}
 
 	authLimit := newRateLimiter(cfg.AuthRateLimit, cfg.TrustedProxies)
 	primaryMux := http.NewServeMux()

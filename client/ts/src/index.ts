@@ -11,6 +11,8 @@ export type {
   ChannelUpdated,
   ChannelTeam,
   ChannelTeamResult,
+  ChannelDefaultResult,
+  SetChannelDefaultRequest,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,

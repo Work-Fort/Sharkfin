@@ -989,6 +989,10 @@ func TestWSSetSettingAutoJoinValidation(t *testing.T) {
 	grantAdmin(t, env, "alice")
 	bobConn := connectUser(t, env, "bob")
 
+	if _, err := env.store.CreateChannel("alerts", true, nil, "channel"); err != nil {
+		t.Fatal(err)
+	}
+
 	// Non-admin rejected
 	resp := wsReq(t, bobConn, "set_setting", map[string]interface{}{
 		"key": domain.SettingAutoJoinChannels, "value": "general:all",
@@ -1012,12 +1016,13 @@ func TestWSSetSettingAutoJoinValidation(t *testing.T) {
 	if resp.OK == nil || !*resp.OK {
 		t.Fatalf("expected ok, got %+v", resp)
 	}
-	got, err := env.store.GetSetting(domain.SettingAutoJoinChannels)
+	settings, err := ServerSettings(env.store)
+	got := settings[domain.SettingAutoJoinChannels]
 	if err != nil {
 		t.Fatalf("get setting: %v", err)
 	}
-	if got != "general:all,alerts:mentions" {
-		t.Fatalf("stored auto_join_channels = %q, want %q", got, "general:all,alerts:mentions")
+	if got != "alerts:mentions,general:all" {
+		t.Fatalf("stored auto_join_channels = %q, want %q", got, "alerts:mentions,general:all")
 	}
 }
 

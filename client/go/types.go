@@ -59,6 +59,8 @@ type Channel struct {
 	Starred    bool   `json:"starred,omitempty"`
 	// Aliases are former names that still resolve to this channel.
 	Aliases []string `json:"aliases,omitempty"`
+	// Default is whether new users join the channel.
+	Default bool `json:"default,omitempty"`
 	// Team is the team the channel is grouped under. Nil when it has none or
 	// you may not see it.
 	Team *ChannelTeam `json:"team,omitempty"`
@@ -179,12 +181,14 @@ type ChannelRenamedEvent struct {
 }
 
 // ChannelUpdatedEvent is the payload of a channel.updated server push, sent
-// when a channel becomes public or private or its team changes.
+// when a channel becomes public or private or its team or default flag changes.
 type ChannelUpdatedEvent struct {
 	ID     int64  `json:"id"`
 	UUID   string `json:"uuid"`
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
+	// Default is whether new users join the channel.
+	Default bool `json:"default"`
 	// Team is nil when the channel has none or you may not see it.
 	Team *ChannelTeam `json:"team,omitempty"`
 }

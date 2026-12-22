@@ -188,7 +188,7 @@ export function createChannelStore(client: SharkfinClient) {
     const ev = raw as ChannelUpdated;
     setRawChannels((prev) =>
       prev.map((ch) =>
-        (ev.uuid && ch.uuid === ev.uuid) || (!ev.uuid && ch.name === ev.name) ? { ...ch, public: ev.public } : ch,
+        (ev.uuid && ch.uuid === ev.uuid) || (!ev.uuid && ch.name === ev.name) ? { ...ch, public: ev.public, default: ev.default } : ch,
       ),
     );
     // The server knows whether this user can still (or now) see the channel.

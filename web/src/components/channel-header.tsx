@@ -13,6 +13,8 @@ interface ChannelHeaderProps {
   displayName?: string;
   topic?: string;
   isPublic?: boolean;
+  /** New users join this channel. */
+  isDefault?: boolean;
   isDM?: boolean;
   archived?: boolean;
   presenceStatus?: 'online' | 'away' | 'offline';
@@ -24,6 +26,7 @@ interface ChannelHeaderProps {
   onInvite?: () => void;
   onRename?: () => void;
   onChangeVisibility?: () => void;
+  onChangeDefault?: () => void;
   onArchive?: () => void;
   onUnarchive?: () => void;
   can?: (permission: string) => boolean;
@@ -42,6 +45,15 @@ export function ChannelHeader(props: ChannelHeaderProps) {
       !props.isDM &&
       !!props.onChangeVisibility &&
       Boolean(props.can?.('change_channel_visibility')),
+  );
+  // Only a public channel can become a default one; one made private later can still be removed.
+  const canChangeDefault = createMemo(
+    () =>
+      !props.archived &&
+      !props.isDM &&
+      (props.isPublic || props.isDefault) &&
+      !!props.onChangeDefault &&
+      Boolean(props.can?.('set_default_channel')),
   );
   const canArchive = createMemo(
     () =>
@@ -66,6 +78,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const menuActions = createMemo(() => [
     ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
     ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
+    ...(canChangeDefault() ? [{ value: 'default', label: props.isDefault ? 'Remove default' : 'Make default' }] : []),
     ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
     ...(canUnarchive() ? [{ value: 'unarchive', label: 'Unarchive' }] : []),
     ...(canInvite() ? [{ value: 'invite', label: 'Invite' }] : []),
@@ -79,6 +92,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const runAction = (action: string | undefined) => {
     if (action === 'rename') props.onRename?.();
     else if (action === 'visibility') props.onChangeVisibility?.();
+    else if (action === 'default') props.onChangeDefault?.();
     else if (action === 'archive') props.onArchive?.();
     else if (action === 'unarchive') props.onUnarchive?.();
     else if (action === 'invite') props.onInvite?.();
@@ -158,6 +172,11 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <Show when={canChangeVisibility()}>
               <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
                 {props.isPublic ? 'Make private' : 'Make public'}
+              </void-button>
+            </Show>
+            <Show when={canChangeDefault()}>
+              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
+                {props.isDefault ? 'Remove default' : 'Make default'}
               </void-button>
             </Show>
             <Show when={canArchive()}>

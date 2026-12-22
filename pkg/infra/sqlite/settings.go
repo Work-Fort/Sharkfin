@@ -4,6 +4,8 @@ package sqlite
 import (
 	"database/sql"
 	"fmt"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // GetSetting returns the value for a setting key.
@@ -11,7 +13,7 @@ func (s *Store) GetSetting(key string) (string, error) {
 	var value string
 	err := s.db.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&value)
 	if err == sql.ErrNoRows {
-		return "", fmt.Errorf("setting not found: %s", key)
+		return "", fmt.Errorf("%w: %s", domain.ErrSettingNotFound, key)
 	}
 	if err != nil {
 		return "", fmt.Errorf("get setting: %w", err)
@@ -21,7 +23,13 @@ func (s *Store) GetSetting(key string) (string, error) {
 
 // SetSetting sets a setting key to a value (upsert).
 func (s *Store) SetSetting(key, value string) error {
-	_, err := s.db.Exec(`
+	return setSetting(s.db, key, value)
+}
+
+func setSetting(db interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}, key, value string) error {
+	_, err := db.Exec(`
 		INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value
 	`, key, value)

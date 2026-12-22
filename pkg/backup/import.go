@@ -88,12 +88,14 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 
 	// 4. Channels (non-DM)
 	channelIDByName := make(map[string]int64)
+	hasChannel := make(map[string]bool) // identity IDs with a membership
 	for _, ch := range b.Channels {
 		memberNames := b.ChannelMembers[ch.Name]
 		memberIDs := make([]string, 0, len(memberNames))
 		for _, name := range memberNames {
 			if id, ok := identityIDByName[name]; ok {
 				memberIDs = append(memberIDs, id)
+				hasChannel[id] = true
 			}
 		}
 
@@ -149,6 +151,7 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if !ok1 || !ok2 {
 			return fmt.Errorf("dm identities not found: %q, %q", dm.User1, dm.User2)
 		}
+		hasChannel[identity1ID], hasChannel[identity2ID] = true, true
 		chName, _, err := s.OpenDM(identity1ID, identity2ID, dm.User2)
 		if err != nil {
 			return fmt.Errorf("open dm %q<->%q: %w", dm.User1, dm.User2, err)
@@ -197,11 +200,35 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 
 	// 7. Settings
 	for key, value := range b.Settings {
-		if domain.IsSecretSetting(key) {
+		if domain.IsSecretSetting(key) || key == domain.SettingAutoJoinChannels {
 			continue
 		}
 		if err := s.SetSetting(key, value); err != nil {
 			return fmt.Errorf("set setting %q: %w", key, err)
+		}
+	}
+
+	// 8. Default channels. Backups from before the flags have the setting instead.
+	levels := map[int64]string{}
+	if b.Settings[domain.SettingDefaultChannelsMigrated] != "" {
+		for _, ch := range b.Channels {
+			if ch.DefaultLevel != "" {
+				levels[channelIDByName[ch.Name]] = ch.DefaultLevel
+			}
+		}
+	} else {
+		var err error
+		if levels, _, err = domain.DefaultLevelsFromAutoJoin(s, b.Settings); err != nil {
+			return fmt.Errorf("restore default channels: %w", err)
+		}
+	}
+	if err := s.ReplaceDefaultChannels(levels); err != nil {
+		return fmt.Errorf("restore default channels: %w", err)
+	}
+	// Restored people who had channels are not new: they keep the ones they had.
+	for id := range hasChannel {
+		if err := s.MarkDefaultsJoined(id); err != nil {
+			return err
 		}
 	}
 

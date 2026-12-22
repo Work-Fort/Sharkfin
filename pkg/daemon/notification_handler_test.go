@@ -332,7 +332,8 @@ func TestNotificationsAlertmanagerUrgencyActiveAndAutoJoin(t *testing.T) {
 	require.NoError(t, err)
 
 	wh.SetPolicy(rel)
-	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, "general,alerts,ops-restricted"))
+	_, err = SetServerSetting(store, domain.SettingAutoJoinChannels, "general,alerts,ops-restricted")
+	require.NoError(t, err)
 
 	// Post an Alertmanager message before subscriber connects to verify ?since= replay too.
 	amHandler := newAlertmanagerWebhookHandler(store, hub, "hook-secret", "alerts")
@@ -594,7 +595,8 @@ func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 	require.False(t, isMem)
 
 	// Server-side SettingAutoJoinChannels configures channels & per-channel levels.
-	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, "general:all,alerts:mentions,noisy:none"))
+	_, err = SetServerSetting(store, domain.SettingAutoJoinChannels, "general:all,alerts:mentions,noisy:none")
+	require.NoError(t, err)
 
 	agentCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
 		ID:       "uuid-agent-auto",
@@ -630,7 +632,8 @@ func TestProvisionCaller_AutoJoinChannelLevels(t *testing.T) {
 	}
 
 	// Explicit empty setting disables auto-joining for subsequent new identities.
-	require.NoError(t, store.SetSetting(domain.SettingAutoJoinChannels, ""))
+	_, err = SetServerSetting(store, domain.SettingAutoJoinChannels, "")
+	require.NoError(t, err)
 	noneCtx := auth.ContextWithIdentity(t.Context(), auth.Identity{
 		ID:       "uuid-none-user",
 		Username: "none-user",

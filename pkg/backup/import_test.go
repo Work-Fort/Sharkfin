@@ -244,6 +244,61 @@ func TestImportDataRoundtripChannelTeam(t *testing.T) {
 	}
 }
 
+func TestImportDataDefaultChannels(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	// Carol and dan only have a direct message, eve has nothing.
+	carol, _ := src.UpsertIdentity("uuid-carol", "carol", "Carol", "user", "user")
+	dan, _ := src.UpsertIdentity("uuid-dan", "dan", "Dan", "user", "user")
+	src.UpsertIdentity("uuid-eve", "eve", "Eve", "user", "user")
+	if _, _, err := src.OpenDM(carol.ID, dan.ID, "dan"); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := src.GetChannelByName("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetSetting(domain.SettingDefaultChannelsMigrated, "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.ReplaceDefaultChannels(map[int64]string{dev.ID: domain.NotifyMentions}); err != nil {
+		t.Fatal(err)
+	}
+	flags, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A backup from before the flags: only the setting.
+	delete(old.Settings, domain.SettingDefaultChannelsMigrated)
+	old.Settings[domain.SettingAutoJoinChannels] = "dev:none"
+	for i := range old.Channels {
+		old.Channels[i].DefaultLevel = ""
+	}
+	for want, b := range map[string]*backup.Backup{domain.NotifyMentions: flags, domain.NotifyNone: old} {
+		dst := newTestStore(t)
+		if err := backup.ImportData(dst, b, true); err != nil {
+			t.Fatalf("import: %v", err)
+		}
+		ch, err := dst.GetChannelByName("dev")
+		if err != nil || ch.DefaultLevel != want {
+			t.Fatalf("dev after import: %+v %v, want level %q", ch, err, want)
+		}
+		for name, want := range map[string]bool{"alice": true, "carol": true, "dan": true, "eve": false} {
+			ident, err := dst.GetIdentityByUsername(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if joined, err := dst.HasJoinedDefaults(ident.ID); err != nil || joined != want {
+				t.Fatalf("%s got the default channels = %v (%v), want %v", name, joined, err, want)
+			}
+		}
+	}
+}
+
 func TestImportDataWithoutAliasesField(t *testing.T) {
 	// Backups taken before channel aliases existed have no "aliases" key.
 	raw := `{"version":1,"users":[{"username":"alice","role":"user","type":"user"}],"channels":[{"name":"dev","public":true,"type":"channel"}],"channel_members":{"dev":["alice"]}}`

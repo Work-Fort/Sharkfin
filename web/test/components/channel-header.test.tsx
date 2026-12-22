@@ -67,6 +67,32 @@ describe('ChannelHeader', () => {
     expect(labels(header({ archived: true }))).toEqual([]);
   });
 
+  it('offers to change the default flag only on public channels and to people allowed to', () => {
+    const onChangeDefault = vi.fn();
+    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    const header = (over: object) =>
+      renderInto(() => (
+        <ChannelHeader
+          name="ops"
+          isPublic={true}
+          onChangeDefault={onChangeDefault}
+          can={(p) => p === 'set_default_channel'}
+          {...over}
+        />
+      ));
+
+    const el = header({});
+    expect(labels(el)).toEqual(['Make default']);
+    el.querySelector('void-button')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onChangeDefault).toHaveBeenCalledOnce();
+    expect(labels(header({ isDefault: true }))).toEqual(['Remove default']);
+    expect(labels(header({ isPublic: false }))).toEqual([]);
+    expect(labels(header({ isPublic: false, isDefault: true }))).toEqual(['Remove default']);
+    expect(labels(header({ can: () => false }))).toEqual([]);
+    expect(labels(header({ isDM: true }))).toEqual([]);
+    expect(labels(header({ archived: true }))).toEqual([]);
+  });
+
   it('renders void-divider', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('void-divider')).toBeTruthy();

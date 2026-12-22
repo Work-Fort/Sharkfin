@@ -340,7 +340,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"alertmanager-webhook-secret", "", "Shared bearer secret for POST /api/v1/webhooks/alertmanager"},
 		{"alertmanager-webhook-secret-file", "", "Path to file containing the Alertmanager webhook secret"},
 		{"alertmanager-channel", "alerts", "Target channel name for Alertmanager webhook notifications"},
-		{"seed-channels", "", "Comma-separated list of public channels to ensure exist on startup"},
+		{"seed-channels", "", "Deprecated: read once, at the first start with default channels in the database, to create these channels and flag them as default; then ignored"},
 		{"bootstrap-super-admin", "", "Comma-separated IdP sub UUIDs, sub:<id>, mtls:<name>, or usernames guaranteed super_admin"},
 	}
 	flags = append(flags, mediaFlags...)

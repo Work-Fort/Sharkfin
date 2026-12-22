@@ -232,7 +232,7 @@ func seedChannels(tx *sql.Tx, names, identityIDs []string) error {
 				return fmt.Errorf("seed channel %s: %w", name, err)
 			}
 			err = tx.QueryRow(
-				"INSERT INTO channels (uuid, name, public, type) VALUES ($1, $2, TRUE, 'channel') RETURNING id",
+				"INSERT INTO channels (uuid, name, public, type, default_level) VALUES ($1, $2, TRUE, 'channel', 'all') RETURNING id",
 				uuid.New().String(), name,
 			).Scan(&chID)
 		}

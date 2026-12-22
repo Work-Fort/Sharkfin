@@ -153,7 +153,7 @@ test.describe('on a phone', () => {
     const visibility = page.locator('.sf-visibility-dialog');
     await button(visibility, 'Make public').click();
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Make private', 'Archive']);
+    await expect(items(page)).toHaveText(['Rename', 'Make private', 'Make default', 'Archive']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Rename');

@@ -61,6 +61,17 @@ type ChannelStore interface {
 	SetChannelPublic(id int64, public bool) error
 	// SetChannelTeam sets a top-level channel's Hive team ID; "" clears it.
 	SetChannelTeam(id int64, teamID string) error
+	// SetChannelDefault makes new users join a non-DM channel at the given
+	// notification level; "" stops that.
+	SetChannelDefault(id int64, level string) error
+	// ReplaceDefaultChannels makes exactly these channels (ID to notification
+	// level) the default channels and records, in the same transaction, that
+	// the flags are migrated (SettingDefaultChannelsMigrated).
+	ReplaceDefaultChannels(levels map[int64]string) error
+	// HasJoinedDefaults reports whether the identity already got the default
+	// channels, and MarkDefaultsJoined records it.
+	HasJoinedDefaults(identityID string) (bool, error)
+	MarkDefaultsJoined(identityID string) error
 	SetChannelArchived(id int64, archived bool, archivedBy string) (*Channel, error)
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)
@@ -254,6 +265,7 @@ type AttachmentStore interface {
 }
 
 type SettingsStore interface {
+	// GetSetting returns ErrSettingNotFound for a key that was never set.
 	GetSetting(key string) (string, error)
 	SetSetting(key, value string) error
 	ListSettings() (map[string]string, error)

@@ -281,6 +281,7 @@ type channelResp struct {
 	Starred     bool                    `json:"starred,omitempty"`
 	Aliases     []string                `json:"aliases,omitempty"`
 	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
+	Default     bool                    `json:"default,omitempty"`
 }
 
 func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
@@ -304,6 +305,7 @@ func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp 
 		Starred:     ch.Starred,
 		Aliases:     ch.Aliases,
 		Team:        view.team(ch.TeamID),
+		Default:     ch.DefaultLevel != "",
 	}
 	if ch.ArchivedAt != nil {
 		item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -483,8 +485,9 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		Name   *string `json:"name"`
-		Public *bool   `json:"public"`
+		Name    *string `json:"name"`
+		Public  *bool   `json:"public"`
+		Default *bool   `json:"default"`
 		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -492,13 +495,13 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changes := 0
-	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil} {
+	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil} {
 		if set {
 			changes++
 		}
 	}
 	if changes > 1 {
-		http.Error(w, "change name, public and team in separate requests", http.StatusBadRequest)
+		http.Error(w, "change name, public, team and default in separate requests", http.StatusBadRequest)
 		return
 	}
 	var res any
@@ -508,6 +511,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		res, err = executeChannelVisibility(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Public)
 	case req.Team != nil:
 		res, err = executeChannelTeam(h.store, h.hub, h.policy, h.teams, caller, identity.Username, r.PathValue("channel"), req.Team)
+	case req.Default != nil:
+		res, err = executeChannelDefault(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Default)
 	default:
 		name := ""
 		if req.Name != nil {
@@ -1329,19 +1334,11 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
 		return
 	}
-	settings, err := h.store.ListSettings()
+	settings, err := ServerSettings(h.store)
 	if err != nil {
 		log.Error("rest: list settings", "err", err)
 		http.Error(w, "list settings failed", http.StatusInternalServerError)
 		return
-	}
-	if settings == nil {
-		settings = map[string]string{}
-	}
-	for k := range settings {
-		if domain.IsSecretSetting(k) {
-			delete(settings, k)
-		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": settings})
 }
@@ -1350,7 +1347,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := h.callerIdentity(w, r)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
@@ -1372,15 +1369,18 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "key is required", http.StatusBadRequest)
 		return
 	}
-	normalized, err := validateAndNormalizeSetting(req.Key, req.Value)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	req.Value = normalized
-	if err := h.store.SetSetting(req.Key, req.Value); err != nil {
+	req.Value, err = executeSetSetting(h.store, h.hub, h.policy, caller, identity.Username, req.Key, req.Value)
+	if errors.Is(err, errSettingStore) {
 		log.Error("rest: set setting", "key", req.Key, "err", err)
 		http.Error(w, "set setting failed", http.StatusInternalServerError)
+		return
+	}
+	if err != nil {
+		status := http.StatusBadRequest
+		if e := (*channelRenameError)(nil); errors.As(err, &e) {
+			status = e.status
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

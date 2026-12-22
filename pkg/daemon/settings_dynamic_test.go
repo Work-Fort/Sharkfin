@@ -142,7 +142,7 @@ func TestRESTAndWSSetSettingValidation(t *testing.T) {
 	ws := NewWSHandler(store, hub, ph, 20*time.Second, "test")
 	sendCh := make(chan []byte, 4)
 
-	ws.handleWSSetSetting(sendCh, "r1", json.RawMessage(`{"key":"presence_timeout","value":"2s"}`))
+	ws.handleWSSetSetting(sendCh, "r1", json.RawMessage(`{"key":"presence_timeout","value":"2s"}`), auth.Identity{}, "adminuser")
 	var reply struct {
 		OK bool `json:"ok"`
 		D  struct {
@@ -153,7 +153,7 @@ func TestRESTAndWSSetSettingValidation(t *testing.T) {
 	require.False(t, reply.OK)
 	require.Contains(t, reply.D.Message, "presence_timeout")
 
-	ws.handleWSSetSetting(sendCh, "r2", json.RawMessage(`{"key":"presence_timeout","value":"35s"}`))
+	ws.handleWSSetSetting(sendCh, "r2", json.RawMessage(`{"key":"presence_timeout","value":"35s"}`), auth.Identity{}, "adminuser")
 	require.NoError(t, json.Unmarshal(<-sendCh, &reply))
 	require.True(t, reply.OK)
 	gotPT, err := store.GetSetting(domain.SettingPresenceTimeout)

@@ -50,6 +50,28 @@ func newChannelSetTeamTool() mcp.Tool {
 	)
 }
 
+func newChannelSetDefaultTool() mcp.Tool {
+	return mcp.NewTool("channel_set_default",
+		mcp.WithDescription("Set whether new users and agents join a public channel when they first connect. Nobody who already connected joins or leaves. The setting follows the channel when it is renamed. Needs the set_default_channel permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithBoolean("default", mcp.Required(), mcp.Description("true to have new users join, false to stop that")),
+	)
+}
+
+func newSettingsGetTool() mcp.Tool {
+	return mcp.NewTool("settings_get",
+		mcp.WithDescription("List the server settings stored in the database. Needs the manage_roles permission."),
+	)
+}
+
+func newSettingsSetTool() mcp.Tool {
+	return mcp.NewTool("settings_set",
+		mcp.WithDescription("Change one server setting, without a restart. An empty value returns to the server's startup value. Needs the manage_roles permission."),
+		mcp.WithString("key", mcp.Required(), mcp.Description("Setting name, such as media_max_upload (for example 100MiB), session_ttl, presence_timeout or alertmanager_channel")),
+		mcp.WithString("value", mcp.Required(), mcp.Description("New value, or an empty string for the startup value")),
+	)
+}
+
 func newChannelInviteTool() mcp.Tool {
 	return mcp.NewTool("channel_invite",
 		mcp.WithDescription("Add a user to a channel. You must be a participant of the channel."),

@@ -237,6 +237,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if h.checkPermission(sendCh, req.Ref, username, permSetChannelTeam) {
 				h.handleWSChannelSetTeam(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "channel_set_default":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, permSetDefaultChannel) {
+				h.handleWSChannelSetDefault(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "channel_archive":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -336,7 +342,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "manage_roles") {
-				h.handleWSSetSetting(sendCh, req.Ref, req.D)
+				h.handleWSSetSetting(sendCh, req.Ref, req.D, caller, username)
 			}
 		case "get_settings":
 			if notificationsOnly {
@@ -548,6 +554,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		Starred     bool                    `json:"starred,omitempty"`
 		Aliases     []string                `json:"aliases,omitempty"`
 		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
+		Default     bool                    `json:"default,omitempty"`
 	}
 	view := newTeamView(h.teams, h.policy, caller)
 	list := []channelInfo{}
@@ -582,6 +589,7 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 			Starred:     ch.Starred,
 			Aliases:     ch.Aliases,
 			Team:        view.team(ch.TeamID),
+			Default:     ch.DefaultLevel != "",
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -663,6 +671,20 @@ func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, raw
 		return
 	}
 	res, err := executeChannelTeam(h.store, h.hub, h.policy, h.teams, caller, username, d.Channel, d.Team)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelSetDefault(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d setChannelDefaultRequest
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelDefault(h.store, h.hub, h.policy, caller, username, d.Channel, d.Default)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1462,7 +1484,7 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 	sendReply(sendCh, ref, true, resp)
 }
 
-func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage) {
+func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d struct {
 		Key   string `json:"key"`
 		Value string `json:"value"`
@@ -1476,13 +1498,7 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, "key is required")
 		return
 	}
-	normalized, err := validateAndNormalizeSetting(d.Key, d.Value)
-	if err != nil {
-		sendError(sendCh, ref, err.Error())
-		return
-	}
-	d.Value = normalized
-	if err := h.store.SetSetting(d.Key, d.Value); err != nil {
+	if _, err := executeSetSetting(h.store, h.hub, h.policy, caller, username, d.Key, d.Value); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -1490,7 +1506,7 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 }
 
 func (h *WSHandler) handleWSGetSettings(sendCh chan<- []byte, ref string) {
-	settings, err := h.store.ListSettings()
+	settings, err := ServerSettings(h.store)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

@@ -26,6 +26,7 @@ import { CommandCardRow } from './command-card';
 import { getCommandStore } from '../stores/commands';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
+import { ChannelDefaultDialog } from './channel-default-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
@@ -157,6 +158,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [defaultOpen, setDefaultOpen] = createSignal(false);
   const [visibilityOpen, setVisibilityOpen] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   const [archiving, setArchiving] = createSignal(false);
@@ -487,6 +489,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         inviteOpen() ||
         renameOpen() ||
         visibilityOpen() ||
+        defaultOpen() ||
         archiveOpen() ||
         Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
       if (modalOpen) return;
@@ -912,6 +915,14 @@ function ChatContent(props: { route?: string; username?: string }) {
     setVisibilityOpen(false);
   }
 
+  async function handleDefault(isDefault: boolean) {
+    const ref = activeChannelObj()?.uuid || channels.activeChannel();
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().setChannelDefault(ref, isDefault);
+    setDefaultOpen(false);
+  }
+
   async function handleArchiveConfirm() {
     const cur = channels.activeChannel();
     const uuid = activeChannelObj()?.uuid;
@@ -1001,6 +1012,8 @@ function ChatContent(props: { route?: string; username?: string }) {
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
           onChangeVisibility={() => setVisibilityOpen(true)}
+          isDefault={Boolean(activeChannelObj()?.default)}
+          onChangeDefault={() => setDefaultOpen(true)}
           onArchive={() => setArchiveOpen(true)}
           onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
@@ -1172,6 +1185,13 @@ function ChatContent(props: { route?: string; username?: string }) {
           isPublic={Boolean(activeChannelObj()?.public)}
           onConfirm={handleVisibility}
           onClose={() => setVisibilityOpen(false)}
+        />
+        <ChannelDefaultDialog
+          open={defaultOpen()}
+          channel={channels.activeChannel()}
+          isDefault={Boolean(activeChannelObj()?.default)}
+          onConfirm={handleDefault}
+          onClose={() => setDefaultOpen(false)}
         />
         <void-dialog size="sm" open={archiveOpen() || undefined}
           ref={voidEvents('void-dialog', { 'void-close': () => setArchiveOpen(false) })}

@@ -231,7 +231,7 @@ func seedChannels(tx *sql.Tx, names, identityIDs []string) error {
 			if err := rejectAliasName(tx, name); err != nil {
 				return fmt.Errorf("seed channel %s: %w", name, err)
 			}
-			res, insErr := tx.Exec("INSERT INTO channels (uuid, name, public, type) VALUES (?, ?, 1, 'channel')", uuid.New().String(), name)
+			res, insErr := tx.Exec("INSERT INTO channels (uuid, name, public, type, default_level) VALUES (?, ?, 1, 'channel', 'all')", uuid.New().String(), name)
 			if insErr != nil {
 				return fmt.Errorf("seed channel %s: %w", name, insErr)
 			}

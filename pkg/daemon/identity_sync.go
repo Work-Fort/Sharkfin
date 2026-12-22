@@ -12,6 +12,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/media"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -20,12 +21,10 @@ var (
 	errForbidden    = errors.New("forbidden by policy")
 )
 
-const defaultAutoJoinSetting = "general:all"
-
 // provisionCaller validates the caller identity from ctx, enforces policy-level
 // access if a policy reloader is active, upserts the local identity, syncs
 // the resolved RBAC role, enforces bootstrap super_admin guarantees, and
-// auto-joins any server-configured public channels.
+// joins a new identity to the default channels.
 func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Reloader, bootstrap ...*auth.BootstrapSuperAdmins) (auth.Identity, *domain.Identity, error) {
 	caller, ok := auth.IdentityFromContext(ctx)
 	if !ok {
@@ -94,25 +93,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		caller = ensureSuperAdminGroups(caller)
 	}
 
-	rawSetting, err := store.GetSetting(domain.SettingAutoJoinChannels)
-	if err != nil {
-		rawSetting = defaultAutoJoinSetting
-	}
-	seen := make(map[string]bool)
-	for _, rawSpec := range strings.Split(rawSetting, ",") {
-		name, level := parseAutoJoinSpec(rawSpec)
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		if ch, chErr := store.GetChannelByRef(name); chErr == nil && ch.Public && !ch.IsArchived() && checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
-			if isMember, mErr := store.IsChannelMember(ch.ID, localIdent.ID); mErr == nil && !isMember {
-				if addErr := store.SetChannelNotifyLevel(ch.ID, localIdent.ID, level); addErr != nil {
-					log.Warn("identity: failed to auto-join channel", "user", localIdent.Username, "channel", ch.Name, "level", level, "err", addErr)
-				}
-			}
-		}
-	}
+	joinDefaultChannels(store, polRel, caller, localIdent)
 
 	return caller, localIdent, nil
 }
@@ -167,6 +148,17 @@ func validateAndNormalizeSetting(key, raw string) (string, error) {
 			return "", fmt.Errorf("channel name %q is reserved", trimmed)
 		}
 		return trimmed, nil
+	case domain.SettingMediaMaxUpload:
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return "", nil
+		}
+		if _, err := media.ParseSize(trimmed); err != nil {
+			return "", fmt.Errorf("media_max_upload: %w", err)
+		}
+		return trimmed, nil
+	case domain.SettingDefaultChannelsMigrated:
+		return "", fmt.Errorf("setting %q is reserved", key)
 	default:
 		return strings.TrimSpace(raw), nil
 	}
@@ -228,30 +220,6 @@ func validateAndNormalizeAutoJoinSetting(raw string) (string, error) {
 		normalized = append(normalized, name+":"+level)
 	}
 	return strings.Join(normalized, ","), nil
-}
-
-// parseAutoJoinSpec parses "channel" or "channel:level" into (channelName, level).
-// Bare entries default to domain.NotifyAll; invalid levels log a warning and fall back to domain.NotifyAll.
-func parseAutoJoinSpec(raw string) (string, string) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", ""
-	}
-	left, right, hasColon := strings.Cut(trimmed, ":")
-	name := strings.TrimPrefix(strings.TrimSpace(left), "#")
-	if name == "" {
-		return "", ""
-	}
-	level := domain.NotifyAll
-	if hasColon {
-		cand := strings.ToLower(strings.TrimSpace(right))
-		if domain.ValidNotifyLevel(cand) {
-			level = cand
-		} else {
-			log.Warn("auto-join: invalid notify level, defaulting to all", "channel", name, "level", right)
-		}
-	}
-	return name, level
 }
 
 // checkPolicyChannel verifies whether caller is allowed to perform action

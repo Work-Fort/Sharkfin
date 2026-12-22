@@ -13,6 +13,8 @@ import type {
   ChannelUpdated,
   ChannelTeam,
   ChannelTeamResult,
+  ChannelDefaultResult,
+  SetChannelDefaultRequest,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
@@ -540,6 +542,13 @@ export class SharkfinClient extends Emitter {
     const req: Fields<SetChannelTeamRequest> = { channel, team: teamSlug };
     const data = (await this.request("channel_set_team", req)) as unknown;
     return toCamel<ChannelTeamResult>(data);
+  }
+
+  /** Sets whether new users join a public channel (name or UUID). Existing users stay as they are. */
+  async setChannelDefault(channel: string, isDefault: boolean): Promise<ChannelDefaultResult> {
+    const req: SetChannelDefaultRequest = { channel, default: isDefault };
+    const data = (await this.request("channel_set_default", req)) as unknown;
+    return toCamel<ChannelDefaultResult>(data);
   }
 
   async archiveChannel(channel: string): Promise<ChannelArchived> {
