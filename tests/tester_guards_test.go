@@ -402,6 +402,76 @@ func TestTester_OpenToAll(t *testing.T) {
 	}, teamsServer(openPolicy))
 }
 
+// Testers from the second issuer are matched to their team by their prefixed
+// subject, and their login-token groups are no grant of their own.
+func TestTester_SecondIssuer(t *testing.T) {
+	forEachDSN(t, func(t *testing.T, dsn string) {
+		s := startTwoIssuerServer(t, dsn, "", testerServer(""), func(t *testing.T, _ domain.Store, cfg *pkgdaemon.ServerConfig) {
+			hive := teamstest.New(t)
+			hive.SetTeams(
+				domain.Team{ID: "1", Slug: "t1", Members: []domain.TeamMember{
+					{Kind: "user", Principal: "tester:sub-ann"}, {Kind: "agent", Principal: "mtls:t1-agent", Username: "t1-agent"}}},
+				domain.Team{ID: "2", Slug: "t2", Members: []domain.TeamMember{
+					{Kind: "user", Principal: "tester:sub-bob"}, {Kind: "user", Principal: "sub-tim", Username: "tim"},
+					{Kind: "agent", Principal: "mtls:t2-agent", Username: "t2-agent"}}},
+			)
+			cfg.Hive = &hive.Config
+		})
+		signIn := func(idp *testIdP, name string) credential {
+			c := s.as(idp.sign(map[string]any{
+				"sub": "sub-" + name, "preferred_username": name, "groups": []string{"human", "agent-operations"},
+			}))
+			require.Eventually(t, func() bool {
+				code, _, err := c.do(http.MethodGet, "/api/v1/channels", "")
+				return err == nil && code == http.StatusOK
+			}, 5*time.Second, 20*time.Millisecond, "%s has no access", name)
+			return c
+		}
+		ann := signIn(s.testers, "ann")
+		signIn(s.testers, "bob")
+		info := s.session(http.MethodGet, ann.token, http.StatusOK)
+		require.Equal(t, "t-ann", info.Identity.Username)
+		require.Equal(t, []string{"tester:agent-operations", "tester:human"}, info.Identity.Groups)
+		ident, err := s.store.GetIdentityByUsername("t-ann")
+		require.NoError(t, err)
+		require.Equal(t, "tester:sub-ann", ident.AuthID)
+
+		ws := ann.ws(t)
+		others := []string{"kaz", "ops-agent", "tim", "t2-agent", "t-bob"}
+		for _, name := range others {
+			ok, body := ws.call("dm_open", map[string]string{"username": name})
+			require.False(t, ok, "t-ann must not DM %s", name)
+			require.Contains(t, body, "permission denied by policy", name)
+		}
+		ok, body := ws.call("dm_open", map[string]string{"username": "t1-agent"})
+		require.True(t, ok, body)
+
+		code, rest, err := ann.do(http.MethodGet, "/api/v1/presence", "")
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, code, rest)
+		ok, list := ws.call("user_list", nil)
+		require.True(t, ok, list)
+		for via, body := range map[string]string{"rest": rest, "ws": list} {
+			names := field(t, body, "users", "username")
+			require.Contains(t, names, "t-ann", via)
+			require.Contains(t, names, "t1-agent", via)
+			for _, name := range others {
+				require.NotContains(t, names, name, via)
+			}
+		}
+
+		// The same groups from the primary issuer are a grant, so it is the
+		// prefix that limits t-ann.
+		nia := signIn(s.internal, "nia").ws(t)
+		for _, name := range []string{"kaz", "t-ann"} {
+			ok, body := nia.call("dm_open", map[string]string{"username": name})
+			require.True(t, ok, "%s: %s", name, body)
+		}
+		_, list = nia.call("user_list", nil)
+		require.Subset(t, field(t, list, "users", "username"), append(others, "t-ann"))
+	})
+}
+
 func TestRequirePolicy_NoPolicyDeniesEveryone(t *testing.T) {
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
 		pat := s.byToken(s.issuer.sign(t, "sub-pat", "pat", "app-client", []string{"human", "admin"}))
