@@ -327,6 +327,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         >
           <ChannelSidebar
             channels={channels.channels()}
+            myTeams={channels.myTeams?.()}
             dms={channels.dms()}
             unreads={unread.unreads()}
             users={users.users()}
@@ -373,6 +374,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <void-drawer-body>
             <ChannelSidebar
               channels={channels.channels()}
+              myTeams={channels.myTeams?.()}
               dms={channels.dms()}
               unreads={unread.unreads()}
               users={users.users()}
