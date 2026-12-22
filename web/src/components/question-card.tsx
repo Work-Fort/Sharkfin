@@ -13,6 +13,7 @@ import { parseMessageSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { attachmentKind } from '../lib/attachments';
 import { MAX_NOTE_BYTES, NOTE_ROWS, clearNote, formatVideoTime, insertAtSelection, isSendKey, loadNote, noteLimit, saveNote } from '../lib/question-note';
+import { guardTaps } from '../lib/tap-guard';
 import { playbackTime } from '../lib/video-pool';
 import {
   ATTACHMENT_SCHEME,
@@ -172,7 +173,13 @@ function errorText(err: unknown, checklist = false): string {
   return msg ? `Couldn't send your answer: ${msg}` : "Couldn't send your answer.";
 }
 
+/** How long a one-tap answer can be undone before it is sent. */
+export const UNDO_MS = 5000;
+/** The controls that answer; Undo is not one, so it always works. */
+const ANSWER_CONTROLS = 'void-button:not([data-undo]), void-checkbox';
+
 export function QuestionCard(props: QuestionCardProps) {
+  let root!: HTMLDivElement;
   let host!: HTMLDivElement;
   const [ready, setReady] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
@@ -190,6 +197,10 @@ export function QuestionCard(props: QuestionCardProps) {
     canAnswerQuestion(props.prompt, props.currentUsername, props.currentUserType);
   // A checklist stays open while a note or a tick is saving: only the item being saved is disabled.
   const interactive = () => allowed() && !response() && (checklist() || !sending());
+  // The option of a one-tap answer that waits for its Undo time, and what the live regions say about it.
+  const [waiting, setWaiting] = createSignal<string | null>(null);
+  const [live, setLive] = createSignal('');
+  const busy = () => sending() || waiting() !== null;
   // Checklist items being saved, with the value they are being set to.
   const [pending, setPending] = createSignal<ReadonlyMap<string, boolean>>(new Map());
   // Value equality: a live event that replaces the message row, the users map or the prompt object with
@@ -263,6 +274,34 @@ export function QuestionCard(props: QuestionCardProps) {
     return attachmentId === props.prompt.media && props.prompt.options.length === 1 ? props.prompt.options[0] : undefined;
   }
 
+  /** A one-tap answer before it is sent, with Undo and Send now: below the card, and in the gallery. */
+  function WaitingAnswer(p: { size?: 'sm' }) {
+    // The second click of a double click on an option can land here once the row has moved the card.
+    const once = (fn: () => void) => (e: MouseEvent) => {
+      if (e.detail <= 1) fn();
+    };
+    return (
+      <div
+        class="sf-question__waiting"
+        data-question-waiting
+        // A key still held down from choosing must not press the button focus has moved to.
+        onKeyDown={(e) => {
+          if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+        }}
+      >
+        <span class="sf-question__note">
+          Answering: <AnswerText text={waitingText()} renderText={inertRichText} />
+        </span>
+        <void-button size={p.size} data-undo onClick={once(undo)}>
+          Undo
+        </void-button>
+        <void-button size={p.size} onClick={once(sendNow)}>
+          Send now
+        </void-button>
+      </div>
+    );
+  }
+
   /**
    * The controls below a picture or video in the open gallery (inside its `<void-*-caption>`, which Voidable moves into
    * the viewer): Select for one answer, a toggle and Submit (N) for several, and once answered a locked badge. Answering
@@ -282,7 +321,7 @@ export function QuestionCard(props: QuestionCardProps) {
     };
     return (
       <Show when={!checklist() && (response() || (allowed() && (option() || noteHere())))}>
-        <div class="sf-gallery-actions" data-question-state={response() ? lockedState() : sending() ? 'sending' : 'open'}>
+        <div class="sf-gallery-actions" data-question-state={response() ? lockedState() : sending() ? 'sending' : waiting() ? 'waiting' : 'open'}>
           <Show when={!response() && noteHere()}>
             <div class="sf-gallery-note">
               <void-textarea
@@ -294,7 +333,7 @@ export function QuestionCard(props: QuestionCardProps) {
                 aria-label={otherLabel(props.prompt)}
                 placeholder={otherLabel(props.prompt)}
                 value={note()}
-                disabled={sending()}
+                disabled={busy()}
                 ref={(el) => {
                   noteField = el;
                   el.addEventListener('void-input', (e) => changeNote((e as CustomEvent<{ value: string }>).detail.value, true));
@@ -311,10 +350,10 @@ export function QuestionCard(props: QuestionCardProps) {
                 }}
               />
               <div class="sf-gallery-note__buttons">
-                <void-button size="sm" disabled={sending()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
+                <void-button size="sm" disabled={busy()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
                   Insert timestamp
                 </void-button>
-                <void-button size="sm" disabled={sending() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
+                <void-button size="sm" disabled={busy() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
                   Send
                 </void-button>
               </div>
@@ -333,7 +372,10 @@ export function QuestionCard(props: QuestionCardProps) {
               </void-badge>
             }
           >
-            <Show when={option()}>
+            <Show when={waiting()}>
+              <WaitingAnswer size="sm" />
+            </Show>
+            <Show when={!waiting() && option()}>
               {(o) => (
                 <Show
                   when={multi()}
@@ -343,7 +385,7 @@ export function QuestionCard(props: QuestionCardProps) {
                       size="sm"
                       disabled={sending()}
                       aria-busy={sending() ? 'true' : undefined}
-                      onClick={() => void answer('choose', { choice: o().id })}
+                      onClick={() => choose({ choice: o().id })}
                     >
                       {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
                     </void-button>
@@ -376,6 +418,9 @@ export function QuestionCard(props: QuestionCardProps) {
               )}
             </Show>
           </Show>
+          <span class="sf-visually-hidden" aria-live="polite">
+            {live()}
+          </span>
           <Show when={allowed() && error()}>
             <span class="sf-gallery-actions__error" role="alert">
               {error()}
@@ -635,7 +680,8 @@ export function QuestionCard(props: QuestionCardProps) {
             insertTimestamp(nativeInput(cardField()), fieldTouched, undefined, cardSel);
             return;
           }
-          void answer(detail.name, detail.context ?? {});
+          if (detail.name === 'choose') choose(detail.context ?? {});
+          else void answer(detail.name, detail.context ?? {});
         });
         // Typing in the note: kept as a draft, and what the viewer's field shows.
         const typed = (e: Event) => {
@@ -742,9 +788,106 @@ export function QuestionCard(props: QuestionCardProps) {
   // action dispatched before then (a double click) must still be refused.
   let answering = false;
 
+  // A one-tap answer (an option's button) is held for UNDO_MS first: nothing is sent if it is undone, or if the card
+  // goes away. Not reactive, for the same reason as `answering`.
+  let held: { context: Record<string, unknown>; timer: ReturnType<typeof setTimeout>; from: HTMLElement | null } | undefined;
+  const waitingText = () => {
+    const id = waiting();
+    return id === null ? '' : describeAnswer(props.prompt, { choices: [id] } as PromptResponse);
+  };
+  const focused = () => (root.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
+  const openViewer = () => root.querySelector<HTMLDialogElement>('dialog.void-lightbox-viewer[open]');
+
+  /** An option was pressed: shows it with Undo, and sends it when the time is up. */
+  function choose(context: Record<string, unknown>): void {
+    if (held || answering || !interactive() || checklist() || props.messageId == null || !props.onAnswer) return;
+    const req = answerFromAction(props.prompt, 'choose', context);
+    if ('error' in req) {
+      setError(req.error);
+      return;
+    }
+    setError('');
+    const timer = setTimeout(() => {
+      // Still mounted but no longer shown: as if the reader had left.
+      if (root.checkVisibility?.() === false) release();
+      else sendNow();
+    }, UNDO_MS);
+    held = { context, timer, from: focused()?.closest<HTMLElement>('void-button') ?? null };
+    setWaiting(req.choices![0]!);
+    setLive(`Answering: ${describeAnswer(props.prompt, { choices: req.choices } as PromptResponse)}. Undo within ${UNDO_MS / 1000} seconds.`);
+  }
+  /** Ends the wait without sending; returns what was held. */
+  function release(said = ''): typeof held {
+    const was = held;
+    if (!was) return undefined;
+    clearTimeout(was.timer);
+    held = undefined;
+    setWaiting(null);
+    setLive(said);
+    return was;
+  }
+  function sendNow(): void {
+    keepCardFocus();
+    const was = release();
+    if (was) void answer('choose', was.context);
+  }
+  function undo(): void {
+    keepCardFocus();
+    const was = release('Answer undone. Nothing was sent.');
+    // Back to the option it came from, once its button is enabled again.
+    requestAnimationFrame(() => {
+      if (held || !root.isConnected) return;
+      const back = was?.from?.isConnected ? was.from : openViewer()?.querySelector<HTMLElement>('.sf-gallery-actions void-button');
+      back?.focus({ preventScroll: true });
+    });
+  }
+  /** Before the focused Undo or Send now goes: focus stays in the viewer, or on the card. */
+  function keepCardFocus(): void {
+    if (keepViewerFocus(true) || !focused()?.closest('[data-question-waiting]')) return;
+    // Only while it holds focus: a press on the card's text must not focus it.
+    root.tabIndex = -1;
+    root.addEventListener('blur', () => root.removeAttribute('tabindex'), { once: true });
+    root.focus({ preventScroll: true });
+  }
+  createEffect(
+    () => waiting(),
+    (id) => {
+      if (id === null) return;
+      const undoButton = (openViewer() ?? root.querySelector(':scope > [data-question-waiting]'))?.querySelector<SurfaceElement>('[data-undo]');
+      void Promise.resolve(undoButton?.updateComplete).then(() => {
+        if (held) undoButton?.focus({ preventScroll: true });
+      });
+    },
+  );
+  // Answered elsewhere, or no longer this person's to answer: the held answer is dropped.
+  createEffect(
+    () => interactive(),
+    (open) => {
+      if (open || !held) return;
+      keepCardFocus();
+      release('Your answer was not sent.');
+    },
+  );
+  onSettled(() => {
+    const stopGuard = guardTaps(root, ANSWER_CONTROLS);
+    const left = () => {
+      if (document.visibilityState === 'hidden') release();
+    };
+    const gone = () => void release();
+    document.addEventListener('visibilitychange', left);
+    window.addEventListener('pagehide', gone);
+    return () => {
+      stopGuard();
+      document.removeEventListener('visibilitychange', left);
+      window.removeEventListener('pagehide', gone);
+      if (held) clearTimeout(held.timer);
+      held = undefined;
+    };
+  });
+
   async function answer(name: string, context: Record<string, unknown>): Promise<void> {
     // Checked and set before anything waits: a double click sends once.
-    if (answering || !interactive() || props.messageId == null || !props.onAnswer) return;
+    if (answering || held || !interactive() || props.messageId == null || !props.onAnswer) return;
     if (checklist() && name !== 'other') return;
     const req = answerFromAction(props.prompt, name, context);
     if ('error' in req) {
@@ -776,6 +919,7 @@ export function QuestionCard(props: QuestionCardProps) {
         }
       } else {
         if (res?.response) setWon(res.response);
+        if (name === 'choose' && !res?.conflict) setLive('Your answer was sent.');
         if (res?.conflict) setError(res.response?.withdrawn ? 'This question was withdrawn, so your answer was not sent.' : 'Someone else answered first.');
         // Only this person's own accepted answer clears the note; after a conflict it stays, shown as not sent.
         if (res?.response && !res.conflict) {
@@ -820,7 +964,12 @@ export function QuestionCard(props: QuestionCardProps) {
       // The note's Send is the last button (an option is drawn "A: Send", and the options come first).
       const sends = [...root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')].filter((b) => b.textContent?.trim() === 'Send');
       const send = sends[sends.length - 1];
-      if (send) send.disabled = limit().over;
+      if (send) send.disabled = limit().over || waiting() !== null;
+      // While an answer waits for its Undo time, nothing else on the card answers.
+      if (props.prompt.mode === 'multi' || checklist()) continue;
+      for (const c of root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button, void-textarea')) {
+        if (c !== send && !c.closest('[data-attachment]')) c.disabled = waiting() !== null;
+      }
     }
     if (!checklist()) return;
     for (const root of roots) {
@@ -830,7 +979,7 @@ export function QuestionCard(props: QuestionCardProps) {
     }
   }
   createEffect(
-    () => ({ i: interactive(), p: pending(), o: limit().over }),
+    () => ({ i: interactive(), p: pending(), o: limit().over, w: waiting() }),
     () => syncDisabled(),
   );
   /** Puts a box back to the stored state (a refused or failed tick). */
@@ -871,6 +1020,7 @@ export function QuestionCard(props: QuestionCardProps) {
 
   return (
     <div
+      ref={root}
       class={[
         'sf-question',
         {
@@ -881,11 +1031,17 @@ export function QuestionCard(props: QuestionCardProps) {
           'sf-question--checklist': checklist(),
         },
       ]}
-      data-question-state={response() ? lockedState() : allowed() ? (sending() ? 'sending' : 'open') : 'readonly'}
+      data-question-state={response() ? lockedState() : allowed() ? (sending() ? 'sending' : waiting() ? 'waiting' : 'open') : 'readonly'}
       aria-busy={sending() ? 'true' : undefined}
     >
       <Show when={!ready() || failed()}>{props.fallback}</Show>
       <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`${checklist() ? 'Checklist' : 'Question'}: ${props.prompt.question}`} />
+      <Show when={waiting() && !response()}>
+        <WaitingAnswer />
+      </Show>
+      <span class="sf-visually-hidden" aria-live="polite" data-question-live>
+        {live()}
+      </span>
       <Show when={ready() && !failed()}>
         <Show when={checklist() && !response()}>
           <p class="sf-question__note sf-question__progress" role="status" data-checklist-progress>

@@ -8,6 +8,9 @@ import type {
   Channel,
   NotifyLevel,
   ChannelRenamed,
+  ChannelUpdated,
+  ChannelTeam,
+  ChannelTeamResult,
   ChannelAliasesUpdated,
   ChannelArchived,
   ChannelStarred,
@@ -233,6 +236,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "channel.renamed":
             this.emit("channel.renamed", toCamel<ChannelRenamed>(env.d));
+            break;
+          case "channel.updated":
+            this.emit("channel.updated", toCamel<ChannelUpdated>(env.d));
             break;
           case "channel.aliases":
             this.emit("channel.aliases", toCamel<ChannelAliasesUpdated>(env.d));
@@ -521,6 +527,18 @@ export class SharkfinClient extends Emitter {
     await this.request("channel_rename", { channel, name });
   }
 
+  /** Makes a channel (name or UUID) public or private. */
+  async setChannelPublic(channel: string, isPublic: boolean): Promise<ChannelUpdated> {
+    const data = (await this.request("channel_set_visibility", { channel, public: isPublic })) as unknown;
+    return toCamel<ChannelUpdated>(data);
+  }
+
+  /** Groups a channel (name or UUID) under a team, or under none with "". Changes no access. */
+  async setChannelTeam(channel: string, teamSlug: string): Promise<ChannelTeamResult> {
+    const data = (await this.request("channel_set_team", { channel, team: teamSlug })) as unknown;
+    return toCamel<ChannelTeamResult>(data);
+  }
+
   async archiveChannel(channel: string): Promise<ChannelArchived> {
     const data = (await this.request("channel_archive", { channel })) as unknown;
     return toCamel<ChannelArchived>(data);
@@ -758,6 +776,12 @@ export class SharkfinClient extends Emitter {
   async capabilities(): Promise<string[]> {
     const data = (await this.request("capabilities")) as { permissions: string[] };
     return data.permissions;
+  }
+
+  /** The teams the signed-in person is in. Empty when the server has no teams. */
+  async myTeams(): Promise<ChannelTeam[]> {
+    const data = (await this.request("capabilities")) as { teams?: ChannelTeam[] };
+    return data.teams ?? [];
   }
 
   // --- Settings ---

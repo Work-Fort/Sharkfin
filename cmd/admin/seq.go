@@ -27,7 +27,7 @@ at cutover and feed it to "rewrite-text" to rewrite Hive and Flow references.`,
 			if cmd.Flags().Changed("max-id") && maxID <= 0 {
 				return errors.New("--max-id must be positive")
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -76,7 +76,7 @@ guard so a second apply is refused unless --force.`,
 			if maxID <= 0 {
 				return errors.New("--max-id is required and must be positive")
 			}
-			s, err := openStore()
+			s, err := openStore(cmd)
 			if err != nil {
 				return err
 			}

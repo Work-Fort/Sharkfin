@@ -54,6 +54,12 @@ function act(el: HTMLElement, name: string, context: Record<string, unknown>) {
   );
 }
 
+/** Skips the Undo time of a one-tap answer, from the card's Send now or the one in `scope`. */
+function sendNow(el: HTMLElement, scope = '.sf-question > .sf-question__waiting') {
+  flush();
+  [...el.querySelectorAll<HTMLElement>(`${scope} void-button`)].find((b) => b.textContent!.trim() === 'Send now')!.click();
+}
+
 describe('QuestionCard', () => {
   it('mounts a strict surface without password fields', async () => {
     const el = await mount({ onAnswer: vi.fn() });
@@ -70,6 +76,8 @@ describe('QuestionCard', () => {
     const el = await mount({ onAnswer: onAnswer as never });
     act(el, 'choose', { choice: 'A' });
     act(el, 'choose', { choice: 'A' });
+    expect(onAnswer).not.toHaveBeenCalled();
+    sendNow(el);
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
     expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('sending');
@@ -93,6 +101,7 @@ describe('QuestionCard', () => {
     } finally {
       document.removeEventListener('sf-test-both', both);
     }
+    sendNow(el);
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
   });
@@ -101,9 +110,11 @@ describe('QuestionCard', () => {
     const onAnswer = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
     const el = await mount({ onAnswer });
     act(el, 'choose', { choice: 'B' });
+    sendNow(el);
     await new Promise((r) => setTimeout(r, 0));
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('offline');
     act(el, 'choose', { choice: 'B' });
+    sendNow(el);
     expect(onAnswer).toHaveBeenCalledTimes(2);
   });
 
@@ -111,6 +122,7 @@ describe('QuestionCard', () => {
     const won: PromptResponse = { messageId: 7, responder: 'ann', choices: ['B'], respondedAt: '2026-12-16T12:00:00Z' };
     const el = await mount({ onAnswer: vi.fn().mockResolvedValue({ response: won, conflict: true }) });
     act(el, 'choose', { choice: 'A' });
+    sendNow(el);
     await new Promise((r) => setTimeout(r, 0));
     expect(el.textContent).toContain('Answered by @ann');
     expect(el.textContent).toContain('Someone else answered first.');
@@ -145,10 +157,32 @@ describe('QuestionCard', () => {
   it('a late answer to a withdrawn question shows the withdrawal', async () => {
     const el = await mount({ onAnswer: vi.fn().mockResolvedValue({ response: withdrawal, conflict: true }) });
     act(el, 'choose', { choice: 'A' });
+    sendNow(el);
     await new Promise((r) => setTimeout(r, 0));
     expect(el.textContent).toContain('Withdrawn by @ann');
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('This question was withdrawn');
     expect(el.textContent).not.toContain('Someone else answered first.');
+  });
+
+  it('a withdrawal drops an answer that waits to be sent', async () => {
+    const onAnswer = vi.fn();
+    const [responses, setResponses] = createSignal<PromptResponse[]>([]);
+    const el = await mount({ onAnswer, get responses() { return responses(); } });
+    const state = () => el.querySelector('.sf-question')?.getAttribute('data-question-state');
+    vi.useFakeTimers();
+    try {
+      act(el, 'choose', { choice: 'A' });
+      flush();
+      expect(state()).toBe('waiting');
+      setResponses([withdrawal]);
+      flush();
+      expect(state()).toBe('withdrawn');
+      expect(el.querySelector('[data-question-waiting]')).toBeNull();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(onAnswer).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is read-only with who it is for when the viewer may not answer', async () => {
@@ -617,6 +651,7 @@ describe('QuestionCard Markdown', () => {
     expect(b.querySelector('.sf-channel-ref')?.textContent).toBe('#general');
     // Clicking the formatted text inside the button chooses the option.
     (a.querySelector('code') as HTMLElement).click();
+    sendNow(el);
     await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] }));
   });
 
@@ -739,6 +774,8 @@ describe('QuestionCard gallery actions', () => {
     expect(button(bar(el, 'p2'), 'Select B')).toBeDefined();
     select.click();
     select.click();
+    expect(onAnswer).not.toHaveBeenCalled();
+    sendNow(el, '[data-attachment="p1"]');
     expect(onAnswer).toHaveBeenCalledTimes(1);
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
     flush();
@@ -765,13 +802,18 @@ describe('QuestionCard gallery actions', () => {
     close.className = 'void-lightbox-viewer-close';
     dlg.append(close, bar(el, 'p1'));
     // Inside the card, as Voidable's viewer is (inside the option's <void-image>).
-    el.append(dlg);
+    el.querySelector('.sf-question')!.append(dlg);
     try {
       const select = button(dlg, 'Select A')!;
       select.tabIndex = 0;
       select.focus();
       expect(document.activeElement).toBe(select);
       select.click();
+      flush();
+      await tick();
+      // Undo has focus while the answer waits, inside the viewer.
+      expect(document.activeElement?.textContent?.trim()).toBe('Undo');
+      sendNow(el, 'dialog');
       expect(onAnswer).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(close);
       await tick();
@@ -789,10 +831,12 @@ describe('QuestionCard gallery actions', () => {
     const el = await mount({ prompt: single, attachments: files, onAnswer });
     await vi.waitFor(() => expect(button(bar(el, 'p1'), 'Select A')).toBeDefined());
     button(bar(el, 'p1'), 'Select A')!.click();
+    sendNow(el, '[data-attachment="p1"]');
     await tick();
     flush();
     expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toContain('offline');
     button(bar(el, 'p1'), 'Select A')!.click();
+    sendNow(el, '[data-attachment="p1"]');
     await tick();
     flush();
     expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toBe('Someone else answered first.');
@@ -876,6 +920,7 @@ describe('QuestionCard gallery actions', () => {
     await vi.waitFor(() => expect(bar(el, 'cut')).not.toBeNull());
     expect(bar(el, 'cut').textContent).toContain('Review this cut');
     button(bar(el, 'cut'), 'Approve')!.click();
+    sendNow(el, '[data-attachment="cut"]');
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
   });
 
@@ -893,6 +938,7 @@ describe('QuestionCard gallery actions', () => {
     await vi.waitFor(() => expect(bar(el, 'v1')).not.toBeNull());
     expect(bar(el, 'v1').tagName.toLowerCase()).toBe('void-player-caption');
     button(bar(el, 'v1'), 'Select A')!.click();
+    sendNow(el, '[data-attachment="v1"]');
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
   });
 });

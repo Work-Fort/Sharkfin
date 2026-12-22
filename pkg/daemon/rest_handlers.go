@@ -264,24 +264,25 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // channelResp is the metadata-only JSON shape of a channel shared by
 // GET /api/v1/channels and GET /api/v1/channels/{channel}.
 type channelResp struct {
-	ID          int64    `json:"id"`
-	UUID        string   `json:"uuid"`
-	Name        string   `json:"name"`
-	DisplayName string   `json:"display_name,omitempty"`
-	ParentID    *int64   `json:"parent_id,omitempty"`
-	ParentUUID  string   `json:"parent_uuid,omitempty"`
-	ParentName  string   `json:"parent_name,omitempty"`
-	Public      bool     `json:"public"`
-	Member      bool     `json:"member"`
-	NotifyLevel string   `json:"notify_level,omitempty"`
-	Archived    bool     `json:"archived"`
-	ArchivedAt  string   `json:"archived_at,omitempty"`
-	ArchivedBy  string   `json:"archived_by,omitempty"`
-	Starred     bool     `json:"starred,omitempty"`
-	Aliases     []string `json:"aliases,omitempty"`
+	ID          int64        `json:"id"`
+	UUID        string       `json:"uuid"`
+	Name        string       `json:"name"`
+	DisplayName string       `json:"display_name,omitempty"`
+	ParentID    *int64       `json:"parent_id,omitempty"`
+	ParentUUID  string       `json:"parent_uuid,omitempty"`
+	ParentName  string       `json:"parent_name,omitempty"`
+	Public      bool         `json:"public"`
+	Member      bool         `json:"member"`
+	NotifyLevel string       `json:"notify_level,omitempty"`
+	Archived    bool         `json:"archived"`
+	ArchivedAt  string       `json:"archived_at,omitempty"`
+	ArchivedBy  string       `json:"archived_by,omitempty"`
+	Starred     bool         `json:"starred,omitempty"`
+	Aliases     []string     `json:"aliases,omitempty"`
+	Team        *channelTeam `json:"team,omitempty"`
 }
 
-func newChannelResp(ch domain.ChannelWithMembership) channelResp {
+func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
 	nl := ""
 	if ch.Member {
 		nl = ch.NotifyLevel
@@ -301,6 +302,7 @@ func newChannelResp(ch domain.ChannelWithMembership) channelResp {
 		ArchivedBy:  ch.ArchivedBy,
 		Starred:     ch.Starred,
 		Aliases:     ch.Aliases,
+		Team:        view.team(ch.TeamID),
 	}
 	if ch.ArchivedAt != nil {
 		item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -326,6 +328,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	out := []channelResp{}
+	view := newTeamView(h.teams, h.policy, caller)
 	for _, ch := range channels {
 		if ch.IsArchived() && !includeArchived {
 			continue
@@ -338,7 +341,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		item := newChannelResp(ch)
+		item := newChannelResp(ch, view)
 		out = append(out, item)
 	}
 	if out == nil {
@@ -369,6 +372,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		Public  *bool    `json:"public"`
 		Parent  string   `json:"parent"`
 		Members []string `json:"members"`
+		Team    string   `json:"team"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
@@ -379,7 +383,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 	if publicSet {
 		public = *req.Public
 	}
-	res, err := executeChannelCreate(h.store, h.policy, caller, identity, req.Name, public, publicSet, req.Parent, req.Members)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.Name, public, publicSet, req.Parent, req.Members, req.Team)
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -463,25 +467,53 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 		Member:      isMember,
 		NotifyLevel: notifyLevel,
 		Starred:     starred,
-	}))
+	}, newTeamView(h.teams, h.policy, caller)))
 }
 
 // --- PATCH /api/v1/channels/{channel} ---
 
-func (h *RESTHandler) handleRenameChannel(w http.ResponseWriter, r *http.Request) {
+// handleUpdateChannel renames a channel ({"name": ...}), changes its visibility
+// ({"public": true|false}) or groups it under a team ({"team": "<slug>"}, "" for
+// none), one change per request. The team never changes who has access.
+func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name   *string `json:"name"`
+		Public *bool   `json:"public"`
+		Team   *string `json:"team"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Name)
+	changes := 0
+	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil} {
+		if set {
+			changes++
+		}
+	}
+	if changes > 1 {
+		http.Error(w, "change name, public and team in separate requests", http.StatusBadRequest)
+		return
+	}
+	var res any
+	var err error
+	switch {
+	case req.Public != nil:
+		res, err = executeChannelVisibility(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Public)
+	case req.Team != nil:
+		res, err = executeChannelTeam(h.store, h.hub, h.policy, h.teams, caller, identity.Username, r.PathValue("channel"), req.Team)
+	default:
+		name := ""
+		if req.Name != nil {
+			name = *req.Name
+		}
+		res, err = executeChannelRename(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), name)
+	}
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)

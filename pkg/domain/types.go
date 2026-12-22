@@ -243,6 +243,9 @@ type Channel struct {
 	CreatedAt   time.Time
 	ArchivedAt  *time.Time
 	ArchivedBy  string
+	// TeamID is the Hive team the channel is grouped under, or "". Sub-channels
+	// have their parent's. It never decides who may use the channel.
+	TeamID string
 	// Aliases are prior names (lowercase, sorted) that still resolve to this
 	// channel so historical #name and #name#seq links keep working.
 	Aliases []string
@@ -533,6 +536,7 @@ const (
 	// adds or removes an alias.
 	EventChannelAliases    = "channel.aliases"
 	EventChannelArchived   = "channel.archived"
+	EventChannelUpdated    = "channel.updated"
 	EventReadCursorUpdated = "read_cursor.updated"
 	EventReactionAdded     = "reaction.added"
 	EventReactionRemoved   = "reaction.removed"

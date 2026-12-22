@@ -279,6 +279,7 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 
   await card(page).getByRole('button', { name: 'B: Tall', exact: true }).click();
+  await card(page).getByRole('button', { name: 'Send now' }).click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).getByRole('status')).toContainText('B: Tall');
   await expect(grid.locator('void-player video')).toHaveCount(3);
@@ -814,6 +815,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     await setText(field, 'one\ntwo\nthree\nfour');
     await expect.poll(async () => (await fieldSize(field)).height).toBeGreaterThan(empty.height + empty.line);
     expect((await fieldSize(field)).scrolls, 'four lines all show').toBe(false);
+    await shot(page, `note-four-${name}`);
     await setText(field, LONG_NOTE);
     await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
     expect((await fieldSize(field)).height, 'capped at a few lines').toBeLessThan(empty.line * 8);
@@ -842,6 +844,9 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     const shown = await lightbox(page).locator('video').evaluate((v: HTMLVideoElement) => [v.getBoundingClientRect().height, v.videoHeight]);
     expect(shown[0], 'the video keeps its room').toBeGreaterThanOrEqual(shown[1]! - 1);
     await shot(page, `note-long-lightbox-${name}`, true);
+    await setText(viewer, 'one\ntwo\nthree\nfour');
+    await expect.poll(async () => (await fieldSize(viewer)).scrolls, 'four lines all show in the viewer').toBe(false);
+    await shot(page, `note-four-lightbox-${name}`, true);
   });
 }
 
@@ -874,3 +879,25 @@ for (const where of ['card', 'viewer'] as const) {
     await shot(page, `note-lines-answered-${where}`);
   });
 }
+
+test('while an answer waits in the viewer the note is off there and on the card, and Enter in it sends nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const channel = await askNote(page, 'Waiting with a note');
+  await open(page, channel);
+  await ready(card(page).locator('.sf-question__player void-player video'));
+  await card(page).getByRole('button', { name: /Expand/ }).click();
+  await expect(lightbox(page)).toBeVisible();
+  const note = lightbox(page).getByRole('textbox', { name: 'Notes' });
+  await setText(note, 'first\nsecond');
+  await lightbox(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await expect(note).toBeDisabled();
+  for (const name of ['Send', 'Insert timestamp']) await expect(lightbox(page).getByRole('button', { name, exact: true })).toBeDisabled();
+  await note.dispatchEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+  await lightbox(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(note).toBeEnabled();
+  expect((await fieldState(note)).value).toBe('first\nsecond');
+  const { messages } = await request('history', { channel }, tokens().answerer);
+  expect(messages, 'only the question').toHaveLength(1);
+});

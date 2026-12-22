@@ -93,6 +93,15 @@ export interface Channel {
   starred?: boolean;
   /** Former names (lowercase) that still resolve to this channel. */
   aliases?: string[];
+  /** Absent when the channel has no team or you may not see it. */
+  team?: ChannelTeam;
+}
+
+/** The team a channel is grouped under. It never gives or removes access. */
+export interface ChannelTeam {
+  id: string;
+  slug: string;
+  name: string;
 }
 
 /** Result of channel_star RPC, and payload of the channel.starred push. */
@@ -280,6 +289,24 @@ export interface ChannelRenamed {
   newName: string;
   /** The channel's alias list after the rename (newer daemons). */
   aliases?: string[];
+}
+
+/** Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team changed. */
+export interface ChannelUpdated {
+  id: number;
+  uuid: string;
+  name: string;
+  public: boolean;
+  /** Absent when the channel has no team or you may not see it. */
+  team?: ChannelTeam;
+}
+
+/** Result of channel_set_team. */
+export interface ChannelTeamResult {
+  id: number;
+  uuid: string;
+  name: string;
+  team?: ChannelTeam;
 }
 
 /** Payload of a channel.aliases broadcast: an admin added or removed an alias. */

@@ -59,6 +59,17 @@ type Channel struct {
 	Starred    bool   `json:"starred,omitempty"`
 	// Aliases are former names that still resolve to this channel.
 	Aliases []string `json:"aliases,omitempty"`
+	// Team is the team the channel is grouped under. Nil when it has none or
+	// you may not see it.
+	Team *ChannelTeam `json:"team,omitempty"`
+}
+
+// ChannelTeam is the team a channel is grouped under. It never gives or
+// removes access to the channel.
+type ChannelTeam struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
 }
 
 // Message represents a message in history or unread_messages responses.
@@ -165,6 +176,17 @@ type ChannelRenamedEvent struct {
 	NewName string `json:"new_name"`
 	// Aliases is the channel's alias list after the rename.
 	Aliases []string `json:"aliases,omitempty"`
+}
+
+// ChannelUpdatedEvent is the payload of a channel.updated server push, sent
+// when a channel becomes public or private or its team changes.
+type ChannelUpdatedEvent struct {
+	ID     int64  `json:"id"`
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Public bool   `json:"public"`
+	// Team is nil when the channel has none or you may not see it.
+	Team *ChannelTeam `json:"team,omitempty"`
 }
 
 // ChannelAliasesEvent is the payload of a channel.aliases server push, sent

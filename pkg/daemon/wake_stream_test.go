@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -528,13 +527,12 @@ func TestServerShutdownEndsWakeStreams(t *testing.T) {
 	flow, err := store.UpsertIdentity("sub-flow", "flow", "flow", "service", "user")
 	require.NoError(t, err)
 
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	require.NoError(t, err)
+	ln := listenLocal(t)
 	addr := ln.Addr().String()
-	require.NoError(t, ln.Close())
 
 	srv, err := NewServerWithConfig(t.Context(), ServerConfig{
 		Addr:        addr,
+		Listener:    ln,
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
@@ -542,7 +540,7 @@ func TestServerShutdownEndsWakeStreams(t *testing.T) {
 		OIDC:        &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
 	})
 	require.NoError(t, err)
-	go func() { _ = srv.Start() }()
+	startDaemon(t, srv)
 
 	token, _, err := auth.NewSessionManager(store, time.Hour).Create(flow.ID, "test", nil)
 	require.NoError(t, err)

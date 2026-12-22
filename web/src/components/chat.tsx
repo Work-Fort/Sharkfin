@@ -26,8 +26,11 @@ import { CommandCardRow } from './command-card';
 import { getCommandStore } from '../stores/commands';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
+import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { QuickSwitcher } from './quick-switcher';
-import { rankDms, sidebarChannelOrder, unreadLookup } from '../lib/channel-rank';
+import { rankDms, unreadLookup } from '../lib/channel-rank';
+import { teamChannelOrder } from '../lib/team-sections';
+import { recentTeams, steppingTo } from '../stores/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
 
 type FeedStore = ReturnType<typeof createFeedStore>;
@@ -154,6 +157,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [visibilityOpen, setVisibilityOpen] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   const [archiving, setArchiving] = createSignal(false);
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
@@ -482,6 +486,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         switcherOpen() ||
         inviteOpen() ||
         renameOpen() ||
+        visibilityOpen() ||
         archiveOpen() ||
         Boolean(document.querySelector('void-dialog[open], void-drawer[open], dialog[open]'));
       if (modalOpen) return;
@@ -490,7 +495,11 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Same order as the sidebar.
         const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...sidebarChannelOrder(channels.channels(), unreads)
+          ...teamChannelOrder(
+            channels.channels(),
+            { unreads, recent: recentTeams(), active: channels.activeChannel() },
+            new Set(channels.myTeams?.().map((t) => t.id)),
+          )
             .filter((c) => c.member || c.public)
             .map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
@@ -500,6 +509,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         const curIdx = navOrder.indexOf(channels.activeChannel());
         const delta = e.key === 'ArrowDown' ? 1 : -1;
         const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + navOrder.length) % navOrder.length;
+        steppingTo(navOrder[nextIdx]);
         channels.setActiveChannel(navOrder[nextIdx]);
         return;
       }
@@ -893,6 +903,15 @@ function ChatContent(props: { route?: string; username?: string }) {
     setRenameOpen(false);
   }
 
+  async function handleVisibility(isPublic: boolean) {
+    const cur = channels.activeChannel();
+    const ref = activeChannelObj()?.uuid || cur;
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().setChannelPublic(ref, isPublic);
+    setVisibilityOpen(false);
+  }
+
   async function handleArchiveConfirm() {
     const cur = channels.activeChannel();
     const uuid = activeChannelObj()?.uuid;
@@ -981,6 +1000,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
+          onChangeVisibility={() => setVisibilityOpen(true)}
           onArchive={() => setArchiveOpen(true)}
           onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
@@ -1143,6 +1163,13 @@ function ChatContent(props: { route?: string; username?: string }) {
           uuid={activeChannelObj()?.uuid}
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
+        />
+        <ChannelVisibilityDialog
+          open={visibilityOpen()}
+          channel={channels.activeChannel()}
+          isPublic={Boolean(activeChannelObj()?.public)}
+          onConfirm={handleVisibility}
+          onClose={() => setVisibilityOpen(false)}
         />
         <void-dialog size="sm" open={archiveOpen() || undefined}
           ref={voidEvents('void-dialog', { 'void-close': () => setArchiveOpen(false) })}

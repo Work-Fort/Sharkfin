@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createEffect, createSignal, createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
   channelShortName,
   loadCollapsedParents,
-  rollupSubchannelUnreads,
   saveCollapsedParents,
+  type ChannelTreeNode,
 } from '../lib/channel-tree';
 import { initialsFor } from '../lib/date';
 import { titleWhenCutOff } from '../lib/cut-off-title';
@@ -22,10 +22,15 @@ import {
   unreadLookup,
   unstarredChannelTree,
 } from '../lib/channel-rank';
+import { hasSeveralTeams, sumCounts, teamKeyOf } from '../lib/team-sections';
+import { showSectionOf } from '../stores/team-sections';
 import { voidEvents } from '../lib/void-events';
+import { Chevron, CountBadges, TeamSections } from './team-sections';
 
 interface SidebarProps {
   channels: Channel[];
+  /** The teams the person is in, listed before other teams. */
+  myTeams?: ChannelTeam[];
   dms: DM[];
   unreads: UnreadCount[];
   users: User[];
@@ -83,8 +88,45 @@ export function ChannelSidebar(props: SidebarProps) {
   // The highlighted conversation row; none while the Latest feed is shown.
   const selectedChannel = () => (props.latestFeedActive ? '' : props.activeChannel);
 
-  const unreadFor = (channel: string) =>
-    props.unreads.find((u) => u.channel === channel);
+  // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
+  // was in view already, and reading it can move its row far down: the list stays with the user then.
+  let navEl: HTMLElement | undefined;
+  let pickedHere = '';
+  createEffect(
+    () => {
+      const name = selectedChannel();
+      const listed = props.channels.some((c) => c.name === name) || props.dms.some((d) => d.channel === name);
+      return listed ? name : '';
+    },
+    (name) => {
+      const picked = pickedHere;
+      pickedHere = '';
+      if (!name || name === picked) return;
+      // Next frame: its tab is showing by then, and its row has moved to where read conversations go.
+      const frame = requestAnimationFrame(() => {
+        navEl?.querySelector('.sf-channel-item[selected], .sf-dm-item[selected]')?.scrollIntoView?.({ block: 'nearest' });
+      });
+      return () => cancelAnimationFrame(frame);
+    },
+  );
+  function pick(channel: string) {
+    if (channel !== selectedChannel()) pickedHere = channel;
+    props.onSelectChannel(channel);
+  }
+
+  // Opening a channel, from here or by link or quick switcher, opens its team's section.
+  createEffect(
+    () => {
+      const ch = props.channels.find((c) => c.name === selectedChannel());
+      return ch ? { ref: ch.uuid ?? ch.name, name: ch.name, key: teamKeyOf(ch) } : null;
+    },
+    (current) => {
+      if (current) showSectionOf(current.ref, current.name, current.key);
+    },
+  );
+
+  const unreadMap = createMemo(() => unreadLookup(props.unreads));
+  const unreadFor = (channel: string) => unreadMap().get(channel);
 
   const channelTabUnreads = createMemo(() => {
     let unread = 0;
@@ -118,13 +160,15 @@ export function ChannelSidebar(props: SidebarProps) {
   const userStatus = (username: string) =>
     props.users.find((u) => u.username === username);
 
-  const unreadMap = createMemo(() => unreadLookup(props.unreads));
+  const severalTeams = createMemo(() => hasSeveralTeams(props.channels));
   // Built and ranked separately: unread changes then only reorder the same nodes.
   // Starred channels have a section of their own and are left out of the tree.
   const starredChannels = createMemo(() =>
     rankStarredChannels(props.channels, unreadMap(), searchTerm()),
   );
-  const channelTree = createMemo(() => unstarredChannelTree(props.channels, searchTerm()));
+  const channelTree = createMemo(() =>
+    severalTeams() ? [] : unstarredChannelTree(props.channels, searchTerm()),
+  );
   const rankedTree = createMemo(() => rankChannelTree(channelTree(), unreadMap()));
 
   function toggleParentCollapsed(parentName: string) {
@@ -142,7 +186,7 @@ export function ChannelSidebar(props: SidebarProps) {
 
   function handleSelectOrJoin(ch: Channel) {
     if (ch.member || ch.public) {
-      props.onSelectChannel(ch.name);
+      pick(ch.name);
     } else if (canJoinChannel()) {
       props.onJoinChannel?.(ch.name);
     }
@@ -239,6 +283,59 @@ export function ChannelSidebar(props: SidebarProps) {
     );
   };
 
+  /** A top-level channel with its sub-channels, the same in the plain list and in a team's section. */
+  const renderNode = (node: ChannelTreeNode) => {
+    const ch = node.channel;
+    const hasChildren = node.children.length > 0;
+    const hasActiveChild = createMemo(() =>
+      node.children.some((c) => c.name === selectedChannel()),
+    );
+    const isExpanded = createMemo(
+      () =>
+        hasChildren &&
+        (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
+    );
+    const rankedChildren = createMemo(() => rankChildren(node.children, unreadMap()));
+    const childRollup = createMemo(() => sumCounts(node.children, unreadMap()));
+
+    const chevron = (
+      <Show when={hasChildren}>
+        <Chevron
+          expanded={isExpanded()}
+          label={`sub-channels for #${ch.name}`}
+          onToggle={() => toggleParentCollapsed(ch.name)}
+        />
+      </Show>
+    );
+    const rollup = (
+      <Show when={hasChildren && !isExpanded()}>
+        <CountBadges counts={childRollup()} where="in sub-channels" />
+      </Show>
+    );
+
+    return (
+      <>
+        {/* Top-level rows show the full name, so an orphaned sub-channel keeps its context. */}
+        {renderChannelRow(ch, {
+          label: ch.name,
+          class: hasChildren ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item',
+          before: chevron,
+          after: rollup,
+        })}
+        <Show when={isExpanded()}>
+          <For each={rankedChildren()}>
+            {(child) =>
+              renderChannelRow(child, {
+                label: channelShortName(child),
+                class: 'sf-channel-item sf-channel-item--child',
+              })
+            }
+          </For>
+        </Show>
+      </>
+    );
+  };
+
   const renderActionButtons = () => (
     <>
       <Show when={props.onMarkAllRead}>
@@ -302,7 +399,7 @@ export function ChannelSidebar(props: SidebarProps) {
   );
 
   return (
-    <nav class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
+    <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
       <void-stack gap="inside">
         <Show
           when={!props.hideTitle}
@@ -409,113 +506,28 @@ export function ChannelSidebar(props: SidebarProps) {
                 when={canChannelList()}
                 fallback={<div class="sf-muted">No channel access</div>}
               >
-                <div class="sf-sidebar__section" data-section="channels">
-                  <div class="sf-sidebar__section-head">
-                    <h3>Channels</h3>
-                  </div>
-                  <void-list aria-label="Channels">
-                    <For each={rankedTree()}>
-                      {(node) => {
-                        const ch = node.channel;
-                        const hasChildren = node.children.length > 0;
-                        const hasActiveChild = createMemo(() =>
-                          node.children.some((c) => c.name === selectedChannel()),
-                        );
-                        const isExpanded = createMemo(
-                          () =>
-                            hasChildren &&
-                            (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
-                        );
-                        const rankedChildren = createMemo(() => rankChildren(node.children, unreadMap()));
-                        const childRollup = createMemo(() =>
-                          rollupSubchannelUnreads(node.children, props.unreads),
-                        );
-
-                        const chevron = (
-                          <Show when={hasChildren}>
-                            <void-button
-                              size="sm"
-                              variant="ghost"
-                              class="sf-channel__chevron"
-                              aria-expanded={isExpanded() ? 'true' : 'false'}
-                              aria-label={`${isExpanded() ? 'Collapse' : 'Expand'} sub-channels for #${ch.name}`}
-                              ref={[
-                                stopNativeClick,
-                                voidEvents('void-button', {
-                                  'void-click': (e) => {
-                                    e.stopPropagation();
-                                    toggleParentCollapsed(ch.name);
-                                  },
-                                }),
-                              ]}
-                            >
-                              {/* Drawn rather than '▾'/'▸', which some UI fonts lack (an empty box). */}
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d={isExpanded() ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} />
-                              </svg>
-                            </void-button>
-                          </Show>
-                        );
-
-                        const rollup = (
-                          <>
-                            <Show when={hasChildren && !isExpanded() && childRollup().mentionCount > 0}>
-                              <void-badge
-                                size="sm"
-                                color="error"
-                                variant="outline"
-                                role="status"
-                                title="Mentions in sub-channels"
-                              >
-                                @{childRollup().mentionCount}
-                              </void-badge>
-                            </Show>
-                            <Show
-                              when={
-                                hasChildren &&
-                                !isExpanded() &&
-                                childRollup().mentionCount === 0 &&
-                                childRollup().unreadCount > 0
-                              }
-                            >
-                              <void-badge
-                                size="sm"
-                                color="info"
-                                variant="outline"
-                                role="status"
-                                title="Unread in sub-channels"
-                              >
-                                {childRollup().unreadCount}
-                              </void-badge>
-                            </Show>
-                          </>
-                        );
-
-                        return (
-                          <>
-                            {/* Top-level rows show the full name, so an orphaned sub-channel keeps its context. */}
-                            {renderChannelRow(ch, {
-                              label: ch.name,
-                              class: hasChildren ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item',
-                              before: chevron,
-                              after: rollup,
-                            })}
-                            <Show when={isExpanded()}>
-                              <For each={rankedChildren()}>
-                                {(child) =>
-                                  renderChannelRow(child, {
-                                    label: channelShortName(child),
-                                    class: 'sf-channel-item sf-channel-item--child',
-                                  })
-                                }
-                              </For>
-                            </Show>
-                          </>
-                        );
-                      }}
-                    </For>
-                  </void-list>
-                </div>
+                <Show
+                  when={severalTeams()}
+                  fallback={
+                    <div class="sf-sidebar__section" data-section="channels">
+                      <div class="sf-sidebar__section-head">
+                        <h3>Channels</h3>
+                      </div>
+                      <void-list aria-label="Channels">
+                        <For each={rankedTree()}>{renderNode}</For>
+                      </void-list>
+                    </div>
+                  }
+                >
+                  <TeamSections
+                    channels={props.channels}
+                    myTeams={props.myTeams ?? []}
+                    unreads={unreadMap()}
+                    activeChannel={selectedChannel()}
+                    searchTerm={searchTerm()}
+                    renderNode={renderNode}
+                  />
+                </Show>
               </Show>
             </div>
           </void-tabs-content>
@@ -553,7 +565,7 @@ export function ChannelSidebar(props: SidebarProps) {
                           ref={voidEvents('void-list-item', {
                             'void-click': (e) => {
                               if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
-                              props.onSelectChannel(dm.channel);
+                              pick(dm.channel);
                             },
                           })}
                         >

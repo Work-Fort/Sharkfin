@@ -185,6 +185,22 @@ func LoadConfig() error {
 	return nil
 }
 
+// DatabaseDSN returns the database a command should open: its own --db flag,
+// then SHARKFIN_DB, then "db" in the config file, then the default SQLite file.
+//
+// Do not bind --db to viper. Several commands have the flag, and viper keeps
+// one binding per key, so the command bound last would hide the others' flags.
+func DatabaseDSN(flags *pflag.FlagSet) string {
+	dsn := viper.GetString("db")
+	if f := flags.Lookup("db"); f != nil && f.Changed {
+		dsn = f.Value.String()
+	}
+	if dsn == "" {
+		dsn = filepath.Join(GlobalPaths.StateDir, "sharkfin.db")
+	}
+	return dsn
+}
+
 // BindFlags binds cobra flags to viper.
 func BindFlags(flags *pflag.FlagSet) error {
 	flagsToBind := []string{"daemon", "identity", "log-level"}

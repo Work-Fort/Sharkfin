@@ -36,11 +36,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			addr := viper.GetString("daemon")
 
-			dsn := viper.GetString("db")
-			if dsn == "" {
-				dsn = filepath.Join(config.GlobalPaths.StateDir, "sharkfin.db")
-			}
-			store, err := infra.Open(dsn)
+			store, err := infra.Open(config.DatabaseDSN(cmd.Flags()))
 			if err != nil {
 				return fmt.Errorf("open database: %w", err)
 			}
@@ -308,7 +304,6 @@ func NewDaemonCmd(version string) *cobra.Command {
 		def  string
 		desc string
 	}{
-		{"db", "", "Database DSN (postgres://... or path to SQLite file)"},
 		{"webhook-url", "", "URL to POST webhook notifications to on mentions and DMs"},
 		{"passport-url", "", "Legacy Passport identity provider URL (optional if OIDC or mTLS is set)"},
 		{"ui-dir", "", "Directory containing built web UI assets (optional)"},
@@ -349,6 +344,9 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"bootstrap-super-admin", "", "Comma-separated IdP sub UUIDs, sub:<id>, mtls:<name>, or usernames guaranteed super_admin"},
 	}
 	flags = append(flags, mediaFlags...)
+
+	// Not bound to viper: other commands have their own --db (see config.DatabaseDSN).
+	cmd.Flags().String("db", "", "Database DSN (postgres://... or path to SQLite file)")
 	for _, f := range flags {
 		cmd.Flags().String(f.name, f.def, f.desc)
 		_ = viper.BindPFlag(f.name, cmd.Flags().Lookup(f.name))
