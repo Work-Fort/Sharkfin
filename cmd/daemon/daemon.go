@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -199,6 +200,14 @@ func NewDaemonCmd(version string) *cobra.Command {
 			if err := webhookTLS.Validate(); err != nil {
 				return fmt.Errorf("--webhook-client-cert/--webhook-client-key: %w", err)
 			}
+			authRateLimit, err := strconv.Atoi(viper.GetString("auth-rate-limit"))
+			if err != nil || authRateLimit < 0 {
+				return fmt.Errorf("invalid auth-rate-limit %q: want requests per minute, or 0 for no limit", viper.GetString("auth-rate-limit"))
+			}
+			trustedProxies, err := pkgdaemon.ParseTrustedProxies(viper.GetString("trusted-proxies"))
+			if err != nil {
+				return fmt.Errorf("--trusted-proxies: %w", err)
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -218,6 +227,9 @@ func NewDaemonCmd(version string) *cobra.Command {
 				SeedChannels:              seedChannels,
 				BootstrapSuperAdmins:      bootSuper,
 				RequirePolicy:             localMode,
+				DenyWithoutPolicy:         viper.GetBool("require-policy"),
+				AuthRateLimit:             authRateLimit,
+				TrustedProxies:            trustedProxies,
 				Media:                     mediaCfg,
 				Hive:                      hiveCfg,
 				WebhookTLS:                webhookTLS,
@@ -301,6 +313,8 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"jwks-cache-file", "", "Path to disk-cached OIDC discovery and JWKS JSON"},
 		{"session-ttl", "720h", "Persistent session token lifetime (e.g. 720h for 30 days)"},
 		{"policy-file", "", "Path to HuJSON policy file for groups and channel ACLs"},
+		{"auth-rate-limit", strconv.Itoa(pkgdaemon.DefaultAuthRateLimit), "Sign-in requests per minute allowed from one client address; 0 for no limit"},
+		{"trusted-proxies", "", "Comma-separated addresses or CIDRs of proxies whose X-Forwarded-For names the client"},
 		{"hive-url", "", "Hive base URL (https) to read teams from; teams are off when empty"},
 		{"hive-ca-cert", "", "Path to PEM CA bundle for Hive (defaults to the system roots)"},
 		{"hive-client-cert", "", "Client certificate PEM path for Hive (required with --hive-url)"},
@@ -329,6 +343,9 @@ func NewDaemonCmd(version string) *cobra.Command {
 
 	cmd.Flags().Bool("local-mode", false, "Local WorkFort mode: import the seed on first start and refuse to run without a policy")
 	_ = viper.BindPFlag("local-mode", cmd.Flags().Lookup("local-mode"))
+
+	cmd.Flags().Bool("require-policy", false, "Without an active policy, refuse everyone except bootstrap and super admins (default: everything is open)")
+	_ = viper.BindPFlag("require-policy", cmd.Flags().Lookup("require-policy"))
 
 	return cmd
 }

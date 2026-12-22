@@ -443,6 +443,15 @@ func (f fakeTeams) InTeam(slug, _, username string) bool {
 	return ok && member == username
 }
 
+func (f fakeTeams) ShareTeam(_, usernameA, _, usernameB string) bool {
+	for _, member := range f {
+		if member == usernameA && member == usernameB {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTeamPrincipals(t *testing.T) {
 	raw := `{
 		"channels": [{"channel": "dev", "read": ["team:core"], "write": ["team:core"], "manage": ["team:leads"]}],

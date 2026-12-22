@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +37,7 @@ type Hub struct {
 	startedAt   time.Time
 	bus         domain.EventBus
 	policy      *policy.Reloader
+	directory   domain.Store // looks up who limited clients may see
 
 	media *MediaService
 
@@ -51,6 +53,11 @@ type WSClient struct {
 	identityType string // user, agent or service; for metrics
 	send         chan []byte
 	hub          *Hub
+
+	// mates caches channelMates for clients with a limited directory.
+	matesMu sync.Mutex
+	mates   map[string]bool
+	matesAt time.Time
 }
 
 // NewHub creates a new hub.
@@ -307,6 +314,14 @@ func (h *Hub) TrackPresence(username string) func() {
 func (h *Hub) ClearState(username string) {
 	h.mu.Lock()
 	delete(h.states, username)
+	h.mu.Unlock()
+}
+
+// SetDirectory configures the store used to decide which users' events reach
+// clients that may not see everyone. Without it they get none.
+func (h *Hub) SetDirectory(store domain.Store) {
+	h.mu.Lock()
+	h.directory = store
 	h.mu.Unlock()
 }
 
@@ -639,41 +654,16 @@ func presencePayload(username string, online bool, state, workItem string) map[s
 
 func (h *Hub) sendPresence(username string, d map[string]interface{}) {
 	data, _ := json.Marshal(wsEnvelope{Type: "presence", D: d})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for uname, conns := range h.clients {
-		if uname == username {
-			continue // don't notify self
-		}
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	h.broadcastAbout(data, username, username) // don't notify self
 }
 
-// BroadcastHandleChanged tells every connected client that a role handle's
+// BroadcastHandleChanged tells every connected client that may see them that a role handle's
 // holder changed (claim, handoff, or release) so web clients can refresh
 // mention highlighting and autocomplete without a reload (#sharkfin#3210).
 func (h *Hub) BroadcastHandleChanged(change HandleChange) {
 	data, _ := json.Marshal(wsEnvelope{Type: "handle.changed", D: change})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, conns := range h.clients {
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	names := slices.DeleteFunc([]string{change.Holder, change.PreviousHolder}, func(n string) bool { return n == "" })
+	h.broadcastAbout(data, "", names...)
 }
 
 // BroadcastUserUpdated tells every connected client, including the user's own
@@ -684,18 +674,7 @@ func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
 		d["metadata"] = json.RawMessage(*metadata)
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: "user.updated", D: d})
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, conns := range h.clients {
-		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
-		}
-	}
+	h.broadcastAbout(data, "", username)
 }
 
 // BroadcastChannelStarred tells the identity's own connections that it starred

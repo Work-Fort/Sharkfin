@@ -25,13 +25,18 @@ type Policy struct {
 	Autocomplete   *AutocompleteRule   `json:"autocomplete,omitempty"`
 	Wake           *WakeRule           `json:"wake,omitempty"`
 	Prompts        *PromptRule         `json:"prompts,omitempty"`
+	DMs            []DMRule            `json:"dms,omitempty"`
+	Directory      *DirectoryRule      `json:"directory,omitempty"`
 
-	teams TeamMatcher
+	teams   TeamMatcher
+	denyAll bool
 }
 
 // TeamMatcher resolves "team:<slug>" principals against Hive teams.
 type TeamMatcher interface {
 	InTeam(slug, subject, username string) bool
+	// ShareTeam reports whether two callers are in the same team.
+	ShareTeam(subjectA, usernameA, subjectB, usernameB string) bool
 }
 
 // WithTeams returns a copy of p that resolves "team:<slug>" principals with m.
@@ -67,6 +72,12 @@ func (p *Policy) TeamRefs() []string {
 	}
 	if p.Prompts != nil {
 		lists = append(lists, p.Prompts.Resolvers)
+	}
+	for _, r := range p.DMs {
+		lists = append(lists, r.From, r.To)
+	}
+	if p.Directory != nil {
+		lists = append(lists, p.Directory.Read)
 	}
 	var out []string
 	for _, list := range lists {
@@ -209,6 +220,26 @@ func Parse(data []byte) (*Policy, error) {
 		}
 		p.Prompts = &rule
 	}
+
+	// An empty dms list is a rule of its own: only teammates may message each
+	// other. It must not read as "no dms section".
+	if rawDMs, ok := top["dms"]; ok && !bytes.Equal(bytes.TrimSpace(rawDMs), []byte("null")) {
+		dDec := json.NewDecoder(bytes.NewReader(rawDMs))
+		dDec.DisallowUnknownFields()
+		if err := dDec.Decode(&p.DMs); err != nil {
+			return nil, fmt.Errorf("decode policy dms: %w", err)
+		}
+	}
+
+	if rawDir, ok := top["directory"]; ok && !bytes.Equal(bytes.TrimSpace(rawDir), []byte("null")) {
+		dDec := json.NewDecoder(bytes.NewReader(rawDir))
+		dDec.DisallowUnknownFields()
+		var rule DirectoryRule
+		if err := dDec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy directory: %w", err)
+		}
+		p.Directory = &rule
+	}
 	if err := p.validatePrincipals(); err != nil {
 		return nil, err
 	}
@@ -314,7 +345,7 @@ func (p *Policy) validatePrincipals() error {
 			return err
 		}
 	}
-	return nil
+	return validatePeople(p, check)
 }
 
 // checkTeamEntry rejects "team:" principals that name no single team.
@@ -583,7 +614,7 @@ func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, id
 // is directly named (or wildcarded, or named through a team) in any channel
 // rule, or belongs to a team listed in public_channels.
 func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bool {
-	if p == nil {
+	if p == nil || p.denyAll {
 		return false
 	}
 	groups := p.EffectiveGroups(subject, username, tokenGroups)

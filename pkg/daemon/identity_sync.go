@@ -275,9 +275,14 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 // When a policy is active:
 //  1. If any policy rule grants (channelUUID, channelName, action), allow.
 //  2. Otherwise, for public channels on "read" or "write" with no channel-specific
-//     (non-"*") policy rule, allow any caller who has policy access (HasAnyAccess).
+//     (non-"*") policy rule, allow the principals in the policy's
+//     public_channels section (by default the admin, human, agent-operations
+//     and agent-build groups).
 //  3. Otherwise deny (default-deny for private channels, "manage", and any
 //     public channel governed by an explicit channel-specific policy rule).
+//
+// Without an active policy everything is allowed, unless one is required
+// (--require-policy): then Current returns a policy that denies all.
 func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName string, isPublic bool, action string) bool {
 	if polRel == nil {
 		return true

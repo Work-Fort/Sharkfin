@@ -156,7 +156,9 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 		return nil, http.StatusBadRequest, err
 	}
 	for _, u := range prompt.For {
-		if _, err := p.store.GetIdentityByUsername(u); err != nil {
+		if _, err := resolveDMTarget(p.store, p.policy, caller, u); isDMDenied(err) {
+			return nil, http.StatusForbidden, err
+		} else if err != nil {
 			return nil, http.StatusBadRequest, fmt.Errorf("%w: unknown user %q in for", domain.ErrInvalidPrompt, u)
 		}
 	}

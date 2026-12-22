@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -43,6 +44,14 @@ type ServerConfig struct {
 	BootstrapSuperAdmins      *auth.BootstrapSuperAdmins
 	// RequirePolicy refuses to start when no policy is loaded.
 	RequirePolicy bool
+	// DenyWithoutPolicy starts without a policy, but then refuses everyone
+	// except bootstrap and stored super admins, who can set one.
+	DenyWithoutPolicy bool
+	// AuthRateLimit is how many sign-in requests per minute one client address
+	// may make on the main listener; 0 disables the limit.
+	AuthRateLimit int
+	// TrustedProxies may name the client address in X-Forwarded-For.
+	TrustedProxies []netip.Prefix
 	// Hive enables teams from Hive's directory; nil disables them.
 	Hive *teams.Config
 	// Media enables attachments; nil disables upload endpoints.
@@ -164,6 +173,12 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		cleanupOnErr()
 		return nil, errors.New("no policy is loaded: refusing to start without one")
 	}
+	if cfg.DenyWithoutPolicy {
+		polReloader.Require()
+		if polReloader.Current().DeniesAll() {
+			log.Warn("policy: none is active and --require-policy is set: refusing everyone except bootstrap and super admins until one is saved")
+		}
+	}
 
 	var teamDir *teams.Directory
 	if cfg.Hive != nil {
@@ -183,6 +198,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	metrics := newMetrics(cfg.Version)
 	hub := NewHub(cfg.Bus)
 	hub.SetPolicy(polReloader)
+	hub.SetDirectory(cfg.Store)
 	hub.SetMetrics(metrics)
 	health := newHealthChecker(cfg.Store, hub, metrics, cfg.Version, cfg.Bus != nil)
 	if teamDir != nil {
@@ -241,7 +257,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	// for active requests.
 	closers = append(closers, rest.wake)
 
-	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler) {
+	registerAPIRoutes := func(mux *http.ServeMux, mw func(http.Handler) http.Handler, limit *rateLimiter) {
 		mcpStreaming := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rc := http.NewResponseController(w)
 			_ = rc.SetReadDeadline(time.Time{})
@@ -249,13 +265,13 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			mcpTransport.ServeHTTP(w, r)
 		})
 		mux.Handle("/mcp", mw(mcpStreaming))
-		mux.Handle("GET /presence", mw(presenceHandler))
+		mux.Handle("GET /presence", mw(refuseWithoutPolicy(cfg.Store, polReloader, cfg.BootstrapSuperAdmins, presenceHandler)))
 		mux.Handle("GET /ws", mw(wsHandler))
 		mux.Handle("GET /notifications/subscribe", mw(http.HandlerFunc(wsHandler.handleNotificationSubscribe)))
 
-		mux.Handle("POST /api/v1/auth/session", mw(http.HandlerFunc(rest.handleCreateSession)))
-		mux.Handle("GET /api/v1/auth/session", mw(http.HandlerFunc(rest.handleGetSession)))
-		mux.Handle("DELETE /api/v1/auth/session", mw(http.HandlerFunc(rest.handleDeleteSession)))
+		mux.Handle("POST /api/v1/auth/session", limit.wrap(mw(http.HandlerFunc(rest.handleCreateSession))))
+		mux.Handle("GET /api/v1/auth/session", limit.wrap(mw(http.HandlerFunc(rest.handleGetSession))))
+		mux.Handle("DELETE /api/v1/auth/session", limit.wrap(mw(http.HandlerFunc(rest.handleDeleteSession))))
 		mux.Handle("POST /api/v1/auth/register", mw(http.HandlerFunc(rest.handleRegisterIdentity)))
 		mux.Handle("GET /api/v1/channels", mw(http.HandlerFunc(rest.handleListChannels)))
 		mux.Handle("POST /api/v1/channels", mw(http.HandlerFunc(rest.handleCreateChannel)))
@@ -364,12 +380,13 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	}
 	seedInitialChannels(cfg.Store, polReloader, cfg.SeedChannels, amChannel)
 
+	authLimit := newRateLimiter(cfg.AuthRateLimit, cfg.TrustedProxies)
 	primaryMux := http.NewServeMux()
 	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
 	primaryMux.Handle("GET /v1/health", health)
 	if oidcProvider != nil {
-		primaryMux.HandleFunc("GET /auth/login", oidcProvider.HandleLogin)
-		primaryMux.HandleFunc("GET /auth/callback", oidcProvider.HandleCallback(cfg.Store, sessions, polReloader, cfg.BootstrapSuperAdmins))
+		primaryMux.Handle("GET /auth/login", authLimit.wrap(http.HandlerFunc(oidcProvider.HandleLogin)))
+		primaryMux.Handle("GET /auth/callback", authLimit.wrap(oidcProvider.HandleCallback(cfg.Store, sessions, polReloader, cfg.BootstrapSuperAdmins)))
 		primaryMux.HandleFunc("GET /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("POST /auth/logout", oidcProvider.HandleLogout(sessions))
 		primaryMux.HandleFunc("GET /auth/logout/callback", oidcProvider.HandleLogoutCallback)
@@ -378,7 +395,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		primaryMux.Handle("POST /api/v1/webhooks/alertmanager",
 			newAlertmanagerWebhookHandler(cfg.Store, hub, cfg.AlertmanagerWebhookSecret, amChannel))
 	}
-	registerAPIRoutes(primaryMux, primaryMW)
+	registerAPIRoutes(primaryMux, primaryMW, authLimit)
 
 	srv := &Server{
 		addr:           cfg.Addr,
@@ -412,7 +429,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mtlsMux := http.NewServeMux()
 		registerUIRoutes(mtlsMux, "", nil, cfg.Version) // health check only on agent mTLS listener
 		mtlsMux.Handle("GET /v1/health", health)
-		registerAPIRoutes(mtlsMux, mtlsMW)
+		registerAPIRoutes(mtlsMux, mtlsMW, nil) // certificates already limit who can connect
 
 		srv.mtlsAddr = cfg.MTLS.Addr
 		srv.mtlsTLSConfig = mtlsRel.TLSConfig()

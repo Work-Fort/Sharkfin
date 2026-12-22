@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/charmbracelet/log"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -27,14 +30,35 @@ func handleErrorStatus(err error) int {
 	}
 }
 
+// directoryView authenticates the caller and returns what it may see of the
+// other identities. It writes the error response and returns nil on failure.
+func (h *RESTHandler) directoryView(w http.ResponseWriter, r *http.Request) *directoryView {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return nil
+	}
+	return h.directoryViewFor(w, caller, identity)
+}
+
+func (h *RESTHandler) directoryViewFor(w http.ResponseWriter, caller auth.Identity, identity *domain.Identity) *directoryView {
+	view, err := newDirectoryView(h.store, h.policy, caller, identity.ID)
+	if err != nil {
+		log.Error("rest: directory view", "err", err)
+		http.Error(w, "list identities failed", http.StatusInternalServerError)
+		return nil
+	}
+	return view
+}
+
 // --- GET /api/v1/handles[?all=true] ---
 
 func (h *RESTHandler) handleListHandles(w http.ResponseWriter, r *http.Request) {
-	if _, identity := h.callerIdentity(w, r); identity == nil {
+	view := h.directoryView(w, r)
+	if view == nil {
 		return
 	}
 	all := r.URL.Query().Get("all") == "true" || r.URL.Query().Get("all") == "1"
-	views, err := h.handles().List(!all)
+	views, err := h.handles().List(view, !all)
 	if err != nil {
 		http.Error(w, err.Error(), handleErrorStatus(err))
 		return
@@ -45,10 +69,11 @@ func (h *RESTHandler) handleListHandles(w http.ResponseWriter, r *http.Request) 
 // --- GET /api/v1/handles/{slug} ---
 
 func (h *RESTHandler) handleGetHandle(w http.ResponseWriter, r *http.Request) {
-	if _, identity := h.callerIdentity(w, r); identity == nil {
+	view := h.directoryView(w, r)
+	if view == nil {
 		return
 	}
-	v, err := h.handles().Get(r.PathValue("slug"))
+	v, err := h.handles().GetFor(view, r.PathValue("slug"))
 	if err != nil {
 		http.Error(w, err.Error(), handleErrorStatus(err))
 		return
