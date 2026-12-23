@@ -96,7 +96,7 @@ async function openDrawer(page: Page, msg: Locator): Promise<Locator> {
   await expect(d.getByRole('tab', { name: 'React' })).toBeVisible();
   // The slide-in, so that taps land where they are aimed.
   await expect
-    .poll(() => d.evaluate((el) => el.shadowRoot!.querySelector('dialog')!.getAnimations().filter((a) => a.playState === 'running').length))
+    .poll(() => d.evaluate((el) => Math.round(el.shadowRoot!.querySelector('dialog')!.getBoundingClientRect().bottom - innerHeight)))
     .toBe(0);
   return d;
 }
@@ -171,21 +171,6 @@ test.describe('the message drawer', () => {
     await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveCount(1);
     await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveAttribute('pressed', '');
   });
-
-  // Hosts bring their own Voidable, with its own drawer, tabs and picker.
-  for (const [name, scope] of [
-    ['Voidable 0.48', { scopeVoidable: true }],
-    ['Voidable 0.28', { oldVoidable: true }],
-  ] as const) {
-    test(`it opens and reacts in a Scope with ${name}`, async ({ page }) => {
-      const { msg } = await openChannel(page, scope);
-      const d = await openDrawer(page, msg);
-      await shoot(page, `scope-${name.replace(/\W+/g, '-')}`);
-      await d.getByRole('group', { name: 'Quick reactions' }).getByRole('button').first().tap();
-      await expect(d).not.toHaveAttribute('open');
-      await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveCount(1);
-    });
-  }
 
   test('its full picker reacts too', async ({ page }) => {
     const { msg } = await openChannel(page);
@@ -269,4 +254,24 @@ test.describe('the message drawer', () => {
     await expect(drawer(page)).not.toHaveAttribute('open');
     await shoot(page, 'mouse-bar');
   });
+});
+
+test.describe('in a Scope host', () => {
+  // Not isMobile: the host page has no viewport meta tag, so a phone would zoom it out.
+  test.use({ viewport: { width: 900, height: 700 }, hasTouch: true });
+
+  // Hosts bring their own Voidable, with its own drawer, tabs and picker.
+  for (const [name, scope] of [
+    ['Voidable 0.48', { scopeVoidable: true }],
+    ['Voidable 0.28', { oldVoidable: true }],
+  ] as const) {
+    test(`it opens and reacts in a Scope with ${name}`, async ({ page }) => {
+      const { msg } = await openChannel(page, scope);
+      const d = await openDrawer(page, msg);
+      await shoot(page, `scope-${name.replace(/\W+/g, '-')}`);
+      await d.getByRole('group', { name: 'Quick reactions' }).getByRole('button').first().tap();
+      await expect(d).not.toHaveAttribute('open');
+      await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveCount(1);
+    });
+  }
 });
