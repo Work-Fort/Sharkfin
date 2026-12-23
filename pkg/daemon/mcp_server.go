@@ -41,6 +41,9 @@ var toolPermissions = map[string]string{
 	"channel_set_visibility": permChangeChannelVisibility,
 	"channel_set_team":       permSetChannelTeam,
 	"channel_set_default":    permSetDefaultChannel,
+	"channel_move":           permMoveChannel,
+	"channel_archive":        "archive_channel",
+	"channel_unarchive":      "archive_channel",
 	"settings_get":           "manage_roles",
 	"settings_set":           "manage_roles",
 	"channel_invite":         "invite_channel",
@@ -121,6 +124,9 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newChannelSetVisibilityTool(), Handler: s.handleChannelSetVisibility},
 		server.ServerTool{Tool: newChannelSetTeamTool(), Handler: s.handleChannelSetTeam},
 		server.ServerTool{Tool: newChannelSetDefaultTool(), Handler: s.handleChannelSetDefault},
+		server.ServerTool{Tool: newChannelMoveTool(), Handler: s.handleChannelMove},
+		server.ServerTool{Tool: newChannelArchiveTool(), Handler: s.handleChannelArchive(true)},
+		server.ServerTool{Tool: newChannelUnarchiveTool(), Handler: s.handleChannelArchive(false)},
 		server.ServerTool{Tool: newSettingsGetTool(), Handler: s.handleSettingsGet},
 		server.ServerTool{Tool: newSettingsSetTool(), Handler: s.handleSettingsSet},
 		server.ServerTool{Tool: newChannelInviteTool(), Handler: s.handleChannelInvite},
@@ -370,6 +376,30 @@ func (s *SharkfinMCP) handleChannelSetDefault(ctx context.Context, req mcp.CallT
 	}
 	data, _ := json.Marshal(res)
 	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleChannelMove(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var parent *string
+	if v, err := req.RequireString("parent"); err == nil {
+		parent = &v
+	}
+	res, err := executeChannelMove(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), req.GetString("channel", ""), parent)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	data, _ := json.Marshal(res)
+	return mcp.NewToolResultText(string(data)), nil
+}
+
+func (s *SharkfinMCP) handleChannelArchive(archived bool) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		res, err := executeChannelArchive(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), req.GetString("channel", ""), archived)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		data, _ := json.Marshal(res)
+		return mcp.NewToolResultText(string(data)), nil
+	}
 }
 
 func (s *SharkfinMCP) handleSettingsGet(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
