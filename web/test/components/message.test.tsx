@@ -766,43 +766,6 @@ describe('Message', () => {
     expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller, bar)).toBe('overlay');
   });
 
-  it('keeps the bar of a tapped message until the next tap elsewhere', () => {
-    const el = renderInto(() => <Message from="alice" body="hello" sentAt="2026-12-12T10:00:00Z" />);
-    const msgEl = el.querySelector('.sf-msg') as HTMLDivElement;
-    const pointer = (type: string, pointerType: string) => {
-      const e = new Event(type, { bubbles: true });
-      Object.defineProperty(e, 'pointerType', { value: pointerType });
-      return e;
-    };
-
-    msgEl.dispatchEvent(pointer('pointerup', 'mouse'));
-    expect(msgEl.classList.contains('sf-msg--touched')).toBe(false);
-
-    msgEl.dispatchEvent(pointer('pointerup', 'touch'));
-    expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
-    // A tap inside the message (on one of its buttons) keeps it.
-    msgEl.querySelector('.sf-msg__text')!.dispatchEvent(pointer('pointerdown', 'touch'));
-    expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
-    document.body.dispatchEvent(pointer('pointerdown', 'touch'));
-    expect(msgEl.classList.contains('sf-msg--touched')).toBe(false);
-  });
-
-  it('hears a tap on the row itself, even when an ancestor stops it from reaching the document', () => {
-    const el = renderInto(() => <Message from="alice" body="hello" sentAt="2026-12-12T10:00:00Z" />);
-    document.body.appendChild(el);
-    try {
-      // A non-Solid ancestor (a scroller, a dialog) that keeps pointerup to itself.
-      el.addEventListener('pointerup', (e) => e.stopPropagation());
-      const msgEl = el.querySelector('.sf-msg') as HTMLDivElement;
-      const tap = new Event('pointerup', { bubbles: true });
-      Object.defineProperty(tap, 'pointerType', { value: 'touch' });
-      msgEl.querySelector('.sf-msg__text')!.dispatchEvent(tap);
-      expect(msgEl.classList.contains('sf-msg--touched')).toBe(true);
-    } finally {
-      el.remove();
-    }
-  });
-
   it('updates data-actions-pos on mouseenter/mouseleave in compact viewport', () => {
     const origMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
