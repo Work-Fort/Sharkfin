@@ -48,7 +48,7 @@ func (c credential) post(t *testing.T, path string, body any) (int, string) {
 }
 
 // mentioned returns who the newest message in channel mentions, skipping the
-// bot's notices about unattended handles.
+// bot's notices about unheld handles.
 func (s *signInServer) mentioned(channel string) []string {
 	s.t.Helper()
 	ch, err := s.store.GetChannelByName(channel)
