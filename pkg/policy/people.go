@@ -85,6 +85,13 @@ func (p *Policy) ShareTeam(a, b Person) bool {
 	return p != nil && p.teams != nil && p.teams.ShareTeam(a.Subject, a.Username, b.Subject, b.Username)
 }
 
+// HasOwnGrant reports whether the caller is more than an outsider to the
+// policy: a super admin, or someone with access of its own (see hasOwnGrant).
+// Without a policy everyone is.
+func (p *Policy) HasOwnGrant(caller Person) bool {
+	return p == nil || p.IsSuperAdmin(caller.Subject, caller.Username, caller.Groups) || p.hasOwnGrant(caller)
+}
+
 // hasOwnGrant reports whether the caller has access of its own: a group the
 // policy knows, or its name in a channel rule. It is false for callers that
 // only get in through a "team:" or "*" entry, such as outside testers, and for

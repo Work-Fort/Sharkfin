@@ -149,9 +149,10 @@ The `--oidc-*` flags configure the primary issuer. To also let in people from an
 | `username_prefix` | Put before the username | `t-` |
 | `group_prefix` | Put before each group in the token; ends in `:` | `tester:` |
 
-- **Identity:** a token for `kazw` with subject `123` and group `admin` signs in as `t-kazw`, subject `tester:123`, group `tester:admin`. The type is always `user`. Use these names in policies: `group:tester:beta`, or a group with the member `t-*`.
+- **Identity:** a token for `kazw` with subject `123` and group `admin` signs in as `t-kazw`, subject `tester:123`, group `tester:admin`. The type is always `user`. In channel rules, grant these users access only through `team:<slug>`. Naming them directly (`t-<name>`, `t-*`, `group:tester:<group>`), or putting them in a policy group, counts as a grant of their own and lifts the limits on whom they can message and see ([Who People Can Reach](#who-people-can-reach-policy-dms-directory)).
 - **Access:** a policy principal of `"*"` includes these users. Without a policy they have the ordinary `user` role, so load a policy before letting outsiders in. They never become the first-user admin; if one signs in to an empty database first, nobody does, so sign in internally first or set `--bootstrap-super-admin`.
 - **Display names** come from the token unprefixed; the username tells the accounts apart.
+- **Webhooks:** these users can't register or change [webhooks](#outbound-webhooks---webhook-), whatever the policy grants them.
 - **Proxies** must pass the original `Host` header, which decides the issuer and the default callback URL. Register `https://<host>/auth/callback` and `https://<host>/auth/logout/callback` with the provider.
 - **Logout** goes to the issuer that signed the session in, whichever host it is on.
 - **Startup** fails on unknown fields, a repeated issuer, host or cache file, or overlapping principal prefixes. Removing an issuer leaves its existing sessions valid until they expire; deactivate the identities to end them sooner.
@@ -181,6 +182,8 @@ A withdrawn question never sends `a2ui.responded`. The same webhooks (except tho
 - **Change:** `PATCH /api/v1/webhooks/{id}` with `{"format":"proto"}` or `{"format":"legacy"}`. The ID stays the same. Only the owner can do this; for anyone else the webhook is `404`.
 - **Read:** `GET /api/v1/webhooks` returns each webhook's `format`. Any other value gets `400`.
 - **MCP:** `register_webhook` (optional `format`), `update_webhook` and `list_webhooks`.
+- **Who may:** Sharkfin sends webhooks from inside your network to any address, so outsiders can't register or change them (`403`, or a tool error in MCP). That means users of an [additional OIDC issuer](#additional-oidc-issuers---oidc-issuers-file), and accounts the policy only lets in through a `team:` or `*` entry, services included. Name such a service, or a group it is in, in the policy. Listing and deleting your own webhooks always works.
+- **Stored webhooks** of an additional issuer's users are never sent; each skip is logged. Sharkfin recognizes these users by their `principal_prefix`, so once you remove an issuer that set its own, webhooks its users still have stored can be sent again.
 
 | Event | `legacy` | `proto` |
 |---|---|---|
