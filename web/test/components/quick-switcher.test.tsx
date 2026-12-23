@@ -163,7 +163,14 @@ describe('QuickSwitcher', () => {
     ));
     const names = Array.from(el.querySelectorAll('.sf-picker__name')).map((n) => n.textContent);
     expect(names).toEqual(['e-mention', 'd-starred', 'c-unread', 'b-joined', 'a-unjoined']);
-    expect(el.querySelectorAll('[aria-label="Starred"]')).toHaveLength(1);
+    const stars = el.querySelectorAll('.sf-star--on');
+    expect(stars).toHaveLength(1);
+    // WebKitGTK can crash on a non-Latin-1 glyph with role="img" (https://bugs.webkit.org/show_bug.cgi?id=279313).
+    expect(stars[0].getAttribute('aria-hidden')).toBe('true');
+    expect(stars[0].hasAttribute('role')).toBe(false);
+    const labels = Array.from(el.querySelectorAll('.sf-visually-hidden'));
+    expect(labels.map((n) => n.textContent)).toEqual(['Starred']);
+    expect(labels[0].closest('void-list-item')).toBe(stars[0].closest('void-list-item'));
   });
 
   it('moves the selected row with the arrow keys and wraps', () => {

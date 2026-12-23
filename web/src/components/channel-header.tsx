@@ -171,22 +171,22 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           fallback={
             <>
             <Show when={canRename()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
                 Rename
               </void-button>
             </Show>
             <Show when={canChangeVisibility()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
                 {props.isPublic ? 'Make private' : 'Make public'}
               </void-button>
             </Show>
             <Show when={canChangeDefault()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
                 {props.isDefault ? 'Remove default' : 'Make default'}
               </void-button>
             </Show>
             <Show when={canArchive()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
                 Archive
               </void-button>
             </Show>
