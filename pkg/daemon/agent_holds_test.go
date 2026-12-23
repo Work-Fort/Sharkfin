@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
+	"github.com/Work-Fort/Proto/wire"
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+)
+
+const (
+	testHoldTarget = "worker:wkr_wi_1"
+	testHoldSecret = "whsec_dGVzdC1zZWNyZXQtdGVzdC1zZWNyZXQ="
+)
+
+type flowCall struct {
+	method, uri, body, clientCN string
+}
+
+// fakeFlow answers every request with one configured response, over mTLS.
+type fakeFlow struct {
+	url string
+	tls *WebhookTLSConfig
+
+	mu     sync.Mutex
+	status int
+	body   string
+	calls  []flowCall
+}
+
+func newFakeFlow(t *testing.T) *fakeFlow {
+	t.Helper()
+	f := &fakeFlow{status: http.StatusOK, body: `{"active":false}`}
+	ca := newTestCA(t, "step-b")
+	pool := x509.NewCertPool()
+	pool.AddCert(ca.cert)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.calls = append(f.calls, flowCall{r.Method, r.URL.RequestURI(), string(raw), r.TLS.PeerCertificates[0].Subject.CommonName})
+		if f.status == 0 {
+			panic(http.ErrAbortHandler) // drop the connection
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(f.status)
+		_, _ = io.WriteString(w, f.body)
+	}))
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "flow-ca.pem")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600))
+	cert, key := ca.issueClient(t, "sharkfin")
+	cf, kf := writePair(t, dir, cert, key)
+	f.url, f.tls = srv.URL, &WebhookTLSConfig{CertFile: cf, KeyFile: kf, CAFile: caFile}
+	return f
+}
+
+func (f *fakeFlow) answer(status int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status, f.body, f.calls = status, body, nil
+}
+
+func (f *fakeFlow) requests() []flowCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]flowCall(nil), f.calls...)
+}
+
+type holdsFixture struct {
+	store   domain.Store
+	srv     *Server
+	handler http.Handler
+	tokens  map[string]string
+}
+
+// newHoldsFixture starts a server knowing the people kaz (admin) and bob (no
+// permission), and the admins robot (agent) and svc (service).
+func newHoldsFixture(t *testing.T, configure func(*ServerConfig)) *holdsFixture {
+	t.Helper()
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
+	require.NoError(t, err)
+	cfg := ServerConfig{
+		Addr:        "127.0.0.1:0",
+		Store:       store,
+		PongTimeout: 20 * time.Second,
+		Bus:         domain.NewEventBus(),
+		Version:     "test",
+		OIDC:        &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
+	}
+	configure(&cfg)
+	srv, err := NewServerWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
+
+	fx := &holdsFixture{store: store, srv: srv, handler: srv.httpServer.Handler, tokens: map[string]string{}}
+	sessions := auth.NewSessionManager(store, time.Hour)
+	for _, u := range []struct{ name, kind, role string }{
+		{"kaz", "user", "admin"}, {"bob", "user", "user"}, {"robot", "agent", "admin"}, {"svc", "service", "admin"},
+	} {
+		ident, err := store.UpsertIdentity("sub-"+u.name, u.name, u.name, u.kind, u.role)
+		require.NoError(t, err)
+		require.NoError(t, store.SetUserRole(u.name, u.role))
+		fx.tokens[u.name], _, err = sessions.Create(ident.ID, "oidc", nil)
+		require.NoError(t, err)
+		if u.name == "kaz" {
+			fx.tokens["kaz-key"], _, err = sessions.CreateKey(ident.ID, "oidc", nil)
+			require.NoError(t, err)
+		}
+	}
+	return fx
+}
+
+func (fx *holdsFixture) do(user, method, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+fx.tokens[user])
+	rec := httptest.NewRecorder()
+	fx.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// connect opens a WebSocket as user.
+func (fx *holdsFixture) connect(t *testing.T, user string) *websocket.Conn {
+	t.Helper()
+	ts := httptest.NewServer(fx.handler)
+	t.Cleanup(ts.Close)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/ws",
+		http.Header{"Authorization": {"Bearer " + fx.tokens[user]}})
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// permissions returns what the capabilities request reports to user.
+func (fx *holdsFixture) permissions(t *testing.T, user string) []string {
+	t.Helper()
+	conn := fx.connect(t, user)
+	require.NoError(t, conn.WriteJSON(map[string]any{"type": "capabilities", "ref": "caps"}))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	for {
+		var env struct {
+			Ref string `json:"ref"`
+			D   struct {
+				Permissions []string `json:"permissions"`
+			} `json:"d"`
+		}
+		require.NoError(t, conn.ReadJSON(&env))
+		if env.Ref == "caps" {
+			return env.D.Permissions
+		}
+	}
+}
+
+func testHold(state string, generation uint32) *flowv1.Hold {
+	return &flowv1.Hold{
+		HoldId: "hld_1", Generation: generation, State: state, Reason: "looping", Origin: "flow",
+		Target:    &flowv1.HoldTarget{Kind: "worker", Id: "wkr_wi_1"},
+		UpdatedAt: timestamppb.New(time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)),
+	}
+}
+
+func holdJSON(t *testing.T, m proto.Message) string {
+	t.Helper()
+	raw, err := wire.Marshal(m)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+func withFlow(f *fakeFlow) func(*ServerConfig) {
+	return func(c *ServerConfig) {
+		c.FlowURL, c.WebhookTLS, c.FlowWebhookSecret = f.url, f.tls, testHoldSecret
+	}
+}
+
+func TestAgentHoldPeopleOnly(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	// Whatever the roles say: agents and services are refused.
+	for _, role := range []string{"agent", "bot"} {
+		require.NoError(t, fx.store.GrantPermission(role, "agent_control:hold"))
+		require.NoError(t, fx.store.GrantPermission(role, "agent_control:release"))
+	}
+	flow.answer(http.StatusCreated, holdJSON(t, testHold("accepted", 1)))
+	hold := `{"target":"` + testHoldTarget + `","reason":"looping"}`
+	for _, user := range []string{"robot", "svc", "kaz-key", "bob"} {
+		t.Run(user, func(t *testing.T) {
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds", hold).Code)
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":1}`).Code)
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodGet, "/api/v1/agent-holds?target="+testHoldTarget, "").Code)
+			for _, p := range fx.permissions(t, user) {
+				require.NotContains(t, p, "agent_control:")
+			}
+		})
+	}
+	require.Empty(t, flow.requests(), "refused requests never reach Flow")
+
+	perms := fx.permissions(t, "kaz")
+	require.Contains(t, perms, "agent_control:hold")
+	require.Contains(t, perms, "agent_control:release")
+}
+
+func TestAgentHoldPermissionsAreSeparate(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	require.NoError(t, fx.store.GrantPermission("user", "agent_control:release"))
+	flow.answer(http.StatusOK, holdJSON(t, testHold("released", 1)))
+	require.Equal(t, http.StatusForbidden, fx.do("bob", http.MethodPost, "/api/v1/agent-holds", `{"target":"`+testHoldTarget+`","reason":"x"}`).Code)
+	require.Equal(t, http.StatusOK, fx.do("bob", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":1}`).Code)
+}
+
+func TestAgentHoldDelegatesToFlow(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	kaz, err := fx.store.GetIdentityByUsername("kaz")
+	require.NoError(t, err)
+
+	// 201 is a new hold, 200 the one that was already open.
+	for _, status := range []int{http.StatusCreated, http.StatusOK} {
+		flow.answer(status, holdJSON(t, testHold("accepted", 3)))
+		rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", `{"target":"`+testHoldTarget+`","reason":" looping "}`)
+		require.Equal(t, status, rec.Code, rec.Body.String())
+		var got flowv1.Hold
+		require.NoError(t, wire.Unmarshal(rec.Body.Bytes(), &got))
+		require.Equal(t, uint32(3), got.GetGeneration())
+
+		calls := flow.requests()
+		require.Len(t, calls, 1)
+		require.Equal(t, "POST /v1/holds", calls[0].method+" "+calls[0].uri)
+		require.Equal(t, "sharkfin", calls[0].clientCN, "uses Sharkfin's own mTLS identity")
+		var req flowv1.CreateHoldRequest
+		require.NoError(t, wire.Unmarshal([]byte(calls[0].body), &req))
+		require.Equal(t, "worker", req.GetTargetKind())
+		require.Equal(t, "wkr_wi_1", req.GetTargetId())
+		require.Equal(t, "looping", req.GetReason())
+		require.Equal(t, kaz.ID, req.GetActor().GetId())
+		require.Equal(t, "kaz", req.GetActor().GetUsername())
+		require.Equal(t, "user", req.GetActor().GetKind())
+		require.Equal(t, "sub-kaz", req.GetActor().GetSubject())
+	}
+
+	flow.answer(http.StatusOK, holdJSON(t, testHold("released", 3)))
+	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":3}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	calls := flow.requests()
+	require.Len(t, calls, 1)
+	require.Equal(t, "POST /v1/holds/hld_1/release", calls[0].method+" "+calls[0].uri)
+	var rel flowv1.ReleaseHoldRequest
+	require.NoError(t, wire.Unmarshal([]byte(calls[0].body), &rel))
+	require.Equal(t, uint32(3), rel.GetGeneration())
+	require.Equal(t, "kaz", rel.GetActor().GetUsername())
+
+	flow.answer(http.StatusOK, `{"active":false}`)
+	rec = fx.do("kaz", http.MethodGet, "/api/v1/agent-holds?target="+testHoldTarget, "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"active":false}`, rec.Body.String())
+	require.Equal(t, "/v1/holds?active=true&target=worker%3Awkr_wi_1", flow.requests()[0].uri)
+}
+
+func TestAgentHoldReleaseConflictReturnsCurrentHold(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	flow.answer(http.StatusConflict, holdJSON(t, &flowv1.HoldConflict{Code: "stale_generation", Hold: testHold("holding", 4)}))
+	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":3}`)
+	require.Equal(t, http.StatusConflict, rec.Code)
+	var got flowv1.HoldConflict
+	require.NoError(t, wire.Unmarshal(rec.Body.Bytes(), &got))
+	require.Equal(t, "stale_generation", got.GetCode())
+	require.Equal(t, uint32(4), got.GetHold().GetGeneration())
+	require.Len(t, flow.requests(), 1)
+}
+
+func TestAgentHoldErrorsAreShownNotRetried(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	for _, tc := range []struct {
+		name         string
+		status       int
+		body         string
+		want         int
+		wantContains string
+	}{
+		{"connection dropped", 0, "", http.StatusBadGateway, "Flow"},
+		{"server error", 500, `{"detail":"hold request failed"}`, http.StatusBadGateway, "hold request failed"},
+		{"cannot check yet", 503, `{"detail":"try again"}`, http.StatusBadGateway, "try again"},
+		{"Sharkfin not trusted", 401, `{}`, http.StatusBadGateway, "Flow"},
+		{"person refused", 403, `{"detail":"forbidden"}`, http.StatusForbidden, "Flow"},
+		{"unknown target", 404, `{"detail":"no such target"}`, http.StatusNotFound, "no such target"},
+		{"not a hold", 201, `<html>`, http.StatusBadGateway, "Flow"},
+		{"empty hold", 201, `{}`, http.StatusBadGateway, "Flow"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct{ path, body string }{
+				{"/api/v1/agent-holds", `{"target":"` + testHoldTarget + `","reason":"x"}`},
+				{"/api/v1/agent-holds/hld_1/release", `{"generation":1}`},
+			} {
+				flow.answer(tc.status, tc.body)
+				rec := fx.do("kaz", http.MethodPost, call.path, call.body)
+				require.Equal(t, tc.want, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Body.String(), tc.wantContains)
+				require.NotContains(t, rec.Body.String(), strings.TrimPrefix(flow.url, "https://"), "no internal addresses")
+				require.Len(t, flow.requests(), 1, "one attempt only")
+			}
+		})
+	}
+}
+
+func TestAgentHoldRejectsBadRequests(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	flow.answer(http.StatusCreated, holdJSON(t, testHold("accepted", 1)))
+	for name, body := range map[string]string{
+		"no target":      `{"reason":"x"}`,
+		"unknown kind":   `{"target":"vm:1","reason":"x"}`,
+		"wildcard":       `{"target":"worker:*","reason":"x"}`,
+		"reason too big": `{"target":"worker:w","reason":"` + strings.Repeat("x", 501) + `"}`,
+		"not JSON":       `{`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", body).Code)
+		})
+	}
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{}`).Code)
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/a%2Fb/release", `{"generation":1}`).Code)
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodGet, "/api/v1/agent-holds?target=worker:*", "").Code)
+	require.Empty(t, flow.requests())
+}
+
+func TestAgentHoldOffWithoutFlow(t *testing.T) {
+	fx := newHoldsFixture(t, func(*ServerConfig) {})
+	require.Equal(t, http.StatusNotFound, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", `{"target":"worker:w","reason":"x"}`).Code)
+	require.Equal(t, http.StatusNotFound, fx.do("kaz", http.MethodPost, "/api/v1/webhooks/flow", `{}`).Code)
+	for _, p := range fx.permissions(t, "kaz") {
+		require.NotContains(t, p, "agent_control:", "no buttons")
+	}
+}
+
+func TestFlowSettingsAreChecked(t *testing.T) {
+	for name, tc := range map[string]struct{ url, secret string }{
+		"plain HTTP":             {"http://flow.example.com", ""},
+		"HTTPS without a cert":   {"https://flow.example.com", ""},
+		"not a URL":              {"flow", ""},
+		"secret not base64":      {"", "whsec_***"},
+		"secret far too short":   {"", "whsec_YWJj"},
+		"loopback is not a CIDR": {"http://127.0.0.1.example.com", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, err := sqlite.Open(":memory:")
+			require.NoError(t, err)
+			defer store.Close()
+			_, err = NewServerWithConfig(t.Context(), ServerConfig{
+				Addr: "127.0.0.1:0", Store: store, PongTimeout: time.Second, Version: "test",
+				OIDC:    &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "c.json")},
+				FlowURL: tc.url, FlowWebhookSecret: tc.secret,
+			})
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "Flow")
+			if tc.secret != "" {
+				require.NotContains(t, err.Error(), tc.secret)
+			}
+		})
+	}
+}
+
+// flowEvent signs a hold event the way Flow does.
+func flowEvent(t *testing.T, id string, at time.Time, hold *flowv1.Hold) *http.Request {
+	t.Helper()
+	body, err := wire.MarshalStandardWebhook("hold."+hold.GetState(), at, &flowv1.HoldEvent{Hold: hold, Timestamp: timestamppb.New(at)})
+	require.NoError(t, err)
+	return signedFlowRequest(t, id, at, string(body))
+}
+
+func signedFlowRequest(t *testing.T, id string, at time.Time, body string) *http.Request {
+	t.Helper()
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(testHoldSecret, "whsec_"))
+	require.NoError(t, err)
+	ts := strconv.FormatInt(at.Unix(), 10)
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "%s.%s.%s", id, ts, body)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/flow", strings.NewReader(body))
+	req.Header.Set("webhook-id", id)
+	req.Header.Set("webhook-timestamp", ts)
+	req.Header.Set("webhook-signature", "v1,AAAA v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+	return req
+}
+
+func TestFlowWebhookVerifiesSignature(t *testing.T) {
+	fx := newHoldsFixture(t, withFlow(newFakeFlow(t)))
+	send := func(req *http.Request) int {
+		rec := httptest.NewRecorder()
+		fx.handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	now := time.Now()
+	require.Equal(t, http.StatusNoContent, send(flowEvent(t, "msg_ok", now, testHold("holding", 1))))
+
+	for name, change := range map[string]func(*http.Request){
+		"no signature": func(r *http.Request) { r.Header.Del("webhook-signature") },
+		"no ID":        func(r *http.Request) { r.Header.Del("webhook-id") },
+		"other ID":     func(r *http.Request) { r.Header.Set("webhook-id", "msg_other") },
+		"other body":   func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader(`{}`)) },
+		"other version": func(r *http.Request) {
+			r.Header.Set("webhook-signature", strings.ReplaceAll(r.Header.Get("webhook-signature"), "v1,", "v2,"))
+		},
+		"bad timestamp":   func(r *http.Request) { r.Header.Set("webhook-timestamp", "soon") },
+		"other timestamp": func(r *http.Request) { r.Header.Set("webhook-timestamp", strconv.FormatInt(now.Unix()+1, 10)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := flowEvent(t, "msg_bad", now, testHold("holding", 1))
+			change(req)
+			require.Equal(t, http.StatusUnauthorized, send(req))
+		})
+	}
+	for _, skew := range []time.Duration{-6 * time.Minute, 6 * time.Minute} {
+		require.Equal(t, http.StatusUnauthorized, send(flowEvent(t, "msg_old", now.Add(skew), testHold("holding", 1))), "replay window")
+	}
+	require.Equal(t, http.StatusBadRequest, send(signedFlowRequest(t, "msg_junk", now, `{"type":"hold.holding"}`)))
+	require.Equal(t, http.StatusBadRequest, send(signedFlowRequest(t, "msg_empty", now,
+		`{"type":"hold.holding","timestamp":"2026-12-23T09:00:00Z","data":{}}`)))
+	// An event type Sharkfin doesn't use is accepted, so Flow doesn't retry it.
+	require.Equal(t, http.StatusNoContent, send(signedFlowRequest(t, "msg_other", now,
+		`{"type":"schedule.fired","timestamp":"2026-12-23T09:00:00Z","data":{"x":1}}`)))
+}
+
+func TestFlowWebhookReachesPermittedPeopleOnce(t *testing.T) {
+	fx := newHoldsFixture(t, withFlow(newFakeFlow(t)))
+	kaz, bob, robot := fx.connect(t, "kaz"), fx.connect(t, "bob"), fx.connect(t, "robot")
+	require.Eventually(t, func() bool { return fx.srv.hub.ClientCount() == 3 }, 5*time.Second, 10*time.Millisecond)
+
+	send := func(id, state string) {
+		rec := httptest.NewRecorder()
+		fx.handler.ServeHTTP(rec, flowEvent(t, id, time.Now(), testHold(state, 2)))
+		require.Equal(t, http.StatusNoContent, rec.Code)
+	}
+	send("msg_1", "paused_unconfirmed")
+	send("msg_1", "paused_unconfirmed") // Flow retried it with the same ID
+	send("msg_2", "released")
+
+	// states returns the hold states a connection got before the reply to its version request.
+	states := func(conn *websocket.Conn) []string {
+		require.NoError(t, conn.WriteJSON(map[string]any{"type": "version", "ref": "end"}))
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+		var out []string
+		for {
+			var env struct {
+				Type string          `json:"type"`
+				Ref  string          `json:"ref"`
+				D    json.RawMessage `json:"d"`
+			}
+			require.NoError(t, conn.ReadJSON(&env))
+			if env.Ref == "end" {
+				return out
+			}
+			if env.Type == "hold.changed" {
+				var h flowv1.Hold
+				require.NoError(t, wire.Unmarshal(env.D, &h))
+				require.Equal(t, "wkr_wi_1", h.GetTarget().GetId())
+				out = append(out, h.GetState())
+			}
+		}
+	}
+	require.Equal(t, []string{"paused_unconfirmed", "released"}, states(kaz))
+	require.Empty(t, states(bob))
+	require.Empty(t, states(robot))
+}

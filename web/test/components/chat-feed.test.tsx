@@ -53,6 +53,7 @@ vi.mock('../../src/stores', async () => {
       uploads: { send: vi.fn() },
       users: { users, setUsers: () => {} },
       permissions: { can: () => true, permissions: () => [] },
+      holds: { request: () => null, visible: () => false },
     };
   });
 

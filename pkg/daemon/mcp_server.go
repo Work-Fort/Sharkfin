@@ -933,7 +933,7 @@ func (s *SharkfinMCP) handleCapabilities(ctx context.Context, _ mcp.CallToolRequ
 	if err != nil {
 		return nil, fmt.Errorf("get permissions: %w", err)
 	}
-	data, _ := json.Marshal(perms)
+	data, _ := json.Marshal(withoutAgentControl(perms))
 	return mcp.NewToolResultText(string(data)), nil
 }
 

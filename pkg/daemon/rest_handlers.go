@@ -66,6 +66,7 @@ type RESTHandler struct {
 	presence  listenChecker
 	media     *MediaService
 	wake      *wakeStreams
+	flow      *flowClient // nil: holding agents is off
 
 	metadataMu   sync.Mutex // serializes identity metadata updates
 	notifPrefsMu sync.Mutex // serializes notification preference updates

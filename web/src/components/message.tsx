@@ -37,6 +37,7 @@ import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { renderEntityCode, renderEntityText } from './entity-pill';
 import { MentionHoverCard, UserHoverCard } from './user-card';
+import type { HoldStore } from '../stores/holds';
 
 /** Unique per rendered message without an id, so its media gallery group stays its own. */
 let nextFallbackId = 0;
@@ -100,6 +101,8 @@ interface MessageProps {
   sender?: User;
   /** The sender's metadata as recorded on this message. */
   senderMetadata?: UserMetadata;
+  /** Holds and releases the sender from its card; missing hides the controls. */
+  agentControl?: HoldStore;
   body: string;
   attachments?: Attachment[];
   refreshLink?: RefreshLink;
@@ -537,6 +540,7 @@ export function Message(props: MessageProps) {
               type={props.fromType}
               user={props.sender}
               recordedMetadata={props.senderMetadata}
+              agentControl={props.agentControl}
               trigger={(describedBy) => (
                 <void-avatar
                   class="sf-msg__avatar"
@@ -562,6 +566,7 @@ export function Message(props: MessageProps) {
               type={props.fromType}
               user={props.sender}
               recordedMetadata={props.senderMetadata}
+              agentControl={props.agentControl}
               trigger={() => <span class="sf-msg__author">{props.from}</span>}
             />
             <IdentityBadge type={props.fromType} />

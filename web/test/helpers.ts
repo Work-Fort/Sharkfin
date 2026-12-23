@@ -46,6 +46,9 @@ export function createMockClient() {
     uploadAttachment: vi.fn(),
     deletePendingAttachment: vi.fn().mockResolvedValue(undefined),
     attachmentUrls: vi.fn().mockResolvedValue({}),
+    agentHold: vi.fn().mockResolvedValue(undefined),
+    holdAgent: vi.fn(),
+    releaseAgent: vi.fn(),
     connect: vi.fn().mockResolvedValue(undefined),
     close: vi.fn(),
     /** Emit an event to all registered listeners (test-only). */

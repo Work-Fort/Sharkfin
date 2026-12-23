@@ -2,6 +2,10 @@
 export { SharkfinClient, resolveUrl } from "./client.js";
 export { SharkfinError } from "./errors.js";
 export type {
+  Hold,
+  HoldActor,
+  HoldDelivery,
+  HoldAgentResult,
   User,
   UserMetadata,
   UserUpdated,

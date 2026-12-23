@@ -166,6 +166,16 @@ func NewDaemonCmd(version string) *cobra.Command {
 					amSecret = strings.TrimSpace(string(raw))
 				}
 			}
+			flowWebhookSecret := ""
+			if secretFile := viper.GetString("flow-webhook-secret-file"); secretFile != "" {
+				raw, err := os.ReadFile(secretFile)
+				if err != nil {
+					return fmt.Errorf("read flow-webhook-secret-file: %w", err)
+				}
+				if flowWebhookSecret = strings.TrimSpace(string(raw)); flowWebhookSecret == "" {
+					return fmt.Errorf("flow-webhook-secret-file is empty")
+				}
+			}
 			var seedChannels []string
 			if rawSeed := viper.GetString("seed-channels"); rawSeed != "" {
 				for _, part := range strings.Split(rawSeed, ",") {
@@ -241,6 +251,8 @@ func NewDaemonCmd(version string) *cobra.Command {
 				Media:                     mediaCfg,
 				Hive:                      hiveCfg,
 				WebhookTLS:                webhookTLS,
+				FlowURL:                   viper.GetString("flow-url"),
+				FlowWebhookSecret:         flowWebhookSecret,
 				MetricsAddr:               viper.GetString("metrics-addr"),
 			})
 			if err != nil {
@@ -331,6 +343,8 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-client-cert", "", "Client certificate PEM path for outbound webhooks (mTLS; reloaded when it changes)"},
 		{"webhook-client-key", "", "Client private key PEM path for outbound webhooks (required with --webhook-client-cert)"},
 		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
+		{"flow-url", "", "Flow base URL (https) for holding and releasing agents, called with --webhook-client-cert; off when empty"},
+		{"flow-webhook-secret-file", "", "Path to file containing the whsec_ secret that signs Flow's hold events (POST /api/v1/webhooks/flow); off when empty"},
 		{"metrics-addr", "", "Listen address for a separate plain-HTTP Prometheus /metrics listener (e.g. 127.0.0.1:9464); off when empty"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},

@@ -46,6 +46,8 @@ type WSHandler struct {
 	teams       *teams.Directory
 	bootstrap   *auth.BootstrapSuperAdmins
 	media       *MediaService
+	// agentControl is set when Flow is configured to hold and release agents.
+	agentControl bool
 }
 
 // SetMedia enables attachment URL issuance on WS payloads.
@@ -112,7 +114,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, send: make(chan []byte, 256), hub: h.hub}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub}
 	h.hub.Register(client)
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
@@ -183,6 +185,9 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				sendError(sendCh, req.Ref, err.Error())
 				break
+			}
+			if !h.agentControl || !client.person {
+				perms = withoutAgentControl(perms)
 			}
 			sendReply(sendCh, req.Ref, true, clientCapabilities{&sharkfinv1.ClientCapabilities{Permissions: perms, Teams: ownTeams(h.teams, caller)}})
 		case "set_state":
