@@ -25,10 +25,10 @@ type Namespace struct {
 }
 
 // Prefixes used when an additional issuer sets none.
-const (
-	DefaultPrincipalPrefix = "tester:"
-	DefaultUsernamePrefix  = "t-"
-	DefaultGroupPrefix     = "tester:"
+var (
+	DefaultPrincipalPrefix = policy.DefaultOutsidePrefixes.Subject
+	DefaultUsernamePrefix  = policy.DefaultOutsidePrefixes.Username
+	DefaultGroupPrefix     = policy.DefaultOutsidePrefixes.Group
 )
 
 var usernamePrefixRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -65,6 +65,18 @@ func (n *Namespace) validate() error {
 		return fmt.Errorf("username prefix %q must consist of letters, digits, \"-\" and \"_\"", n.UsernamePrefix)
 	}
 	return nil
+}
+
+// OutsidePrefixes returns the prefixes of the additional issuers, for policy
+// checks.
+func OutsidePrefixes(extra []OIDCConfig) []policy.OutsidePrefixes {
+	var out []policy.OutsidePrefixes
+	for _, cfg := range extra {
+		if n := cfg.Namespace; n != nil {
+			out = append(out, policy.OutsidePrefixes{Subject: n.PrincipalPrefix, Username: n.UsernamePrefix, Group: n.GroupPrefix})
+		}
+	}
+	return out
 }
 
 // OIDCIssuers signs callers in through a primary OIDC issuer and any number of

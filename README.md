@@ -121,6 +121,17 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+#### Outside users in groups and channel rules
+
+`channels` rules and `public_channels` may not name users of an [additional OIDC issuer](#additional-oidc-issuers---oidc-issuers-file) directly. Entries that start with an issuer's `username_prefix` or `principal_prefix`, or with `group:` plus its `group_prefix`, are refused; without additional issuers the default prefixes (`t-`, `tester:`, `group:tester:`) are. Use `team:<slug>` instead.
+
+- **Groups:** members of `groups` follow the same rule, since being in a policy group is a grant too.
+- **Group names** may not start with an issuer's `group_prefix`, such as `"tester:beta"`: outside users with that group in their login token would be in it. An already stored group of that name is dropped with all its members.
+- **Patterns:** a `*` pattern that could match an outside username is refused as well, such as `t*` for the prefix `t-`. `agent-*` is fine, and so is a bare `*` in channel rules.
+- **Refused** when a policy is saved, imported or validated through the API or UI, by `sharkfin admin policy import` and by `sharkfin policy check`. The two commands read the prefixes from `--oidc-issuers-file` (or `SHARKFIN_OIDC_ISSUERS_FILE`); the client secret files it names aren't needed.
+- **Already stored:** a saved policy or `--policy-file` with such an entry still loads. The entry grants nothing and is logged as a warning; the rest of the policy applies. Remove it before saving the policy again.
+- **Still allowed** in `dms` and `directory`, where naming outside users deliberately widens whom they can message and see.
+
 ### Additional OIDC issuers (`--oidc-issuers-file`)
 
 The `--oidc-*` flags configure the primary issuer. To also let in people from another identity provider, such as outside testers, list it in a HuJSON file:
@@ -149,13 +160,14 @@ The `--oidc-*` flags configure the primary issuer. To also let in people from an
 | `username_prefix` | Put before the username | `t-` |
 | `group_prefix` | Put before each group in the token; ends in `:` | `tester:` |
 
-- **Identity:** a token for `kazw` with subject `123` and group `admin` signs in as `t-kazw`, subject `tester:123`, group `tester:admin`. The type is always `user`. In channel rules, grant these users access only through `team:<slug>`. Naming them directly (`t-<name>`, `t-*`, `group:tester:<group>`), or putting them in a policy group, counts as a grant of their own and lifts the limits on whom they can message and see ([Who People Can Reach](#who-people-can-reach-policy-dms-directory)).
+- **Identity:** a token for `kazw` with subject `123` and group `admin` signs in as `t-kazw`, subject `tester:123`, group `tester:admin`. The type is always `user`. Use these names in the `dms` and `directory` sections of a policy ([Who People Can Reach](#who-people-can-reach-policy-dms-directory)), for example `group:tester:beta` or `t-*`.
 - **Access:** a policy principal of `"*"` includes these users. Without a policy they have the ordinary `user` role, so load a policy before letting outsiders in. They never become the first-user admin; if one signs in to an empty database first, nobody does, so sign in internally first or set `--bootstrap-super-admin`.
 - **Display names** come from the token unprefixed; the username tells the accounts apart.
 - **Webhooks:** these users can't register or change [webhooks](#outbound-webhooks---webhook-), whatever the policy grants them.
 - **Proxies** must pass the original `Host` header, which decides the issuer and the default callback URL. Register `https://<host>/auth/callback` and `https://<host>/auth/logout/callback` with the provider.
 - **Logout** goes to the issuer that signed the session in, whichever host it is on.
 - **Startup** fails on unknown fields, a repeated issuer, host or cache file, or overlapping principal prefixes. Removing an issuer leaves its existing sessions valid until they expire; deactivate the identities to end them sooner.
+- **In policies**, give these users channels only through `team:<slug>`. A `groups`, `channels` or `public_channels` entry that names them directly (`t-<name>`, `t-*`, `tester:<subject>` or `group:tester:<group>`, with your prefixes if you set others) would count as a grant of their own and lift their DM and directory limits, so it is refused: see [Outside users in groups and channel rules](#outside-users-in-groups-and-channel-rules).
 
 ### Outbound webhooks (`--webhook-*`)
 

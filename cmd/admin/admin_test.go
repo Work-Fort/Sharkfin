@@ -311,3 +311,29 @@ func TestAdminUserDeactivationAndChannelArchiveCommands(t *testing.T) {
 	require.NoError(t, unarchCmd.Execute())
 	require.Contains(t, unarchOut.String(), "Unarchived #ops-old")
 }
+
+func TestAdminPolicyImportRefusesOutsideUsers(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "sharkfin.db")
+	issuers := filepath.Join(dir, "issuers.hujson")
+	require.NoError(t, os.WriteFile(issuers, []byte(`{"issuers": [{"issuer": "https://id.example", "username_prefix": "ext-"}]}`), 0o600))
+	importPolicy := func(entry string, flags ...string) error {
+		file := filepath.Join(dir, "policy.hujson")
+		require.NoError(t, os.WriteFile(file, []byte(`{"channels": [{"channel": "beta", "read": ["`+entry+`"]}]}`), 0o600))
+		cmd := NewAdminCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append([]string{"policy", "import", file, "--db", dbPath}, flags...))
+		return cmd.Execute()
+	}
+
+	require.ErrorContains(t, importPolicy("t-ann"), "t-ann: outside users get channels only through team:<slug>")
+	require.ErrorContains(t, importPolicy("ext-ann", "--oidc-issuers-file", issuers), "ext-ann: outside users")
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	rev, err := s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.Nil(t, rev)
+	require.NoError(t, s.Close())
+	require.NoError(t, importPolicy("team:testers"))
+}
