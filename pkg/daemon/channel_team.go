@@ -32,8 +32,12 @@ type channelTeamResult struct {
 type channelUpdatedEvent struct {
 	ID int64 `json:"id"`
 	*sharkfinv1.ChannelUpdated
-	// Default moves into ChannelUpdated once a Proto release has it there.
-	Default bool `json:"default"`
+	// These move into ChannelUpdated once a Proto release has them there. The
+	// parent fields are absent for a top-level channel.
+	DisplayName string `json:"display_name,omitempty"`
+	ParentID    *int64 `json:"parent_id,omitempty"`
+	ParentUUID  string `json:"parent_uuid,omitempty"`
+	ParentName  string `json:"parent_name,omitempty"`
 }
 
 type clientCapabilities struct {

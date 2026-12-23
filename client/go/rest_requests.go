@@ -58,7 +58,30 @@ func (c *RESTClient) JoinChannel(ctx context.Context, channel string) error {
 	return err
 }
 
-// RenameChannel renames a non-DM channel identified by name or UUID.
+// MoveChannel makes a channel a sub-channel of parent, or a top-level channel
+// when parent is empty. Both are names or UUIDs. The channel keeps its name.
+func (c *RESTClient) MoveChannel(ctx context.Context, channel, parent string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"parent": parent}, nil)
+	return err
+}
+
+// ArchiveChannel archives a channel identified by name or UUID.
+func (c *RESTClient) ArchiveChannel(ctx context.Context, channel string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/archive"
+	_, err := c.transport.do(ctx, http.MethodPost, path, nil, nil)
+	return err
+}
+
+// UnarchiveChannel brings an archived channel, identified by name or UUID, back.
+func (c *RESTClient) UnarchiveChannel(ctx context.Context, channel string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/unarchive"
+	_, err := c.transport.do(ctx, http.MethodPost, path, nil, nil)
+	return err
+}
+
+// RenameChannel renames a non-DM channel identified by name or UUID, together
+// with its sub-channels named "<old name>-...".
 func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string) error {
 	path := "/api/v1/channels/" + url.PathEscape(channel)
 	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"name": newName}, nil)

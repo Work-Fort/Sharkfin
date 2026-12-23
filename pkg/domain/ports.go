@@ -48,7 +48,21 @@ type ChannelStore interface {
 	GetChannelByUUID(uuid string) (*Channel, error)
 	GetChannelByName(name string) (*Channel, error)
 	GetChannelByRef(ref string) (*Channel, error)
+	// RenameChannel is RenameChannelFamily without the list of changes.
 	RenameChannel(id int64, newName string) error
+	// RenameChannelFamily renames a non-DM channel and every sub-channel named
+	// "<old name>-...", all or nothing. Old names become aliases; sub-channels
+	// keep their display names. It returns the renamed channel first, then its
+	// sub-channels, or nothing when the name is unchanged. check, when not nil, is
+	// called for each of them inside the transaction; its error undoes the whole
+	// rename and is returned. It must not use the store.
+	RenameChannelFamily(id int64, newName string, check func(ChannelRename) error) ([]ChannelRename, error)
+	// MoveChannel makes a channel a sub-channel of parentID, or a top-level
+	// channel when parentID is nil. The channel keeps its name and everything
+	// attached to it. A channel moved to the top level keeps the team it had
+	// through its parent. Under a parent it takes the parent's team; when that is
+	// a change, the move needs allowTeamChange, or returns ErrMoveChangesTeam.
+	MoveChannel(id int64, parentID *int64, allowTeamChange bool) error
 	// AddChannelAlias records alias as a name that resolves to channelID.
 	// It is idempotent for the same channel and returns ErrChannelExists when
 	// alias is a live channel name or another channel's alias.

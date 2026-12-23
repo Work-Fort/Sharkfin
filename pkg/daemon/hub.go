@@ -11,6 +11,7 @@ import (
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -589,7 +590,7 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
-// BroadcastChannelUpdated tells clients a channel's visibility, team or default flag changed.
+// BroadcastChannelUpdated tells clients a channel's visibility, team, default flag or parent changed.
 // ch is the channel after the change. With toPublic it reaches everyone who can
 // read the channel while it is public, so that non-members also learn when it
 // goes away. Each receiver only gets a team it may see.
@@ -603,12 +604,16 @@ func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store d
 			D: channelUpdatedEvent{
 				ID: ch.ID,
 				ChannelUpdated: &sharkfinv1.ChannelUpdated{
-					Uuid:   ch.UUID,
-					Name:   ch.Name,
-					Public: &ch.Public,
-					Team:   newTeamView(dir, polRel, to).team(ch.TeamID),
+					Uuid:    ch.UUID,
+					Name:    ch.Name,
+					Public:  &ch.Public,
+					Team:    newTeamView(dir, polRel, to).team(ch.TeamID),
+					Default: proto.Bool(ch.DefaultLevel != ""),
 				},
-				Default: ch.DefaultLevel != "",
+				DisplayName: ch.DisplayName,
+				ParentID:    ch.ParentID,
+				ParentUUID:  ch.ParentUUID,
+				ParentName:  ch.ParentName,
 			},
 		})
 		return data

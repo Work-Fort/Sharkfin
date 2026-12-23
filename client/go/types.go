@@ -181,7 +181,8 @@ type ChannelRenamedEvent struct {
 }
 
 // ChannelUpdatedEvent is the payload of a channel.updated server push, sent
-// when a channel becomes public or private or its team or default flag changes.
+// when a channel becomes public or private, or its team, default flag or parent
+// changes.
 type ChannelUpdatedEvent struct {
 	ID     int64  `json:"id"`
 	UUID   string `json:"uuid"`
@@ -191,6 +192,12 @@ type ChannelUpdatedEvent struct {
 	Default bool `json:"default"`
 	// Team is nil when the channel has none or you may not see it.
 	Team *ChannelTeam `json:"team,omitempty"`
+	// DisplayName and the parent fields are empty for a top-level channel, and
+	// from servers that cannot move channels.
+	DisplayName string `json:"display_name,omitempty"`
+	ParentID    *int64 `json:"parent_id,omitempty"`
+	ParentUUID  string `json:"parent_uuid,omitempty"`
+	ParentName  string `json:"parent_name,omitempty"`
 }
 
 // ChannelAliasesEvent is the payload of a channel.aliases server push, sent

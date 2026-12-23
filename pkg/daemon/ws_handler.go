@@ -243,6 +243,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if h.checkPermission(sendCh, req.Ref, username, permSetDefaultChannel) {
 				h.handleWSChannelSetDefault(sendCh, req.Ref, req.D, caller, username)
 			}
+		case "channel_move":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else if h.checkPermission(sendCh, req.Ref, username, permMoveChannel) {
+				h.handleWSChannelMove(sendCh, req.Ref, req.D, caller, username)
+			}
 		case "channel_archive":
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
@@ -679,12 +685,26 @@ func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, raw
 }
 
 func (h *WSHandler) handleWSChannelSetDefault(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d setChannelDefaultRequest
+	var d sharkfinv1.SetChannelDefaultRequest
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
 	res, err := executeChannelDefault(h.store, h.hub, h.policy, caller, username, d.Channel, d.Default)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	sendReply(sendCh, ref, true, res)
+}
+
+func (h *WSHandler) handleWSChannelMove(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+	var d moveChannelRequest
+	if err := json.Unmarshal(rawD, &d); err != nil {
+		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	res, err := executeChannelMove(h.store, h.hub, h.policy, caller, username, d.Channel, d.Parent)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

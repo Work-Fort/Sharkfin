@@ -2,6 +2,8 @@
 import type {
   ChannelTeam as ProtoChannelTeam,
   ChannelUpdated as ProtoChannelUpdated,
+  SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
+  SetChannelDefaultResponse,
   SetChannelTeamResponse,
 } from "@workfort/proto";
 
@@ -302,28 +304,47 @@ export interface ChannelRenamed {
   aliases?: string[];
 }
 
-/** Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team or default flag changed. */
+/**
+ * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team, default flag or parent changed.
+ * `default` is absent from older servers and in replies.
+ */
 export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
   id: number;
   public: boolean;
-  /** Whether new users join the channel. Absent from older servers and in replies. */
-  default?: boolean;
   /** Absent when the channel has no team or you may not see it. */
   team?: ChannelTeam;
+  /** The short label under the parent. This and the parent fields are absent for a top-level channel, and from older servers. */
+  displayName?: string;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
 }
 
-/** Request of channel_set_default (workfort.sharkfin.v1.SetChannelDefaultRequest, until a Proto release has it). */
-export interface SetChannelDefaultRequest {
+/** Request of channel_move (until a Proto release has it). */
+export interface MoveChannelRequest {
   channel: string;
-  default: boolean;
+  /** The new parent's name or UUID, or "" for the top level. */
+  parent: string;
 }
 
-/** Result of channel_set_default. */
-export interface ChannelDefaultResult {
+/** Result of channel_move. The parent fields are absent for a top-level channel. */
+export interface ChannelMoveResult {
   id: number;
   uuid: string;
   name: string;
-  default: boolean;
+  displayName?: string;
+  public: boolean;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
+}
+
+/** Request of channel_set_default. */
+export type SetChannelDefaultRequest = Required<Fields<ProtoSetChannelDefaultRequest>>;
+
+/** Result of channel_set_default. */
+export interface ChannelDefaultResult extends Required<Fields<SetChannelDefaultResponse>> {
+  id: number;
 }
 
 /** Result of channel_set_team. */
