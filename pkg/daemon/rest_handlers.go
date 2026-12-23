@@ -477,8 +477,9 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 
 // handleUpdateChannel renames a channel ({"name": ...}), changes its visibility
 // ({"public": true|false}), groups it under a team ({"team": "<slug>"}, "" for
-// none) or sets whether new users join it ({"default": true|false}), one change
-// per request. The team never changes who has access.
+// none), sets whether new users join it ({"default": true|false}) or moves it
+// under a parent ({"parent": "<channel>"}, "" for the top level), one change per
+// request. The team never changes who has access.
 func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
@@ -489,6 +490,7 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		Name    *string `json:"name"`
 		Public  *bool   `json:"public"`
 		Default *bool   `json:"default"`
+		Parent  *string `json:"parent"`
 		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -496,13 +498,13 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changes := 0
-	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil} {
+	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil, req.Parent != nil} {
 		if set {
 			changes++
 		}
 	}
 	if changes > 1 {
-		http.Error(w, "change name, public, team and default in separate requests", http.StatusBadRequest)
+		http.Error(w, "change name, public, team, default and parent in separate requests", http.StatusBadRequest)
 		return
 	}
 	var res any
@@ -514,6 +516,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		res, err = executeChannelTeam(h.store, h.hub, h.policy, h.teams, caller, identity.Username, r.PathValue("channel"), req.Team)
 	case req.Default != nil:
 		res, err = executeChannelDefault(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Default)
+	case req.Parent != nil:
+		res, err = executeChannelMove(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Parent)
 	default:
 		name := ""
 		if req.Name != nil {
