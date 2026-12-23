@@ -1125,6 +1125,12 @@ void-player.sf-media--unsized > video {
   flex: 1;
   min-width: 0;
 }
+/* The box around the text field shows the focus. Voidable's `outline: none` is in a cascade layer, so a global
+   `:focus-visible` rule of another app in Scope wins over it and draws a second border inside the first; this one isn't.
+   Forced colours keep their outline: that rule of Voidable's is `!important`. */
+.sf-input__row > void-compose-input > textarea:focus {
+  outline: none;
+}
 .sf-attach-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);

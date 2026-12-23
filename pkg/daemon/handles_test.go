@@ -129,7 +129,8 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	require.Equal(t, "agent-sharkfin-claude", c.PreviousHolder)
 	require.Contains(t, botMessages(sfID)[1], "**agent-sharkfin-antigravity** claimed `@sharkfin` (previously agent-sharkfin-claude).")
 
-	// Holder has never had a watcher: offline, and a mention gets a warning.
+	// Holder has never had a watcher: offline, but a mention gets no notice:
+	// sleeping holders are normal.
 	rec := do(kaz, http.MethodGet, "/api/v1/handles/sharkfin", "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	var v HandleView
@@ -137,21 +138,21 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	require.Equal(t, HandleView{Slug: "sharkfin", Mode: "exclusive", Holder: "agent-sharkfin-antigravity", CreatedBy: "agent-sharkfin-claude"}, v)
 
 	send(kaz, "@sharkfin are you there?")
-	notices := botMessages(sfID)
-	require.Len(t, notices, 3)
-	require.Contains(t, notices[2], "@kazw `@sharkfin` is held by agent-sharkfin-antigravity, which has had no active watcher")
+	require.Len(t, botMessages(sfID), 2)
 
-	// With a live watcher: online, no warning. After disconnect it stays
+	// With a live watcher: online, no notice. After disconnect it stays
 	// online through the grace window, then goes offline.
 	untrack := hub.TrackWatcher("agent-sharkfin-antigravity")
 	send(kaz, "@sharkfin now?")
-	require.Len(t, botMessages(sfID), 3)
+	require.Len(t, botMessages(sfID), 2)
 	untrack()
 	require.True(t, hub.IsListening("agent-sharkfin-antigravity", handleListenGrace))
 	hub.mu.Lock()
 	hub.lastWatcher["agent-sharkfin-antigravity"] = time.Now().Add(-2 * handleListenGrace)
 	hub.mu.Unlock()
 	require.False(t, hub.IsListening("agent-sharkfin-antigravity", handleListenGrace))
+	send(kaz, "@sharkfin still there?")
+	require.Len(t, botMessages(sfID), 2)
 
 	// List: exclusive only by default, broadcast groups with ?all=true.
 	rec = do(kaz, http.MethodGet, "/api/v1/handles", "")
@@ -172,24 +173,24 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
 	require.True(t, c.Changed)
 	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
-	require.Len(t, botMessages(sfID), 3)
+	require.Len(t, botMessages(sfID), 2)
 	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/release", ""))
 	require.False(t, c.Changed)
 	require.Equal(t, http.StatusNotFound, do(agy, http.MethodPost, "/api/v1/handles/nope/release", "").Code)
 
 	// Unheld handle mention: warning instead of silence; bot notices never warn.
 	send(kaz, "@sharkfin anyone?")
-	notices = botMessages(sfID)
-	require.Len(t, notices, 4)
-	require.Contains(t, notices[3], "@kazw `@sharkfin` has no holder, so nobody was notified.")
+	notices := botMessages(sfID)
+	require.Len(t, notices, 3)
+	require.Contains(t, notices[2], "@kazw `@sharkfin` has no holder, so nobody was notified.")
 	rest.handles().WarnUnattended(&domain.Channel{ID: sfID, Name: "sharkfin", Public: true, Type: "channel"}, nil, handlesBotUsername, []string{"sharkfin"})
-	require.Len(t, botMessages(sfID), 4)
+	require.Len(t, botMessages(sfID), 3)
 
 	// Runner restart: release on shutdown then re-claim on boot is silent.
 	c = change(do(agy, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
 	require.True(t, c.Changed)
 	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
-	require.Len(t, botMessages(sfID), 4)
+	require.Len(t, botMessages(sfID), 3)
 
 	// A different runtime taking over after a release is announced as a
 	// handoff from the last holder.
@@ -197,8 +198,8 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	c = change(do(claude, http.MethodPost, "/api/v1/handles/sharkfin/claim", ""))
 	require.Equal(t, "agent-sharkfin-antigravity", c.PreviousHolder)
 	notices = botMessages(sfID)
-	require.Len(t, notices, 5)
-	require.Equal(t, "**agent-sharkfin-claude** claimed `@sharkfin` (previously agent-sharkfin-antigravity).", notices[4])
+	require.Len(t, notices, 4)
+	require.Equal(t, "**agent-sharkfin-claude** claimed `@sharkfin` (previously agent-sharkfin-antigravity).", notices[3])
 }
 
 func TestPolicy_CanClaimHandle(t *testing.T) {
