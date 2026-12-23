@@ -319,7 +319,7 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	res, err := executeChannelCreate(s.store, s.policy, s.teams, callerFromCtx(ctx), creator, name, public, publicSet, parent, members, req.GetString("team", ""))
+	res, err := executeChannelCreate(s.store, s.policy, s.teams, callerFromCtx(ctx), creator, name, public, publicSet, parent, members, req.GetString("team", ""), req.GetString("display_name", ""))
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -331,7 +331,12 @@ func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolR
 	channelRef := req.GetString("channel", "")
 	newName := req.GetString("name", "")
 
-	res, err := executeChannelRename(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), channelRef, newName)
+	var displayName *string
+	if v, err := req.RequireString("display_name"); err == nil {
+		displayName = &v
+	}
+
+	res, err := executeChannelNaming(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), channelRef, newName, displayName)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

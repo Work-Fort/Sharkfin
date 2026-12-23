@@ -376,6 +376,8 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		Parent  string   `json:"parent"`
 		Members []string `json:"members"`
 		Team    string   `json:"team"`
+
+		DisplayName string `json:"display_name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
@@ -386,7 +388,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 	if publicSet {
 		public = *req.Public
 	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.Name, public, publicSet, req.Parent, req.Members, req.Team)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.Name, public, publicSet, req.Parent, req.Members, req.Team, req.DisplayName)
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -475,7 +477,8 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 
 // --- PATCH /api/v1/channels/{channel} ---
 
-// handleUpdateChannel renames a channel ({"name": ...}), changes its visibility
+// handleUpdateChannel renames a channel ({"name": ...}), sets a top-level
+// channel's display name ({"display_name": ...}, "" for none), changes its visibility
 // ({"public": true|false}), groups it under a team ({"team": "<slug>"}, "" for
 // none), sets whether new users join it ({"default": true|false}) or moves it
 // under a parent ({"parent": "<channel>"}, "" for the top level), one change per
@@ -491,6 +494,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		Public  *bool   `json:"public"`
 		Default *bool   `json:"default"`
 		Parent  *string `json:"parent"`
+
+		DisplayName *string `json:"display_name"`
 		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -498,13 +503,13 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changes := 0
-	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil, req.Parent != nil} {
+	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil, req.Parent != nil, req.DisplayName != nil} {
 		if set {
 			changes++
 		}
 	}
 	if changes > 1 {
-		http.Error(w, "change name, public, team, default and parent in separate requests", http.StatusBadRequest)
+		http.Error(w, "change name, display_name, public, team, default and parent in separate requests", http.StatusBadRequest)
 		return
 	}
 	var res any
@@ -518,6 +523,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		res, err = executeChannelDefault(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Default)
 	case req.Parent != nil:
 		res, err = executeChannelMove(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Parent)
+	case req.DisplayName != nil:
+		res, err = executeChannelDisplayName(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), *req.DisplayName)
 	default:
 		name := ""
 		if req.Name != nil {

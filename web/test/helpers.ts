@@ -31,6 +31,7 @@ export function createMockClient() {
     markRead: vi.fn().mockResolvedValue(undefined),
     readCursors: vi.fn().mockResolvedValue({ channel: '', latestMessageId: 0, cursors: [] }),
     renameChannel: vi.fn().mockResolvedValue(undefined),
+    setChannelDisplayName: vi.fn().mockResolvedValue(undefined),
     setChannelPublic: vi.fn().mockResolvedValue(undefined),
     setChannelDefault: vi.fn().mockResolvedValue(undefined),
     setChannelNotify: vi.fn().mockResolvedValue({ channel: '', notifyLevel: 'all' }),

@@ -7,6 +7,7 @@ export type {
   UserUpdated,
   Channel,
   NotifyLevel,
+  ChannelDisplayNameResult,
   ChannelRenamed,
   ChannelUpdated,
   ChannelMoveResult,

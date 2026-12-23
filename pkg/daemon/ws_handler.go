@@ -613,6 +613,8 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 		Parent  string   `json:"parent"`
 		Members []string `json:"members"`
 		Team    string   `json:"team"`
+
+		DisplayName string `json:"display_name"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -628,7 +630,7 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 	if publicSet {
 		public = *d.Public
 	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, creator, d.Name, public, publicSet, d.Parent, d.Members, d.Team)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, creator, d.Name, public, publicSet, d.Parent, d.Members, d.Team, d.DisplayName)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -638,14 +640,15 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d struct {
-		Channel string `json:"channel"`
-		Name    string `json:"name"`
+		Channel     string  `json:"channel"`
+		Name        string  `json:"name"`
+		DisplayName *string `json:"display_name"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	res, err := executeChannelRename(h.store, h.hub, h.policy, caller, username, d.Channel, d.Name)
+	res, err := executeChannelNaming(h.store, h.hub, h.policy, caller, username, d.Channel, d.Name, d.DisplayName)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

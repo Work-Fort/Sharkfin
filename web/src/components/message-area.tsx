@@ -31,6 +31,8 @@ interface MessageAreaProps {
   usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
   knownChannels?: ReadonlySet<string>;
+  /** Display names by channel name, for the source tags in feed mode. */
+  channelLabels?: ReadonlyMap<string, string>;
   channelAliases?: ReadonlyMap<string, string>;
   onSelectChannel?: (channel: string) => void;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
@@ -818,6 +820,7 @@ export function MessageArea(props: MessageAreaProps) {
                   <Message
                     channel={props.feedMode ? row().channel : props.channel}
                     showChannelTag={props.feedMode}
+                    channelLabel={props.feedMode ? props.channelLabels?.get(row().channel ?? '') : undefined}
                     messageId={row().id}
                     messageSeq={row().seq || undefined}
                     highlighted={props.highlightMessageId != null && row().id === props.highlightMessageId}

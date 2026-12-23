@@ -95,6 +95,7 @@ export type NotifyLevel = "all" | "mentions" | "none";
 export interface Channel {
   uuid?: string;
   name: string;
+  /** The short label of a sub-channel, or the display name of a top-level channel that has one. `name` is the address. */
   displayName?: string;
   parentId?: number;
   parentUuid?: string;
@@ -305,7 +306,7 @@ export interface ChannelRenamed {
 }
 
 /**
- * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team, default flag or parent changed.
+ * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its display name, team, default flag or parent changed.
  * `default` is absent from older servers and in replies.
  */
 export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
@@ -313,11 +314,21 @@ export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "publi
   public: boolean;
   /** Absent when the channel has no team or you may not see it. */
   team?: ChannelTeam;
-  /** The short label under the parent. This and the parent fields are absent for a top-level channel, and from older servers. */
+  /** The short label of a sub-channel, or the display name of a top-level channel that has one. */
   displayName?: string;
+  /** The parent fields are absent for a top-level channel, and from older servers. */
   parentId?: number;
   parentUuid?: string;
   parentName?: string;
+}
+
+/** Result of channel_rename with a display name. */
+export interface ChannelDisplayNameResult {
+  id: number;
+  uuid: string;
+  name: string;
+  /** "" when the channel has none. */
+  displayName: string;
 }
 
 /** Request of channel_move (until a Proto release has it). */

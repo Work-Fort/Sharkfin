@@ -19,6 +19,31 @@ export function channelShortName(ch: Channel): string {
 }
 
 /**
+ * What people see as the channel's name: a top-level channel's display name when it has one,
+ * otherwise the full name. The name stays the address, in links and `#channel#seq` references.
+ */
+export function channelLabel(ch: Channel): string {
+  return !ch.parentName && ch.displayName ? ch.displayName : ch.name;
+}
+
+/** The label of the channel with this name, or the name when it is not listed. */
+export function channelLabelOf(channels: readonly Channel[], name: string): string {
+  const ch = channels.find((c) => c.name === name);
+  return ch ? channelLabel(ch) : name;
+}
+
+/** The label, with the name after it when that is something else. */
+export function channelLabelWithName(ch: Channel): string {
+  const label = channelLabel(ch);
+  return label === ch.name ? `#${ch.name}` : `#${label} (#${ch.name})`;
+}
+
+/** True when a lowercase search term is part of the channel's name or display name. */
+export function channelMatches(ch: Channel, term: string): boolean {
+  return ch.name.toLowerCase().includes(term) || channelShortName(ch).toLowerCase().includes(term);
+}
+
+/**
  * Organizes channels into a 2-tier tree (top-level parents + depth-2 children).
  * Orphaned children (whose parent isn't visible) are promoted to top-level.
  */
@@ -50,12 +75,8 @@ export function buildChannelTree(channels: Channel[], searchTerm = ''): ChannelT
       continue;
     }
 
-    const parentMatches = parent.name.toLowerCase().includes(term);
-    const matchingChildren = allChildren.filter(
-      (c) =>
-        c.name.toLowerCase().includes(term) ||
-        channelShortName(c).toLowerCase().includes(term),
-    );
+    const parentMatches = channelMatches(parent, term);
+    const matchingChildren = allChildren.filter((c) => channelMatches(c, term));
     if (parentMatches) {
       nodes.push({
         channel: parent,

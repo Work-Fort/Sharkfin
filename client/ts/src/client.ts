@@ -9,6 +9,7 @@ import type {
   UserUpdated,
   Channel,
   NotifyLevel,
+  ChannelDisplayNameResult,
   ChannelRenamed,
   ChannelUpdated,
   ChannelMoveResult,
@@ -505,7 +506,7 @@ export class SharkfinClient extends Emitter {
   async createChannel(
     name: string,
     isPublic?: boolean,
-    opts?: { parent?: string; members?: string[] },
+    opts?: { parent?: string; members?: string[]; displayName?: string },
   ): Promise<CreateChannelResult> {
     const payload: Record<string, unknown> = { name };
     if (typeof isPublic === "boolean") {
@@ -516,6 +517,9 @@ export class SharkfinClient extends Emitter {
     }
     if (opts?.members && opts.members.length > 0) {
       payload.members = opts.members;
+    }
+    if (opts?.displayName) {
+      payload.display_name = opts.displayName;
     }
     const data = (await this.request("channel_create", payload)) as unknown;
     return toCamel<CreateChannelResult>(data ?? { name });
@@ -539,6 +543,12 @@ export class SharkfinClient extends Emitter {
   /** Renames a channel and its sub-channels named "<old name>-...". */
   async renameChannel(channel: string, name: string): Promise<void> {
     await this.request("channel_rename", { channel, name });
+  }
+
+  /** Sets the display name of a top-level channel (name or UUID), or clears it with "". Its name stays its address. */
+  async setChannelDisplayName(channel: string, displayName: string): Promise<ChannelDisplayNameResult> {
+    const data = (await this.request("channel_rename", { channel, display_name: displayName })) as unknown;
+    return toCamel<ChannelDisplayNameResult>(data);
   }
 
   /** Makes a channel (name or UUID) public or private. */

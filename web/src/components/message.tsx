@@ -133,6 +133,8 @@ interface MessageProps {
   onInsertReference?: (ref: string) => void;
   /** Latest feed: show a clickable source-channel tag in the header. */
   showChannelTag?: boolean;
+  /** What people see as the channel's name, for that tag. Default: the name. */
+  channelLabel?: string;
   /** Message metadata; `a2ui` + `a2ui_prompt` make it a question card. */
   metadata?: MessageMetadata;
   /** Answers to this question (history or the a2ui.responded push). */
@@ -173,7 +175,7 @@ export function computeCompactActionsPlacement(
 }
 
 export function Message(props: MessageProps) {
-  const channelTagLabel = () => `#${props.channel ?? ''}${props.messageSeq ? `#${props.messageSeq}` : ''}`;
+  const channelTagLabel = () => `#${props.channelLabel ?? props.channel ?? ''}${props.messageSeq ? `#${props.messageSeq}` : ''}`;
   let msgEl!: HTMLDivElement;
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);

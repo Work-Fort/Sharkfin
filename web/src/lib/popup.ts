@@ -9,6 +9,8 @@ import type { BroadcastMessage } from '@workfort/sharkfin-client';
 export function popupTitle(
   msg: Pick<BroadcastMessage, 'from' | 'channel' | 'channelType' | 'mentions' | 'metadata' | 'notify'>,
   me: string,
+  /** What people see as the channel's name. */
+  channelLabel: string = msg.channel,
 ): string | null {
   if (!me || msg.from === me) return null;
   if (msg.notify !== undefined && msg.notify !== 'active') return null;
@@ -16,8 +18,8 @@ export function popupTitle(
   const mentioned = Array.isArray(msg.mentions) && msg.mentions.includes(me);
   if (!mentioned) {
     if (msg.notify === undefined) return null;
-    if (msg.metadata?.source === 'alertmanager') return `Alert in #${msg.channel}`;
+    if (msg.metadata?.source === 'alertmanager') return `Alert in #${channelLabel}`;
     // Otherwise a team or handle mention, which `mentions` lists by its own name.
   }
-  return `${msg.from} mentioned you in #${msg.channel}`;
+  return `${msg.from} mentioned you in #${channelLabel}`;
 }

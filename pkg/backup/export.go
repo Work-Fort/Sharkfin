@@ -39,11 +39,16 @@ func ExportData(s domain.Store) (*Backup, error) {
 		return nil, fmt.Errorf("list channels: %w", err)
 	}
 	for _, ch := range channels {
+		displayName := ""
+		if ch.ParentID == nil {
+			displayName = ch.DisplayName
+		}
 		b.Channels = append(b.Channels, BackupChannel{
 			UUID:         ch.UUID,
 			Name:         ch.Name,
 			Public:       ch.Public,
 			Type:         ch.Type,
+			DisplayName:  displayName,
 			TeamID:       ch.TeamID,
 			Aliases:      ch.Aliases,
 			DefaultLevel: ch.DefaultLevel,

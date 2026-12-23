@@ -57,6 +57,33 @@ describe('QuickSwitcher', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('shows a display name with the address, and matches both', () => {
+    const onSelect = vi.fn();
+    const el = renderInto(() => (
+      <QuickSwitcher
+        open={true}
+        channels={[...channels, { name: 'tangledcubed', displayName: 'Tangled³', public: true, member: true }]}
+        dms={[]}
+        unreads={[]}
+        users={[]}
+        activeChannel="general"
+        currentUsername="kazw"
+        onSelect={onSelect}
+        onClose={() => {}}
+      />
+    ));
+    const input = el.querySelector('void-input') as HTMLElement;
+    for (const value of ['tangled³', 'cubed']) {
+      input.dispatchEvent(new CustomEvent('void-input', { detail: { value }, bubbles: true }));
+      const items = el.querySelectorAll('void-list-item');
+      expect(items).toHaveLength(1);
+      expect(items[0].querySelector('.sf-picker__name')?.textContent).toBe('Tangled³');
+      expect(items[0].textContent).toContain('#tangledcubed');
+    }
+    el.querySelector('void-list-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith('tangledcubed');
+  });
+
   it('supports keyboard ArrowDown and Enter selection', () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

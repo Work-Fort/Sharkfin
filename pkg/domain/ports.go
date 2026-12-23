@@ -51,8 +51,9 @@ type ChannelStore interface {
 	// RenameChannel is RenameChannelFamily without the list of changes.
 	RenameChannel(id int64, newName string) error
 	// RenameChannelFamily renames a non-DM channel and every sub-channel named
-	// "<old name>-...", all or nothing. Old names become aliases; sub-channels
-	// keep their display names. It returns the renamed channel first, then its
+	// "<old name>-...", all or nothing. Old names become aliases; top-level
+	// channels, and sub-channels renamed with their parent, keep their display
+	// names. It returns the renamed channel first, then its
 	// sub-channels, or nothing when the name is unchanged. check, when not nil, is
 	// called for each of them inside the transaction; its error undoes the whole
 	// rename and is returned. It must not use the store.
@@ -73,6 +74,10 @@ type ChannelStore interface {
 	ListChannelAliases() ([]ChannelAlias, error)
 	// SetChannelPublic makes a non-DM channel public or private.
 	SetChannelPublic(id int64, public bool) error
+	// SetChannelDisplayName sets a top-level channel's display name; "" clears
+	// it. A sub-channel's follows its name, so that returns
+	// ErrSubChannelDisplayName.
+	SetChannelDisplayName(id int64, displayName string) error
 	// SetChannelTeam sets a top-level channel's Hive team ID; "" clears it.
 	SetChannelTeam(id int64, teamID string) error
 	// SetChannelDefault makes new users join a non-DM channel at the given

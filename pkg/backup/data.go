@@ -43,6 +43,9 @@ type BackupChannel struct {
 	Name   string `json:"name"`
 	Public bool   `json:"public"`
 	Type   string `json:"type"`
+	// DisplayName is a top-level channel's display name. Sub-channels are restored
+	// without their parent, so their short label is not kept.
+	DisplayName string `json:"display_name,omitempty"`
 	// TeamID is the Hive team the channel is grouped under.
 	TeamID string `json:"team_id,omitempty"`
 	// DefaultLevel is the level new users join with, or "" if not a default channel.

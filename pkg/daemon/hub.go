@@ -590,7 +590,7 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
-// BroadcastChannelUpdated tells clients a channel's visibility, team, default flag or parent changed.
+// BroadcastChannelUpdated tells clients a channel's visibility, display name, team, default flag or parent changed.
 // ch is the channel after the change. With toPublic it reaches everyone who can
 // read the channel while it is public, so that non-members also learn when it
 // goes away. Each receiver only gets a team it may see.

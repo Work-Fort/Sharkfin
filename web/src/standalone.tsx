@@ -18,6 +18,7 @@ import type { BroadcastMessage, Channel } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { attachmentSummary } from './lib/attachments';
 import { dmPeerName } from './lib/dm';
+import { channelLabelOf } from './lib/channel-tree';
 import { popupTitle } from './lib/popup';
 import { buildLoginUrl, parseDeepLink } from './lib/deeplink';
 import { isUnsafeToReload, updateAvailable } from './lib/rollout';
@@ -123,7 +124,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     const client = getClient();
     const onAlertMessage = (raw: unknown) => {
       const msg = raw as BroadcastMessage;
-      const title = popupTitle(msg, props.identity.username);
+      const title = popupTitle(
+        msg,
+        props.identity.username,
+        channelLabelOf(channels.channels(), msg.channel),
+      );
       if (!title) return;
       if (typeof document !== 'undefined' && !document.hidden && document.hasFocus()) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -189,7 +194,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         ? 'Sharkfin'
         : activeDm
           ? `@${dmPeerName(activeDm, me)} — Sharkfin`
-          : `#${active} — Sharkfin`;
+          : `#${channelLabelOf(chList, active)} — Sharkfin`;
       if (typeof document !== 'undefined') {
         document.title = `${prefix}${baseTitle}`;
       }
