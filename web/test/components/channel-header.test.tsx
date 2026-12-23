@@ -41,6 +41,14 @@ describe('ChannelHeader', () => {
     expect(el.querySelector('void-button')).toBeFalsy();
   });
 
+  it('draws Rename and Archive with an outline', () => {
+    const el = renderInto(() => (
+      <ChannelHeader name="ops" isPublic={true} onRename={() => {}} onArchive={() => {}} can={() => true} />
+    ));
+    const variants = Array.from(el.querySelectorAll('void-button')).map((b) => [b.textContent?.trim(), b.getAttribute('variant')]);
+    expect(variants).toEqual([['Rename', 'outline'], ['Archive', 'outline']]);
+  });
+
   it('offers the other visibility only to people allowed to change it', () => {
     const onChangeVisibility = vi.fn();
     const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
