@@ -6,6 +6,8 @@ import type {
   Hold as ProtoHold,
   HoldDelivery as ProtoHoldDelivery,
   HoldTarget as ProtoHoldTarget,
+  SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
+  SetChannelDefaultResponse,
   SetChannelTeamResponse,
 } from "@workfort/proto";
 
@@ -338,28 +340,23 @@ export interface ChannelRenamed {
   aliases?: string[];
 }
 
-/** Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team or default flag changed. */
+/**
+ * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team or default flag changed.
+ * `default` is absent from older servers and in replies.
+ */
 export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
   id: number;
   public: boolean;
-  /** Whether new users join the channel. Absent from older servers and in replies. */
-  default?: boolean;
   /** Absent when the channel has no team or you may not see it. */
   team?: ChannelTeam;
 }
 
-/** Request of channel_set_default (workfort.sharkfin.v1.SetChannelDefaultRequest, until a Proto release has it). */
-export interface SetChannelDefaultRequest {
-  channel: string;
-  default: boolean;
-}
+/** Request of channel_set_default. */
+export type SetChannelDefaultRequest = Required<Fields<ProtoSetChannelDefaultRequest>>;
 
 /** Result of channel_set_default. */
-export interface ChannelDefaultResult {
+export interface ChannelDefaultResult extends Required<Fields<SetChannelDefaultResponse>> {
   id: number;
-  uuid: string;
-  name: string;
-  default: boolean;
 }
 
 /** Result of channel_set_team. */

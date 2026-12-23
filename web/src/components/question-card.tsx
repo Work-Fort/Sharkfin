@@ -916,6 +916,9 @@ export function QuestionCard(props: QuestionCardProps) {
           clearNote(props.messageId);
           setNote('');
           surface?.processPayload?.([noteModel('')]);
+          // Sent with Enter, the field still has focus, and the surface doesn't write to a focused field.
+          const field = cardField() as (HTMLElement & { value: string }) | null;
+          if (field) field.value = '';
         }
       } else {
         if (res?.response) setWon(res.response);
