@@ -84,20 +84,22 @@ func executeChannelRename(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "new channel name must be different"}
 	}
 
-	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
-		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}
-	}
-	if !checkPolicyChannel(polRel, caller, ch.UUID, newName, "manage") {
-		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + newName}
-	}
-
-	if err := checkSubChannelRenames(store, polRel, caller, ch, newName); err != nil {
-		return nil, err
-	}
-
-	renames, err := store.RenameChannelFamily(ch.ID, newName)
+	// The store calls this for the channel and each sub-channel it renames, in the
+	// rename's transaction, so none can be added or renamed unchecked meanwhile.
+	renames, err := store.RenameChannelFamily(ch.ID, newName, func(r domain.ChannelRename) error {
+		if err := domain.ValidateChannelName(r.NewName); err != nil {
+			return &channelRenameError{status: http.StatusBadRequest, message: "sub-channel: " + err.Error()}
+		}
+		if err := requireManage(polRel, caller, r.UUID, r.OldName); err != nil {
+			return err
+		}
+		return requireManage(polRel, caller, r.UUID, r.NewName)
+	})
 	if err != nil {
+		var refused *channelRenameError
 		switch {
+		case errors.As(err, &refused):
+			return nil, refused
 		case errors.Is(err, domain.ErrChannelExists):
 			return nil, &channelRenameError{status: http.StatusConflict, message: err.Error()}
 		case errors.Is(err, domain.ErrCannotRenameDM):
@@ -128,31 +130,4 @@ func executeChannelRename(
 		}
 	}
 	return res, nil
-}
-
-// checkSubChannelRenames checks the names that sub-channels get when parent is
-// renamed, and the caller's right to manage them.
-func checkSubChannelRenames(store domain.Store, polRel *policy.Reloader, caller auth.Identity, parent *domain.Channel, newName string) error {
-	all, err := store.ListAllChannelsWithMembership("")
-	if err != nil {
-		return &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("list sub-channels: %v", err)}
-	}
-	for _, sub := range all {
-		if sub.ParentID == nil || *sub.ParentID != parent.ID {
-			continue
-		}
-		subName, ok := domain.RenamedSubChannel(parent.Name, newName, sub.Name)
-		if !ok {
-			continue
-		}
-		if err := domain.ValidateChannelName(subName); err != nil {
-			return &channelRenameError{status: http.StatusBadRequest, message: "sub-channel: " + err.Error()}
-		}
-		for _, name := range []string{sub.Name, subName} {
-			if err := requireManage(polRel, caller, sub.UUID, name); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

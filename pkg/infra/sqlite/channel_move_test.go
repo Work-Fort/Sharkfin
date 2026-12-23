@@ -2,6 +2,7 @@
 package sqlite
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,8 +43,13 @@ func TestMoveChannel(t *testing.T) {
 	before, err := s.GetChannelByID(id)
 	require.NoError(t, err)
 
-	require.NoError(t, s.MoveChannel(id, &parentID))
-	require.NoError(t, s.MoveChannel(id, &parentID)) // idempotent
+	require.ErrorIs(t, s.MoveChannel(id, &parentID, false), domain.ErrMoveChangesTeam)
+	kept, err := s.GetChannelByID(id)
+	require.NoError(t, err)
+	require.Nil(t, kept.ParentID)
+	require.Equal(t, "tm-2", kept.TeamID)
+	require.NoError(t, s.MoveChannel(id, &parentID, true))
+	require.NoError(t, s.MoveChannel(id, &parentID, false)) // idempotent
 	sub, err := s.GetChannelByID(id)
 	require.NoError(t, err)
 	require.Equal(t, before.UUID, sub.UUID)
@@ -84,10 +90,10 @@ func TestMoveChannel(t *testing.T) {
 		{looseID, &missing, domain.ErrChannelNotFound},
 		{missing, nil, domain.ErrChannelNotFound},
 	} {
-		require.ErrorIs(t, s.MoveChannel(tc.id, tc.parent), tc.want)
+		require.ErrorIs(t, s.MoveChannel(tc.id, tc.parent, true), tc.want)
 	}
 
-	require.NoError(t, s.MoveChannel(id, nil))
+	require.NoError(t, s.MoveChannel(id, nil, false)) // keeps the team, so nothing to allow
 	top, err := s.GetChannelByID(id)
 	require.NoError(t, err)
 	require.Nil(t, top.ParentID)
@@ -107,7 +113,23 @@ func TestRenameChannelFamily(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.SetSetting(domain.SettingAutoJoinChannels, "show:all,show-editor:mentions"))
 
-	renames, err := s.RenameChannelFamily(parentID, "studio")
+	// check sees every rename and can refuse them all.
+	refused := errors.New("refused")
+	var checked []string
+	_, err = s.RenameChannelFamily(parentID, "studio", func(r domain.ChannelRename) error {
+		checked = append(checked, r.OldName+" -> "+r.NewName)
+		if r.ID == subID {
+			return refused
+		}
+		return nil
+	})
+	require.ErrorIs(t, err, refused)
+	require.Equal(t, []string{"show -> studio", "show-editor -> studio-editor"}, checked)
+	unchanged, err := s.GetChannelByID(parentID)
+	require.NoError(t, err)
+	require.Equal(t, "show", unchanged.Name)
+
+	renames, err := s.RenameChannelFamily(parentID, "studio", nil)
 	require.NoError(t, err)
 	require.Len(t, renames, 2)
 	require.Equal(t, "studio", renames[0].NewName)
@@ -128,7 +150,7 @@ func TestRenameChannelFamily(t *testing.T) {
 	// A taken sub-channel name undoes the whole rename.
 	_, err = s.CreateChannel("film-editor", true, nil, "channel")
 	require.NoError(t, err)
-	_, err = s.RenameChannelFamily(parentID, "film")
+	_, err = s.RenameChannelFamily(parentID, "film", nil)
 	require.ErrorIs(t, err, domain.ErrChannelExists)
 	parent, err := s.GetChannelByID(parentID)
 	require.NoError(t, err)

@@ -46,7 +46,8 @@ top level with "none".
 The channel keeps its name, UUID, history, members, watches and aliases, and
 policy rules for it keep working. In the sidebar a sub-channel shows without the
 "<parent>-" part of its name. It is grouped under its parent's team, and stays
-in that team when it moves back to the top level.
+in that team when it moves back to the top level. A move that changes its team
+needs the set_channel_team permission as well.
 
 The parent must be an active top-level channel. A public channel cannot go under
 a private one, and a channel that has sub-channels cannot become a sub-channel.

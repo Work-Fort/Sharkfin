@@ -49,6 +49,9 @@ var (
 	ErrParentIsSelf = errors.New("a channel cannot be moved under itself")
 	// ErrPublicSubChannel is returned when a public channel would get a private parent.
 	ErrPublicSubChannel = errors.New("sub-channel of a private channel cannot be public")
+	// ErrMoveChangesTeam is returned when a move would change a channel's team and
+	// the caller did not allow that.
+	ErrMoveChangesTeam = errors.New("the move would change the channel's team")
 	// ErrCannotMoveDM is returned when attempting to move a direct message channel.
 	ErrCannotMoveDM = errors.New("cannot move a direct message")
 	// ErrIdempotencyKeyConflict is returned when a sender reuses an idempotency

@@ -12,14 +12,15 @@ import (
 // RenameChannel renames a non-DM channel by ID while keeping its ID and UUID
 // stable. See RenameChannelFamily.
 func (s *Store) RenameChannel(id int64, newName string) error {
-	_, err := s.RenameChannelFamily(id, newName)
+	_, err := s.RenameChannelFamily(id, newName, nil)
 	return err
 }
 
 // RenameChannelFamily renames a non-DM channel by ID, together with its
 // sub-channels named "<old name>-...", while keeping IDs and UUIDs stable. It
-// also rewrites matching auto_join_channels entries in settings.
-func (s *Store) RenameChannelFamily(id int64, newName string) ([]domain.ChannelRename, error) {
+// also rewrites matching auto_join_channels entries in settings. check, when not
+// nil, sees each rename first, inside the transaction, and can refuse them all.
+func (s *Store) RenameChannelFamily(id int64, newName string, check func(domain.ChannelRename) error) ([]domain.ChannelRename, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("begin tx: %w", err)
@@ -52,6 +53,11 @@ func (s *Store) RenameChannelFamily(id int64, newName string) ([]domain.ChannelR
 	if parentName.Valid && parentName.String != "" {
 		displayName = domain.SubChannelDisplayName(parentName.String, newName)
 	}
+	if check != nil {
+		if err := check(first); err != nil {
+			return nil, err
+		}
+	}
 	if err := renameOne(tx, first, &displayName); err != nil {
 		return nil, err
 	}
@@ -66,10 +72,15 @@ func (s *Store) RenameChannelFamily(id int64, newName string) ([]domain.ChannelR
 		if !ok {
 			continue
 		}
+		sub.NewName = subName
+		if check != nil {
+			if err := check(sub); err != nil {
+				return nil, err
+			}
+		}
 		if err := domain.ValidateChannelName(subName); err != nil {
 			return nil, err
 		}
-		sub.NewName = subName
 		if err := renameOne(tx, sub, nil); err != nil {
 			return nil, err
 		}
@@ -143,8 +154,9 @@ func renameOne(tx *sql.Tx, r domain.ChannelRename, displayName *string) error {
 // MoveChannel makes a channel a sub-channel of parentID, or a top-level channel
 // when parentID is nil. Only the parent, the display name and the stored team
 // change: sub-channels read as their parent's team, so the stored one is
-// cleared under a parent and taken over from the parent at the top level.
-func (s *Store) MoveChannel(id int64, parentID *int64) error {
+// cleared under a parent and taken over from the parent at the top level. Without
+// allowTeamChange, a move that would change the team it reads as is refused.
+func (s *Store) MoveChannel(id int64, parentID *int64, allowTeamChange bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -217,6 +229,21 @@ func (s *Store) MoveChannel(id int64, parentID *int64) error {
 	}
 	if children > 0 {
 		return domain.ErrChannelHasSubChannels
+	}
+	if !allowTeamChange {
+		var sameTeam bool
+		if err := tx.QueryRow(`
+			SELECT COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, '') =
+				COALESCE((SELECT n.team_id FROM channels n WHERE n.id = ?), '')
+			FROM channels c
+			LEFT JOIN channels p ON c.parent_id = p.id
+			WHERE c.id = ?
+		`, *parentID, id).Scan(&sameTeam); err != nil {
+			return fmt.Errorf("compare teams: %w", err)
+		}
+		if !sameTeam {
+			return domain.ErrMoveChangesTeam
+		}
 	}
 	if _, err := tx.Exec(
 		"UPDATE channels SET parent_id = ?, display_name = ?, team_id = NULL WHERE id = ?",

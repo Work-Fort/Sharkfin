@@ -64,7 +64,7 @@ func newChannelSetDefaultTool() mcp.Tool {
 
 func newChannelMoveTool() mcp.Tool {
 	return mcp.NewTool("channel_move",
-		mcp.WithDescription("Make a channel a sub-channel of a parent, or move a sub-channel back to the top level. The channel keeps its name, UUID, history, members and watches. The parent must be an active top-level channel; a public channel cannot go under a private one, and a channel that has sub-channels cannot become one. Needs the move_channel permission."),
+		mcp.WithDescription("Make a channel a sub-channel of a parent, or move a sub-channel back to the top level. The channel keeps its name, UUID, history, members and watches. The parent must be an active top-level channel; a public channel cannot go under a private one, and a channel that has sub-channels cannot become one. Needs the move_channel permission, and set_channel_team when the parent has another team."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
 		mcp.WithString("parent", mcp.Required(), mcp.Description("Parent channel name or UUID, or an empty string for the top level")),
 	)

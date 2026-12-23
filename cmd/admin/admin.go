@@ -156,7 +156,7 @@ func newRenameChannelCmd() *cobra.Command {
 			if ch.Name == newName {
 				return fmt.Errorf("channel is already named #%s", newName)
 			}
-			renames, err := s.RenameChannelFamily(ch.ID, newName)
+			renames, err := s.RenameChannelFamily(ch.ID, newName, nil)
 			if err != nil {
 				return err
 			}

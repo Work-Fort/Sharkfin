@@ -50,7 +50,8 @@ func newChannelMoveResult(ch *domain.Channel) *channelMoveResult {
 // executeChannelMove makes a channel a sub-channel of a parent, or a top-level
 // channel when parentRef is empty, under the same rules as creating one. The
 // channel keeps its name, so policy rules, links and aliases keep matching.
-// Moving it to where it already is succeeds without a broadcast.
+// Changing its team that way needs set_channel_team as well. Moving it to where
+// it already is succeeds without a broadcast.
 func executeChannelMove(
 	store domain.Store,
 	hub *Hub,
@@ -115,8 +116,12 @@ func executeChannelMove(
 		return newChannelMoveResult(ch), nil
 	}
 
-	// The store checks the parent and the depth in the same transaction.
-	if err := store.MoveChannel(ch.ID, parentID); err != nil {
+	maySetTeam, err := store.HasPermission(username, permSetChannelTeam)
+	if err != nil {
+		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
+	}
+	// The store checks the parent, the depth and the team in the same transaction.
+	if err := store.MoveChannel(ch.ID, parentID, maySetTeam); err != nil {
 		return nil, moveError(err, "channel not found")
 	}
 	moved, err := store.GetChannelByID(ch.ID)
@@ -164,6 +169,8 @@ func moveError(err error, notFound string) error {
 		status, message = http.StatusNotFound, notFound
 	case errors.Is(err, domain.ErrChannelArchived):
 		status = http.StatusConflict
+	case errors.Is(err, domain.ErrMoveChangesTeam):
+		status, message = http.StatusForbidden, "permission denied: "+permSetChannelTeam+" ("+message+")"
 	case errors.Is(err, domain.ErrCannotMoveDM),
 		errors.Is(err, domain.ErrParentIsSelf),
 		errors.Is(err, domain.ErrMaxChannelDepth),

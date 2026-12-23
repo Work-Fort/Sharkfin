@@ -273,15 +273,43 @@ func TestMoveChannelUnderPrivateParentNeedsMembership(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "not a member of parent channel")
 }
 
-func TestMoveChannelKeepsTeamWithParent(t *testing.T) {
+// Being able to move channels is not enough to change a channel's team.
+func TestMoveChannelToAnotherTeamNeedsSetChannelTeam(t *testing.T) {
 	e := newMoveEnv(t)
+	require.NoError(t, e.store.CreateRole("mover"))
+	require.NoError(t, e.store.GrantPermission("mover", "move_channel"))
+	require.NoError(t, e.store.SetUserRole("bob", "mover"))
 	parentID := e.create("parent", true)
+	plainID := e.create("plain", true)
+	otherID := e.create("other", true)
 	id := e.create("loose", true)
 	require.NoError(t, e.store.SetChannelTeam(parentID, "tm-parent"))
+	require.NoError(t, e.store.SetChannelTeam(otherID, "tm-parent"))
 	require.NoError(t, e.store.SetChannelTeam(id, "tm-old"))
+	refused := func(channel, parent string) {
+		t.Helper()
+		rec := e.patch("bob", channel, `{"parent":"`+parent+`"}`)
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "set_channel_team")
+	}
+
+	refused("loose", "parent") // another team
+	refused("loose", "plain")  // no team
+	require.Nil(t, e.channel(id).ParentID)
+	require.Equal(t, "tm-old", e.channel(id).TeamID)
+	refused("plain", "parent") // a team where it had none
+	require.Empty(t, e.channel(plainID).TeamID)
+
+	// Within one team a mover needs nothing more, and the team stays.
+	require.Equal(t, http.StatusOK, e.patch("bob", "other", `{"parent":"parent"}`).Code)
+	require.Equal(t, "tm-parent", e.channel(otherID).TeamID)
+	refused("other", "plain")
+	require.Equal(t, http.StatusOK, e.patch("bob", "other", `{"parent":""}`).Code)
+	require.Equal(t, "tm-parent", e.channel(otherID).TeamID)
+
+	// alice may set teams, so the channel takes its parent's and keeps it at the top level.
 	require.Equal(t, http.StatusOK, e.patch("alice", "loose", `{"parent":"parent"}`).Code)
 	require.Equal(t, "tm-parent", e.channel(id).TeamID)
-	// Back at the top level it stays in the group it was shown in.
 	require.Equal(t, http.StatusOK, e.patch("alice", "loose", `{"parent":""}`).Code)
 	require.Equal(t, "tm-parent", e.channel(id).TeamID)
 }
@@ -347,6 +375,33 @@ func TestRenameParentIsAllOrNothing(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "manage show-editor")
 	require.Equal(t, "show", e.channel(parentID).Name)
+}
+
+// lateSubStore adds a sub-channel right before the store starts the rename.
+type lateSubStore struct {
+	domain.Store
+	beforeRename func()
+}
+
+func (s lateSubStore) RenameChannelFamily(id int64, newName string, check func(domain.ChannelRename) error) ([]domain.ChannelRename, error) {
+	s.beforeRename()
+	return s.Store.RenameChannelFamily(id, newName, check)
+}
+
+// A sub-channel added while its parent is being renamed is checked like the others.
+func TestRenameParentChecksSubChannelAddedMeanwhile(t *testing.T) {
+	e := newMoveEnv(t)
+	parentID := e.create("show", true)
+	e.usePolicy(`{"groups": {"admin": ["alice"]}, "channels": [{"channel": "show", "manage": ["alice"]}, {"channel": "film*", "manage": ["alice"]}]}`)
+	var lateID int64
+	store := lateSubStore{e.store, func() { lateID = e.createSub(parentID, "show-late", "late", true) }}
+	events := e.listen(e.bob)
+
+	_, err := executeChannelRename(store, e.hub, e.rest.policy, auth.Identity{ID: "auth-alice", Username: "alice", Type: "user"}, "alice", "show", "film")
+	require.ErrorContains(t, err, "manage show-late")
+	require.Equal(t, "show", e.channel(parentID).Name)
+	require.Equal(t, "show-late", e.channel(lateID).Name)
+	require.Empty(t, events())
 }
 
 func TestMCPMoveAndArchive(t *testing.T) {
