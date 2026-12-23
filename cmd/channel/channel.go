@@ -22,7 +22,7 @@ func NewChannelCmd() *cobra.Command {
 		Use:   "channel",
 		Short: "Manage a channel",
 	}
-	cmd.AddCommand(newVisibilityCmd(), newTeamCmd())
+	cmd.AddCommand(newVisibilityCmd(), newTeamCmd(), newMoveCmd(), newRenameCmd(), newArchiveCmd(true), newArchiveCmd(false))
 	return cmd
 }
 

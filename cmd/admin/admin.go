@@ -128,7 +128,7 @@ func newListChannelsCmd() *cobra.Command {
 func newRenameChannelCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename-channel <channel-or-uuid> <new-name>",
-		Short: "Rename a non-DM channel while preserving its ID and UUID",
+		Short: "Rename a non-DM channel, and its sub-channels named after it, while preserving IDs and UUIDs",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := strings.TrimPrefix(strings.TrimSpace(args[0]), "#")
@@ -156,10 +156,13 @@ func newRenameChannelCmd() *cobra.Command {
 			if ch.Name == newName {
 				return fmt.Errorf("channel is already named #%s", newName)
 			}
-			if err := s.RenameChannel(ch.ID, newName); err != nil {
+			renames, err := s.RenameChannelFamily(ch.ID, newName, nil)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Renamed channel #%s -> #%s (uuid=%s)\n", ch.Name, newName, ch.UUID)
+			for _, r := range renames {
+				fmt.Fprintf(cmd.OutOrStdout(), "Renamed channel #%s -> #%s (uuid=%s)\n", r.OldName, r.NewName, r.UUID)
+			}
 			return nil
 		},
 	}

@@ -305,7 +305,7 @@ export interface ChannelRenamed {
 }
 
 /**
- * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team or default flag changed.
+ * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its team, default flag or parent changed.
  * `default` is absent from older servers and in replies.
  */
 export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
@@ -313,6 +313,30 @@ export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "publi
   public: boolean;
   /** Absent when the channel has no team or you may not see it. */
   team?: ChannelTeam;
+  /** The short label under the parent. This and the parent fields are absent for a top-level channel, and from older servers. */
+  displayName?: string;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
+}
+
+/** Request of channel_move (until a Proto release has it). */
+export interface MoveChannelRequest {
+  channel: string;
+  /** The new parent's name or UUID, or "" for the top level. */
+  parent: string;
+}
+
+/** Result of channel_move. The parent fields are absent for a top-level channel. */
+export interface ChannelMoveResult {
+  id: number;
+  uuid: string;
+  name: string;
+  displayName?: string;
+  public: boolean;
+  parentId?: number;
+  parentUuid?: string;
+  parentName?: string;
 }
 
 /** Request of channel_set_default. */
