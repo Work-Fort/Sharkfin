@@ -1,6 +1,6 @@
-// On a phone the message action bar and the reaction pills are thumb-sized (#sharkfin#2003): every bar button is at
-// least 44×44 px, reaction pills and their + button at least 36 px tall, nothing overlaps or overflows a 360px screen.
-// A mouse on a desktop keeps the compact bar.
+// On a phone the message action bar and the reaction pills are easy to hit with a thumb (#sharkfin#2003): every bar
+// button takes taps over at least 44×44 px while drawn as small as with a mouse (#sharkfin#2935), reaction pills and
+// their + button are at least 36 px tall, nothing overlaps or overflows a 360px screen.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, request } from './image-viewer';
 import { getConfig } from './scope-host';
@@ -86,13 +86,13 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 const isCoarse = (page: Page) => page.evaluate(() => matchMedia('(pointer: coarse)').matches);
 
-/** The bar's buttons. void-button is light DOM and is itself the clickable element, so its box is the hit area. */
+/** The bar's buttons. On a touch screen their tap area is Voidable's ::after, larger than the box they are drawn in. */
 const barButtons = (msg: Locator) => msg.locator('.sf-msg__actions void-button');
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
 
-  test('the tapped message bar, its reaction picker and the reaction pills are thumb-sized', async ({ page, browserName }) => {
+  test('the tapped message bar, its reaction picker and the reaction pills are easy to hit with a thumb', async ({ page, browserName }) => {
     await openStandalone(page, await seededChannel());
     const coarse = await isCoarse(page);
     if (browserName === 'chromium') expect(coarse, 'Chromium emulates a coarse pointer').toBe(true);
@@ -107,9 +107,19 @@ test.describe('on a phone', () => {
     await expect(buttons).toHaveCount(3);
     const list = await boxes(buttons);
     if (coarse) {
-      for (const [i, b] of list.entries()) {
-        expect(b.width, `bar button ${i} is at least 44px wide`).toBeGreaterThanOrEqual(44);
-        expect(b.height, `bar button ${i} is at least 44px tall`).toBeGreaterThanOrEqual(44);
+      const areas = await buttons.evaluateAll((els) =>
+        els.map((el) => {
+          const { width, height } = getComputedStyle(el, '::after');
+          const r = el.getBoundingClientRect();
+          const hit = (dy: number) => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + dy));
+          return { width: parseFloat(width), height: parseFloat(height), above: hit(-21), below: hit(21) };
+        }),
+      );
+      for (const [i, a] of areas.entries()) {
+        expect(list[i]!.height, `bar button ${i} is drawn compact`).toBeLessThanOrEqual(30);
+        expect(a.width, `bar button ${i} takes taps at least 44px wide`).toBeGreaterThanOrEqual(44);
+        expect(a.height, `bar button ${i} takes taps at least 44px tall`).toBeGreaterThanOrEqual(44);
+        expect(a.above && a.below, `bar button ${i} is hit above and below its drawn box`).toBe(true);
       }
     }
     expectNoOverlap(list, 'bar buttons');

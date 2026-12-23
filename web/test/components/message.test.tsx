@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import { compactActionsFallbackHeight, computeCompactActionsPlacement, Message } from '../../src/components/message';
+import { computeCompactActionsPlacement, Message } from '../../src/components/message';
 import {
   formatFullTimestamp,
   formatLocalizedTimestamp,
@@ -764,11 +764,6 @@ describe('Message', () => {
     expect(computeCompactActionsPlacement({ top: 60, bottom: 700 }, scroller, bar)).toBe('overlay');
     // Tall message spanning the whole list -> overlay.
     expect(computeCompactActionsPlacement({ top: -150, bottom: 950 }, scroller, bar)).toBe('overlay');
-  });
-
-  it('assumes the thumb-sized bar height on a touch screen when the bar cannot be measured', () => {
-    expect(compactActionsFallbackHeight(false)).toBe(40);
-    expect(compactActionsFallbackHeight(true)).toBe(54);
   });
 
   it('keeps the bar of a tapped message until the next tap elsewhere', () => {
