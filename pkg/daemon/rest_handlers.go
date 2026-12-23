@@ -376,7 +376,11 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		}
 	}
 	var req sharkfinv1.CreateChannelRequest
-	if _, err := decodeRequest(r.Body, &req); err != nil || strings.TrimSpace(req.GetName()) == "" {
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.GetName()) == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
@@ -741,7 +745,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 	var req sharkfinv1.SendMessageRequest
 	members, err := decodeRequest(r.Body, &req)
-	if err != nil || (req.GetBody() == "" && len(req.GetAttachmentIds()) == 0) {
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.GetBody() == "" && len(req.GetAttachmentIds()) == 0 {
 		http.Error(w, "body is required", http.StatusBadRequest)
 		return
 	}
@@ -1268,7 +1276,7 @@ func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Reque
 	}
 	var req sharkfinv1.RegisterWebhookRequest
 	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid JSON body: url is required and "+webhookFormatError, http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if req.GetUrl() == "" {
@@ -1730,7 +1738,7 @@ func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request)
 	}
 	var req sharkfinv1.AddReactionRequest
 	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	mode := "add"
@@ -1808,7 +1816,7 @@ func (h *RESTHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	var req sharkfinv1.AskQuestionRequest
 	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	res, status, err := h.prompts().Ask(caller, identity, askRequestFromProto(r.PathValue("channel"), &req))
@@ -1836,7 +1844,7 @@ func (h *RESTHandler) handleResolvePrompt(w http.ResponseWriter, r *http.Request
 	}
 	var req sharkfinv1.ResolveQuestionRequest
 	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	res, status, err := h.prompts().Resolve(caller, identity, resolveRequestFromProto(msgID, &req))

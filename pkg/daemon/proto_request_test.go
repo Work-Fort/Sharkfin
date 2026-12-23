@@ -360,6 +360,15 @@ func TestDecodeRequestKeepsRawMembers(t *testing.T) {
 	require.Equal(t, `[{"n":12345678901234567890}]`, string(members["a2ui"]))
 	_, err = decodeRequest(strings.NewReader(""), &m)
 	require.ErrorIs(t, err, io.EOF)
+	for body, want := range map[string]string{
+		`{"body":"x","mentions":"kaz"}`:  `"mentions" has the wrong type`,
+		`{"body":"x","thread_id":"abc"}`: `"thread_id" has the wrong type`,
+		`{"body":"x","for":[null]}`:      `"for" has the wrong type`,
+		`[]`:                             "must be an object",
+	} {
+		_, err = decodeRequest(strings.NewReader(body), &sharkfinv1.SendMessageRequest{})
+		require.ErrorContains(t, err, want)
+	}
 }
 
 func addPendingAttachment(t *testing.T, f *promptFixture, contentType string) string {

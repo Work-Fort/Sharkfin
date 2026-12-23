@@ -4,7 +4,11 @@ package daemon
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"maps"
+	"slices"
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/Work-Fort/Proto/wire"
@@ -19,6 +23,7 @@ import (
 // number or a string, keys in snake_case or as the field's json_name, unknown
 // keys ignored. It returns the body's members as sent, for what the type
 // can't hold: whether a key was null, and the exact bytes of an open document.
+// Its errors are meant for the caller and name the wrong member.
 //
 // ProtoJSON is stricter than encoding/json, which read these bodies before. So
 // that callers keep working, a repeated key still means its last value, invalid
@@ -27,11 +32,11 @@ import (
 func decodeRequest(body io.Reader, m proto.Message) (map[string]json.RawMessage, error) {
 	var raw json.RawMessage
 	if err := json.NewDecoder(body).Decode(&raw); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid JSON body: %w", err)
 	}
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &members); err != nil {
-		return nil, err
+		return nil, errors.New("invalid JSON body: must be an object")
 	}
 	if members == nil {
 		return nil, nil
@@ -40,13 +45,26 @@ func decodeRequest(body io.Reader, m proto.Message) (map[string]json.RawMessage,
 	dec.UseNumber()
 	var doc map[string]any
 	if err := dec.Decode(&doc); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid JSON body: %w", err)
 	}
-	clean, err := json.Marshal(doc)
+	if err := unmarshalDoc(doc, m); err != nil {
+		// ProtoJSON's error gives a position, not the member: find it.
+		for _, key := range slices.Sorted(maps.Keys(doc)) {
+			if unmarshalDoc(map[string]any{key: doc[key]}, m.ProtoReflect().New().Interface()) != nil {
+				return nil, fmt.Errorf("invalid JSON body: %q has the wrong type", key)
+			}
+		}
+		return nil, errors.New("invalid JSON body")
+	}
+	return members, nil
+}
+
+func unmarshalDoc(doc map[string]any, m proto.Message) error {
+	b, err := json.Marshal(doc)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return members, wire.Unmarshal(clean, m)
+	return wire.Unmarshal(b, m)
 }
 
 // protoObject returns m as a JSON object with its default values, which the

@@ -631,7 +631,7 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 	}
 	var req sharkfinv1.CreateAttachmentUrlsRequest
 	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.GetIds(), req.GetDisposition(), req.GetProxy())
