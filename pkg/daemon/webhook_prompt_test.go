@@ -59,7 +59,7 @@ func newServiceAskerFixture(t *testing.T) (*promptFixture, *domain.Identity, *ho
 	flowSvc, err := f.store.UpsertIdentity("uuid-flow-svc", "flow-svc", "flow-svc", "service", "user")
 	require.NoError(t, err)
 	rec := newHookRecorder(t)
-	_, err = f.store.RegisterWebhook(flowSvc.ID, rec.srv.URL)
+	_, err = f.store.RegisterWebhook(flowSvc.ID, rec.srv.URL, "")
 	require.NoError(t, err)
 	sub := NewWebhookSubscriber(f.hub.bus, f.store)
 	t.Cleanup(sub.Close)
@@ -152,7 +152,7 @@ func TestPromptWebhook_DedupedWhenAskerIsMember(t *testing.T) {
 func TestPromptWebhook_ChannelServiceMembers(t *testing.T) {
 	f := newPromptFixture(t)
 	rec := newHookRecorder(t)
-	_, err := f.store.RegisterWebhook(f.svcAcct.ID, rec.srv.URL) // bot is a member of #design
+	_, err := f.store.RegisterWebhook(f.svcAcct.ID, rec.srv.URL, "") // bot is a member of #design
 	require.NoError(t, err)
 	sub := NewWebhookSubscriber(f.hub.bus, f.store)
 	t.Cleanup(sub.Close)

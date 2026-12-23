@@ -1249,6 +1249,26 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// webhookResp is a webhook in REST responses and update_webhook results.
+type webhookResp struct {
+	ID     string `json:"id"`
+	URL    string `json:"url"`
+	Active bool   `json:"active"`
+	Format string `json:"format"`
+}
+
+func webhookView(h domain.IdentityWebhook) webhookResp {
+	return webhookResp{ID: h.ID, URL: h.URL, Active: h.Active, Format: h.Format}
+}
+
+const webhookFormatError = `format must be "legacy" or "proto"`
+
+// parseWebhookFormat reads a request's format, which may be any JSON value.
+func parseWebhookFormat(v any) (string, bool) {
+	s, _ := v.(string)
+	return s, domain.ValidWebhookFormat(s)
+}
+
 // --- POST /api/v1/webhooks ---
 
 func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
@@ -1258,23 +1278,28 @@ func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req struct {
-		URL string `json:"url"`
+		URL    string `json:"url"`
+		Format any    `json:"format"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
 		http.Error(w, "url is required", http.StatusBadRequest)
 		return
 	}
-	webhookID, err := h.store.RegisterWebhook(identity.ID, req.URL)
+	format := "" // the store's default
+	if req.Format != nil {
+		var ok bool
+		if format, ok = parseWebhookFormat(req.Format); !ok {
+			http.Error(w, webhookFormatError, http.StatusBadRequest)
+			return
+		}
+	}
+	hook, err := h.store.RegisterWebhook(identity.ID, req.URL, format)
 	if err != nil {
 		log.Error("rest: register webhook", "err", err)
 		http.Error(w, "register webhook failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":     webhookID,
-		"url":    req.URL,
-		"active": true,
-	})
+	writeJSON(w, http.StatusCreated, webhookView(*hook))
 }
 
 // --- GET /api/v1/webhooks ---
@@ -1290,16 +1315,44 @@ func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list webhooks failed", http.StatusInternalServerError)
 		return
 	}
-	type hookResp struct {
-		ID     string `json:"id"`
-		URL    string `json:"url"`
-		Active bool   `json:"active"`
-	}
-	out := make([]hookResp, 0, len(hooks))
+	out := make([]webhookResp, 0, len(hooks))
 	for _, h := range hooks {
-		out = append(out, hookResp{ID: h.ID, URL: h.URL, Active: h.Active})
+		out = append(out, webhookView(h))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// --- PATCH /api/v1/webhooks/{id} ---
+
+func (h *RESTHandler) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
+	_, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	var req struct {
+		Format any `json:"format"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body: "+webhookFormatError, http.StatusBadRequest)
+		return
+	}
+	format, ok := parseWebhookFormat(req.Format)
+	if !ok {
+		http.Error(w, webhookFormatError, http.StatusBadRequest)
+		return
+	}
+	hook, err := h.store.SetWebhookFormat(identity.ID, r.PathValue("id"), format)
+	if errors.Is(err, domain.ErrWebhookNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Error("rest: update webhook", "err", err)
+		http.Error(w, "update webhook failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, webhookView(*hook))
 }
 
 // --- DELETE /api/v1/webhooks/{id} ---

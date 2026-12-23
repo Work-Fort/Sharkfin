@@ -154,6 +154,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newHandleReleaseTool(), Handler: s.handleHandleRelease},
 		server.ServerTool{Tool: newHandleListTool(), Handler: s.handleHandleList},
 		server.ServerTool{Tool: newRegisterWebhookTool(), Handler: s.handleRegisterWebhook},
+		server.ServerTool{Tool: newUpdateWebhookTool(), Handler: s.handleUpdateWebhook},
 		server.ServerTool{Tool: newUnregisterWebhookTool(), Handler: s.handleUnregisterWebhook},
 		server.ServerTool{Tool: newListWebhooksTool(), Handler: s.handleListWebhooks},
 		server.ServerTool{Tool: newReactionAddTool(), Handler: s.handleReactionAdd},
@@ -1226,17 +1227,50 @@ func (s *SharkfinMCP) handleRegisterWebhook(ctx context.Context, req mcp.CallToo
 	if url == "" {
 		return mcp.NewToolResultError("url is required"), nil
 	}
+	format := "" // the store's default
+	if v := req.GetArguments()["format"]; v != nil {
+		var ok bool
+		if format, ok = parseWebhookFormat(v); !ok {
+			return mcp.NewToolResultError(webhookFormatError), nil
+		}
+	}
 
 	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	if _, err := s.store.RegisterWebhook(identity.ID, url); err != nil {
+	if _, err := s.store.RegisterWebhook(identity.ID, url, format); err != nil {
 		return nil, fmt.Errorf("register webhook: %w", err)
 	}
 
 	return mcp.NewToolResultText("webhook registered"), nil
+}
+
+func (s *SharkfinMCP) handleUpdateWebhook(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	webhookID := req.GetString("webhook_id", "")
+	if webhookID == "" {
+		return mcp.NewToolResultError("webhook_id is required"), nil
+	}
+	format, ok := parseWebhookFormat(req.GetArguments()["format"])
+	if !ok {
+		return mcp.NewToolResultError(webhookFormatError), nil
+	}
+
+	identity, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+
+	hook, err := s.store.SetWebhookFormat(identity.ID, webhookID, format)
+	if errors.Is(err, domain.ErrWebhookNotFound) {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("update webhook: %w", err)
+	}
+	data, _ := json.Marshal(webhookView(*hook))
+	return mcp.NewToolResultText(string(data)), nil
 }
 
 func (s *SharkfinMCP) handleUnregisterWebhook(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1269,12 +1303,13 @@ func (s *SharkfinMCP) handleListWebhooks(ctx context.Context, _ mcp.CallToolRequ
 	}
 
 	type hookInfo struct {
-		ID  string `json:"id"`
-		URL string `json:"url"`
+		ID     string `json:"id"`
+		URL    string `json:"url"`
+		Format string `json:"format"`
 	}
 	list := make([]hookInfo, 0, len(hooks))
 	for _, h := range hooks {
-		list = append(list, hookInfo{ID: h.ID, URL: h.URL})
+		list = append(list, hookInfo{ID: h.ID, URL: h.URL, Format: h.Format})
 	}
 	data, _ := json.Marshal(list)
 	return mcp.NewToolResultText(string(data)), nil

@@ -143,7 +143,7 @@ func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug
 	res := &HandleChange{Slug: slug, Holder: ident.Username, Changed: changed}
 	if changed {
 		res.PreviousHolder = prev
-		s.broadcastChange(*res)
+		s.broadcastChange(*res, "claim", ident)
 	}
 	// Announce real handoffs only: a runner that released on shutdown and
 	// re-claims on boot (prev == itself) stays quiet.
@@ -209,15 +209,24 @@ func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, sl
 	// claim by someone else is announced as a handoff from prev.
 	res := &HandleChange{Slug: slug, PreviousHolder: prev, Changed: prev != ""}
 	if res.Changed {
-		s.broadcastChange(*res)
+		s.broadcastChange(*res, "release", ident)
 	}
 	return res, nil
 }
 
-func (s *handleService) broadcastChange(change HandleChange) {
-	if s.hub != nil {
-		s.hub.BroadcastHandleChanged(change)
+// broadcastChange tells clients and webhooks about a change. actor is who made
+// it, or nil when Sharkfin did.
+func (s *handleService) broadcastChange(change HandleChange, action string, actor *domain.Identity) {
+	if s.hub == nil {
+		return
 	}
+	in := handleChangedInput{
+		Change: change, Mode: domain.MentionGroupModeExclusive, Action: action, OccurredAt: time.Now().UTC(),
+	}
+	if actor != nil {
+		in.Actor = protoActor(actor)
+	}
+	s.hub.BroadcastHandleChanged(in)
 }
 
 func (s *handleService) view(g domain.MentionGroup) HandleView {

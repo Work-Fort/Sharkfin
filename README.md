@@ -175,6 +175,32 @@ A withdrawn question never sends `a2ui.responded`. The same webhooks (except tho
  "question_message_id":123,"question_seq":45,"withdrawn_by":"flow","withdrawn_by_type":"service","reason":"…","withdrawn_at":"2026-12-22T09:00:00Z"}
 ```
 
+**Body format.** Each webhook has a `format`: `legacy` (the default) sends the flat bodies above, `proto` sends [Standard Webhooks](https://www.standardwebhooks.com/) bodies (`type`, `timestamp`, `data`) whose `data` is a `workfort.sharkfin.v1` message from [Work-Fort/Proto](https://github.com/Work-Fort/Proto).
+
+- **Register:** `POST /api/v1/webhooks` with `{"url":"…","format":"proto"}`. Registering a URL again without `format` keeps the one it has.
+- **Change:** `PATCH /api/v1/webhooks/{id}` with `{"format":"proto"}` or `{"format":"legacy"}`. The ID stays the same. Only the owner can do this; for anyone else the webhook is `404`.
+- **Read:** `GET /api/v1/webhooks` returns each webhook's `format`. Any other value gets `400`.
+- **MCP:** `register_webhook` (optional `format`), `update_webhook` and `list_webhooks`.
+
+| Event | `legacy` | `proto` |
+|---|---|---|
+| New message | `message.new`, flat | `message.posted` (`MessagePosted`) |
+| Question answered | `a2ui.responded`, flat | `a2ui.responded` (`A2UIResponded`) |
+| Role handle claimed, released or failed over | not sent | `handle.changed` (`HandleChanged`), only if the webhook's owner may see the users it names |
+| Question withdrawn | `a2ui.withdrawn`, flat | the same flat body |
+
+The answer above as a `proto` body (`a2ui_surfaces`, the question's card, is left out here):
+
+```json
+{"type":"a2ui.responded","timestamp":"2026-12-18T09:00:00Z","data":{
+ "meta":{"source":"sharkfin","subject":"channels/…/messages/123"},
+ "channel":"design","channel_uuid":"…","channel_type":"channel","channel_public":true,"message_id":"123","seq":"45",
+ "responder":{"id":"…","username":"kazw","kind":"user"},"choices":["A"],"other_text":"…","summary":"A - Beside Send, Other - …",
+ "reply_message_id":"124","reply_seq":"46","responded_at":"2026-12-18T09:00:00Z"}}
+```
+
+In both formats `source` (`data.source` in `proto`) names the service that resolved the card through `a2ui-resolve`, for example `"flow"`, and is left out when a person answered in Sharkfin. `data.meta.source` is always `sharkfin`.
+
 With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
 
 ### Hive teams (`--hive-url`)

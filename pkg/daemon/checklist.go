@@ -218,6 +218,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 		ev := domain.PromptRespondedEvent{
 			ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelPublic: ch.Public,
 			MessageID: msg.ID, MessageSeq: msg.Seq, Response: *res.Response,
+			Summary:            domain.AnswerSummary(prompt, res.Response.Choices, res.Response.OtherText),
 			QuestionIdentityID: msg.IdentityID, ResponderType: identity.Type,
 		}
 		if p.hub != nil {

@@ -184,7 +184,7 @@ func TestCardAction_LeakTest_EveryOutput(t *testing.T) {
 
 	c := newCardFx(t, nil)
 	hooks := newHookRecorder(t)
-	_, err := c.store.RegisterWebhook(c.svcAcct.ID, hooks.srv.URL)
+	_, err := c.store.RegisterWebhook(c.svcAcct.ID, hooks.srv.URL, "")
 	require.NoError(t, err)
 	sub := NewWebhookSubscriber(c.hub.bus, c.store)
 	t.Cleanup(sub.Close)

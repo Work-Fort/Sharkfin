@@ -272,11 +272,20 @@ type SettingsStore interface {
 }
 
 type WebhookStore interface {
-	RegisterWebhook(identityID, url string) (string, error)
+	// RegisterWebhook registers url for the identity, or returns the webhook
+	// it already has for it. An empty format means legacy for a new webhook
+	// and leaves an existing one's format alone.
+	RegisterWebhook(identityID, url, format string) (*IdentityWebhook, error)
+	// SetWebhookFormat changes the format of one of the identity's webhooks.
+	// It returns ErrWebhookNotFound for an unknown ID or someone else's.
+	SetWebhookFormat(identityID, webhookID, format string) (*IdentityWebhook, error)
 	UnregisterWebhook(identityID, webhookID string) error
 	GetActiveWebhooksForIdentity(identityID string) ([]IdentityWebhook, error)
 	// GetWebhooksForChannel returns active webhooks for all service members of a channel.
 	GetWebhooksForChannel(channelID int64) ([]IdentityWebhook, error)
+	// GetActiveWebhooksByFormat returns every identity's active webhooks with
+	// the format.
+	GetActiveWebhooksByFormat(format string) ([]IdentityWebhook, error)
 }
 
 type PolicyStore interface {

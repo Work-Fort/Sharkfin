@@ -190,7 +190,7 @@ func TestWebhookTLS_SubscriberUsesClientCert(t *testing.T) {
 	f := newPromptFixture(t)
 	flowSvc, err := f.store.UpsertIdentity("uuid-flow-svc", "flow-svc", "flow-svc", "service", "user")
 	require.NoError(t, err)
-	_, err = f.store.RegisterWebhook(flowSvc.ID, srv.URL)
+	_, err = f.store.RegisterWebhook(flowSvc.ID, srv.URL, "")
 	require.NoError(t, err)
 	sub, err := NewWebhookSubscriberWithTLS(f.hub.bus, f.store, &WebhookTLSConfig{CertFile: cf, KeyFile: kf, CAFile: caFile})
 	require.NoError(t, err)
