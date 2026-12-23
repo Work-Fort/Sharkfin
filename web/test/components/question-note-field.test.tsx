@@ -60,6 +60,18 @@ describe('the note field', () => {
     expect(surface.textContent).toContain('Write a note first.');
   });
 
+  it('grows from 2 to 6 lines, also after it is drawn again', async () => {
+    const { surface } = await field({});
+    const rows = () => ['rows', 'max-rows'].map((a) => surface.querySelector('void-textarea')!.getAttribute(a));
+    expect(rows()).toEqual(['2', '6']);
+    (surface as unknown as { processPayload(p: unknown[]): void }).processPayload([
+      { version: 'v0.9', updateDataModel: { surfaceId: 'agent', path: '/note', value: 'typed' } },
+    ]);
+    await surface.updateComplete;
+    await vi.waitFor(() => expect(surface.querySelector('textarea')!.value).toBe('typed'));
+    expect(rows()).toEqual(['2', '6']);
+  });
+
   it('sends on Enter only: not with Shift, and not the Enter that ends an IME composition', async () => {
     const { surface, input } = await field({});
     const sent: unknown[] = [];

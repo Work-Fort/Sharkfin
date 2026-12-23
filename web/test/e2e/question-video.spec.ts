@@ -815,19 +815,20 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     await shot(page, `note-empty-${name}`);
     await setText(field, 'one\ntwo\nthree\nfour\nfive\nsix');
     await expect.poll(async () => (await fieldSize(field)).height).toBeGreaterThan(empty.height + empty.line);
-    expect((await fieldSize(field)).scrolls, 'six lines all show').toBe(false);
+    const six = await fieldSize(field);
+    expect(six.scrolls, 'six lines all show').toBe(false);
     await shot(page, `note-six-${name}`);
     await setText(field, LONG_NOTE);
     await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
-    expect((await fieldSize(field)).height, 'capped at 12 lines').toBeLessThan(empty.line * 14);
+    expect(Math.abs((await fieldSize(field)).height - six.height), 'stops growing at six lines').toBeLessThan(2);
     await noOverflow(page, `${name} long note`);
     // Insert timestamp and Send share a row under it.
     const buttons = async (scope: Locator) => [
       (await scope.getByRole('button', { name: 'Insert timestamp' }).boundingBox())!,
       (await scope.getByRole('button', { name: 'Send', exact: true }).boundingBox())!,
     ];
-    // Polled: on a phone the full note makes the card taller than the list, which scrolls to its end a frame later,
-    // so the two positions can be read on either side of that scroll.
+    // Polled: when a growing note makes the card taller than the list, the list scrolls to its end a frame later, and
+    // the two positions could be read on either side of that scroll.
     const rowOffset = async () => {
       const [ts, send] = await buttons(card(page));
       return Math.abs(ts!.y - send!.y);
