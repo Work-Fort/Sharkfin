@@ -32,8 +32,6 @@ type channelTeamResult struct {
 type channelUpdatedEvent struct {
 	ID int64 `json:"id"`
 	*sharkfinv1.ChannelUpdated
-	// Default moves into ChannelUpdated once a Proto release has it there.
-	Default bool `json:"default"`
 }
 
 type clientCapabilities struct {
