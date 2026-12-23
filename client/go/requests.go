@@ -68,7 +68,30 @@ func (c *Client) JoinChannel(ctx context.Context, channel string) error {
 	return err
 }
 
-// RenameChannel renames a non-DM channel identified by name or UUID.
+// MoveChannel makes a channel a sub-channel of parent, or a top-level channel
+// when parent is empty. Both are names or UUIDs. The channel keeps its name.
+func (c *Client) MoveChannel(ctx context.Context, channel, parent string) error {
+	_, err := c.request(ctx, "channel_move", map[string]any{
+		"channel": channel,
+		"parent":  parent,
+	})
+	return err
+}
+
+// ArchiveChannel archives a channel identified by name or UUID.
+func (c *Client) ArchiveChannel(ctx context.Context, channel string) error {
+	_, err := c.request(ctx, "channel_archive", map[string]any{"channel": channel})
+	return err
+}
+
+// UnarchiveChannel brings an archived channel, identified by name or UUID, back.
+func (c *Client) UnarchiveChannel(ctx context.Context, channel string) error {
+	_, err := c.request(ctx, "channel_unarchive", map[string]any{"channel": channel})
+	return err
+}
+
+// RenameChannel renames a non-DM channel identified by name or UUID, together
+// with its sub-channels named "<old name>-...".
 func (c *Client) RenameChannel(ctx context.Context, channel, newName string) error {
 	_, err := c.request(ctx, "channel_rename", map[string]any{
 		"channel": channel,

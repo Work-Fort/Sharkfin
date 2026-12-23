@@ -209,6 +209,25 @@ func TestAdminListAndRenameChannels(t *testing.T) {
 	require.Equal(t, "sharkfin-dev", got.Name)
 }
 
+func TestAdminRenameChannelRenamesSubChannels(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "sharkfin.db")
+	s, err := sqlite.Open(dbPath)
+	require.NoError(t, err)
+	parentID, err := s.CreateChannel("show", true, nil, "channel")
+	require.NoError(t, err)
+	_, err = s.CreateSubChannel(parentID, "show-editor", "editor", true, "", nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	cmd := NewAdminCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"rename-channel", "--db", dbPath, "show", "studio"})
+	require.NoError(t, cmd.Execute())
+	require.Contains(t, out.String(), "#show -> #studio")
+	require.Contains(t, out.String(), "#show-editor -> #studio-editor")
+}
+
 func TestAdminPolicyCommands(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "sharkfin.db")
