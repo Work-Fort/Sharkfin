@@ -155,11 +155,14 @@ export function createChannelStore(client: SharkfinClient) {
   const onRenamed = (raw: unknown) => {
     const ev = raw as ChannelRenamed;
     setRawChannels((prev) =>
-      prev.map((ch) =>
-        (ev.uuid && ch.uuid === ev.uuid) || ch.name === ev.oldName
-          ? { ...ch, name: ev.newName, uuid: ev.uuid || ch.uuid, aliases: renamedAliases(ch, ev) }
-          : ch,
-      ),
+      prev.map((ch) => {
+        if ((ev.uuid && ch.uuid === ev.uuid) || ch.name === ev.oldName) {
+          return { ...ch, name: ev.newName, uuid: ev.uuid || ch.uuid, aliases: renamedAliases(ch, ev) };
+        }
+        // Sub-channels are grouped by their parent's name.
+        const isSub = ev.uuid && ch.parentUuid ? ch.parentUuid === ev.uuid : ch.parentName === ev.oldName;
+        return isSub ? { ...ch, parentName: ev.newName } : ch;
+      }),
     );
     if (
       activeChannel() === ev.oldName ||

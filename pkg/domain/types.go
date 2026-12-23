@@ -42,6 +42,18 @@ var (
 	ErrMaxChannelDepth = errors.New("sub-channels cannot be nested more than 2 levels deep")
 	// ErrInvalidParentChannel is returned when creating a sub-channel under a DM or non-channel.
 	ErrInvalidParentChannel = errors.New("parent must be a top-level non-DM channel")
+	// ErrChannelHasSubChannels is returned when moving a channel that has
+	// sub-channels under a parent.
+	ErrChannelHasSubChannels = errors.New("a channel that has sub-channels cannot become a sub-channel")
+	// ErrParentIsSelf is returned when moving a channel under itself.
+	ErrParentIsSelf = errors.New("a channel cannot be moved under itself")
+	// ErrPublicSubChannel is returned when a public channel would get a private parent.
+	ErrPublicSubChannel = errors.New("sub-channel of a private channel cannot be public")
+	// ErrMoveChangesTeam is returned when a move would change a channel's team and
+	// the caller did not allow that.
+	ErrMoveChangesTeam = errors.New("the move would change the channel's team")
+	// ErrCannotMoveDM is returned when attempting to move a direct message channel.
+	ErrCannotMoveDM = errors.New("cannot move a direct message")
 	// ErrIdempotencyKeyConflict is returned when a sender reuses an idempotency
 	// key in a different channel.
 	ErrIdempotencyKeyConflict = errors.New("idempotency key already used in another channel")
@@ -98,6 +110,35 @@ func ValidateChannelName(name string) error {
 		return fmt.Errorf("invalid channel name %q: must be 1-64 characters of [a-zA-Z0-9_-]", name)
 	}
 	return nil
+}
+
+// ChannelRename is one channel that a rename changed.
+type ChannelRename struct {
+	ID      int64
+	UUID    string
+	Public  bool
+	OldName string
+	NewName string
+}
+
+// SubChannelDisplayName is the short label of a sub-channel: its name without
+// the "<parent>-" prefix, or the whole name when it has no such prefix.
+func SubChannelDisplayName(parentName, name string) string {
+	if short, ok := strings.CutPrefix(name, parentName+"-"); ok && short != "" {
+		return short
+	}
+	return name
+}
+
+// RenamedSubChannel returns a sub-channel's name after its parent is renamed.
+// ok is false when the sub-channel does not carry the parent's prefix, so that
+// its name stays.
+func RenamedSubChannel(oldParent, newParent, name string) (newName string, ok bool) {
+	short, ok := strings.CutPrefix(name, oldParent+"-")
+	if !ok || short == "" {
+		return name, false
+	}
+	return newParent + "-" + short, true
 }
 
 // RewriteAutoJoinChannel rewrites any oldName[:level] entry in a comma-separated

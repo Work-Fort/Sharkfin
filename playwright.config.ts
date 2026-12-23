@@ -1,5 +1,20 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Specs that run in Chromium only. media-core can't run in WebKit (it throttles the network
+// over CDP); the others have not been tried there. Remove a line to run that spec in WebKit.
+const webkitIgnore = [
+  '**/a11y-contrast.spec.ts',
+  '**/bot-messages.spec.ts',
+  '**/card-shots.spec.ts',
+  '**/chat.spec.ts',
+  '**/deeplink.spec.ts',
+  '**/markdown-lists.spec.ts',
+  '**/media-core.spec.ts',
+  '**/settings-roles.spec.ts',
+  '**/timestamps.spec.ts',
+  '**/unreadable-mentions.spec.ts',
+];
+
 export default defineConfig({
   testDir: './web/test/e2e',
   fullyParallel: false,
@@ -25,9 +40,10 @@ export default defineConfig({
       },
     },
     {
-      // Scope Desktop on Linux renders remotes in WebKitGTK; cover the Scope mount, sidebar hover and starred section, files, the document viewer, narrow-window message actions, no read-aloud button, user cards, image sizes, the Settings dialog and its notification preferences, sidebar tooltips, sidebar widths, long sidebar lists, sub-channel order, channels grouped by team, making a channel public or private or default, entity pills, Back/Forward history, videos in the gallery, videos in questions, answering questions from their gallery, accidental taps on questions, checklist cards and their live sync across sessions, typing, the message box's formatting toolbar, text the app puts into the message box, its one focus border, everyday actions there, the Mark all as read button and its sync to other sessions, touch-sized message actions, the message action bar and the mobile drawer's swipe and overlay stack, Mermaid diagrams in messages, reply_to routing in the Reply menu, cards agents send with a2ui, updates of those cards, notification clicks that jump to their message, and message links that leave the composer alone.
+      // Scope Desktop on Linux renders remotes in WebKitGTK, so every spec outside
+      // webkitIgnore also runs here. A new spec needs no edit to this file.
       name: 'webkit',
-      testMatch: /(compose-toolbar|composer-native-edit|composer-focus-ring|message-action-bar|channel-aliases|channel-visibility|channel-default|sidebar-subchannel-order|history-nav|entity-pills|question|sidebar-hover|scroll-lock|scope-mfe|media-ui|user-card|sidebar-tooltip|sidebar-width|sidebar-scroll|mention-completion|team-group|team-sections|everyday|image-size|settings-dialog|notification-preferences|document-viewer|narrow-action-bar|no-tts|latest-view-in-channel|link-keeps-composer|mixed-gallery|video-gallery|question-video|question-gallery|question-taps|question-checklist|slash-commands|mark-all-read|multi-device-unread|touch-targets|mobile-drawer-overlay|mermaid|reply-to|notification-click|agent-card|agent-card-actions|agent-card-updates|agent-card-errors|scope-a2ui)\.spec\.ts/,
+      testIgnore: webkitIgnore,
       use: { ...devices['Desktop Safari'] },
     },
   ],

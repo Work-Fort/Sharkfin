@@ -241,7 +241,9 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                       {item.label}
                     </span>
                     <Show when={item.starred}>
-                      <span class="sf-star--on" role="img" aria-label="Starred">★</span>
+                      {/* Not role="img": WebKitGTK can crash on one with non-Latin-1 text (https://bugs.webkit.org/show_bug.cgi?id=279313). */}
+                      <span class="sf-star--on" aria-hidden="true">★</span>
+                      <span class="sf-visually-hidden">Starred</span>
                     </Show>
                     <Show when={item.unreadCount > item.mentionCount}>
                       <void-badge size="sm" color="info">{item.unreadCount}</void-badge>

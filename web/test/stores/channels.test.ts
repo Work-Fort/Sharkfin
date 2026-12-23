@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRoot, flush } from 'solid-js';
 import { createChannelStore } from '../../src/stores/channels';
+import { buildChannelTree } from '../../src/lib/channel-tree';
 import { createMockClient, flushPromises } from '../helpers';
 
 describe('createChannelStore', () => {
@@ -87,6 +88,31 @@ describe('createChannelStore', () => {
       { uuid: 'uuid-2', name: 'general', public: true, member: true },
     ]);
     expect(store.activeChannel()).toBe('ops');
+  });
+
+  it('keeps sub-channels under their parent when the parent is renamed', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([
+      { uuid: 'uuid-1', name: 'show', public: true, member: true },
+      { uuid: 'uuid-2', name: 'show-editor', displayName: 'editor', parentUuid: 'uuid-1', parentName: 'show', public: true, member: true },
+      { uuid: 'uuid-3', name: 'loose', displayName: 'loose', parentUuid: 'uuid-1', parentName: 'show', public: true, member: true },
+    ]);
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    await flushPromises();
+
+    client._emit('channel.renamed', { id: 1, uuid: 'uuid-1', oldName: 'show', newName: 'studio' });
+    client._emit('channel.renamed', { id: 2, uuid: 'uuid-2', oldName: 'show-editor', newName: 'studio-editor' });
+    flush();
+    const [node, ...rest] = buildChannelTree(store.channels());
+    expect(rest).toEqual([]);
+    expect(node.channel.name).toBe('studio');
+    expect(node.children.map((c) => [c.name, c.displayName])).toEqual([
+      ['studio-editor', 'editor'],
+      ['loose', 'loose'],
+    ]);
   });
 
   it('follows channel.updated: shows the new visibility and drops a channel the user can no longer see', async () => {
