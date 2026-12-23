@@ -476,8 +476,9 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 // --- PATCH /api/v1/channels/{channel} ---
 
 // handleUpdateChannel renames a channel ({"name": ...}), changes its visibility
-// ({"public": true|false}) or groups it under a team ({"team": "<slug>"}, "" for
-// none), one change per request. The team never changes who has access.
+// ({"public": true|false}), groups it under a team ({"team": "<slug>"}, "" for
+// none) or sets whether new users join it ({"default": true|false}), one change
+// per request. The team never changes who has access.
 func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
