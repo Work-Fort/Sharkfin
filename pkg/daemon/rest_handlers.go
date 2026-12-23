@@ -161,21 +161,28 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if effectiveGroups == nil {
-		effectiveGroups = []string{}
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"token":      rawToken,
-		"expires_at": expiresAt.UTC().Format(time.RFC3339),
-		"identity": map[string]any{
-			"id":           identity.ID,
-			"username":     identity.Username,
-			"display_name": identity.DisplayName,
-			"type":         identity.Type,
-			"role":         identity.Role,
-			"groups":       effectiveGroups,
-		},
+	resp, err := protoObject(&sharkfinv1.CreateSessionResponse{
+		Token:     rawToken,
+		ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
+		Identity:  sessionIdentity(identity, effectiveGroups),
 	})
+	if err != nil {
+		log.Error("rest: create session: encode", "err", err)
+		http.Error(w, "create session failed", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func sessionIdentity(id *domain.Identity, effectiveGroups []string) *sharkfinv1.SessionIdentity {
+	return &sharkfinv1.SessionIdentity{
+		Id:          id.ID,
+		Username:    id.Username,
+		DisplayName: id.DisplayName,
+		Type:        id.Type,
+		Role:        id.Role,
+		Groups:      effectiveGroups,
+	}
 }
 
 // --- GET /api/v1/auth/session ---
@@ -192,25 +199,23 @@ func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	} else {
 		effectiveGroups = caller.Groups
 	}
-	if effectiveGroups == nil {
-		effectiveGroups = []string{}
-	}
-
-	resp := map[string]any{
-		"auth_method": caller.AuthMethod,
-		"identity": map[string]any{
-			"id":           identity.ID,
-			"username":     identity.Username,
-			"display_name": identity.DisplayName,
-			"type":         identity.Type,
-			"role":         identity.Role,
-			"groups":       effectiveGroups,
-		},
+	out := &sharkfinv1.GetSessionResponse{
+		AuthMethod: caller.AuthMethod,
+		Identity:   sessionIdentity(identity, effectiveGroups),
 	}
 	if tok, ok := auth.SessionTokenFromContext(r.Context()); ok && h.sessions != nil {
 		if _, sess, err := h.sessions.Validate(tok); err == nil {
-			resp["expires_at"] = sess.ExpiresAt.UTC().Format(time.RFC3339)
+			out.ExpiresAt = sess.ExpiresAt.UTC().Format(time.RFC3339)
 		}
+	}
+	resp, err := protoObject(out)
+	if err != nil {
+		log.Error("rest: get session: encode", "err", err)
+		http.Error(w, "get session failed", http.StatusInternalServerError)
+		return
+	}
+	if out.ExpiresAt == "" {
+		delete(resp, "expires_at") // only session token callers have one
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -370,23 +375,12 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	var req struct {
-		Name    string   `json:"name"`
-		Public  *bool    `json:"public"`
-		Parent  string   `json:"parent"`
-		Members []string `json:"members"`
-		Team    string   `json:"team"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+	var req sharkfinv1.CreateChannelRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil || strings.TrimSpace(req.GetName()) == "" {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	public := false
-	publicSet := req.Public != nil
-	if publicSet {
-		public = *req.Public
-	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.Name, public, publicSet, req.Parent, req.Members, req.Team)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam())
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -745,33 +739,17 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var req struct {
-		Body          string         `json:"body"`
-		Metadata      map[string]any `json:"metadata"`
-		ThreadID      *int64         `json:"thread_id"`
-		AttachmentIDs []string       `json:"attachment_ids"`
-		// IdempotencyKey makes retries safe; see domain.NewMessage.
-		IdempotencyKey *string `json:"idempotency_key"`
-		// Mentions, when present, replaces parsing mentions from Body. Raw so
-		// that null is rejected instead of silently re-enabling body parsing.
-		Mentions json.RawMessage `json:"mentions"`
-		// ReplyTo names who replies to this message mention instead of
-		// the sender (stored as metadata.reply_to).
-		ReplyTo []string `json:"reply_to"`
-		// A2UI is a card of A2UI v1.0 messages (see applyAgentCard).
-		A2UI json.RawMessage `json:"a2ui"`
-		// For limits who may act on the card (a2ui).
-		For []string `json:"for"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Body == "" && len(req.AttachmentIDs) == 0) {
+	var req sharkfinv1.SendMessageRequest
+	members, err := decodeRequest(r.Body, &req)
+	if err != nil || (req.GetBody() == "" && len(req.GetAttachmentIds()) == 0) {
 		http.Error(w, "body is required", http.StatusBadRequest)
 		return
 	}
-	if err := validateAttachmentIDs(req.AttachmentIDs); err != nil {
+	if err := validateAttachmentIDs(req.GetAttachmentIds()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if len(req.AttachmentIDs) > 0 && h.media == nil {
+	if len(req.GetAttachmentIds()) > 0 && h.media == nil {
 		http.Error(w, "media uploads are disabled", http.StatusServiceUnavailable)
 		return
 	}
@@ -780,11 +758,13 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, fmt.Sprintf("idempotency_key must be 1 to %d bytes without NUL", maxIdempotencyKeyBytes), http.StatusBadRequest)
 		return
 	}
-	explicitMentions := req.Mentions != nil
+	// mentions, when present, replaces parsing mentions from the body. A null
+	// is refused, so that it doesn't silently turn the parsing back on.
+	_, explicitMentions := members["mentions"]
 	var mentionNames []string
 	if explicitMentions {
-		var list []string
-		if err := json.Unmarshal(req.Mentions, &list); err != nil || list == nil {
+		list, ok := stringList(req.GetMentions())
+		if !ok {
 			http.Error(w, "mentions must be an array of strings", http.StatusBadRequest)
 			return
 		}
@@ -795,8 +775,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var metadataStr *string
-	if req.Metadata != nil {
-		b, _ := json.Marshal(req.Metadata)
+	if req.GetMetadata() != nil {
+		b, _ := json.Marshal(req.GetMetadata().AsMap())
 		s := string(b)
 		metadataStr = &s
 	}
@@ -804,7 +784,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if metadataStr, err = applyAgentCard(h.store, metadataStr, req.A2UI, req.Body, req.AttachmentIDs); err != nil {
+	if metadataStr, err = applyAgentCard(h.store, metadataStr, members["a2ui"], req.GetBody(), req.GetAttachmentIds()); err != nil {
 		writeCardError(w, err)
 		return
 	}
@@ -812,11 +792,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	if view == nil {
 		return
 	}
-	if metadataStr, err = applyCardFor(h.store, view, metadataStr, req.For); err != nil {
+	if metadataStr, err = applyCardFor(h.store, view, metadataStr, req.GetFor()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if metadataStr, err = domain.ApplyReplyToForSender(h.store, metadataStr, req.ReplyTo, identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
+	if metadataStr, err = domain.ApplyReplyToForSender(h.store, metadataStr, req.GetReplyTo(), identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -837,8 +817,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	} else {
-		mentionIDs, mentionUsernames = resolveMentionsFor(h.store, view, ch.ID, identity.ID, req.Body)
-		mentionNames = mentionCandidates(req.Body)
+		mentionIDs, mentionUsernames = resolveMentionsFor(h.store, view, ch.ID, identity.ID, req.GetBody())
+		mentionNames = mentionCandidates(req.GetBody())
 	}
 	notes := mentionNotes{
 		unresolved: unresolved,
@@ -847,12 +827,12 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID:          ch.ID,
 		IdentityID:         identity.ID,
-		Body:               req.Body,
-		ThreadID:           req.ThreadID,
+		Body:               req.GetBody(),
+		ThreadID:           req.ThreadId,
 		MentionIdentityIDs: mentionIDs,
 		MentionsExplicit:   explicitMentions,
 		Metadata:           metadataStr,
-		AttachmentIDs:      req.AttachmentIDs,
+		AttachmentIDs:      req.GetAttachmentIds(),
 		IdempotencyKey:     req.IdempotencyKey,
 		Card:               newCardFor(h.store, metadataStr, identity),
 	})
@@ -888,7 +868,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	attachments := orderedAttachments(h.store, req.AttachmentIDs)
+	attachments := orderedAttachments(h.store, req.GetAttachmentIds())
 
 	if h.hub != nil {
 		msg := domain.Message{
@@ -896,7 +876,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			Seq:         msgSeq,
 			ChannelID:   ch.ID,
 			IdentityID:  identity.ID,
-			Body:        req.Body,
+			Body:        req.GetBody(),
 			CreatedAt:   sentAt,
 			From:        identity.Username,
 			FromType:    identity.Type,
@@ -908,7 +888,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			FromGroups:       caller.Groups,
 		}
 		h.hub.recordMessage(transportREST)
-		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadID, h.store, mentionIDs)
+		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadId, h.store, mentionIDs)
 		h.handles().WarnUnattended(ch, view, identity.Username, mentionNames)
 	} else if h.bus != nil {
 		h.bus.Publish(domain.Event{
@@ -920,7 +900,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				ChannelPublic:      ch.Public,
 				From:               identity.Username,
 				FromType:           identity.Type,
-				Body:               req.Body,
+				Body:               req.GetBody(),
 				MessageID:          msgID,
 				MessageSeq:         msgSeq,
 				SentAt:             sentAt,
@@ -929,7 +909,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				MentionsExplicit:   explicitMentions,
 				FromSubject:        caller.ID,
 				FromGroups:         caller.Groups,
-				ThreadID:           req.ThreadID,
+				ThreadID:           req.ThreadId,
 				Metadata:           metadataStr,
 				Attachments:        attachments,
 			},
@@ -939,7 +919,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 	h.writeSentMessage(w, r, http.StatusCreated, ch, &domain.Message{
 		ID:          msgID,
 		Seq:         msgSeq,
-		Body:        req.Body,
+		Body:        req.GetBody(),
 		Metadata:    metadataStr,
 		Attachments: attachments,
 		CreatedAt:   sentAt,
@@ -1286,23 +1266,21 @@ func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Reque
 		http.Error(w, webhookForbiddenError, http.StatusForbidden)
 		return
 	}
-	var req struct {
-		URL    string `json:"url"`
-		Format any    `json:"format"`
+	var req sharkfinv1.RegisterWebhookRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, "invalid JSON body: url is required and "+webhookFormatError, http.StatusBadRequest)
+		return
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
+	if req.GetUrl() == "" {
 		http.Error(w, "url is required", http.StatusBadRequest)
 		return
 	}
-	format := "" // the store's default
-	if req.Format != nil {
-		var ok bool
-		if format, ok = parseWebhookFormat(req.Format); !ok {
-			http.Error(w, webhookFormatError, http.StatusBadRequest)
-			return
-		}
+	// No format: the store's default.
+	if req.Format != nil && !domain.ValidWebhookFormat(req.GetFormat()) {
+		http.Error(w, webhookFormatError, http.StatusBadRequest)
+		return
 	}
-	hook, err := h.store.RegisterWebhook(identity.ID, req.URL, format)
+	hook, err := h.store.RegisterWebhook(identity.ID, req.GetUrl(), req.GetFormat())
 	if err != nil {
 		log.Error("rest: register webhook", "err", err)
 		http.Error(w, "register webhook failed", http.StatusInternalServerError)
@@ -1750,19 +1728,16 @@ func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var req struct {
-		Emoji  string `json:"emoji"`
-		Toggle bool   `json:"toggle"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.AddReactionRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
 	mode := "add"
-	if req.Toggle {
+	if req.GetToggle() {
 		mode = "toggle"
 	}
-	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, req.Emoji, mode)
+	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, req.GetEmoji(), mode)
 	if err != nil {
 		if status >= 500 {
 			log.Error("rest: react", "message_id", msgID, "err", err)
@@ -1831,13 +1806,12 @@ func (h *RESTHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
 	if identity == nil {
 		return
 	}
-	var req askRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.AskQuestionRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	req.Channel = r.PathValue("channel")
-	res, status, err := h.prompts().Ask(caller, identity, req)
+	res, status, err := h.prompts().Ask(caller, identity, askRequestFromProto(r.PathValue("channel"), &req))
 	if err != nil {
 		if status >= 500 {
 			log.Error("rest: ask", "err", err)
@@ -1860,13 +1834,12 @@ func (h *RESTHandler) handleResolvePrompt(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	var req resolveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.ResolveQuestionRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	req.MessageID, req.Channel, req.Seq = msgID, "", 0
-	res, status, err := h.prompts().Resolve(caller, identity, req)
+	res, status, err := h.prompts().Resolve(caller, identity, resolveRequestFromProto(msgID, &req))
 	if err != nil {
 		if status >= 500 {
 			log.Error("rest: resolve prompt", "message_id", msgID, "err", err)

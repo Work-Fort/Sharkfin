@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+package daemon
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"github.com/Work-Fort/Proto/wire"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+// decodeRequest reads a JSON request body into its generated type: int64 as a
+// number or a string, keys in snake_case or as the field's json_name, unknown
+// keys ignored. It returns the body's members as sent, for what the type
+// can't hold: whether a key was null, and the exact bytes of an open document.
+//
+// ProtoJSON is stricter than encoding/json, which read these bodies before. So
+// that callers keep working, a repeated key still means its last value, invalid
+// UTF-8 is still replaced, and anything after the first JSON value and a body
+// of null are still ignored.
+func decodeRequest(body io.Reader, m proto.Message) (map[string]json.RawMessage, error) {
+	var raw json.RawMessage
+	if err := json.NewDecoder(body).Decode(&raw); err != nil {
+		return nil, err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return nil, err
+	}
+	if members == nil {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	clean, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	return members, wire.Unmarshal(clean, m)
+}
+
+// protoObject returns m as a JSON object with its default values, which the
+// wire helpers leave out. For answers whose readers expect every key.
+func protoObject(m proto.Message) (map[string]any, error) {
+	b, err := protojson.MarshalOptions{UseProtoNames: true, EmitDefaultValues: true}.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]any
+	err = json.Unmarshal(b, &obj)
+	return obj, err
+}
+
+// stringList returns list as strings; false when it is nil or holds anything
+// else.
+func stringList(list *structpb.ListValue) ([]string, bool) {
+	if list == nil {
+		return nil, false
+	}
+	out := make([]string, 0, len(list.GetValues()))
+	for _, v := range list.GetValues() {
+		s, ok := v.GetKind().(*structpb.Value_StringValue)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s.StringValue)
+	}
+	return out, true
+}
+
+func askRequestFromProto(channel string, m *sharkfinv1.AskQuestionRequest) askRequest {
+	req := askRequest{
+		Channel:       channel,
+		Question:      m.GetQuestion(),
+		Multi:         m.GetMulti(),
+		Checklist:     m.GetChecklist(),
+		Other:         m.GetOther(),
+		OtherLabel:    m.GetOtherLabel(),
+		For:           m.GetFor(),
+		AttachmentIDs: m.GetAttachmentIds(),
+		Media:         m.GetMedia(),
+		ReplyTo:       m.GetReplyTo(),
+	}
+	for _, o := range m.GetOptions() {
+		req.Options = append(req.Options, domain.PromptOption{ID: o.GetId(), Label: o.GetLabel(), Image: o.GetImage(), Media: o.GetMedia()})
+	}
+	if m.GetSenderMetadata() != nil {
+		req.SenderMetadata, _ = json.Marshal(m.GetSenderMetadata().AsMap())
+	}
+	return req
+}
+
+func resolveRequestFromProto(messageID int64, m *sharkfinv1.ResolveQuestionRequest) resolveRequest {
+	return resolveRequest{
+		MessageID:  messageID,
+		Summary:    m.GetSummary(),
+		Withdrawn:  m.GetWithdrawn(),
+		ResolvedBy: m.GetResolvedBy(),
+		Silent:     m.Silent,
+		Choices:    m.GetChoices(),
+		Source:     m.GetSource(),
+	}
+}
