@@ -1,4 +1,4 @@
-// Rename and Archive in the channel top bar have a visible border at rest (#sharkfin#2957). Buttons that are meant to
+// The channel top bar's action buttons have a visible border at rest (#sharkfin#2957). Buttons that are meant to
 // stay bare, such as those in the message action bar, draw nothing until they are hovered.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { installColorHelpers } from './color';
@@ -44,7 +44,7 @@ const borderContrast = (button: Locator) =>
   });
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`Rename and Archive have a visible border at rest (${theme})`, async ({ page }) => {
+  test(`every channel action has a visible border at rest (${theme})`, async ({ page }) => {
     await open(page, theme);
     const header = page.locator('.sf-main__header');
     await expect(header.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
@@ -55,7 +55,7 @@ for (const theme of ['dark', 'light'] as const) {
       await header.screenshot({ path: path('header') });
     }
 
-    for (const name of ['Rename', 'Archive']) {
+    for (const name of ['Rename', 'Make private', 'Make default', 'Archive']) {
       const button = header.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
       for (const contrast of await borderContrast(button)) {
         expect.soft(contrast, `${name}'s border stands out from the top bar`).toBeGreaterThan(1.2);

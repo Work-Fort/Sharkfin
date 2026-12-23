@@ -41,12 +41,27 @@ describe('ChannelHeader', () => {
     expect(el.querySelector('void-button')).toBeFalsy();
   });
 
-  it('draws Rename and Archive with an outline', () => {
-    const el = renderInto(() => (
-      <ChannelHeader name="ops" isPublic={true} onRename={() => {}} onArchive={() => {}} can={() => true} />
-    ));
-    const variants = Array.from(el.querySelectorAll('void-button')).map((b) => [b.textContent?.trim(), b.getAttribute('variant')]);
-    expect(variants).toEqual([['Rename', 'outline'], ['Archive', 'outline']]);
+  it('draws every channel action with an outline', () => {
+    const variants = (over: object) => {
+      const el = renderInto(() => (
+        <ChannelHeader
+          name="ops"
+          isPublic={true}
+          onRename={() => {}}
+          onChangeVisibility={() => {}}
+          onChangeDefault={() => {}}
+          onArchive={() => {}}
+          onUnarchive={() => {}}
+          can={() => true}
+          {...over}
+        />
+      ));
+      return Array.from(el.querySelectorAll('void-button')).map((b) => [b.textContent?.trim(), b.getAttribute('variant')]);
+    };
+    const outlined = (...labels: string[]) => labels.map((label) => [label, 'outline']);
+    expect(variants({})).toEqual(outlined('Rename', 'Make private', 'Make default', 'Archive'));
+    expect(variants({ isPublic: false, isDefault: true })).toEqual(outlined('Rename', 'Make public', 'Remove default', 'Archive'));
+    expect(variants({ archived: true })).toEqual(outlined('Unarchive'));
   });
 
   it('offers the other visibility only to people allowed to change it', () => {

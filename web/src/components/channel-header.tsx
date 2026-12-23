@@ -170,12 +170,12 @@ export function ChannelHeader(props: ChannelHeaderProps) {
               </void-button>
             </Show>
             <Show when={canChangeVisibility()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
                 {props.isPublic ? 'Make private' : 'Make public'}
               </void-button>
             </Show>
             <Show when={canChangeDefault()}>
-              <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
                 {props.isDefault ? 'Remove default' : 'Make default'}
               </void-button>
             </Show>
