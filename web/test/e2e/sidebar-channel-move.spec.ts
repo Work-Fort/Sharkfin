@@ -74,6 +74,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await page.goto(`http://${daemonAddr}/ui/?channel=${parent}-writers`);
     await expect(row(page, `${parent}-writers`)).toBeVisible();
     await expect(children(page, parent)).toHaveText(['editor']);
+    await page.screenshot({ path: testInfo.outputPath(`before-${colorScheme}.png`) });
 
     const admin = await adminSession();
     await admin.request('channel_move', { channel: `${parent}-writers`, parent });
