@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -20,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	_ "golang.org/x/image/webp" // register WebP for DecodeConfig
 
@@ -629,16 +629,12 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 	if !h.requirePermission(w, identity, "history") {
 		return
 	}
-	var req struct {
-		IDs         []string `json:"ids"`
-		Disposition string   `json:"disposition"`
-		Proxy       bool     `json:"proxy"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	var req sharkfinv1.CreateAttachmentUrlsRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.IDs, req.Disposition, req.Proxy)
+	urls, err := h.media.RefreshURLs(r.Context(), h.policy, caller, identity.ID, req.GetIds(), req.GetDisposition(), req.GetProxy())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
