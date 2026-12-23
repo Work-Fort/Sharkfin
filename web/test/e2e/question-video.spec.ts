@@ -812,13 +812,14 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     const content = await card(page).locator('.void-a2ui-column').first().evaluate((el) => el.getBoundingClientRect().width);
     expect((await field.boundingBox())!.width, 'as wide as the card').toBeGreaterThan(content - 8);
     const empty = await fieldSize(field);
-    await setText(field, 'one\ntwo\nthree\nfour');
+    await shot(page, `note-empty-${name}`);
+    await setText(field, 'one\ntwo\nthree\nfour\nfive\nsix');
     await expect.poll(async () => (await fieldSize(field)).height).toBeGreaterThan(empty.height + empty.line);
-    expect((await fieldSize(field)).scrolls, 'four lines all show').toBe(false);
-    await shot(page, `note-four-${name}`);
+    expect((await fieldSize(field)).scrolls, 'six lines all show').toBe(false);
+    await shot(page, `note-six-${name}`);
     await setText(field, LONG_NOTE);
     await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
-    expect((await fieldSize(field)).height, 'capped at a few lines').toBeLessThan(empty.line * 8);
+    expect((await fieldSize(field)).height, 'capped at 12 lines').toBeLessThan(empty.line * 14);
     await noOverflow(page, `${name} long note`);
     // Insert timestamp and Send share a row under it.
     const buttons = async (scope: Locator) => [

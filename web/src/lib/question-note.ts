@@ -33,7 +33,10 @@ export function insertAtSelection(
   return { text: before + lead + insert + trail + after, caret };
 }
 
-/** Lines a note field shows: at least `min`, growing with the text up to `max`, then it scrolls. */
+/**
+ * Lines the note field beside a video in the viewer shows: at least `min`, growing with the text up to `max`, then it
+ * scrolls. Fewer than the card's own field, to leave the video its room.
+ */
 export const NOTE_ROWS = { min: 2, max: 6 } as const;
 
 /** Enter sends a note; Shift+Enter adds a line, and an IME's Enter only commits its text. */

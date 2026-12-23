@@ -103,6 +103,8 @@ test('ticks wake the asker, survive a reload, and the last tick completes and lo
   await notes.fill('image build is slow today');
   await notes.press('Enter');
   await expect(page.locator('.sf-msg').filter({ hasText: `@${user('asker')} Note on` })).toBeVisible();
+  // The field is empty for the next one, though it still has focus.
+  await expect(notes).toHaveValue('');
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
 
   await item(page, 'B: Build the image').click();
