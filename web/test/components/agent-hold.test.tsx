@@ -285,6 +285,8 @@ describe('holding', () => {
     await flushPromises();
     expect(dialog(el).textContent).toContain('Flow could not be reached');
     expect(client.holdAgent).toHaveBeenCalledTimes(1);
+    // What the person typed stays, to try again with.
+    expect((dialog(el).querySelector('void-textarea') as HTMLElement & { value: string }).value).toBe('x');
   });
 });
 
