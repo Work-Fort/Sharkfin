@@ -15,10 +15,15 @@ const [touchInput, setTouchInput] = createSignal(startsWithTouch());
 
 export { touchInput };
 
+let last: { x: number; y: number } | null = null;
+
 function onPointer(e: PointerEvent): void {
+  const moved = last !== null && Math.hypot(e.clientX - last.x, e.clientY - last.y) > 1;
+  last = { x: e.clientX, y: e.clientY };
   // A pen hovers on some screens and not on others: it changes nothing.
   if (e.pointerType === 'touch') setTouchInput(true);
-  else if (e.pointerType === 'mouse') setTouchInput(false);
+  // After a tap WebKit reports a mouse resting on that spot whenever the page changes under it: no one moved a mouse.
+  else if (e.pointerType === 'mouse' && (e.type === 'pointerdown' || moved)) setTouchInput(false);
 }
 
 function onKeyDown(e: KeyboardEvent): void {
