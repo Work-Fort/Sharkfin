@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,20 +143,20 @@ func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: "hold.changed", D: json.RawMessage(raw)})
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for username, conns := range h.clients {
-		allowed := false
+	// Look up who may see it before locking, so a slow query can't stall the hub.
+	allowed := slices.DeleteFunc(h.connectedPeople(), func(username string) bool {
 		for _, perm := range []string{permAgentHold, permAgentRelease} {
 			if ok, err := store.HasPermission(username, perm); err == nil && ok {
-				allowed = true
-				break
+				return false
 			}
 		}
-		if !allowed {
-			continue
-		}
-		for client := range conns {
+		return true
+	})
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, username := range allowed {
+		for client := range h.clients[username] {
 			if !client.person {
 				continue
 			}
@@ -166,4 +167,20 @@ func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 			}
 		}
 	}
+}
+
+// connectedPeople returns the usernames with a connection signed in as a person.
+func (h *Hub) connectedPeople() []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var people []string
+	for username, conns := range h.clients {
+		for client := range conns {
+			if client.person {
+				people = append(people, username)
+				break
+			}
+		}
+	}
+	return people
 }

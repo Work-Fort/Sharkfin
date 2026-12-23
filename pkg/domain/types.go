@@ -429,6 +429,7 @@ type Session struct {
 	IdentityID string
 	AuthMethod string
 	Issuer     string // OIDC issuer that signed it in; may be empty
+	Person     bool   // a person signed in, not an API key, certificate or untyped token
 	Groups     []string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time

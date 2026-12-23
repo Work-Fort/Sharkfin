@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -41,21 +42,21 @@ const (
 
 var holdIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// isPerson reports whether a request comes from a signed-in person. Agents,
-// services, client certificates and API keys do not count, whatever their role.
+// isPerson reports whether a request comes from a person whose sign-in said so.
+// Agents, services, client certificates and API keys do not count, nor do
+// sessions made from them, whatever their role or stored type.
 func isPerson(ctx context.Context, caller auth.Identity, identity *domain.Identity) bool {
-	switch caller.AuthMethod {
-	case auth.AuthMethodMTLS, "passport-apikey":
+	method := caller.AuthMethod
+	if method == "session" {
+		method = caller.SessionMethod
+	}
+	if method != "oidc" && method != auth.AuthMethodPassportJWT {
 		return false
 	}
 	if tok, ok := auth.SessionTokenFromContext(ctx); ok && strings.HasPrefix(tok, auth.KeyTokenPrefix) {
 		return false
 	}
-	return isPersonType(caller.Type) && isPersonType(identity.Type)
-}
-
-func isPersonType(t string) bool {
-	return t == domain.IdentityTypeUser || t == "id-token"
+	return caller.Person && caller.Type == domain.IdentityTypeUser && identity.Type == domain.IdentityTypeUser
 }
 
 // withoutAgentControl removes the agent control permissions, which are only
@@ -165,10 +166,10 @@ func refusedByFlow(status int, body []byte) *flowError {
 
 var errUnexpectedFlowAnswer = &flowError{http.StatusBadGateway, "Flow sent an answer Sharkfin does not understand."}
 
-// decodeHold reads a hold and refuses anything that names none.
-func decodeHold(raw []byte) (*flowv1.Hold, error) {
+// decodeHold reads a hold and refuses anything that is not a hold on target.
+func decodeHold(raw []byte, target *flowv1.HoldTarget) (*flowv1.Hold, error) {
 	var hold flowv1.Hold
-	if err := wire.Unmarshal(raw, &hold); err != nil || hold.GetHoldId() == "" {
+	if err := wire.Unmarshal(raw, &hold); err != nil || hold.GetHoldId() == "" || !isOnTarget(&hold, target) {
 		return nil, errUnexpectedFlowAnswer
 	}
 	return &hold, nil
@@ -191,6 +192,47 @@ func (h *RESTHandler) agentHoldCaller(w http.ResponseWriter, r *http.Request, pe
 		return auth.Identity{}, nil
 	}
 	return caller, identity
+}
+
+// messageHoldTarget returns the hold target recorded on a message the caller can
+// read. Requests name the message, never the target, so nobody can act on an
+// agent they only know the ID of. On failure it writes the error.
+func (h *RESTHandler) messageHoldTarget(w http.ResponseWriter, caller auth.Identity, identity *domain.Identity, messageID int64) (*flowv1.HoldTarget, bool) {
+	if messageID <= 0 {
+		http.Error(w, "message_id is required", http.StatusBadRequest)
+		return nil, false
+	}
+	if !h.requirePermission(w, identity, "history") {
+		return nil, false
+	}
+	msg, err := h.store.GetMessageByID(messageID)
+	var ch *domain.Channel
+	if err == nil {
+		ch, err = h.store.GetChannelByID(msg.ChannelID)
+	}
+	if err != nil || !canReadChannel(h.store, h.policy, caller, ch, identity.ID) {
+		// The same answer for both, so it doesn't tell which messages exist.
+		http.Error(w, "message not found", http.StatusNotFound)
+		return nil, false
+	}
+	var metadata struct {
+		Sender struct {
+			HoldTarget string `json:"hold_target"`
+		} `json:"sender_metadata"`
+	}
+	if msg.Metadata != nil {
+		_ = json.Unmarshal([]byte(*msg.Metadata), &metadata)
+	}
+	kind, id, ok := domain.ParseHoldTarget(metadata.Sender.HoldTarget)
+	if !ok {
+		http.Error(w, "this message does not say which agent to hold", http.StatusBadRequest)
+		return nil, false
+	}
+	return &flowv1.HoldTarget{Kind: kind, Id: id}, true
+}
+
+func isOnTarget(hold *flowv1.Hold, target *flowv1.HoldTarget) bool {
+	return hold.GetTarget().GetKind() == target.GetKind() && hold.GetTarget().GetId() == target.GetId()
 }
 
 func holdActor(caller auth.Identity, identity *domain.Identity) *commonv1.ActorRef {
@@ -226,19 +268,20 @@ func readHoldRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-// --- GET /api/v1/agent-holds?target=<kind>:<id> ---
+// --- GET /api/v1/agent-holds?message_id=<id> ---
 
 func (h *RESTHandler) handleGetAgentHold(w http.ResponseWriter, r *http.Request) {
-	if _, identity := h.agentHoldCaller(w, r, permAgentHold, permAgentRelease); identity == nil {
+	caller, identity := h.agentHoldCaller(w, r, permAgentHold, permAgentRelease)
+	if identity == nil {
 		return
 	}
-	target := r.URL.Query().Get("target")
-	if _, _, ok := domain.ParseHoldTarget(target); !ok {
-		http.Error(w, "target must be agent:<id> or worker:<id>", http.StatusBadRequest)
+	messageID, _ := strconv.ParseInt(r.URL.Query().Get("message_id"), 10, 64)
+	target, ok := h.messageHoldTarget(w, caller, identity, messageID)
+	if !ok {
 		return
 	}
 	u := h.flow.base.JoinPath("v1", "holds")
-	u.RawQuery = url.Values{"target": {target}, "active": {"true"}}.Encode()
+	u.RawQuery = url.Values{"target": {target.GetKind() + ":" + target.GetId()}, "active": {"true"}}.Encode()
 	status, raw, err := h.flow.call(r.Context(), http.MethodGet, u, nil)
 	if err != nil {
 		writeFlowError(w, err)
@@ -246,7 +289,7 @@ func (h *RESTHandler) handleGetAgentHold(w http.ResponseWriter, r *http.Request)
 	}
 	var active flowv1.ActiveHoldResponse
 	if status != http.StatusOK || wire.Unmarshal(raw, &active) != nil || active.Active == nil ||
-		(active.GetActive() && active.GetHold().GetHoldId() == "") {
+		(active.GetActive() && (active.GetHold().GetHoldId() == "" || !isOnTarget(active.GetHold(), target))) {
 		writeFlowError(w, errUnexpectedFlowAnswer)
 		return
 	}
@@ -261,15 +304,10 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req struct {
-		Target string `json:"target"`
-		Reason string `json:"reason"`
+		MessageID int64  `json:"message_id"`
+		Reason    string `json:"reason"`
 	}
 	if !readHoldRequest(w, r, &req) {
-		return
-	}
-	kind, id, ok := domain.ParseHoldTarget(req.Target)
-	if !ok {
-		http.Error(w, "target must be agent:<id> or worker:<id>", http.StatusBadRequest)
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
@@ -277,8 +315,12 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 		http.Error(w, fmt.Sprintf("reason must be at most %d characters", maxHoldReasonChars), http.StatusBadRequest)
 		return
 	}
+	target, ok := h.messageHoldTarget(w, caller, identity, req.MessageID)
+	if !ok {
+		return
+	}
 	status, raw, err := h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds"), &flowv1.CreateHoldRequest{
-		TargetKind: kind, TargetId: id, Reason: reason, Actor: holdActor(caller, identity),
+		TargetKind: target.GetKind(), TargetId: target.GetId(), Reason: reason, Actor: holdActor(caller, identity),
 	})
 	if err != nil {
 		writeFlowError(w, err)
@@ -288,12 +330,12 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 		writeFlowError(w, refusedByFlow(status, raw))
 		return
 	}
-	hold, err := decodeHold(raw)
+	hold, err := decodeHold(raw, target)
 	if err != nil {
 		writeFlowError(w, err)
 		return
 	}
-	log.Info("agent hold requested", "user", identity.Username, "target", req.Target, "hold", hold.GetHoldId(), "new", status == http.StatusCreated)
+	log.Info("agent hold requested", "user", identity.Username, "target", target.GetKind()+":"+target.GetId(), "message", req.MessageID, "hold", hold.GetHoldId(), "new", status == http.StatusCreated)
 	if status != http.StatusCreated {
 		status = http.StatusOK // the hold that was already open
 	}
@@ -313,6 +355,7 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req struct {
+		MessageID  int64  `json:"message_id"`
 		Generation uint32 `json:"generation"`
 	}
 	if !readHoldRequest(w, r, &req) {
@@ -322,7 +365,26 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "generation is required", http.StatusBadRequest)
 		return
 	}
-	status, raw, err := h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds", id, "release"), &flowv1.ReleaseHoldRequest{
+	target, ok := h.messageHoldTarget(w, caller, identity, req.MessageID)
+	if !ok {
+		return
+	}
+	// The hold ID comes from the client too, so ask Flow what it is on first.
+	status, raw, err := h.flow.call(r.Context(), http.MethodGet, h.flow.base.JoinPath("v1", "holds", id), nil)
+	if err != nil {
+		writeFlowError(w, err)
+		return
+	}
+	var current flowv1.Hold
+	if status != http.StatusOK || wire.Unmarshal(raw, &current) != nil || current.GetHoldId() != id {
+		writeFlowError(w, errUnexpectedFlowAnswer)
+		return
+	}
+	if !isOnTarget(&current, target) {
+		http.Error(w, "this hold is not on the sender of this message", http.StatusForbidden)
+		return
+	}
+	status, raw, err = h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds", id, "release"), &flowv1.ReleaseHoldRequest{
 		Generation: req.Generation, Actor: holdActor(caller, identity),
 	})
 	if err != nil {
@@ -331,14 +393,14 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 	}
 	if status == http.StatusConflict {
 		var conflict flowv1.HoldConflict
-		if wire.Unmarshal(raw, &conflict) != nil || conflict.GetHold().GetHoldId() == "" {
+		if wire.Unmarshal(raw, &conflict) != nil || conflict.GetHold().GetHoldId() == "" || !isOnTarget(conflict.GetHold(), target) {
 			writeFlowError(w, errUnexpectedFlowAnswer)
 			return
 		}
 		writeProto(w, http.StatusConflict, &conflict)
 		return
 	}
-	hold, err := decodeHold(raw)
+	hold, err := decodeHold(raw, target)
 	if err != nil {
 		writeFlowError(w, err)
 		return

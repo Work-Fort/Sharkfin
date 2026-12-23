@@ -50,6 +50,7 @@ type fakeFlow struct {
 	mu     sync.Mutex
 	status int
 	body   string
+	open   string // answers GET /v1/holds/{hold_id} when set
 	calls  []flowCall
 }
 
@@ -68,6 +69,10 @@ func newFakeFlow(t *testing.T) *fakeFlow {
 			panic(http.ErrAbortHandler) // drop the connection
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if f.open != "" && r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/holds/") {
+			_, _ = io.WriteString(w, f.open)
+			return
+		}
 		w.WriteHeader(f.status)
 		_, _ = io.WriteString(w, f.body)
 	}))
@@ -100,49 +105,111 @@ type holdsFixture struct {
 	store   domain.Store
 	srv     *Server
 	handler http.Handler
+	issuer  *fakeIssuer
 	tokens  map[string]string
+	work    int64 // the message in #work that names testHoldTarget
 }
 
 // newHoldsFixture starts a server knowing the people kaz (admin) and bob (no
-// permission), and the admins robot (agent) and svc (service).
+// permission), and the admins robot (agent) and svc (service), each with a
+// session. Everyone can read #work.
 func newHoldsFixture(t *testing.T, configure func(*ServerConfig)) *holdsFixture {
 	t.Helper()
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
 	require.NoError(t, err)
+	issuer := newFakeIssuer(t)
 	cfg := ServerConfig{
 		Addr:        "127.0.0.1:0",
 		Store:       store,
 		PongTimeout: 20 * time.Second,
 		Bus:         domain.NewEventBus(),
 		Version:     "test",
-		OIDC:        &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
+		OIDC:        &auth.OIDCConfig{Issuer: issuer.url, ClientID: "sharkfin", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
 	}
 	configure(&cfg)
+	if cfg.PassportURL != "" {
+		cfg.OIDC, cfg.PassportURL = nil, issuer.url
+	}
 	srv, err := NewServerWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
 
-	fx := &holdsFixture{store: store, srv: srv, handler: srv.httpServer.Handler, tokens: map[string]string{}}
-	sessions := auth.NewSessionManager(store, time.Hour)
+	fx := &holdsFixture{store: store, srv: srv, handler: srv.httpServer.Handler, issuer: issuer, tokens: map[string]string{}}
 	for _, u := range []struct{ name, kind, role string }{
 		{"kaz", "user", "admin"}, {"bob", "user", "user"}, {"robot", "agent", "admin"}, {"svc", "service", "admin"},
 	} {
 		ident, err := store.UpsertIdentity("sub-"+u.name, u.name, u.name, u.kind, u.role)
 		require.NoError(t, err)
 		require.NoError(t, store.SetUserRole(u.name, u.role))
-		fx.tokens[u.name], _, err = sessions.Create(ident.ID, "oidc", nil)
-		require.NoError(t, err)
+		fx.tokens[u.name] = fx.exchange(t, fx.handler, "Bearer "+issuer.token(t, u.name, u.kind, ""), nil)
 		if u.name == "kaz" {
-			fx.tokens["kaz-key"], _, err = sessions.CreateKey(ident.ID, "oidc", nil)
+			fx.tokens["kaz-key"], _, err = auth.NewSessionManager(store, time.Hour).CreateKey(ident.ID, "oidc", nil)
 			require.NoError(t, err)
 		}
 	}
+	fx.work = fx.say(t, "work", true, testHoldTarget)
 	return fx
 }
 
+// exchange trades a credential (a header or a client certificate) for a session token.
+func (fx *holdsFixture) exchange(t *testing.T, handler http.Handler, authorization string, state *tls.ConnectionState) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session", nil)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	req.TLS = state
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var out struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	require.True(t, strings.HasPrefix(out.Token, auth.SessionTokenPrefix))
+	return out.Token
+}
+
+// say posts a message by robot that names target, in a channel only robot is in.
+func (fx *holdsFixture) say(t *testing.T, channel string, public bool, target string) int64 {
+	t.Helper()
+	robot, err := fx.store.GetIdentityByUsername("robot")
+	require.NoError(t, err)
+	ch, err := fx.store.GetChannelByName(channel)
+	if err != nil {
+		id, err := fx.store.CreateChannel(channel, public, []string{robot.ID}, "channel")
+		require.NoError(t, err)
+		ch = &domain.Channel{ID: id}
+	}
+	metadata := `{"sender_metadata":{"model":"m"}}`
+	if target != "" {
+		metadata = `{"sender_metadata":{"hold_target":"` + target + `"}}`
+	}
+	id, _, err := fx.store.SendMessage(ch.ID, robot.ID, "working", nil, nil, &metadata)
+	require.NoError(t, err)
+	return id
+}
+
+// holdBody asks to hold the sender of a message. It also names a target, which must not count.
+func holdBody(message int64) string {
+	return fmt.Sprintf(`{"message_id":%d,"target":"%s","reason":"looping"}`, message, testHoldTarget)
+}
+
+func releaseBody(message int64, generation int) string {
+	return fmt.Sprintf(`{"message_id":%d,"generation":%d}`, message, generation)
+}
+
+func holdQuery(message int64) string {
+	return fmt.Sprintf("/api/v1/agent-holds?message_id=%d&target=%s", message, testHoldTarget)
+}
+
 func (fx *holdsFixture) do(user, method, target, body string) *httptest.ResponseRecorder {
+	return fx.doAs("Bearer "+fx.tokens[user], method, target, body)
+}
+
+func (fx *holdsFixture) doAs(authorization, method, target, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+fx.tokens[user])
+	req.Header.Set("Authorization", authorization)
 	rec := httptest.NewRecorder()
 	fx.handler.ServeHTTP(rec, req)
 	return rec
@@ -210,12 +277,11 @@ func TestAgentHoldPeopleOnly(t *testing.T) {
 		require.NoError(t, fx.store.GrantPermission(role, "agent_control:release"))
 	}
 	flow.answer(http.StatusCreated, holdJSON(t, testHold("accepted", 1)))
-	hold := `{"target":"` + testHoldTarget + `","reason":"looping"}`
 	for _, user := range []string{"robot", "svc", "kaz-key", "bob"} {
 		t.Run(user, func(t *testing.T) {
-			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds", hold).Code)
-			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":1}`).Code)
-			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodGet, "/api/v1/agent-holds?target="+testHoldTarget, "").Code)
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds", holdBody(fx.work)).Code)
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodPost, "/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 1)).Code)
+			require.Equal(t, http.StatusForbidden, fx.do(user, http.MethodGet, holdQuery(fx.work), "").Code)
 			for _, p := range fx.permissions(t, user) {
 				require.NotContains(t, p, "agent_control:")
 			}
@@ -232,9 +298,10 @@ func TestAgentHoldPermissionsAreSeparate(t *testing.T) {
 	flow := newFakeFlow(t)
 	fx := newHoldsFixture(t, withFlow(flow))
 	require.NoError(t, fx.store.GrantPermission("user", "agent_control:release"))
+	flow.open = holdJSON(t, testHold("holding", 1))
 	flow.answer(http.StatusOK, holdJSON(t, testHold("released", 1)))
-	require.Equal(t, http.StatusForbidden, fx.do("bob", http.MethodPost, "/api/v1/agent-holds", `{"target":"`+testHoldTarget+`","reason":"x"}`).Code)
-	require.Equal(t, http.StatusOK, fx.do("bob", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":1}`).Code)
+	require.Equal(t, http.StatusForbidden, fx.do("bob", http.MethodPost, "/api/v1/agent-holds", holdBody(fx.work)).Code)
+	require.Equal(t, http.StatusOK, fx.do("bob", http.MethodPost, "/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 1)).Code)
 }
 
 func TestAgentHoldDelegatesToFlow(t *testing.T) {
@@ -246,7 +313,7 @@ func TestAgentHoldDelegatesToFlow(t *testing.T) {
 	// 201 is a new hold, 200 the one that was already open.
 	for _, status := range []int{http.StatusCreated, http.StatusOK} {
 		flow.answer(status, holdJSON(t, testHold("accepted", 3)))
-		rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", `{"target":"`+testHoldTarget+`","reason":" looping "}`)
+		rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", fmt.Sprintf(`{"message_id":%d,"reason":" looping "}`, fx.work))
 		require.Equal(t, status, rec.Code, rec.Body.String())
 		var got flowv1.Hold
 		require.NoError(t, wire.Unmarshal(rec.Body.Bytes(), &got))
@@ -267,19 +334,21 @@ func TestAgentHoldDelegatesToFlow(t *testing.T) {
 		require.Equal(t, "sub-kaz", req.GetActor().GetSubject())
 	}
 
+	flow.open = holdJSON(t, testHold("holding", 3))
 	flow.answer(http.StatusOK, holdJSON(t, testHold("released", 3)))
-	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":3}`)
+	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 3))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	calls := flow.requests()
-	require.Len(t, calls, 1)
-	require.Equal(t, "POST /v1/holds/hld_1/release", calls[0].method+" "+calls[0].uri)
+	require.Len(t, calls, 2)
+	require.Equal(t, "GET /v1/holds/hld_1", calls[0].method+" "+calls[0].uri, "checks what the hold is on first")
+	require.Equal(t, "POST /v1/holds/hld_1/release", calls[1].method+" "+calls[1].uri)
 	var rel flowv1.ReleaseHoldRequest
-	require.NoError(t, wire.Unmarshal([]byte(calls[0].body), &rel))
+	require.NoError(t, wire.Unmarshal([]byte(calls[1].body), &rel))
 	require.Equal(t, uint32(3), rel.GetGeneration())
 	require.Equal(t, "kaz", rel.GetActor().GetUsername())
 
 	flow.answer(http.StatusOK, `{"active":false}`)
-	rec = fx.do("kaz", http.MethodGet, "/api/v1/agent-holds?target="+testHoldTarget, "")
+	rec = fx.do("kaz", http.MethodGet, holdQuery(fx.work), "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.JSONEq(t, `{"active":false}`, rec.Body.String())
 	require.Equal(t, "/v1/holds?active=true&target=worker%3Awkr_wi_1", flow.requests()[0].uri)
@@ -288,14 +357,15 @@ func TestAgentHoldDelegatesToFlow(t *testing.T) {
 func TestAgentHoldReleaseConflictReturnsCurrentHold(t *testing.T) {
 	flow := newFakeFlow(t)
 	fx := newHoldsFixture(t, withFlow(flow))
+	flow.open = holdJSON(t, testHold("holding", 4))
 	flow.answer(http.StatusConflict, holdJSON(t, &flowv1.HoldConflict{Code: "stale_generation", Hold: testHold("holding", 4)}))
-	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{"generation":3}`)
+	rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 3))
 	require.Equal(t, http.StatusConflict, rec.Code)
 	var got flowv1.HoldConflict
 	require.NoError(t, wire.Unmarshal(rec.Body.Bytes(), &got))
 	require.Equal(t, "stale_generation", got.GetCode())
 	require.Equal(t, uint32(4), got.GetHold().GetGeneration())
-	require.Len(t, flow.requests(), 1)
+	require.Len(t, flow.requests(), 2)
 }
 
 func TestAgentHoldErrorsAreShownNotRetried(t *testing.T) {
@@ -319,8 +389,8 @@ func TestAgentHoldErrorsAreShownNotRetried(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, call := range []struct{ path, body string }{
-				{"/api/v1/agent-holds", `{"target":"` + testHoldTarget + `","reason":"x"}`},
-				{"/api/v1/agent-holds/hld_1/release", `{"generation":1}`},
+				{"/api/v1/agent-holds", holdBody(fx.work)},
+				{"/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 1)},
 			} {
 				flow.answer(tc.status, tc.body)
 				rec := fx.do("kaz", http.MethodPost, call.path, call.body)
@@ -338,25 +408,23 @@ func TestAgentHoldRejectsBadRequests(t *testing.T) {
 	fx := newHoldsFixture(t, withFlow(flow))
 	flow.answer(http.StatusCreated, holdJSON(t, testHold("accepted", 1)))
 	for name, body := range map[string]string{
-		"no target":      `{"reason":"x"}`,
-		"unknown kind":   `{"target":"vm:1","reason":"x"}`,
-		"wildcard":       `{"target":"worker:*","reason":"x"}`,
-		"reason too big": `{"target":"worker:w","reason":"` + strings.Repeat("x", 501) + `"}`,
+		"no message":     `{"target":"worker:wkr_wi_1","reason":"x"}`,
+		"reason too big": fmt.Sprintf(`{"message_id":%d,"reason":"%s"}`, fx.work, strings.Repeat("x", 501)),
 		"not JSON":       `{`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", body).Code)
 		})
 	}
-	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", `{}`).Code)
-	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/a%2Fb/release", `{"generation":1}`).Code)
-	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodGet, "/api/v1/agent-holds?target=worker:*", "").Code)
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", fmt.Sprintf(`{"message_id":%d}`, fx.work)).Code)
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/a%2Fb/release", releaseBody(fx.work, 1)).Code)
+	require.Equal(t, http.StatusBadRequest, fx.do("kaz", http.MethodGet, "/api/v1/agent-holds?target=worker:wkr_wi_1", "").Code)
 	require.Empty(t, flow.requests())
 }
 
 func TestAgentHoldOffWithoutFlow(t *testing.T) {
 	fx := newHoldsFixture(t, func(*ServerConfig) {})
-	require.Equal(t, http.StatusNotFound, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", `{"target":"worker:w","reason":"x"}`).Code)
+	require.Equal(t, http.StatusNotFound, fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", holdBody(fx.work)).Code)
 	require.Equal(t, http.StatusNotFound, fx.do("kaz", http.MethodPost, "/api/v1/webhooks/flow", `{}`).Code)
 	for _, p := range fx.permissions(t, "kaz") {
 		require.NotContains(t, p, "agent_control:", "no buttons")

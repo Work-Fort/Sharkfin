@@ -494,12 +494,17 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 		Groups:     claims.Groups,
 		AuthMethod: "oidc",
 		Issuer:     p.cfg.Issuer,
+		Person:     isUserClaim(claims.Type),
 	}
 	if p.cfg.Namespace != nil {
 		id = p.cfg.Namespace.apply(id)
 	}
 	id.DisplayName = firstNonEmpty(claims.DisplayName, claims.Name, id.Username)
 	return id, tok.Nonce, nil
+}
+
+func isUserClaim(raw string) bool {
+	return strings.EqualFold(strings.TrimSpace(raw), TypeUser)
 }
 
 func normalizeOIDCIdentityType(raw string) string {
@@ -675,6 +680,9 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			http.Error(w, "oidc nonce mismatch", http.StatusUnauthorized)
 			return
 		}
+
+		// Someone signed in in a browser. Only a type that says otherwise counts against that.
+		ident.Person = ident.Person || ident.Type == TypeUser
 
 		// Everything below trusts the username, so refuse a clash first.
 		if err := CheckSignIn(store, ident); err != nil {
