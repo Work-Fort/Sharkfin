@@ -147,6 +147,50 @@ func TestOutsideUsersInGroupsAndPatterns(t *testing.T) {
 	})
 }
 
+// The same for a policy group named like the groups in outside users' tokens.
+func TestOutsideUsersInGroupNames(t *testing.T) {
+	const stored = `{
+		"groups": {"admin": ["kazw"], "staff": ["nia"], "tester:beta": ["kazw"]},
+		"channels": [{"channel": "*", "manage": ["group:admin"]}]
+	}`
+	forEachDSN(t, func(t *testing.T, dsn string) {
+		s := startTwoIssuerServer(t, dsn, stored)
+		adminToken := s.internal.sign(claimsOf("sub-1", "kazw"))
+		s.session(http.MethodGet, adminToken, http.StatusOK)
+		admin := s.as(adminToken)
+		ann := s.as(s.testers.sign(map[string]any{"sub": "sub-ann", "preferred_username": "ann", "groups": []string{"beta"}}))
+		nia := s.as(s.internal.sign(claimsOf("sub-nia", "nia")))
+
+		code, body, err := nia.do(http.MethodGet, "/api/v1/presence", "")
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, code, body)
+		require.Contains(t, body, `"kazw"`, "a normal group still opens the directory")
+		code, body, err = ann.do(http.MethodGet, "/api/v1/presence", "")
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, code, body)
+		require.NotContains(t, body, `"kazw"`)
+
+		for path, method := range map[string]string{
+			"/api/v1/admin/policy/validate": http.MethodPost,
+			"/api/v1/admin/policy/import":   http.MethodPost,
+			"/api/v1/admin/policy":          http.MethodPut,
+		} {
+			send := func(group string) (int, string) {
+				req, err := json.Marshal(map[string]string{"policy": `{"groups": {"admin": ["kazw"], "` + group + `": ["nia"]}}`})
+				require.NoError(t, err)
+				code, body, err := admin.do(method, path, string(req))
+				require.NoError(t, err)
+				return code, body
+			}
+			code, body := send("tester:beta")
+			require.Equal(t, http.StatusBadRequest, code, "%s: %s", path, body)
+			require.Contains(t, body, "group:tester:beta: outside users get channels only through team:")
+			code, body = send("beta")
+			require.Less(t, code, 300, "%s: %s", path, body)
+		}
+	})
+}
+
 func claimsOf(sub, username string) map[string]any {
 	return map[string]any{"sub": sub, "preferred_username": username}
 }

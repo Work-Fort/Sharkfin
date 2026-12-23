@@ -44,8 +44,8 @@ func namesOutsider(entry string, outside []OutsidePrefixes) bool {
 	return slices.ContainsFunc(outside, func(o OutsidePrefixes) bool { return o.names(entry) })
 }
 
-// CheckOutsiders refuses groups, channels and public_channels entries that name
-// outside users directly: that counts as a grant of their own (see
+// CheckOutsiders refuses group names and groups, channels and public_channels
+// entries that name outside users directly: that counts as a grant of their own (see
 // hasOwnGrant), which lifts their DM and directory limits. Naming them in dms
 // or directory is the deliberate way to widen those.
 func (p *Policy) CheckOutsiders(outside ...OutsidePrefixes) error {
@@ -57,8 +57,9 @@ func (p *Policy) CheckOutsiders(outside ...OutsidePrefixes) error {
 }
 
 // withoutOutsiders returns p without the entries that CheckOutsiders refuses,
-// and those entries. The rules and groups themselves stay, so a channel a rule
-// governs does not fall back to the public default. p is not changed.
+// and those entries. The rules themselves stay, so a channel a rule governs does
+// not fall back to the public default; a group goes only if its own name is
+// refused. p is not changed.
 func (p *Policy) withoutOutsiders(outside []OutsidePrefixes) (*Policy, []string) {
 	if p == nil {
 		return nil, nil
@@ -76,6 +77,12 @@ func (p *Policy) withoutOutsiders(outside []OutsidePrefixes) (*Policy, []string)
 	cp := *p
 	cp.Groups = maps.Clone(p.Groups)
 	for _, name := range slices.Sorted(maps.Keys(p.Groups)) {
+		// Outside users' login tokens carry groups of this name.
+		if entry := groupPrefix + name; namesOutsider(entry, outside) {
+			found = append(found, entry)
+			delete(cp.Groups, name)
+			continue
+		}
 		cp.Groups[name] = strip(p.Groups[name])
 	}
 	cp.Channels = slices.Clone(p.Channels)

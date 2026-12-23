@@ -132,3 +132,46 @@ func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
 	got := NewDynamicReloader(parsePeople(t, `{"groups": {"beta": ["t-ann"]}}`), nil).Current()
 	require.Equal(t, map[string][]string{"beta": {}}, got.Groups)
 }
+
+// Login tokens of outside users carry prefixed groups, so a policy group of that
+// name would be a grant of their own.
+func TestCheckOutsiders_GroupNames(t *testing.T) {
+	a := OutsidePrefixes{Subject: "a:", Username: "a-", Group: "ag:"}
+	b := OutsidePrefixes{Subject: "b:", Username: "b-", Group: "bg:"}
+	for _, tc := range []struct {
+		name    string
+		outside []OutsidePrefixes
+		refused bool
+	}{
+		{"tester:beta", nil, true},
+		{"testers", nil, false},
+		{"t-shirts", nil, false},
+		{"ag:x", []OutsidePrefixes{a, b}, true},
+		{"bg:x", []OutsidePrefixes{a, b}, true},
+		{"b:x", []OutsidePrefixes{a, b}, false},
+		{"tester:beta", []OutsidePrefixes{a, b}, false},
+	} {
+		for _, members := range []string{`[]`, `["tim"]`} {
+			err := parsePeople(t, `{"groups": {"`+tc.name+`": `+members+`}}`).CheckOutsiders(tc.outside...)
+			if tc.refused {
+				require.ErrorContains(t, err, "group:"+tc.name+": outside users get channels only through team:<slug>")
+			} else {
+				require.NoError(t, err, tc.name)
+			}
+		}
+	}
+}
+
+func TestReloader_DropsGroupsNamedForOutsiders(t *testing.T) {
+	const doc = `{"groups": {"tester:beta": ["tim"], "staff": ["nia"]}}`
+	pol := parsePeople(t, doc)
+	got := NewDynamicReloader(pol, []byte(doc)).Current()
+
+	ann := Person{Subject: "tester:1", Username: "t-ann", Groups: []string{"tester:beta"}}
+	require.False(t, got.CanMessage(ann, user("tim")))
+	require.False(t, got.CanReadDirectory(ann))
+	require.Equal(t, map[string][]string{"staff": {"nia"}}, got.Groups)
+	require.True(t, got.CanReadDirectory(user("nia")))
+	require.Empty(t, got.EffectiveGroups("", "tim", nil), "members lose the group too")
+	require.Equal(t, parsePeople(t, doc), pol, "the caller's policy is untouched")
+}

@@ -126,6 +126,7 @@ sharkfin policy check policy.hujson [policy-tests.hujson]
 `channels` rules and `public_channels` may not name users of an [additional OIDC issuer](#additional-oidc-issuers---oidc-issuers-file) directly. Entries that start with an issuer's `username_prefix` or `principal_prefix`, or with `group:` plus its `group_prefix`, are refused; without additional issuers the default prefixes (`t-`, `tester:`, `group:tester:`) are. Use `team:<slug>` instead.
 
 - **Groups:** members of `groups` follow the same rule, since being in a policy group is a grant too.
+- **Group names** may not start with an issuer's `group_prefix`, such as `"tester:beta"`: outside users with that group in their login token would be in it. An already stored group of that name is dropped with all its members.
 - **Patterns:** a `*` pattern that could match an outside username is refused as well, such as `t*` for the prefix `t-`. `agent-*` is fine, and so is a bare `*` in channel rules.
 - **Refused** when a policy is saved, imported or validated through the API or UI, by `sharkfin admin policy import` and by `sharkfin policy check`. The two commands read the prefixes from `--oidc-issuers-file` (or `SHARKFIN_OIDC_ISSUERS_FILE`); the client secret files it names aren't needed.
 - **Already stored:** a saved policy or `--policy-file` with such an entry still loads. The entry grants nothing and is logged as a warning; the rest of the policy applies. Remove it before saving the policy again.

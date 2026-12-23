@@ -69,3 +69,9 @@ func TestCheckRefusesOutsideUsersInGroupsAndPatterns(t *testing.T) {
 	require.NoError(t, runCheck(t, group("agent-*")))
 	require.NoError(t, runCheck(t, channel("agent-*")))
 }
+
+func TestCheckRefusesGroupsNamedForOutsideUsers(t *testing.T) {
+	group := func(name string) string { return `{"groups": {"` + name + `": ["tim"]}}` }
+	require.ErrorContains(t, runCheck(t, group("tester:beta")), "group:tester:beta: outside users")
+	require.NoError(t, runCheck(t, group("beta")))
+}
