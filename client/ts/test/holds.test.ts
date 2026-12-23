@@ -35,35 +35,35 @@ function setup(status: number, body: unknown) {
 }
 
 describe("agent holds", () => {
-  it("reads the open hold of a target", async () => {
+  it("reads the open hold on the sender of a message", async () => {
     const { client, fetch } = setup(200, { active: true, hold: wireHold });
-    expect(await client.agentHold("worker:wkr_wi_1")).toMatchObject(hold);
-    expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/agent-holds?target=worker%3Awkr_wi_1");
+    expect(await client.agentHold(42)).toMatchObject(hold);
+    expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/agent-holds?message_id=42");
   });
 
   it("returns undefined without an open hold", async () => {
-    expect(await setup(200, { active: false }).client.agentHold("worker:w")).toBeUndefined();
+    expect(await setup(200, { active: false }).client.agentHold(42)).toBeUndefined();
   });
 
   it("tells a new hold from one that was already open", async () => {
     const { client, fetch } = setup(201, wireHold);
-    const res = await client.holdAgent("worker:wkr_wi_1", "looping");
+    const res = await client.holdAgent(42, "looping");
     expect(res.created).toBe(true);
     expect(res.hold).toMatchObject(hold);
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({ target: "worker:wkr_wi_1", reason: "looping" });
-    expect((await setup(200, wireHold).client.holdAgent("worker:w", "")).created).toBe(false);
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({ message_id: 42, reason: "looping" });
+    expect((await setup(200, wireHold).client.holdAgent(42, "")).created).toBe(false);
   });
 
   it("releases one generation", async () => {
     const { client, fetch } = setup(200, { ...wireHold, state: "released" });
-    expect((await client.releaseAgent("hld_1", 3)).state).toBe("released");
+    expect((await client.releaseAgent(42, "hld_1", 3)).state).toBe("released");
     expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/agent-holds/hld_1/release");
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({ generation: 3 });
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({ message_id: 42, generation: 3 });
   });
 
   it("hands over the current hold on a conflict", async () => {
     const { client } = setup(409, { code: "stale_generation", hold: { ...wireHold, generation: 4 } });
-    const err = await client.releaseAgent("hld_1", 3).catch((e) => e);
+    const err = await client.releaseAgent(42, "hld_1", 3).catch((e) => e);
     expect(err).toBeInstanceOf(SharkfinError);
     expect(err.status).toBe(409);
     expect(err.body.hold).toMatchObject({ ...hold, generation: 4 });
@@ -71,7 +71,7 @@ describe("agent holds", () => {
 
   it("reports an error once, with the server's own words", async () => {
     const { client, fetch } = setup(502, "Flow could not be reached or did not answer.\n");
-    const err = await client.holdAgent("worker:w", "").catch((e) => e);
+    const err = await client.holdAgent(42, "").catch((e) => e);
     expect(err.status).toBe(502);
     expect(err.serverMessage).toBe("Flow could not be reached or did not answer.");
     expect(fetch).toHaveBeenCalledTimes(1);

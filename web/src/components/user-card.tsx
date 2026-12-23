@@ -20,6 +20,8 @@ interface UserCardProps {
   recordedMetadata?: UserMetadata;
   /** Holds and releases the sender; missing hides the controls. */
   agentControl?: HoldStore;
+  /** The message this card is on, which a hold refers to. */
+  messageId?: number;
   /** The card is for someone mentioned in a message, not for its sender. */
   mentioned?: boolean;
   /** Role handle this user was mentioned by. */
@@ -33,7 +35,7 @@ export function UserCard(props: UserCardProps) {
     return t === 'id-token' ? 'user' : t;
   };
   // Only what the message itself recorded: workers share a username, so it cannot tell which one to hold.
-  const holdTarget = () => (props.agentControl?.visible() ? holdTargetOf(props.recordedMetadata) : undefined);
+  const holdTarget = () => (props.agentControl?.visible() && props.messageId != null ? holdTargetOf(props.recordedMetadata) : undefined);
   const openHold = () => {
     const target = holdTarget();
     const hold = target && props.agentControl?.view(target)?.hold;
@@ -75,7 +77,7 @@ export function UserCard(props: UserCardProps) {
         )}
       </Show>
       <Show when={holdTarget()} keyed>
-        {(target) => <AgentHold control={props.agentControl!} target={target} username={props.username} />}
+        {(target) => <AgentHold control={props.agentControl!} target={target} messageId={props.messageId!} username={props.username} />}
       </Show>
       <Show when={details()}>
         {(d) => (
@@ -154,6 +156,7 @@ export function UserHoverCard(props: UserCardProps & HoverCardProps) {
         user={props.user}
         recordedMetadata={props.recordedMetadata}
         agentControl={props.agentControl}
+        messageId={props.messageId}
       />
     </HoverCard>
   );

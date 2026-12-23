@@ -541,6 +541,7 @@ export function Message(props: MessageProps) {
               user={props.sender}
               recordedMetadata={props.senderMetadata}
               agentControl={props.agentControl}
+              messageId={props.messageId}
               trigger={(describedBy) => (
                 <void-avatar
                   class="sf-msg__avatar"
@@ -567,6 +568,7 @@ export function Message(props: MessageProps) {
               user={props.sender}
               recordedMetadata={props.senderMetadata}
               agentControl={props.agentControl}
+              messageId={props.messageId}
               trigger={() => <span class="sf-msg__author">{props.from}</span>}
             />
             <IdentityBadge type={props.fromType} />

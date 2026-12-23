@@ -128,7 +128,7 @@ describe('hold state on the card', () => {
   it('shows who holds it, why, since when and how delivery went', async () => {
     const { el, client } = setup({ active: hold() });
     const card = await open(el);
-    expect(client.agentHold).toHaveBeenCalledWith(TARGET);
+    expect(client.agentHold.mock.calls).toEqual([[1]]);
     const text = card.querySelector('.sf-hold')!.textContent!;
     expect(text).toContain('kaz via sharkfin');
     expect(text).toContain('looping on one command');
@@ -203,7 +203,7 @@ describe('who sees the buttons', () => {
     await flushPromises();
     expect(el.querySelectorAll('.sf-msg__avatar')).toHaveLength(2);
     await open(el, 1);
-    expect(client.agentHold.mock.calls).toEqual([['worker:wkr_wi_2']]);
+    expect(client.agentHold.mock.calls).toEqual([[3]]);
   });
 });
 
@@ -223,8 +223,48 @@ describe('holding', () => {
     expect(client.holdAgent).not.toHaveBeenCalled();
     expect(dialog(el).textContent).toContain(TARGET);
     await click(dialog(el), 'Interrupt & hold');
-    expect(client.holdAgent.mock.calls).toEqual([[TARGET, 'looping']]);
+    expect(client.holdAgent.mock.calls).toEqual([[1, 'looping']]);
     expect(dialog(el).hasAttribute('open')).toBe(false);
+  });
+
+  it('confirms nothing until Flow has answered for the target', async () => {
+    const { el, client } = setup();
+    const card = await open(el);
+    let answer!: (h: Hold | undefined) => void;
+    client.agentHold.mockReturnValue(new Promise((r) => (answer = r)));
+    await click(card, 'Interrupt & hold');
+    expect(dialog(el).textContent).not.toContain(TARGET);
+    expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);
+    answer(undefined);
+    await flushPromises();
+    expect(dialog(el).textContent).toContain(TARGET);
+    expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps Hold disabled when Flow cannot answer for the target', async () => {
+    const { el, client } = setup();
+    client.agentHold.mockRejectedValue(new SharkfinError('Flow could not be reached or did not answer.', 502));
+    const card = await open(el);
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Flow could not be reached');
+    expect(card.textContent).not.toContain(TARGET);
+    await click(card, 'Interrupt & hold');
+    await flushPromises();
+    expect(dialog(el).textContent).toContain('Flow could not be reached');
+    expect(dialog(el).textContent).not.toContain(TARGET);
+    expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);
+    await click(dialog(el), 'Interrupt & hold');
+    expect(client.holdAgent).not.toHaveBeenCalled();
+    expect(client.agentHold).toHaveBeenCalledTimes(2); // the card and the dialog, once each
+  });
+
+  it('shows a hold that was opened since the card was', async () => {
+    const { el, client } = setup();
+    const card = await open(el);
+    client.agentHold.mockResolvedValue(hold({ actor: { username: 'alex' } }));
+    await click(card, 'Interrupt & hold');
+    await flushPromises();
+    expect(dialog(el).textContent).toContain('Already on hold by alex');
+    expect(button(dialog(el), 'Interrupt & hold')).toBeUndefined();
   });
 
   it('shows the hold that was already open and who holds it', async () => {
@@ -254,7 +294,7 @@ describe('releasing', () => {
     client.releaseAgent.mockResolvedValue(hold({ state: 'released', updatedAt: '2026-12-23T09:05:00Z' }));
     const card = await open(el);
     await click(card, 'Release');
-    expect(client.releaseAgent.mock.calls).toEqual([['hld_1', 3]]);
+    expect(client.releaseAgent.mock.calls).toEqual([[1, 'hld_1', 3]]);
     expect(card.querySelector('.sf-hold__state')?.textContent).toBe('Released');
   });
 
@@ -274,7 +314,7 @@ describe('releasing', () => {
     expect(client.releaseAgent).toHaveBeenCalledTimes(1);
     client.releaseAgent.mockResolvedValue(hold({ holdId: 'hld_2', generation: 4, state: 'released' }));
     await click(card, 'Release');
-    expect(client.releaseAgent).toHaveBeenLastCalledWith('hld_2', 4);
+    expect(client.releaseAgent).toHaveBeenLastCalledWith(1, 'hld_2', 4);
     expect(card.textContent).not.toContain('This hold changed');
   });
 
@@ -286,14 +326,5 @@ describe('releasing', () => {
     expect(card.querySelector('[role="alert"]')?.textContent).toContain('Flow refused the request: forbidden');
     expect(card.querySelector('.sf-hold__state')?.textContent).toBe('Holding');
     expect(client.releaseAgent).toHaveBeenCalledTimes(1);
-  });
-
-  it('still offers to hold when the state cannot be read', async () => {
-    const { el, client } = setup();
-    client.agentHold.mockRejectedValue(new SharkfinError('Flow could not be reached or did not answer.', 502));
-    const card = await open(el);
-    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Flow could not be reached');
-    expect(button(card, 'Interrupt & hold')?.hasAttribute('disabled')).toBe(false);
-    expect(client.agentHold).toHaveBeenCalledTimes(1);
   });
 });

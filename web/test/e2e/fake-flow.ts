@@ -74,6 +74,11 @@ export async function startFakeFlow(webhookUrl: string) {
       const hold = holds.get(url.searchParams.get('target')!);
       return send(200, hold && hold.state !== 'released' ? { active: true, hold } : { active: false });
     }
+    const one = /^\/v1\/holds\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && one) {
+      const hold = [...holds.values()].find((h) => h.hold_id === one[1]);
+      return hold ? send(200, hold) : send(404, { detail: 'hold not found' });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/holds') {
       const target = `${body.target_kind}:${body.target_id}`;
       const last = holds.get(target);

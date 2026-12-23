@@ -446,24 +446,24 @@ export class SharkfinClient extends Emitter {
     throw new SharkfinError(text.trim() || `HTTP ${res.status}`, res.status);
   }
 
-  /** The open hold on a target (a message's `sender_metadata.hold_target`), or undefined. */
-  async agentHold(target: string): Promise<Hold | undefined> {
-    const { data } = await this.holdHttp(`?target=${encodeURIComponent(target)}`);
+  /** The open hold on the sender of a message (its `sender_metadata.hold_target`), or undefined. */
+  async agentHold(messageId: number): Promise<Hold | undefined> {
+    const { data } = await this.holdHttp(`?message_id=${messageId}`);
     return data.active ? toHold(data.hold) : undefined;
   }
 
-  /** Interrupt and hold a target, for a signed-in person with `agent_control:hold`. Never retried. */
-  async holdAgent(target: string, reason: string): Promise<HoldAgentResult> {
-    const { status, data } = await this.holdHttp("", { target, reason });
+  /** Interrupt and hold the sender of a message, for a signed-in person with `agent_control:hold`. Never retried. */
+  async holdAgent(messageId: number, reason: string): Promise<HoldAgentResult> {
+    const { status, data } = await this.holdHttp("", { message_id: messageId, reason });
     return { hold: toHold(data), created: status === 201 };
   }
 
   /**
-   * Release a hold, for a signed-in person with `agent_control:release`. When `generation` is no longer
+   * Release a hold on the sender of a message, for a signed-in person with `agent_control:release`. When `generation` is no longer
    * current it throws a SharkfinError with status 409 whose `body.hold` is the current Hold.
    */
-  async releaseAgent(holdId: string, generation: number): Promise<Hold> {
-    const { data } = await this.holdHttp(`/${encodeURIComponent(holdId)}/release`, { generation });
+  async releaseAgent(messageId: number, holdId: string, generation: number): Promise<Hold> {
+    const { data } = await this.holdHttp(`/${encodeURIComponent(holdId)}/release`, { message_id: messageId, generation });
     return toHold(data);
   }
 
