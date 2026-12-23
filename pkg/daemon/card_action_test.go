@@ -505,7 +505,7 @@ func TestCardAction_WebSocketSameChecks(t *testing.T) {
 func TestCardAction_MarkIsInEveryReaderOutput(t *testing.T) {
 	c := newCardFx(t, nil)
 	rec := newHookRecorder(t)
-	_, err := c.store.RegisterWebhook(c.svcAcct.ID, rec.srv.URL)
+	_, err := c.store.RegisterWebhook(c.svcAcct.ID, rec.srv.URL, "")
 	require.NoError(t, err)
 	sub := NewWebhookSubscriber(c.hub.bus, c.store)
 	t.Cleanup(sub.Close)

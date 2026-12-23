@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package daemon
 
-import "github.com/mark3labs/mcp-go/mcp"
+import (
+	"github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
 
 func newUserListTool() mcp.Tool {
 	return mcp.NewTool("user_list",
@@ -309,7 +313,18 @@ func newHandleListTool() mcp.Tool {
 func newRegisterWebhookTool() mcp.Tool {
 	return mcp.NewTool("register_webhook",
 		mcp.WithDescription("Register a webhook callback URL for this identity"),
-		mcp.WithString("url", mcp.Required(), mcp.Description("Callback URL to POST message.new events to")),
+		mcp.WithString("url", mcp.Required(), mcp.Description("Callback URL to POST events to")),
+		mcp.WithString("format", mcp.Enum(domain.WebhookFormatLegacy, domain.WebhookFormatProto),
+			mcp.Description("Body format: legacy (flat JSON, the default) or proto (Standard Webhooks). Left out, a URL that is already registered keeps its format")),
+	)
+}
+
+func newUpdateWebhookTool() mcp.Tool {
+	return mcp.NewTool("update_webhook",
+		mcp.WithDescription("Change the body format of one of your webhooks; its ID stays the same"),
+		mcp.WithString("webhook_id", mcp.Required(), mcp.Description("ID of the webhook to change")),
+		mcp.WithString("format", mcp.Required(), mcp.Enum(domain.WebhookFormatLegacy, domain.WebhookFormatProto),
+			mcp.Description("Body format: legacy (flat JSON) or proto (Standard Webhooks)")),
 	)
 }
 

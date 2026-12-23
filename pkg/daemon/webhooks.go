@@ -2,11 +2,17 @@
 package daemon
 
 import (
+	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/charmbracelet/log"
 
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
+
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // WebhookPayload is the JSON body POSTed to the webhook URL.
@@ -141,9 +147,10 @@ func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.St
 
 // WebhookSubscriber listens for message and answer events and fires webhooks.
 type WebhookSubscriber struct {
-	store domain.Store
-	sub   domain.Subscription
-	hc    *webhookHTTPClient
+	store  domain.Store
+	policy *policy.Reloader // decides who may see whom; may be nil
+	sub    domain.Subscription
+	hc     *webhookHTTPClient
 }
 
 // NewWebhookSubscriber creates a subscriber that fires webhooks on new
@@ -161,20 +168,21 @@ func NewWebhookSubscriber(bus domain.EventBus, store domain.Store) *WebhookSubsc
 // settings (client certificate for mTLS and a CA bundle). The files are
 // loaded up front, so bad settings fail here, and reloaded when they change.
 func NewWebhookSubscriberWithTLS(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig) (*WebhookSubscriber, error) {
-	return newWebhookSubscriber(bus, store, tlsCfg, nil)
+	return newWebhookSubscriber(bus, store, tlsCfg, nil, nil)
 }
 
 // newWebhookSubscriber also counts failed deliveries in metrics (may be nil).
-func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig, metrics *Metrics) (*WebhookSubscriber, error) {
+func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig, polRel *policy.Reloader, metrics *Metrics) (*WebhookSubscriber, error) {
 	hc, err := newWebhookHTTPClient(tlsCfg)
 	if err != nil {
 		return nil, err
 	}
 	hc.metrics = metrics
 	ws := &WebhookSubscriber{
-		store: store,
-		sub:   bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded, domain.EventPromptWithdrawn),
-		hc:    hc,
+		store:  store,
+		policy: polRel,
+		sub:    bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded, domain.EventPromptWithdrawn, domain.EventHandleChanged),
+		hc:     hc,
 	}
 	go ws.run()
 	return ws, nil
@@ -189,6 +197,8 @@ func (ws *WebhookSubscriber) run() {
 			ws.handlePromptResponded(p)
 		case domain.PromptWithdrawnEvent:
 			ws.handlePromptWithdrawn(p)
+		case handleChangedInput:
+			ws.handleHandleChanged(p)
 		}
 	}
 }
@@ -229,9 +239,9 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 
 	// Lookup sender identity type.
 	senderIdent, err := ws.store.GetIdentityByUsername(msg.From)
-	fromType := "user"
+	fromType, senderID := "user", ""
 	if err == nil {
-		fromType = senderIdent.Type
+		fromType, senderID = senderIdent.Type, senderIdent.ID
 	}
 
 	payload := WebhookPayload{
@@ -249,9 +259,133 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 		Attachments: attachmentBriefs(msg.Attachments),
 	}
 
+	bodies := webhookBodies{flat: payload, proto: func() ([]byte, error) {
+		msg.FromType = fromType
+		return messagePostedBody(msg, senderID)
+	}}
 	for _, hook := range hooks {
-		ws.hc.firePerIdentityWebhook(hook, payload)
+		ws.fire(hook, &bodies)
 	}
+}
+
+// webhookBodies are one event's bodies in each webhook format. proto builds the
+// Standard Webhooks body on first use; it is nil for events without a shared
+// type, which stay flat for every webhook.
+type webhookBodies struct {
+	flat  any
+	proto func() ([]byte, error)
+
+	built    json.RawMessage
+	buildErr error
+}
+
+func (b *webhookBodies) forFormat(format string) (any, error) {
+	if format != domain.WebhookFormatProto || b.proto == nil {
+		return b.flat, nil
+	}
+	if b.built == nil && b.buildErr == nil {
+		b.built, b.buildErr = b.proto()
+	}
+	return b.built, b.buildErr
+}
+
+// fire POSTs the event to hook in the hook's format.
+func (ws *WebhookSubscriber) fire(hook domain.IdentityWebhook, bodies *webhookBodies) {
+	body, err := bodies.forFormat(hook.Format)
+	if err != nil {
+		ws.hc.metrics.RecordNotificationError(sinkIdentityWebhook)
+		log.Warn("webhook: build proto body", "identity_id", hook.IdentityID, "err", err)
+		return
+	}
+	ws.hc.firePerIdentityWebhook(hook, body)
+}
+
+// messagePostedBody is the "message.posted" body of msg. Metadata is opaque to
+// Sharkfin, so when it has no Struct form the message is sent without it.
+func messagePostedBody(msg domain.MessageEvent, senderID string) ([]byte, error) {
+	opts := messagePostedOptions{SenderID: senderID, MentionsExplicit: msg.MentionsExplicit}
+	m, err := buildMessagePosted(msg, opts)
+	if err != nil {
+		log.Warn("webhook: leaving out message metadata", "message_id", msg.MessageID, "err", err)
+		msg.Metadata = nil
+		if m, err = buildMessagePosted(msg, opts); err != nil {
+			return nil, err
+		}
+	}
+	return marshalMessagePostedWebhook(m)
+}
+
+// protoActor refers to an identity in Proto events.
+func protoActor(i *domain.Identity) *commonv1.ActorRef {
+	return &commonv1.ActorRef{Id: i.ID, Username: i.Username, Kind: i.Type}
+}
+
+// a2uiRespondedBody is the "a2ui.responded" body of ev.
+func (ws *WebhookSubscriber) a2uiRespondedBody(ev domain.PromptRespondedEvent) ([]byte, error) {
+	in := a2uiRespondedInput{
+		Responder: &commonv1.ActorRef{Username: ev.Response.Responder, Kind: ev.ResponderType},
+	}
+	if i, err := ws.store.GetIdentityByUsername(ev.Response.Responder); err == nil {
+		in.Responder.Id = i.ID
+	}
+	if q, err := ws.store.GetMessageByID(ev.MessageID); err == nil {
+		in.QuestionMetadata = q.Metadata
+	} else {
+		log.Warn("webhook: get question", "message_id", ev.MessageID, "err", err)
+	}
+	r, err := buildA2UIResponded(ev, in)
+	if err != nil {
+		return nil, err
+	}
+	return marshalA2UIRespondedWebhook(r)
+}
+
+// handleHandleChanged tells proto webhooks that a role handle changed hands.
+// The event has no flat form, so legacy webhooks don't get it. Like the
+// WebSocket event, it goes only to owners who may see everyone it names.
+func (ws *WebhookSubscriber) handleHandleChanged(in handleChangedInput) {
+	hooks, err := ws.store.GetActiveWebhooksByFormat(domain.WebhookFormatProto)
+	if err != nil {
+		log.Warn("webhook: get proto hooks", "handle", in.Change.Slug, "err", err)
+		return
+	}
+	names := []string{in.Change.Holder, in.Change.PreviousHolder, in.Actor.GetUsername()}
+	names = slices.DeleteFunc(names, func(n string) bool { return n == "" })
+	bodies := webhookBodies{proto: func() ([]byte, error) {
+		h, err := buildHandleChanged(in)
+		if err != nil {
+			return nil, err
+		}
+		return marshalHandleChangedWebhook(h)
+	}}
+	sees := map[string]bool{} // by owner
+	for _, hook := range hooks {
+		ok, known := sees[hook.IdentityID]
+		if !known {
+			ok = ws.ownerSees(hook.IdentityID, names)
+			sees[hook.IdentityID] = ok
+		}
+		if ok {
+			ws.fire(hook, &bodies)
+		}
+	}
+}
+
+// ownerSees reports whether a webhook's owner may see all of the names. The
+// owner's login-token groups are not known here, so access that comes only
+// from them does not count.
+func (ws *WebhookSubscriber) ownerSees(identityID string, names []string) bool {
+	owner, err := ws.store.GetIdentityByID(identityID)
+	if err != nil || owner.IsDeactivated() {
+		return false
+	}
+	caller := auth.Identity{ID: owner.AuthID, Username: owner.Username, Type: owner.Type}
+	v, err := newDirectoryView(ws.store, ws.policy, caller, owner.ID)
+	if err != nil {
+		log.Warn("webhook: directory view", "identity_id", identityID, "err", err)
+		return false
+	}
+	return !slices.ContainsFunc(names, func(n string) bool { return !v.seesName(n) })
 }
 
 // PromptRespondedWebhookPayload is the JSON body POSTed for a2ui.responded.
@@ -330,13 +464,15 @@ func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEven
 	if resp.ReplySeq != nil {
 		payload.ReplySeq = *resp.ReplySeq
 	}
-	ws.firePromptWebhooks(ev, payload)
+	ws.firePromptWebhooks(ev, &webhookBodies{flat: payload, proto: func() ([]byte, error) {
+		return ws.a2uiRespondedBody(ev)
+	}})
 }
 
 // handlePromptWithdrawn tells the same webhooks that a question was
 // withdrawn.
 func (ws *WebhookSubscriber) handlePromptWithdrawn(ev domain.PromptWithdrawnEvent) {
-	ws.firePromptWebhooks(domain.PromptRespondedEvent(ev), PromptWithdrawnWebhookPayload{
+	ws.firePromptWebhooks(domain.PromptRespondedEvent(ev), &webhookBodies{flat: PromptWithdrawnWebhookPayload{
 		Event:             domain.EventPromptWithdrawn,
 		ChannelID:         ev.ChannelID,
 		ChannelUUID:       ev.ChannelUUID,
@@ -349,12 +485,12 @@ func (ws *WebhookSubscriber) handlePromptWithdrawn(ev domain.PromptWithdrawnEven
 		Reason:            ev.Response.Reason,
 		WithdrawnAt:       ev.Response.RespondedAt.UTC().Format(time.RFC3339),
 		Source:            ev.Source,
-	})
+	}})
 }
 
-// firePromptWebhooks POSTs payload once to each webhook of the question's
+// firePromptWebhooks POSTs the event once to each webhook of the question's
 // author and of the channel's service members, except the resolver's own.
-func (ws *WebhookSubscriber) firePromptWebhooks(ev domain.PromptRespondedEvent, payload any) {
+func (ws *WebhookSubscriber) firePromptWebhooks(ev domain.PromptRespondedEvent, bodies *webhookBodies) {
 	var hooks []domain.IdentityWebhook
 	if ev.QuestionIdentityID != "" {
 		h, err := ws.store.GetActiveWebhooksForIdentity(ev.QuestionIdentityID)
@@ -379,7 +515,7 @@ func (ws *WebhookSubscriber) firePromptWebhooks(ev domain.PromptRespondedEvent, 
 		if ev.ResolverIdentityID != "" && hook.IdentityID == ev.ResolverIdentityID {
 			continue
 		}
-		ws.hc.firePerIdentityWebhook(hook, payload)
+		ws.fire(hook, bodies)
 	}
 }
 

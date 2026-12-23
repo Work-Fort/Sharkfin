@@ -225,7 +225,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler.SetHub(hub)
 
 	if cfg.Bus != nil {
-		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, metrics)
+		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init webhook TLS: %w", err)
@@ -335,6 +335,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/channels/{channel}/read", mw(http.HandlerFunc(rest.handleMarkRead)))
 		mux.Handle("POST /api/v1/webhooks", mw(http.HandlerFunc(rest.handleRegisterWebhook)))
 		mux.Handle("GET /api/v1/webhooks", mw(http.HandlerFunc(rest.handleListWebhooks)))
+		mux.Handle("PATCH /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleUpdateWebhook)))
 		mux.Handle("DELETE /api/v1/webhooks/{id}", mw(http.HandlerFunc(rest.handleDeleteWebhook)))
 		mux.Handle("GET /api/v1/admin/settings", mw(http.HandlerFunc(rest.handleAdminGetSettings)))
 		mux.Handle("GET /api/v1/admin/seq-map", mw(http.HandlerFunc(rest.handleAdminSeqMap)))

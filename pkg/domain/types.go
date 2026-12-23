@@ -436,11 +436,29 @@ type Session struct {
 	RevokedAt  *time.Time
 }
 
+// Webhook body formats.
+const (
+	// WebhookFormatLegacy is Sharkfin's own flat JSON (default).
+	WebhookFormatLegacy = "legacy"
+	// WebhookFormatProto is Standard Webhooks with workfort.sharkfin.v1 data,
+	// for the events that have such a type; the others stay flat.
+	WebhookFormatProto = "proto"
+)
+
+// ErrWebhookNotFound means the identity has no webhook with that ID.
+var ErrWebhookNotFound = errors.New("webhook not found")
+
+// ValidWebhookFormat reports whether format is a known webhook body format.
+func ValidWebhookFormat(format string) bool {
+	return format == WebhookFormatLegacy || format == WebhookFormatProto
+}
+
 type IdentityWebhook struct {
 	ID         string
 	IdentityID string
 	URL        string
 	Active     bool
+	Format     string // WebhookFormatLegacy or WebhookFormatProto
 }
 
 type UnreadCount struct {
@@ -552,6 +570,7 @@ const (
 	EventReactionRemoved   = "reaction.removed"
 	EventPromptResponded   = "a2ui.responded"
 	EventPromptWithdrawn   = "a2ui.withdrawn"
+	EventHandleChanged     = "handle.changed"
 )
 
 // PromptRespondedEvent is the EventBus payload emitted when a question is answered.
@@ -564,6 +583,8 @@ type PromptRespondedEvent struct {
 	MessageID     int64
 	MessageSeq    int64
 	Response      PromptResponse
+	// Summary is the readable answer.
+	Summary string
 	// QuestionIdentityID is the identity that asked the question.
 	QuestionIdentityID string
 	// ResponderType is the identity type of whoever answered.

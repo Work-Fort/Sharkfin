@@ -705,10 +705,15 @@ func (h *Hub) sendPresence(username string, d map[string]interface{}) {
 // BroadcastHandleChanged tells every connected client that may see them that a role handle's
 // holder changed (claim, handoff, or release) so web clients can refresh
 // mention highlighting and autocomplete without a reload (#sharkfin#3210).
-func (h *Hub) BroadcastHandleChanged(change HandleChange) {
-	data, _ := json.Marshal(wsEnvelope{Type: "handle.changed", D: change})
+// Then it publishes the change on the bus.
+func (h *Hub) BroadcastHandleChanged(in handleChangedInput) {
+	change := in.Change
+	data, _ := json.Marshal(wsEnvelope{Type: domain.EventHandleChanged, D: change})
 	names := slices.DeleteFunc([]string{change.Holder, change.PreviousHolder}, func(n string) bool { return n == "" })
 	h.broadcastAbout(data, "", names...)
+	if h.bus != nil {
+		h.bus.Publish(domain.Event{Type: domain.EventHandleChanged, Payload: in})
+	}
 }
 
 // BroadcastUserUpdated tells every connected client, including the user's own

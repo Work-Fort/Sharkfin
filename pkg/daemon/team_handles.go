@@ -151,7 +151,7 @@ func (r *teamHandles) reconcile(team *domain.Team, idents []domain.Identity) err
 		released, err := svc.store.ReassignHandle(g.ID, g.ClaimSeq, "")
 		if err == nil && released {
 			log.Info("handles: released team handle; holder is no longer eligible", "handle", slug, "holder", holder)
-			svc.broadcastChange(HandleChange{Slug: slug, PreviousHolder: holder, Changed: true})
+			svc.broadcastChange(HandleChange{Slug: slug, PreviousHolder: holder, Changed: true}, "release", nil)
 		}
 		return err
 	}
@@ -165,7 +165,7 @@ func (r *teamHandles) reconcile(team *domain.Team, idents []domain.Identity) err
 		why = "not listening"
 	}
 	log.Info("handles: team handle failed over", "handle", slug, "from", holder, "to", to, "reason", why)
-	svc.broadcastChange(HandleChange{Slug: slug, Holder: to, PreviousHolder: holder, Changed: true})
+	svc.broadcastChange(HandleChange{Slug: slug, Holder: to, PreviousHolder: holder, Changed: true}, "failover", nil)
 	svc.announce(slug, fmt.Sprintf("**%s** took over `@%s` (previously %s, %s).", to, slug, holder, why))
 	return nil
 }

@@ -6,9 +6,9 @@ package daemon
 // NotificationDismissed for /notifications/subscribe, and the
 // workfort.sharkfin.v1 events wrapped as Standard Webhooks.
 //
-// The legacy webhook body (WebhookPayload, "message.new") and the current
-// notification frames are unchanged; these helpers are the contract the
-// emitters move to once every reader decodes both shapes.
+// Webhooks registered with format "proto" get the Standard Webhooks bodies; the
+// legacy webhook bodies (WebhookPayload, "message.new") and the current
+// notification frames are unchanged.
 
 import (
 	"encoding/json"
@@ -29,7 +29,7 @@ import (
 // Standard Webhooks event types for workfort.sharkfin.v1.
 const (
 	EventTypeMessagePosted = "message.posted"
-	EventTypeHandleChanged = "handle.changed"
+	EventTypeHandleChanged = domain.EventHandleChanged   // "handle.changed"
 	EventTypeA2UIResponded = domain.EventPromptResponded // "a2ui.responded"
 )
 
@@ -233,8 +233,8 @@ func buildMessagePosted(ev domain.MessageEvent, opts messagePostedOptions) (*sha
 	return m, nil
 }
 
-// handleChangedInput carries a handle change plus the context the hub
-// broadcast does not include.
+// handleChangedInput carries a handle change plus the context the WebSocket
+// frame does not include. It is the EventBus payload of handle.changed.
 type handleChangedInput struct {
 	Change     HandleChange
 	Mode       string // e.g. "single" or "team"
@@ -271,7 +271,6 @@ func buildHandleChanged(in handleChangedInput) (*sharkfinv1.HandleChanged, error
 type a2uiRespondedInput struct {
 	// Responder, when nil, falls back to the response's username.
 	Responder *commonv1.ActorRef
-	Summary   string
 	// QuestionMetadata is the question message's metadata JSON; its A2UI
 	// surfaces, if any, populate a2ui_surfaces.
 	QuestionMetadata *string
@@ -307,11 +306,14 @@ func buildA2UIResponded(ev domain.PromptRespondedEvent, in a2uiRespondedInput) (
 		Responder:     responder,
 		Choices:       resp.Choices,
 		OtherText:     resp.OtherText,
-		Summary:       in.Summary,
+		Summary:       ev.Summary,
 		ReplySeq:      resp.ReplySeq,
 		RespondedAt:   optionalTimestamp(resp.RespondedAt),
 		A2UiSurfaces:  surfaces,
 		Metadata:      md,
+	}
+	if ev.Source != "" {
+		r.Source = proto.String(ev.Source)
 	}
 	if resp.ReplyMessageID != nil {
 		r.ReplyMessageId = proto.String(idString(*resp.ReplyMessageID))

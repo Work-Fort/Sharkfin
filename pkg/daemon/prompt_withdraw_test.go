@@ -119,7 +119,7 @@ func TestPromptWithdraw_WebhookIsNotAnAnswer(t *testing.T) {
 	f, flowSvc, flowRec := newServiceAskerFixture(t)
 	f.routeResolve(t)
 	botRec := newHookRecorder(t)
-	_, err := f.store.RegisterWebhook(f.svcAcct.ID, botRec.srv.URL)
+	_, err := f.store.RegisterWebhook(f.svcAcct.ID, botRec.srv.URL, "")
 	require.NoError(t, err)
 
 	q := f.serviceAsk(t, flowSvc)

@@ -281,7 +281,7 @@ func TestA2UIRespondedStandardWebhookRoundTrip(t *testing.T) {
 	question := `{"a2ui":[{"surfaceUpdate":{"surfaceId":"q"}}],"a2ui_prompt":{"kind":"question"}}`
 	ev := domain.PromptRespondedEvent{
 		ChannelUUID: "ch-uuid", ChannelName: "sharkfin", ChannelType: "channel", ChannelPublic: true,
-		MessageID: 9007199254740993, MessageSeq: 40,
+		MessageID: 9007199254740993, MessageSeq: 40, Summary: "A, C - also D",
 		Response: domain.PromptResponse{
 			MessageID: 9007199254740993, Responder: "kazw", Choices: []string{"A", "C"},
 			OtherText: strPtr("also D"), ReplyMessageID: i64Ptr(9007199254740995), ReplySeq: i64Ptr(41),
@@ -290,7 +290,6 @@ func TestA2UIRespondedStandardWebhookRoundTrip(t *testing.T) {
 	}
 	r, err := buildA2UIResponded(ev, a2uiRespondedInput{
 		Responder:        &commonv1.ActorRef{Id: "id-kaz", Username: "kazw", Kind: "user"},
-		Summary:          "A, C - also D",
 		QuestionMetadata: &question,
 		Metadata:         map[string]any{"kind": "question"},
 	})
@@ -328,13 +327,13 @@ func TestA2UIRespondedStandardWebhookRoundTrip(t *testing.T) {
 
 	// Minimal response: optionals absent, responder falls back to username.
 	ev.Response = domain.PromptResponse{Responder: "kazw", Choices: []string{"B"}, RespondedAt: at}
-	min, err := buildA2UIResponded(ev, a2uiRespondedInput{Summary: "B"})
+	min, err := buildA2UIResponded(ev, a2uiRespondedInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mraw, _ := wire.Marshal(min)
 	mkeys := decodeKeys(t, mraw)
-	for _, k := range []string{"other_text", "reply_message_id", "reply_seq", "a2ui_surfaces", "metadata"} {
+	for _, k := range []string{"other_text", "reply_message_id", "reply_seq", "a2ui_surfaces", "metadata", "source"} {
 		if _, ok := mkeys[k]; ok {
 			t.Errorf("%s must be omitted: %s", k, mraw)
 		}
