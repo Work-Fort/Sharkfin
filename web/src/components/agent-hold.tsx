@@ -69,6 +69,10 @@ export function AgentHold(props: AgentHoldProps) {
     const h = hold();
     return h !== undefined && isOpenHold(h);
   };
+  const press = () => {
+    if (held()) void props.control.release(props.target, props.messageId);
+    else props.control.ask({ messageId: props.messageId, target: props.target, username: props.username });
+  };
 
   return (
     <div class="sf-hold">
@@ -89,34 +93,17 @@ export function AgentHold(props: AgentHoldProps) {
           </div>
         )}
       </Show>
-      <Show
-        when={held()}
-        fallback={
-          <Show when={props.control.canHold()}>
-            <void-button
-              size="sm"
-              variant="outline"
-              color="error"
-              disabled={view()?.loading || undefined}
-              ref={voidEvents('void-button', {
-                'void-click': () => props.control.ask({ messageId: props.messageId, target: props.target, username: props.username }),
-              })}
-            >
-              Interrupt &amp; hold
-            </void-button>
-          </Show>
-        }
-      >
-        <Show when={props.control.canRelease()}>
-          <void-button
-            size="sm"
-            variant="outline"
-            disabled={view()?.releasing || undefined}
-            ref={voidEvents('void-button', { 'void-click': () => void props.control.release(props.target, props.messageId) })}
-          >
-            {view()?.releasing ? 'Releasing…' : 'Release'}
-          </void-button>
-        </Show>
+      {/* One button for both: replacing the focused one would close the card before it shows "Released". */}
+      <Show when={held() ? props.control.canRelease() : props.control.canHold()}>
+        <void-button
+          size="sm"
+          variant="outline"
+          color={held() ? undefined : 'error'}
+          disabled={(held() ? view()?.releasing : view()?.loading) || undefined}
+          ref={voidEvents('void-button', { 'void-click': press })}
+        >
+          {!held() ? <>Interrupt &amp; hold</> : view()?.releasing ? 'Releasing…' : 'Release'}
+        </void-button>
       </Show>
     </div>
   );

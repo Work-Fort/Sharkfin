@@ -214,9 +214,7 @@ for (const [size, viewport] of [['desktop', DESKTOP], ['phone', PHONE]] as const
       await card(page).getByRole('button', { name: 'Release' }).click();
       await expect(card(page).getByRole('alert')).toContainText('This hold changed');
       await look('conflict');
-      // The card shrinks: keep the pointer at its top, or it is left outside and the card closes.
-      await card(page).locator('.sf-user-card__name').hover();
-      await card(page).getByRole('button', { name: 'Release' }).dispatchEvent('click');
+      await card(page).getByRole('button', { name: 'Release' }).click();
       await expect(state(page)).toHaveText('Released');
       await look('released');
 
