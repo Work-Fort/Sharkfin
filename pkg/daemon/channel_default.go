@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -16,20 +18,11 @@ import (
 
 const permSetDefaultChannel = "set_default_channel"
 
-// setChannelDefaultRequest and channelDefaultResult have the shape of
-// workfort.sharkfin.v1 SetChannelDefaultRequest and SetChannelDefaultResponse,
-// plus the numeric id existing clients read. Replace them with the generated
-// types once a Proto release has them.
-type setChannelDefaultRequest struct {
-	Channel string `json:"channel"`
-	Default *bool  `json:"default"`
-}
-
+// channelDefaultResult adds the numeric id existing clients read; see
+// channelTeamResult.
 type channelDefaultResult struct {
-	ID      int64  `json:"id"`
-	UUID    string `json:"uuid"`
-	Name    string `json:"name"`
-	Default bool   `json:"default"`
+	ID int64 `json:"id"`
+	*sharkfinv1.SetChannelDefaultResponse
 }
 
 // executeChannelDefault sets whether new users join a channel. Nobody who is
@@ -88,7 +81,11 @@ func executeChannelDefault(
 	if changed && hub != nil {
 		hub.BroadcastChannelUpdated(ch, ch.Public, store)
 	}
-	return &channelDefaultResult{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Default: ch.DefaultLevel != ""}, nil
+	return &channelDefaultResult{ID: ch.ID, SetChannelDefaultResponse: &sharkfinv1.SetChannelDefaultResponse{
+		Uuid:    ch.UUID,
+		Name:    ch.Name,
+		Default: proto.Bool(ch.DefaultLevel != ""),
+	}}, nil
 }
 
 // SetChannelDefault turns ch's default flag on or off, updates ch, and reports

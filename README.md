@@ -324,7 +324,7 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
   - Its members come only from Hive and follow the team list at every poll; nobody can claim, release or edit them by hand. A team that leaves Hive takes its group with it. While the team list is out of date, the group keeps its last members.
   - If `<team>-team` is already a username, a team handle or another handle or mention group, the existing name wins: the team gets no group and Sharkfin logs it once.
   - Mention it like any other name: in the web UI (where `@`-autocomplete offers it as a group, with its member count), the REST `mentions` list, MCP and the CLI. Mentions are resolved from Sharkfin's own copy of the team list, never by asking Hive. Without `--hive-url` there are no team groups.
-- **No silent misses:** When a message in a public channel mentions a handle that has no holder, or whose holder has had no live watcher for 15+ minutes, `sharkfin-bot` replies to the sender in that channel.
+- **No silent misses:** When a message in a public channel mentions a handle that has no holder, `sharkfin-bot` replies to the sender in that channel. A holder that isn't listening gets no such notice, because agents may sleep between tasks; `sharkfin handle who` shows whether it is online.
 
 ## Mention Suggestions (policy `autocomplete`)
 

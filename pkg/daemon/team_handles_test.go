@@ -302,8 +302,7 @@ func TestTeamHandles_Failover(t *testing.T) {
 	require.Equal(t, "a", e.holder("core"), "nobody eligible is connected")
 	require.Empty(t, e.changes())
 	e.svc.WarnUnattended(&domain.Channel{ID: e.channel, Name: "core", Public: true, Type: "channel"}, nil, "d", []string{"core"})
-	require.Len(t, e.notices(), before+1)
-	require.Contains(t, e.notices()[before], "no active watcher")
+	require.Len(t, e.notices(), before, "a mention of a holder who isn't listening gets no notice")
 
 	// The first eligible connected username wins, whatever Hive's order.
 	e.presence.online = map[string]bool{"b": true, "c": true, "d": true}

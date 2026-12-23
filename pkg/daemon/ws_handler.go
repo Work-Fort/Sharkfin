@@ -685,7 +685,7 @@ func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, raw
 }
 
 func (h *WSHandler) handleWSChannelSetDefault(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d setChannelDefaultRequest
+	var d sharkfinv1.SetChannelDefaultRequest
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return

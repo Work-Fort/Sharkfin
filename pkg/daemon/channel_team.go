@@ -34,7 +34,6 @@ type channelUpdatedEvent struct {
 	*sharkfinv1.ChannelUpdated
 	// These move into ChannelUpdated once a Proto release has them there. The
 	// parent fields are absent for a top-level channel.
-	Default     bool   `json:"default"`
 	DisplayName string `json:"display_name,omitempty"`
 	ParentID    *int64 `json:"parent_id,omitempty"`
 	ParentUUID  string `json:"parent_uuid,omitempty"`
