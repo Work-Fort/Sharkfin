@@ -39,7 +39,7 @@ type Identity struct {
 	Groups      []string // Groups from token claims (e.g. OIDC groups)
 	AuthMethod  string   // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
 	Issuer      string   // OIDC issuer that vouched for the caller, if any
-	External    bool     // from an additional OIDC issuer, so never the first admin
+	External    bool     // from an additional OIDC issuer: never the first admin, no webhooks
 }
 
 // Validator validates a raw credential token and returns the authenticated Identity.

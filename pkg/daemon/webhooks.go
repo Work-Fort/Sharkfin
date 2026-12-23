@@ -147,10 +147,11 @@ func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.St
 
 // WebhookSubscriber listens for message and answer events and fires webhooks.
 type WebhookSubscriber struct {
-	store  domain.Store
-	policy *policy.Reloader // decides who may see whom; may be nil
-	sub    domain.Subscription
-	hc     *webhookHTTPClient
+	store    domain.Store
+	policy   *policy.Reloader      // decides who may see whom; may be nil
+	external auth.ExternalSubjects // owners whose webhooks are never sent
+	sub      domain.Subscription
+	hc       *webhookHTTPClient
 }
 
 // NewWebhookSubscriber creates a subscriber that fires webhooks on new
@@ -168,21 +169,23 @@ func NewWebhookSubscriber(bus domain.EventBus, store domain.Store) *WebhookSubsc
 // settings (client certificate for mTLS and a CA bundle). The files are
 // loaded up front, so bad settings fail here, and reloaded when they change.
 func NewWebhookSubscriberWithTLS(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig) (*WebhookSubscriber, error) {
-	return newWebhookSubscriber(bus, store, tlsCfg, nil, nil)
+	return newWebhookSubscriber(bus, store, tlsCfg, nil, nil, auth.ExternalSubjects{})
 }
 
-// newWebhookSubscriber also counts failed deliveries in metrics (may be nil).
-func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig, polRel *policy.Reloader, metrics *Metrics) (*WebhookSubscriber, error) {
+// newWebhookSubscriber also counts failed deliveries in metrics (may be nil)
+// and skips webhooks owned by external subjects.
+func newWebhookSubscriber(bus domain.EventBus, store domain.Store, tlsCfg *WebhookTLSConfig, polRel *policy.Reloader, metrics *Metrics, external auth.ExternalSubjects) (*WebhookSubscriber, error) {
 	hc, err := newWebhookHTTPClient(tlsCfg)
 	if err != nil {
 		return nil, err
 	}
 	hc.metrics = metrics
 	ws := &WebhookSubscriber{
-		store:  store,
-		policy: polRel,
-		sub:    bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded, domain.EventPromptWithdrawn, domain.EventHandleChanged),
-		hc:     hc,
+		store:    store,
+		policy:   polRel,
+		external: external,
+		sub:      bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded, domain.EventPromptWithdrawn, domain.EventHandleChanged),
+		hc:       hc,
 	}
 	go ws.run()
 	return ws, nil
@@ -289,8 +292,19 @@ func (b *webhookBodies) forFormat(format string) (any, error) {
 	return b.built, b.buildErr
 }
 
-// fire POSTs the event to hook in the hook's format.
+// fire POSTs the event to hook in the hook's format. External owners can't
+// register webhooks; any stored from before that rule are skipped here.
 func (ws *WebhookSubscriber) fire(hook domain.IdentityWebhook, bodies *webhookBodies) {
+	owner, err := ws.store.GetIdentityByID(hook.IdentityID)
+	if err != nil {
+		ws.hc.metrics.RecordNotificationError(sinkIdentityWebhook)
+		log.Warn("webhook: skipped, owner lookup failed", "webhook_id", hook.ID, "identity_id", hook.IdentityID, "err", err)
+		return
+	}
+	if ws.external.Has(owner.AuthID) {
+		log.Warn("webhook: skipped, owner is external", "webhook_id", hook.ID, "identity_id", hook.IdentityID, "username", owner.Username)
+		return
+	}
 	body, err := bodies.forFormat(hook.Format)
 	if err != nil {
 		ws.hc.metrics.RecordNotificationError(sinkIdentityWebhook)

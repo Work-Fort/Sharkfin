@@ -208,7 +208,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
 
+	external := auth.NewExternalSubjects(cfg.ExtraOIDC)
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
+	sessions.SetExternalSubjects(external)
 
 	metrics := newMetrics(cfg.Version)
 	hub := NewHub(cfg.Bus)
@@ -226,7 +228,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler.SetHub(hub)
 
 	if cfg.Bus != nil {
-		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics)
+		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics, external)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init webhook TLS: %w", err)
