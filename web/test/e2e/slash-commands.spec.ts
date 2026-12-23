@@ -91,6 +91,7 @@ async function installBridge(page: Page) {
           { name: 'quotas', description: 'LLM pool headroom and pacing', service: 'allot', serviceLabel: 'Allot' },
           { name: 'workitem', description: 'Open a Flow work item', aliases: ['wi'], service: 'flow', serviceLabel: 'Flow', hasCompletions: true, argPlaceholder: '<id or title>' },
           { name: 'hive:docs', description: 'Search Hive memory docs', service: 'hive', serviceLabel: 'Hive', argPlaceholder: '<query>' },
+          { name: 'agy', description: 'Antigravity quotas' },
           { name: 'private', description: 'A result that cannot be shared' },
           { name: 'broken', description: 'Always fails' },
           { name: 'armory', description: 'Equip your Fort', service: 'scope', serviceLabel: 'Scope', argPlaceholder: '<query>' },
@@ -115,6 +116,27 @@ async function installBridge(page: Page) {
         w.__cmd.execute.push([name, args]);
         if (name === 'workitem') return { ok: true, kind: 'navigate', route: `/forts/home/flow/work-items/${args}` };
         if (name === 'quotas') return quotas('LLM quotas');
+        if (name === 'agy') {
+          const min = 60_000;
+          const at = Date.now() + 30_000; // half a minute spare, so a slow run still reads the same
+          w.__agyResetMs = at + 4 * min;
+          return {
+            ...quotas('LLM quotas'),
+            data: {
+              pools: [
+                {
+                  id: 'agy', provider: 'antigravity', account: 'kaz',
+                  windows: [
+                    { window: 'agy.gemini.5h', label: 'gemini 5-hour', shortLabel: 'g-5h', percent: 62, active: true, pacePercent: 36, paceDelta: 26, paceStatus: 'critical', resetsAt: at + 192 * min },
+                    { window: 'agy.gemini.weekly', label: 'gemini weekly', shortLabel: 'g-wk', percent: 1, active: true, pacePercent: 1, paceDelta: 0, paceStatus: 'on', resetsAt: at + 167 * 60 * min },
+                    { window: 'agy.other.5h', label: 'claude/gpt 5-hour', shortLabel: '3p-5h', percent: 0, active: false, pacePercent: null, paceDelta: null, paceStatus: 'idle', resetsAt: 0 },
+                    { window: 'agy.other.weekly', label: 'claude/gpt weekly', shortLabel: '3p-wk', percent: 97, active: true, pacePercent: 99, paceDelta: -2, paceStatus: 'on', resetsAt: at + 4 * min },
+                  ],
+                },
+              ],
+            },
+          };
+        }
         if (name === 'private') return quotas('Private quotas', false);
         if (name === 'armory') {
           w.__cmd.equipped ??= false;
@@ -195,7 +217,7 @@ for (const theme of ['dark', 'light']) {
     await box(page).click();
     await page.keyboard.type('/');
     await expect(list(page)).toBeVisible();
-    await expect(options(page)).toHaveCount(6);
+    await expect(options(page)).toHaveCount(7);
     await expect(options(page).nth(0).locator('.sf-autocomplete__name')).toHaveText('/quotas');
     await expect(options(page).nth(0).locator('void-badge')).toHaveText('Allot');
     await expect(options(page).nth(2).locator('.sf-autocomplete__name')).toHaveText('/hive:docs');
@@ -410,3 +432,47 @@ for (const theme of ['dark', 'light']) {
     await expect(cards(page)).toHaveCount(0);
   });
 }
+
+test.describe('/quotas window names and resets', () => {
+  test.use({ timezoneId: 'America/Edmonton', locale: 'en-US' });
+  for (const theme of ['dark', 'light']) {
+    for (const [device, viewport] of Object.entries({ desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 780 } })) {
+      test(`full names and reset times fit the card (${device}, ${theme})`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await installBridge(page);
+        await open(page, theme);
+        await box(page).click();
+        await page.keyboard.type('/agy ');
+        await page.keyboard.press('Enter');
+        const card = cards(page).first();
+        await expect(card.locator('.sf-quotas__window')).toHaveCount(4);
+        await shot(page, `g-quotas-antigravity-${device}`, theme);
+        await expect(card.locator('.sf-quotas__label')).toHaveText([
+          'gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly',
+        ]);
+        await expect(card.locator('.sf-quotas__resets')).toHaveText([
+          /^resets in 3 hours 12 minutes · .*\d:\d\d [AP]M$/,
+          /^resets in 6 days 23 hours · \w{3} \d+, .*\d:\d\d [AP]M$/,
+          /^resets in 4 minutes · .*\d:\d\d [AP]M$/,
+        ]);
+        // The time shown is Edmonton's, not UTC or the machine's.
+        const [shown, title] = await card.locator('.sf-quotas__resets').last().evaluate((el) => [el.textContent!, (el as HTMLElement).title]);
+        // Formatted in the page, so both sides use the browser's zone data.
+        const edmonton = await page.evaluate(() =>
+          new Intl.DateTimeFormat('en-US', { timeZone: 'America/Edmonton', hour: 'numeric', minute: '2-digit' }).format((window as any).__agyResetMs));
+        const plain = (s: string) => s.replace(/\s/g, ' ');
+        expect(plain(shown)).toContain(plain(edmonton));
+        expect(title).not.toBe('');
+        // Nothing sticks out of the card, and no name, time left or local time wraps inside itself.
+        const frame = (await card.boundingBox())!;
+        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets, .sf-quotas__resets-part').all()) {
+          const b = (await el.boundingBox())!;
+          expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width);
+        }
+        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets-part').all()) {
+          expect((await el.boundingBox())!.height).toBeLessThan(24);
+        }
+      });
+    }
+  }
+});

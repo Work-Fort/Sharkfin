@@ -2253,6 +2253,10 @@ void-compose-input-suggestions > void-option[active] {
   gap: var(--void-space-sm);
   min-width: 0;
 }
+.sf-quotas__window-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 .sf-quotas__provider {
   font-size: var(--void-text-sm);
   font-weight: 600;
@@ -2278,6 +2282,11 @@ void-compose-input-suggestions > void-option[active] {
   font-size: var(--void-text-xs);
   font-family: var(--void-font-mono);
   font-variant-numeric: tabular-nums;
+}
+/* On a phone the reset breaks between the time left and the local time, never inside either. */
+.sf-quotas__percent,
+.sf-quotas__delta,
+.sf-quotas__resets-part {
   white-space: nowrap;
 }
 .sf-quotas__percent {

@@ -319,8 +319,30 @@ export function toIsoUtc(value: number | string | null | undefined): string {
   return d.toISOString().replace(/\.000Z$/, 'Z');
 }
 
+/** A window's readable name. Allot's short labels ("3p-wk") are cryptic, so they are only a fallback. */
 export function windowLabel(w: QuotasWindow): string {
-  return w.shortLabel || w.label || w.window;
+  return w.label || w.shortLabel || w.window;
+}
+
+/**
+ * Time left in words, in the largest unit and the next one down: `6 days 23 hours`, `2 days`, `4 minutes`.
+ * Units that are zero are left out. '' when no time is left.
+ */
+export function formatTimeLeft(ms: number): string {
+  if (!(ms > 0) || !Number.isFinite(ms)) return '';
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes === 0) return 'less than a minute';
+  const units: [number, string][] = [
+    [Math.floor(minutes / 1440), 'day'],
+    [Math.floor(minutes / 60) % 24, 'hour'],
+    [minutes % 60, 'minute'],
+  ];
+  const first = units.findIndex(([n]) => n > 0);
+  return units
+    .slice(first, first + 2)
+    .filter(([n]) => n > 0)
+    .map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`)
+    .join(' ');
 }
 
 /** Whether a result may be posted to the channel. */
@@ -379,7 +401,7 @@ export function appInitials(name: string): string {
 }
 
 /** Plain-text summary of a /quotas result for CLI/MCP readers. */
-export function quotasSummary(result: QuotasResult): string {
+export function quotasSummary(result: QuotasResult, now: number = Date.now()): string {
   const lines = [`**${result.title}**`];
   const pools = result.data?.pools ?? [];
   if (!pools.length) lines.push('', 'No pools.');
@@ -392,10 +414,10 @@ export function quotasSummary(result: QuotasResult): string {
       const delta = formatPaceDelta(w.paceDelta);
       if (delta) pace.push(delta);
       if (w.paceStatus) pace.push(w.paceStatus);
-      const resets = toIsoUtc(w.resetsAt);
-      lines.push(
-        `- ${windowLabel(w)}: ${Math.round(w.percent)}%${pace.length ? ` (${pace.join(', ')})` : ''}${resets ? `, resets ${resets}` : ''}`,
-      );
+      const resetsAt = toIsoUtc(w.resetsAt);
+      const left = resetsAt && formatTimeLeft(Date.parse(resetsAt) - now);
+      const resets = !resetsAt ? '' : left ? `, resets ${resetsAt} (in ${left})` : `, reset ${resetsAt}`;
+      lines.push(`- ${windowLabel(w)}: ${Math.round(w.percent)}%${pace.length ? ` (${pace.join(', ')})` : ''}${resets}`);
     }
   }
   const at = toIsoUtc(result.fetchedAt);

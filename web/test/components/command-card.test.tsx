@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import { CommandCard, CommandCardRow } from '../../src/components/command-card';
 import { Message } from '../../src/components/message';
-import { formatLocalizedTimestamp } from '../../src/lib/date';
+import { formatLocalizedTimestamp, syncHostHourCycle, syncHostTimeZone } from '../../src/lib/date';
 import { createSignal, flush } from 'solid-js';
 import {
   buildCommandCardMetadata,
@@ -48,6 +48,68 @@ const QUOTAS: QuotasResult = {
 };
 
 describe('CommandCard /quotas', () => {
+  const NOW = Date.UTC(2026, 11, 18, 10, 0);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (window as any).__WORKFORT_TIME_ZONE__;
+    delete (window as any).__WORKFORT_HOUR_CYCLE__;
+    syncHostTimeZone();
+    syncHostHourCycle();
+  });
+
+  it("shows Allot's Antigravity windows by full name, with when each resets in local time", () => {
+    (window as any).__WORKFORT_TIME_ZONE__ = 'America/Edmonton';
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h12';
+    syncHostTimeZone();
+    syncHostHourCycle();
+    // In June, Edmonton is UTC-6 both before and after its 2026 rule change, whatever zone data Node has.
+    const JUNE = Date.UTC(2026, 5, 18, 10, 0);
+    vi.setSystemTime(JUNE);
+    const MIN = 60_000;
+    const agy: QuotasResult = {
+      ...QUOTAS,
+      data: {
+        pools: [
+          {
+            id: 'agy', provider: 'antigravity', account: 'kaz',
+            windows: [
+              { window: 'agy.gemini.5h', label: 'gemini 5-hour', shortLabel: 'g-5h', percent: 30, active: true, resetsAt: JUNE + 192 * MIN },
+              { window: 'agy.gemini.weekly', label: 'gemini weekly', shortLabel: 'g-wk', percent: 12, active: true, resetsAt: JUNE + (7 * 24 - 1) * 60 * MIN },
+              { window: 'agy.other.5h', label: 'claude/gpt 5-hour', shortLabel: '3p-5h', percent: 0, active: false, paceStatus: 'idle', resetsAt: 0 },
+              { window: 'agy.other.weekly', label: 'claude/gpt weekly', shortLabel: '3p-wk', percent: 5, active: true, resetsAt: JUNE + 4 * MIN },
+            ],
+          },
+        ],
+      },
+    };
+    const el = renderInto(() => <CommandCard command="quotas" result={agy} />);
+    const texts = (sel: string) =>
+      [...el.querySelectorAll('.sf-quotas__window')].map((r) => r.querySelector(sel)?.textContent?.replace(/\s/g, ' '));
+    expect(texts('.sf-quotas__label')).toEqual(['gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly']);
+    expect(el.querySelector('void-progress')?.getAttribute('aria-label')).toBe('gemini 5-hour 30% used');
+    expect(texts('.sf-quotas__resets')).toEqual([
+      'resets in 3 hours 12 minutes · 7:12 AM',
+      'resets in 6 days 23 hours · Jun 25, 3:00 AM',
+      undefined,
+      'resets in 4 minutes · 4:04 AM',
+    ]);
+
+    // The countdown follows the clock while the card is on screen, and never goes negative.
+    vi.advanceTimersByTime(2 * MIN);
+    flush();
+    expect(texts('.sf-quotas__resets')[3]).toBe('resets in 2 minutes · 4:04 AM');
+    vi.advanceTimersByTime(5 * MIN);
+    flush();
+    expect(texts('.sf-quotas__resets')[3]).toBe('reset 4:04 AM');
+
+    (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
+    syncHostHourCycle();
+    expect(texts('.sf-quotas__resets')[1]).toBe('resets in 6 days 22 hours · Jun 25, 03:00');
+  });
+
   it('renders pools, windows, pace colours and targets, delta, localized resets and stale', () => {
     const el = renderInto(() => <CommandCard command="quotas" result={QUOTAS} />);
     const pools = el.querySelectorAll('.sf-quotas__pool');
@@ -73,9 +135,9 @@ describe('CommandCard /quotas', () => {
     expect(rows[1].querySelector('.sf-quotas__delta')?.textContent).toBe('-45% vs pace');
     expect(rows[2].querySelector('.sf-quotas__delta')).toBeNull();
     expect(rows[0].querySelector('.sf-quotas__resets')?.textContent).toBe(
-      `resets ${formatLocalizedTimestamp(new Date(RESET_MS).toISOString().replace('.000Z', 'Z'))}`,
+      `resets in 5 hours · ${formatLocalizedTimestamp(new Date(RESET_MS).toISOString().replace('.000Z', 'Z'))}`,
     );
-    expect(rows[1].querySelector('.sf-quotas__resets')?.textContent).toBe(`resets ${formatLocalizedTimestamp('2026-12-21T00:00:00Z')}`);
+    expect(rows[1].querySelector('.sf-quotas__resets')?.textContent).toBe(`resets in 2 days 14 hours · ${formatLocalizedTimestamp('2026-12-21T00:00:00Z')}`);
     expect(rows[2].querySelector('.sf-quotas__resets')).toBeNull();
   });
 
