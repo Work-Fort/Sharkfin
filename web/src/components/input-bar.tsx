@@ -104,7 +104,6 @@ export function InputBar(props: InputBarProps) {
       selectMode?: 'select' | 'start' | 'end' | 'preserve',
     ) => void;
     clear?: () => void;
-    requestUpdate?: () => void;
   };
 
   // Not a signal: nothing renders it, and the handlers that read it often do so right after writing it.
@@ -304,30 +303,22 @@ export function InputBar(props: InputBarProps) {
     },
   );
 
-  // Sync saved draft and focus composer when switching channels or when focusTrigger updates.
+  /**
+   * Puts text in the composer (a channel's draft, a failed send, nothing), only through the element's `value`
+   * and clear(): they fill the textarea at once, and while it has focus Voidable (0.56.2) does so with one
+   * native edit, which undo takes back. Never write the textarea's own `value`: that bypasses the native edit,
+   * and undoing after it can crash WebKitGTK while a screen reader or dictation tool runs
+   * (https://bugs.webkit.org/show_bug.cgi?id=279313).
+   */
   const applyComposeValue = (value: string) => {
     draft = value;
-    // Leave an unchanged composer alone: rewriting its value, attribute and render gains nothing and
-    // is one more chance for the caret to land at the end (#sharkfin#1571).
+    if (!composeEl) return;
+    // Leave an unchanged composer alone: rewriting its value and render gains nothing and is one more
+    // chance for the caret to land at the end (#sharkfin#1571).
     const current = getTextarea();
-    if (composeEl && composeEl.value === value && (!current || current.value === value)) return;
-    if (composeEl) {
-      if (!value && composeEl.clear) {
-        composeEl.clear();
-      } else {
-        composeEl.value = value;
-      }
-      if (value) {
-        composeEl.setAttribute('value', value);
-      } else {
-        composeEl.removeAttribute('value');
-      }
-      composeEl.requestUpdate?.();
-    }
-    const ta = getTextarea();
-    if (ta && ta.value !== value) {
-      ta.value = value;
-    }
+    if (composeEl.value === value && (!current || current.value === value)) return;
+    if (!value && composeEl.clear) composeEl.clear();
+    else composeEl.value = value;
   };
 
   const hasOpenModal = () =>
@@ -347,6 +338,14 @@ export function InputBar(props: InputBarProps) {
     };
     focusNow();
     queueMicrotask(focusNow);
+  };
+
+  /** applyComposeValue(), then the caret at `caret`: for an element without replaceRange(). */
+  const applyComposeText = (text: string, caret: number) => {
+    applyComposeValue(text);
+    const ta = getTextarea();
+    ta?.focus();
+    ta?.setSelectionRange(caret, caret);
   };
 
   /** Records where the caret is, so a remount onto this channel and draft can put it back. */
@@ -459,10 +458,8 @@ export function InputBar(props: InputBarProps) {
     const restoreFocusAndCaret = () => {
       focusComposer();
       const ta = getTextarea();
-      if (ta) {
-        ta.value = nextText;
-        ta.setSelectionRange(nextCaret, nextCaret);
-      }
+      // Only the caret: the text is in already, and what was typed since stays.
+      if (ta?.value === nextText) ta.setSelectionRange(nextCaret, nextCaret);
     };
     restoreFocusAndCaret();
     if (typeof requestAnimationFrame === 'function') {
@@ -604,12 +601,7 @@ export function InputBar(props: InputBarProps) {
       const ta = getTextarea();
       ta?.setSelectionRange(caret, caret);
     } else {
-      applyComposeValue(text);
-      const ta = getTextarea();
-      if (ta) {
-        ta.focus();
-        ta.setSelectionRange(caret, caret);
-      }
+      applyComposeText(text, caret);
     }
     // Straight into argument mode (a completing command fetches its recent items).
     syncTrigger(text, caret);
@@ -650,25 +642,7 @@ export function InputBar(props: InputBarProps) {
       return;
     }
 
-    if (composeEl) {
-      composeEl.value = text;
-      composeEl.setAttribute('value', text);
-      composeEl.requestUpdate?.();
-    }
-    const ta = getTextarea();
-    if (ta) {
-      ta.value = text;
-      ta.focus();
-      ta.setSelectionRange(caret, caret);
-    }
-    queueMicrotask(() => {
-      const nextTa = getTextarea();
-      if (nextTa) {
-        nextTa.value = text;
-        nextTa.focus();
-        nextTa.setSelectionRange(caret, caret);
-      }
-    });
+    applyComposeText(text, caret);
   };
 
   onSettled(() => {
