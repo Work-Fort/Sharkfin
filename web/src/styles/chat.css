@@ -430,6 +430,10 @@ void-list-item.sf-channel-item--child {
   max-height: 18rem;
   overflow-y: auto;
 }
+/* Keeps a row's visually hidden text inside the row, so it scrolls with the list. */
+.sf-quick-switcher__list void-list-item {
+  position: relative;
+}
 .sf-messages--center {
   align-items: center;
   justify-content: center;

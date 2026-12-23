@@ -10,7 +10,6 @@ const webkitIgnore = [
   '**/deeplink.spec.ts',
   '**/markdown-lists.spec.ts',
   '**/media-core.spec.ts',
-  '**/quick-switcher.spec.ts',
   '**/settings-roles.spec.ts',
   '**/timestamps.spec.ts',
   '**/unreadable-mentions.spec.ts',
