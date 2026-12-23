@@ -9,10 +9,17 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
+func upsertMoveIdentity(t *testing.T, s *Store, username string) string {
+	t.Helper()
+	ident, err := s.UpsertIdentity("auth-"+username, username, username, "user", "user")
+	require.NoError(t, err)
+	return ident.ID
+}
+
 func TestMoveChannel(t *testing.T) {
 	s := newTestStore(t)
-	aliceID := upsertTestIdentity(t, s, "alice")
-	bobID := upsertTestIdentity(t, s, "bob")
+	aliceID := upsertMoveIdentity(t, s, "alice")
+	bobID := upsertMoveIdentity(t, s, "bob")
 	create := func(name string, public bool) int64 {
 		t.Helper()
 		id, err := s.CreateChannel(name, public, []string{aliceID, bobID}, "channel")
@@ -91,7 +98,7 @@ func TestMoveChannel(t *testing.T) {
 
 func TestRenameChannelFamily(t *testing.T) {
 	s := newTestStore(t)
-	aliceID := upsertTestIdentity(t, s, "alice")
+	aliceID := upsertMoveIdentity(t, s, "alice")
 	parentID, err := s.CreateChannel("show", true, []string{aliceID}, "channel")
 	require.NoError(t, err)
 	subID, err := s.CreateSubChannel(parentID, "show-editor", "The editor", true, aliceID, nil)

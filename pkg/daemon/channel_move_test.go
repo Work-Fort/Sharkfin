@@ -24,7 +24,7 @@ import (
 
 type moveEnv struct {
 	t     *testing.T
-	store *sqlite.Store
+	store domain.Store
 	hub   *Hub
 	rest  *RESTHandler
 	mux   *http.ServeMux
