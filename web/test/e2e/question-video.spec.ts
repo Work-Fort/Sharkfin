@@ -812,21 +812,28 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     const content = await card(page).locator('.void-a2ui-column').first().evaluate((el) => el.getBoundingClientRect().width);
     expect((await field.boundingBox())!.width, 'as wide as the card').toBeGreaterThan(content - 8);
     const empty = await fieldSize(field);
-    await setText(field, 'one\ntwo\nthree\nfour');
+    await shot(page, `note-empty-${name}`);
+    await setText(field, 'one\ntwo\nthree\nfour\nfive\nsix');
     await expect.poll(async () => (await fieldSize(field)).height).toBeGreaterThan(empty.height + empty.line);
-    expect((await fieldSize(field)).scrolls, 'four lines all show').toBe(false);
-    await shot(page, `note-four-${name}`);
+    const six = await fieldSize(field);
+    expect(six.scrolls, 'six lines all show').toBe(false);
+    await shot(page, `note-six-${name}`);
     await setText(field, LONG_NOTE);
     await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
-    expect((await fieldSize(field)).height, 'capped at a few lines').toBeLessThan(empty.line * 8);
+    expect(Math.abs((await fieldSize(field)).height - six.height), 'stops growing at six lines').toBeLessThan(2);
     await noOverflow(page, `${name} long note`);
     // Insert timestamp and Send share a row under it.
     const buttons = async (scope: Locator) => [
       (await scope.getByRole('button', { name: 'Insert timestamp' }).boundingBox())!,
       (await scope.getByRole('button', { name: 'Send', exact: true }).boundingBox())!,
     ];
-    let [ts, send] = await buttons(card(page));
-    expect(Math.abs(ts!.y - send!.y), 'card buttons on one row').toBeLessThan(4);
+    // Polled: when a growing note makes the card taller than the list, the list scrolls to its end a frame later, and
+    // the two positions could be read on either side of that scroll.
+    const rowOffset = async () => {
+      const [ts, send] = await buttons(card(page));
+      return Math.abs(ts!.y - send!.y);
+    };
+    await expect.poll(rowOffset, 'card buttons on one row').toBeLessThan(4);
     await shot(page, `note-long-${name}`);
 
     await card(page).getByRole('button', { name: /Expand/ }).click();
@@ -837,7 +844,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     const big = await fieldSize(viewer);
     expect(big.height, 'several lines in the viewer').toBeGreaterThan(big.line * 2);
     expect(big.scrolls).toBe(true);
-    [ts, send] = await buttons(lightbox(page));
+    const [ts, send] = await buttons(lightbox(page));
     expect(Math.abs(ts!.y - send!.y), 'viewer buttons on one row').toBeLessThan(4);
     for (const el of [viewer, lightbox(page).getByRole('button', { name: 'Send', exact: true }), lightbox(page).locator('video')]) await inViewport(page, el, 'viewer');
     // The clip is small (320 by 180): it still shows at its own size, not squeezed by the note.
