@@ -1,6 +1,5 @@
-// The message action bar reads as one toolbar (#sharkfin#2935): every button in it is Voidable's `sm` size, with a mouse
-// and on a touch screen, the Reply chevron is spaced like a menu button's, and the bar is drawn with Voidable's
-// floating-surface tokens.
+// The message action bar reads as one toolbar (#sharkfin#2935): every button in it is Voidable's `sm` size, the Reply chevron is spaced like a menu button's, and the bar is drawn with Voidable's
+// floating-surface tokens. A finger gets a drawer instead (message-drawer.spec.ts).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, postFiles } from './image-viewer';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
@@ -138,18 +137,3 @@ test.describe('with a mouse', () => {
     expect((await reply.boundingBox())!.width).toBeCloseTo(before, 1);
   });
 });
-
-for (const [name, width] of [['phone', 390], ['tablet', 900]] as const) {
-  test.describe(`on a ${name}`, () => {
-    test.use({ viewport: { width, height: 520 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-
-    test('the tapped bar is the same toolbar', async ({ page, browserName }) => {
-      const msg = await openWithMessage(page);
-      if (browserName === 'chromium')
-        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer is coarse').toBe(true);
-      await msg.locator('.sf-msg__text').tap();
-      await expectOneToolbar(msg.locator('.sf-msg__actions'));
-      await shoot(page, name);
-    });
-  });
-}

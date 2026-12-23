@@ -19,10 +19,11 @@ import {
   formatTimestampTooltip,
   initialsFor,
 } from '../lib/date';
-import { buildMessagePermalink, formatReplyReference, parseReplyTo, type DeepLinkTarget } from '../lib/deeplink';
+import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoElsewhere, type DeepLinkTarget } from '../lib/deeplink';
 import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
+import { QUICK_REACTIONS } from '../lib/reactions';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
@@ -42,7 +43,6 @@ import { MentionHoverCard, UserHoverCard } from './user-card';
 let nextFallbackId = 0;
 
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::(\d+))?\]\s+([^\n]+)(?:\n([\s\S]*))?$/i;
-const QUICK_REACTIONS = ['👍', '👀', '🎉', '❤️', '🚀', '✅'];
 
 function formatReactorTooltip(users: string[]): string {
   if (users.length === 0) return '';
@@ -181,13 +181,11 @@ export function Message(props: MessageProps) {
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
   const [focusedWithin, setFocusedWithin] = createSignal(false);
-  // Touch has no lasting hover: a tapped message keeps its bar until the next tap somewhere else.
-  const [touched, setTouched] = createSignal(false);
   const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
   const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
   // A memo, so the placement listeners are set up again only when the bar shows or hides.
   const activeForActions = createMemo(
-    () => hovered() || focusedWithin() || touched() || actionPickerOpen() || replyMenuOpen() || barPickerOpen(),
+    () => hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen(),
   );
 
   const overlayOpen = createMemo(() => actionPickerOpen() || replyMenuOpen() || barPickerOpen());
@@ -198,18 +196,6 @@ export function Message(props: MessageProps) {
       if (!open || !notify) return;
       notify(true, msgEl);
       return () => notify(false, msgEl);
-    },
-  );
-
-  createEffect(
-    () => touched(),
-    (isTouched) => {
-      if (!isTouched || typeof document === 'undefined') return;
-      const onPointerDown = (e: PointerEvent) => {
-        if (!(e.target instanceof Node && msgEl?.contains(e.target))) setTouched(false);
-      };
-      document.addEventListener('pointerdown', onPointerDown, true);
-      return () => document.removeEventListener('pointerdown', onPointerDown, true);
     },
   );
 
@@ -306,10 +292,7 @@ export function Message(props: MessageProps) {
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
   const replyTo = createMemo(() => parseReplyTo(props.metadata));
   // Offer a sender-only reply when reply_to routes elsewhere.
-  const replyToOthers = createMemo(() => {
-    const targets = replyTo();
-    return targets.length > 0 && !(targets.length === 1 && targets[0].toLowerCase() === props.from.toLowerCase());
-  });
+  const replyToOthers = createMemo(() => repliesGoElsewhere(replyTo(), props.from));
   const agentCard = createMemo(() => parseAgentCard(props.metadata));
   const cardMark = createMemo(() => cardActionMark(props.metadata));
   /** The revision of the card this reply refers to, opened under the reply. */
@@ -506,11 +489,6 @@ export function Message(props: MessageProps) {
         // descendant (a Voidable popover, hover card, ...) stops from bubbling.
         domEvent('mouseenter', () => setHovered(true)),
         domEvent('mouseleave', () => setHovered(false)),
-        domEvent('pointerup', (e) => {
-          if (e.pointerType !== 'touch') return;
-          // A press on a question's button is for the card: the bar would cover the next message (#general#302).
-          setTouched(!e.composedPath().some((n) => n instanceof Element && n.matches('.sf-question void-button')));
-        }),
         domEvent('focusin', () => setFocusedWithin(true)),
         domEvent('focusout', (e) => {
           if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
@@ -523,7 +501,7 @@ export function Message(props: MessageProps) {
         isSelfMentioned() ? ' sf-msg--mentioned' : isBotType(props.fromType) ? ' sf-msg--bot' : ''
       }${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
-      }${touched() ? ' sf-msg--touched' : ''}`}
+      }`}
       data-message-id={props.messageId}
       data-message-seq={props.messageSeq}
       data-actions-pos={actionsPos()}

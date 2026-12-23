@@ -109,14 +109,14 @@ for (const width of [320, 600]) {
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
 
-  test('tapping a message shows its bar and tapping a card button still works', async ({ page }) => {
+  test('tapping a message shows no bar and tapping a card button still works', async ({ page }) => {
     await page.setViewportSize({ width: 600, height: 640 });
     await openStandalone(page, await channelEndingWithFile());
 
     const newest = page.locator('.sf-msg').last();
     await newest.locator('.sf-msg__text').tap();
-    await expect(newest.locator('.sf-msg__actions')).toBeVisible();
-    await expectBarInsideList(page, newest);
+    await nextFrames(page);
+    await expect(newest.locator('.sf-msg__actions')).toBeHidden();
 
     await newest.getByRole('button', { name: `View ${NOTES.name}` }).tap();
     await expect(page.getByRole('dialog', { name: NOTES.name })).toBeVisible();
