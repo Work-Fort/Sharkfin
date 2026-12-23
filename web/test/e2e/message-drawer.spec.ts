@@ -2,7 +2,7 @@
 // actions and info (#sharkfin#2513). A mouse keeps the bar, whatever the screen's size.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, postFiles } from './image-viewer';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const tokens = () => getConfig().docTokens[test.info().project.name]!;
 
@@ -14,15 +14,20 @@ test.afterAll(async () => {
 const TEXT = 'Press and hold this one';
 const LINK = 'https://example.com/release-notes';
 
-async function openChannel(page: Page): Promise<{ channel: string; msg: Locator }> {
+/** A channel with the message, in the standalone page or in a Scope host when given its options. */
+async function openChannel(page: Page, scope?: HostOptions): Promise<{ channel: string; msg: Locator }> {
   const { reader, poster } = tokens();
   const channel = await channelWith(getConfig(), 'msgdrawer', [reader, poster]);
   channels.push(channel);
   for (let i = 1; i <= 14; i++) await postFiles(getConfig(), poster, channel, `Earlier message ${i}\nwith a second line`, []);
   await postFiles(getConfig(), poster, channel, `${TEXT}, notes at ${LINK}`, []);
   await postFiles(getConfig(), poster, channel, 'A later message', []);
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  if (scope) {
+    await openScopeHost(page, { ...scope, token: reader, channel });
+  } else {
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  }
   await expect(page.locator('void-compose-input')).toBeVisible();
   const msg = page.locator('.sf-msg', { hasText: TEXT });
   await expect(msg).toBeInViewport();
@@ -167,10 +172,25 @@ test.describe('the message drawer', () => {
     await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveAttribute('pressed', '');
   });
 
+  // Hosts bring their own Voidable, with its own drawer, tabs and picker.
+  for (const [name, scope] of [
+    ['Voidable 0.48', { scopeVoidable: true }],
+    ['Voidable 0.28', { oldVoidable: true }],
+  ] as const) {
+    test(`it opens and reacts in a Scope with ${name}`, async ({ page }) => {
+      const { msg } = await openChannel(page, scope);
+      const d = await openDrawer(page, msg);
+      await shoot(page, `scope-${name.replace(/\W+/g, '-')}`);
+      await d.getByRole('group', { name: 'Quick reactions' }).getByRole('button').first().tap();
+      await expect(d).not.toHaveAttribute('open');
+      await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveCount(1);
+    });
+  }
+
   test('its full picker reacts too', async ({ page }) => {
     const { msg } = await openChannel(page);
     const d = await openDrawer(page, msg);
-    await d.getByRole('gridcell').getByRole('button').nth(3).or(d.locator('.void-emoji-picker-cell').nth(3)).first().tap();
+    await d.locator('.void-emoji-picker-cell').nth(3).tap();
     await expect(msg.locator('.sf-msg__reactions void-reaction')).toHaveCount(1);
   });
 
@@ -192,7 +212,8 @@ test.describe('the message drawer', () => {
     }
     await d.getByRole('button', { name: 'Reply', exact: true }).tap();
     await expect(d).not.toHaveAttribute('open');
-    await expect(page.locator('void-compose-input')).toContainText(`#${channel}#`);
+    await expect(page.locator('void-compose-input textarea')).toHaveValue(new RegExp(`^@\\S+ #${channel}#\\d+ $`));
+    await expect(page.locator('void-compose-input textarea')).toBeFocused();
   });
 
   test('its info tab has what Message Info has', async ({ page }) => {

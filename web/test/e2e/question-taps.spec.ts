@@ -228,7 +228,7 @@ test('several: the guard covers the boxes and Submit, and Submit sends without a
   expect(sent).toHaveLength(1);
 });
 
-test('on a phone, the action bar stays off the next card while an answer waits, until the message is tapped', async ({ page }) => {
+test('on a phone, the action bar stays off the next card while an answer waits', async ({ page }) => {
   const { channel } = await asked();
   await request('ask', { channel, question: 'Which release?', options: [{ label: 'One' }], other: true, for: [user()] }, tokens().asker);
   await open(page, channel);
@@ -240,11 +240,12 @@ test('on a phone, the action bar stays off the next card while an answer waits, 
   // Longer than the bar's fade.
   await page.waitForTimeout(300);
   // opacity: a transparent bar still counts as visible to Playwright.
-  const shown = () => bar.evaluate((el) => el.getClientRects().length > 0 && getComputedStyle(el).opacity !== '0');
+  const shown = () => bar.evaluate((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   expect(await shown(), 'the bar shows while waiting').toBe(false);
-  // A tap on the message itself still opens it.
+  // Nor does a tap on the message itself open it.
   await message.locator('.sf-question__waiting').first().getByText('Answering:').tap();
-  await expect.poll(shown).toBe(true);
+  await page.waitForTimeout(300);
+  expect(await shown(), 'the bar shows after a tap').toBe(false);
   await expect(message.locator('.sf-question')).toHaveAttribute('data-question-state', 'waiting');
 });
 

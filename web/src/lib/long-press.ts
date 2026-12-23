@@ -61,13 +61,13 @@ export function watchLongPress(root: HTMLElement, selector: string, onLongPress:
     if (item) press = { id: e.pointerId, x: e.clientX, y: e.clientY, item, timer: setTimeout(take, LONG_PRESS_MS) };
   };
   const onMove = (e: PointerEvent) => {
-    if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX) cancel();
+    if (press && press.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX) cancel();
   };
   const onUp = (e: PointerEvent) => {
-    if (press?.id === e.pointerId) cancel();
+    if (press && press.id === e.pointerId) cancel();
     // The browser took the pointer to scroll with it.
     if (e.type === 'pointercancel' && taken?.id !== e.pointerId) dragged = true;
-    if (taken?.id === e.pointerId) taken.upAt = performance.now();
+    if (taken && taken.id === e.pointerId) taken.upAt = performance.now();
   };
   const afterLongPress = () =>
     taken !== null && (taken.upAt === undefined || performance.now() - taken.upAt < CLICK_AFTER_UP_MS);
