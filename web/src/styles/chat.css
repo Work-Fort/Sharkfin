@@ -477,11 +477,17 @@ void-list-item.sf-channel-item--child {
   top: var(--void-space-xs);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--void-color-border);
-  border-radius: var(--void-radius-sm, 4px);
-  background: var(--void-color-surface-raised, var(--void-color-surface, var(--void-color-bg)));
+  /* Never squeezed into its column: a longer label ("Copied") makes it stick out to the left. */
+  flex-shrink: 0;
+  gap: var(--void-space-1);
+  padding: var(--void-space-1);
+  /* Half the padding hangs outside the message's row, so the hidden bar doesn't space one-line messages apart. */
+  margin-block: calc(var(--void-space-1) / -2);
+  /* It floats over the message, so it is drawn like Voidable's popovers and menus. */
+  border: var(--void-float-border-width) solid var(--void-float-border);
+  border-radius: var(--void-float-radius);
+  background: var(--void-float-surface);
+  box-shadow: var(--void-float-shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s ease;
@@ -1444,6 +1450,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
     flex: 0 0 auto;
     min-width: 0;
     max-width: 100%;
+    margin-block: 0;
     flex-wrap: wrap;
   }
 
@@ -1466,10 +1473,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col::before {
     content: none;
-  }
-
-  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions {
-    box-shadow: var(--void-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.25));
   }
 }
 
@@ -2420,30 +2423,12 @@ void-compose-input-suggestions > void-option[active] {
   text-decoration: none;
 }
 
-/* Thumb-sized message actions and reactions on touch screens (#sharkfin#2003). (pointer: coarse), not a width
-   breakpoint: a narrow desktop window, or a touch laptop driven by a mouse, keeps the compact bar. Every size has a
-   rem fallback for an older host theme without the token, and min-height/min-width are set directly as well as
-   through --void-button-height, which an older Voidable doesn't read. */
-@media (pointer: coarse) and (min-width: 641px) {
-  .sf-messages {
-    /* Room for the bigger bar beside a message on a wide touch screen (a tablet); a phone's bar floats instead. */
-    --sf-msg-actions: 14rem;
-  }
-}
+/* Thumb-sized reactions on touch screens (#sharkfin#2003). (pointer: coarse), not a width breakpoint: a narrow desktop
+   window, or a touch laptop driven by a mouse, keeps the compact ones. Every size has a rem fallback for an older host
+   theme without the token, and min-height/min-width are set directly as well as through --void-button-height, which an
+   older Voidable doesn't read. The message action bar has no sizes here: Voidable grows its buttons' tap area without
+   drawing them bigger. */
 @media (pointer: coarse) {
-  .sf-msg__actions {
-    gap: var(--void-space-1, 0.25rem);
-    padding: var(--void-space-1, 0.25rem);
-  }
-  .sf-msg__actions void-button {
-    --void-button-height: var(--void-control-height-lg, 2.75rem);
-    min-height: var(--void-control-height-lg, 2.75rem);
-    min-width: var(--void-control-height-lg, 2.75rem);
-  }
-  .sf-msg__actions .sf-msg__react-icon {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
   .sf-msg__reactions {
     display: flex;
     flex-wrap: wrap;
