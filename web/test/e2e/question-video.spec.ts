@@ -826,8 +826,13 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
       (await scope.getByRole('button', { name: 'Insert timestamp' }).boundingBox())!,
       (await scope.getByRole('button', { name: 'Send', exact: true }).boundingBox())!,
     ];
-    let [ts, send] = await buttons(card(page));
-    expect(Math.abs(ts!.y - send!.y), 'card buttons on one row').toBeLessThan(4);
+    // Polled: on a phone the full note makes the card taller than the list, which scrolls to its end a frame later,
+    // so the two positions can be read on either side of that scroll.
+    const rowOffset = async () => {
+      const [ts, send] = await buttons(card(page));
+      return Math.abs(ts!.y - send!.y);
+    };
+    await expect.poll(rowOffset, 'card buttons on one row').toBeLessThan(4);
     await shot(page, `note-long-${name}`);
 
     await card(page).getByRole('button', { name: /Expand/ }).click();
@@ -838,7 +843,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     const big = await fieldSize(viewer);
     expect(big.height, 'several lines in the viewer').toBeGreaterThan(big.line * 2);
     expect(big.scrolls).toBe(true);
-    [ts, send] = await buttons(lightbox(page));
+    const [ts, send] = await buttons(lightbox(page));
     expect(Math.abs(ts!.y - send!.y), 'viewer buttons on one row').toBeLessThan(4);
     for (const el of [viewer, lightbox(page).getByRole('button', { name: 'Send', exact: true }), lightbox(page).locator('video')]) await inViewport(page, el, 'viewer');
     // The clip is small (320 by 180): it still shows at its own size, not squeezed by the note.
