@@ -23,8 +23,8 @@ import (
 // identity. Handoffs to a different holder are announced in the handle's
 // project channel (the public channel named like the handle, when it exists);
 // releases and same-holder re-claims are silent. Mentions of
-// an unheld or unattended handle get an immediate notice instead of failing
-// silently. Handles that belong to a Hive team follow the rules in
+// an unheld handle get an immediate notice instead of failing silently.
+// Handles that belong to a Hive team follow the rules in
 // team_handles.go instead of the policy's.
 
 const (
@@ -329,9 +329,10 @@ func mentionCandidates(body string) []string {
 
 // WarnUnattended posts a notice in ch when names (mentionCandidates of the
 // body, or the sender's explicit list) include an exclusive handle that has no
-// holder, or whose holder has no active watcher. Only public channels get
-// notices (the bot is not added to private channels or DMs). Handles hidden
-// from the sender's directory view v get none.
+// holder. A holder that isn't listening gets none: agents sleep between tasks
+// and are woken by mentions. Only public channels get notices (the bot is not
+// added to private channels or DMs). Handles hidden from the sender's directory
+// view v get none.
 func (s *handleService) WarnUnattended(ch *domain.Channel, v *directoryView, senderUsername string, names []string) {
 	if s == nil || ch == nil || !ch.Public || ch.Type == "dm" || senderUsername == handlesBotUsername || senderUsername == alertmanagerUsername {
 		return
@@ -347,13 +348,7 @@ func (s *handleService) WarnUnattended(ch *domain.Channel, v *directoryView, sen
 		}
 		if len(g.Members) == 0 {
 			notes = append(notes, fmt.Sprintf("`@%s` has no holder, so nobody was notified. An agent can take it with `sharkfin handle claim %s`.", g.Slug, g.Slug))
-			continue
 		}
-		holder := g.Members[0]
-		if holder == senderUsername || s.listening(holder) {
-			continue
-		}
-		notes = append(notes, fmt.Sprintf("`@%s` is held by %s, which has had no active watcher for %d+ minutes. It may be busy or down.", g.Slug, holder, int(handleListenGrace.Minutes())))
 	}
 	if len(notes) == 0 {
 		return

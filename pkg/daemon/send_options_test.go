@@ -171,7 +171,7 @@ func TestRESTSend_ExplicitMentionsReplaceBody(t *testing.T) {
 	require.False(t, e.notified(ev, "kaz"))
 	require.Equal(t, 1, e.mentionCount("lead"))
 	require.Zero(t, e.mentionCount("kaz"))
-	require.Contains(t, e.next().Body, "`@pylon` is held by lead") // lead has no watcher
+	e.requireNoEvent() // lead has no watcher, which gets no notice
 }
 
 func TestRESTSend_UnattendedWarningFollowsList(t *testing.T) {
@@ -193,6 +193,8 @@ func TestRESTSend_UnattendedWarningFollowsList(t *testing.T) {
 
 func TestRESTSend_IdempotencyKey(t *testing.T) {
 	e := newSendOptionsEnv(t)
+	_, err := e.store.ReleaseHandle("pylon") // so mentioning it gets a notice
+	require.NoError(t, err)
 	first := e.send(http.StatusCreated, "eng", `{"body":"one","metadata":{"n":1},"mentions":["pylon"],"idempotency_key":"k1"}`)
 	require.Equal(t, "one", e.next().Body)
 	require.Equal(t, handlesBotUsername, e.next().From)
@@ -208,7 +210,7 @@ func TestRESTSend_IdempotencyKey(t *testing.T) {
 
 	// Access checks run before the key is looked up.
 	require.Equal(t, http.StatusForbidden, e.post("outsider", "secret", `{"body":"x","idempotency_key":"k1"}`).Code)
-	_, err := e.store.SetChannelArchived(e.eng, true, "kaz")
+	_, err = e.store.SetChannelArchived(e.eng, true, "kaz")
 	require.NoError(t, err)
 	rec := e.post("flow", "eng", `{"body":"one","idempotency_key":"k1"}`)
 	require.Equal(t, http.StatusConflict, rec.Code)
