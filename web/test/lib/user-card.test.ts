@@ -68,6 +68,13 @@ describe('runtimeDetails', () => {
     ]);
   });
 
+  it('never promotes a requested model to the Model row when no model was reported', () => {
+    expect(runtimeDetails({ requested_model: 'claude-opus-5-5' }, undefined)).toEqual({
+      source: 'message',
+      rows: [{ label: 'Requested', value: 'claude-opus-5-5' }],
+    });
+  });
+
   it('leaves out the Requested row when it matches the Model row', () => {
     expect(runtimeDetails({ model: 'claude-opus-5-5', requested_model: 'claude-opus-5-5' }, undefined)?.rows).toEqual([
       { label: 'Model', value: 'claude-opus-5-5' },

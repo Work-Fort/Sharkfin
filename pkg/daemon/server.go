@@ -160,8 +160,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	}
 
 	var polReloader *policy.Reloader
+	outside := auth.OutsidePrefixes(cfg.ExtraOIDC)
 	if cfg.PolicyFile != "" {
-		rel, err := policy.NewReloader(ctx, cfg.PolicyFile, 0)
+		rel, err := policy.NewReloader(ctx, cfg.PolicyFile, 0, outside...)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init policy reloader: %w", err)
@@ -169,7 +170,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		polReloader = rel
 		closers = append(closers, rel)
 	} else {
-		polReloader = policy.NewDynamicReloader(nil, nil)
+		polReloader = policy.NewDynamicReloader(nil, nil, outside...)
 		if rev, err := cfg.Store.GetLatestPolicyRevision(); err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("load DB policy revision: %w", err)
@@ -207,7 +208,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
 
+	external := auth.NewExternalSubjects(cfg.ExtraOIDC)
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
+	sessions.SetExternalSubjects(external)
 
 	metrics := newMetrics(cfg.Version)
 	hub := NewHub(cfg.Bus)
@@ -225,7 +228,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler.SetHub(hub)
 
 	if cfg.Bus != nil {
-		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics)
+		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics, external)
 		if err != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("init webhook TLS: %w", err)

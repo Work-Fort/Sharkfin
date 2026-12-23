@@ -1223,6 +1223,9 @@ func (s *SharkfinMCP) handleMentionGroupRemoveMember(ctx context.Context, req mc
 // --- Webhook handlers ---
 
 func (s *SharkfinMCP) handleRegisterWebhook(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if !mayUseWebhooks(s.policy, callerFromCtx(ctx)) {
+		return mcp.NewToolResultError(webhookForbiddenError), nil
+	}
 	url := req.GetString("url", "")
 	if url == "" {
 		return mcp.NewToolResultError("url is required"), nil
@@ -1248,6 +1251,9 @@ func (s *SharkfinMCP) handleRegisterWebhook(ctx context.Context, req mcp.CallToo
 }
 
 func (s *SharkfinMCP) handleUpdateWebhook(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if !mayUseWebhooks(s.policy, callerFromCtx(ctx)) {
+		return mcp.NewToolResultError(webhookForbiddenError), nil
+	}
 	webhookID := req.GetString("webhook_id", "")
 	if webhookID == "" {
 		return mcp.NewToolResultError("webhook_id is required"), nil

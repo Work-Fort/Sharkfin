@@ -1273,8 +1273,12 @@ func parseWebhookFormat(v any) (string, bool) {
 
 func (h *RESTHandler) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := h.callerIdentity(w, r)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !mayUseWebhooks(h.policy, caller) {
+		http.Error(w, webhookForbiddenError, http.StatusForbidden)
 		return
 	}
 	var req struct {
@@ -1326,8 +1330,12 @@ func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request)
 
 func (h *RESTHandler) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	_, identity := h.callerIdentity(w, r)
+	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
+		return
+	}
+	if !mayUseWebhooks(h.policy, caller) {
+		http.Error(w, webhookForbiddenError, http.StatusForbidden)
 		return
 	}
 	var req struct {

@@ -24,8 +24,9 @@ var (
 
 // SessionManager issues, validates, and revokes persistent Sharkfin session tokens.
 type SessionManager struct {
-	store domain.Store
-	ttl   time.Duration
+	store    domain.Store
+	ttl      time.Duration
+	external ExternalSubjects
 }
 
 // NewSessionManager creates a SessionManager backed by store with the given TTL.
@@ -35,6 +36,10 @@ func NewSessionManager(store domain.Store, ttl time.Duration) *SessionManager {
 	}
 	return &SessionManager{store: store, ttl: ttl}
 }
+
+// SetExternalSubjects tells the manager whose sessions belong to callers of
+// additional OIDC issuers.
+func (m *SessionManager) SetExternalSubjects(e ExternalSubjects) { m.external = e }
 
 // TTL returns the configured session lifetime, honoring any valid DB override.
 func (m *SessionManager) TTL() time.Duration {
@@ -174,6 +179,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		Groups:      groups,
 		AuthMethod:  "session",
 		Issuer:      sess.Issuer,
+		External:    m.external.Has(ident.AuthID),
 	}, sess, nil
 }
 

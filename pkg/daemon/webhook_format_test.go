@@ -15,6 +15,7 @@ import (
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/Work-Fort/Proto/wire"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -178,7 +179,7 @@ func TestWebhookFormat_HandleChangedOnlyToProto(t *testing.T) {
 func TestWebhookFormat_HandleChangedRespectsDirectory(t *testing.T) {
 	f := newPromptFixture(t)
 	f.withPolicy(t, `{"directory": {"read": ["kazw"]}}`)
-	sub, err := newWebhookSubscriber(f.hub.bus, f.store, nil, f.svc.policy, nil)
+	sub, err := newWebhookSubscriber(f.hub.bus, f.store, nil, f.svc.policy, nil, auth.ExternalSubjects{})
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)
 	limited := f.registerHook(t, f.svcAcct, "proto")

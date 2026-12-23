@@ -201,6 +201,20 @@ func DatabaseDSN(flags *pflag.FlagSet) string {
 	return dsn
 }
 
+// AddIssuersFileFlag adds --oidc-issuers-file to a command that checks policies.
+func AddIssuersFileFlag(flags *pflag.FlagSet) {
+	flags.String("oidc-issuers-file", "", "The daemon's file of additional OIDC issuers, for the prefixes of outside users")
+}
+
+// IssuersFile returns the additional OIDC issuers file, looked up like
+// DatabaseDSN (and not bound to viper for the same reason), or "".
+func IssuersFile(flags *pflag.FlagSet) string {
+	if f := flags.Lookup("oidc-issuers-file"); f != nil && f.Changed {
+		return f.Value.String()
+	}
+	return viper.GetString("oidc-issuers-file")
+}
+
 // BindFlags binds cobra flags to viper.
 func BindFlags(flags *pflag.FlagSet) error {
 	flagsToBind := []string{"daemon", "identity", "log-level"}
