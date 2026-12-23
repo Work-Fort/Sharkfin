@@ -28,6 +28,7 @@ type Reloader struct {
 	lastHash [32]byte
 	raw      []byte
 	teams    TeamMatcher
+	outside  []OutsidePrefixes
 	watcher  *fsnotify.Watcher
 	debounce time.Duration
 	stopCh   chan struct{}
@@ -37,9 +38,10 @@ type Reloader struct {
 }
 
 // NewDynamicReloader creates an in-memory Reloader (without an fsnotify file
-// watcher) whose active policy can be atomically swapped via SetPolicy.
-func NewDynamicReloader(initial *Policy, raw []byte) *Reloader {
-	r := &Reloader{}
+// watcher) whose active policy can be atomically swapped via SetPolicy. outside
+// lists the prefixes of the additional OIDC issuers, if any.
+func NewDynamicReloader(initial *Policy, raw []byte, outside ...OutsidePrefixes) *Reloader {
+	r := &Reloader{outside: outside}
 	if initial != nil || len(raw) > 0 {
 		r.SetPolicy(initial, raw)
 	}
@@ -47,8 +49,9 @@ func NewDynamicReloader(initial *Policy, raw []byte) *Reloader {
 }
 
 // NewReloader loads filePath immediately (failing if missing or invalid) and
-// starts an fsnotify watcher on its parent directory.
-func NewReloader(ctx context.Context, filePath string, debounce time.Duration) (*Reloader, error) {
+// starts an fsnotify watcher on its parent directory. outside is as for
+// NewDynamicReloader.
+func NewReloader(ctx context.Context, filePath string, debounce time.Duration, outside ...OutsidePrefixes) (*Reloader, error) {
 	if debounce <= 0 {
 		debounce = defaultDebounce
 	}
@@ -71,6 +74,7 @@ func NewReloader(ctx context.Context, filePath string, debounce time.Duration) (
 		baseName: filepath.Base(absPath),
 		watcher:  w,
 		debounce: debounce,
+		outside:  outside,
 		stopCh:   make(chan struct{}),
 		doneCh:   make(chan struct{}),
 	}
@@ -132,8 +136,22 @@ func (r *Reloader) SetTeams(m TeamMatcher) {
 	r.storeLocked(r.current.Load())
 }
 
-// storeLocked publishes pol bound to the configured team matcher.
+// CheckOutsiders is Policy.CheckOutsiders with the configured issuers.
+func (r *Reloader) CheckOutsiders(pol *Policy) error {
+	if r == nil {
+		return pol.CheckOutsiders()
+	}
+	return pol.CheckOutsiders(r.outside...)
+}
+
+// storeLocked publishes pol bound to the configured team matcher. Entries that
+// may no longer be saved (see CheckOutsiders) don't stop an older policy from
+// loading, but grant nothing.
 func (r *Reloader) storeLocked(pol *Policy) {
+	pol, ignored := pol.withoutOutsiders(r.outside)
+	for _, entry := range ignored {
+		log.Warn("policy: ignoring a channel rule entry that names outside users directly; use team:<slug>", "entry", entry)
+	}
 	if r.teams != nil {
 		pol = pol.WithTeams(r.teams)
 	}

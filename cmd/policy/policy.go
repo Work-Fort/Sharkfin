@@ -6,6 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/config"
 	pkgpolicy "github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -23,6 +25,13 @@ func NewPolicyCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			pol, err := pkgpolicy.LoadFile(args[0])
 			if err != nil {
+				return err
+			}
+			outside, err := auth.LoadOutsidePrefixes(config.IssuersFile(cmd.Flags()))
+			if err != nil {
+				return fmt.Errorf("--oidc-issuers-file: %w", err)
+			}
+			if err := pol.CheckOutsiders(outside...); err != nil {
 				return err
 			}
 			fmt.Printf("policy OK: %s (%d groups, %d channel rules)\n", args[0], len(pol.Groups), len(pol.Channels))
@@ -50,6 +59,7 @@ func NewPolicyCmd() *cobra.Command {
 		},
 	}
 
+	config.AddIssuersFileFlag(checkCmd.Flags())
 	cmd.AddCommand(checkCmd)
 	return cmd
 }

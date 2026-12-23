@@ -8,6 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/config"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -62,7 +64,15 @@ func newPolicyImportCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("read policy file: %w", err)
 			}
-			if _, err := policy.Parse(data); err != nil {
+			pol, err := policy.Parse(data)
+			if err != nil {
+				return fmt.Errorf("validate policy: %w", err)
+			}
+			outside, err := auth.LoadOutsidePrefixes(config.IssuersFile(cmd.Flags()))
+			if err != nil {
+				return fmt.Errorf("--oidc-issuers-file: %w", err)
+			}
+			if err := pol.CheckOutsiders(outside...); err != nil {
 				return fmt.Errorf("validate policy: %w", err)
 			}
 			s, err := openStore(cmd)
@@ -82,6 +92,7 @@ func newPolicyImportCmd() *cobra.Command {
 			return nil
 		},
 	}
+	config.AddIssuersFileFlag(cmd.Flags())
 	cmd.Flags().StringVar(&note, "note", "", "Optional revision note")
 	return cmd
 }

@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 type issuerEntry struct {
@@ -29,10 +31,15 @@ type issuerEntry struct {
 	GroupPrefix      string   `json:"group_prefix"`
 }
 
-// LoadIssuersFile reads additional issuers from a HuJSON file of the form
-// {"issuers": [...]}. Each caches its keys in its own file under stateDir
-// unless it names one.
-func LoadIssuersFile(path, stateDir string) ([]OIDCConfig, error) {
+func (e issuerEntry) namespace() *Namespace {
+	return &Namespace{
+		PrincipalPrefix: firstNonEmpty(e.PrincipalPrefix, DefaultPrincipalPrefix),
+		UsernamePrefix:  firstNonEmpty(e.UsernamePrefix, DefaultUsernamePrefix),
+		GroupPrefix:     firstNonEmpty(e.GroupPrefix, DefaultGroupPrefix),
+	}
+}
+
+func readIssuers(path string) ([]issuerEntry, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -52,9 +59,42 @@ func LoadIssuersFile(path, stateDir string) ([]OIDCConfig, error) {
 	if len(file.Issuers) == 0 {
 		return nil, fmt.Errorf("%s: no issuers listed", path)
 	}
+	return file.Issuers, nil
+}
 
-	configs := make([]OIDCConfig, 0, len(file.Issuers))
-	for _, e := range file.Issuers {
+// LoadOutsidePrefixes reads only the prefixes from an issuers file, so a policy
+// can be checked where the client secrets are not at hand. It returns none for
+// an empty path.
+func LoadOutsidePrefixes(path string) ([]policy.OutsidePrefixes, error) {
+	if path == "" {
+		return nil, nil
+	}
+	entries, err := readIssuers(path)
+	if err != nil {
+		return nil, err
+	}
+	configs := make([]OIDCConfig, 0, len(entries))
+	for _, e := range entries {
+		ns := e.namespace()
+		if err := ns.validate(); err != nil {
+			return nil, fmt.Errorf("%s: oidc issuer %q: %w", path, e.Issuer, err)
+		}
+		configs = append(configs, OIDCConfig{Namespace: ns})
+	}
+	return OutsidePrefixes(configs), nil
+}
+
+// LoadIssuersFile reads additional issuers from a HuJSON file of the form
+// {"issuers": [...]}. Each caches its keys in its own file under stateDir
+// unless it names one.
+func LoadIssuersFile(path, stateDir string) ([]OIDCConfig, error) {
+	entries, err := readIssuers(path)
+	if err != nil {
+		return nil, err
+	}
+
+	configs := make([]OIDCConfig, 0, len(entries))
+	for _, e := range entries {
 		cfg := OIDCConfig{
 			Issuer:      strings.TrimRight(e.Issuer, "/"),
 			JWKSURL:     e.JWKSURL,
@@ -64,11 +104,7 @@ func LoadIssuersFile(path, stateDir string) ([]OIDCConfig, error) {
 			CACertPath:  e.CACert,
 			CacheFile:   e.JWKSCacheFile,
 			Hosts:       e.Hosts,
-			Namespace: &Namespace{
-				PrincipalPrefix: firstNonEmpty(e.PrincipalPrefix, DefaultPrincipalPrefix),
-				UsernamePrefix:  firstNonEmpty(e.UsernamePrefix, DefaultUsernamePrefix),
-				GroupPrefix:     firstNonEmpty(e.GroupPrefix, DefaultGroupPrefix),
-			},
+			Namespace:   e.namespace(),
 		}
 		if e.ClientSecretFile != "" {
 			secret, err := os.ReadFile(e.ClientSecretFile)

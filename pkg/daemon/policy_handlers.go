@@ -47,6 +47,15 @@ func superAdminGroupChanged(oldPol, newPol *policy.Policy) bool {
 	return false
 }
 
+// checkSavable refuses rules that a stored policy may still have but a new one
+// may not. bases are the policies whose team references may stay.
+func (h *RESTHandler) checkSavable(pol *policy.Policy, bases ...*policy.Policy) error {
+	if err := h.policy.CheckOutsiders(pol); err != nil {
+		return err
+	}
+	return checkTeamRefs(h.teams, pol, bases...)
+}
+
 // --- GET /api/v1/admin/policy ---
 
 func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +135,7 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 		})
 		return
 	}
-	if err := checkTeamRefs(h.teams, pol, h.policy.Current()); err != nil {
+	if err := h.checkSavable(pol, h.policy.Current()); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"valid": false,
 			"error": err.Error(),
@@ -206,7 +215,7 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := checkTeamRefs(h.teams, newPol, h.policy.Current()); err != nil {
+	if err := h.checkSavable(newPol, h.policy.Current()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -282,7 +291,7 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 			bases = append(bases, savedPol)
 		}
 	}
-	if err := checkTeamRefs(h.teams, newPol, bases...); err != nil {
+	if err := h.checkSavable(newPol, bases...); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
