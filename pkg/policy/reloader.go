@@ -150,7 +150,7 @@ func (r *Reloader) CheckOutsiders(pol *Policy) error {
 func (r *Reloader) storeLocked(pol *Policy) {
 	pol, ignored := pol.withoutOutsiders(r.outside)
 	for _, entry := range ignored {
-		log.Warn("policy: ignoring a channel rule entry that names outside users directly; use team:<slug>", "entry", entry)
+		log.Warn("policy: ignoring a group member or channel rule entry that names outside users directly; use team:<slug>", "entry", entry)
 	}
 	if r.teams != nil {
 		pol = pol.WithTeams(r.teams)

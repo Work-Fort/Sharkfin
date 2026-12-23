@@ -86,6 +86,67 @@ func TestOutsideUsersInChannelRules(t *testing.T) {
 	})
 }
 
+// The same for outside users who are members of a policy group, and for
+// patterns broad enough to match them.
+func TestOutsideUsersInGroupsAndPatterns(t *testing.T) {
+	const stored = `{
+		"groups": {"admin": ["kazw", "t-ann"], "staff": ["agent-*", "nia", "t*"]},
+		"channels": [
+			{"channel": "beta", "read": ["t*", "group:staff"]},
+			{"channel": "*", "manage": ["group:admin"]}
+		]
+	}`
+	forEachDSN(t, func(t *testing.T, dsn string) {
+		s := startTwoIssuerServer(t, dsn, stored)
+		admin := s.as(s.internal.sign(claimsOf("sub-1", "kazw")))
+		ann := s.as(s.testers.sign(claimsOf("sub-ann", "ann")))
+		nia := s.as(s.internal.sign(claimsOf("sub-nia", "nia")))
+
+		get := func(c credential, path string, want int) {
+			t.Helper()
+			code, body, err := c.do(http.MethodGet, path, "")
+			require.NoError(t, err)
+			require.Equal(t, want, code, body)
+		}
+		get(ann, "/api/v1/channels/beta/messages", http.StatusForbidden)
+		get(ann, "/api/v1/admin/policy", http.StatusForbidden)
+		get(nia, "/api/v1/channels/beta/messages", http.StatusOK)
+
+		send := func(method, path, pol string) (int, string) {
+			req, err := json.Marshal(map[string]string{"policy": pol})
+			require.NoError(t, err)
+			code, body, err := admin.do(method, path, string(req))
+			require.NoError(t, err)
+			return code, body
+		}
+		policyWith := func(member, reader string) string {
+			return `{"groups": {"admin": ["kazw"], "staff": ["nia", "` + member + `"]},
+				"channels": [{"channel": "beta", "read": ["group:staff", "` + reader + `"]}]}`
+		}
+		endpoints := map[string]string{
+			"/api/v1/admin/policy/validate": http.MethodPost,
+			"/api/v1/admin/policy/import":   http.MethodPost,
+			"/api/v1/admin/policy":          http.MethodPut,
+		}
+		for path, method := range endpoints {
+			for _, entry := range []string{"t-ann", "tester:sub-ann", "t-*", "t*"} {
+				for _, pol := range []string{policyWith(entry, "agent-*"), policyWith("agent-*", entry)} {
+					code, body := send(method, path, pol)
+					require.Equal(t, http.StatusBadRequest, code, "%s %s: %s", path, pol, body)
+					require.Contains(t, body, entry+": outside users get channels only through team:")
+				}
+			}
+		}
+		rev, err := s.store.GetLatestPolicyRevision()
+		require.NoError(t, err)
+		require.Equal(t, stored, rev.PolicyJSON)
+		for path, method := range endpoints {
+			code, body := send(method, path, policyWith("agent-*", "agent-*"))
+			require.Less(t, code, 300, "%s: %s", path, body)
+		}
+	})
+}
+
 func claimsOf(sub, username string) map[string]any {
 	return map[string]any{"sub": sub, "preferred_username": username}
 }

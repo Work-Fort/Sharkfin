@@ -4,6 +4,7 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,10 @@ func TestCheckOutsiders(t *testing.T) {
 	}{
 		{"t-ann", nil, true},
 		{"t-*", nil, true},
+		{"t-a*", nil, true},
+		{"t*", nil, true},
+		{"tim*", nil, false},
+		{"agent-*", nil, false},
 		{"tester:1", nil, true},
 		{"group:tester:beta", nil, true},
 		{"*", nil, false},
@@ -27,17 +32,24 @@ func TestCheckOutsiders(t *testing.T) {
 		{"team:t-a", nil, false},
 		{"a-ann", []OutsidePrefixes{a, b}, true},
 		{"b:1", []OutsidePrefixes{a, b}, true},
+		{"b*", []OutsidePrefixes{a, b}, true},
+		{"t*", []OutsidePrefixes{a, b}, false},
 		{"group:bg:x", []OutsidePrefixes{a, b}, true},
 		{"group:b:x", []OutsidePrefixes{a, b}, false},
 		{"t-ann", []OutsidePrefixes{a, b}, false},
 	} {
-		for _, doc := range []string{
+		docs := []string{
 			`{"channels": [{"channel": "x", "read": ["` + tc.entry + `"]}]}`,
 			`{"channels": [{"channel": "x", "write": ["` + tc.entry + `"]}]}`,
 			`{"channels": [{"channel": "x", "manage": ["` + tc.entry + `"]}]}`,
 			`{"public_channels": {"read": ["` + tc.entry + `"]}}`,
 			`{"public_channels": {"write": ["` + tc.entry + `"]}}`,
-		} {
+		}
+		// The policy format itself refuses these as group members.
+		if tc.entry != "*" && !strings.HasPrefix(tc.entry, teamPrefix) {
+			docs = append(docs, `{"groups": {"staff": ["tim", "`+tc.entry+`"]}}`)
+		}
+		for _, doc := range docs {
 			err := parsePeople(t, doc).CheckOutsiders(tc.outside...)
 			if tc.refused {
 				require.ErrorContains(t, err, tc.entry+": outside users get channels only through team:<slug>", doc)
@@ -88,4 +100,35 @@ func TestReloader_IgnoresOutsiders(t *testing.T) {
 	got := NewDynamicReloader(wide, nil).Current()
 	require.True(t, got.CanMessage(ann, user("tim")))
 	require.True(t, got.CanReadDirectory(ann))
+}
+
+// Group members and patterns that take in outside users give them neither the
+// group nor a grant of their own. Everyone else keeps the group.
+func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
+	ann := Person{Subject: "tester:1", Username: "t-ann"}
+	for _, entry := range []string{"t-ann", "tester:1", "t-*", "t*"} {
+		for section, doc := range map[string]string{
+			"group":   `{"groups": {"admin": ["` + entry + `", "tim", "agent-*"]}, "channels": [{"channel": "x", "read": ["group:admin"]}]}`,
+			"channel": `{"channels": [{"channel": "x", "read": ["` + entry + `", "tim", "agent-*"]}]}`,
+		} {
+			t.Run(section+" "+entry, func(t *testing.T) {
+				pol := parsePeople(t, doc)
+				got := NewDynamicReloader(pol, []byte(doc)).Current()
+				require.Empty(t, got.EffectiveGroups(ann.Subject, ann.Username, nil))
+				require.Equal(t, "user", got.ResolvedRole(ann.Subject, ann.Username, nil, "user"))
+				require.False(t, got.CanChannel(ann.Subject, ann.Username, nil, "x", "read"))
+				require.False(t, got.CanMessage(ann, user("tim")))
+				require.False(t, got.CanReadDirectory(ann))
+				for _, name := range []string{"tim", "agent-1"} {
+					require.True(t, got.CanChannel("", name, nil, "x", "read"), name)
+					require.True(t, got.CanReadDirectory(user(name)), name)
+				}
+				require.Equal(t, parsePeople(t, doc), pol, "the caller's policy is untouched")
+			})
+		}
+	}
+
+	// A group left without members stays an empty list for API clients.
+	got := NewDynamicReloader(parsePeople(t, `{"groups": {"beta": ["t-ann"]}}`), nil).Current()
+	require.Equal(t, map[string][]string{"beta": {}}, got.Groups)
 }

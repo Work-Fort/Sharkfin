@@ -56,3 +56,16 @@ func TestCheckUsesIssuersFilePrefixes(t *testing.T) {
 	t.Setenv("SHARKFIN_OIDC_ISSUERS_FILE", issuers)
 	require.ErrorContains(t, runCheck(t, rule("ext-ann")), "ext-ann: outside users")
 }
+
+func TestCheckRefusesOutsideUsersInGroupsAndPatterns(t *testing.T) {
+	group := func(entry string) string { return `{"groups": {"staff": ["tim", "` + entry + `"]}}` }
+	channel := func(entry string) string {
+		return `{"channels": [{"channel": "beta", "read": ["` + entry + `"]}]}`
+	}
+	for _, entry := range []string{"t-ann", "tester:123", "t-*", "t*"} {
+		require.ErrorContains(t, runCheck(t, group(entry)), entry+": outside users", "group")
+	}
+	require.ErrorContains(t, runCheck(t, channel("t*")), "t*: outside users")
+	require.NoError(t, runCheck(t, group("agent-*")))
+	require.NoError(t, runCheck(t, channel("agent-*")))
+}
