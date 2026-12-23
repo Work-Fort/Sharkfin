@@ -462,6 +462,28 @@ describe("SharkfinClient", () => {
     expect(events).toEqual([updated]);
   });
 
+  it("moveChannel sends channel_move and emits channel.updated push", async () => {
+    const reply = { id: 4, uuid: "u-4", name: "show-writers", display_name: "writers", public: true, parent_id: 2, parent_uuid: "u-2", parent_name: "show" };
+    const moved = { id: 4, uuid: "u-4", name: "show-writers", displayName: "writers", public: true, parentId: 2, parentUuid: "u-2", parentName: "show" };
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.type).toBe("channel_move");
+        expect(req.d).toEqual({ channel: "show-writers", parent: "show" });
+        ws.send(JSON.stringify({ type: "channel.updated", d: reply }));
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: reply }));
+      });
+    });
+
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const events: unknown[] = [];
+    client.on("channel.updated", (ev) => events.push(ev));
+
+    expect(await client.moveChannel("show-writers", "show")).toEqual(moved);
+    expect(events).toEqual([moved]);
+  });
+
   it("setChannelDefault sends channel_set_default", async () => {
     const result = { id: 4, uuid: "u-4", name: "ops", default: false };
     const url = await startServer((ws) => {

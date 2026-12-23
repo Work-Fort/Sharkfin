@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -494,6 +497,39 @@ func TestRESTClientRenameChannel(t *testing.T) {
 	}
 	if gotChannel != "agent-ops" || gotName != "ops" {
 		t.Errorf("got (%q, %q), want (agent-ops, ops)", gotChannel, gotName)
+	}
+}
+
+func TestRESTClientMoveAndArchiveChannel(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(raw)))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":1}`))
+	}))
+	defer srv.Close()
+
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+	ctx := context.Background()
+	for _, err := range []error{
+		c.MoveChannel(ctx, "writers", "show"),
+		c.MoveChannel(ctx, "writers", ""),
+		c.ArchiveChannel(ctx, "writers"),
+		c.UnarchiveChannel(ctx, "writers"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		`PATCH /api/v1/channels/writers {"parent":"show"}`,
+		`PATCH /api/v1/channels/writers {"parent":""}`,
+		`POST /api/v1/channels/writers/archive `,
+		`POST /api/v1/channels/writers/unarchive `,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
 	}
 }
 

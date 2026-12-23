@@ -15,6 +15,8 @@ import type {
   NotifyLevel,
   ChannelRenamed,
   ChannelUpdated,
+  ChannelMoveResult,
+  MoveChannelRequest,
   ChannelTeam,
   ChannelTeamResult,
   ChannelDefaultResult,
@@ -600,6 +602,14 @@ export class SharkfinClient extends Emitter {
     await this.request("channel_join", { channel });
   }
 
+  /** Makes a channel a sub-channel of a parent (names or UUIDs), or a top-level channel with "". It keeps its name. */
+  async moveChannel(channel: string, parent: string): Promise<ChannelMoveResult> {
+    const req: MoveChannelRequest = { channel, parent };
+    const data = (await this.request("channel_move", req)) as unknown;
+    return toCamel<ChannelMoveResult>(data);
+  }
+
+  /** Renames a channel and its sub-channels named "<old name>-...". */
   async renameChannel(channel: string, name: string): Promise<void> {
     await this.request("channel_rename", { channel, name });
   }

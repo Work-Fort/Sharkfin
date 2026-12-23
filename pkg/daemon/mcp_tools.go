@@ -32,7 +32,7 @@ func newChannelCreateTool() mcp.Tool {
 
 func newChannelRenameTool() mcp.Tool {
 	return mcp.NewTool("channel_rename",
-		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID."),
+		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID. Its sub-channels named \"<old name>-...\" are renamed with it. Old names keep working as aliases."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Existing channel name or UUID")),
 		mcp.WithString("name", mcp.Required(), mcp.Description("New channel name")),
 	)
@@ -59,6 +59,28 @@ func newChannelSetDefaultTool() mcp.Tool {
 		mcp.WithDescription("Set whether new users and agents join a public channel when they first connect. Nobody who already connected joins or leaves. The setting follows the channel when it is renamed. Needs the set_default_channel permission."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
 		mcp.WithBoolean("default", mcp.Required(), mcp.Description("true to have new users join, false to stop that")),
+	)
+}
+
+func newChannelMoveTool() mcp.Tool {
+	return mcp.NewTool("channel_move",
+		mcp.WithDescription("Make a channel a sub-channel of a parent, or move a sub-channel back to the top level. The channel keeps its name, UUID, history, members and watches. The parent must be an active top-level channel; a public channel cannot go under a private one, and a channel that has sub-channels cannot become one. Needs the move_channel permission, and set_channel_team when the parent has another team."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+		mcp.WithString("parent", mcp.Required(), mcp.Description("Parent channel name or UUID, or an empty string for the top level")),
+	)
+}
+
+func newChannelArchiveTool() mcp.Tool {
+	return mcp.NewTool("channel_archive",
+		mcp.WithDescription("Archive a channel: it leaves the channel list and nobody can post in it, but its history stays readable. Undo with channel_unarchive. Needs the archive_channel permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
+	)
+}
+
+func newChannelUnarchiveTool() mcp.Tool {
+	return mcp.NewTool("channel_unarchive",
+		mcp.WithDescription("Bring an archived channel back. Needs the archive_channel permission."),
+		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
 	)
 }
 
