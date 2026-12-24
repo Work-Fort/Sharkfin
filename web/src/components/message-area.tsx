@@ -9,6 +9,9 @@ import { isBotType } from '../lib/identity-type';
 import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
+import { MessageDrawer } from './message-drawer';
+import { watchLongPress } from '../lib/long-press';
+import { touchInput, watchTouchInput } from '../lib/touch-input';
 import { voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
 import { holdTargetOf } from '../lib/holds';
@@ -228,6 +231,54 @@ export function MessageArea(props: MessageAreaProps) {
     lastReaderInput = performance.now();
     if (isHolding()) endJump();
   }
+
+  /** The message whose drawer is or was last open; it keeps its contents while it slides out. */
+  const [drawerMessageId, setDrawerMessageId] = createSignal<number | null>(null);
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  const drawerMessage = createMemo(() => {
+    const id = drawerMessageId();
+    return id === null ? undefined : props.messages.find((m) => m.id === id);
+  });
+  let drawerRow: HTMLElement | null = null;
+
+  function openDrawer(row: HTMLElement) {
+    const id = Number(row.dataset.messageId);
+    if (!id || drawerRow) return;
+    drawerRow = row;
+    onOverlayOpenChange(true, row);
+    setDrawerMessageId(id);
+    setDrawerOpen(true);
+  }
+
+  function closeDrawer() {
+    if (!drawerRow) return;
+    const row = drawerRow;
+    drawerRow = null;
+    setDrawerOpen(false);
+    onOverlayOpenChange(false, row);
+  }
+
+  createEffect(
+    () => props.channel,
+    () => closeDrawer(),
+    { defer: true },
+  );
+  // The message went away, such as when a jump replaced the loaded ones.
+  createEffect(
+    () => drawerMessage() === undefined,
+    (gone) => {
+      if (gone) closeDrawer();
+    },
+  );
+
+  onSettled(() => {
+    const stopInput = watchTouchInput();
+    const stopLongPress = watchLongPress(messagesEl, '.sf-msg[data-message-id]', openDrawer);
+    return () => {
+      stopLongPress();
+      stopInput();
+    };
+  });
 
   function rowById(id: number): HTMLElement | null {
     return messagesEl?.querySelector<HTMLElement>(`.sf-msg[data-message-id="${id}"]`) ?? null;
@@ -671,6 +722,7 @@ export function MessageArea(props: MessageAreaProps) {
       <div
         class="sf-messages"
         data-image-size={imageSize()}
+        data-touch={touchInput() ? '' : undefined}
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;
@@ -887,6 +939,17 @@ export function MessageArea(props: MessageAreaProps) {
           </void-button>
         </div>
       </Show>
+      <MessageDrawer
+        open={drawerOpen()}
+        message={drawerMessage()}
+        channel={props.feedMode ? drawerMessage()?.channel : props.channel}
+        currentUsername={props.currentUsername}
+        canReact={props.canReact}
+        onToggleReaction={props.onToggleReaction}
+        onInsertReference={props.onInsertReference}
+        onViewInChannel={props.feedMode ? props.onNavigateDeepLink : undefined}
+        onClose={closeDrawer}
+      />
     </div>
   );
 }

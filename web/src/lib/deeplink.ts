@@ -300,6 +300,11 @@ export function parseReplyTo(metadata?: string | Record<string, unknown> | null)
   return normalizeReplyToTargets((obj as Record<string, unknown>).reply_to);
 }
 
+/** Replies are routed to someone other than the sender alone, so a sender-only reply is worth offering too. */
+export function repliesGoElsewhere(replyTo: string[], from: string): boolean {
+  return replyTo.length > 0 && !(replyTo.length === 1 && replyTo[0].toLowerCase() === from.toLowerCase());
+}
+
 /**
  * Formats a reply insert snippet (`@author #channel#seq`) for the composer.
  * With valid `replyTo` targets it mentions them instead (`@t1 @t2 #channel#seq`).

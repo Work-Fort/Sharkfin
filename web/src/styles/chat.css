@@ -458,8 +458,7 @@ void-list-item.sf-channel-item--child {
 }
 .sf-msg:hover,
 .sf-msg:focus-within,
-.sf-msg--picker-open,
-.sf-msg--touched {
+.sf-msg--picker-open {
   z-index: 4;
 }
 .sf-msg__actions-col {
@@ -499,17 +498,47 @@ void-list-item.sf-channel-item--child {
 /* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
 .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
-.sf-msg--picker-open .sf-msg__actions,
-.sf-msg--touched .sf-msg__actions {
+.sf-msg--picker-open .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
 }
-/* A touch leaves :hover behind on what it pressed. */
-@media (hover: none) {
-  .sf-msg:has([data-question-state='waiting']):not(.sf-msg--picker-open, .sf-msg--touched):hover .sf-msg__actions {
-    opacity: 0;
-    pointer-events: none;
-  }
+/* A finger has no bar: a tap or a scroll leaves :hover and focus behind, and the bar would cover the messages. A long
+   press opens the drawer instead (#sharkfin#2513). By the input in use, not the screen: see touch-input.ts. */
+.sf-messages[data-touch] .sf-msg:not(.sf-msg--picker-open) .sf-msg__actions {
+  visibility: hidden;
+}
+/* The long press is ours: no text selection or link preview under it. Fields and what opens over the list keep theirs
+   (WebKit doesn't let anyone type in a field that can't be selected). */
+.sf-messages[data-touch] .sf-msg {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sf-messages[data-touch] .sf-msg :is(
+  input, textarea, [contenteditable], void-input, void-textarea, dialog, void-dialog, void-lightbox-content, void-popover-content
+) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Message drawer: reactions, actions and info of the message a finger rested on. */
+.sf-msg-drawer::part(surface) {
+  height: min(32rem, 75dvh);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.sf-msg-drawer__picker {
+  width: 100%;
+}
+.sf-msg-drawer__actions {
+  display: flex;
+  flex-direction: column;
+}
+.sf-msg-drawer__actions void-button {
+  --void-button-height: var(--void-hit-target, 2.75rem);
+  width: 100%;
+  min-height: var(--void-hit-target, 2.75rem);
+  justify-content: flex-start;
 }
 .sf-msg--bot {
   background-color: color-mix(in srgb, var(--void-color-info) 10%, transparent);
@@ -1468,8 +1497,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-msg:hover .sf-msg__actions-col,
   .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
-  .sf-msg--picker-open .sf-msg__actions-col,
-  .sf-msg--touched .sf-msg__actions-col {
+  .sf-msg--picker-open .sf-msg__actions-col {
     display: flex;
   }
 
