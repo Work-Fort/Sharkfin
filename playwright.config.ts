@@ -21,7 +21,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
-  reporter: process.env.CI ? 'github' : 'html',
+  // Below the time limits of the web-e2e step and job in ci.yaml, so a hung run still reports and
+  // uploads its results. A normal run takes 35 to 40 minutes.
+  globalTimeout: process.env.CI ? 55 * 60_000 : undefined,
+  // 'list' logs each test as it ends, which shows where a hung run stopped.
+  reporter: process.env.CI ? [['list'], ['github']] : 'html',
   use: {
     trace: 'on-first-retry',
   },
