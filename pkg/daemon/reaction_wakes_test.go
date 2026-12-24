@@ -93,12 +93,29 @@ func (f *reactionWakeFixture) setMode(t *testing.T, body string, wantStatus int)
 	return string(buf[:n])
 }
 
+// latestReaction returns the ID of the last reaction added.
+func (f *reactionWakeFixture) latestReaction(t *testing.T) int64 {
+	t.Helper()
+	id, err := f.store.LatestReactionID()
+	require.NoError(t, err)
+	return id
+}
+
 // readFrames splits a stream's frames into reaction frames, the last cursor
-// and the ids of all other notifications.
-func readFrames(t *testing.T, s *notifStream) (reactions []map[string]any, cursor int64, others []string) {
+// and the ids of all other notifications. It waits until a reaction or cursor
+// frame shows that the stream has handled the reaction upTo, and then until no
+// frame arrives for a short while. upTo is -1 when no such frame is expected.
+// A new stream sends its first cursor once it is ready for live reactions.
+func readFrames(t *testing.T, s *notifStream, upTo int64) (reactions []map[string]any, cursor int64, others []string) {
 	t.Helper()
 	cursor = -1
+	passed := int64(-1)
+	deadline := time.After(10 * time.Second)
 	for {
+		var quiet <-chan time.Time
+		if passed >= upTo {
+			quiet = time.After(250 * time.Millisecond)
+		}
 		select {
 		case raw, ok := <-s.frames:
 			if !ok {
@@ -110,13 +127,17 @@ func readFrames(t *testing.T, s *notifStream) (reactions []map[string]any, curso
 			switch {
 			case m["type"] == "reaction_cursor":
 				cursor = int64(m["reaction_id"].(float64))
+				passed = max(passed, cursor)
 			case meta["kind"] == "reaction":
 				reactions = append(reactions, m)
+				passed = max(passed, int64(meta["reaction_id"].(float64)))
 			default:
 				others = append(others, fmt.Sprint(m["id"]))
 			}
-		case <-time.After(250 * time.Millisecond):
+		case <-quiet:
 			return
+		case <-deadline:
+			t.Fatalf("the stream did not get to reaction %d, only to %d", upTo, passed)
 		}
 	}
 }
@@ -142,13 +163,14 @@ func TestReactionWakes_OptedInMessageWakesAuthor(t *testing.T) {
 	theirs := f.post(t, f.dev, f.peer, "peer", watchReactionsMeta)
 
 	s := dialNotif(t, f.srv, "?include_reactions=1")
+	readFrames(t, s, 0)
 	for _, id := range []int64{plain, falsy, theirs, opted} {
 		f.react(t, f.kaz, id, "👍", "add")
 	}
+	last := f.latestReaction(t)
 	f.react(t, f.peer, opted, "👍", "add") // agents never wake anyone
-	f.react(t, f.kaz, opted, "👍", "remove")
 
-	got, _, others := readFrames(t, s)
+	got, _, others := readFrames(t, s, last)
 	require.Empty(t, others)
 	require.Equal(t, []string{target(opted, "👍")}, reactionTargets(got))
 	n := got[0]
@@ -161,6 +183,13 @@ func TestReactionWakes_OptedInMessageWakesAuthor(t *testing.T) {
 	require.EqualValues(t, 2, meta["target_seq"])
 	require.Equal(t, "Ready to ship? Say yes", meta["target_excerpt"])
 	require.Len(t, meta, 6)
+
+	// Removed only now: the stream reads reactions from the store after the
+	// event, so one that is removed at once may be gone before it wakes anyone.
+	f.react(t, f.kaz, opted, "👍", "remove")
+	got, _, others = readFrames(t, s, -1)
+	require.Empty(t, got)
+	require.Empty(t, others)
 }
 
 func TestReactionWakes_OnlyWhenAsked(t *testing.T) {
@@ -172,7 +201,7 @@ func TestReactionWakes_OnlyWhenAsked(t *testing.T) {
 	f.react(t, f.kaz, opted, "👍", "add")
 	f.react(t, f.peer, own, "👍", "add")
 	for _, s := range []*notifStream{old, person} {
-		got, cursor, others := readFrames(t, s)
+		got, cursor, others := readFrames(t, s, -1)
 		require.Empty(t, got)
 		require.Empty(t, others)
 		require.EqualValues(t, -1, cursor)
@@ -188,11 +217,12 @@ func TestReactionWakes_Modes(t *testing.T) {
 	opsOpted := f.post(t, ops, f.bot, "ops", watchReactionsMeta)
 
 	s := dialNotif(t, f.srv, "?include_reactions=1")
+	readFrames(t, s, 0)
 	round := func(emoji string) []string {
 		for _, id := range []int64{plain, opted, opsOpted} {
 			f.react(t, f.kaz, id, emoji, "add")
 		}
-		got, _, _ := readFrames(t, s)
+		got, _, _ := readFrames(t, s, f.latestReaction(t))
 		return reactionTargets(got)
 	}
 
@@ -224,7 +254,7 @@ func TestReactionWakes_CursorReplay(t *testing.T) {
 
 	// No cursor yet: nothing is replayed, and the stream says where to resume.
 	s := dialNotif(t, f.srv, "?include_reactions=1")
-	got, cursor, _ := readFrames(t, s)
+	got, cursor, _ := readFrames(t, s, f.latestReaction(t))
 	require.Empty(t, got)
 	require.EqualValues(t, 1, cursor)
 	s.Close()
@@ -236,7 +266,7 @@ func TestReactionWakes_CursorReplay(t *testing.T) {
 	f.post(t, f.dev, f.peer, "hello", "")
 
 	s = dialNotif(t, f.srv, fmt.Sprintf("?include_reactions=1&since=%d&since_reaction_id=%d", opted, cursor))
-	got, cursor, others := readFrames(t, s)
+	got, cursor, others := readFrames(t, s, f.latestReaction(t))
 	require.Equal(t, []string{target(opted, "👍")}, reactionTargets(got))
 	require.Len(t, others, 1)
 	require.EqualValues(t, 4, cursor, "the cursor also passes reactions that don't wake")
@@ -245,23 +275,23 @@ func TestReactionWakes_CursorReplay(t *testing.T) {
 	// Resuming there repeats nothing, even after the mode is widened.
 	f.setMode(t, `{"mode":"all"}`, 200)
 	s = dialNotif(t, f.srv, fmt.Sprintf("?include_reactions=1&since_reaction_id=%d", cursor))
-	got, _, _ = readFrames(t, s)
+	got, _, _ = readFrames(t, s, f.latestReaction(t))
 	require.Empty(t, got)
 	s.Close()
 
 	// ?since= alone replays messages only.
 	s = dialNotif(t, f.srv, "?include_reactions=1&since=0")
-	got, _, others = readFrames(t, s)
+	got, _, others = readFrames(t, s, f.latestReaction(t))
 	require.Empty(t, got)
 	require.Len(t, others, 1)
 	s.Close()
 
 	// A cursor from another database (a restore) is corrected.
 	s = dialNotif(t, f.srv, "?include_reactions=1&since_reaction_id=9999")
-	_, cursor, _ = readFrames(t, s)
+	_, cursor, _ = readFrames(t, s, f.latestReaction(t))
 	require.EqualValues(t, 4, cursor)
 	f.react(t, f.kaz, plain, "👍", "add")
-	got, _, _ = readFrames(t, s)
+	got, _, _ = readFrames(t, s, f.latestReaction(t))
 	require.Equal(t, []string{target(plain, "👍")}, reactionTargets(got))
 }
 
@@ -275,7 +305,7 @@ func TestReactionWakes_ReplayBeyondOnePage(t *testing.T) {
 		want = append(want, target(id, "👍"))
 	}
 	s := dialNotif(t, f.srv, "?include_reactions=1&since_reaction_id=0")
-	got, _, _ := readFrames(t, s)
+	got, _, _ := readFrames(t, s, f.latestReaction(t))
 	require.Equal(t, want, reactionTargets(got))
 }
 
@@ -288,6 +318,7 @@ func TestReactionWakes_NeedsReadAccess(t *testing.T) {
 	open, err := f.store.CreateChannel("open", true, []string{f.kaz.ID}, "channel")
 	require.NoError(t, err)
 	s := dialNotif(t, f.srv, "?include_reactions=1")
+	readFrames(t, s, 0)
 	want := []string{}
 	for _, ch := range []int64{joined, left, open} {
 		id := f.post(t, ch, f.bot, "hi", watchReactionsMeta)
@@ -296,7 +327,7 @@ func TestReactionWakes_NeedsReadAccess(t *testing.T) {
 			want = append(want, target(id, "👍"))
 		}
 	}
-	got, _, _ := readFrames(t, s)
+	got, _, _ := readFrames(t, s, f.latestReaction(t))
 	require.Equal(t, want, reactionTargets(got))
 	f.setMode(t, `{"mode":"all","channel":"left"}`, 403)
 }
@@ -307,19 +338,23 @@ func TestReactionWakes_ClaimedHandle(t *testing.T) {
 	f := newReactionWakeFixture(t)
 	const meta = `{"watch_reactions":true,"reply_to":["proj"]}`
 	byPeer := f.post(t, f.dev, f.peer, "handed over", meta)
+	own := f.post(t, f.dev, f.bot, "own", "")
 	byKaz := f.post(t, f.dev, f.kaz, "from a person", meta)
 	_, err := f.store.CreateMentionGroupWithMode("proj", f.kaz.ID, domain.MentionGroupModeExclusive)
 	require.NoError(t, err)
 	s := dialNotif(t, f.srv, "?include_reactions=1")
+	readFrames(t, s, 0)
 	f.react(t, f.kaz, byPeer, "👀", "add")
-	got, _, _ := readFrames(t, s)
+	f.react(t, f.kaz, own, "👀", "add") // moves the cursor past the one before
+	got, _, _ := readFrames(t, s, f.latestReaction(t))
 	require.Empty(t, got, "bot doesn't hold the handle")
 
 	_, _, err = f.store.ClaimHandle("proj", f.bot.ID)
 	require.NoError(t, err)
 	f.react(t, f.kaz, byPeer, "👍", "add")
+	last := f.latestReaction(t)
 	f.react(t, f.kaz, byKaz, "👍", "add")
-	got, _, _ = readFrames(t, s)
+	got, _, _ = readFrames(t, s, last)
 	require.Equal(t, []string{target(byPeer, "👍")}, reactionTargets(got))
 }
 
@@ -457,12 +492,12 @@ func TestReactionWakes_LiveReadFailsOnce(t *testing.T) {
 			require.NoError(t, err)
 			msg := f.post(t, priv, f.bot, "Ship it?", watchReactionsMeta)
 			s := dialNotif(t, f.srv, "?include_reactions=1")
-			_, cursor, _ := readFrames(t, s)
+			_, cursor, _ := readFrames(t, s, f.latestReaction(t))
 			require.EqualValues(t, 0, cursor)
 
 			flaky.set(method, 1)
 			f.react(t, f.kaz, msg, "👍", "add")
-			got, _, _ := readFrames(t, s)
+			got, _, _ := readFrames(t, s, f.latestReaction(t))
 			require.Zero(t, flaky.left(method), "the read failed")
 			require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 		})
@@ -476,7 +511,7 @@ func TestReactionWakes_ReplayReadFailsOnce(t *testing.T) {
 
 	flaky.set("ListReactionWakes", 1)
 	s := dialNotif(t, f.srv, "?include_reactions=1&since_reaction_id=0")
-	got, cursor, _ := readFrames(t, s)
+	got, cursor, _ := readFrames(t, s, f.latestReaction(t))
 	require.Zero(t, flaky.left("ListReactionWakes"), "the read failed")
 	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 	require.EqualValues(t, 1, cursor)
@@ -488,7 +523,7 @@ func TestReactionWakes_ClosesWhenReadsKeepFailing(t *testing.T) {
 	f, flaky := newFlakyReactionWakeFixture(t)
 	msg := f.post(t, f.dev, f.bot, "Ship it?", watchReactionsMeta)
 	s := dialNotif(t, f.srv, "?include_reactions=1")
-	_, cursor, _ := readFrames(t, s)
+	_, cursor, _ := readFrames(t, s, f.latestReaction(t))
 
 	flaky.set("ListReactionWakes", 1000)
 	f.react(t, f.kaz, msg, "👍", "add")
@@ -501,6 +536,6 @@ func TestReactionWakes_ClosesWhenReadsKeepFailing(t *testing.T) {
 
 	flaky.set("ListReactionWakes", 0)
 	s = dialNotif(t, f.srv, fmt.Sprintf("?include_reactions=1&since_reaction_id=%d", cursor))
-	got, _, _ := readFrames(t, s)
+	got, _, _ := readFrames(t, s, f.latestReaction(t))
 	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 }
