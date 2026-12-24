@@ -187,11 +187,24 @@ func (s *Store) GetMessageByID(messageID int64) (*domain.Message, error) {
 // AddReaction adds an emoji reaction by identityID to messageID.
 // Returns true if a new reaction was inserted, or false if it already existed.
 func (s *Store) AddReaction(messageID int64, identityID string, emoji string) (bool, error) {
-	res, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("add reaction: %w", err)
+	}
+	defer tx.Rollback()
+	// One at a time, so that reaction IDs become visible in order and no
+	// watcher resumes past one that is still being committed.
+	if _, err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('sharkfin.message_reactions'))"); err != nil {
+		return false, fmt.Errorf("add reaction: %w", err)
+	}
+	res, err := tx.Exec(
 		"INSERT INTO message_reactions (message_id, identity_id, emoji) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
 		messageID, identityID, emoji,
 	)
 	if err != nil {
+		return false, fmt.Errorf("add reaction: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("add reaction: %w", err)
 	}
 	rows, err := res.RowsAffected()

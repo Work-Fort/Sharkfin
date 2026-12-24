@@ -145,6 +145,14 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		defer readSub.Close()
 	}
 
+	wantReactions := isTrueParam(r, "include_reactions")
+	var reactionCh <-chan domain.Event
+	if wantReactions {
+		reactionSub := h.hub.bus.Subscribe(domain.EventReactionAdded)
+		defer reactionSub.Close()
+		reactionCh = reactionSub.Events()
+	}
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -283,6 +291,21 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		return true
 	}
 
+	var reactions *reactionStream
+	if wantReactions {
+		reactions = &reactionStream{
+			h: h, caller: caller, identityID: identityID,
+			paused: func() bool { return effectiveMode() == domain.NotifyModeNone },
+			write: func(data []byte) error {
+				conn.SetWriteDeadline(time.Now().Add(pingInterval))
+				return conn.WriteMessage(websocket.TextMessage, data)
+			},
+		}
+		if err := reactions.start(r); err != nil {
+			return
+		}
+	}
+
 	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
 	if hasSince {
 		missed, err := h.store.GetMessagesSince(identityID, sinceID, 200)
@@ -352,6 +375,12 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		}
 	}
 
+	if reactions != nil {
+		if err := reactions.replay(); err != nil {
+			return
+		}
+	}
+
 	// Catch-up dismiss frames: notifications a client already holds (including
 	// ones older than ?since=) may have been read while it was disconnected.
 	if wantDismiss {
@@ -412,6 +441,15 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				return
 			}
 
+		case _, ok := <-reactionCh:
+			if !ok {
+				reactionCh = nil
+				continue
+			}
+			if err := reactions.drain(); err != nil {
+				return
+			}
+
 		case msgID := <-dueCh:
 			p, ok := pending[msgID]
 			if !ok {
@@ -460,6 +498,11 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			return
 		}
 	}
+}
+
+func isTrueParam(r *http.Request, name string) bool {
+	v := r.URL.Query().Get(name)
+	return v == "true" || v == "1"
 }
 
 func parseSinceID(r *http.Request) (int64, bool) {

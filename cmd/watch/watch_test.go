@@ -38,7 +38,7 @@ func TestBuildWatchURL(t *testing.T) {
 			useTLS: false,
 			since:  -1,
 			has:    false,
-			want:   "ws://127.0.0.1:16000/notifications/subscribe?full_body=true&ping_interval=1m0s&pong_timeout=2m30s",
+			want:   "ws://127.0.0.1:16000/notifications/subscribe?full_body=true&include_reactions=1&ping_interval=1m0s&pong_timeout=2m30s",
 		},
 		{
 			name:   "bare host with mTLS and since zero",
@@ -46,7 +46,7 @@ func TestBuildWatchURL(t *testing.T) {
 			useTLS: true,
 			since:  0,
 			has:    true,
-			want:   "wss://127.0.0.1:16443/notifications/subscribe?full_body=true&ping_interval=1m0s&pong_timeout=2m30s&since=0",
+			want:   "wss://127.0.0.1:16443/notifications/subscribe?full_body=true&include_reactions=1&ping_interval=1m0s&pong_timeout=2m30s&since=0",
 		},
 		{
 			name:   "https url converts to wss with since",
@@ -54,14 +54,14 @@ func TestBuildWatchURL(t *testing.T) {
 			useTLS: true,
 			since:  42,
 			has:    true,
-			want:   "wss://chat.example.com/subpath/notifications/subscribe?full_body=true&ping_interval=1m0s&pong_timeout=2m30s&since=42",
+			want:   "wss://chat.example.com/subpath/notifications/subscribe?full_body=true&include_reactions=1&ping_interval=1m0s&pong_timeout=2m30s&since=42",
 		},
 		{
 			name:   "http url converts to ws",
 			addr:   "http://localhost:8080",
 			useTLS: false,
 			has:    false,
-			want:   "ws://localhost:8080/notifications/subscribe?full_body=true&ping_interval=1m0s&pong_timeout=2m30s",
+			want:   "ws://localhost:8080/notifications/subscribe?full_body=true&include_reactions=1&ping_interval=1m0s&pong_timeout=2m30s",
 		},
 		{
 			name:    "empty addr errors",
@@ -72,7 +72,7 @@ func TestBuildWatchURL(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := buildWatchURL(tc.addr, tc.useTLS, tc.since, tc.has, 60*time.Second, 150*time.Second)
+			got, err := buildWatchURL(tc.addr, tc.useTLS, watchCursor{messageID: tc.since, hasMessage: tc.has}, 60*time.Second, 150*time.Second)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("expected error, got nil")
@@ -175,26 +175,26 @@ func TestCursorLoadSave(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sub", "watch.cursor")
 
-	_, ok, err := loadCursor(path)
-	if err != nil || ok {
-		t.Fatalf("expected missing cursor, got ok=%v err=%v", ok, err)
+	cur, err := loadCursor(path)
+	require.NoError(t, err)
+	require.Zero(t, cur)
+
+	for _, want := range []watchCursor{
+		{messageID: 42, hasMessage: true},
+		{messageID: 99, hasMessage: true, reactionID: 3, hasReaction: true},
+		{reactionID: 0, hasReaction: true},
+	} {
+		require.NoError(t, saveCursor(path, want))
+		cur, err = loadCursor(path)
+		require.NoError(t, err)
+		require.Equal(t, want, cur)
 	}
 
-	if err := saveCursor(path, 42); err != nil {
-		t.Fatalf("save cursor: %v", err)
-	}
-	id, ok, err := loadCursor(path)
-	if err != nil || !ok || id != 42 {
-		t.Fatalf("load cursor: got id=%d ok=%v err=%v", id, ok, err)
-	}
-
-	if err := saveCursor(path, 99); err != nil {
-		t.Fatalf("overwrite cursor: %v", err)
-	}
-	id, ok, err = loadCursor(path)
-	if err != nil || !ok || id != 99 {
-		t.Fatalf("reload cursor: got id=%d ok=%v err=%v", id, ok, err)
-	}
+	// Files from before reactions hold only the message ID.
+	require.NoError(t, os.WriteFile(path, []byte("7\n"), 0o600))
+	cur, err = loadCursor(path)
+	require.NoError(t, err)
+	require.Equal(t, watchCursor{messageID: 7, hasMessage: true}, cur)
 }
 
 func TestWatchCredentialsFileAndJoin(t *testing.T) {
@@ -754,10 +754,9 @@ func TestWatchBinaryUpdateExecMode(t *testing.T) {
 	require.Equal(t, []string{"sharkfin", "watch", "--once", "--since", "55"}, gotArgv)
 	require.Contains(t, gotEnvv, fmt.Sprintf("%s=%d", reexecEnvVar, now.Unix()))
 
-	saved, ok, err := loadCursor(statePath)
+	saved, err := loadCursor(statePath)
 	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, int64(55), saved)
+	require.Equal(t, watchCursor{messageID: 55, hasMessage: true}, saved)
 
 	// Verify cooldown suppresses re-exec when re-exec happened recently.
 	var cooldownExec atomic.Int32
@@ -772,7 +771,7 @@ func TestWatchBinaryUpdateExecMode(t *testing.T) {
 			cooldownExec.Add(1)
 			return nil
 		},
-	}, binPath, 55, true, "", "binary updated")
+	}, binPath, watchCursor{messageID: 55, hasMessage: true}, "", "binary updated")
 	require.ErrorIs(t, err, errReexecCooldown)
 	require.Equal(t, int32(0), cooldownExec.Load())
 	require.Contains(t, coolErr.String(), "cooldown")
@@ -822,10 +821,9 @@ func TestWatchBinaryUpdateExitMode(t *testing.T) {
 	require.Equal(t, UpdateExitCode, ec.ExitCode())
 	require.Contains(t, errOut.String(), "exiting with code 75")
 
-	saved, ok, loadErr := loadCursor(statePath)
+	saved, loadErr := loadCursor(statePath)
 	require.NoError(t, loadErr)
-	require.True(t, ok)
-	require.Equal(t, int64(77), saved)
+	require.Equal(t, watchCursor{messageID: 77, hasMessage: true}, saved)
 }
 
 func TestWatchTLSUnknownAuthorityTriggersReexec(t *testing.T) {

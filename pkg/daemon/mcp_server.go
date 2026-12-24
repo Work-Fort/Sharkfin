@@ -554,7 +554,13 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return nil, err
 	}
-	metadata, err := domain.StampSenderMetadata(optionalString(req, "metadata"), sender.Metadata)
+	metadata := optionalString(req, "metadata")
+	if req.GetBool("watch_reactions", false) {
+		if metadata, err = domain.WithWatchReactions(metadata); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+	}
+	metadata, err = domain.StampSenderMetadata(metadata, sender.Metadata)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
