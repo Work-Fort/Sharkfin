@@ -5,23 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
-
-type readCursorResp struct {
-	Username          string `json:"username"`
-	DisplayName       string `json:"display_name,omitempty"`
-	Type              string `json:"type"`
-	LastReadMessageID int64  `json:"last_read_message_id"`
-	UpdatedAt         string `json:"updated_at,omitempty"`
-}
-
-type channelReadCursorsResp struct {
-	Channel         string           `json:"channel"`
-	ChannelUUID     string           `json:"channel_uuid,omitempty"`
-	LatestMessageID int64            `json:"latest_message_id"`
-	Cursors         []readCursorResp `json:"cursors"`
-}
 
 func markReadAndBroadcast(
 	store domain.Store,
@@ -74,7 +61,7 @@ func markReadAndBroadcast(
 	return nil
 }
 
-func buildChannelReadCursors(store domain.Store, ch *domain.Channel) (*channelReadCursorsResp, error) {
+func buildChannelReadCursors(store domain.Store, ch *domain.Channel) (*sharkfinv1.ListReadCursorsResponse, error) {
 	latestID, err := store.GetLatestMessageID(ch.ID)
 	if err != nil {
 		return nil, fmt.Errorf("get latest message id: %w", err)
@@ -83,24 +70,24 @@ func buildChannelReadCursors(store domain.Store, ch *domain.Channel) (*channelRe
 	if err != nil {
 		return nil, fmt.Errorf("get channel read cursors: %w", err)
 	}
-	out := make([]readCursorResp, 0, len(cursors))
+	out := make([]*sharkfinv1.ReadCursor, 0, len(cursors))
 	for _, rc := range cursors {
 		var updatedAt string
 		if !rc.UpdatedAt.IsZero() {
 			updatedAt = rc.UpdatedAt.UTC().Format(time.RFC3339)
 		}
-		out = append(out, readCursorResp{
+		out = append(out, &sharkfinv1.ReadCursor{
 			Username:          rc.Username,
 			DisplayName:       rc.DisplayName,
 			Type:              rc.Type,
-			LastReadMessageID: rc.LastReadMessageID,
+			LastReadMessageId: rc.LastReadMessageID,
 			UpdatedAt:         updatedAt,
 		})
 	}
-	return &channelReadCursorsResp{
+	return &sharkfinv1.ListReadCursorsResponse{
 		Channel:         ch.Name,
-		ChannelUUID:     ch.UUID,
-		LatestMessageID: latestID,
+		ChannelUuid:     ch.UUID,
+		LatestMessageId: latestID,
 		Cursors:         out,
 	}, nil
 }

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
@@ -14,35 +16,15 @@ import (
 
 const permMoveChannel = "move_channel"
 
-// moveChannelRequest is the request of channel_move. It moves to
-// workfort.sharkfin.v1 once a Proto release has it.
-type moveChannelRequest struct {
-	Channel string `json:"channel"`
-	// Parent is the new parent's name or UUID, or "" for the top level. It is
-	// required, so that a forgotten parent never moves a channel.
-	Parent *string `json:"parent"`
-}
-
-type channelMoveResult struct {
-	ID          int64  `json:"id"`
-	UUID        string `json:"uuid"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name,omitempty"`
-	Public      bool   `json:"public"`
-	ParentID    *int64 `json:"parent_id,omitempty"`
-	ParentUUID  string `json:"parent_uuid,omitempty"`
-	ParentName  string `json:"parent_name,omitempty"`
-}
-
-func newChannelMoveResult(ch *domain.Channel) *channelMoveResult {
-	return &channelMoveResult{
-		ID:          ch.ID,
-		UUID:        ch.UUID,
+func newChannelMoveResult(ch *domain.Channel) *sharkfinv1.MoveChannelResponse {
+	return &sharkfinv1.MoveChannelResponse{
+		Id:          ch.ID,
+		Uuid:        ch.UUID,
 		Name:        ch.Name,
 		DisplayName: ch.DisplayName,
 		Public:      ch.Public,
-		ParentID:    ch.ParentID,
-		ParentUUID:  ch.ParentUUID,
+		ParentId:    ch.ParentID,
+		ParentUuid:  ch.ParentUUID,
 		ParentName:  ch.ParentName,
 	}
 }
@@ -60,7 +42,7 @@ func executeChannelMove(
 	username string,
 	channelRef string,
 	parentRef *string,
-) (*channelMoveResult, error) {
+) (*sharkfinv1.MoveChannelResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}

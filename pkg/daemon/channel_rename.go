@@ -7,27 +7,12 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-type channelRenameResult struct {
-	ID      int64  `json:"id"`
-	UUID    string `json:"uuid"`
-	OldName string `json:"old_name"`
-	NewName string `json:"new_name"`
-	Public  bool   `json:"public"`
-	// SubChannels are the sub-channels renamed along with the channel.
-	SubChannels []subChannelRename `json:"sub_channels,omitempty"`
-}
-
-type subChannelRename struct {
-	ID      int64  `json:"id"`
-	UUID    string `json:"uuid"`
-	OldName string `json:"old_name"`
-	NewName string `json:"new_name"`
-}
 
 type channelRenameError struct {
 	status  int
@@ -49,7 +34,7 @@ func executeChannelRename(
 	username string,
 	channelRef string,
 	rawNewName string,
-) (*channelRenameResult, error) {
+) (*sharkfinv1.RenameChannelResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -117,16 +102,16 @@ func executeChannelRename(
 		}
 	}
 
-	res := &channelRenameResult{
-		ID:      ch.ID,
-		UUID:    ch.UUID,
+	res := &sharkfinv1.RenameChannelResponse{
+		Id:      ch.ID,
+		Uuid:    ch.UUID,
 		OldName: ch.Name,
 		NewName: newName,
 		Public:  ch.Public,
 	}
 	for _, r := range renames {
 		if r.ID != ch.ID {
-			res.SubChannels = append(res.SubChannels, subChannelRename{ID: r.ID, UUID: r.UUID, OldName: r.OldName, NewName: r.NewName})
+			res.SubChannels = append(res.SubChannels, &sharkfinv1.RenamedSubChannel{Id: r.ID, Uuid: r.UUID, OldName: r.OldName, NewName: r.NewName})
 		}
 	}
 	return res, nil

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -32,8 +33,8 @@ type promptFixture struct {
 	authOf             func(*domain.Identity) auth.Identity
 	mux                *http.ServeMux
 	doReq              func(who *domain.Identity, method, target, body string) *httptest.ResponseRecorder
-	ask                func(req askRequest) *askResult
-	answer             func(who *domain.Identity, msgID int64, choices []string, other *string) (*answerResult, int, error)
+	ask                func(req askRequest) *sharkfinv1.AskQuestionResponse
+	answer             func(who *domain.Identity, msgID int64, choices []string, other *string) (*sharkfinv1.AnswerQuestionResponse, int, error)
 	defaultQuestionReq askRequest
 }
 
@@ -71,13 +72,13 @@ func newPromptFixture(t *testing.T) *promptFixture {
 			{ID: "A", Label: "Beside Send"}, {ID: "B", Label: "Inside a + menu"}, {Label: "Only while typing"},
 		},
 	}
-	f.ask = func(req askRequest) *askResult {
+	f.ask = func(req askRequest) *sharkfinv1.AskQuestionResponse {
 		t.Helper()
 		res, status, err := f.svc.Ask(f.authOf(f.asker), f.asker, req)
 		require.NoError(t, err, "status %d", status)
 		return res
 	}
-	f.answer = func(who *domain.Identity, msgID int64, choices []string, other *string) (*answerResult, int, error) {
+	f.answer = func(who *domain.Identity, msgID int64, choices []string, other *string) (*sharkfinv1.AnswerQuestionResponse, int, error) {
 		return f.svc.Answer(f.authOf(who), who, answerRequest{MessageID: msgID, Choices: choices, OtherText: other})
 	}
 
@@ -107,9 +108,9 @@ func TestPrompt_AskBuildsBodyAndCard(t *testing.T) {
 	req.Other = true
 	res := f.ask(req)
 	require.Equal(t, "design", res.Channel)
-	require.Equal(t, "C", res.Prompt.Options[2].ID)
+	require.Equal(t, "C", res.Prompt.Options[2].Id)
 
-	msg, err := f.store.GetMessageByID(res.ID)
+	msg, err := f.store.GetMessageByID(res.Id)
 	require.NoError(t, err)
 	// Older clients only show the text: it must read as the full question.
 	require.Equal(t, "@kazw Where should the emoji button go?\n- A: Beside Send\n- B: Inside a + menu\n- C: Only while typing\n- Other: free text answer", msg.Body)
@@ -180,15 +181,15 @@ func TestPrompt_AnswerRefusals(t *testing.T) {
 		status  int
 		is      error
 	}{
-		{"not listed in for", f.bob, q.ID, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
-		{"agent with empty for", f.agent, open.ID, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
-		{"service with empty for", f.svcAcct, open.ID, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
-		{"unknown option", f.kaz, q.ID, []string{"Z"}, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
-		{"two choices without multi", f.kaz, q.ID, []string{"A", "B"}, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
-		{"free text without other", f.kaz, q.ID, nil, strp("somewhere else"), http.StatusBadRequest, domain.ErrInvalidAnswer},
-		{"no choice", f.kaz, q.ID, nil, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
+		{"not listed in for", f.bob, q.Id, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
+		{"agent with empty for", f.agent, open.Id, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
+		{"service with empty for", f.svcAcct, open.Id, []string{"A"}, nil, http.StatusForbidden, domain.ErrPromptNotForYou},
+		{"unknown option", f.kaz, q.Id, []string{"Z"}, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
+		{"two choices without multi", f.kaz, q.Id, []string{"A", "B"}, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
+		{"free text without other", f.kaz, q.Id, nil, strp("somewhere else"), http.StatusBadRequest, domain.ErrInvalidAnswer},
+		{"no choice", f.kaz, q.Id, nil, nil, http.StatusBadRequest, domain.ErrInvalidAnswer},
 		{"not a question", f.kaz, plain, []string{"A"}, nil, http.StatusBadRequest, domain.ErrNotAPrompt},
-		{"no channel access", f.outsider, q.ID, []string{"A"}, nil, http.StatusForbidden, nil},
+		{"no channel access", f.outsider, q.Id, []string{"A"}, nil, http.StatusForbidden, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,7 +203,7 @@ func TestPrompt_AnswerRefusals(t *testing.T) {
 	}
 
 	// Nothing was stored by the refusals.
-	rs, err := f.store.ListPromptResponses(q.ID)
+	rs, err := f.store.ListPromptResponses(q.Id)
 	require.NoError(t, err)
 	require.Empty(t, rs)
 }
@@ -213,7 +214,7 @@ func TestPrompt_AnswerNoSendPermission(t *testing.T) {
 	require.NoError(t, f.store.CreateRole("mute"))
 	require.NoError(t, f.store.GrantPermission("mute", "history"))
 	require.NoError(t, f.store.SetUserRole("kazw", "mute"))
-	_, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	_, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.Error(t, err)
 	require.Equal(t, http.StatusForbidden, status)
 }
@@ -225,7 +226,7 @@ func TestPrompt_AnswerArchived(t *testing.T) {
 	q := f.ask(req)
 	_, err := f.store.SetChannelArchived(f.archID, true, "asker")
 	require.NoError(t, err)
-	_, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	_, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.ErrorIs(t, err, domain.ErrChannelArchived)
 	require.Equal(t, http.StatusConflict, status)
 }
@@ -236,7 +237,7 @@ func TestPrompt_AnswerPostsMessageMentioningAsker(t *testing.T) {
 	sub := f.hub.bus.Subscribe(domain.EventMessageNew, domain.EventPromptResponded)
 	defer sub.Close()
 
-	res, status, err := f.answer(f.kaz, q.ID, []string{"b"}, nil)
+	res, status, err := f.answer(f.kaz, q.Id, []string{"b"}, nil)
 	require.NoError(t, err, "status %d", status)
 	require.Equal(t, "B - Inside a + menu", res.Summary)
 	require.Equal(t, []string{"B"}, res.Response.Choices)
@@ -264,7 +265,7 @@ func TestPrompt_AnswerPostsMessageMentioningAsker(t *testing.T) {
 	require.Equal(t, want, gotMsg.Body)
 	require.Contains(t, gotMsg.MentionIdentityIDs, f.asker.ID)
 	require.Nil(t, gotMsg.ThreadID)
-	require.Equal(t, q.ID, gotResp.MessageID)
+	require.Equal(t, q.Id, gotResp.MessageID)
 
 	// The asker's unread mentions include the answer.
 	unread, err := f.store.GetUnreadMessages(f.asker.ID, &f.chID, true, nil)
@@ -273,7 +274,7 @@ func TestPrompt_AnswerPostsMessageMentioningAsker(t *testing.T) {
 	require.Equal(t, want, unread[len(unread)-1].Body)
 
 	// Answered: a second answer is a conflict.
-	_, status, err = f.answer(f.bob, q.ID, []string{"A"}, nil)
+	_, status, err = f.answer(f.bob, q.Id, []string{"A"}, nil)
 	require.ErrorIs(t, err, domain.ErrPromptAnswered)
 	require.Equal(t, http.StatusConflict, status)
 }
@@ -284,7 +285,7 @@ func TestPrompt_MultiAndOther(t *testing.T) {
 	req.Multi = true
 	req.Other = true
 	q := f.ask(req)
-	res, _, err := f.answer(f.kaz, q.ID, []string{"A", "C"}, strp("  and a menu  "))
+	res, _, err := f.answer(f.kaz, q.Id, []string{"A", "C"}, strp("  and a menu  "))
 	require.NoError(t, err)
 	require.Equal(t, "A - Beside Send, C - Only while typing, Other - and a menu", res.Summary)
 	require.Equal(t, "and a menu", *res.Response.OtherText)
@@ -300,7 +301,7 @@ func TestPrompt_ConcurrentAnswersOneWins(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, _, errs[i] = f.answer(people[i%2], q.ID, []string{"A"}, nil)
+			_, _, errs[i] = f.answer(people[i%2], q.Id, []string{"A"}, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -313,7 +314,7 @@ func TestPrompt_ConcurrentAnswersOneWins(t *testing.T) {
 		require.True(t, errors.Is(err, domain.ErrPromptAnswered), err.Error())
 	}
 	require.Equal(t, 1, ok)
-	rs, err := f.store.ListPromptResponses(q.ID)
+	rs, err := f.store.ListPromptResponses(q.Id)
 	require.NoError(t, err)
 	require.Len(t, rs, 1)
 	// Exactly one answer message was posted.
@@ -333,7 +334,7 @@ func TestPrompt_REST_HistoryAfterAnswer(t *testing.T) {
 	rec := f.doReq(f.asker, http.MethodPost, "/api/v1/channels/design/ask",
 		`{"question":"Pick one","options":[{"label":"Red"},{"label":"Blue"}],"for":["kazw"]}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var asked askResult
+	var asked sharkfinv1.AskQuestionResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &asked))
 
 	path := "/api/v1/channels/design/messages/" + strconv.FormatInt(asked.Seq, 10) + "/a2ui-respond"
@@ -341,7 +342,7 @@ func TestPrompt_REST_HistoryAfterAnswer(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	rec = f.doReq(f.kaz, http.MethodPost, path, `{"choices":["B"]}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	rec = f.doReq(f.kaz, http.MethodPost, "/api/v1/messages/"+strconv.FormatInt(asked.ID, 10)+"/a2ui-respond", `{"choices":["A"]}`)
+	rec = f.doReq(f.kaz, http.MethodPost, "/api/v1/messages/"+strconv.FormatInt(asked.Id, 10)+"/a2ui-respond", `{"choices":["A"]}`)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 
 	rec = f.doReq(f.kaz, http.MethodGet, "/api/v1/channels/design/messages", "")
@@ -354,7 +355,7 @@ func TestPrompt_REST_HistoryAfterAnswer(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &msgs))
 	var found bool
 	for _, m := range msgs {
-		if m.ID == asked.ID {
+		if m.ID == asked.Id {
 			found = true
 			require.Len(t, m.PromptResponses, 1)
 			require.Equal(t, []string{"B"}, m.PromptResponses[0].Choices)
@@ -380,7 +381,7 @@ func TestPrompt_PicturesLinkToOptions(t *testing.T) {
 	req.Options = []domain.PromptOption{{ID: "A", Label: "one", Image: ids[0]}, {ID: "B", Label: "two", Image: ids[1]}}
 	req.AttachmentIDs = ids
 	q := f.ask(req)
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Len(t, msg.Attachments, 2)
 	p, ok := domain.ParsePrompt(msg.Metadata)
@@ -418,7 +419,7 @@ func TestPrompt_SingleCutReviewWithPromptMedia(t *testing.T) {
 		Options: []domain.PromptOption{{Label: "Approve"}}, Other: true, OtherLabel: "Notes",
 		Media: ids[0], AttachmentIDs: ids,
 	})
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Equal(t, "@kazw Review this cut (media)\n- A: Approve\n- Notes: free text answer", msg.Body)
 	p, ok := domain.ParsePrompt(msg.Metadata)
@@ -427,7 +428,7 @@ func TestPrompt_SingleCutReviewWithPromptMedia(t *testing.T) {
 	require.Equal(t, "Notes", p.OtherLabel)
 	require.Contains(t, *msg.Metadata, `"label":"Notes"`)
 
-	res, status, err := f.answer(f.kaz, q.ID, nil, strp("tighten the intro"))
+	res, status, err := f.answer(f.kaz, q.Id, nil, strp("tighten the intro"))
 	require.NoError(t, err, "status %d", status)
 	require.Equal(t, "Notes - tighten the intro", res.Summary)
 }
@@ -440,7 +441,7 @@ func TestPrompt_OptionMediaAndRefusals(t *testing.T) {
 		Options:       []domain.PromptOption{{Label: "One", Media: ids[0]}, {Label: "Two", Image: ids[1]}},
 		AttachmentIDs: ids[:2],
 	})
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Contains(t, msg.Body, "- A: One (media)")
 	require.Contains(t, msg.Body, "- B: Two (picture)")
@@ -467,7 +468,7 @@ func TestPrompt_REST_MediaAndOtherLabel(t *testing.T) {
 	rec = f.doReq(f.asker, http.MethodPost, "/api/v1/channels/design/ask",
 		`{"question":"Review","options":[{"label":"Approve"}],"other":true,"other_label":"Notes"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var asked askResult
+	var asked sharkfinv1.AskQuestionResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &asked))
 	require.Equal(t, "Notes", asked.Prompt.OtherLabel)
 	require.Equal(t, "Review\n- A: Approve\n- Notes: free text answer", asked.Body)

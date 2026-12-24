@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -93,14 +94,14 @@ func TestSeq_REST_SendListGetAndReactions(t *testing.T) {
 		ids = append(ids, resp.ID)
 	}
 
-	list := func(q string) []restMessage {
+	list := func(q string) []*sharkfinv1.ChannelMessage {
 		rec := env.do(alice, http.MethodGet, "/api/v1/channels/dev/messages"+q, nil)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		var out []restMessage
+		var out []*sharkfinv1.ChannelMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
 		return out
 	}
-	seqs := func(ms []restMessage) []int64 {
+	seqs := func(ms []*sharkfinv1.ChannelMessage) []int64 {
 		var out []int64
 		for _, m := range ms {
 			out = append(out, m.Seq)
@@ -120,10 +121,10 @@ func TestSeq_REST_SendListGetAndReactions(t *testing.T) {
 
 	rec = env.do(alice, http.MethodGet, "/api/v1/channels/dev/messages/3", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
-	var one restMessage
+	var one sharkfinv1.ChannelMessage
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &one))
 	require.Equal(t, int64(3), one.Seq)
-	require.Equal(t, ids[2], one.ID)
+	require.Equal(t, ids[2], one.Id)
 	require.Equal(t, "dev", one.Channel)
 	require.Equal(t, http.StatusNotFound, env.do(alice, http.MethodGet, "/api/v1/channels/dev/messages/99", nil).Code)
 	require.Equal(t, http.StatusBadRequest, env.do(alice, http.MethodGet, "/api/v1/channels/dev/messages/0", nil).Code)
@@ -138,9 +139,9 @@ func TestSeq_REST_SendListGetAndReactions(t *testing.T) {
 	// Channel-scoped reactions.
 	rec = env.do(alice, http.MethodPost, "/api/v1/channels/dev/messages/2/reactions", map[string]any{"emoji": "+1"})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var rr reactionResult
+	var rr sharkfinv1.AddReactionResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rr))
-	require.Equal(t, ids[1], rr.MessageID)
+	require.Equal(t, ids[1], rr.MessageId)
 	require.Equal(t, int64(2), rr.Seq)
 	require.Equal(t, "dev", rr.Channel)
 	require.True(t, rr.Changed)

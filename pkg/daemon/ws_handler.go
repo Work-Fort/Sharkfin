@@ -177,7 +177,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "ping":
 			sendPong(sendCh, req.Ref)
 		case "version":
-			sendReply(sendCh, req.Ref, true, map[string]string{"version": h.version})
+			sendReply(sendCh, req.Ref, true, &sharkfinv1.SocketVersion{Version: h.version})
 
 		// Allowed in notifications_only mode (no permission check needed)
 		case "capabilities":
@@ -189,13 +189,10 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !h.agentControl || !client.person {
 				perms = withoutAgentControl(perms)
 			}
-			sendReply(sendCh, req.Ref, true, clientCapabilities{&sharkfinv1.ClientCapabilities{Permissions: perms, Teams: ownTeams(h.teams, caller)}})
+			sendReply(sendCh, req.Ref, true, newClientCapabilities(perms, ownTeams(h.teams, caller)))
 		case "set_state":
-			var d struct {
-				State    string `json:"state"`
-				WorkItem string `json:"work_item"`
-			}
-			json.Unmarshal(req.D, &d)
+			var d sharkfinv1.SetPresenceStateRequest
+			_, _ = decodeSocketRequest(req.D, &d) // an empty state is refused below
 			state, workItem, err := ValidatePresenceState(d.State, d.WorkItem)
 			if err != nil {
 				sendError(sendCh, req.Ref, err.Error())
@@ -503,7 +500,7 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string, caller au
 	}
 	users := buildUserList(h.hub, h.presence, view.identities(identities))
 	h.markAutocompleteHidden(users, identities)
-	sendReply(sendCh, ref, true, map[string]interface{}{"users": users})
+	sendReply(sendCh, ref, true, clientJSON{msg: &sharkfinv1.ListChatUsersResponse{}, raw: map[string]any{"users": users}})
 }
 
 // markAutocompleteHidden flags the users that the policy's autocomplete section
@@ -525,8 +522,8 @@ func (h *WSHandler) markAutocompleteHidden(users []userListEntry, identities []d
 			log.Warn("ws: list handles for autocomplete", "err", err)
 		}
 		for _, v := range handles {
-			if v.Holder != "" {
-				hidden[v.Holder] = true
+			if v.GetHolder() != "" {
+				hidden[v.GetHolder()] = true
 			}
 		}
 	}
@@ -536,11 +533,9 @@ func (h *WSHandler) markAutocompleteHidden(users []userListEntry, identities []d
 }
 
 func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		IncludeArchived bool `json:"include_archived"`
-	}
+	var d sharkfinv1.ListChannelsRequest
 	if len(rawD) > 0 {
-		_ = json.Unmarshal(rawD, &d)
+		_, _ = decodeSocketRequest(rawD, &d)
 	}
 	t0 := time.Now()
 	channels, err := h.store.ListAllChannelsWithMembership(identityID)
@@ -549,27 +544,8 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 	dbElapsed := time.Since(t0)
-	type channelInfo struct {
-		UUID           string                  `json:"uuid"`
-		Name           string                  `json:"name"`
-		DisplayName    string                  `json:"display_name,omitempty"`
-		ParentID       *int64                  `json:"parent_id,omitempty"`
-		ParentUUID     string                  `json:"parent_uuid,omitempty"`
-		ParentName     string                  `json:"parent_name,omitempty"`
-		Public         bool                    `json:"public"`
-		Member         bool                    `json:"member"`
-		NotifyLevel    string                  `json:"notify_level,omitempty"`
-		NotifyCritical bool                    `json:"notify_critical,omitempty"`
-		Archived       bool                    `json:"archived,omitempty"`
-		ArchivedAt     string                  `json:"archived_at,omitempty"`
-		ArchivedBy     string                  `json:"archived_by,omitempty"`
-		Starred        bool                    `json:"starred,omitempty"`
-		Aliases        []string                `json:"aliases,omitempty"`
-		Team           *sharkfinv1.ChannelTeam `json:"team,omitempty"`
-		Default        bool                    `json:"default,omitempty"`
-	}
 	view := newTeamView(h.teams, h.policy, caller)
-	list := []channelInfo{}
+	list := []*sharkfinv1.ChannelRecord{}
 	for _, ch := range channels {
 		if ch.IsArchived() && !d.IncludeArchived {
 			continue
@@ -582,48 +558,18 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		nl := ""
-		if ch.Member {
-			nl = ch.NotifyLevel
-		}
-		item := channelInfo{
-			UUID:           ch.UUID,
-			Name:           ch.Name,
-			DisplayName:    ch.DisplayName,
-			ParentID:       ch.ParentID,
-			ParentUUID:     ch.ParentUUID,
-			ParentName:     ch.ParentName,
-			Public:         ch.Public,
-			Member:         ch.Member,
-			NotifyLevel:    nl,
-			NotifyCritical: ch.NotifyCritical,
-			Archived:       ch.IsArchived(),
-			ArchivedBy:     ch.ArchivedBy,
-			Starred:        ch.Starred,
-			Aliases:        ch.Aliases,
-			Team:           view.team(ch.TeamID),
-			Default:        ch.DefaultLevel != "",
-		}
-		if ch.ArchivedAt != nil {
-			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
-		}
+		item := newChannelRecord(ch, view)
+		item.Id = 0 // not a part of channel_list
 		list = append(list, item)
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"channels": list})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListChannelsResponse{Channels: list})
 	log.Debug("ws: channel_list", "identity_id", identityID, "count", len(list), "db", dbElapsed, "total", time.Since(t0))
 }
 
 func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
-	var d struct {
-		Name    string   `json:"name"`
-		Public  *bool    `json:"public"`
-		Parent  string   `json:"parent"`
-		Members []string `json:"members"`
-		Team    string   `json:"team"`
+	var d sharkfinv1.CreateChannelRequest
 
-		DisplayName string `json:"display_name"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -646,12 +592,9 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 }
 
 func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d struct {
-		Channel     string  `json:"channel"`
-		Name        string  `json:"name"`
-		DisplayName *string `json:"display_name"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.RenameChannelRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -664,11 +607,9 @@ func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD
 }
 
 func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d struct {
-		Channel string `json:"channel"`
-		Public  *bool  `json:"public"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.SetChannelVisibilityRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -682,7 +623,7 @@ func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref strin
 
 func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.SetChannelTeamRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -696,7 +637,7 @@ func (h *WSHandler) handleWSChannelSetTeam(sendCh chan<- []byte, ref string, raw
 
 func (h *WSHandler) handleWSChannelSetDefault(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.SetChannelDefaultRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -709,8 +650,8 @@ func (h *WSHandler) handleWSChannelSetDefault(sendCh chan<- []byte, ref string, 
 }
 
 func (h *WSHandler) handleWSChannelMove(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d moveChannelRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MoveChannelRequest
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -723,10 +664,9 @@ func (h *WSHandler) handleWSChannelMove(sendCh chan<- []byte, ref string, rawD j
 }
 
 func (h *WSHandler) handleWSChannelArchive(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, archived bool) {
-	var d struct {
-		Channel string `json:"channel"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ArchiveChannelRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -739,11 +679,9 @@ func (h *WSHandler) handleWSChannelArchive(sendCh chan<- []byte, ref string, raw
 }
 
 func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, callerID string) {
-	var d struct {
-		Channel  string `json:"channel"`
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.InviteToChannelRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -791,10 +729,9 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 }
 
 func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Channel string `json:"channel"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.JoinChannelRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -831,19 +768,17 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 }
 
 func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Channel string `json:"channel"`
-		notifyChange
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var req sharkfinv1.SetChannelNotifyRequest
+	if _, err := decodeSocketRequest(rawD, &req); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
+	d := notifyChangeFromProto(&req)
 	if err := d.validate(); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	ch, err := h.store.GetChannelByRef(d.Channel)
+	ch, err := h.store.GetChannelByRef(req.GetChannel())
 	if err != nil {
 		sendError(sendCh, ref, "channel not found")
 		return
@@ -883,30 +818,21 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 }
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {
-	var d struct {
-		Channel       string          `json:"channel"`
-		Body          string          `json:"body"`
-		ThreadID      *int64          `json:"thread_id"`
-		Metadata      *string         `json:"metadata"` // JSON string
-		AttachmentIDs []string        `json:"attachment_ids"`
-		ReplyTo       []string        `json:"reply_to"`
-		A2UI          json.RawMessage `json:"a2ui"`
-		// For limits who may act on the card.
-		For []string `json:"for"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
-		sendError(sendCh, ref, "invalid arguments")
+	var d sharkfinv1.SocketSendMessageRequest
+	members, err := decodeSocketRequest(rawD, &d)
+	if err != nil {
+		sendError(sendCh, ref, socketDecodeError(err))
 		return
 	}
-	if d.Body == "" && len(d.AttachmentIDs) == 0 {
+	if d.Body == "" && len(d.AttachmentIds) == 0 {
 		sendError(sendCh, ref, "body or attachment_ids is required")
 		return
 	}
-	if err := validateAttachmentIDs(d.AttachmentIDs); err != nil {
+	if err := validateAttachmentIDs(d.AttachmentIds); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if len(d.AttachmentIDs) > 0 && h.media == nil {
+	if len(d.AttachmentIds) > 0 && h.media == nil {
 		sendError(sendCh, ref, "media uploads are disabled")
 		return
 	}
@@ -955,7 +881,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if metadata, err = applyAgentCard(h.store, metadata, d.A2UI, d.Body, d.AttachmentIDs); err != nil {
+	if metadata, err = applyAgentCard(h.store, metadata, members["a2ui"], d.Body, d.AttachmentIds); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -975,8 +901,8 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	mentionIDs, mentionUsernames := resolveMentionsFor(h.store, view, ch.ID, identityID, d.Body)
 
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
-		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadID,
-		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIDs,
+		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadId,
+		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIds,
 		Card: newCardFor(h.store, metadata, sender),
 	})
 	if err != nil {
@@ -984,13 +910,11 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 	msgID, msgSeq := sent.ID, sent.Seq
-	attachments := orderedAttachments(h.store, d.AttachmentIDs)
+	attachments := orderedAttachments(h.store, d.AttachmentIds)
 
 	mentionNames := mentionCandidates(d.Body)
-	reply := map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name}
-	if names := h.handles().unreadableMentions(view, sender, ch, mentionNames); len(names) > 0 {
-		reply["unreadable_mentions"] = names
-	}
+	reply := &sharkfinv1.SendMessageResponse{Id: msgID, Seq: msgSeq, Channel: ch.Name}
+	reply.UnreadableMentions = h.handles().unreadableMentions(view, sender, ch, mentionNames)
 	sendReply(sendCh, ref, true, reply)
 
 	// Broadcast to other WS clients
@@ -1009,7 +933,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		Attachments: attachments,
 	}
 	h.hub.recordMessage(transportWS)
-	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadID, h.store, mentionIDs)
+	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadId, h.store, mentionIDs)
 	h.handles().WarnUnattended(ch, view, username, mentionNames)
 }
 
@@ -1020,21 +944,18 @@ func (h *WSHandler) handleWSAttachmentURLs(sendCh chan<- []byte, ref string, raw
 		sendError(sendCh, ref, "media is disabled")
 		return
 	}
-	var d struct {
-		IDs         []string `json:"ids"`
-		Disposition string   `json:"disposition"`
-		Proxy       bool     `json:"proxy"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.CreateAttachmentUrlsRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	urls, err := h.media.RefreshURLs(context.Background(), h.policy, caller, identityID, d.IDs, d.Disposition, d.Proxy)
+	urls, err := h.media.RefreshURLs(context.Background(), h.policy, caller, identityID, d.Ids, d.Disposition, d.Proxy)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]any{"urls": urls})
+	sendReply(sendCh, ref, true, &sharkfinv1.CreateAttachmentUrlsResponse{Urls: urls})
 }
 
 func (h *WSHandler) handles() *handleService {
@@ -1046,16 +967,9 @@ func (h *WSHandler) handles() *handleService {
 }
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Channel   string `json:"channel"`
-		Before    *int64 `json:"before"`
-		After     *int64 `json:"after"`
-		BeforeSeq *int64 `json:"before_seq"`
-		AfterSeq  *int64 `json:"after_seq"`
-		Limit     int    `json:"limit"`
-		ThreadID  *int64 `json:"thread_id"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ListMessagesRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1085,71 +999,33 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		return
 	}
 
-	if d.Limit <= 0 {
-		d.Limit = 50
+	limit := int(d.GetLimit())
+	if limit <= 0 {
+		limit = 50
 	}
 
 	var messages []domain.Message
 	if bySeq {
-		messages, err = h.store.GetMessagesBySeq(ch.ID, d.BeforeSeq, d.AfterSeq, d.Limit, d.ThreadID)
+		messages, err = h.store.GetMessagesBySeq(ch.ID, d.BeforeSeq, d.AfterSeq, limit, d.ThreadId)
 	} else {
-		messages, err = h.store.GetMessages(ch.ID, d.Before, d.After, d.Limit, d.ThreadID)
+		messages, err = h.store.GetMessages(ch.ID, d.Before, d.After, limit, d.ThreadId)
 	}
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 
-	type msgInfo struct {
-		ID               int64                       `json:"id"`
-		Seq              int64                       `json:"seq"`
-		From             string                      `json:"from"`
-		FromType         string                      `json:"from_type"`
-		Body             string                      `json:"body"`
-		SentAt           string                      `json:"sent_at"`
-		ThreadID         *int64                      `json:"thread_id,omitempty"`
-		Mentions         []string                    `json:"mentions,omitempty"`
-		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-		Attachments      []attachmentView            `json:"attachments,omitempty"`
-		Metadata         *string                     `json:"metadata,omitempty"`
-	}
-	list := []msgInfo{}
+	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range messages {
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		list = append(list, msgInfo{
-			ID:               m.ID,
-			Seq:              m.Seq,
-			From:             m.From,
-			FromType:         ft,
-			Body:             m.Body,
-			SentAt:           m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:         m.ThreadID,
-			Mentions:         m.Mentions,
-			MentionsExplicit: m.MentionsExplicit,
-			Reactions:        m.Reactions,
-			PromptResponses:  m.PromptResponses,
-			ChecklistState:   m.ChecklistState,
-			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:         m.Metadata,
-		})
+		list = append(list, newChannelMessage(context.Background(), h.media, "", m))
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"channel": ch.Name, "messages": list})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListMessagesResponse{Channel: ch.Name, Messages: list})
 }
 
 func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Channel      string `json:"channel"`
-		MentionsOnly bool   `json:"mentions_only"`
-		ThreadID     *int64 `json:"thread_id"`
-	}
+	var d sharkfinv1.ListUnreadMessagesRequest
 	if rawD != nil {
-		json.Unmarshal(rawD, &d)
+		_, _ = decodeSocketRequest(rawD, &d)
 	}
 
 	var channelID *int64
@@ -1175,7 +1051,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		channelID = &ch.ID
 	}
 
-	messages, err := h.store.GetUnreadMessages(identityID, channelID, d.MentionsOnly, d.ThreadID)
+	messages, err := h.store.GetUnreadMessages(identityID, channelID, d.MentionsOnly, d.ThreadId)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1187,24 +1063,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		public bool
 	}
 	channelNames := make(map[int64]channelRef)
-	type msgInfo struct {
-		Channel          string                      `json:"channel"`
-		ID               int64                       `json:"id"`
-		Seq              int64                       `json:"seq"`
-		From             string                      `json:"from"`
-		FromType         string                      `json:"from_type"`
-		Body             string                      `json:"body"`
-		SentAt           string                      `json:"sent_at"`
-		ThreadID         *int64                      `json:"thread_id,omitempty"`
-		Mentions         []string                    `json:"mentions,omitempty"`
-		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-		Attachments      []attachmentView            `json:"attachments,omitempty"`
-		Metadata         *string                     `json:"metadata,omitempty"`
-	}
-	list := []msgInfo{}
+	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range messages {
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
@@ -1216,52 +1075,27 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		if cr.name != "" && !checkPolicyChannelAccess(h.policy, caller, cr.uuid, cr.name, cr.public, "read") {
 			continue
 		}
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		list = append(list, msgInfo{
-			Channel:          cr.name,
-			ID:               m.ID,
-			Seq:              m.Seq,
-			From:             m.From,
-			FromType:         ft,
-			Body:             m.Body,
-			SentAt:           m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:         m.ThreadID,
-			Mentions:         m.Mentions,
-			MentionsExplicit: m.MentionsExplicit,
-			Reactions:        m.Reactions,
-			PromptResponses:  m.PromptResponses,
-			ChecklistState:   m.ChecklistState,
-			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:         m.Metadata,
-		})
+		list = append(list, newChannelMessage(context.Background(), h.media, cr.name, m))
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListUnreadMessagesResponse{Messages: list})
 }
 
 // handleWSFeed serves the read-only Latest feed: messages across the caller's
 // joined, non-archived channels (no DMs), newest page first, returned in
 // ascending order. It never touches read cursors.
 func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		BeforeID     *int64 `json:"before_id"`
-		Limit        int    `json:"limit"`
-		MentionsOnly bool   `json:"mentions_only"`
-	}
+	var d sharkfinv1.ListFeedRequest
 	if len(rawD) > 0 {
-		if err := json.Unmarshal(rawD, &d); err != nil {
+		if _, err := decodeSocketRequest(rawD, &d); err != nil {
 			sendError(sendCh, ref, "invalid arguments")
 			return
 		}
 	}
-	if d.Limit <= 0 {
-		d.Limit = 50
+	limit := int(d.GetLimit())
+	if limit <= 0 {
+		limit = 50
 	}
-	if d.Limit > 200 {
-		d.Limit = 200
-	}
+	limit = min(limit, 200)
 
 	type channelRef struct {
 		ok   bool
@@ -1283,10 +1117,10 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 	// Fetch limit+1 to compute has_more; drop policy-denied channels and
 	// keep paging (bounded) so a page stays full.
 	var kept []domain.FeedMessage
-	before := d.BeforeID
+	before := d.BeforeId
 	hasMore := false
-	for attempt := 0; attempt < 5 && len(kept) <= d.Limit; attempt++ {
-		batch, err := h.store.GetFeedMessages(identityID, before, d.Limit+1, d.MentionsOnly)
+	for attempt := 0; attempt < 5 && len(kept) <= limit; attempt++ {
+		batch, err := h.store.GetFeedMessages(identityID, before, limit+1, d.MentionsOnly)
 		if err != nil {
 			sendError(sendCh, ref, err.Error())
 			return
@@ -1298,7 +1132,7 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 			}
 		}
 		kept = append(page, kept...)
-		if len(batch) <= d.Limit {
+		if len(batch) <= limit {
 			hasMore = false
 			break
 		}
@@ -1306,53 +1140,16 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 		oldest := batch[0].ID
 		before = &oldest
 	}
-	if len(kept) > d.Limit {
-		kept = kept[len(kept)-d.Limit:]
+	if len(kept) > limit {
+		kept = kept[len(kept)-limit:]
 		hasMore = true
 	}
 
-	type msgInfo struct {
-		Channel          string                      `json:"channel"`
-		ID               int64                       `json:"id"`
-		Seq              int64                       `json:"seq"`
-		From             string                      `json:"from"`
-		FromType         string                      `json:"from_type"`
-		Body             string                      `json:"body"`
-		SentAt           string                      `json:"sent_at"`
-		ThreadID         *int64                      `json:"thread_id,omitempty"`
-		Mentions         []string                    `json:"mentions,omitempty"`
-		MentionsExplicit bool                        `json:"mentions_explicit,omitempty"`
-		Reactions        []domain.ReactionGroup      `json:"reactions,omitempty"`
-		PromptResponses  []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-		ChecklistState   []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-		Attachments      []attachmentView            `json:"attachments,omitempty"`
-		Metadata         *string                     `json:"metadata,omitempty"`
-	}
-	list := []msgInfo{}
+	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range kept {
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		list = append(list, msgInfo{
-			Channel:          m.ChannelName,
-			ID:               m.ID,
-			Seq:              m.Seq,
-			From:             m.From,
-			FromType:         ft,
-			Body:             m.Body,
-			SentAt:           m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:         m.ThreadID,
-			Mentions:         m.Mentions,
-			MentionsExplicit: m.MentionsExplicit,
-			Reactions:        m.Reactions,
-			PromptResponses:  m.PromptResponses,
-			ChecklistState:   m.ChecklistState,
-			Attachments:      h.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:         m.Metadata,
-		})
+		list = append(list, newChannelMessage(context.Background(), h.media, m.ChannelName, m.Message))
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"messages": list, "has_more": hasMore})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListFeedResponse{Messages: list, HasMore: hasMore})
 }
 
 func (h *WSHandler) handleWSUnreadCounts(sendCh chan<- []byte, ref string, identityID string) {
@@ -1361,22 +1158,16 @@ func (h *WSHandler) handleWSUnreadCounts(sendCh chan<- []byte, ref string, ident
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	type countInfo struct {
-		Channel      string `json:"channel"`
-		Type         string `json:"type"`
-		UnreadCount  int    `json:"unread_count"`
-		MentionCount int    `json:"mention_count"`
-	}
-	list := []countInfo{}
+	list := []*sharkfinv1.UnreadCount{}
 	for _, c := range counts {
-		list = append(list, countInfo{
+		list = append(list, &sharkfinv1.UnreadCount{
 			Channel:      c.Channel,
 			Type:         c.Type,
-			UnreadCount:  c.UnreadCount,
-			MentionCount: c.MentionCount,
+			UnreadCount:  int32(c.UnreadCount),
+			MentionCount: int32(c.MentionCount),
 		})
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"counts": list})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListUnreadCountsResponse{Counts: list})
 }
 
 func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID string) {
@@ -1385,28 +1176,20 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	type dmInfo struct {
-		Channel        string `json:"channel"`
-		Participant    string `json:"participant"`
-		Starred        bool   `json:"starred,omitempty"`
-		NotifyLevel    string `json:"notify_level"`
-		NotifyCritical bool   `json:"notify_critical,omitempty"`
-	}
-	list := []dmInfo{}
+	list := []*sharkfinv1.DirectMessage{}
 	for _, dm := range dms {
-		list = append(list, dmInfo{
+		list = append(list, &sharkfinv1.DirectMessage{
 			Channel: dm.ChannelName, Participant: dm.OtherUsername, Starred: dm.Starred,
 			NotifyLevel: dm.NotifyLevel, NotifyCritical: dm.NotifyCritical,
 		})
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"dms": list})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListDirectMessagesResponse{Dms: list})
 }
 
 func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
-	var d struct {
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.OpenDirectMessageRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1430,19 +1213,13 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{
-		"channel":     dmName,
-		"participant": d.Username,
-		"created":     created,
-	})
+	sendReply(sendCh, ref, true, &sharkfinv1.OpenDirectMessageResponse{Channel: dmName, Participant: d.Username, Created: created})
 }
 
 func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, senderType, identityID string) {
-	var d struct {
-		Channel   string `json:"channel"`
-		MessageID *int64 `json:"message_id"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MarkReadRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1473,7 +1250,7 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 		}
 	}
 
-	if err := markReadAndBroadcast(h.store, h.hub, ch, identityID, username, senderType, d.MessageID); err != nil {
+	if err := markReadAndBroadcast(h.store, h.hub, ch, identityID, username, senderType, d.MessageId); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -1481,10 +1258,9 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 }
 
 func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Channel string `json:"channel"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ListReadCursorsRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1519,11 +1295,9 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 }
 
 func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.SetServerSettingRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1545,7 +1319,7 @@ func (h *WSHandler) handleWSGetSettings(sendCh chan<- []byte, ref string) {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"settings": settings})
+	sendReply(sendCh, ref, true, &sharkfinv1.GetServerSettingsResponse{Settings: settings})
 }
 
 // --- Mention group handlers ---
@@ -1560,10 +1334,9 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 		sendError(sendCh, ref, errGroupCreateDenied.Error())
 		return
 	}
-	var d struct {
-		Slug string `json:"slug"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MentionGroupRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1584,14 +1357,13 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"id": id, "slug": d.Slug})
+	sendReply(sendCh, ref, true, &sharkfinv1.CreateMentionGroupResponse{Id: id, Slug: d.Slug})
 }
 
 func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
-	var d struct {
-		Slug string `json:"slug"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MentionGroupRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1617,10 +1389,9 @@ func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string,
 }
 
 func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		Slug string `json:"slug"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MentionGroupRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1639,7 +1410,7 @@ func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, ra
 		sendError(sendCh, ref, "mention group not found: "+d.Slug)
 		return
 	}
-	sendReply(sendCh, ref, true, seen)
+	sendReply(sendCh, ref, true, protoMentionGroup(seen))
 }
 
 func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string, caller auth.Identity, identityID string) {
@@ -1653,15 +1424,13 @@ func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string, c
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]interface{}{"groups": view.groups(groups)})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListMentionGroupsResponse{Groups: protoMentionGroups(view.groups(groups))})
 }
 
 func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
-	var d struct {
-		Slug     string `json:"slug"`
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MentionGroupMemberRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1696,11 +1465,9 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 }
 
 func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
-	var d struct {
-		Slug     string `json:"slug"`
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.MentionGroupMemberRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1732,6 +1499,8 @@ func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref s
 
 // --- Wire types and helpers ---
 
+// wsRequest is workfort.sharkfin.v1.SocketFrame with its data as sent, to decode
+// into the type of the request.
 type wsRequest struct {
 	Type string          `json:"type"`
 	D    json.RawMessage `json:"d"`
@@ -1739,7 +1508,7 @@ type wsRequest struct {
 }
 
 func sendReply(sendCh chan<- []byte, ref string, ok bool, d interface{}) {
-	env := wsEnvelope{Type: "reply", Ref: ref, OK: &ok, D: d}
+	env := wsEnvelope{Type: "reply", Ref: ref, OK: &ok, D: clientValue(d)}
 	data, _ := json.Marshal(env)
 	select {
 	case sendCh <- data:
@@ -1749,7 +1518,7 @@ func sendReply(sendCh chan<- []byte, ref string, ok bool, d interface{}) {
 
 func sendError(sendCh chan<- []byte, ref string, message string) {
 	ok := false
-	env := wsEnvelope{Type: "error", Ref: ref, OK: &ok, D: map[string]string{"message": message}}
+	env := wsEnvelope{Type: "error", Ref: ref, OK: &ok, D: clientJSON{msg: &sharkfinv1.SocketError{Message: message}}}
 	data, _ := json.Marshal(env)
 	select {
 	case sendCh <- data:
@@ -1776,13 +1545,9 @@ func writeWSJSON(conn *websocket.Conn, v interface{}) error {
 }
 
 func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, mode string) {
-	var d struct {
-		MessageID int64  `json:"message_id"`
-		Channel   string `json:"channel"`
-		Seq       int64  `json:"seq"`
-		Emoji     string `json:"emoji"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ReactToMessageRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1795,7 +1560,7 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 	if h.hub != nil {
 		bus = h.hub.bus
 	}
-	msgID, _, err := resolveMessageRef(h.store, d.MessageID, d.Channel, d.Seq)
+	msgID, _, err := resolveMessageRef(h.store, d.MessageId, d.Channel, d.Seq)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1809,12 +1574,9 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 }
 
 func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d struct {
-		MessageID int64  `json:"message_id"`
-		Channel   string `json:"channel"`
-		Seq       int64  `json:"seq"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ListReactionsRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1823,7 +1585,7 @@ func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD 
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	msgID, _, err := resolveMessageRef(h.store, d.MessageID, d.Channel, d.Seq)
+	msgID, _, err := resolveMessageRef(h.store, d.MessageId, d.Channel, d.Seq)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1837,10 +1599,9 @@ func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD 
 }
 
 func (h *WSHandler) handleWSHandleMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, op string) {
-	var d struct {
-		Handle string `json:"handle"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.ChangeHandleHolderRequest
+
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1859,15 +1620,13 @@ func (h *WSHandler) handleWSHandleMutate(sendCh chan<- []byte, ref string, rawD 
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, res)
+	sendReply(sendCh, ref, true, res.proto())
 }
 
 func (h *WSHandler) handleWSHandleList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
-	var d struct {
-		All bool `json:"all"`
-	}
+	var d sharkfinv1.ListHandlesRequest
 	if len(rawD) > 0 {
-		_ = json.Unmarshal(rawD, &d)
+		_, _ = decodeSocketRequest(rawD, &d)
 	}
 	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
 	if err != nil {
@@ -1879,7 +1638,7 @@ func (h *WSHandler) handleWSHandleList(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]any{"handles": views})
+	sendReply(sendCh, ref, true, &sharkfinv1.ListHandlesResponse{Handles: views})
 }
 
 func (h *WSHandler) prompts() *promptService {
@@ -1891,8 +1650,8 @@ func (h *WSHandler) prompts() *promptService {
 }
 
 func (h *WSHandler) handleWSAsk(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d askRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.AskQuestionRequest
+	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -1901,7 +1660,7 @@ func (h *WSHandler) handleWSAsk(sendCh chan<- []byte, ref string, rawD json.RawM
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, _, err := h.prompts().Ask(caller, identity, d)
+	res, _, err := h.prompts().Ask(caller, identity, askRequestFromProto(d.GetChannel(), &d))
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1910,9 +1669,10 @@ func (h *WSHandler) handleWSAsk(sendCh chan<- []byte, ref string, rawD json.RawM
 }
 
 func (h *WSHandler) handleWSAnswer(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d answerRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
-		sendError(sendCh, ref, "invalid arguments")
+	var d sharkfinv1.AnswerQuestionRequest
+	members, err := decodeSocketRequest(rawD, &d)
+	if err != nil {
+		sendError(sendCh, ref, socketDecodeError(err))
 		return
 	}
 	identity, err := h.store.GetIdentityByUsername(username)
@@ -1920,7 +1680,7 @@ func (h *WSHandler) handleWSAnswer(sendCh chan<- []byte, ref string, rawD json.R
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, _, err := h.prompts().Answer(caller, identity, d)
+	res, _, err := h.prompts().Answer(caller, identity, answerRequestFromProto(&d, members))
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -1929,9 +1689,10 @@ func (h *WSHandler) handleWSAnswer(sendCh chan<- []byte, ref string, rawD json.R
 }
 
 func (h *WSHandler) handleWSChecklistToggle(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d checklistToggleRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
-		sendError(sendCh, ref, "invalid arguments")
+	var d sharkfinv1.ToggleChecklistItemRequest
+	members, err := decodeSocketRequest(rawD, &d)
+	if err != nil {
+		sendError(sendCh, ref, socketDecodeError(err))
 		return
 	}
 	identity, err := h.store.GetIdentityByUsername(username)
@@ -1939,7 +1700,7 @@ func (h *WSHandler) handleWSChecklistToggle(sendCh chan<- []byte, ref string, ra
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, _, err := h.prompts().ToggleChecklist(caller, identity, d)
+	res, _, err := h.prompts().ToggleChecklist(caller, identity, checklistToggleRequestFromProto(&d, members))
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

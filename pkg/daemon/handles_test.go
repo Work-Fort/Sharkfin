@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -70,9 +71,9 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	change := func(rec *httptest.ResponseRecorder) HandleChange {
 		t.Helper()
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		var c HandleChange
+		var c handleChangeJSON
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &c))
-		return c
+		return HandleChange(c)
 	}
 	botMessages := func(channelID int64) []string {
 		t.Helper()
@@ -133,9 +134,9 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	// sleeping holders are normal.
 	rec := do(kaz, http.MethodGet, "/api/v1/handles/sharkfin", "")
 	require.Equal(t, http.StatusOK, rec.Code)
-	var v HandleView
+	var v sharkfinv1.Handle
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &v))
-	require.Equal(t, HandleView{Slug: "sharkfin", Mode: "exclusive", Holder: "agent-sharkfin-antigravity", CreatedBy: "agent-sharkfin-claude"}, v)
+	require.EqualExportedValues(t, &sharkfinv1.Handle{Slug: "sharkfin", Mode: "exclusive", Holder: "agent-sharkfin-antigravity", CreatedBy: "agent-sharkfin-claude"}, &v)
 
 	send(kaz, "@sharkfin are you there?")
 	require.Len(t, botMessages(sfID), 2)
@@ -156,7 +157,7 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 
 	// List: exclusive only by default, broadcast groups with ?all=true.
 	rec = do(kaz, http.MethodGet, "/api/v1/handles", "")
-	var list []HandleView
+	var list []*sharkfinv1.Handle
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	require.Len(t, list, 2)
 	require.Equal(t, "ops", list[0].Slug)
@@ -246,11 +247,11 @@ func TestHandles_BroadcastHandleChanged(t *testing.T) {
 		select {
 		case raw := <-kazConn.send:
 			var env struct {
-				Type string       `json:"type"`
-				D    HandleChange `json:"d"`
+				Type string           `json:"type"`
+				D    handleChangeJSON `json:"d"`
 			}
 			require.NoError(t, json.Unmarshal(raw, &env))
-			return env.Type, env.D
+			return env.Type, HandleChange(env.D)
 		case <-time.After(time.Second):
 			t.Fatal("no handle.changed broadcast")
 			return "", HandleChange{}

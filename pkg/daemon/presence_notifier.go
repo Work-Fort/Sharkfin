@@ -2,7 +2,7 @@
 package daemon
 
 import (
-	"encoding/json"
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -41,14 +41,8 @@ func (pn *PresenceNotifier) handleMessage(msg domain.MessageEvent) {
 	}
 	recipients := computeRecipients(msg, ch.ID, pn.store)
 
-	envelope, _ := json.Marshal(map[string]any{
-		"type": "message.new",
-		"d": map[string]any{
-			"channel":      msg.ChannelName,
-			"channel_type": msg.ChannelType,
-			"from":         msg.From,
-			"message_id":   msg.MessageID,
-		},
+	envelope := marshalEvent(domain.EventMessageNew, &sharkfinv1.PresenceMessageNotice{
+		Channel: msg.ChannelName, ChannelType: msg.ChannelType, From: msg.From, MessageId: msg.MessageID,
 	})
 
 	for _, username := range recipients {

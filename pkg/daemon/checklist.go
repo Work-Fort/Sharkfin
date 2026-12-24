@@ -10,38 +10,22 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // checklistToggleRequest ticks or unticks one checklist item.
 type checklistToggleRequest struct {
-	MessageID int64  `json:"message_id"`
-	Channel   string `json:"channel"`
-	Seq       int64  `json:"seq"`
-	ItemID    string `json:"item_id"`
-	Checked   *bool  `json:"checked"`
+	MessageID int64
+	Channel   string
+	Seq       int64
+	ItemID    string
+	Checked   *bool
 	// SenderMetadata, when set, replaces the responder's identity metadata
 	// in the wake message's sender_metadata snapshot.
-	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
-}
-
-// checklistToggleResult is a stored tick.
-type checklistToggleResult struct {
-	MessageID   int64                       `json:"message_id"`
-	Seq         int64                       `json:"seq"`
-	Channel     string                      `json:"channel"`
-	ChannelUUID string                      `json:"channel_uuid,omitempty"`
-	ItemID      string                      `json:"item_id"`
-	Checked     bool                        `json:"checked"`
-	Changed     bool                        `json:"changed"`
-	Done        int                         `json:"done"`
-	Total       int                         `json:"total"`
-	Completed   bool                        `json:"completed"`
-	State       []domain.ChecklistItemState `json:"checklist_state"`
-	ReplyID     int64                       `json:"reply_id,omitempty"`
-	ReplySeq    int64                       `json:"reply_seq,omitempty"`
-	Response    *domain.PromptResponse      `json:"response,omitempty"`
+	SenderMetadata json.RawMessage
 }
 
 // mayRespond applies the answer rules of a question to identity: listed in
@@ -62,7 +46,7 @@ func mayRespond(prompt domain.Prompt, identity *domain.Identity) error {
 // ToggleChecklist ticks or unticks a checklist item as identity, posts the
 // wake message that mentions the asker and, on the last tick, locks the
 // checklist.
-func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.Identity, req checklistToggleRequest) (*checklistToggleResult, int, error) {
+func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.Identity, req checklistToggleRequest) (*sharkfinv1.ToggleChecklistItemResponse, int, error) {
 	messageID, status, err := resolveMessageRef(p.store, req.MessageID, req.Channel, req.Seq)
 	if err != nil {
 		return nil, status, err
@@ -173,18 +157,22 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 		}
 		return nil, http.StatusInternalServerError, fmt.Errorf("save checklist tick: %w", err)
 	}
-	out := &checklistToggleResult{
-		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID,
-		ItemID: item.ID, Checked: checked, Changed: res.Changed, Done: res.Done, Total: res.Total,
-		Completed: res.Response != nil, State: res.State, Response: res.Response,
+	state := res.State
+	if state == nil {
+		state = []domain.ChecklistItemState{}
 	}
-	if out.State == nil {
-		out.State = []domain.ChecklistItemState{}
+	out := &sharkfinv1.ToggleChecklistItemResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUuid: ch.UUID,
+		ItemId: item.ID, Checked: checked, Changed: res.Changed, Done: int32(res.Done), Total: int32(res.Total),
+		Completed: res.Response != nil, ChecklistState: protoChecklistState(state),
+	}
+	if res.Response != nil {
+		out.Response = protoAnswer(*res.Response)
 	}
 	if !res.Changed {
 		return out, 0, nil
 	}
-	out.ReplyID, out.ReplySeq = res.Sent.ID, res.Sent.Seq
+	out.ReplyId, out.ReplySeq = res.Sent.ID, res.Sent.Seq
 
 	now := time.Now()
 	if res.Response != nil {
@@ -207,7 +195,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 	upd := domain.ChecklistUpdatedEvent{
 		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelPublic: ch.Public,
 		MessageID: msg.ID, MessageSeq: msg.Seq, ItemID: item.ID, Checked: checked, By: identity.Username,
-		Done: res.Done, Total: res.Total, Completed: res.Response != nil, State: out.State,
+		Done: res.Done, Total: res.Total, Completed: res.Response != nil, State: state,
 	}
 	if p.hub != nil {
 		p.hub.BroadcastChecklistUpdate(upd, p.store)
@@ -232,7 +220,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 
 // noteOnChecklist posts a note on an open checklist without locking it.
 // sender is the note's senderSnapshot.
-func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.Identity, msg *domain.Message, ch *domain.Channel, prompt domain.Prompt, req answerRequest, sender *string) (*answerResult, int, error) {
+func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.Identity, msg *domain.Message, ch *domain.Channel, prompt domain.Prompt, req answerRequest, sender *string) (*sharkfinv1.AnswerQuestionResponse, int, error) {
 	note, err := domain.ValidateChecklistNote(prompt, req.Choices, req.OtherText)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -271,10 +259,10 @@ func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.I
 		FromGroups:  caller.Groups,
 		Metadata:    metadata,
 	}, mentionUsernames, mentionIDs)
-	return &answerResult{
-		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID,
+	return &sharkfinv1.AnswerQuestionResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUuid: ch.UUID,
 		Summary:       prompt.OtherName() + " - " + strings.ReplaceAll(note, "\n", " "),
-		NoteMessageID: sent.ID, NoteSeq: sent.Seq,
+		NoteMessageId: sent.ID, NoteSeq: sent.Seq,
 	}, 0, nil
 }
 

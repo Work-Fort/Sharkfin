@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -38,11 +39,11 @@ func TestPrompt_ServiceAsksOverREST(t *testing.T) {
 	for _, k := range []string{"id", "seq", "channel", "channel_uuid", "body", "prompt"} {
 		require.Contains(t, res, k)
 	}
-	var asked askResult
+	var asked sharkfinv1.AskQuestionResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &asked))
-	require.NotZero(t, asked.ID)
+	require.NotZero(t, asked.Id)
 	require.NotZero(t, asked.Seq)
-	msg, err := f.store.GetMessageByID(asked.ID)
+	msg, err := f.store.GetMessageByID(asked.Id)
 	require.NoError(t, err)
 	require.Equal(t, "bot", msg.From)
 	require.Len(t, msg.Attachments, 1)

@@ -70,14 +70,14 @@ func TestWebhookFormat_ProtoAnswerByPersonHasNoSource(t *testing.T) {
 	f, flowSvc, _ := newServiceAskerFixture(t)
 	hook := f.registerHook(t, f.svcAcct, "proto")
 	q := f.serviceAsk(t, flowSvc)
-	_, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	_, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err, "status %d", status)
 
 	var got sharkfinv1.A2UIResponded
 	raw := hook.waitProto(t, "a2ui.responded", &got)
 	require.Nil(t, got.Source, "%s", raw)
 	require.Equal(t, "sharkfin", got.GetMeta().GetSource())
-	require.Equal(t, idString(q.ID), got.MessageId)
+	require.Equal(t, idString(q.Id), got.MessageId)
 	require.Equal(t, q.Seq, got.Seq)
 	require.Equal(t, "design", got.Channel)
 	require.Equal(t, []string{"A"}, got.Choices)
@@ -111,7 +111,7 @@ func TestWebhookFormat_ProtoResolvedByServiceHasSource(t *testing.T) {
 	f.routeResolve(t)
 	hook := f.registerHook(t, f.svcAcct, "proto")
 	q := f.serviceAsk(t, flowSvc)
-	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.ID), `{"summary":"Approved in Flow","resolved_by":"kazw","choices":["A"],"source":"flow"}`)
+	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.Id), `{"summary":"Approved in Flow","resolved_by":"kazw","choices":["A"],"source":"flow"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	var got sharkfinv1.A2UIResponded
@@ -129,7 +129,7 @@ func TestWebhookFormat_ProtoWithdrawnStaysFlat(t *testing.T) {
 	hook := f.registerHook(t, f.svcAcct, "proto")
 	q := f.serviceAsk(t, flowSvc)
 	hook.waitProto(t, "message.posted", &sharkfinv1.MessagePosted{})
-	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.ID), `{"withdrawn":true,"summary":"Gate cancelled","source":"flow"}`)
+	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.Id), `{"withdrawn":true,"summary":"Gate cancelled","source":"flow"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	require.Eventually(t, func() bool { return len(hook.events("a2ui.withdrawn")) == 1 }, 2*time.Second, 20*time.Millisecond)

@@ -20,11 +20,6 @@ const permSetDefaultChannel = "set_default_channel"
 
 // channelDefaultResult adds the numeric id existing clients read; see
 // channelTeamResult.
-type channelDefaultResult struct {
-	ID int64 `json:"id"`
-	*sharkfinv1.SetChannelDefaultResponse
-}
-
 // executeChannelDefault sets whether new users join a channel. Nobody who is
 // already here joins or leaves. Setting the current value again succeeds
 // without a broadcast and keeps the channel's notification level.
@@ -36,7 +31,7 @@ func executeChannelDefault(
 	username string,
 	channelRef string,
 	isDefault *bool,
-) (*channelDefaultResult, error) {
+) (*sharkfinv1.SetChannelDefaultResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -81,11 +76,12 @@ func executeChannelDefault(
 	if changed && hub != nil {
 		hub.BroadcastChannelUpdated(ch, ch.Public, store)
 	}
-	return &channelDefaultResult{ID: ch.ID, SetChannelDefaultResponse: &sharkfinv1.SetChannelDefaultResponse{
+	return &sharkfinv1.SetChannelDefaultResponse{
+		Id:      ch.ID,
 		Uuid:    ch.UUID,
 		Name:    ch.Name,
 		Default: proto.Bool(ch.DefaultLevel != ""),
-	}}, nil
+	}, nil
 }
 
 // SetChannelDefault turns ch's default flag on or off, updates ch, and reports

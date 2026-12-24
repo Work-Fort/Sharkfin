@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -25,17 +28,17 @@ type PresenceEntry struct {
 
 // userListEntry is the user_list (WS and MCP) shape.
 type userListEntry struct {
-	Username string     `json:"username"`
-	Online   bool       `json:"online"`
-	Type     string     `json:"type"`
-	State    string     `json:"state,omitempty"`
-	WorkItem string     `json:"work_item,omitempty"`
-	LastSeen *time.Time `json:"last_seen,omitempty"`
-	// Metadata is the user's self-published metadata object, if any.
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	// AutocompleteHidden asks clients to leave the user out of @-mention
-	// suggestions (policy "autocomplete" section). Set on WS user_list only.
-	AutocompleteHidden bool `json:"autocomplete_hidden,omitempty"`
+	*sharkfinv1.ChatUser
+	// metadata is the user's self-published metadata object as they sent it.
+	metadata json.RawMessage
+}
+
+func (u userListEntry) MarshalJSON() ([]byte, error) {
+	c := clientJSON{msg: u.ChatUser}
+	if len(u.metadata) > 0 {
+		c.raw = map[string]any{"metadata": u.metadata}
+	}
+	return json.Marshal(c)
 }
 
 // presenceEntryFor builds the presence entry for one identity.
@@ -64,19 +67,20 @@ func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identit
 			continue
 		}
 		e := presenceEntryFor(hub, presence, ident)
-		var metadata json.RawMessage
-		if ident.Metadata != nil {
-			metadata = json.RawMessage(*ident.Metadata)
-		}
-		list = append(list, userListEntry{
+		u := userListEntry{ChatUser: &sharkfinv1.ChatUser{
 			Username: e.Username,
 			Online:   e.Online,
 			Type:     e.Type,
 			State:    e.State,
 			WorkItem: e.WorkItem,
-			LastSeen: e.LastSeen,
-			Metadata: metadata,
-		})
+		}}
+		if e.LastSeen != nil {
+			u.LastSeen = timestamppb.New(*e.LastSeen)
+		}
+		if ident.Metadata != nil {
+			u.metadata = json.RawMessage(*ident.Metadata)
+		}
+		list = append(list, u)
 	}
 	return list
 }

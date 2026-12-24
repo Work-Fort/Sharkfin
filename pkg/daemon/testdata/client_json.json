@@ -1,0 +1,901 @@
+{
+ "ActOnCardResponse": {
+  "empty": {
+   "action_id": 0,
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "revision": 0
+  },
+  "full": {
+   "action_id": 7,
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "revision": 7,
+   "reply_id": 7,
+   "reply_seq": 7,
+   "repeat": true
+  }
+ },
+ "AddReactionResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "emoji": "",
+   "added": false,
+   "changed": false,
+   "reactions": []
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "emoji": "a \u003cb\u003e \u0026 c",
+   "added": true,
+   "changed": true,
+   "reactions": [
+    {
+     "emoji": "a \u003cb\u003e \u0026 c",
+     "count": 7,
+     "users": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ]
+  }
+ },
+ "AnswerQuestionResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "summary": "",
+   "response": {
+    "message_id": 0,
+    "responder": "",
+    "choices": [],
+    "responded_at": "0001-01-01T00:00:00Z"
+   }
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "summary": "a \u003cb\u003e \u0026 c",
+   "response": {
+    "message_id": 7,
+    "responder": "a \u003cb\u003e \u0026 c",
+    "choices": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "other_text": "a \u003cb\u003e \u0026 c",
+    "reply_message_id": 7,
+    "reply_seq": 7,
+    "responded_at": "2026-12-24T01:02:03.456Z",
+    "withdrawn": true,
+    "reason": "a \u003cb\u003e \u0026 c"
+   },
+   "note_message_id": 7,
+   "note_seq": 7
+  }
+ },
+ "ArchiveChannelResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "public": false,
+   "archived": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "public": true,
+   "archived": true,
+   "archived_at": "a \u003cb\u003e \u0026 c",
+   "archived_by": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "AskQuestionResponse": {
+  "empty": {
+   "id": 0,
+   "seq": 0,
+   "channel": "",
+   "body": "",
+   "prompt": {
+    "kind": "",
+    "mode": "",
+    "question": "",
+    "options": []
+   }
+  },
+  "full": {
+   "id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "body": "a \u003cb\u003e \u0026 c",
+   "prompt": {
+    "kind": "a \u003cb\u003e \u0026 c",
+    "mode": "a \u003cb\u003e \u0026 c",
+    "question": "a \u003cb\u003e \u0026 c",
+    "options": [
+     {
+      "id": "a \u003cb\u003e \u0026 c",
+      "label": "a \u003cb\u003e \u0026 c",
+      "image": "a \u003cb\u003e \u0026 c",
+      "media": "a \u003cb\u003e \u0026 c"
+     }
+    ],
+    "for": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "other": true,
+    "media": "a \u003cb\u003e \u0026 c",
+    "other_label": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "Attachment": {
+  "empty": {
+   "id": "",
+   "filename": "",
+   "content_type": "",
+   "size_bytes": 0,
+   "inline": false
+  },
+  "full": {
+   "id": "a \u003cb\u003e \u0026 c",
+   "filename": "a \u003cb\u003e \u0026 c",
+   "content_type": "a \u003cb\u003e \u0026 c",
+   "size_bytes": 7,
+   "width": 7,
+   "height": 7,
+   "duration_ms": 7,
+   "inline": true,
+   "url": "a \u003cb\u003e \u0026 c",
+   "url_expires_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "AttachmentDetails": {
+  "empty": {
+   "id": "",
+   "filename": "",
+   "content_type": "",
+   "size_bytes": 0,
+   "inline": false,
+   "status": ""
+  },
+  "full": {
+   "id": "",
+   "filename": "",
+   "content_type": "",
+   "size_bytes": 0,
+   "inline": false,
+   "status": "a \u003cb\u003e \u0026 c",
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "AttachmentUrl": {
+  "empty": {
+   "url": "",
+   "url_expires_at": ""
+  },
+  "full": {
+   "url": "a \u003cb\u003e \u0026 c",
+   "url_expires_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "CardConfirmationRequired": {
+  "empty": {
+   "error": ""
+  },
+  "full": {
+   "error": "a \u003cb\u003e \u0026 c",
+   "text": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "CardProblem": {
+  "empty": {
+   "code": "",
+   "path": "",
+   "message": ""
+  },
+  "full": {
+   "code": "a \u003cb\u003e \u0026 c",
+   "surfaceId": "a \u003cb\u003e \u0026 c",
+   "path": "a \u003cb\u003e \u0026 c",
+   "message": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "CardRevision": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "revision": 0,
+   "latest_revision": 0,
+   "card": null,
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "revision": 7,
+   "latest_revision": 7,
+   "closed": true,
+   "card": {
+    "k": [
+     1,
+     "x",
+     null
+    ]
+   },
+   "created_at": "2026-12-24T01:02:03.456Z",
+   "attachments": [
+    {
+     "id": "a \u003cb\u003e \u0026 c",
+     "filename": "a \u003cb\u003e \u0026 c",
+     "content_type": "a \u003cb\u003e \u0026 c",
+     "size_bytes": 7,
+     "width": 7,
+     "height": 7,
+     "duration_ms": 7,
+     "inline": true,
+     "url": "a \u003cb\u003e \u0026 c",
+     "url_expires_at": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
+ "ChannelAlias": {
+  "empty": {
+   "alias": "",
+   "channel_id": 0,
+   "channel_uuid": "",
+   "channel_name": "",
+   "created_at": ""
+  },
+  "full": {
+   "alias": "a \u003cb\u003e \u0026 c",
+   "channel_id": 7,
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "channel_name": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ChannelMessage rest": {
+  "empty": {
+   "id": 0,
+   "seq": 0,
+   "from": "",
+   "from_type": "",
+   "body": "",
+   "sent_at": ""
+  },
+  "full": {
+   "id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_type": "a \u003cb\u003e \u0026 c",
+   "from": "a \u003cb\u003e \u0026 c",
+   "from_type": "a \u003cb\u003e \u0026 c",
+   "body": "a \u003cb\u003e \u0026 c",
+   "metadata": "a \u003cb\u003e \u0026 c",
+   "thread_id": 7,
+   "reactions": [
+    {
+     "emoji": "a \u003cb\u003e \u0026 c",
+     "count": 7,
+     "users": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ],
+   "prompt_responses": [
+    {
+     "message_id": 7,
+     "responder": "a \u003cb\u003e \u0026 c",
+     "choices": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "other_text": "a \u003cb\u003e \u0026 c",
+     "reply_message_id": 7,
+     "reply_seq": 7,
+     "responded_at": "2026-12-24T01:02:03.456Z",
+     "withdrawn": true,
+     "reason": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "checklist_state": [
+    {
+     "item_id": "a \u003cb\u003e \u0026 c",
+     "checked": true,
+     "checked_by": "a \u003cb\u003e \u0026 c",
+     "checked_at": "2026-12-24T01:02:03.456Z"
+    }
+   ],
+   "attachments": [
+    {
+     "id": "a \u003cb\u003e \u0026 c",
+     "filename": "a \u003cb\u003e \u0026 c",
+     "content_type": "a \u003cb\u003e \u0026 c",
+     "size_bytes": 7,
+     "width": 7,
+     "height": 7,
+     "duration_ms": 7,
+     "inline": true,
+     "url": "a \u003cb\u003e \u0026 c",
+     "url_expires_at": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "sent_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ChannelMessage ws": {
+  "empty": {
+   "id": 0,
+   "seq": 0,
+   "from": "",
+   "from_type": "",
+   "body": "",
+   "sent_at": ""
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "id": 7,
+   "seq": 7,
+   "from": "a \u003cb\u003e \u0026 c",
+   "from_type": "a \u003cb\u003e \u0026 c",
+   "body": "a \u003cb\u003e \u0026 c",
+   "sent_at": "a \u003cb\u003e \u0026 c",
+   "thread_id": 7,
+   "mentions": [
+    "a \u003cb\u003e \u0026 c"
+   ],
+   "mentions_explicit": true,
+   "reactions": [
+    {
+     "emoji": "a \u003cb\u003e \u0026 c",
+     "count": 7,
+     "users": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ],
+   "prompt_responses": [
+    {
+     "message_id": 7,
+     "responder": "a \u003cb\u003e \u0026 c",
+     "choices": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "other_text": "a \u003cb\u003e \u0026 c",
+     "reply_message_id": 7,
+     "reply_seq": 7,
+     "responded_at": "2026-12-24T01:02:03.456Z",
+     "withdrawn": true,
+     "reason": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "checklist_state": [
+    {
+     "item_id": "a \u003cb\u003e \u0026 c",
+     "checked": true,
+     "checked_by": "a \u003cb\u003e \u0026 c",
+     "checked_at": "2026-12-24T01:02:03.456Z"
+    }
+   ],
+   "attachments": [
+    {
+     "id": "a \u003cb\u003e \u0026 c",
+     "filename": "a \u003cb\u003e \u0026 c",
+     "content_type": "a \u003cb\u003e \u0026 c",
+     "size_bytes": 7,
+     "width": 7,
+     "height": 7,
+     "duration_ms": 7,
+     "inline": true,
+     "url": "a \u003cb\u003e \u0026 c",
+     "url_expires_at": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "metadata": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ChannelRecord archived": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "public": false,
+   "member": false,
+   "archived": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "display_name": "a \u003cb\u003e \u0026 c",
+   "parent_id": 7,
+   "parent_uuid": "a \u003cb\u003e \u0026 c",
+   "parent_name": "a \u003cb\u003e \u0026 c",
+   "public": true,
+   "member": true,
+   "notify_level": "a \u003cb\u003e \u0026 c",
+   "notify_critical": true,
+   "archived": true,
+   "archived_at": "a \u003cb\u003e \u0026 c",
+   "archived_by": "a \u003cb\u003e \u0026 c",
+   "starred": true,
+   "aliases": [
+    "a \u003cb\u003e \u0026 c"
+   ],
+   "team": {
+    "id": "a \u003cb\u003e \u0026 c",
+    "slug": "a \u003cb\u003e \u0026 c",
+    "name": "a \u003cb\u003e \u0026 c"
+   },
+   "default": true
+  }
+ },
+ "ChannelStar": {
+  "empty": {
+   "channel": "",
+   "uuid": "",
+   "type": "",
+   "starred": false
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "type": "a \u003cb\u003e \u0026 c",
+   "starred": true
+  }
+ },
+ "ChatUser": {
+  "empty": {
+   "username": "",
+   "online": false,
+   "type": ""
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "online": true,
+   "type": "a \u003cb\u003e \u0026 c",
+   "state": "a \u003cb\u003e \u0026 c",
+   "work_item": "a \u003cb\u003e \u0026 c",
+   "last_seen": "2026-12-24T01:02:03.456Z",
+   "metadata": {
+    "k": [
+     1,
+     "x",
+     null
+    ]
+   },
+   "autocomplete_hidden": true
+  }
+ },
+ "CreateChannelResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "public": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "display_name": "a \u003cb\u003e \u0026 c",
+   "public": true,
+   "parent_id": 7,
+   "parent_uuid": "a \u003cb\u003e \u0026 c",
+   "parent_name": "a \u003cb\u003e \u0026 c",
+   "team": {
+    "id": "a \u003cb\u003e \u0026 c",
+    "slug": "a \u003cb\u003e \u0026 c",
+    "name": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "DirectMessage": {
+  "empty": {
+   "channel": "",
+   "participant": "",
+   "notify_level": ""
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "participant": "a \u003cb\u003e \u0026 c",
+   "starred": true,
+   "notify_level": "a \u003cb\u003e \u0026 c",
+   "notify_critical": true
+  }
+ },
+ "Handle": {
+  "empty": {
+   "slug": "",
+   "mode": ""
+  },
+  "full": {
+   "slug": "a \u003cb\u003e \u0026 c",
+   "mode": "a \u003cb\u003e \u0026 c",
+   "holder": "a \u003cb\u003e \u0026 c",
+   "holder_online": true,
+   "members": [
+    "a \u003cb\u003e \u0026 c"
+   ],
+   "created_by": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "HandleHolderChange": {
+  "empty": {
+   "slug": "",
+   "changed": false
+  },
+  "full": {
+   "slug": "a \u003cb\u003e \u0026 c",
+   "holder": "a \u003cb\u003e \u0026 c",
+   "previous_holder": "a \u003cb\u003e \u0026 c",
+   "changed": true
+  }
+ },
+ "ListCardErrorsResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "revision": 0,
+   "latest_revision": 0,
+   "errors": []
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "revision": 7,
+   "latest_revision": 7,
+   "errors": [
+    {
+     "k": [
+      1,
+      "x",
+      null
+     ]
+    }
+   ]
+  }
+ },
+ "ListReactionsResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "reactions": []
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "reactions": [
+    {
+     "emoji": "a \u003cb\u003e \u0026 c",
+     "count": 7,
+     "users": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ]
+  }
+ },
+ "ListReadCursorsResponse": {
+  "empty": {
+   "channel": "",
+   "latest_message_id": 0,
+   "cursors": []
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "latest_message_id": 7,
+   "cursors": [
+    {
+     "username": "a \u003cb\u003e \u0026 c",
+     "display_name": "a \u003cb\u003e \u0026 c",
+     "type": "a \u003cb\u003e \u0026 c",
+     "last_read_message_id": 7,
+     "updated_at": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
+ "MentionGroup": {
+  "empty": {
+   "id": 0,
+   "slug": "",
+   "mode": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  "full": {
+   "id": 7,
+   "slug": "a \u003cb\u003e \u0026 c",
+   "mode": "a \u003cb\u003e \u0026 c",
+   "created_by": "a \u003cb\u003e \u0026 c",
+   "members": [
+    "a \u003cb\u003e \u0026 c"
+   ],
+   "created_at": "2026-12-24T01:02:03.456Z"
+  }
+ },
+ "MessageWebhook": {
+  "empty": {
+   "id": "",
+   "url": "",
+   "active": false,
+   "format": ""
+  },
+  "full": {
+   "id": "a \u003cb\u003e \u0026 c",
+   "url": "a \u003cb\u003e \u0026 c",
+   "active": true,
+   "format": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "MoveChannelResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "public": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "display_name": "a \u003cb\u003e \u0026 c",
+   "public": true,
+   "parent_id": 7,
+   "parent_uuid": "a \u003cb\u003e \u0026 c",
+   "parent_name": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "RenameChannelResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "old_name": "",
+   "new_name": "",
+   "public": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "old_name": "a \u003cb\u003e \u0026 c",
+   "new_name": "a \u003cb\u003e \u0026 c",
+   "public": true,
+   "sub_channels": [
+    {
+     "id": 7,
+     "uuid": "a \u003cb\u003e \u0026 c",
+     "old_name": "a \u003cb\u003e \u0026 c",
+     "new_name": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
+ "ResolveQuestionResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "summary": "",
+   "resolved_by": "",
+   "silent": false,
+   "response": {
+    "message_id": 0,
+    "responder": "",
+    "choices": [],
+    "responded_at": "0001-01-01T00:00:00Z"
+   }
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "summary": "a \u003cb\u003e \u0026 c",
+   "resolved_by": "a \u003cb\u003e \u0026 c",
+   "silent": true,
+   "source": "a \u003cb\u003e \u0026 c",
+   "response": {
+    "message_id": 7,
+    "responder": "a \u003cb\u003e \u0026 c",
+    "choices": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "other_text": "a \u003cb\u003e \u0026 c",
+    "reply_message_id": 7,
+    "reply_seq": 7,
+    "responded_at": "2026-12-24T01:02:03.456Z",
+    "withdrawn": true,
+    "reason": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "SetChannelDisplayNameResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "display_name": ""
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "display_name": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SetChannelVisibilityResponse": {
+  "empty": {
+   "id": 0,
+   "uuid": "",
+   "name": "",
+   "public": false
+  },
+  "full": {
+   "id": 7,
+   "uuid": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "public": true
+  }
+ },
+ "StaleCardError": {
+  "empty": {
+   "error": "",
+   "latest_revision": 0
+  },
+  "full": {
+   "error": "a \u003cb\u003e \u0026 c",
+   "latest_revision": 7,
+   "closed": true,
+   "card": {
+    "k": [
+     1,
+     "x",
+     null
+    ]
+   }
+  }
+ },
+ "StoredCardAction": {
+  "empty": {
+   "id": 0,
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "revision": 0,
+   "actor": "",
+   "name": "",
+   "source_component_id": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "payload": null
+  },
+  "full": {
+   "id": 7,
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "revision": 7,
+   "actor": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "source_component_id": "a \u003cb\u003e \u0026 c",
+   "reply_id": 7,
+   "reply_seq": 7,
+   "text": "a \u003cb\u003e \u0026 c",
+   "created_at": "2026-12-24T01:02:03.456Z",
+   "payload": {
+    "k": [
+     1,
+     "x",
+     null
+    ]
+   }
+  }
+ },
+ "ToggleChecklistItemResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "item_id": "",
+   "checked": false,
+   "changed": false,
+   "done": 0,
+   "total": 0,
+   "completed": false,
+   "checklist_state": []
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "item_id": "a \u003cb\u003e \u0026 c",
+   "checked": true,
+   "changed": true,
+   "done": 7,
+   "total": 7,
+   "completed": true,
+   "checklist_state": [
+    {
+     "item_id": "a \u003cb\u003e \u0026 c",
+     "checked": true,
+     "checked_by": "a \u003cb\u003e \u0026 c",
+     "checked_at": "2026-12-24T01:02:03.456Z"
+    }
+   ],
+   "reply_id": 7,
+   "reply_seq": 7,
+   "response": {
+    "message_id": 7,
+    "responder": "a \u003cb\u003e \u0026 c",
+    "choices": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "other_text": "a \u003cb\u003e \u0026 c",
+    "reply_message_id": 7,
+    "reply_seq": 7,
+    "responded_at": "2026-12-24T01:02:03.456Z",
+    "withdrawn": true,
+    "reason": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "UnreadCount": {
+  "empty": {
+   "channel": "",
+   "type": "",
+   "unread_count": 0,
+   "mention_count": 0
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "type": "a \u003cb\u003e \u0026 c",
+   "unread_count": 7,
+   "mention_count": 7
+  }
+ },
+ "UpdateCardResponse": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "channel": "",
+   "revision": 0
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "channel": "a \u003cb\u003e \u0026 c",
+   "revision": 7,
+   "closed": true,
+   "updated_at": "2026-12-24T01:02:03.456Z",
+   "renderer_function_response": {
+    "k": [
+     1,
+     "x",
+     null
+    ]
+   }
+  }
+ }
+}

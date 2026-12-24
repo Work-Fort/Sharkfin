@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -106,7 +107,7 @@ func TestRESTChannelVisibility(t *testing.T) {
 
 	rec := patch("alice", "ops", `{"public":true}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var res channelVisibilityResult
+	var res sharkfinv1.SetChannelVisibilityResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	require.Equal(t, "ops", res.Name)
 	require.True(t, res.Public)

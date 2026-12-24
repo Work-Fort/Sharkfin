@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -57,22 +59,16 @@ type handleService struct {
 	teams    *teams.Directory // nil when Hive teams are not configured
 }
 
-// HandleView is the API shape for a handle (an exclusive or broadcast mention group).
-type HandleView struct {
-	Slug         string   `json:"slug"`
-	Mode         string   `json:"mode"`
-	Holder       string   `json:"holder,omitempty"`
-	HolderOnline bool     `json:"holder_online,omitempty"`
-	Members      []string `json:"members,omitempty"`
-	CreatedBy    string   `json:"created_by,omitempty"`
-}
-
 // HandleChange is the result of a claim or release.
 type HandleChange struct {
-	Slug           string `json:"slug"`
-	Holder         string `json:"holder,omitempty"`
-	PreviousHolder string `json:"previous_holder,omitempty"`
-	Changed        bool   `json:"changed"`
+	Slug           string
+	Holder         string
+	PreviousHolder string
+	Changed        bool
+}
+
+func (c HandleChange) proto() *sharkfinv1.HandleHolderChange {
+	return &sharkfinv1.HandleHolderChange{Slug: c.Slug, Holder: c.Holder, PreviousHolder: c.PreviousHolder, Changed: c.Changed}
 }
 
 func (s *handleService) currentPolicy() *policy.Policy {
@@ -229,8 +225,8 @@ func (s *handleService) broadcastChange(change HandleChange, action string, acto
 	s.hub.BroadcastHandleChanged(in)
 }
 
-func (s *handleService) view(g domain.MentionGroup) HandleView {
-	v := HandleView{Slug: g.Slug, Mode: g.Mode, CreatedBy: g.CreatedBy}
+func (s *handleService) view(g domain.MentionGroup) *sharkfinv1.Handle {
+	v := &sharkfinv1.Handle{Slug: g.Slug, Mode: g.Mode, CreatedBy: g.CreatedBy}
 	if v.Mode == "" {
 		v.Mode = domain.MentionGroupModeBroadcast
 	}
@@ -258,7 +254,7 @@ func (s *handleService) visible(v *directoryView, g domain.MentionGroup) (domain
 }
 
 // GetFor returns one handle as the viewer may see it.
-func (s *handleService) GetFor(v *directoryView, slug string) (*HandleView, error) {
+func (s *handleService) GetFor(v *directoryView, slug string) (*sharkfinv1.Handle, error) {
 	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
 	g, err := s.store.GetMentionGroup(slug)
 	if err != nil {
@@ -268,28 +264,26 @@ func (s *handleService) GetFor(v *directoryView, slug string) (*HandleView, erro
 	if !ok {
 		return nil, fmt.Errorf("mention group not found: %s", slug)
 	}
-	view := s.view(seen)
-	return &view, nil
+	return s.view(seen), nil
 }
 
 // Get returns one handle.
-func (s *handleService) Get(slug string) (*HandleView, error) {
+func (s *handleService) Get(slug string) (*sharkfinv1.Handle, error) {
 	g, err := s.store.GetMentionGroup(strings.TrimPrefix(strings.TrimSpace(slug), "@"))
 	if err != nil {
 		return nil, err
 	}
-	v := s.view(*g)
-	return &v, nil
+	return s.view(*g), nil
 }
 
 // List returns the handles the viewer may see (nil: all of them);
 // exclusiveOnly filters out broadcast groups.
-func (s *handleService) List(v *directoryView, exclusiveOnly bool) ([]HandleView, error) {
+func (s *handleService) List(v *directoryView, exclusiveOnly bool) ([]*sharkfinv1.Handle, error) {
 	groups, err := s.store.ListMentionGroups()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HandleView, 0, len(groups))
+	out := make([]*sharkfinv1.Handle, 0, len(groups))
 	for _, g := range groups {
 		if exclusiveOnly && g.Mode != domain.MentionGroupModeExclusive {
 			continue

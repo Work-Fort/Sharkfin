@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/media"
@@ -78,25 +79,25 @@ func TestMediaServesAnyStorePort(t *testing.T) {
 	code, att := f.upload(t, "alice", "open", "notes.txt", "text/plain", data)
 	require.Equal(t, http.StatusCreated, code)
 
-	rec := f.do("", http.MethodGet, att.URL, nil, nil)
+	rec := f.do("", http.MethodGet, att.Url, nil, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, data, rec.Body.Bytes())
 	etag := rec.Header().Get("ETag")
 	require.NotEmpty(t, etag)
 
-	rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"Range": "bytes=4-7"})
+	rec = f.do("", http.MethodGet, att.Url, nil, map[string]string{"Range": "bytes=4-7"})
 	require.Equal(t, http.StatusPartialContent, rec.Code)
 	require.Equal(t, data[4:8], rec.Body.Bytes())
 	require.Equal(t, fmt.Sprintf("bytes 4-7/%d", len(data)), rec.Header().Get("Content-Range"))
 
-	rec = f.do("", http.MethodGet, att.URL, nil, map[string]string{"If-None-Match": etag})
+	rec = f.do("", http.MethodGet, att.Url, nil, map[string]string{"If-None-Match": etag})
 	require.Equal(t, http.StatusNotModified, rec.Code)
 
 	// A blob missing from the store is a 404, not a server error.
-	a, err := f.store.GetAttachment(att.ID)
+	a, err := f.store.GetAttachment(att.Id)
 	require.NoError(t, err)
 	require.NoError(t, blobs.Delete(context.Background(), a.ObjectKey))
-	rec = f.do("", http.MethodGet, att.URL, nil, nil)
+	rec = f.do("", http.MethodGet, att.Url, nil, nil)
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }
 
@@ -107,14 +108,14 @@ func TestMediaURLUsesStorePresigner(t *testing.T) {
 	f := newMediaFixture(t, blobs, MediaConfig{})
 	code, att := f.upload(t, "alice", "open", "notes.txt", "text/plain", []byte("hello"))
 	require.Equal(t, http.StatusCreated, code)
-	a, err := f.store.GetAttachment(att.ID)
+	a, err := f.store.GetAttachment(att.Id)
 	require.NoError(t, err)
-	require.Equal(t, "https://cdn.example.test/"+a.ObjectKey, att.URL)
+	require.Equal(t, "https://cdn.example.test/"+a.ObjectKey, att.Url)
 
 	f.media.cfg.S3Proxy = true
 	u, _, err := f.media.URL(context.Background(), *a, "")
 	require.NoError(t, err)
-	require.Contains(t, u, "/media/"+att.ID+"?")
+	require.Contains(t, u, "/media/"+att.Id+"?")
 	rec := f.do("", http.MethodGet, u, nil, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "hello", rec.Body.String())
@@ -143,23 +144,23 @@ func TestMediaRefreshURLsProxy(t *testing.T) {
 	blobs := presigningMemStore{newMemStore()}
 	f := newMediaFixture(t, blobs, MediaConfig{})
 	_, att := f.upload(t, "alice", "dm-alice-bob", "notes.md", "text/markdown", []byte("# Notes"))
-	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.ID}})
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.Id}})
 	require.Equal(t, http.StatusCreated, f.do("alice", http.MethodPost, "/api/v1/channels/dm-alice-bob/messages", bytes.NewReader(payload), nil).Code)
 
-	refresh := func(user string, proxy bool) map[string]attachmentURL {
-		body, _ := json.Marshal(map[string]any{"ids": []string{att.ID}, "disposition": "attachment", "proxy": proxy})
+	refresh := func(user string, proxy bool) map[string]*sharkfinv1.AttachmentUrl {
+		body, _ := json.Marshal(map[string]any{"ids": []string{att.Id}, "disposition": "attachment", "proxy": proxy})
 		rec := f.do(user, http.MethodPost, "/api/v1/attachments/urls", bytes.NewReader(body), nil)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var resp struct {
-			URLs map[string]attachmentURL `json:"urls"`
+			URLs map[string]*sharkfinv1.AttachmentUrl `json:"urls"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 		return resp.URLs
 	}
 
-	require.Contains(t, refresh("bob", false)[att.ID].URL, "https://cdn.example.test/")
-	u := refresh("bob", true)[att.ID].URL
-	require.True(t, strings.HasPrefix(u, "/media/"+att.ID+"?"), u)
+	require.Contains(t, refresh("bob", false)[att.Id].Url, "https://cdn.example.test/")
+	u := refresh("bob", true)[att.Id].Url
+	require.True(t, strings.HasPrefix(u, "/media/"+att.Id+"?"), u)
 	require.Empty(t, refresh("eve", true), "eve is outside the DM")
 
 	rec := f.do("", http.MethodGet, u, nil, nil)

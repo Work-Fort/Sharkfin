@@ -202,42 +202,28 @@ func (m *MediaService) url(ctx context.Context, a domain.Attachment, disp string
 	return m.signer.Path(a.ID, exp, disp), exp, nil
 }
 
-// attachmentView is the wire shape for an attachment on message payloads.
-type attachmentView struct {
-	ID           string `json:"id"`
-	Filename     string `json:"filename"`
-	ContentType  string `json:"content_type"`
-	SizeBytes    int64  `json:"size_bytes"`
-	Width        *int   `json:"width,omitempty"`
-	Height       *int   `json:"height,omitempty"`
-	DurationMS   *int64 `json:"duration_ms,omitempty"`
-	Inline       bool   `json:"inline"`
-	URL          string `json:"url,omitempty"`
-	URLExpiresAt string `json:"url_expires_at,omitempty"`
-}
-
 // attachmentViews renders attachments for a payload. A nil service (media
 // disabled) still returns metadata, just without URLs.
-func (m *MediaService) attachmentViews(ctx context.Context, atts []domain.Attachment) []attachmentView {
+func (m *MediaService) attachmentViews(ctx context.Context, atts []domain.Attachment) []*sharkfinv1.Attachment {
 	if len(atts) == 0 {
 		return nil
 	}
-	out := make([]attachmentView, 0, len(atts))
+	out := make([]*sharkfinv1.Attachment, 0, len(atts))
 	for _, a := range atts {
-		v := attachmentView{
-			ID:          a.ID,
+		v := &sharkfinv1.Attachment{
+			Id:          a.ID,
 			Filename:    a.Filename,
 			ContentType: a.ContentType,
 			SizeBytes:   a.SizeBytes,
-			Width:       a.Width,
-			Height:      a.Height,
-			DurationMS:  a.DurationMS,
+			Width:       protoInt32(a.Width),
+			Height:      protoInt32(a.Height),
+			DurationMs:  a.DurationMS,
 			Inline:      media.InlineTypes[a.ContentType],
 		}
 		if m != nil {
 			if u, exp, err := m.URL(ctx, a, "inline"); err == nil {
-				v.URL = u
-				v.URLExpiresAt = exp.UTC().Format(time.RFC3339)
+				v.Url = u
+				v.UrlExpiresAt = exp.UTC().Format(time.RFC3339)
 			} else {
 				log.Warn("media: issue url", "attachment", a.ID, "err", err)
 			}
@@ -352,16 +338,11 @@ func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Id
 }
 
 // attachmentURL is one entry in a URL refresh response.
-type attachmentURL struct {
-	URL          string `json:"url"`
-	URLExpiresAt string `json:"url_expires_at"`
-}
-
 // RefreshURLs issues fresh URLs for ids the caller may read: attached rows in
 // readable channels, or the caller's own pending uploads. Others are omitted.
 // With proxy, the URLs are the daemon's signed /media route even for a store
 // that presigns (see url).
-func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader, caller auth.Identity, identityID string, ids []string, disp string, proxy bool) (map[string]attachmentURL, error) {
+func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader, caller auth.Identity, identityID string, ids []string, disp string, proxy bool) (map[string]*sharkfinv1.AttachmentUrl, error) {
 	if len(ids) > maxURLRefreshIDs {
 		return nil, fmt.Errorf("too many ids (max %d)", maxURLRefreshIDs)
 	}
@@ -371,7 +352,7 @@ func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader,
 			valid = append(valid, id)
 		}
 	}
-	out := make(map[string]attachmentURL, len(valid))
+	out := make(map[string]*sharkfinv1.AttachmentUrl, len(valid))
 	if len(valid) == 0 {
 		return out, nil
 	}
@@ -404,7 +385,7 @@ func (m *MediaService) RefreshURLs(ctx context.Context, polRel *policy.Reloader,
 			log.Warn("media: issue url", "attachment", a.ID, "err", err)
 			continue
 		}
-		out[a.ID] = attachmentURL{URL: u, URLExpiresAt: exp.UTC().Format(time.RFC3339)}
+		out[a.ID] = &sharkfinv1.AttachmentUrl{Url: u, UrlExpiresAt: exp.UTC().Format(time.RFC3339)}
 	}
 	return out, nil
 }
@@ -483,7 +464,7 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	views := m.attachmentViews(r.Context(), []domain.Attachment{*a})
-	writeJSON(w, http.StatusCreated, map[string]any{"attachment": views[0]})
+	writeJSON(w, http.StatusCreated, &sharkfinv1.UploadAttachmentResponse{Attachment: views[0]})
 }
 
 type mediaHints struct {
@@ -648,21 +629,13 @@ func (h *RESTHandler) handleAttachmentURLs(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"urls": urls})
+	writeJSON(w, http.StatusOK, &sharkfinv1.CreateAttachmentUrlsResponse{Urls: urls})
 }
 
 // --- GET /api/v1/attachments/{id} ---
 //
 // Query: disposition (inline|attachment, default inline), proxy (true|1
 // forces the daemon's signed /media route, as for POST /api/v1/attachments/urls).
-
-// attachmentMetadata is the wire shape of GET /api/v1/attachments/{id}.
-type attachmentMetadata struct {
-	attachmentView
-	Status      string `json:"status"`
-	Channel     string `json:"channel,omitempty"`
-	ChannelUUID string `json:"channel_uuid,omitempty"`
-}
 
 func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
 	if h.media == nil {
@@ -714,7 +687,17 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	a := rows[0]
-	out := attachmentMetadata{Status: a.Status}
+	out := &sharkfinv1.AttachmentDetails{
+		Id:          a.ID,
+		Filename:    a.Filename,
+		ContentType: a.ContentType,
+		SizeBytes:   a.SizeBytes,
+		Width:       protoInt32(a.Width),
+		Height:      protoInt32(a.Height),
+		DurationMs:  a.DurationMS,
+		Inline:      media.InlineTypes[a.ContentType],
+		Status:      a.Status,
+	}
 	switch a.Status {
 	case domain.AttachmentPending:
 		if a.UploaderIdentityID != identity.ID {
@@ -727,7 +710,7 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 			notFound()
 			return
 		}
-		out.Channel, out.ChannelUUID = ch.Name, ch.UUID
+		out.Channel, out.ChannelUuid = ch.Name, ch.UUID
 	default:
 		notFound()
 		return
@@ -738,18 +721,7 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 		http.Error(w, "could not issue url", http.StatusInternalServerError)
 		return
 	}
-	out.attachmentView = attachmentView{
-		ID:           a.ID,
-		Filename:     a.Filename,
-		ContentType:  a.ContentType,
-		SizeBytes:    a.SizeBytes,
-		Width:        a.Width,
-		Height:       a.Height,
-		DurationMS:   a.DurationMS,
-		Inline:       media.InlineTypes[a.ContentType],
-		URL:          u,
-		URLExpiresAt: exp.UTC().Format(time.RFC3339),
-	}
+	out.Url, out.UrlExpiresAt = u, exp.UTC().Format(time.RFC3339)
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -7,19 +7,14 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 const permChangeChannelVisibility = "change_channel_visibility"
-
-type channelVisibilityResult struct {
-	ID     int64  `json:"id"`
-	UUID   string `json:"uuid"`
-	Name   string `json:"name"`
-	Public bool   `json:"public"`
-}
 
 // executeChannelVisibility makes a channel public or private. Sub-channels
 // keep their own visibility. Setting the current visibility again succeeds
@@ -32,7 +27,7 @@ func executeChannelVisibility(
 	username string,
 	channelRef string,
 	public *bool,
-) (*channelVisibilityResult, error) {
+) (*sharkfinv1.SetChannelVisibilityResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -66,7 +61,7 @@ func executeChannelVisibility(
 		return nil, &channelRenameError{status: http.StatusConflict, message: domain.ErrChannelArchived.Error()}
 	}
 
-	res := &channelVisibilityResult{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, Public: *public}
+	res := &sharkfinv1.SetChannelVisibilityResponse{Id: ch.ID, Uuid: ch.UUID, Name: ch.Name, Public: *public}
 	if ch.Public == *public {
 		return res, nil
 	}

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -17,9 +19,9 @@ const watchSweepInterval = time.Minute
 // watchTTL is the optional lifetime accepted by every notify-level surface
 // (REST, WS, MCP). Leaving all fields empty sets a standing watch.
 type watchTTL struct {
-	Duration  string `json:"duration,omitempty"`
-	ExpiresAt string `json:"expires_at,omitempty"`
-	Permanent bool   `json:"permanent,omitempty"`
+	Duration  string
+	ExpiresAt string
+	Permanent bool
 }
 
 // deadline returns the requested expiry, or nil for a standing watch. Errors
@@ -63,9 +65,15 @@ var (
 // (REST, WS, MCP): a level, the critical flag, or both. What is left out stays
 // as it is.
 type notifyChange struct {
-	Level    string `json:"level"`
-	Critical *bool  `json:"notify_critical"`
+	Level    string
+	Critical *bool
 	watchTTL
+}
+
+func notifyChangeFromProto(m *sharkfinv1.SetChannelNotifyRequest) notifyChange {
+	return notifyChange{Level: m.GetLevel(), Critical: m.NotifyCritical, watchTTL: watchTTL{
+		Duration: m.GetDuration(), ExpiresAt: m.GetExpiresAt(), Permanent: m.GetPermanent(),
+	}}
 }
 
 // validate normalizes the level. Errors are safe to return to the caller.
@@ -84,7 +92,7 @@ func (c *notifyChange) validate() error {
 }
 
 // apply stores the change and returns the reply to it.
-func (c *notifyChange) apply(store domain.ChannelStore, ch *domain.Channel, identityID string, deadline *time.Time) (map[string]any, error) {
+func (c *notifyChange) apply(store domain.ChannelStore, ch *domain.Channel, identityID string, deadline *time.Time) (*sharkfinv1.SetChannelNotifyResponse, error) {
 	if c.Level != "" {
 		if err := applyNotifyLevel(store, ch.ID, identityID, c.Level, deadline); err != nil {
 			return nil, err
@@ -128,10 +136,10 @@ func applyNotifyLevel(store domain.ChannelStore, channelID int64, identityID, le
 }
 
 // notifyResult is the reply to a successful notifyChange.
-func notifyResult(channel string, n domain.ChannelNotify, deadline *time.Time) map[string]any {
-	res := map[string]any{"channel": channel, "notify_level": n.Level, "notify_critical": n.Critical}
+func notifyResult(channel string, n domain.ChannelNotify, deadline *time.Time) *sharkfinv1.SetChannelNotifyResponse {
+	res := &sharkfinv1.SetChannelNotifyResponse{Channel: channel, NotifyLevel: n.Level, NotifyCritical: n.Critical}
 	if deadline != nil {
-		res["expires_at"] = deadline.Format(time.RFC3339)
+		res.ExpiresAt = deadline.Format(time.RFC3339)
 	}
 	return res
 }

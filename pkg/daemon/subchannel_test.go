@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -50,13 +51,13 @@ func TestSubChannelCreate_REST_DepthAndNotifySemantics(t *testing.T) {
 	rec := doReq(http.MethodPost, "/api/v1/channels", `{"name":"debug","parent":"sharkfin","members":["bob"]}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	var created channelCreateResult
+	var created sharkfinv1.CreateChannelResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 	require.Equal(t, "sharkfin-debug", created.Name)
 	require.Equal(t, "debug", created.DisplayName)
 	require.True(t, created.Public)
-	require.NotNil(t, created.ParentID)
-	require.Equal(t, parentID, *created.ParentID)
+	require.NotNil(t, created.ParentId)
+	require.Equal(t, parentID, *created.ParentId)
 	require.Equal(t, "sharkfin", created.ParentName)
 
 	// Depth > 2 must be rejected cleanly.
@@ -65,23 +66,23 @@ func TestSubChannelCreate_REST_DepthAndNotifySemantics(t *testing.T) {
 	require.Contains(t, nestRec.Body.String(), "2 levels")
 
 	// Creator defaults to 'all', invited non-creator defaults to 'mentions', and parent 'all' watcher (pm) is NOT subscribed.
-	isCreatorMember, creatorLvl, err := store.GetChannelNotifyLevel(created.ID, alice.ID)
+	isCreatorMember, creatorLvl, err := store.GetChannelNotifyLevel(created.Id, alice.ID)
 	require.NoError(t, err)
 	require.True(t, isCreatorMember)
 	require.Equal(t, domain.NotifyAll, creatorLvl)
 
-	isBobMember, bobLvl, err := store.GetChannelNotifyLevel(created.ID, bob.ID)
+	isBobMember, bobLvl, err := store.GetChannelNotifyLevel(created.Id, bob.ID)
 	require.NoError(t, err)
 	require.True(t, isBobMember)
 	require.Equal(t, domain.NotifyMentions, bobLvl)
 
-	isPmMember, err := store.IsChannelMember(created.ID, pm.ID)
+	isPmMember, err := store.IsChannelMember(created.Id, pm.ID)
 	require.NoError(t, err)
 	require.False(t, isPmMember)
 
 	// Adding a subsequent member to a sub-channel also defaults to 'mentions'.
-	require.NoError(t, store.AddChannelMember(created.ID, pm.ID))
-	isPmMember, pmLvl, err := store.GetChannelNotifyLevel(created.ID, pm.ID)
+	require.NoError(t, store.AddChannelMember(created.Id, pm.ID))
+	isPmMember, pmLvl, err := store.GetChannelNotifyLevel(created.Id, pm.ID)
 	require.NoError(t, err)
 	require.True(t, isPmMember)
 	require.Equal(t, domain.NotifyMentions, pmLvl)

@@ -1,0 +1,375 @@
+{
+ "a2ui.checklist_updated": {
+  "type": "a2ui.checklist_updated",
+  "d": {
+   "by": "kazw",
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "checked": true,
+   "checklist_state": [
+    {
+     "item_id": "A",
+     "checked": true,
+     "checked_by": "kazw",
+     "checked_at": "2026-12-24T01:02:03.456Z"
+    }
+   ],
+   "completed": true,
+   "done": 2,
+   "item_id": "A",
+   "message_id": 9,
+   "seq": 4,
+   "total": 2
+  }
+ },
+ "a2ui.checklist_updated off": {
+  "type": "a2ui.checklist_updated",
+  "d": {
+   "by": "kazw",
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "checked": false,
+   "checklist_state": [],
+   "completed": false,
+   "done": 0,
+   "item_id": "A",
+   "message_id": 9,
+   "seq": 4,
+   "total": 2
+  }
+ },
+ "a2ui.responded": {
+  "type": "a2ui.responded",
+  "d": {
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "message_id": 9,
+   "response": {
+    "message_id": 9,
+    "responder": "kazw",
+    "choices": [
+     "A"
+    ],
+    "other_text": "because \u003cb\u003e",
+    "reply_message_id": 12,
+    "reply_seq": 2,
+    "responded_at": "2026-12-24T01:02:03.456Z"
+   },
+   "seq": 4,
+   "source": "flow"
+  }
+ },
+ "a2ui.withdrawn": {
+  "type": "a2ui.withdrawn",
+  "d": {
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "message_id": 9,
+   "response": {
+    "message_id": 9,
+    "responder": "kazw",
+    "choices": [],
+    "responded_at": "2026-12-24T01:02:03.456Z",
+    "withdrawn": true
+   },
+   "seq": 4
+  }
+ },
+ "capabilities": {
+  "type": "capabilities",
+  "d": {
+   "permissions": [
+    "channel_list",
+    "dm_list",
+    "dm_open",
+    "history",
+    "invite_channel",
+    "join_channel",
+    "mark_read",
+    "send_message",
+    "unread_counts",
+    "unread_messages",
+    "upload_media",
+    "user_list"
+   ]
+  }
+ },
+ "card.updated": {
+  "type": "card.updated",
+  "d": {
+   "card": {
+    "messages": [
+     {
+      "n": 1.0
+     }
+    ]
+   },
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "closed": true,
+   "message_id": 9,
+   "revision": 2,
+   "seq": 4,
+   "updated_at": "2026-12-24T01:02:03Z"
+  }
+ },
+ "channel.aliases": {
+  "type": "channel.aliases",
+  "d": {
+   "aliases": [],
+   "id": 2,
+   "name": "design",
+   "uuid": "UUID"
+  }
+ },
+ "channel.archived": {
+  "type": "channel.archived",
+  "d": {
+   "archived": true,
+   "archived_at": "2026-12-24T01:02:03Z",
+   "archived_by": "kazw",
+   "id": 2,
+   "name": "design",
+   "uuid": "UUID"
+  }
+ },
+ "channel.archived off": {
+  "type": "channel.archived",
+  "d": {
+   "archived": false,
+   "archived_by": "",
+   "id": 2,
+   "name": "design",
+   "uuid": "UUID"
+  }
+ },
+ "channel.renamed": {
+  "type": "channel.renamed",
+  "d": {
+   "aliases": [],
+   "id": 2,
+   "new_name": "design",
+   "old_name": "old",
+   "uuid": "UUID"
+  }
+ },
+ "channel.starred": {
+  "type": "channel.starred",
+  "d": {
+   "channel": "design",
+   "uuid": "UUID",
+   "type": "channel",
+   "starred": true
+  }
+ },
+ "channel.starred off": {
+  "type": "channel.starred",
+  "d": {
+   "channel": "design",
+   "uuid": "UUID",
+   "type": "channel",
+   "starred": false
+  }
+ },
+ "channel.updated": {
+  "type": "channel.updated",
+  "d": {
+   "id": 2,
+   "uuid": "UUID",
+   "name": "design",
+   "public": true,
+   "default": false
+  }
+ },
+ "channel.updated full": {
+  "type": "channel.updated",
+  "d": {
+   "id": 2,
+   "uuid": "UUID",
+   "name": "design",
+   "public": false,
+   "default": true,
+   "display_name": "Design",
+   "parent_id": 2,
+   "parent_uuid": "u-2",
+   "parent_name": "ops"
+  }
+ },
+ "handle.changed": {
+  "type": "handle.changed",
+  "d": {
+   "slug": "lead",
+   "holder": "kazw",
+   "previous_holder": "bob",
+   "changed": true
+  }
+ },
+ "handle.changed free": {
+  "type": "handle.changed",
+  "d": {
+   "slug": "lead",
+   "changed": false
+  }
+ },
+ "message.new": {
+  "type": "message.new",
+  "d": {
+   "body": "a \u003cb\u003e \u0026 c",
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "from": "kazw",
+   "from_type": "user",
+   "id": 9,
+   "notify": "passive",
+   "sent_at": "2026-12-24T01:02:03Z",
+   "seq": 4
+  }
+ },
+ "message.new full": {
+  "type": "message.new",
+  "d": {
+   "attachments": [
+    {
+     "id": "att_1",
+     "filename": "a.bin",
+     "content_type": "application/x-thing",
+     "size_bytes": 0,
+     "width": 4,
+     "inline": false
+    }
+   ],
+   "body": "",
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "from": "kazw",
+   "from_type": "user",
+   "id": 9,
+   "mentions": [
+    "bob"
+   ],
+   "mentions_explicit": true,
+   "metadata": "{\"k\":12345678901234567890}",
+   "notify": "active",
+   "sent_at": "2026-12-24T01:02:03Z",
+   "seq": 4,
+   "thread_id": 2
+  }
+ },
+ "presence": {
+  "type": "presence",
+  "d": {
+   "state": "working",
+   "status": "online",
+   "username": "kazw",
+   "work_item": "wi_1"
+  }
+ },
+ "presence no state": {
+  "type": "presence",
+  "d": {
+   "state": "",
+   "status": "online",
+   "username": "kazw"
+  }
+ },
+ "presence offline": {
+  "type": "presence",
+  "d": {
+   "status": "offline",
+   "username": "kazw"
+  }
+ },
+ "presence type": {
+  "type": "presence",
+  "d": {
+   "status": "offline",
+   "type": "agent",
+   "username": "kazw"
+  }
+ },
+ "presence waking": {
+  "type": "presence",
+  "d": {
+   "state": "waking",
+   "status": "offline",
+   "username": "kazw"
+  }
+ },
+ "reaction.added": {
+  "type": "reaction.added",
+  "d": {
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "emoji": "👍",
+   "message_id": 9,
+   "reactions": [
+    {
+     "emoji": "👍",
+     "count": 1,
+     "users": [
+      "kazw"
+     ]
+    }
+   ],
+   "seq": 4,
+   "username": "kazw"
+  }
+ },
+ "reaction.removed": {
+  "type": "reaction.removed",
+  "d": {
+   "channel": "design",
+   "channel_type": "channel",
+   "channel_uuid": "UUID",
+   "emoji": "👍",
+   "message_id": 9,
+   "reactions": [],
+   "seq": 4,
+   "username": "kazw"
+  }
+ },
+ "read_cursor.updated": {
+  "type": "read_cursor.updated",
+  "d": {
+   "channel": "design",
+   "channel_uuid": "UUID",
+   "last_read_message_id": 9,
+   "type": "user",
+   "updated_at": "2026-12-24T01:02:03Z",
+   "username": "kazw"
+  }
+ },
+ "read_cursor.updated bare": {
+  "type": "read_cursor.updated",
+  "d": {
+   "channel": "design",
+   "channel_uuid": "UUID",
+   "last_read_message_id": 0,
+   "username": "kazw"
+  }
+ },
+ "user.updated": {
+  "type": "user.updated",
+  "d": {
+   "metadata": {
+    "k": 12345678901234567890
+   },
+   "username": "kazw"
+  }
+ },
+ "user.updated none": {
+  "type": "user.updated",
+  "d": {
+   "metadata": null,
+   "username": "kazw"
+  }
+ }
+}

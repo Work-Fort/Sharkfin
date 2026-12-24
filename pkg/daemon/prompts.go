@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -32,64 +34,38 @@ type promptService struct {
 
 // askRequest is a question to post.
 type askRequest struct {
-	Channel  string                `json:"channel"`
-	Question string                `json:"question"`
-	Options  []domain.PromptOption `json:"options"`
-	Multi    bool                  `json:"multi"`
+	Channel  string
+	Question string
+	Options  []domain.PromptOption
+	Multi    bool
 	// Checklist posts a stateful checklist card (items ticked one by one);
 	// it excludes Multi.
-	Checklist     bool     `json:"checklist"`
-	Other         bool     `json:"other"`
-	For           []string `json:"for"`
-	AttachmentIDs []string `json:"attachment_ids"`
+	Checklist     bool
+	Other         bool
+	For           []string
+	AttachmentIDs []string
 	// Media is an attachment shown above the options (e.g. a cut to review).
-	Media string `json:"media,omitempty"`
+	Media string
 	// OtherLabel names the free text answer (default "Other").
-	OtherLabel string `json:"other_label,omitempty"`
+	OtherLabel string
 	// SenderMetadata, when set, replaces the asker's identity metadata in
 	// the question's sender_metadata snapshot (per-process model/harness).
-	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
+	SenderMetadata json.RawMessage
 	// ReplyTo names who the answers mention instead of the asker (users,
 	// mention groups or project handles).
-	ReplyTo []string `json:"reply_to,omitempty"`
-}
-
-// askResult is the posted question.
-type askResult struct {
-	ID          int64         `json:"id"`
-	Seq         int64         `json:"seq"`
-	Channel     string        `json:"channel"`
-	ChannelUUID string        `json:"channel_uuid,omitempty"`
-	Body        string        `json:"body"`
-	Prompt      domain.Prompt `json:"prompt"`
+	ReplyTo []string
 }
 
 // answerRequest is an answer to a question.
 type answerRequest struct {
-	MessageID int64    `json:"message_id"`
-	Channel   string   `json:"channel"`
-	Seq       int64    `json:"seq"`
-	Choices   []string `json:"choices"`
-	OtherText *string  `json:"other_text"`
+	MessageID int64
+	Channel   string
+	Seq       int64
+	Choices   []string
+	OtherText *string
 	// SenderMetadata, when set, replaces the responder's identity metadata
 	// in the answer message's sender_metadata snapshot.
-	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
-}
-
-// answerResult is a recorded answer.
-type answerResult struct {
-	MessageID   int64  `json:"message_id"`
-	Seq         int64  `json:"seq"`
-	Channel     string `json:"channel"`
-	ChannelUUID string `json:"channel_uuid,omitempty"`
-	Summary     string `json:"summary"`
-	// Response is the stored answer; absent for a note on an open
-	// checklist, which locks nothing.
-	Response domain.PromptResponse `json:"response,omitzero"`
-	// NoteMessageID and NoteSeq are the note message posted on an open
-	// checklist.
-	NoteMessageID int64 `json:"note_message_id,omitempty"`
-	NoteSeq       int64 `json:"note_seq,omitempty"`
+	SenderMetadata json.RawMessage
 }
 
 const permSendMessage = "send_message"
@@ -106,7 +82,7 @@ func (p *promptService) canSend(identity *domain.Identity) (int, error) {
 }
 
 // Ask posts a question as identity.
-func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req askRequest) (*askResult, int, error) {
+func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req askRequest) (*sharkfinv1.AskQuestionResponse, int, error) {
 	switch identity.Type {
 	case domain.IdentityTypeUser, domain.IdentityTypeAgent, domain.IdentityTypeService:
 	default:
@@ -217,14 +193,14 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 		Attachments: orderedAttachments(p.store, req.AttachmentIDs),
 	}, mentionUsernames, mentionIDs)
 
-	return &askResult{
-		ID: sent.ID, Seq: sent.Seq, Channel: ch.Name, ChannelUUID: ch.UUID, Body: body, Prompt: prompt,
+	return &sharkfinv1.AskQuestionResponse{
+		Id: sent.ID, Seq: sent.Seq, Channel: ch.Name, ChannelUuid: ch.UUID, Body: body, Prompt: protoPrompt(prompt),
 	}, 0, nil
 }
 
 // Answer records identity's answer to a question and posts the answer
 // message, which mentions the asker.
-func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, req answerRequest) (*answerResult, int, error) {
+func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, req answerRequest) (*sharkfinv1.AnswerQuestionResponse, int, error) {
 	messageID, status, err := resolveMessageRef(p.store, req.MessageID, req.Channel, req.Seq)
 	if err != nil {
 		return nil, status, err
@@ -327,8 +303,8 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		p.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
 	}
 
-	return &answerResult{
-		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID, Summary: summary, Response: resp,
+	return &sharkfinv1.AnswerQuestionResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUuid: ch.UUID, Summary: summary, Response: protoAnswer(resp),
 	}, 0, nil
 }
 
@@ -408,34 +384,21 @@ func (p *promptService) broadcastMessage(ch *domain.Channel, identity *domain.Id
 // resolveRequest resolves (locks) a question that was acted upon outside
 // Sharkfin, e.g. a Flow gate approved in Flow.
 type resolveRequest struct {
-	MessageID int64  `json:"message_id,omitempty"`
-	Channel   string `json:"channel,omitempty"`
-	Seq       int64  `json:"seq,omitempty"`
+	MessageID int64
+	Channel   string
+	Seq       int64
 	// Summary is the readable resolution; optional when Choices is set.
-	Summary string `json:"summary"`
+	Summary string
 	// Withdrawn closes the question without an answer; Summary is then the
 	// optional reason, and ResolvedBy defaults to (and must be) the caller.
-	Withdrawn bool `json:"withdrawn,omitempty"`
+	Withdrawn bool
 	// ResolvedBy is the username shown as the responder.
-	ResolvedBy string `json:"resolved_by"`
+	ResolvedBy string
 	// Silent, when nil or true, posts no chat reply.
-	Silent  *bool    `json:"silent,omitempty"`
-	Choices []string `json:"choices,omitempty"`
+	Silent  *bool
+	Choices []string
 	// Source names the system that resolved the question (e.g. "flow").
-	Source string `json:"source,omitempty"`
-}
-
-// resolveResult is a recorded resolution.
-type resolveResult struct {
-	MessageID   int64                 `json:"message_id"`
-	Seq         int64                 `json:"seq"`
-	Channel     string                `json:"channel"`
-	ChannelUUID string                `json:"channel_uuid,omitempty"`
-	Summary     string                `json:"summary"`
-	ResolvedBy  string                `json:"resolved_by"`
-	Silent      bool                  `json:"silent"`
-	Source      string                `json:"source,omitempty"`
-	Response    domain.PromptResponse `json:"response"`
+	Source string
 }
 
 const maxResolveSourceLen = 64
@@ -460,7 +423,7 @@ func (p *promptService) canResolvePrompt(caller auth.Identity, identity *domain.
 // behalf of req.ResolvedBy. Only the asker or an authorized resolver may
 // resolve; the question's for list does not apply. By default no chat reply
 // is posted.
-func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity, req resolveRequest) (*resolveResult, int, error) {
+func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity, req resolveRequest) (*sharkfinv1.ResolveQuestionResponse, int, error) {
 	messageID, status, err := resolveMessageRef(p.store, req.MessageID, req.Channel, req.Seq)
 	if err != nil {
 		return nil, status, err
@@ -486,7 +449,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		}
 	}
 
-	bad := func(format string, a ...any) (*resolveResult, int, error) {
+	bad := func(format string, a ...any) (*sharkfinv1.ResolveQuestionResponse, int, error) {
 		return nil, http.StatusBadRequest, fmt.Errorf("%w: %s", domain.ErrInvalidAnswer, fmt.Sprintf(format, a...))
 	}
 	resolvedBy := strings.TrimSpace(req.ResolvedBy)
@@ -632,9 +595,9 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		p.bus.Publish(domain.Event{Type: domain.EventPromptResponded, Payload: ev})
 	}
 
-	return &resolveResult{
-		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUUID: ch.UUID,
-		Summary: summary, ResolvedBy: actor.Username, Silent: silent, Source: source, Response: resp,
+	return &sharkfinv1.ResolveQuestionResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUuid: ch.UUID,
+		Summary: summary, ResolvedBy: actor.Username, Silent: silent, Source: source, Response: protoAnswer(resp),
 	}, 0, nil
 }
 

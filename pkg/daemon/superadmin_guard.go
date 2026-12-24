@@ -2,7 +2,6 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -114,8 +113,5 @@ func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 	if err != nil {
 		return
 	}
-	data, _ := json.Marshal(map[string]interface{}{"permissions": perms})
-	event := wsEnvelope{Type: "capabilities", D: json.RawMessage(data)}
-	eventData, _ := json.Marshal(event)
-	hub.BroadcastToRole(role, eventData, store)
+	hub.BroadcastToRole(role, marshalEvent("capabilities", capabilitiesChanged(perms)), store)
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -91,13 +92,13 @@ func TestReactions_REST_WorkflowAndAccess(t *testing.T) {
 	msgPath := "/api/v1/messages/" + strconv.FormatInt(pubMsgID, 10) + "/reactions"
 	rec := doReq(aliceAuth, http.MethodPost, msgPath, `{"emoji":"+1"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var res reactionResult
+	var res sharkfinv1.AddReactionResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	require.Equal(t, "👍", res.Emoji)
 	require.True(t, res.Added)
 	require.True(t, res.Changed)
 	require.Len(t, res.Reactions, 1)
-	require.Equal(t, 1, res.Reactions[0].Count)
+	require.EqualValues(t, 1, res.Reactions[0].Count)
 
 	// Bob adds 👍 via PUT and 🚀 via :rocket: shortcode.
 	rec = doReq(bobAuth, http.MethodPut, msgPath+"/%F0%9F%91%8D", "")
@@ -107,13 +108,13 @@ func TestReactions_REST_WorkflowAndAccess(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	require.Equal(t, "🚀", res.Emoji)
 	require.Len(t, res.Reactions, 2)
-	require.Equal(t, 2, res.Reactions[0].Count)
+	require.EqualValues(t, 2, res.Reactions[0].Count)
 	require.Equal(t, []string{"alice", "bob"}, res.Reactions[0].Users)
 
 	// List endpoint + channel messages endpoint include reactions.
 	listRec := doReq(aliceAuth, http.MethodGet, msgPath, "")
 	require.Equal(t, http.StatusOK, listRec.Code)
-	var listRes reactionListResult
+	var listRes sharkfinv1.ListReactionsResponse
 	require.NoError(t, json.Unmarshal(listRec.Body.Bytes(), &listRes))
 	require.Len(t, listRes.Reactions, 2)
 

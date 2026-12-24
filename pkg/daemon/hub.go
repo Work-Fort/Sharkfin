@@ -358,36 +358,26 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	if fromType == "" {
 		fromType = "user"
 	}
-	d := map[string]interface{}{
-		"id":           msg.ID,
-		"seq":          msg.Seq,
-		"channel":      channelName,
-		"channel_type": channelType,
-		"from":         msg.From,
-		"from_type":    fromType,
-		"body":         msg.Body,
-		"sent_at":      msg.CreatedAt.UTC().Format(time.RFC3339),
-	}
-	if channelUUID != "" {
-		d["channel_uuid"] = channelUUID
-	}
-	if threadID != nil {
-		d["thread_id"] = *threadID
-	}
-	if len(mentions) > 0 {
-		d["mentions"] = mentions
-	}
-	if msg.MentionsExplicit {
-		d["mentions_explicit"] = true
-	}
-	if msg.Metadata != nil {
-		d["metadata"] = *msg.Metadata
+	d := &sharkfinv1.NewMessage{
+		Id:               msg.ID,
+		Seq:              msg.Seq,
+		Channel:          channelName,
+		ChannelUuid:      channelUUID,
+		ChannelType:      channelType,
+		From:             msg.From,
+		FromType:         fromType,
+		Body:             msg.Body,
+		SentAt:           msg.CreatedAt.UTC().Format(time.RFC3339),
+		ThreadId:         threadID,
+		Mentions:         mentions,
+		MentionsExplicit: msg.MentionsExplicit,
+		Metadata:         msg.Metadata,
 	}
 	if len(msg.Attachments) > 0 {
 		h.mu.RLock()
 		m := h.media
 		h.mu.RUnlock()
-		d["attachments"] = m.attachmentViews(context.Background(), msg.Attachments)
+		d.Attachments = m.attachmentViews(context.Background(), msg.Attachments)
 	}
 	// Phase 1: snapshot unique connected identities under lock (fast, no DB calls).
 	type target struct {
@@ -457,8 +447,8 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	frames := make(map[string][]byte, 3)
 	for _, v := range notify {
 		if _, ok := frames[v]; !ok {
-			d["notify"] = v
-			frames[v], _ = json.Marshal(wsEnvelope{Type: "message.new", D: d})
+			d.Notify = v
+			frames[v] = marshalEvent("message.new", d)
 		}
 	}
 
@@ -499,20 +489,11 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 
 // BroadcastChannelArchived notifies eligible connected clients when a channel is archived or unarchived.
 func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, isPublic bool, name string, archived bool, archivedAt *time.Time, archivedBy string, store domain.Store) {
-	payload := map[string]interface{}{
-		"id":          channelID,
-		"uuid":        channelUUID,
-		"name":        name,
-		"archived":    archived,
-		"archived_by": archivedBy,
-	}
+	d := &sharkfinv1.ChannelArchived{Id: channelID, Uuid: channelUUID, Name: name, Archived: &archived, ArchivedBy: archivedBy}
 	if archivedAt != nil {
-		payload["archived_at"] = archivedAt.UTC().Format(time.RFC3339)
+		d.ArchivedAt = archivedAt.UTC().Format(time.RFC3339)
 	}
-	data, _ := json.Marshal(wsEnvelope{
-		Type: domain.EventChannelArchived,
-		D:    payload,
-	})
+	data := marshalEvent(domain.EventChannelArchived, d)
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, name, name, data, store)
 }
 
@@ -577,17 +558,9 @@ func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPu
 
 // BroadcastChannelRenamed notifies eligible connected clients that a channel was renamed.
 func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPublic bool, oldName, newName string, store domain.Store) {
-	event := wsEnvelope{
-		Type: domain.EventChannelRenamed,
-		D: map[string]interface{}{
-			"id":       channelID,
-			"uuid":     channelUUID,
-			"old_name": oldName,
-			"new_name": newName,
-			"aliases":  channelAliasList(store, channelID),
-		},
-	}
-	data, _ := json.Marshal(event)
+	data := marshalEvent(domain.EventChannelRenamed, &sharkfinv1.ChannelRenamed{
+		Id: channelID, Uuid: channelUUID, OldName: oldName, NewName: newName, Aliases: channelAliasList(store, channelID),
+	})
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
@@ -600,39 +573,26 @@ func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store d
 	polRel, dir := h.policy, h.teams
 	h.mu.RUnlock()
 	h.broadcastChannelEventFor(ch.ID, ch.UUID, toPublic, ch.Name, ch.Name, func(to auth.Identity) []byte {
-		data, _ := json.Marshal(wsEnvelope{
-			Type: domain.EventChannelUpdated,
-			D: channelUpdatedEvent{
-				ID: ch.ID,
-				ChannelUpdated: &sharkfinv1.ChannelUpdated{
-					Uuid:    ch.UUID,
-					Name:    ch.Name,
-					Public:  &ch.Public,
-					Team:    newTeamView(dir, polRel, to).team(ch.TeamID),
-					Default: proto.Bool(ch.DefaultLevel != ""),
-				},
-				DisplayName: ch.DisplayName,
-				ParentID:    ch.ParentID,
-				ParentUUID:  ch.ParentUUID,
-				ParentName:  ch.ParentName,
-			},
+		return marshalEvent(domain.EventChannelUpdated, &sharkfinv1.ChannelUpdated{
+			Id:          ch.ID,
+			Uuid:        ch.UUID,
+			Name:        ch.Name,
+			Public:      &ch.Public,
+			Team:        newTeamView(dir, polRel, to).team(ch.TeamID),
+			Default:     proto.Bool(ch.DefaultLevel != ""),
+			DisplayName: ch.DisplayName,
+			ParentId:    ch.ParentID,
+			ParentUuid:  ch.ParentUUID,
+			ParentName:  ch.ParentName,
 		})
-		return data
 	}, store)
 }
 
 // BroadcastChannelAliases tells readers of a channel its alias list changed.
 func (h *Hub) BroadcastChannelAliases(ch *domain.Channel, store domain.Store) {
-	event := wsEnvelope{
-		Type: domain.EventChannelAliases,
-		D: map[string]interface{}{
-			"id":      ch.ID,
-			"uuid":    ch.UUID,
-			"name":    ch.Name,
-			"aliases": channelAliasList(store, ch.ID),
-		},
-	}
-	data, _ := json.Marshal(event)
+	data := marshalEvent(domain.EventChannelAliases, &sharkfinv1.ChannelAliasesChanged{
+		Id: ch.ID, Uuid: ch.UUID, Name: ch.Name, Aliases: channelAliasList(store, ch.ID),
+	})
 	h.broadcastChannelEvent(ch.ID, ch.UUID, ch.Public, ch.Name, ch.Name, data, store)
 }
 
@@ -682,29 +642,31 @@ func (h *Hub) BroadcastPresence(username string, online bool, state string, work
 // event with the user's unchanged presence plus the new type.
 func (h *Hub) BroadcastIdentityType(e PresenceEntry) {
 	d := presencePayload(e.Username, e.Online, e.State, e.WorkItem)
-	d["type"] = e.Type
+	d.msg.Type = e.Type
 	h.sendPresence(e.Username, d)
 }
 
-func presencePayload(username string, online bool, state, workItem string) map[string]interface{} {
-	d := map[string]interface{}{
-		"username": username,
-		"status":   "offline",
-	}
-	if online {
-		d["status"] = "online"
-	}
-	if online || state == PresenceStateWaking {
-		d["state"] = state
-		if workItem != "" {
-			d["work_item"] = workItem
-		}
-	}
-	return d
+// presenceEvent is a presence event to send.
+type presenceEvent struct {
+	msg *sharkfinv1.PresenceChanged
+	// always names the state where clients get it also when it is unknown.
+	always []string
 }
 
-func (h *Hub) sendPresence(username string, d map[string]interface{}) {
-	data, _ := json.Marshal(wsEnvelope{Type: "presence", D: d})
+func presencePayload(username string, online bool, state, workItem string) presenceEvent {
+	e := presenceEvent{msg: &sharkfinv1.PresenceChanged{Username: username, Status: "offline"}}
+	if online {
+		e.msg.Status = "online"
+	}
+	if online || state == PresenceStateWaking {
+		e.msg.State, e.msg.WorkItem = state, workItem
+		e.always = []string{"state"}
+	}
+	return e
+}
+
+func (h *Hub) sendPresence(username string, e presenceEvent) {
+	data := marshalEvent("presence", clientJSON{msg: e.msg, always: e.always})
 	h.broadcastAbout(data, username, username) // don't notify self
 }
 
@@ -714,7 +676,7 @@ func (h *Hub) sendPresence(username string, d map[string]interface{}) {
 // Then it publishes the change on the bus.
 func (h *Hub) BroadcastHandleChanged(in handleChangedInput) {
 	change := in.Change
-	data, _ := json.Marshal(wsEnvelope{Type: domain.EventHandleChanged, D: change})
+	data := marshalEvent(domain.EventHandleChanged, change.proto())
 	names := slices.DeleteFunc([]string{change.Holder, change.PreviousHolder}, func(n string) bool { return n == "" })
 	h.broadcastAbout(data, "", names...)
 	if h.bus != nil {
@@ -725,18 +687,18 @@ func (h *Hub) BroadcastHandleChanged(in handleChangedInput) {
 // BroadcastUserUpdated tells every connected client, including the user's own
 // connections, that a user's metadata changed. nil (cleared) is sent as null.
 func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
-	d := map[string]any{"username": username, "metadata": nil}
+	raw := map[string]any{"metadata": nil}
 	if metadata != nil {
-		d["metadata"] = json.RawMessage(*metadata)
+		raw["metadata"] = json.RawMessage(*metadata)
 	}
-	data, _ := json.Marshal(wsEnvelope{Type: "user.updated", D: d})
+	data := marshalEvent("user.updated", clientJSON{msg: &sharkfinv1.UserUpdated{Username: username}, raw: raw})
 	h.broadcastAbout(data, "", username)
 }
 
 // BroadcastChannelStarred tells the identity's own connections that it starred
 // or unstarred a channel. Stars are private: nobody else receives the event.
-func (h *Hub) BroadcastChannelStarred(identityID string, star channelStar) {
-	data, _ := json.Marshal(wsEnvelope{Type: "channel.starred", D: star})
+func (h *Hub) BroadcastChannelStarred(identityID string, star *sharkfinv1.ChannelStar) {
+	data := marshalEvent("channel.starred", star)
 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -765,25 +727,13 @@ func (h *Hub) BroadcastReadCursor(
 	updatedAt time.Time,
 	store domain.Store,
 ) {
-	d := map[string]interface{}{
-		"channel":              channelName,
-		"username":             username,
-		"last_read_message_id": lastReadMessageID,
-	}
-	if channelUUID != "" {
-		d["channel_uuid"] = channelUUID
-	}
-	if userType != "" {
-		d["type"] = userType
+	d := &sharkfinv1.ReadCursorMoved{
+		Channel: channelName, ChannelUuid: channelUUID, Username: username, Type: userType, LastReadMessageId: lastReadMessageID,
 	}
 	if !updatedAt.IsZero() {
-		d["updated_at"] = updatedAt.UTC().Format(time.RFC3339)
+		d.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 	}
-	event := wsEnvelope{
-		Type: domain.EventReadCursorUpdated,
-		D:    d,
-	}
-	data, _ := json.Marshal(event)
+	data := marshalEvent(domain.EventReadCursorUpdated, d)
 
 	type target struct {
 		username     string
@@ -843,21 +793,15 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 	if !ev.Added {
 		evType = domain.EventReactionRemoved
 	}
-	d := map[string]interface{}{
-		"channel":      ev.ChannelName,
-		"channel_type": ev.ChannelType,
-		"message_id":   ev.MessageID,
-		"seq":          ev.MessageSeq,
-		"emoji":        ev.Emoji,
-		"username":     ev.Username,
-		"reactions":    ev.Reactions,
-	}
-	if ev.ChannelUUID != "" {
-		d["channel_uuid"] = ev.ChannelUUID
-	}
-	data, _ := json.Marshal(wsEnvelope{
-		Type: evType,
-		D:    d,
+	data := marshalEvent(evType, &sharkfinv1.ReactionChanged{
+		Channel:     ev.ChannelName,
+		ChannelUuid: ev.ChannelUUID,
+		ChannelType: ev.ChannelType,
+		MessageId:   ev.MessageID,
+		Seq:         ev.MessageSeq,
+		Emoji:       ev.Emoji,
+		Username:    ev.Username,
+		Reactions:   protoReactions(ev.Reactions),
 	})
 
 	type target struct {
@@ -922,12 +866,22 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 	}
 }
 
-// wsEnvelope is the JSON envelope for WebSocket messages.
+// wsEnvelope is workfort.sharkfin.v1.SocketFrame with its data still typed:
+// SocketFrame holds it as an open document, which would lose the types.
 type wsEnvelope struct {
 	Type string      `json:"type"`
 	D    interface{} `json:"d,omitempty"`
 	Ref  string      `json:"ref,omitempty"`
 	OK   *bool       `json:"ok,omitempty"`
+}
+
+// marshalEvent encodes an event frame with d, a generated message or clientJSON.
+func marshalEvent(eventType string, d any) []byte {
+	data, err := json.Marshal(wsEnvelope{Type: eventType, D: clientValue(d)})
+	if err != nil {
+		log.Error("ws: encode event", "type", eventType, "err", err)
+	}
+	return data
 }
 
 // TrackWatcher records an open notification watcher for username and returns
@@ -993,20 +947,15 @@ func (h *Hub) BroadcastPromptWithdrawn(ev domain.PromptWithdrawnEvent, store dom
 }
 
 func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payload any, store domain.Store) {
-	d := map[string]interface{}{
-		"channel":      ev.ChannelName,
-		"channel_type": ev.ChannelType,
-		"message_id":   ev.MessageID,
-		"seq":          ev.MessageSeq,
-		"response":     ev.Response,
-	}
-	if ev.ChannelUUID != "" {
-		d["channel_uuid"] = ev.ChannelUUID
-	}
-	if ev.Source != "" {
-		d["source"] = ev.Source
-	}
-	data, _ := json.Marshal(wsEnvelope{Type: event, D: d})
+	data := marshalEvent(event, &sharkfinv1.QuestionClosed{
+		Channel:     ev.ChannelName,
+		ChannelUuid: ev.ChannelUUID,
+		ChannelType: ev.ChannelType,
+		MessageId:   ev.MessageID,
+		Seq:         ev.MessageSeq,
+		Response:    protoAnswer(ev.Response),
+		Source:      ev.Source,
+	})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 
 	if h.bus != nil {
@@ -1068,23 +1017,20 @@ func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, ch
 // client that may read the checklist's channel, then publishes it on the
 // bus.
 func (h *Hub) BroadcastChecklistUpdate(ev domain.ChecklistUpdatedEvent, store domain.Store) {
-	d := map[string]interface{}{
-		"channel":         ev.ChannelName,
-		"channel_type":    ev.ChannelType,
-		"message_id":      ev.MessageID,
-		"seq":             ev.MessageSeq,
-		"item_id":         ev.ItemID,
-		"checked":         ev.Checked,
-		"by":              ev.By,
-		"done":            ev.Done,
-		"total":           ev.Total,
-		"completed":       ev.Completed,
-		"checklist_state": ev.State,
-	}
-	if ev.ChannelUUID != "" {
-		d["channel_uuid"] = ev.ChannelUUID
-	}
-	data, _ := json.Marshal(wsEnvelope{Type: domain.EventChecklistUpdated, D: d})
+	data := marshalEvent(domain.EventChecklistUpdated, &sharkfinv1.ChecklistUpdated{
+		Channel:        ev.ChannelName,
+		ChannelUuid:    ev.ChannelUUID,
+		ChannelType:    ev.ChannelType,
+		MessageId:      ev.MessageID,
+		Seq:            ev.MessageSeq,
+		ItemId:         ev.ItemID,
+		Checked:        ev.Checked,
+		By:             ev.By,
+		Done:           int32(ev.Done),
+		Total:          int32(ev.Total),
+		Completed:      ev.Completed,
+		ChecklistState: protoChecklistState(ev.State),
+	})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
 	if h.bus != nil {
 		h.bus.Publish(domain.Event{Type: domain.EventChecklistUpdated, Payload: ev})

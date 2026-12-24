@@ -66,12 +66,12 @@ func TestPromptResolve_AskerSilentDefault(t *testing.T) {
 
 	// The asker resolves its own question with no policy at all; summary is
 	// kept even though the question takes no free text.
-	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.ID),
+	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.Id),
 		`{"summary":" Approved in Flow by @kazw ","resolved_by":"kazw","choices":["a"],"source":"flow"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var res resolveResp
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
-	require.Equal(t, q.ID, res.MessageID)
+	require.Equal(t, q.Id, res.MessageID)
 	require.Equal(t, q.Seq, res.Seq)
 	require.Equal(t, "design", res.Channel)
 	require.NotEmpty(t, res.ChannelUUID)
@@ -101,7 +101,7 @@ func TestPromptResolve_AskerSilentDefault(t *testing.T) {
 			t.Fatal("a2ui.responded not published")
 		}
 	}
-	require.Equal(t, q.ID, got.MessageID)
+	require.Equal(t, q.Id, got.MessageID)
 	require.Equal(t, "flow", got.Source)
 	require.Equal(t, f.asker.ID, got.ResolverIdentityID)
 	require.Equal(t, "user", got.ResponderType)
@@ -111,9 +111,9 @@ func TestPromptResolve_AskerSilentDefault(t *testing.T) {
 	require.Len(t, msgs[0].PromptResponses, 1)
 
 	// Locked: re-resolve and a later answer are conflicts.
-	rec = f.doReq(f.asker, http.MethodPost, resolvePath(q.ID), `{"summary":"again","resolved_by":"kazw"}`)
+	rec = f.doReq(f.asker, http.MethodPost, resolvePath(q.Id), `{"summary":"again","resolved_by":"kazw"}`)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	rec = f.doReq(f.kaz, http.MethodPost, "/api/v1/messages/"+strconv.FormatInt(q.ID, 10)+"/a2ui-respond", `{"choices":["B"]}`)
+	rec = f.doReq(f.kaz, http.MethodPost, "/api/v1/messages/"+strconv.FormatInt(q.Id, 10)+"/a2ui-respond", `{"choices":["B"]}`)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
 
@@ -145,7 +145,7 @@ func TestPromptResolve_NotSilentPostsReply(t *testing.T) {
 		var meta map[string]map[string]any
 		require.NoError(t, json.Unmarshal([]byte(*p.Metadata), &meta))
 		ans := meta[domain.PromptAnswerKey]
-		require.Equal(t, float64(q.ID), ans["message_id"])
+		require.Equal(t, float64(q.Id), ans["message_id"])
 		require.Equal(t, float64(q.Seq), ans["seq"])
 		require.Equal(t, []any{"B"}, ans["choices"])
 		require.Equal(t, "Done in Flow", ans["other_text"])
@@ -160,7 +160,7 @@ func TestPromptResolve_NotSilentWithoutSource(t *testing.T) {
 	f := newPromptFixture(t)
 	f.routeResolve(t)
 	q := f.ask(f.defaultQuestionReq)
-	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.ID), `{"resolved_by":"kazw","silent":false,"choices":["A"]}`)
+	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.Id), `{"resolved_by":"kazw","silent":false,"choices":["A"]}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var res resolveResp
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -181,14 +181,14 @@ func TestPromptResolve_Authorization(t *testing.T) {
 
 	// Neither asker nor resolver: forbidden (even a person in the channel).
 	for _, who := range []*domain.Identity{f.svcAcct, f.kaz, f.agent} {
-		rec := f.doReq(who, http.MethodPost, resolvePath(q.ID), body)
+		rec := f.doReq(who, http.MethodPost, resolvePath(q.Id), body)
 		require.Equal(t, http.StatusForbidden, rec.Code, who.Username+": "+rec.Body.String())
 	}
 	// Outsider in a private channel: forbidden by channel ACL.
 	req := f.defaultQuestionReq
 	req.Channel = "secret"
 	pq := f.ask(req)
-	rec := f.doReq(f.outsider, http.MethodPost, resolvePath(pq.ID), body)
+	rec := f.doReq(f.outsider, http.MethodPost, resolvePath(pq.Id), body)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	// Missing message: 404.
 	rec = f.doReq(f.asker, http.MethodPost, resolvePath(999999), body)
@@ -199,7 +199,7 @@ func TestPromptResolve_Authorization(t *testing.T) {
 	require.NoError(t, f.store.GrantPermission("resolver", "manage_roles"))
 	require.NoError(t, f.store.GrantPermission("resolver", "send_message"))
 	require.NoError(t, f.store.SetUserRole("bot", "resolver"))
-	rec = f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.ID), body)
+	rec = f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.Id), body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
@@ -214,9 +214,9 @@ func TestPromptResolve_PolicyResolver(t *testing.T) {
 	f.routeResolve(t)
 	q := f.ask(f.defaultQuestionReq)
 	body := `{"summary":"x","resolved_by":"kazw"}`
-	rec := f.doReq(f.agent, http.MethodPost, resolvePath(q.ID), body)
+	rec := f.doReq(f.agent, http.MethodPost, resolvePath(q.Id), body)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	rec = f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.ID), body)
+	rec = f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.Id), body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
@@ -229,7 +229,7 @@ func TestPromptResolve_PolicyChannelDenied(t *testing.T) {
 	}`)
 	f.routeResolve(t)
 	q := f.ask(f.defaultQuestionReq)
-	rec := f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.ID), `{"summary":"x","resolved_by":"kazw"}`)
+	rec := f.doReq(f.svcAcct, http.MethodPost, resolvePath(q.Id), `{"summary":"x","resolved_by":"kazw"}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
@@ -241,7 +241,7 @@ func TestPromptResolve_Archived(t *testing.T) {
 	q := f.ask(req)
 	_, err := f.store.SetChannelArchived(f.archID, true, "asker")
 	require.NoError(t, err)
-	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.ID), `{"summary":"x","resolved_by":"kazw"}`)
+	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.Id), `{"summary":"x","resolved_by":"kazw"}`)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
 
@@ -252,10 +252,10 @@ func TestPromptResolve_NotSilentNeedsSendPermission(t *testing.T) {
 	require.NoError(t, f.store.CreateRole("mute"))
 	require.NoError(t, f.store.GrantPermission("mute", "history"))
 	require.NoError(t, f.store.SetUserRole("asker", "mute"))
-	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.ID), `{"summary":"x","resolved_by":"kazw","silent":false}`)
+	rec := f.doReq(f.asker, http.MethodPost, resolvePath(q.Id), `{"summary":"x","resolved_by":"kazw","silent":false}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	// Silent resolves need no send permission.
-	rec = f.doReq(f.asker, http.MethodPost, resolvePath(q.ID), `{"summary":"x","resolved_by":"kazw"}`)
+	rec = f.doReq(f.asker, http.MethodPost, resolvePath(q.Id), `{"summary":"x","resolved_by":"kazw"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
@@ -274,20 +274,20 @@ func TestPromptResolve_Validation(t *testing.T) {
 		msgID int64
 		body  string
 	}{
-		{"bad json", q.ID, `{`},
-		{"null body", q.ID, `null`},
-		{"missing resolved_by", q.ID, `{"summary":"x"}`},
-		{"blank resolved_by", q.ID, `{"summary":"x","resolved_by":"  "}`},
-		{"unknown resolved_by", q.ID, `{"summary":"x","resolved_by":"nobody"}`},
-		{"no summary or choices", q.ID, `{"resolved_by":"kazw"}`},
-		{"blank summary no choices", q.ID, `{"resolved_by":"kazw","summary":"   "}`},
-		{"long summary", q.ID, `{"resolved_by":"kazw","summary":"` + strings.Repeat("x", domain.MaxPromptOtherLen+1) + `"}`},
-		{"bad utf8 summary", q.ID, `{"resolved_by":"kazw","summary":"\xff"}`},
-		{"unknown choice", q.ID, `{"resolved_by":"kazw","choices":["Z"]}`},
-		{"duplicate choice", mq.ID, `{"resolved_by":"kazw","choices":["A","a"]}`},
-		{"two choices single", q.ID, `{"resolved_by":"kazw","choices":["A","B"]}`},
-		{"bad source", q.ID, `{"resolved_by":"kazw","summary":"x","source":"flow bot"}`},
-		{"long source", q.ID, `{"resolved_by":"kazw","summary":"x","source":"` + strings.Repeat("a", 65) + `"}`},
+		{"bad json", q.Id, `{`},
+		{"null body", q.Id, `null`},
+		{"missing resolved_by", q.Id, `{"summary":"x"}`},
+		{"blank resolved_by", q.Id, `{"summary":"x","resolved_by":"  "}`},
+		{"unknown resolved_by", q.Id, `{"summary":"x","resolved_by":"nobody"}`},
+		{"no summary or choices", q.Id, `{"resolved_by":"kazw"}`},
+		{"blank summary no choices", q.Id, `{"resolved_by":"kazw","summary":"   "}`},
+		{"long summary", q.Id, `{"resolved_by":"kazw","summary":"` + strings.Repeat("x", domain.MaxPromptOtherLen+1) + `"}`},
+		{"bad utf8 summary", q.Id, `{"resolved_by":"kazw","summary":"\xff"}`},
+		{"unknown choice", q.Id, `{"resolved_by":"kazw","choices":["Z"]}`},
+		{"duplicate choice", mq.Id, `{"resolved_by":"kazw","choices":["A","a"]}`},
+		{"two choices single", q.Id, `{"resolved_by":"kazw","choices":["A","B"]}`},
+		{"bad source", q.Id, `{"resolved_by":"kazw","summary":"x","source":"flow bot"}`},
+		{"long source", q.Id, `{"resolved_by":"kazw","summary":"x","source":"` + strings.Repeat("a", 65) + `"}`},
 		{"not a question", plain, `{"resolved_by":"kazw","summary":"x"}`},
 	}
 	for _, tc := range cases {
@@ -296,12 +296,12 @@ func TestPromptResolve_Validation(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		})
 	}
-	rs, err := f.store.ListPromptResponses(q.ID)
+	rs, err := f.store.ListPromptResponses(q.Id)
 	require.NoError(t, err)
 	require.Empty(t, rs)
 
 	// Multi takes several choices.
-	rec := f.doReq(f.asker, http.MethodPost, resolvePath(mq.ID), `{"resolved_by":"kazw","choices":["A","C"],"source":" flow-1.x_y "}`)
+	rec := f.doReq(f.asker, http.MethodPost, resolvePath(mq.Id), `{"resolved_by":"kazw","choices":["A","C"],"source":" flow-1.x_y "}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var res resolveResp
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -317,7 +317,7 @@ func TestPromptResolve_WebhookNoSelfEcho(t *testing.T) {
 	require.NoError(t, err)
 
 	q := f.serviceAsk(t, flowSvc)
-	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.ID), `{"summary":"Approved in Flow","resolved_by":"kazw","choices":["A"],"source":"flow"}`)
+	rec := f.doReq(flowSvc, http.MethodPost, resolvePath(q.Id), `{"summary":"Approved in Flow","resolved_by":"kazw","choices":["A"],"source":"flow"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	// Another subscriber (a service member of the channel) hears it, with source.
@@ -334,7 +334,7 @@ func TestPromptResolve_WebhookNoSelfEcho(t *testing.T) {
 
 	// A normal answer still reaches the asker, with no source.
 	q2 := f.serviceAsk(t, flowSvc)
-	_, status, err := f.answer(f.kaz, q2.ID, []string{"B"}, nil)
+	_, status, err := f.answer(f.kaz, q2.Id, []string{"B"}, nil)
 	require.NoError(t, err, "status %d", status)
 	require.Eventually(t, func() bool { return len(flowRec.events("a2ui.responded")) == 1 }, 2*time.Second, 20*time.Millisecond)
 	_, hasSource := flowRec.events("a2ui.responded")[0]["source"]

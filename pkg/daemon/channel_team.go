@@ -2,7 +2,6 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,38 +18,23 @@ import (
 
 const permSetChannelTeam = "set_channel_team"
 
-// These add to the generated workfort.sharkfin.v1 types what existing clients
-// read and the types leave out: the numeric channel id, and empty lists. All of
-// it goes through encoding/json, which gives these messages (only strings, bools
-// and lists) the same field names and order as wire.Marshal.
-
-type channelTeamResult struct {
-	ID int64 `json:"id"`
-	*sharkfinv1.SetChannelTeamResponse
+// newClientCapabilities is the reply to a capabilities request. It has both
+// lists also when they are empty.
+func newClientCapabilities(perms []string, own []*sharkfinv1.ChannelTeam) clientJSON {
+	c := capabilitiesChanged(perms)
+	c.msg = &sharkfinv1.ClientCapabilities{Permissions: perms, Teams: own}
+	c.always = []string{"teams"}
+	return c
 }
 
-type channelUpdatedEvent struct {
-	ID int64 `json:"id"`
-	*sharkfinv1.ChannelUpdated
-	// These move into ChannelUpdated once a Proto release has them there. The
-	// parent fields are absent for a top-level channel, and the display name for
-	// one that has none.
-	DisplayName string `json:"display_name,omitempty"`
-	ParentID    *int64 `json:"parent_id,omitempty"`
-	ParentUUID  string `json:"parent_uuid,omitempty"`
-	ParentName  string `json:"parent_name,omitempty"`
-}
-
-type clientCapabilities struct {
-	*sharkfinv1.ClientCapabilities
-}
-
-// MarshalJSON writes both lists also when they are empty.
-func (c clientCapabilities) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Permissions []string                  `json:"permissions"`
-		Teams       []*sharkfinv1.ChannelTeam `json:"teams"`
-	}{c.GetPermissions(), c.GetTeams()})
+// capabilitiesChanged is the capabilities event, which has only the
+// permissions. Clients get null, not [], for a role without any.
+func capabilitiesChanged(perms []string) clientJSON {
+	c := clientJSON{msg: &sharkfinv1.ClientCapabilities{Permissions: perms}}
+	if perms == nil {
+		c.raw = map[string]any{"permissions": nil}
+	}
+	return c
 }
 
 func newChannelTeam(t *domain.Team) *sharkfinv1.ChannelTeam {
@@ -131,7 +115,7 @@ func executeChannelTeam(
 	username string,
 	channelRef string,
 	slug *string,
-) (*channelTeamResult, error) {
+) (*sharkfinv1.SetChannelTeamResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -171,11 +155,12 @@ func executeChannelTeam(
 		}
 		teamID = team.ID
 	}
-	res := &channelTeamResult{ID: ch.ID, SetChannelTeamResponse: &sharkfinv1.SetChannelTeamResponse{
+	res := &sharkfinv1.SetChannelTeamResponse{
+		Id:   ch.ID,
 		Uuid: ch.UUID,
 		Name: ch.Name,
 		Team: newTeamView(dir, polRel, caller).team(teamID),
-	}}
+	}
 	if ch.TeamID == teamID {
 		return res, nil
 	}

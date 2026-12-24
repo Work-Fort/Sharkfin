@@ -14,6 +14,7 @@ import (
 	"github.com/Work-Fort/Proto/wire"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -128,4 +129,58 @@ func resolveRequestFromProto(messageID int64, m *sharkfinv1.ResolveQuestionReque
 		Choices:    m.GetChoices(),
 		Source:     m.GetSource(),
 	}
+}
+
+func answerRequestFromProto(m *sharkfinv1.AnswerQuestionRequest, members map[string]json.RawMessage) answerRequest {
+	return answerRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		Choices: m.GetChoices(), OtherText: m.OtherText, SenderMetadata: rawSenderMetadata(members),
+	}
+}
+
+func checklistToggleRequestFromProto(m *sharkfinv1.ToggleChecklistItemRequest, members map[string]json.RawMessage) checklistToggleRequest {
+	return checklistToggleRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		ItemID: m.GetItemId(), Checked: m.Checked, SenderMetadata: rawSenderMetadata(members),
+	}
+}
+
+func cardActionRequestFromProto(m *sharkfinv1.ActOnCardRequest, members map[string]json.RawMessage) cardActionRequest {
+	return cardActionRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		Revision: int(m.GetRevision()), ClickID: m.GetClickId(), Action: members["action"], DataModel: members["dataModel"],
+		ConfirmedText: m.ConfirmedText, SenderMetadata: rawSenderMetadata(members),
+	}
+}
+
+func cardUpdateRequestFromProto(m *sharkfinv1.UpdateCardRequest, members map[string]json.RawMessage) cardUpdateRequest {
+	return cardUpdateRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		A2UI: members["a2ui"], ExpectedRevision: int(m.GetExpectedRevision()),
+	}
+}
+
+func cardErrorRequestFromProto(m *sharkfinv1.ReportCardErrorRequest) cardErrorRequest {
+	return cardErrorRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		Revision: int(m.GetRevision()), Code: m.GetCode(), ComponentID: m.GetComponentId(), Path: m.GetPath(),
+	}
+}
+
+// errUnknownField refuses a body with a field its type doesn't have.
+var errUnknownField = errors.New("unknown field")
+
+// decodeKnownRequest is decodeRequest that refuses unknown fields.
+func decodeKnownRequest(body io.Reader, m proto.Message) error {
+	members, err := decodeRequest(body, m)
+	if err != nil {
+		return err
+	}
+	fields := m.ProtoReflect().Descriptor().Fields()
+	for name := range members {
+		if fields.ByName(protoreflect.Name(name)) == nil && fields.ByJSONName(name) == nil {
+			return errUnknownField
+		}
+	}
+	return nil
 }
