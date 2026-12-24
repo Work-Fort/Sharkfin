@@ -93,9 +93,19 @@ async function lookAt(button: Locator, area: Locator | Page, labels: string[]): 
   return result;
 }
 
+/** Hovers the button, again if a redraw under the pointer lost it: WebKit updates :hover only when the pointer moves. */
+async function hoverOver(button: Locator): Promise<void> {
+  let tries = 0;
+  await expect(async () => {
+    // A few pixels to the side each time, so that the pointer moves without leaving the button.
+    await button.hover(tries++ % 2 ? { position: { x: 6, y: 6 } } : {});
+    expect(await button.evaluate((el) => el.matches(':hover'))).toBe(true);
+  }).toPass({ timeout: 5000 });
+}
+
 /** Presses the button without clicking it: the pointer is released elsewhere. */
 async function pressed<T>(page: Page, button: Locator, look: () => Promise<T>): Promise<T> {
-  await button.hover();
+  await hoverOver(button);
   await page.mouse.down();
   try {
     return await look();
@@ -125,7 +135,7 @@ for (const [where, { open, neutralHover }] of Object.entries(mounts)) {
         expect.soft((await look('rest')).green, `${name} at rest`).toEqual([]);
 
         if (neutralHover) {
-          await button.hover();
+          await hoverOver(button);
           const hover = await look('hover');
           expect.soft(hover.hovered, `${name} is hovered`).toBe(true);
           expect.soft(hover.green, `${name} hovered`).toEqual([]);
@@ -181,7 +191,7 @@ for (const [where, { open }] of Object.entries(mounts).filter(([, m]) => m.neutr
 
         const look = (state: string) => lookAt(button, page, [where, name, state, theme]);
 
-        await button.hover();
+        await hoverOver(button);
         const hover = await look('hover');
         expect.soft(hover.hovered, `${name} is hovered`).toBe(true);
         expect.soft(hover.green, `${name} hovered`).toEqual([]);
