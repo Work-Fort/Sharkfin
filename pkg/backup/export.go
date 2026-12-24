@@ -49,6 +49,8 @@ func ExportData(s domain.Store) (*Backup, error) {
 			TeamID:       ch.TeamID,
 			Aliases:      ch.Aliases,
 			DefaultLevel: ch.DefaultLevel,
+			ArchivedAt:   ch.ArchivedAt,
+			ArchivedBy:   ch.ArchivedBy,
 		})
 
 		members, err := s.ChannelMemberUsernames(ch.ID)

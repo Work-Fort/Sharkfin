@@ -21,6 +21,9 @@ type BackupStore interface {
 	// Unlike MoveChannel it accepts a public channel under a private parent,
 	// which exists when a parent was made private later.
 	ImportChannelParent(id, parentID int64, displayName string) error
+	// ImportChannelArchived archives a non-DM channel with the time and name
+	// from the backup, where SetChannelArchived would record the restore's time.
+	ImportChannelArchived(id int64, archivedAt time.Time, archivedBy string) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }

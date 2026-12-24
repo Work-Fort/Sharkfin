@@ -56,6 +56,11 @@ type BackupChannel struct {
 	// Aliases are former names that still resolve to this channel. Absent in
 	// backups taken before channel aliases existed.
 	Aliases []string `json:"aliases,omitempty"`
+	// ArchivedAt is when the channel was archived, or nil if it is open, and
+	// ArchivedBy who did it. Backups from before they were exported lack both,
+	// and restore every channel open.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	ArchivedBy string     `json:"archived_by,omitempty"`
 }
 
 // BackupMessage represents a message in the backup.

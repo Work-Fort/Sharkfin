@@ -104,8 +104,12 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		// reuse the existing channel rather than trying to create a duplicate.
 		var chID int64
 		if existing, err := s.GetChannelByName(ch.Name); err == nil {
-			// Pre-seeded channel found — add any members that aren't already there.
+			// Pre-seeded channel found — take the backup's visibility and add
+			// any members that aren't already there.
 			chID = existing.ID
+			if err := s.SetChannelPublic(chID, ch.Public); err != nil {
+				return fmt.Errorf("restore channel visibility %q: %w", ch.Name, err)
+			}
 			if ch.UUID != "" {
 				if err := s.SetChannelUUID(chID, ch.UUID); err != nil {
 					return fmt.Errorf("restore channel uuid %q: %w", ch.Name, err)
@@ -163,6 +167,16 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 			if err := s.AddChannelAlias(channelIDByName[ch.Name], alias); err != nil {
 				return fmt.Errorf("restore channel alias %q for %q: %w", alias, ch.Name, err)
 			}
+		}
+	}
+
+	// 4c. Archived channels.
+	for _, ch := range b.Channels {
+		if ch.ArchivedAt == nil {
+			continue
+		}
+		if err := s.ImportChannelArchived(channelIDByName[ch.Name], *ch.ArchivedAt, ch.ArchivedBy); err != nil {
+			return fmt.Errorf("restore archived channel %q: %w", ch.Name, err)
 		}
 	}
 
