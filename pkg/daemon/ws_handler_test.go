@@ -1186,6 +1186,46 @@ func TestWSChannelNotify(t *testing.T) {
 		t.Fatalf("channel_list general notify_level = %q, want mentions", genLevel)
 	}
 
+	// The critical flag alone keeps the level, and lists return it.
+	critical := func(kind, list, name string) (level string, on bool) {
+		t.Helper()
+		res := wsReq(t, aliceConn, kind, map[string]interface{}{}, "l-"+kind)
+		raw, _ := json.Marshal(res.D)
+		var lists map[string][]struct {
+			Name           string `json:"name"`
+			Channel        string `json:"channel"`
+			NotifyLevel    string `json:"notify_level"`
+			NotifyCritical bool   `json:"notify_critical"`
+		}
+		if err := json.Unmarshal(raw, &lists); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range lists[list] {
+			if c.Name == name || c.Channel == name {
+				return c.NotifyLevel, c.NotifyCritical
+			}
+		}
+		t.Fatalf("%s has no %s: %s", kind, name, raw)
+		return "", false
+	}
+	connectUser(t, env, "bob")
+	dm := wsReq(t, aliceConn, "dm_open", map[string]interface{}{"username": "bob"}, "dm").D.(map[string]interface{})["channel"].(string)
+	for _, c := range []struct{ kind, list, name, level string }{
+		{"channel_list", "channels", "general", "mentions"},
+		{"dm_list", "dms", dm, "all"},
+	} {
+		if level, on := critical(c.kind, c.list, c.name); level != c.level || on {
+			t.Fatalf("%s before: %s %v", c.name, level, on)
+		}
+		r := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{"channel": c.name, "notify_critical": true}, "c-"+c.kind)
+		if r.OK == nil || !*r.OK {
+			t.Fatalf("channel_notify notify_critical failed: %+v", r)
+		}
+		if level, on := critical(c.kind, c.list, c.name); level != c.level || !on {
+			t.Fatalf("%s after: %s %v", c.name, level, on)
+		}
+	}
+
 	// Update back to none, then all.
 	for _, lvl := range []string{"none", "all"} {
 		r := wsReq(t, aliceConn, "channel_notify", map[string]interface{}{

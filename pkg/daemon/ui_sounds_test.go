@@ -14,7 +14,7 @@ import (
 
 // soundKeys are the notification sound keys Sharkfin advertises in
 // ServiceManifest.notification_sounds.
-var soundKeys = []string{"default", "urgent"}
+var soundKeys = []string{"default", "urgent", "critical"}
 
 const (
 	maxSoundBytes   = 256 << 10
@@ -175,10 +175,11 @@ func TestUIServesNotificationSoundsFromEmbeddedFS(t *testing.T) {
 func TestComputeUIHashIncludesSounds(t *testing.T) {
 	base := func() fstest.MapFS {
 		return fstest.MapFS{
-			"dist/index.html":         {Data: []byte("<html></html>")},
-			"dist/remoteEntry.js":     {Data: []byte("export {}")},
-			"dist/sounds/default.wav": {Data: []byte("RIFF-default-v1")},
-			"dist/sounds/urgent.wav":  {Data: []byte("RIFF-urgent-v1")},
+			"dist/index.html":          {Data: []byte("<html></html>")},
+			"dist/remoteEntry.js":      {Data: []byte("export {}")},
+			"dist/sounds/default.wav":  {Data: []byte("RIFF-default-v1")},
+			"dist/sounds/urgent.wav":   {Data: []byte("RIFF-urgent-v1")},
+			"dist/sounds/critical.wav": {Data: []byte("RIFF-critical-v1")},
 		}
 	}
 	h0 := computeUIHash("", base())

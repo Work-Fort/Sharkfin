@@ -79,6 +79,16 @@ describe('notify on message.new', () => {
     }
   });
 
+  it('critical plays the critical alarm and pops up, whatever the message', () => {
+    for (const msg of [regular, mention, team, dm, alert]) {
+      expect(sounds({ ...msg, notify: 'critical' })).toEqual({ local: 1, bridge: ['critical'] });
+    }
+    expect(popupTitle({ ...regular, notify: 'critical' }, 'kazw')).toBe('Critical alert in #general');
+    expect(popupTitle({ ...mention, notify: 'critical' }, 'kazw')).toBe('bob mentioned you in #general');
+    expect(popupTitle({ ...alert, notify: 'critical' }, 'kazw')).toBe('Alert in #general');
+    expect(popupTitle({ ...dm, notify: 'critical' }, 'kazw')).toBe('DM from bob');
+  });
+
   it('passive plays the message chime', () => {
     expect(sounds({ ...regular, notify: 'passive' })).toEqual({ local: 1, bridge: ['default'] });
   });

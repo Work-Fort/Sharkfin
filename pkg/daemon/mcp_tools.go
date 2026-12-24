@@ -123,6 +123,7 @@ func newWatchSetTool() mcp.Tool {
 		mcp.WithString("duration", mcp.Description("Optional lifetime such as 30m or 2h")),
 		mcp.WithString("expires_at", mcp.Description("Optional RFC 3339 expiry time, instead of duration")),
 		mcp.WithBoolean("permanent", mcp.Description("Explicitly set a standing watch")),
+		mcp.WithBoolean("notify_critical", mcp.Description("Deliver what the level lets through as critical alerts, without delay. Unchanged when left out")),
 	)
 }
 

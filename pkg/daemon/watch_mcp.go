@@ -4,8 +4,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -14,16 +14,22 @@ import (
 )
 
 func (s *SharkfinMCP) handleWatchSet(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	level := strings.ToLower(strings.TrimSpace(req.GetString("level", "")))
-	if !domain.ValidNotifyLevel(level) {
-		return mcp.NewToolResultError("level must be one of: all, mentions, none"), nil
-	}
-	ttl := watchTTL{
+	change := notifyChange{Level: req.GetString("level", ""), watchTTL: watchTTL{
 		Duration:  req.GetString("duration", ""),
 		ExpiresAt: req.GetString("expires_at", ""),
 		Permanent: req.GetBool("permanent", false),
+	}}
+	if _, ok := req.GetArguments()["notify_critical"]; ok {
+		critical, err := req.RequireBool("notify_critical")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		change.Critical = &critical
 	}
-	deadline, err := ttl.deadline(level, time.Now())
+	if err := change.validate(); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	deadline, err := change.deadline(change.Level, time.Now())
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -51,10 +57,14 @@ func (s *SharkfinMCP) handleWatchSet(ctx context.Context, req mcp.CallToolReques
 			return mcp.NewToolResultError("channel is private, requires an invite"), nil
 		}
 	}
-	if err := applyNotifyLevel(s.store, ch.ID, ident.ID, level, deadline); err != nil {
+	res, err := change.apply(s.store, ch, ident.ID, deadline)
+	if errors.Is(err, errCriticalMember) {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("set notify level: %w", err)
 	}
-	data, err := json.Marshal(notifyResult(ch.Name, level, deadline))
+	data, err := json.Marshal(res)
 	if err != nil {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}

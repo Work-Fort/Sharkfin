@@ -184,31 +184,67 @@ describe('ChannelHeader', () => {
     expect(dot?.status ?? dot?.getAttribute('status')).toBe('online');
   });
 
-  it('renders channel notification selector for channels and emits onNotifyChange', () => {
-    const onNotifyChange = vi.fn();
-    const el = renderInto(() => (
-      <ChannelHeader
-        name="sharkfin"
-        isPublic={true}
-        isDM={false}
-        notifyLevel="all"
-        onNotifyChange={onNotifyChange}
-      />
-    ));
-    const selectHost = el.querySelector('void-select.sf-main__notify') as HTMLElement;
-    expect(selectHost).toBeTruthy();
-    selectHost.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'mentions' }, bubbles: true }));
-    expect(onNotifyChange).toHaveBeenCalledWith('mentions');
+  it('offers the notification levels and critical alerts of a channel', () => {
+    const onNotifyChange = vi.fn().mockResolvedValue(true);
+    const onCriticalChange = vi.fn().mockResolvedValue(true);
+    const header = (over: object) =>
+      renderInto(() => (
+        <ChannelHeader
+          name="ops"
+          isPublic={true}
+          notifyLevel="all"
+          onNotifyChange={onNotifyChange}
+          onCriticalChange={onCriticalChange}
+          {...over}
+        />
+      ));
+    const trigger = (el: HTMLElement) => el.querySelector('void-button.sf-main__notify')?.textContent?.trim();
+    const toggle = (el: HTMLElement) => el.querySelector('void-switch') as HTMLElement & { checked: boolean; disabled: boolean };
 
-    const dmEl = renderInto(() => (
-      <ChannelHeader
-        name="dm_alice_bob"
-        displayName="bob"
-        isDM={true}
-        onNotifyChange={onNotifyChange}
-      />
+    const el = header({});
+    expect(trigger(el)).toBe('All messages');
+    const group = el.querySelector('void-radio-group') as HTMLElement;
+    expect(Array.from(group.querySelectorAll('void-radio')).map((r) => r.textContent?.trim())).toEqual([
+      'All messages',
+      'Mentions only',
+      'Muted',
+    ]);
+    group.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'mentions' } }));
+    expect(onNotifyChange).toHaveBeenCalledWith('mentions');
+    expect(toggle(el).textContent?.trim()).toBe('Critical alerts');
+    expect(toggle(el).checked).toBe(false);
+    toggle(el).dispatchEvent(new CustomEvent('void-change', { detail: { checked: true } }));
+    expect(onCriticalChange).toHaveBeenCalledWith(true);
+
+    const on = header({ notifyCritical: true });
+    expect(trigger(on)).toBe('Critical');
+    expect(toggle(on).checked).toBe(true);
+
+    // Muting silences critical alerts too.
+    const muted = header({ notifyLevel: 'none', notifyCritical: true });
+    expect(trigger(muted)).toBe('Muted');
+    expect(toggle(muted).disabled).toBe(true);
+    expect(muted.querySelector('.sf-notify-menu__hint')?.textContent).toContain('Muted');
+  });
+
+  it('offers only critical alerts in a DM', () => {
+    const el = renderInto(() => <ChannelHeader name="dm_alice_bob" displayName="bob" isDM={true} onCriticalChange={vi.fn()} />);
+    expect(el.querySelector('void-radio-group')).toBeFalsy();
+    const toggle = el.querySelector('void-switch') as HTMLElement & { disabled: boolean };
+    expect(toggle).toBeTruthy();
+    expect(toggle.disabled).toBe(false);
+  });
+
+  it('puts the switch back when the change is not saved', async () => {
+    const el = renderInto(() => (
+      <ChannelHeader name="ops" isPublic={true} notifyLevel="all" onNotifyChange={vi.fn()} onCriticalChange={() => Promise.resolve(false)} />
     ));
-    expect(dmEl.querySelector('void-select.sf-main__notify')).toBeFalsy();
+    const toggle = el.querySelector('void-switch') as HTMLElement & { checked: boolean };
+    toggle.checked = true;
+    toggle.dispatchEvent(new CustomEvent('void-change', { detail: { checked: true } }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(toggle.checked).toBe(false);
   });
 
   it('shows Archive next to Rename except on general/DMs and renders Archived/Unarchive state', () => {
@@ -261,7 +297,7 @@ describe('ChannelHeader', () => {
       />
     ));
     expect(archivedEl.querySelector('void-badge')?.textContent).toBe('Archived');
-    expect(archivedEl.querySelector('void-select.sf-main__notify')).toBeFalsy();
+    expect(archivedEl.querySelector('.sf-main__notify')).toBeFalsy();
     const unarchiveBtn = Array.from(archivedEl.querySelectorAll('void-button')).find(
       (b) => b.textContent?.trim() === 'Unarchive',
     );
