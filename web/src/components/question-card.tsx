@@ -6,11 +6,9 @@ import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { VoidA2uiSubmitDetail } from '@voidable/a2ui';
 import type { Attachment, ChecklistItemState, Prompt, PromptOption, PromptResponse } from '@workfort/sharkfin-client';
-import { formatFullTimestamp, formatLocalizedTimestamp, formatTime } from '../lib/date';
+import { formatFullTimestamp, formatTime } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
-import { parseMessageSegments } from '../lib/mentions';
-import { splitTimestamps } from '../lib/timestamps';
 import { attachmentKind } from '../lib/attachments';
 import { MAX_NOTE_BYTES, NOTE_ROWS, clearNote, formatVideoTime, insertAtSelection, isSendKey, loadNote, noteLimit, saveNote } from '../lib/question-note';
 import { guardTaps } from '../lib/tap-guard';
@@ -38,6 +36,7 @@ import {
   type QuestionMediaKind,
 } from '../lib/question';
 import { QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
 type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox') & typeof import('../lib/question-note-field');
@@ -95,27 +94,6 @@ export interface QuestionCardProps {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
-}
-
-/**
- * Mentions, #channel and #channel#seq refs and timestamps drawn as in a message, but none of them
- * interactive: for an option's text inside its button or checkbox, which must hold no other control.
- */
-function inertRichText(text: string): JSX.Element {
-  return parseMessageSegments(text).map((seg) => {
-    if (seg.type === 'mention') return <span class="sf-mention">@{seg.value}</span>;
-    if (seg.type === 'channel') return <span class="sf-channel-ref">#{seg.value}</span>;
-    if (seg.type === 'message-ref') return <span class="sf-channel-ref">{seg.label}</span>;
-    return splitTimestamps(seg.value).map((part) =>
-      part.type === 'timestamp' ? (
-        <time class="sf-timestamp" datetime={part.value}>
-          {formatLocalizedTimestamp(part.value)}
-        </time>
-      ) : (
-        part.value
-      ),
-    );
-  }) as unknown as JSX.Element;
 }
 
 /** The answer in the card's note, its options' Markdown formatted as on the card. */

@@ -50,7 +50,7 @@ function setup(attachments: Attachment[], refreshLink = links()) {
         group="message-1"
         refreshLink={refreshLink}
         sender={{ name: 'helper', type: 'agent', sentAt: new Date().toISOString() }}
-        caption="Look at this"
+        caption="Look at **this**"
       />
     ),
     container,
@@ -120,6 +120,7 @@ describe('videos in the message gallery', () => {
     expect(lb.getAttribute('data-attachment')).toBe('v');
     expect(lb.querySelector('void-lightbox-header .sf-viewer-header__file')!.textContent).toBe('phone clip.mp4');
     expect(lb.querySelector('void-lightbox-caption')!.textContent).toBe('Look at this');
+    expect(lb.querySelector('void-lightbox-caption .sf-viewer-caption__text strong')!.textContent).toBe('this');
     expect([...audio!.querySelectorAll('void-button')].map((b) => b.textContent?.trim())).toEqual(['Download']);
   });
 

@@ -442,11 +442,13 @@ test.describe('the large view', () => {
   test('cuts a long message text short under the picture', async ({ page }) => {
     const channel = await newChannel();
     await open(page, channel);
-    const text = Array.from({ length: 40 }, (_, i) => `Sentence number ${i + 1} of a message that goes on and on.`).join(' ');
+    const text = Array.from({ length: 40 }, (_, i) => `Sentence **number ${i + 1}** of a \`message\` for @someone that goes on and on.`).join(' ');
     await post(channel, text, [await drawnPng(page, 'long.png', 600, 400, 300)]);
     await lastMessage(page).getByRole('button', { name: 'View image: long.png' }).click();
     const caption = page.getByRole('dialog', { name: 'Image viewer' }).locator('void-image-caption');
     await expect(caption).toBeVisible();
+    await expect(caption.locator('strong').first()).toHaveText('number 1');
+    await expect(caption).not.toContainText('**');
     const lines = await caption.evaluate((el) => {
       const text = el.firstElementChild!;
       return text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight);
