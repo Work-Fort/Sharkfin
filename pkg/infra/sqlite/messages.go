@@ -123,11 +123,11 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 
 	var msgID int64
 	err = tx.QueryRow(
-		`INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, metadata, idempotency_key, mentions_explicit)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, metadata, idempotency_key, mentions_explicit, hold_target)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
 		 ON CONFLICT (identity_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 		 RETURNING id`,
-		m.ChannelID, seq, m.IdentityID, m.Body, m.ThreadID, m.Metadata, m.IdempotencyKey, m.MentionsExplicit,
+		m.ChannelID, seq, m.IdentityID, m.Body, m.ThreadID, m.Metadata, m.IdempotencyKey, m.MentionsExplicit, domain.MessageHoldTarget(m.Metadata),
 	).Scan(&msgID)
 	if err == sql.ErrNoRows {
 		return 0, 0, errIdempotencyKeyTaken

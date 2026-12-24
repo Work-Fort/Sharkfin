@@ -231,7 +231,7 @@ With `--flow-url`, people can stop a running agent from its hover card (**Interr
 - **Target:** the card acts on `hold_target` (such as `worker:wkr_…`) in the message's sender metadata. A message without one has no buttons.
 - **Permissions:** `agent_control:hold` and `agent_control:release`, granted to `admin` and `super_admin`. Without either, holds are not shown. Only people count: the token says `type: user`, or the session comes from a browser sign-in. Agents, services, API keys, client certificates, tokens without a type, and sessions made from any of these are always refused, whatever their role. Sessions from before this version are refused too, until the person signs in again. Flow decides again on every request.
 - **Routes:** `GET /api/v1/agent-holds?message_id=…`, `POST /api/v1/agent-holds` (`{"message_id","reason"}`) and `POST /api/v1/agent-holds/{id}/release` (`{"message_id","generation"}`). They take a message the caller can read, and Sharkfin reads the target from it. A hold that changed since it was shown answers `409` with the current one. A failed request is never repeated.
-- **Live changes:** with `--flow-webhook-secret-file` (a `whsec_…` secret), Flow sends its signed `hold.*` events to `POST /api/v1/webhooks/flow`, and open cards follow through the WebSocket event `hold.changed`. Without the file the receiver answers `404`.
+- **Live changes:** with `--flow-webhook-secret-file` (a `whsec_…` secret), Flow sends its signed `hold.*` events to `POST /api/v1/webhooks/flow`, and open cards follow through the WebSocket event `hold.changed`. It goes only to people with one of the two permissions who can read a channel or DM where the held agent posted with that `hold_target`. Without the file the receiver answers `404`.
 - **In Flow:** subscribe the receiver to `hold.*`, and grant Sharkfin's identity `agent_control:delegate` and `agent_control:read`.
 
 ### Hive teams (`--hive-url`)
@@ -255,7 +255,7 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 
 `POST /api/v1/channels/{channel}/messages` takes `body` plus optional `metadata`, `thread_id` and `attachment_ids`, and returns `201` with the message's `id`, `seq` and `sent_at`. Two more optional fields help integrations that retry or that post untrusted text:
 
-- **`idempotency_key`** (string, 1-255 bytes): unique per sender. Repeating a key in the same channel returns the original message with `200` instead of `201`, and nothing is stored, broadcast or notified again, even if the rest of the request differs. Reusing a key in a different channel returns `409`. Access checks still apply to repeats.
+- **`idempotency_key`** (string, 1-255 bytes): unique per sender. Repeating a key in the same channel returns the original message with `200` instead of `201`, and nothing is stored, broadcast or notified again, even if the rest of the request differs. Reusing a key in a different channel returns `409`. Access checks still apply to repeats. WebSocket `send_message` takes it too.
 - **`mentions`** (array of strings): notifies only these usernames, role handles or mention groups, with or without a leading `@`. The body is not parsed for mentions, so `@all` or `@someone` in it is plain text, and `[]` notifies nobody. This controls mentions only: channel members watching at `all` still receive the message. `all` is rejected with `400`. Names that match nobody are listed in `unresolved_mentions` and the message is still delivered. Omit the field to parse mentions from the body.
 
 ```json

@@ -893,9 +893,15 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		A2UI          json.RawMessage `json:"a2ui"`
 		// For limits who may act on the card.
 		For []string `json:"for"`
+		// IdempotencyKey makes a repeated send return the first message.
+		IdempotencyKey *string `json:"idempotency_key"`
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
+		return
+	}
+	if err := validateIdempotencyKey(d.IdempotencyKey); err != nil {
+		sendError(sendCh, ref, err.Error())
 		return
 	}
 	if d.Body == "" && len(d.AttachmentIDs) == 0 {
@@ -977,14 +983,13 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadID,
 		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIDs,
-		Card: newCardFor(h.store, metadata, sender),
+		Card: newCardFor(h.store, metadata, sender), IdempotencyKey: d.IdempotencyKey,
 	})
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 	msgID, msgSeq := sent.ID, sent.Seq
-	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
 	mentionNames := mentionCandidates(d.Body)
 	reply := map[string]interface{}{"id": msgID, "seq": msgSeq, "channel": ch.Name}
@@ -992,6 +997,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		reply["unreadable_mentions"] = names
 	}
 	sendReply(sendCh, ref, true, reply)
+	if sent.Duplicate {
+		return // broadcast when it was first sent
+	}
+	attachments := orderedAttachments(h.store, d.AttachmentIDs)
 
 	// Broadcast to other WS clients
 	msg := domain.Message{

@@ -215,15 +215,7 @@ func (h *RESTHandler) messageHoldTarget(w http.ResponseWriter, caller auth.Ident
 		http.Error(w, "message not found", http.StatusNotFound)
 		return nil, false
 	}
-	var metadata struct {
-		Sender struct {
-			HoldTarget string `json:"hold_target"`
-		} `json:"sender_metadata"`
-	}
-	if msg.Metadata != nil {
-		_ = json.Unmarshal([]byte(*msg.Metadata), &metadata)
-	}
-	kind, id, ok := domain.ParseHoldTarget(metadata.Sender.HoldTarget)
+	kind, id, ok := domain.ParseHoldTarget(domain.MessageHoldTarget(msg.Metadata))
 	if !ok {
 		http.Error(w, "this message does not say which agent to hold", http.StatusBadRequest)
 		return nil, false
