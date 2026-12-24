@@ -109,8 +109,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-webkit-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+      # Usually under a minute; a slow package mirror once made it take 50.
       - run: pnpm --dir web exec playwright install --with-deps chromium webkit
+        timeout-minutes: 15
       - run: pnpm --filter @workfort/sharkfin-ui test:e2e
+        timeout-minutes: 60
       - if: always()
         uses: actions/upload-artifact@v4
         with:

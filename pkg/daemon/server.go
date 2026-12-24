@@ -68,6 +68,12 @@ type ServerConfig struct {
 	// WebhookTLS sets the client certificate (mTLS) and CA bundle for
 	// outbound webhooks; nil uses plain TLS with the system roots.
 	WebhookTLS *WebhookTLSConfig
+	// FlowURL enables holding and releasing agents through Flow, authenticated
+	// with the WebhookTLS client certificate; empty disables it.
+	FlowURL string
+	// FlowWebhookSecret (whsec_...) enables the receiver of Flow's hold
+	// events; empty makes it answer 404.
+	FlowWebhookSecret string
 	// MetricsAddr enables a separate plain-HTTP listener serving only
 	// GET /metrics (Prometheus); empty disables it. It is never mounted on
 	// the main or mTLS listeners.
@@ -115,6 +121,13 @@ func NewServer(ctx context.Context, addr string, store domain.Store, pongTimeout
 func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error) {
 	if err := cfg.WebhookTLS.Validate(); err != nil {
 		return nil, err
+	}
+	var flow *flowClient
+	if cfg.FlowURL != "" {
+		var err error
+		if flow, err = newFlowClient(cfg.FlowURL, cfg.WebhookTLS); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.WebhookURL != "" {
 		cfg.Store.SetSetting("webhook_url", cfg.WebhookURL)
@@ -241,6 +254,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	wsHandler.SetPolicy(polReloader)
 	wsHandler.SetTeams(teamDir)
 	wsHandler.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
+	wsHandler.agentControl = flow != nil
 
 	sharkfinMCP := NewSharkfinMCP(cfg.Store, hub, presenceHandler, cfg.Version)
 	sharkfinMCP.SetPolicy(polReloader)
@@ -271,6 +285,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
 	rest.SetPresence(presenceHandler)
+	rest.flow = flow
 	// Ends open wake event streams on shutdown, before the HTTP servers wait
 	// for active requests.
 	closers = append(closers, rest.wake)
@@ -420,6 +435,20 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			newAlertmanagerWebhookHandler(cfg.Store, hub, cfg.AlertmanagerWebhookSecret, amChannel))
 	}
 	registerAPIRoutes(primaryMux, primaryMW, authLimit)
+	// Not on the mTLS listener: only people hold and release, and only agents connect there.
+	primaryMux.Handle("GET /api/v1/agent-holds", primaryMW(http.HandlerFunc(rest.handleGetAgentHold)))
+	primaryMux.Handle("POST /api/v1/agent-holds", primaryMW(http.HandlerFunc(rest.handleCreateAgentHold)))
+	primaryMux.Handle("POST /api/v1/agent-holds/{id}/release", primaryMW(http.HandlerFunc(rest.handleReleaseAgentHold)))
+	flowWebhook := http.NotFoundHandler()
+	if cfg.FlowWebhookSecret != "" {
+		receiver, err := newFlowWebhookHandler(cfg.FlowWebhookSecret, cfg.Store, hub)
+		if err != nil {
+			cleanupOnErr()
+			return nil, err
+		}
+		flowWebhook = receiver
+	}
+	primaryMux.Handle("POST /api/v1/webhooks/flow", flowWebhook)
 
 	srv := &Server{
 		addr:           cfg.Addr,
@@ -455,6 +484,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		registerUIRoutes(mtlsMux, "", nil, cfg.Version) // health check only on agent mTLS listener
 		mtlsMux.Handle("GET /v1/health", health)
 		registerAPIRoutes(mtlsMux, mtlsMW, nil) // certificates already limit who can connect
+		mtlsMux.Handle("POST /api/v1/webhooks/flow", flowWebhook)
 
 		srv.mtlsAddr = cfg.MTLS.Addr
 		srv.mtlsListener = cfg.MTLSListener

@@ -5,6 +5,9 @@ import type { Handle, User, UserMetadata } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, formatLocalizedTimestamp, initialsFor } from '../lib/date';
 import { userPresenceStatus } from '../lib/dm';
 import { presenceLabel, runtimeDetails } from '../lib/user-card';
+import { holdStateLabel, holdTargetOf, isOpenHold } from '../lib/holds';
+import type { HoldStore } from '../stores/holds';
+import { AgentHold } from './agent-hold';
 import { IdentityBadge } from './identity-badge';
 import { domEvent, voidEvents } from '../lib/void-events';
 
@@ -15,6 +18,10 @@ interface UserCardProps {
   user?: User;
   /** `sender_metadata` recorded on the message. */
   recordedMetadata?: UserMetadata;
+  /** Holds and releases the sender; missing hides the controls. */
+  agentControl?: HoldStore;
+  /** The message this card is on, which a hold refers to. */
+  messageId?: number;
   /** The card is for someone mentioned in a message, not for its sender. */
   mentioned?: boolean;
   /** Role handle this user was mentioned by. */
@@ -26,6 +33,13 @@ export function UserCard(props: UserCardProps) {
   const type = () => {
     const t = props.type ?? props.user?.type;
     return t === 'id-token' ? 'user' : t;
+  };
+  // Only what the message itself recorded: workers share a username, so it cannot tell which one to hold.
+  const holdTarget = () => (props.agentControl?.visible() && props.messageId != null ? holdTargetOf(props.recordedMetadata) : undefined);
+  const openHold = () => {
+    const target = holdTarget();
+    const hold = target && props.agentControl?.view(target)?.hold;
+    return hold && isOpenHold(hold) ? hold : undefined;
   };
   const details = createMemo(() => runtimeDetails(props.recordedMetadata, props.user?.metadata));
 
@@ -43,8 +57,8 @@ export function UserCard(props: UserCardProps) {
         {(user) => (
           <div class="sf-user-card__presence">
             <div class="sf-user-card__status">
-              <void-status-dot status={userPresenceStatus(user())} aria-hidden="true" />
-              <span>{presenceLabel(user())}</span>
+              <void-status-dot status={openHold() ? 'away' : userPresenceStatus(user())} aria-hidden="true" />
+              <span>{openHold() ? holdStateLabel(openHold()!.state) : presenceLabel(user())}</span>
               <Show when={user().workItem}>
                 <span class="sf-user-card__work-item">{user().workItem}</span>
               </Show>
@@ -61,6 +75,9 @@ export function UserCard(props: UserCardProps) {
             </Show>
           </div>
         )}
+      </Show>
+      <Show when={holdTarget()} keyed>
+        {(target) => <AgentHold control={props.agentControl!} target={target} messageId={props.messageId!} username={props.username} />}
       </Show>
       <Show when={details()}>
         {(d) => (
@@ -138,6 +155,8 @@ export function UserHoverCard(props: UserCardProps & HoverCardProps) {
         type={props.type}
         user={props.user}
         recordedMetadata={props.recordedMetadata}
+        agentControl={props.agentControl}
+        messageId={props.messageId}
       />
     </HoverCard>
   );

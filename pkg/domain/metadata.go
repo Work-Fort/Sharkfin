@@ -46,7 +46,16 @@ const holdTargetField = "hold_target"
 
 // holdTargetPattern is the <kind>:<id> form of the target in Flow's holds API,
 // without wildcards. Whether the target exists is for Flow to check.
-var holdTargetPattern = regexp.MustCompile(`^(agent|worker):[A-Za-z0-9._-]{1,128}$`)
+var holdTargetPattern = regexp.MustCompile(`^(agent|worker):([A-Za-z0-9._-]{1,128})$`)
+
+// ParseHoldTarget splits a hold_target into its kind and ID.
+func ParseHoldTarget(target string) (kind, id string, ok bool) {
+	m := holdTargetPattern.FindStringSubmatch(target)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
 
 // ErrInvalidIdentityMetadata is wrapped by every metadata validation error.
 var ErrInvalidIdentityMetadata = errors.New("invalid metadata")

@@ -1365,11 +1365,12 @@ func TestSessionLifecycle(t *testing.T) {
 	aliceID := upsertTestIdentity(t, s, "alice")
 	expires := time.Now().UTC().Add(24 * time.Hour)
 
-	require.NoError(t, s.CreateSession("hash-1", aliceID, "oidc", "", []string{"admin", "human"}, expires))
+	require.NoError(t, s.CreateSession("hash-1", aliceID, "oidc", "", true, []string{"admin", "human"}, expires))
 	sess, err := s.GetSession("hash-1")
 	require.NoError(t, err)
 	require.Equal(t, aliceID, sess.IdentityID)
 	require.Equal(t, "oidc", sess.AuthMethod)
+	require.True(t, sess.Person)
 	require.Equal(t, []string{"admin", "human"}, sess.Groups)
 	require.Nil(t, sess.RevokedAt)
 
@@ -1382,14 +1383,15 @@ func TestSessionLifecycle(t *testing.T) {
 	require.NotNil(t, sess.RevokedAt)
 
 	// Revoke all for identity
-	require.NoError(t, s.CreateSession("hash-2", aliceID, "oidc", "", nil, expires))
+	require.NoError(t, s.CreateSession("hash-2", aliceID, "oidc", "", false, nil, expires))
 	require.NoError(t, s.RevokeSessionsForIdentity(aliceID))
 	sess2, err := s.GetSession("hash-2")
 	require.NoError(t, err)
 	require.NotNil(t, sess2.RevokedAt)
+	require.False(t, sess2.Person)
 
 	// Prune expired sessions
-	require.NoError(t, s.CreateSession("hash-expired", aliceID, "oidc", "", nil, time.Now().UTC().Add(-1*time.Hour)))
+	require.NoError(t, s.CreateSession("hash-expired", aliceID, "oidc", "", false, nil, time.Now().UTC().Add(-1*time.Hour)))
 	require.NoError(t, s.PruneExpiredSessions(time.Now().UTC()))
 	_, err = s.GetSession("hash-expired")
 	require.ErrorIs(t, err, domain.ErrSessionNotFound)

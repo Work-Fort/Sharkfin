@@ -7,6 +7,7 @@ import * as jose from 'jose';
 import { createServer, type Server } from 'http';
 import net from 'net';
 import WebSocket from 'ws';
+import { startFakeFlow } from './fake-flow';
 
 let daemon: ChildProcess;
 let hive: ChildProcess;
@@ -284,6 +285,11 @@ export default async function globalSetup() {
     autocomplete: { hide_handle_holders: true },
   }));
 
+  // A fake Flow, whose holds agent-hold.spec.ts drives. The daemon talks plain HTTP to it only because it is on loopback.
+  const flow = await startFakeFlow(`http://${daemonAddr}/api/v1/webhooks/flow`);
+  const flowSecretPath = join(xdgDir, 'flow-webhook-secret');
+  writeFileSync(flowSecretPath, flow.secret, { mode: 0o600 });
+
   daemon = spawn('/tmp/sharkfin-e2e', [
     'daemon',
     '--daemon', daemonAddr,
@@ -296,6 +302,8 @@ export default async function globalSetup() {
     '--hive-client-cert', hiveFiles.cert,
     '--hive-client-key', hiveFiles.key,
     '--hive-poll-interval', '300ms',
+    '--flow-url', flow.url,
+    '--flow-webhook-secret-file', flowSecretPath,
   ], {
     env: {
       ...process.env,
@@ -342,7 +350,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
@@ -350,6 +358,7 @@ export default async function globalSetup() {
     alice.close();
     daemon?.kill();
     hive?.kill();
+    flow.close();
     jwksServer?.close();
   };
 }

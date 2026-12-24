@@ -645,6 +645,25 @@ void-list-item.sf-channel-item--child {
 .sf-user-card__current {
   margin-top: var(--void-space-xs);
 }
+.sf-hold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--void-space-sm);
+  padding-top: var(--void-space-sm);
+  border-top: 1px solid var(--void-color-border);
+}
+.sf-hold > .sf-user-card__rows {
+  width: 100%;
+  margin: 0;
+}
+.sf-hold__state,
+.sf-hold__notice {
+  font-weight: 600;
+}
+.sf-hold__error {
+  color: var(--void-color-error);
+}
 .sf-msg__body {
   flex: 1;
   min-width: 0;
