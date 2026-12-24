@@ -484,6 +484,63 @@ test('Insert timestamp: a selection is replaced, an unfocused field is appended 
   expect((await fieldState(noteField(page))).value).toBe('0:09');
 });
 
+/** Puts the caret in the note, as a click there does. */
+const caretAt = (page: Page, at: number) =>
+  noteField(page).evaluate((el, pos) => {
+    const input = (el instanceof HTMLTextAreaElement ? el : el.shadowRoot!.querySelector('textarea')!);
+    input.focus();
+    input.setSelectionRange(pos, pos);
+  }, at);
+
+for (const key of ['Enter', 'Space']) {
+  test(`Insert timestamp with ${key} uses the caret of now, not of an earlier mouse press`, async ({ page }) => {
+    const channel = await askNote(page, `Keyboard timestamp ${key}`);
+    await open(page, channel);
+    const video = card(page).locator('.sf-question__player void-player video');
+    await ready(video);
+    await pauseAt(video, 5);
+    await noteField(page).fill('one two');
+    await caretAt(page, 3);
+    await insertButton(page).click();
+    expect((await fieldState(noteField(page))).value).toBe('one 0:05 two');
+
+    // More text, the caret moved, then the button by keyboard.
+    await page.keyboard.press('End');
+    await page.keyboard.type(' three four');
+    await caretAt(page, 'one 0:05 two three'.length);
+    await pauseAt(video, 9);
+    await page.keyboard.press('Tab');
+    await expect(insertButton(page)).toBeFocused();
+    await page.keyboard.press(key);
+    const st = await fieldState(noteField(page));
+    expect(st.value).toBe('one 0:05 two three 0:09 four');
+    expect(st.start).toBe('one 0:05 two three 0:09'.length);
+    expect(st.focused).toBe(true);
+  });
+}
+
+test('Insert timestamp by keyboard after a mouse press that was let go elsewhere uses the caret of now', async ({ page }) => {
+  const channel = await askNote(page, 'Abandoned press');
+  await open(page, channel);
+  const video = card(page).locator('.sf-question__player void-player video');
+  await ready(video);
+  await pauseAt(video, 5);
+  await noteField(page).fill('one two');
+  await caretAt(page, 0);
+  const box = (await insertButton(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2, 2);
+  await page.mouse.up();
+  expect((await fieldState(noteField(page))).value).toBe('one two');
+
+  await caretAt(page, 3);
+  await page.keyboard.press('Tab');
+  await expect(insertButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect((await fieldState(noteField(page))).value).toBe('one 0:05 two');
+});
+
 test('the note draft survives a reload and a failed send, and goes once the answer is accepted', async ({ page }) => {
   const channel = await askNote(page, 'Draft question');
   let failNext = true;
