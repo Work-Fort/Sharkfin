@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 const (
@@ -32,7 +33,7 @@ const (
 )
 
 // flowWebhookHandler receives Flow's hold events (Standard Webhooks) and passes
-// them on to connected people who may hold or release agents.
+// them on to the connected people who may see them (see BroadcastHold).
 type flowWebhookHandler struct {
 	key   []byte
 	store domain.Store
@@ -133,8 +134,9 @@ func (h *flowWebhookHandler) firstDelivery(id string, now time.Time) bool {
 	return true
 }
 
-// BroadcastHold sends a hold to connected people who may hold or release
-// agents. It names who asked for the hold and why, so nobody else gets it.
+// BroadcastHold sends a hold to connected people who may hold or release agents
+// and can read a channel where the held agent posted. It names who asked for the
+// hold and why, so nobody else gets it.
 func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 	raw, err := wire.Marshal(hold)
 	if err != nil {
@@ -143,44 +145,58 @@ func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: "hold.changed", D: json.RawMessage(raw)})
 
-	// Look up who may see it before locking, so a slow query can't stall the hub.
-	allowed := slices.DeleteFunc(h.connectedPeople(), func(username string) bool {
-		for _, perm := range []string{permAgentHold, permAgentRelease} {
-			if ok, err := store.HasPermission(username, perm); err == nil && ok {
-				return false
-			}
-		}
-		return true
+	people, pol := h.connectedPeople()
+	if len(people) == 0 {
+		return
+	}
+	// Look up who may see it without the lock, so a slow query can't stall the hub.
+	channels, err := store.ListChannelsByHoldTarget(hold.GetTarget().GetKind() + ":" + hold.GetTarget().GetId())
+	if err != nil {
+		log.Warn("hold event: channel lookup failed", "err", err)
+		return
+	}
+	allowed := slices.DeleteFunc(people, func(c *WSClient) bool {
+		return !mayFollowHolds(store, c.username) || !slices.ContainsFunc(channels, func(ch domain.Channel) bool {
+			return canReadChannel(store, pol, c.authIdentity, &ch, c.identityID)
+		})
 	})
 
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	for _, username := range allowed {
-		for client := range h.clients[username] {
-			if !client.person {
-				continue
-			}
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
+	for _, client := range allowed {
+		if _, ok := h.clients[client.username][client]; !ok {
+			continue // disconnected meanwhile, so its channel is closed
+		}
+		select {
+		case client.send <- data:
+		default:
+			h.metrics.RecordWSDrop()
 		}
 	}
 }
 
-// connectedPeople returns the usernames with a connection signed in as a person.
-func (h *Hub) connectedPeople() []string {
+// mayFollowHolds reports whether username may read messages and hold or release
+// agents, as GET /api/v1/agent-holds requires.
+func mayFollowHolds(store domain.Store, username string) bool {
+	has := func(permission string) bool {
+		ok, err := store.HasPermission(username, permission)
+		return err == nil && ok
+	}
+	return has("history") && (has(permAgentHold) || has(permAgentRelease))
+}
+
+// connectedPeople returns the connections signed in as a person, and the policy
+// that says what they can read.
+func (h *Hub) connectedPeople() ([]*WSClient, *policy.Reloader) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	var people []string
-	for username, conns := range h.clients {
+	var people []*WSClient
+	for _, conns := range h.clients {
 		for client := range conns {
 			if client.person {
-				people = append(people, username)
-				break
+				people = append(people, client)
 			}
 		}
 	}
-	return people
+	return people, h.policy
 }

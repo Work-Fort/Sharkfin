@@ -198,3 +198,20 @@ func encodeJSON(v any) string {
 	_ = enc.Encode(v)
 	return strings.TrimSuffix(buf.String(), "\n")
 }
+
+// MessageHoldTarget returns the valid hold_target in a message's sender
+// metadata, "" when there is none.
+func MessageHoldTarget(message *string) string {
+	if message == nil {
+		return ""
+	}
+	var metadata struct {
+		Sender struct {
+			HoldTarget string `json:"hold_target"`
+		} `json:"sender_metadata"`
+	}
+	if err := json.Unmarshal([]byte(*message), &metadata); err != nil || !holdTargetPattern.MatchString(metadata.Sender.HoldTarget) {
+		return ""
+	}
+	return metadata.Sender.HoldTarget
+}

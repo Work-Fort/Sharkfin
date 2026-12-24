@@ -273,6 +273,15 @@ func (p lockProbe) HasPermission(username, permission string) (bool, error) {
 	return username == "kaz", nil
 }
 
+func (p lockProbe) ListChannelsByHoldTarget(string) ([]domain.Channel, error) {
+	if !p.hub.mu.TryLock() {
+		p.t.Error("channel query while the hub is locked")
+	} else {
+		p.hub.mu.Unlock()
+	}
+	return []domain.Channel{{ID: 1, Name: "work", Type: "channel", Public: true}}, nil
+}
+
 func TestBroadcastHoldQueriesPermissionsUnlocked(t *testing.T) {
 	hub := NewHub(nil)
 	client := func(username string, person bool) *WSClient {
