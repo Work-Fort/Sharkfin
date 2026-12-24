@@ -149,3 +149,40 @@ func TestWatchReactionsCommand(t *testing.T) {
 		require.Error(t, err, args)
 	}
 }
+
+// With --no-state the reloaded binary has no state file to resume from.
+func TestReexecCarriesReactionCursorWithoutState(t *testing.T) {
+	var got []string
+	reexec := func(noState bool, env []string) {
+		t.Helper()
+		got = nil
+		require.NoError(t, attemptReexec(&watchOptions{
+			noState: noState,
+			errOut:  io.Discard,
+			argsFn:  func() []string { return []string{"sharkfin", "watch"} },
+			envFn:   func() []string { return env },
+			execFn:  func(_ string, _, envv []string) error { got = envv; return nil },
+		}, "/bin/sharkfin", watchCursor{reactionID: 7, hasReaction: true}, "", "test"))
+	}
+	reexec(true, []string{"A=1", "SHARKFIN_WATCH_REACTION_ID=3"})
+	require.Contains(t, got, "SHARKFIN_WATCH_REACTION_ID=7")
+	require.NotContains(t, got, "SHARKFIN_WATCH_REACTION_ID=3")
+	reexec(false, []string{"A=1"})
+	require.NotContains(t, strings.Join(got, " "), "SHARKFIN_WATCH_REACTION_ID")
+
+	query := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case query <- r.URL.Query().Get("since_reaction_id"):
+		default:
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	_ = runWatch(t.Context(), &watchOptions{
+		addr: srv.URL, token: "sfk_test", noState: true, since: -1, urgency: "all", format: "line",
+		out: io.Discard, errOut: io.Discard,
+		envFn: func() []string { return []string{"SHARKFIN_WATCH_REACTION_ID=7"} },
+	})
+	require.Equal(t, "7", <-query)
+}

@@ -450,6 +450,11 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				return
 			}
 
+		case <-reactions.retryCh():
+			if err := reactions.run(); err != nil {
+				return
+			}
+
 		case msgID := <-dueCh:
 			p, ok := pending[msgID]
 			if !ok {

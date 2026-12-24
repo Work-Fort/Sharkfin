@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	"github.com/Work-Fort/Proto/wire"
@@ -42,9 +43,16 @@ type reactionStream struct {
 	paused     func() bool
 	write      func([]byte) error
 
-	last    int64 // every reaction up to here was handled
-	resumes bool
+	last     int64 // every reaction up to here was handled
+	resumes  bool  // the subscriber gave a since_reaction_id
+	announce bool  // the subscriber must be told last
+
+	retry    <-chan time.Time // set while waiting to read again after a failure
+	failures int
 }
+
+// reactionRetryDelays are the waits before reading again after a failed read.
+var reactionRetryDelays = []time.Duration{100 * time.Millisecond, 500 * time.Millisecond, 2 * time.Second}
 
 // start sets where the stream begins. Without a since_reaction_id that is the
 // latest reaction, which the subscriber is told at once.
@@ -54,9 +62,10 @@ func (s *reactionStream) start(r *http.Request) error {
 		return err
 	}
 	s.last = latest
+	s.announce = true
 	since, err := strconv.ParseInt(r.URL.Query().Get("since_reaction_id"), 10, 64)
 	if err != nil || since < 0 {
-		return s.sendCursor()
+		return s.run()
 	}
 	s.resumes = true
 	// An ID from the future comes from another database, such as before a restore.
@@ -69,68 +78,91 @@ func (s *reactionStream) replay() error {
 	if !s.resumes {
 		return nil
 	}
-	if done, err := s.advance(); err != nil || !done {
-		return err
-	}
-	return s.sendCursor()
+	return s.run()
 }
 
-// drain sends the new reactions.
+// drain sends the new reactions, unless a retry is due that will send them.
 func (s *reactionStream) drain() error {
-	_, err := s.advance()
-	return err
+	if s.retry != nil {
+		return nil
+	}
+	return s.run()
 }
 
-// advance handles every reaction after s.last. It reports false when the store
-// failed; the next reaction then tries again. The error is a write error.
-func (s *reactionStream) advance() (bool, error) {
-	store := s.h.store
-	fail := func(err error) (bool, error) {
-		log.Warn("notifications: reactions", "user", s.caller.Username, "since", s.last, "err", err)
-		return false, nil
+// retryCh fires when run must be called again. A nil stream never retries.
+func (s *reactionStream) retryCh() <-chan time.Time {
+	if s == nil {
+		return nil
 	}
+	return s.retry
+}
+
+// run sends every reaction after s.last. When the store fails it asks for a
+// retry, and after the last one returns the error, so that the connection
+// closes and the subscriber reconnects from its cursor.
+func (s *reactionStream) run() error {
+	s.retry = nil
+	readErr, writeErr := s.advance()
+	if writeErr != nil {
+		return writeErr
+	}
+	if readErr == nil {
+		s.failures = 0
+		return nil
+	}
+	log.Warn("notifications: reactions", "user", s.caller.Username, "since", s.last, "failures", s.failures+1, "err", readErr)
+	if s.failures == len(reactionRetryDelays) {
+		return readErr
+	}
+	s.retry = time.After(reactionRetryDelays[s.failures])
+	s.failures++
+	return nil
+}
+
+// advance handles every reaction after s.last. After a failed read, calling it
+// again continues where it stopped.
+func (s *reactionStream) advance() (readErr, writeErr error) {
+	store := s.h.store
 	ident, err := store.GetIdentityByID(s.identityID)
 	if err != nil {
-		return fail(err)
+		return err, nil
 	}
 	if ident.Type != domain.IdentityTypeAgent {
-		return true, nil
+		return nil, nil
 	}
 	handles, err := store.ListHeldHandles(s.identityID)
 	if err != nil {
-		return fail(err)
+		return err, nil
 	}
 	prefs, err := store.GetReactionWakePreferences(s.identityID)
 	if err != nil {
-		return fail(err)
+		return err, nil
 	}
 	// Reaction IDs become visible in order, so the scan below covers all of them
 	// up to latest, including those that aren't about this agent.
 	latest, err := store.LatestReactionID()
 	if err != nil {
-		return fail(err)
+		return err, nil
 	}
-	skipped := false
 	for {
 		page, err := store.ListReactionWakes(s.identityID, s.last, len(handles) > 0, reactionWakePage)
 		if err != nil {
-			return fail(err)
+			return err, nil
 		}
 		for _, rw := range page {
 			ch, err := s.channelToWake(rw, handles, prefs)
 			if err != nil {
-				return fail(err)
+				return err, nil
 			}
-			if ch != nil {
-				data, err := wire.Marshal(reactionToProto(rw, ch))
-				if err != nil {
-					return fail(err)
-				}
-				if err := s.write(data); err != nil {
-					return false, err
-				}
+			if ch == nil {
+				s.announce = true
+			} else if data, err := wire.Marshal(reactionToProto(rw, ch)); err != nil {
+				// It would fail every time, so don't let it block later reactions.
+				log.Error("notifications: marshal reaction failed", "user", s.caller.Username, "reaction_id", rw.ReactionID, "err", err)
+				s.announce = true
+			} else if err := s.write(data); err != nil {
+				return nil, err
 			}
-			skipped = ch == nil
 			s.last = rw.ReactionID
 		}
 		if len(page) < reactionWakePage {
@@ -138,10 +170,18 @@ func (s *reactionStream) advance() (bool, error) {
 		}
 	}
 	s.last = max(s.last, latest)
-	if skipped {
-		return true, s.sendCursor()
+	if !s.announce {
+		return nil, nil
 	}
-	return true, nil
+	data, err := json.Marshal(reactionCursorFrame{Type: "reaction_cursor", ReactionID: s.last})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.write(data); err != nil {
+		return nil, err
+	}
+	s.announce = false
+	return nil, nil
 }
 
 // channelToWake returns the reaction's channel when it wakes the agent, else nil.
@@ -174,21 +214,10 @@ func (s *reactionStream) channelToWake(rw domain.ReactionWake, handles []string,
 	if isMember && level == domain.NotifyNone {
 		return nil, nil
 	}
-	if !canReadChannel(s.h.store, s.h.policy, s.caller, ch, s.identityID) {
-		return nil, nil
+	if ok, err := checkReadChannel(s.h.store, s.h.policy, s.caller, ch, s.identityID); err != nil || !ok {
+		return nil, err
 	}
 	return ch, nil
-}
-
-func (s *reactionStream) sendCursor() error {
-	if ident, err := s.h.store.GetIdentityByID(s.identityID); err != nil || ident.Type != domain.IdentityTypeAgent {
-		return nil
-	}
-	data, err := json.Marshal(reactionCursorFrame{Type: "reaction_cursor", ReactionID: s.last})
-	if err != nil {
-		return err
-	}
-	return s.write(data)
 }
 
 // reactionToProto builds the notification for a reaction.

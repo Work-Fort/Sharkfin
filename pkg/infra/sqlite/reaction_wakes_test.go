@@ -17,7 +17,7 @@ func TestReactionWakes(t *testing.T) { storetest.ReactionWakes(t, openIdentitySt
 
 // The migration rebuilds message_reactions, keeping its rows, both ways.
 func TestReactionWakesMigrationKeepsReactions(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "at047.db"))
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "at048.db"))
 	require.NoError(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
@@ -25,7 +25,7 @@ func TestReactionWakesMigrationKeepsReactions(t *testing.T) {
 	require.NoError(t, err)
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	require.NoError(t, err)
-	_, err = provider.UpTo(t.Context(), 47)
+	_, err = provider.UpTo(t.Context(), 48)
 	require.NoError(t, err)
 	for _, q := range []string{
 		"INSERT INTO identities (id, auth_id, username, display_name, type) VALUES ('i1', 'a1', 'alice', 'Alice', 'user')",
@@ -41,10 +41,10 @@ func TestReactionWakesMigrationKeepsReactions(t *testing.T) {
 		return out
 	}
 
-	_, err = provider.UpTo(t.Context(), 48)
+	_, err = provider.UpTo(t.Context(), 49)
 	require.NoError(t, err)
 	require.Equal(t, "ab", emojis("reaction_id"))
-	_, err = provider.DownTo(t.Context(), 47)
+	_, err = provider.DownTo(t.Context(), 48)
 	require.NoError(t, err)
 	require.Equal(t, "ab", emojis("created_at"))
 }

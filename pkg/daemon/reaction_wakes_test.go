@@ -3,10 +3,12 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ const watchReactionsMeta = `{"watch_reactions":true}`
 type reactionWakeFixture struct {
 	store          domain.Store
 	hub            *Hub
+	wh             *WSHandler
 	bot, kaz, peer *domain.Identity
 	dev            int64
 	srv            *httptest.Server
@@ -31,7 +34,7 @@ type reactionWakeFixture struct {
 func newReactionWakeFixture(t *testing.T) *reactionWakeFixture {
 	t.Helper()
 	store, hub, wh := notifTestSetup(t)
-	f := &reactionWakeFixture{store: store, hub: hub}
+	f := &reactionWakeFixture{store: store, hub: hub, wh: wh}
 	var err error
 	f.bot, err = store.UpsertIdentity("uuid-bot", "bot", "Bot", "agent", "agent")
 	require.NoError(t, err)
@@ -346,4 +349,158 @@ func TestSendMessage_WatchReactions(t *testing.T) {
 	rec := e.http(http.MethodPost, "/api/v1/channels/dev/messages", `{"body":"hi","metadata":{"watch_reactions":true}}`)
 	require.Equal(t, http.StatusCreated, rec.Code)
 	require.True(t, domain.WatchesReactions(last()))
+}
+
+// flakyStore fails the next calls of the methods in fail, as a busy database does.
+type flakyStore struct {
+	domain.Store
+	mu   sync.Mutex
+	fail map[string]int
+}
+
+func (s *flakyStore) set(method string, times int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = map[string]int{method: times}
+}
+
+func (s *flakyStore) left(method string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fail[method]
+}
+
+func (s *flakyStore) err(method string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail[method] == 0 {
+		return nil
+	}
+	s.fail[method]--
+	return errors.New("database is locked")
+}
+
+func (s *flakyStore) GetIdentityByID(id string) (*domain.Identity, error) {
+	if err := s.err("GetIdentityByID"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetIdentityByID(id)
+}
+
+func (s *flakyStore) ListHeldHandles(id string) ([]string, error) {
+	if err := s.err("ListHeldHandles"); err != nil {
+		return nil, err
+	}
+	return s.Store.ListHeldHandles(id)
+}
+
+func (s *flakyStore) GetReactionWakePreferences(id string) (domain.ReactionWakePreferences, error) {
+	if err := s.err("GetReactionWakePreferences"); err != nil {
+		return domain.ReactionWakePreferences{}, err
+	}
+	return s.Store.GetReactionWakePreferences(id)
+}
+
+func (s *flakyStore) LatestReactionID() (int64, error) {
+	if err := s.err("LatestReactionID"); err != nil {
+		return 0, err
+	}
+	return s.Store.LatestReactionID()
+}
+
+func (s *flakyStore) ListReactionWakes(id string, since int64, withReplyTo bool, limit int) ([]domain.ReactionWake, error) {
+	if err := s.err("ListReactionWakes"); err != nil {
+		return nil, err
+	}
+	return s.Store.ListReactionWakes(id, since, withReplyTo, limit)
+}
+
+func (s *flakyStore) GetChannelByID(id int64) (*domain.Channel, error) {
+	if err := s.err("GetChannelByID"); err != nil {
+		return nil, err
+	}
+	return s.Store.GetChannelByID(id)
+}
+
+func (s *flakyStore) GetChannelNotifyLevel(chID int64, id string) (bool, string, error) {
+	if err := s.err("GetChannelNotifyLevel"); err != nil {
+		return false, "", err
+	}
+	return s.Store.GetChannelNotifyLevel(chID, id)
+}
+
+func (s *flakyStore) IsChannelMember(chID int64, id string) (bool, error) {
+	if err := s.err("IsChannelMember"); err != nil {
+		return false, err
+	}
+	return s.Store.IsChannelMember(chID, id)
+}
+
+func newFlakyReactionWakeFixture(t *testing.T) (*reactionWakeFixture, *flakyStore) {
+	t.Helper()
+	f := newReactionWakeFixture(t)
+	flaky := &flakyStore{Store: f.store}
+	f.wh.store = flaky
+	return f, flaky
+}
+
+// A failed read must not lose the only reaction to a message.
+func TestReactionWakes_LiveReadFailsOnce(t *testing.T) {
+	for _, method := range []string{
+		"GetIdentityByID", "ListHeldHandles", "GetReactionWakePreferences", "LatestReactionID",
+		"ListReactionWakes", "GetChannelByID", "GetChannelNotifyLevel", "IsChannelMember",
+	} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			f, flaky := newFlakyReactionWakeFixture(t)
+			priv, err := f.store.CreateChannel("priv", false, []string{f.bot.ID, f.kaz.ID}, "channel")
+			require.NoError(t, err)
+			msg := f.post(t, priv, f.bot, "Ship it?", watchReactionsMeta)
+			s := dialNotif(t, f.srv, "?include_reactions=1")
+			_, cursor, _ := readFrames(t, s)
+			require.EqualValues(t, 0, cursor)
+
+			flaky.set(method, 1)
+			f.react(t, f.kaz, msg, "👍", "add")
+			got, _, _ := readFrames(t, s)
+			require.Zero(t, flaky.left(method), "the read failed")
+			require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
+		})
+	}
+}
+
+func TestReactionWakes_ReplayReadFailsOnce(t *testing.T) {
+	f, flaky := newFlakyReactionWakeFixture(t)
+	msg := f.post(t, f.dev, f.bot, "Ship it?", watchReactionsMeta)
+	f.react(t, f.kaz, msg, "👍", "add")
+
+	flaky.set("ListReactionWakes", 1)
+	s := dialNotif(t, f.srv, "?include_reactions=1&since_reaction_id=0")
+	got, cursor, _ := readFrames(t, s)
+	require.Zero(t, flaky.left("ListReactionWakes"), "the read failed")
+	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
+	require.EqualValues(t, 1, cursor)
+}
+
+// While the store keeps failing the stream closes, so that the watcher
+// reconnects and replays from its cursor.
+func TestReactionWakes_ClosesWhenReadsKeepFailing(t *testing.T) {
+	f, flaky := newFlakyReactionWakeFixture(t)
+	msg := f.post(t, f.dev, f.bot, "Ship it?", watchReactionsMeta)
+	s := dialNotif(t, f.srv, "?include_reactions=1")
+	_, cursor, _ := readFrames(t, s)
+
+	flaky.set("ListReactionWakes", 1000)
+	f.react(t, f.kaz, msg, "👍", "add")
+	select {
+	case raw, open := <-s.frames:
+		require.False(t, open, "unexpected frame %s", raw)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream stayed open")
+	}
+
+	flaky.set("ListReactionWakes", 0)
+	s = dialNotif(t, f.srv, fmt.Sprintf("?include_reactions=1&since_reaction_id=%d", cursor))
+	got, _, _ := readFrames(t, s)
+	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 }

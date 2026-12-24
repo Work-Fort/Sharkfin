@@ -112,8 +112,11 @@ type watchEntry struct {
 
 const (
 	// UpdateExitCode is returned by watch when --on-update=exit triggers after a binary update (EX_TEMPFAIL).
-	UpdateExitCode        = 75
-	reexecEnvVar          = "SHARKFIN_WATCH_REEXEC_AT"
+	UpdateExitCode = 75
+	reexecEnvVar   = "SHARKFIN_WATCH_REEXEC_AT"
+	// reactionCursorEnvVar carries the reaction cursor over a re-exec with
+	// --no-state. Unlike a flag, an older binary ignores it.
+	reactionCursorEnvVar  = "SHARKFIN_WATCH_REACTION_ID"
 	defaultReexecCooldown = 30 * time.Second
 	defaultWatchTTL       = 30 * time.Minute
 	healthyResetDuration  = 5 * time.Second
@@ -1017,9 +1020,24 @@ func buildReexecArgs(origArgs []string, lastID int64, hasSince bool, noState boo
 	return argv
 }
 
+func envReactionCursor(env []string) (int64, bool) {
+	for _, entry := range env {
+		if val, ok := strings.CutPrefix(entry, reactionCursorEnvVar+"="); ok {
+			id, err := strconv.ParseInt(val, 10, 64)
+			return id, err == nil && id >= 0
+		}
+	}
+	return 0, false
+}
+
 func withReexecEnv(env []string, now time.Time) []string {
-	prefix := reexecEnvVar + "="
-	val := prefix + strconv.FormatInt(now.Unix(), 10)
+	return withEnv(env, reexecEnvVar, strconv.FormatInt(now.Unix(), 10))
+}
+
+// withEnv returns env with name set to value.
+func withEnv(env []string, name, value string) []string {
+	prefix := name + "="
+	val := prefix + value
 	out := make([]string, 0, len(env)+1)
 	found := false
 	for _, entry := range env {
@@ -1082,6 +1100,9 @@ func attemptReexec(opts *watchOptions, exePath string, cur watchCursor, statePat
 	}
 	argv := buildReexecArgs(opts.args(), cur.messageID, cur.hasMessage, opts.noState)
 	envv := withReexecEnv(origEnv, now)
+	if opts.noState && cur.hasReaction {
+		envv = withEnv(envv, reactionCursorEnvVar, strconv.FormatInt(cur.reactionID, 10))
+	}
 	fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; reloading %s\n", reason, exePath)
 	return opts.exec(exePath, argv, envv)
 }
@@ -1153,6 +1174,8 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 		if saved, err := loadCursor(statePath); err == nil {
 			cur = saved
 		}
+	} else if id, ok := envReactionCursor(opts.env()); ok {
+		cur.reactionID, cur.hasReaction = id, true
 	}
 	if opts.since >= 0 {
 		cur.messageID, cur.hasMessage = opts.since, true
