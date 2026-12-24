@@ -34,17 +34,17 @@ importers:
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
       '@voidable/a2ui':
-        specifier: 0.59.4
-        version: 0.59.4(@a2ui/web_core@0.18.0)(@voidable/ui@0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.61.1
+        version: 0.61.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/mermaid':
-        specifier: 0.59.4
-        version: 0.59.4(@voidable/ui@0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)
+        specifier: 0.61.1
+        version: 0.61.1(@voidable/ui@0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)
       '@voidable/theme':
-        specifier: 0.59.4
-        version: 0.59.4
+        specifier: 0.61.1
+        version: 0.61.1
       '@voidable/ui':
-        specifier: 0.59.4
-        version: 0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+        specifier: 0.61.1
+        version: 0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       '@workfort/sharkfin-client':
         specifier: workspace:*
         version: link:../client/ts
@@ -1163,17 +1163,17 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
-  '@voidable/a2ui@0.59.4':
-    resolution: {integrity: sha512-txSlLzrsmDRvGo/2svFFyBqfcnvrjSDkgeFVWmNP3S91HXnb/ENfHIsMaRvCALB6FJScWKfqaSZV8mgL0bZL+Q==}
+  '@voidable/a2ui@0.61.1':
+    resolution: {integrity: sha512-+3JvLATOqIxkhtcoEDA2VVCOGXR2b8Utz1GQIPp7s0NvUr5gGfwErlOG0irjHCYXQ0YrS7ZGNlP/6OYnnBV7nQ==}
     peerDependencies:
       '@a2ui/web_core': '>=0.18.0 <1.0.0'
-      '@voidable/ui': 0.59.4
+      '@voidable/ui': 0.61.1
       lit: ^3.3.0
 
-  '@voidable/mermaid@0.59.4':
-    resolution: {integrity: sha512-XqQnHAOsLAs00t/FbOvI7QRPfJxwModUPX68qI0MLyR7BVnlAxVp2sTOO9pWETPZZ6UmtkTQ0UnfvxYKAa/YQw==}
+  '@voidable/mermaid@0.61.1':
+    resolution: {integrity: sha512-RK1mgbq5K2XF0Y1k4kKsCUJfq9LLlkdGdsuAOqmzmTMPHqi/GskBrs6ly5DbDVJTyqFRVQake06TTvwnSyLH9g==}
     peerDependencies:
-      '@voidable/ui': 0.59.4
+      '@voidable/ui': 0.61.1
       lit: ^3.3.0
       mermaid: ^12.4.0
 
@@ -1189,8 +1189,8 @@ packages:
   '@voidable/theme@0.58.1':
     resolution: {integrity: sha512-gqjy0C23tS0u6mPHVYfMyp67H3u8RvCq6MkprrjUgVxvu2//Nqo0eqW/YgO6ktat0YSJWLeSyEjP/rYVoJsrzQ==}
 
-  '@voidable/theme@0.59.4':
-    resolution: {integrity: sha512-j32quEI2JQAfwqEv7s/abtTa5d7mtpFtijt/JN9/2HjXascscoullxMxl8sQ0MiQSGoXFP3ySJpGJklsnxpwOQ==}
+  '@voidable/theme@0.61.1':
+    resolution: {integrity: sha512-J35qNk3GQR3j1Qk0v/BP7klxtc7Pma6mz3pg2aDyRPZinAxTyV7DyA0ninCWjd/TLMS90tIcDDsvZdmqiTzb7Q==}
 
   '@voidable/ui@0.28.0':
     resolution: {integrity: sha512-wS8z7vtpSZ2ZUbq7Hx0UDSIYgcftwHhv3JFVw3aeFNOSMkAmD0nzDXDzZly2kgoitJdTjXe9zEDtyBBkHsK9og==}
@@ -1297,8 +1297,8 @@ packages:
       vue:
         optional: true
 
-  '@voidable/ui@0.59.4':
-    resolution: {integrity: sha512-uEQJP1I3K1e/rCPh85Y5JzuY1CLH3rnEEEYnC1UCMG8IIMgjBeGurFG7w/UHapOiJmORNlZFA9LxD/q+kEW6Yw==}
+  '@voidable/ui@0.61.1':
+    resolution: {integrity: sha512-LGnEAhbcNQcgC7NMzsZHYM+MFTVLdlvBYZnwQ/DDwMIiyenCEu+LrVastEXFYcPXSgJNLAIyPJab1dfMmOKlXw==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -3392,15 +3392,15 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@voidable/a2ui@0.59.4(@a2ui/web_core@0.18.0)(@voidable/ui@0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/a2ui@0.61.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
       '@a2ui/web_core': 0.18.0
-      '@voidable/ui': 0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       lit: 3.3.3
 
-  '@voidable/mermaid@0.59.4(@voidable/ui@0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)':
+  '@voidable/mermaid@0.61.1(@voidable/ui@0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)':
     dependencies:
-      '@voidable/ui': 0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       dompurify: 3.5.1
       lit: 3.3.3
       mermaid: 12.4.1
@@ -3413,7 +3413,7 @@ snapshots:
 
   '@voidable/theme@0.58.1': {}
 
-  '@voidable/theme@0.59.4': {}
+  '@voidable/theme@0.61.1': {}
 
   '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
@@ -3442,7 +3442,7 @@ snapshots:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       solid-js: 2.0.5
 
-  '@voidable/ui@0.59.4(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
+  '@voidable/ui@0.61.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:
