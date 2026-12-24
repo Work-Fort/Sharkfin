@@ -300,7 +300,7 @@ sharkfin admin identity check                         # list identities whose us
 sharkfin admin identity rebind <username> <auth-id>   # mtls:<name>, key:<name>, or a person's OIDC subject
 ```
 
-Role, channels, DMs and history stay with the identity. Backups include each identity's sign-in. Backups made before that need a `rebind` for each person after a restore.
+Role, channels, DMs and history stay with the identity. Backups include each identity's sign-in. Backups made before that need a `rebind` for each person after a restore. Backups also keep each sub-channel's parent; ones made before that restore sub-channels at the top level, and `sharkfin channel move` puts them back.
 
 ## Identity Metadata (`sharkfin metadata`)
 

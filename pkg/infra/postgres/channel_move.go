@@ -257,6 +257,23 @@ func (s *Store) MoveChannel(id int64, parentID *int64, allowTeamChange bool) err
 	return commitMove(tx)
 }
 
+// ImportChannelParent restores a sub-channel's parent and label from a backup.
+// The stored team is cleared because a sub-channel reads as its parent's.
+func (s *Store) ImportChannelParent(id, parentID int64, displayName string) error {
+	res, err := s.db.Exec("UPDATE channels SET parent_id = $1, display_name = $2, team_id = NULL WHERE id = $3 AND type = 'channel'", parentID, displayName, id)
+	if err != nil {
+		return fmt.Errorf("import channel parent: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("import channel parent rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
 func commitMove(tx *sql.Tx) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit move: %w", err)
