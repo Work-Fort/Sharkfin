@@ -18,6 +18,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 )
 
 type statsFixture struct {
@@ -35,13 +36,15 @@ type statsFixture struct {
 // statsBackends runs a test on SQLite and, when SHARKFIN_DB names one, on a
 // schema of its own in Postgres.
 func statsBackends(t *testing.T, run func(t *testing.T, f *statsFixture)) {
-	t.Run("sqlite", func(t *testing.T) { run(t, newStatsFixture(t, t.TempDir()+"/sharkfin.db")) })
+	t.Run("sqlite", func(t *testing.T) { run(t, newStatsFixture(t, openStatsSQLite(t))) })
 	t.Run("postgres", func(t *testing.T) {
 		dsn := os.Getenv("SHARKFIN_DB")
 		if !strings.HasPrefix(dsn, "postgres") {
 			t.Skip("SHARKFIN_DB is not a Postgres DSN")
 		}
-		run(t, newStatsFixture(t, postgresSchema(t, dsn)))
+		s, err := infra.Open(postgresSchema(t, dsn))
+		require.NoError(t, err)
+		run(t, newStatsFixture(t, s))
 	})
 }
 
@@ -64,9 +67,13 @@ func postgresSchema(t *testing.T, dsn string) string {
 	return u.String()
 }
 
-func newStatsFixture(t *testing.T, dsn string) *statsFixture {
-	s, err := infra.Open(dsn)
+func openStatsSQLite(t *testing.T) domain.Store {
+	s, err := sqlitetest.Open(t)
 	require.NoError(t, err)
+	return s
+}
+
+func newStatsFixture(t *testing.T, s domain.Store) *statsFixture {
 	t.Cleanup(func() { s.Close() })
 	f := &statsFixture{t: t, store: s.(domain.BackupStore)}
 	ident := func(name, typ string) *domain.Identity {
@@ -77,6 +84,7 @@ func newStatsFixture(t *testing.T, dsn string) *statsFixture {
 	}
 	f.alice, f.bob = ident("alice", "user"), ident("bob", "user")
 	f.agent, f.service = ident("helper", "agent"), ident("hook", "service")
+	var err error
 	f.open, err = f.store.CreateChannel("open", true, []string{f.alice.ID}, "channel")
 	require.NoError(t, err)
 	f.secret, err = f.store.CreateChannel("secret", false, []string{f.alice.ID}, "channel")
@@ -285,7 +293,7 @@ func TestMessageStatsEmpty(t *testing.T) {
 }
 
 func TestMessageStatsRefusals(t *testing.T) {
-	f := newStatsFixture(t, t.TempDir()+"/sharkfin.db")
+	f := newStatsFixture(t, openStatsSQLite(t))
 	for _, q := range [][2]string{{"8", "UTC"}, {"x", "UTC"}, {"-7", "UTC"}, {"7", "Mars/Base"}, {"7", "Local"}, {"7", "../etc/passwd"}} {
 		require.Equal(t, http.StatusBadRequest, f.request(f.alice, q[0], q[1]).Code, "%v", q)
 	}
@@ -294,7 +302,7 @@ func TestMessageStatsRefusals(t *testing.T) {
 }
 
 func TestMessageStatsCache(t *testing.T) {
-	f := newStatsFixture(t, t.TempDir()+"/sharkfin.db")
+	f := newStatsFixture(t, openStatsSQLite(t))
 	f.setNow("2026-12-24T18:00:00Z")
 	f.add(f.open, f.alice, "2026-12-24T14:00:00Z")
 	require.EqualValues(t, 1, f.get(f.alice, "7", "UTC").Totals.Today.Count)

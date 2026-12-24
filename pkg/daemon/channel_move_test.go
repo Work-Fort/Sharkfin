@@ -18,7 +18,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -34,7 +34,7 @@ type moveEnv struct {
 
 func newMoveEnv(t *testing.T) *moveEnv {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	e := &moveEnv{t: t, store: store, hub: NewHub(nil), mux: http.NewServeMux()}

@@ -18,13 +18,13 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func defaultChannelStore(t *testing.T) domain.Store {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	return store
@@ -193,7 +193,7 @@ func TestMigrateDefaultChannelsCreatesListedChannelsOnce(t *testing.T) {
 
 func TestMigrateDefaultChannelsIsAtomic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.db")
-	store, err := sqlite.Open(path)
+	store, err := sqlitetest.OpenAt(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	_, err = store.CreateChannel("ops", true, nil, "channel")

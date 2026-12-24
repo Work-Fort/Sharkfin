@@ -18,7 +18,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -51,7 +51,7 @@ type wakeEnv struct {
 
 func newWakeEnv(t *testing.T, wakeExtra string) *wakeEnv {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 
@@ -529,7 +529,7 @@ func TestWakeStreamsCloseEndsStreams(t *testing.T) {
 }
 
 func TestServerShutdownEndsWakeStreams(t *testing.T) {
-	store, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
+	store, err := sqlitetest.OpenAt(filepath.Join(t.TempDir(), "s.db"))
 	require.NoError(t, err)
 	raw := fmt.Sprintf(wakeTestPolicy, "")
 	_, err = store.SavePolicyRevision(raw, "test", "wake")

@@ -16,12 +16,12 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func TestRESTChannelRenameAndUUIDPolicy(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 
@@ -133,7 +133,7 @@ func TestRESTChannelRenameAndUUIDPolicy(t *testing.T) {
 }
 
 func TestMCPChannelRenameAndListUUID(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 

@@ -30,7 +30,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 )
 
 const (
@@ -115,7 +115,7 @@ type holdsFixture struct {
 // session. Everyone can read #work.
 func newHoldsFixture(t *testing.T, configure func(*ServerConfig)) *holdsFixture {
 	t.Helper()
-	store, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
+	store, err := sqlitetest.OpenAt(filepath.Join(t.TempDir(), "s.db"))
 	require.NoError(t, err)
 	issuer := newFakeIssuer(t)
 	cfg := ServerConfig{
@@ -441,7 +441,7 @@ func TestFlowSettingsAreChecked(t *testing.T) {
 		"loopback is not a CIDR": {"http://127.0.0.1.example.com", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			store, err := sqlite.Open(":memory:")
+			store, err := sqlitetest.Open(t)
 			require.NoError(t, err)
 			defer store.Close()
 			_, err = NewServerWithConfig(t.Context(), ServerConfig{

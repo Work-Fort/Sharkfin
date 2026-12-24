@@ -15,12 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func TestAlertmanagerWebhookAuthAndFormatting(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 
@@ -134,7 +134,7 @@ func TestAlertmanagerWebhookAuthAndFormatting(t *testing.T) {
 }
 
 func TestSeedInitialChannels(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 
