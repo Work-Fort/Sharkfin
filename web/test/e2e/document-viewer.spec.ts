@@ -1,6 +1,7 @@
 // Markdown, PDF and Word files opened in the app's document viewer, against a real daemon: standalone and in
 // the Scope module-federation mount.
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'fs';
 import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
 import { fixture } from './files';
 import { getConfig, openScopeHost } from './scope-host';
@@ -157,7 +158,79 @@ async function expectDocx(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
+/** The box of the bordered card that shows a document: the file chip, or an element around it that draws the border. */
+async function borderedCard(c: Locator) {
+  const drawn = await c.evaluate((el) => {
+    const chip = el.querySelector('void-file-chip')!;
+    return [el, chip]
+      .filter((e) => {
+        const s = getComputedStyle(e);
+        return s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth) > 0 && s.borderTopColor !== 'rgba(0, 0, 0, 0)';
+      })
+      .map((e) => {
+        const r = e.getBoundingClientRect();
+        return { tag: e.localName, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+  });
+  expect(drawn, 'one border, not a card in a card').toHaveLength(1);
+  return drawn[0]!;
+}
+
+/** View and Download are inside the card's border, next to or below the name and not over it. */
+async function expectActionsInCard(page: Page, name: string): Promise<void> {
+  const c = card(page, name);
+  const box = await borderedCard(c);
+  const text = (await c.locator('.void-file-chip-text').boundingBox())!;
+  for (const action of ['View', 'Download']) {
+    const b = (await c.getByRole('button', { name: `${action} ${name}` }).boundingBox())!;
+    const where = `${action} of ${name}`;
+    expect(b.x, `${where}: left`).toBeGreaterThan(box.left);
+    expect(b.y, `${where}: top`).toBeGreaterThan(box.top);
+    expect(b.x + b.width, `${where}: right`).toBeLessThan(box.right);
+    expect(b.y + b.height, `${where}: bottom`).toBeLessThan(box.bottom);
+    expect(b.x >= text.x + text.width || b.y >= text.y + text.height, `${where}: clear of the name`).toBe(true);
+  }
+}
+
+const NOTES: ViewerFile = { ...MARKDOWN, name: 'meeting-notes.md' };
+const LONG: ViewerFile = { ...MARKDOWN, name: 'a-very-long-name-for-the-minutes-of-the-quarterly-planning-meeting.md' };
+const SHOTS = process.env.DOC_CARD_SHOTS_DIR;
+
 test.describe('document viewer', () => {
+  test('View and Download are inside the card of their file', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openStandalone(page, await channelWithFiles([MARKDOWN, NOTES, LONG]));
+    await expect(card(page, LONG.name).getByRole('button', { name: /^Download / })).toBeVisible();
+    for (const [size, width] of [['desktop', 1280], ['phone', 390], ['narrow', 320]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        for (const theme of ['dark', 'light']) {
+          await page.evaluate((t) => {
+            document.documentElement.dataset.theme = t;
+          }, theme);
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${size}-${theme}.png` });
+        }
+      }
+      for (const file of [MARKDOWN, NOTES, LONG]) await expectActionsInCard(page, file.name);
+      // No card is wider than the message's files.
+      const over = await page.locator('.sf-msg__files').evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(over, `${size}: overflow`).toBeLessThanOrEqual(0);
+      if (size === 'desktop') {
+        // Side by side, with the same height.
+        const [a, b] = [await borderedCard(card(page, MARKDOWN.name)), await borderedCard(card(page, NOTES.name))];
+        expect(b.top).toBe(a.top);
+        expect(b.left).toBeGreaterThan(a.right);
+        // The card ends after its buttons, also with a long name.
+        const long = await borderedCard(card(page, LONG.name));
+        const last = (await card(page, LONG.name).getByRole('button', { name: /^Download / }).boundingBox())!;
+        expect(long.right - (last.x + last.width)).toBeLessThan(20);
+      }
+    }
+  });
+
   test('opens Markdown, PDF and Word files from a message', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));

@@ -2038,19 +2038,34 @@ void-compose-input-suggestions > void-option[active] {
 }
 
 /* ── Documents ──
-   A Markdown, PDF or Word file: its card, with View and Download beside it, in the size and variant of the other
-   buttons by files (Try again). Pressing the name opens it too. */
+   A Markdown, PDF or Word file: one card with the file, View and Download, the buttons in the size and variant of the
+   others by files (Try again). Pressing the name opens it too. void-file-chip has no place for actions, so the card
+   is drawn here, with the tokens of the chip's own, and the chip inside it is bare. When the card has no room for a
+   long name and the buttons side by side, the buttons go below the name. */
 .sf-doc-file {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-1h, 0.375rem) var(--void-space-3, 0.75rem);
   max-inline-size: 100%;
+  min-block-size: calc(var(--void-control-height-lg) + var(--void-space-2));
+  padding: var(--void-space-1h, 0.375rem);
+  padding-inline-end: var(--void-space-3, 0.75rem);
+  border: var(--void-container-border-width, 1px) solid var(--void-file-chip-border, var(--void-container-border));
+  border-radius: var(--void-file-chip-radius, var(--void-control-radius));
+  background: var(--void-file-chip-surface, var(--void-container-surface));
 }
-/* On a narrow screen the name gives way, so that View and Download stay beside the card. */
+.sf-doc-file:has(> void-file-chip[error]:not([error=""])) {
+  border-color: var(--void-color-error);
+}
 .sf-doc-file > void-file-chip {
   flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: none;
+  background: none;
 }
 .sf-doc-file .void-file-chip-name {
   cursor: pointer;
