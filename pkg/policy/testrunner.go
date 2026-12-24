@@ -32,7 +32,7 @@ type TestCase struct {
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
 	Public      bool     `json:"public,omitempty"`
-	Action      string   `json:"action"` // read, write, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory
+	Action      string   `json:"action"` // read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory
 	// Target is the username the caller messages (action dm only).
 	Target string `json:"target,omitempty"`
 	Expect string `json:"expect"` // "allow" or "deny"
@@ -66,13 +66,13 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 	results := make([]TestResult, 0, len(suite.Tests))
 	for i, tc := range suite.Tests {
 		switch tc.Action {
-		case "read", "write", "manage", actionWakeSubscribe, actionWakeTrigger, actionResolvePrompt, actionDirectory:
+		case "read", "write", "share", "manage", actionWakeSubscribe, actionWakeTrigger, actionResolvePrompt, actionDirectory:
 		case actionDM:
 			if tc.Target == "" {
 				return nil, fmt.Errorf("test %d (%q): action dm needs a target", i, tc.Name)
 			}
 		default:
-			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory)", i, tc.Name, tc.Action)
+			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory)", i, tc.Name, tc.Action)
 		}
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)

@@ -395,6 +395,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("DELETE /api/v1/channels/{channel}/attachments/{id}", mw(http.HandlerFunc(rest.handleDeletePendingAttachment)))
 		mux.Handle("POST /api/v1/attachments/urls", mw(http.HandlerFunc(rest.handleAttachmentURLs)))
 		mux.Handle("GET /api/v1/attachments/{id}", mw(http.HandlerFunc(rest.handleGetAttachment)))
+		mux.Handle("GET /api/v1/attachments/{id}/share", mw(http.HandlerFunc(rest.handleGetAttachmentShare)))
+		mux.Handle("POST /api/v1/attachments/{id}/share", mw(http.HandlerFunc(rest.handleCreateAttachmentShare)))
+		mux.Handle("DELETE /api/v1/attachments/{id}/share", mw(http.HandlerFunc(rest.handleRevokeAttachmentShare)))
+		// Public: whoever has the link may fetch the file.
+		mux.HandleFunc("GET /s/{token}", rest.handlePublicShare)
 		if mediaSvc != nil {
 			// Authorized by the URL signature, not a session: <img>/<video>
 			// requests carry no Authorization header.
