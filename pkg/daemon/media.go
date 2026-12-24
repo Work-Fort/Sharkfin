@@ -311,14 +311,20 @@ func validateAttachmentIDs(ids []string) error {
 // canReadChannel mirrors the history handlers: policy read access, and
 // membership for DMs (always) and private channels (when no policy is active).
 func canReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) bool {
+	ok, err := checkReadChannel(store, polRel, caller, ch, identityID)
+	return err == nil && ok
+}
+
+// checkReadChannel is canReadChannel for callers that must tell a failed
+// membership read from no access.
+func checkReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (bool, error) {
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
-		return false
+		return false, nil
 	}
 	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil)) {
-		ok, err := store.IsChannelMember(ch.ID, identityID)
-		return err == nil && ok
+		return store.IsChannelMember(ch.ID, identityID)
 	}
-	return true
+	return true, nil
 }
 
 // canWriteChannel mirrors the send_message guards (policy write, membership,

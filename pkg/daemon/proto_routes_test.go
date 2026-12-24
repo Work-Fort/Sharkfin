@@ -125,6 +125,8 @@ var clientCalls = strings.Fields(`
 	PATCH /api/v1/me/metadata
 	GET /api/v1/me/notification-preferences
 	PUT /api/v1/me/notification-preferences
+	GET /api/v1/me/reaction-wakes
+	PUT /api/v1/me/reaction-wakes
 	GET /api/v1/handles
 	GET /api/v1/handles/{slug}
 	POST /api/v1/handles/{slug}/claim

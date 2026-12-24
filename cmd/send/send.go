@@ -38,6 +38,7 @@ type sendOptions struct {
 	replyTo         []string
 	a2ui            string
 	forUsers        []string
+	watchReactions  bool
 	stdin           io.Reader
 	out             io.Writer
 	errOut          io.Writer
@@ -142,6 +143,7 @@ EOF`,
 	flags.StringArrayVar(&opts.replyTo, "reply-to", nil, replyToFlagUsage)
 	flags.StringVar(&opts.a2ui, "a2ui", "", a2uiFlagUsage)
 	flags.StringArrayVar(&opts.forUsers, "for", nil, "With --a2ui: usernames that may act on the card (repeatable); others see it but cannot act. Default: anyone who can post")
+	flags.BoolVar(&opts.watchReactions, "watch-reactions", false, "Wake your 'sharkfin watch' when a person reacts to this message with an emoji")
 
 	return cmd
 }
@@ -203,8 +205,15 @@ func runSend(ctx context.Context, opts *sendOptions, channel, body string) error
 	if len(attachmentIDs) > 0 {
 		payload["attachment_ids"] = attachmentIDs
 	}
+	metadata := map[string]any{}
 	if senderMeta != nil {
-		payload["metadata"] = map[string]any{domain.SenderMetadataKey: senderMeta}
+		metadata[domain.SenderMetadataKey] = senderMeta
+	}
+	if opts.watchReactions {
+		metadata[domain.WatchReactionsKey] = true
+	}
+	if len(metadata) > 0 {
+		payload["metadata"] = metadata
 	}
 	if len(replyTo) > 0 {
 		payload["reply_to"] = replyTo

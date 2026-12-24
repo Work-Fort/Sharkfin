@@ -112,8 +112,11 @@ type watchEntry struct {
 
 const (
 	// UpdateExitCode is returned by watch when --on-update=exit triggers after a binary update (EX_TEMPFAIL).
-	UpdateExitCode        = 75
-	reexecEnvVar          = "SHARKFIN_WATCH_REEXEC_AT"
+	UpdateExitCode = 75
+	reexecEnvVar   = "SHARKFIN_WATCH_REEXEC_AT"
+	// reactionCursorEnvVar carries the reaction cursor over a re-exec with
+	// --no-state. Unlike a flag, an older binary ignores it.
+	reactionCursorEnvVar  = "SHARKFIN_WATCH_REACTION_ID"
 	defaultReexecCooldown = 30 * time.Second
 	defaultWatchTTL       = 30 * time.Minute
 	healthyResetDuration  = 5 * time.Second
@@ -146,6 +149,9 @@ By default, watch delivers notifications according to each channel's persistent
 watch level (configured via 'watch add|set|remove|list') plus all DMs automatically
 — no --channel flag is required. Use --channel only when you want an extra
 client-side glob filter.
+
+A person's emoji reaction to one of your messages is delivered too, if you sent
+it with 'sharkfin send --watch-reactions' (change this with 'watch reactions').
 
 In default streaming mode, watch continuously prints each matching notification
 and reconnects automatically with cursor resume. With --once, watch waits for the
@@ -195,6 +201,7 @@ authority errors when using system CA roots so OS trust rotations take effect.`,
 		newWatchSetCmd(&opts),
 		newWatchAddCmd(&opts),
 		newWatchRemoveCmd(&opts),
+		newWatchReactionsCmd(&opts),
 	)
 
 	return cmd
@@ -731,7 +738,7 @@ func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level str
 	return nil
 }
 
-func buildWatchURL(addr string, useTLS bool, sinceID int64, hasSince bool, pingInterval, pongTimeout time.Duration) (string, error) {
+func buildWatchURL(addr string, useTLS bool, cur watchCursor, pingInterval, pongTimeout time.Duration) (string, error) {
 	raw := strings.TrimSpace(addr)
 	if raw == "" {
 		return "", errors.New("daemon address is empty")
@@ -759,8 +766,12 @@ func buildWatchURL(addr string, useTLS bool, sinceID int64, hasSince bool, pingI
 	u.Path = strings.TrimRight(u.Path, "/") + "/notifications/subscribe"
 	q := u.Query()
 	q.Set("full_body", "true")
-	if hasSince && sinceID >= 0 {
-		q.Set("since", strconv.FormatInt(sinceID, 10))
+	q.Set("include_reactions", "1")
+	if cur.hasMessage && cur.messageID >= 0 {
+		q.Set("since", strconv.FormatInt(cur.messageID, 10))
+	}
+	if cur.hasReaction {
+		q.Set("since_reaction_id", strconv.FormatInt(cur.reactionID, 10))
 	}
 	if pingInterval > 0 {
 		q.Set("ping_interval", pingInterval.String())
@@ -781,26 +792,55 @@ func defaultStateFilePath(opts *watchOptions) string {
 	return filepath.Join(config.GlobalPaths.StateDir, name)
 }
 
-func loadCursor(path string) (int64, bool, error) {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, err
-	}
-	s := strings.TrimSpace(string(data))
-	if s == "" {
-		return 0, false, nil
-	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || id < 0 {
-		return 0, false, fmt.Errorf("invalid cursor %q in %s", s, path)
-	}
-	return id, true, nil
+// watchCursor is where a watch resumes. Messages and reactions are numbered
+// separately.
+type watchCursor struct {
+	messageID   int64
+	hasMessage  bool
+	reactionID  int64
+	hasReaction bool
 }
 
-func saveCursor(filePath string, id int64) error {
+const reactionCursorPrefix = "last_reaction_id="
+
+// loadCursor reads a state file: the message ID on a line of its own, and
+// last_reaction_id=<id>. Either may be missing.
+func loadCursor(path string) (watchCursor, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return watchCursor{}, nil
+	}
+	if err != nil {
+		return watchCursor{}, err
+	}
+	var cur watchCursor
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		num, isReaction := strings.CutPrefix(line, reactionCursorPrefix)
+		id, err := strconv.ParseInt(num, 10, 64)
+		if err != nil || id < 0 {
+			return watchCursor{}, fmt.Errorf("invalid cursor %q in %s", line, path)
+		}
+		if isReaction {
+			cur.reactionID, cur.hasReaction = id, true
+		} else {
+			cur.messageID, cur.hasMessage = id, true
+		}
+	}
+	return cur, nil
+}
+
+func saveCursor(filePath string, cur watchCursor) error {
+	var content string
+	if cur.hasMessage {
+		content = strconv.FormatInt(cur.messageID, 10) + "\n"
+	}
+	if cur.hasReaction {
+		content += reactionCursorPrefix + strconv.FormatInt(cur.reactionID, 10) + "\n"
+	}
 	dir := filepath.Dir(filePath)
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		return err
@@ -810,7 +850,7 @@ func saveCursor(filePath string, id int64) error {
 		return err
 	}
 	tmpPath := tmp.Name()
-	if _, err := tmp.WriteString(strconv.FormatInt(id, 10) + "\n"); err != nil {
+	if _, err := tmp.WriteString(content); err != nil {
 		tmp.Close()
 		os.Remove(tmpPath)
 		return err
@@ -980,9 +1020,24 @@ func buildReexecArgs(origArgs []string, lastID int64, hasSince bool, noState boo
 	return argv
 }
 
+func envReactionCursor(env []string) (int64, bool) {
+	for _, entry := range env {
+		if val, ok := strings.CutPrefix(entry, reactionCursorEnvVar+"="); ok {
+			id, err := strconv.ParseInt(val, 10, 64)
+			return id, err == nil && id >= 0
+		}
+	}
+	return 0, false
+}
+
 func withReexecEnv(env []string, now time.Time) []string {
-	prefix := reexecEnvVar + "="
-	val := prefix + strconv.FormatInt(now.Unix(), 10)
+	return withEnv(env, reexecEnvVar, strconv.FormatInt(now.Unix(), 10))
+}
+
+// withEnv returns env with name set to value.
+func withEnv(env []string, name, value string) []string {
+	prefix := name + "="
+	val := prefix + value
 	out := make([]string, 0, len(env)+1)
 	found := false
 	for _, entry := range env {
@@ -1026,14 +1081,14 @@ func isTLSAuthorityError(err error) bool {
 	return errors.As(err, &ua)
 }
 
-func persistCursorIfEnabled(opts *watchOptions, statePath string, lastID int64, hasSince bool) {
-	if !opts.noState && statePath != "" && hasSince {
-		_ = saveCursor(statePath, lastID)
+func persistCursorIfEnabled(opts *watchOptions, statePath string, cur watchCursor) {
+	if !opts.noState && statePath != "" && (cur.hasMessage || cur.hasReaction) {
+		_ = saveCursor(statePath, cur)
 	}
 }
 
-func attemptReexec(opts *watchOptions, exePath string, lastID int64, hasSince bool, statePath string, reason string) error {
-	persistCursorIfEnabled(opts, statePath, lastID, hasSince)
+func attemptReexec(opts *watchOptions, exePath string, cur watchCursor, statePath string, reason string) error {
+	persistCursorIfEnabled(opts, statePath, cur)
 	if exePath == "" {
 		return errors.New("executable path is empty")
 	}
@@ -1043,19 +1098,22 @@ func attemptReexec(opts *watchOptions, exePath string, lastID int64, hasSince bo
 		fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; re-exec suppressed during %s cooldown\n", reason, opts.cooldown())
 		return errReexecCooldown
 	}
-	argv := buildReexecArgs(opts.args(), lastID, hasSince, opts.noState)
+	argv := buildReexecArgs(opts.args(), cur.messageID, cur.hasMessage, opts.noState)
 	envv := withReexecEnv(origEnv, now)
+	if opts.noState && cur.hasReaction {
+		envv = withEnv(envv, reactionCursorEnvVar, strconv.FormatInt(cur.reactionID, 10))
+	}
 	fmt.Fprintf(opts.errWriter(), "sharkfin watch: %s; reloading %s\n", reason, exePath)
 	return opts.exec(exePath, argv, envv)
 }
 
-func handleBinaryUpdate(opts *watchOptions, binID *binaryIdentity, exePath string, lastID int64, hasSince bool, statePath string) (bool, error) {
+func handleBinaryUpdate(opts *watchOptions, binID *binaryIdentity, exePath string, cur watchCursor, statePath string) (bool, error) {
 	mode := opts.effectiveOnUpdate()
 	switch mode {
 	case "ignore":
 		return false, nil
 	case "exit":
-		persistCursorIfEnabled(opts, statePath, lastID, hasSince)
+		persistCursorIfEnabled(opts, statePath, cur)
 		fmt.Fprintf(opts.errWriter(), "sharkfin watch: binary updated on disk; exiting with code %d\n", UpdateExitCode)
 		return true, &exitCodeError{
 			code: UpdateExitCode,
@@ -1066,7 +1124,7 @@ func handleBinaryUpdate(opts *watchOptions, binID *binaryIdentity, exePath strin
 		if binID != nil && binID.path != "" {
 			targetPath = binID.path
 		}
-		err := attemptReexec(opts, targetPath, lastID, hasSince, statePath, "binary updated on disk")
+		err := attemptReexec(opts, targetPath, cur, statePath, "binary updated on disk")
 		if err == nil {
 			return true, nil
 		}
@@ -1111,16 +1169,16 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 		statePath = defaultStateFilePath(opts)
 	}
 
-	var lastID int64
-	hasSince := false
-	if opts.since >= 0 {
-		lastID = opts.since
-		hasSince = true
-	} else if !opts.noState {
-		if saved, ok, err := loadCursor(statePath); err == nil && ok {
-			lastID = saved
-			hasSince = true
+	var cur watchCursor
+	if !opts.noState {
+		if saved, err := loadCursor(statePath); err == nil {
+			cur = saved
 		}
+	} else if id, ok := envReactionCursor(opts.env()); ok {
+		cur.reactionID, cur.hasReaction = id, true
+	}
+	if opts.since >= 0 {
+		cur.messageID, cur.hasMessage = opts.since, true
 	}
 
 	exePath, _ := resolveCleanExePath(opts.exePath)
@@ -1175,7 +1233,7 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 		}
 
 		if binID != nil && binID.changed() {
-			handled, err := handleBinaryUpdate(opts, binID, exePath, lastID, hasSince, statePath)
+			handled, err := handleBinaryUpdate(opts, binID, exePath, cur, statePath)
 			if handled {
 				return err
 			}
@@ -1198,14 +1256,14 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 			continue
 		}
 
-		wsURL, err := buildWatchURL(opts.addr, useTLS, lastID, hasSince, opts.pingInterval, opts.pongTimeout)
+		wsURL, err := buildWatchURL(opts.addr, useTLS, cur, opts.pingInterval, opts.pongTimeout)
 		if err != nil {
 			return err
 		}
 
-		res := consumeStream(sigCtx, dialer, wsURL, hdr, opts, statePath, &lastID, &hasSince, binID)
+		res := consumeStream(sigCtx, dialer, wsURL, hdr, opts, statePath, &cur, binID)
 		if res.updateDetected {
-			handled, err := handleBinaryUpdate(opts, binID, exePath, lastID, hasSince, statePath)
+			handled, err := handleBinaryUpdate(opts, binID, exePath, cur, statePath)
 			if handled {
 				return err
 			}
@@ -1218,7 +1276,7 @@ func runWatch(ctx context.Context, opts *watchOptions) error {
 		}
 
 		if opts.caCert == "" && isTLSAuthorityError(res.err) && exePath != "" {
-			if err := attemptReexec(opts, exePath, lastID, hasSince, statePath, "TLS unknown authority error (reloading system CA trust store)"); err == nil {
+			if err := attemptReexec(opts, exePath, cur, statePath, "TLS unknown authority error (reloading system CA trust store)"); err == nil {
 				return nil
 			}
 		}
@@ -1257,8 +1315,7 @@ func consumeStream(
 	hdr http.Header,
 	opts *watchOptions,
 	statePath string,
-	lastID *int64,
-	hasSince *bool,
+	cur *watchCursor,
 	binID *binaryIdentity,
 ) streamResult {
 	conn, resp, err := dialer.DialContext(ctx, wsURL, hdr)
@@ -1382,28 +1439,39 @@ func consumeStream(
 				return res
 			}
 
-			n, err := DecodeNotification(item.data)
-			if err != nil {
+			if id, ok := decodeReactionCursor(item.data); ok {
+				cur.reactionID, cur.hasReaction = id, true
+				persistCursorIfEnabled(opts, statePath, *cur)
 				continue
 			}
-			if n.Type != "" || n.Channel == "" {
-				continue
-			}
-			res.receivedMsg = true
-
-			if n.ID > *lastID {
-				*lastID = n.ID
-				*hasSince = true
-				if !opts.noState && statePath != "" {
-					_ = saveCursor(statePath, n.ID)
+			var line string
+			if r, ok := decodeReaction(item.data); ok {
+				res.receivedMsg = true
+				if !cur.hasReaction || r.ReactionID > cur.reactionID {
+					cur.reactionID, cur.hasReaction = r.ReactionID, true
+					persistCursorIfEnabled(opts, statePath, *cur)
 				}
+				if !r.matches(opts) {
+					continue
+				}
+				line = r.format(opts)
+			} else {
+				n, err := DecodeNotification(item.data)
+				if err != nil || n.Type != "" || n.Channel == "" {
+					continue
+				}
+				res.receivedMsg = true
+				if n.ID > cur.messageID {
+					cur.messageID, cur.hasMessage = n.ID, true
+					persistCursorIfEnabled(opts, statePath, *cur)
+				}
+				if !matchesNotification(n, opts) {
+					continue
+				}
+				line = formatNotification(n, item.data, opts)
 			}
 
-			if !matchesNotification(n, opts) {
-				continue
-			}
-
-			fmt.Fprintln(opts.out, formatNotification(n, item.data, opts))
+			fmt.Fprintln(opts.out, line)
 
 			if opts.once && burstTimer == nil {
 				if opts.burst <= 0 {
