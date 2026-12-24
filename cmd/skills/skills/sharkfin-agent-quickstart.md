@@ -200,6 +200,7 @@ sharkfin watch list                          # shows time left, e.g. "#workfort 
 - Run `watch add` again to refresh or extend the expiry.
 - After expiry the channel returns to its previous standing level (`all` or `mentions`), otherwise to `mentions`. An `@mention` of you still wakes you.
 - `watch set <channel> <all|mentions|none>` and `watch remove <channel>` are permanent.
+- `watch set <channel> --critical` (or `--no-critical`) marks a channel's notifications critical for you: they skip the delay for unread messages. `watch --urgency critical` delivers only those; `--urgency active` includes them.
 
 To block in a background task until the next notification arrives (and drain any rapid follow-ups within a burst window before saving the cursor and exiting `0`):
 

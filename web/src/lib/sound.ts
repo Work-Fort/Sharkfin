@@ -4,7 +4,7 @@ import { bodyMentionsUser, hasExplicitMentions } from './mentions';
 import { patchPreferences, readPreferences, watchPreferences } from './preferences';
 import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 
-export type NotificationSoundKind = 'message' | 'mention';
+export type NotificationSoundKind = 'message' | 'mention' | 'critical';
 
 const SOUND_STORAGE_KEY = 'sharkfin:sound';
 /** Sharkfin's name in Scope's sound bridge. */
@@ -200,7 +200,11 @@ function readAppMuted(): boolean | null {
 const SOUND_KEYS: Record<NotificationSoundKind, string> = {
   message: 'default',
   mention: 'urgent',
+  critical: 'critical',
 };
+
+/** A chime cuts the cooldown short after one of a lower rank. */
+const SOUND_RANK: Record<NotificationSoundKind, number> = { message: 0, mention: 1, critical: 2 };
 
 /** Returns Scope's sound bridge when it exposes a callable `play`, else null. */
 function getSoundBridge(): (WorkFortSoundBridge & { play: (service: string, key: string) => unknown }) | null {
@@ -369,7 +373,7 @@ export function playNotificationSound(
   const nowMs = Date.now();
   if (!opts?.force) {
     const elapsed = nowMs - lastPlayedAt;
-    if (elapsed < COOLDOWN_MS && !(kind === 'mention' && lastPlayedKind === 'message')) {
+    if (elapsed < COOLDOWN_MS && !(lastPlayedKind && SOUND_RANK[kind] > SOUND_RANK[lastPlayedKind])) {
       return false;
     }
   }
@@ -449,6 +453,19 @@ function scheduleChime(ctx: AudioContext, kind: NotificationSoundKind): void {
     return;
   }
 
+  if (kind === 'critical') {
+    // A two-tone alarm (A5 -> E6, three pulses each) sounded twice.
+    for (const at of [0, 0.62]) {
+      for (let i = 0; i < 6; i++) {
+        const freq = i % 2 === 0 ? 880 : 1318.51;
+        const startTime = t0 + at + i * 0.085;
+        scheduleTone(ctx, dest, { wave: 'pulse', startFreq: freq, startTime, duration: 0.08, peakGain: 0.9 });
+        scheduleTone(ctx, dest, { wave: 'triangle', startFreq: freq / 2, startTime, duration: 0.08, peakGain: 0.6 });
+      }
+    }
+    return;
+  }
+
   // 'mention': upbeat Dm7 8-bit funk power-up (D5 + D4 bass -> F5 -> A5 -> B5->C6 shimmer + C5 tri).
   scheduleTone(ctx, dest, {
     wave: 'pulse',
@@ -508,6 +525,7 @@ export function shouldPlayMessageSound(
   if (!me || msg.from === me) return null;
 
   if (msg.notify !== undefined) {
+    if (msg.notify === 'critical') return 'critical';
     if (msg.notify === 'active') return 'mention';
     return msg.notify === 'passive' ? 'message' : null;
   }

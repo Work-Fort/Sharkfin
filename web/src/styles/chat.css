@@ -274,6 +274,21 @@ void-list-item.sf-channel-item--child {
 .sf-main__notify {
   flex-shrink: 0;
 }
+.sf-notify-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  width: 15rem;
+  text-align: start;
+}
+.sf-notify-menu__hint {
+  color: var(--void-color-text-muted);
+  font-size: var(--void-text-xs);
+}
+.sf-notify-menu__chevron {
+  width: 1em;
+  height: 1em;
+}
 .sf-main__actions {
   flex-shrink: 0;
 }

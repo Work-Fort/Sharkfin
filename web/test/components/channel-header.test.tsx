@@ -199,7 +199,7 @@ describe('ChannelHeader', () => {
         />
       ));
     const trigger = (el: HTMLElement) => el.querySelector('void-button.sf-main__notify')?.textContent?.trim();
-    const toggle = (el: HTMLElement) => el.querySelector('void-switch') as HTMLElement & { checked: boolean; disabled: boolean };
+    const toggle = (el: HTMLElement) => el.querySelector('void-switch') as HTMLElement;
 
     const el = header({});
     expect(trigger(el)).toBe('All messages');
@@ -212,27 +212,27 @@ describe('ChannelHeader', () => {
     group.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'mentions' } }));
     expect(onNotifyChange).toHaveBeenCalledWith('mentions');
     expect(toggle(el).textContent?.trim()).toBe('Critical alerts');
-    expect(toggle(el).checked).toBe(false);
+    expect(toggle(el).hasAttribute('checked')).toBe(false);
     toggle(el).dispatchEvent(new CustomEvent('void-change', { detail: { checked: true } }));
     expect(onCriticalChange).toHaveBeenCalledWith(true);
 
     const on = header({ notifyCritical: true });
     expect(trigger(on)).toBe('Critical');
-    expect(toggle(on).checked).toBe(true);
+    expect(toggle(on).hasAttribute('checked')).toBe(true);
 
     // Muting silences critical alerts too.
     const muted = header({ notifyLevel: 'none', notifyCritical: true });
     expect(trigger(muted)).toBe('Muted');
-    expect(toggle(muted).disabled).toBe(true);
+    expect(toggle(muted).hasAttribute('disabled')).toBe(true);
     expect(muted.querySelector('.sf-notify-menu__hint')?.textContent).toContain('Muted');
   });
 
   it('offers only critical alerts in a DM', () => {
     const el = renderInto(() => <ChannelHeader name="dm_alice_bob" displayName="bob" isDM={true} onCriticalChange={vi.fn()} />);
     expect(el.querySelector('void-radio-group')).toBeFalsy();
-    const toggle = el.querySelector('void-switch') as HTMLElement & { disabled: boolean };
+    const toggle = el.querySelector('void-switch') as HTMLElement;
     expect(toggle).toBeTruthy();
-    expect(toggle.disabled).toBe(false);
+    expect(toggle.hasAttribute('disabled')).toBe(false);
   });
 
   it('puts the switch back when the change is not saved', async () => {
