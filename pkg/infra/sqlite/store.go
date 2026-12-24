@@ -40,12 +40,18 @@ type Store struct {
 // is still fsynced on checkpoint. ~12% write throughput gain.
 //
 // wal_autocheckpoint caps WAL growth; 1000 pages ~ 4 MB triggers a checkpoint.
+//
+// journal_size_limit cuts the WAL file back to 64 MB when it starts over after
+// a checkpoint. A reader that holds its snapshot open, such as Litestream,
+// blocks that and lets the WAL grow without bound; by default SQLite then
+// reuses the file at its peak size and never gives the disk space back.
 const connParams = "_txlock=immediate" +
 	"&_pragma=busy_timeout(5000)" +
 	"&_pragma=foreign_keys(1)" +
 	"&_pragma=journal_mode(WAL)" +
 	"&_pragma=synchronous(NORMAL)" +
-	"&_pragma=wal_autocheckpoint(1000)"
+	"&_pragma=wal_autocheckpoint(1000)" +
+	"&_pragma=journal_size_limit(67108864)"
 
 func withConnParams(path string) string {
 	if strings.Contains(path, "?") {
