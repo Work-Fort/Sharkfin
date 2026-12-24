@@ -788,6 +788,22 @@ describe('QuestionCard gallery actions', () => {
     expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
   });
 
+  it("formats the Markdown of a question's and an option's caption, as on the card", async () => {
+    const prompt: Prompt = {
+      ...single,
+      question: 'Which **cover**?',
+      media: 'p3',
+      options: [{ id: 'A', label: 'The *red* one', image: 'p1' }, single.options[1]!],
+    };
+    const el = await mount({ prompt, attachments: files });
+    await vi.waitFor(() => expect(bar(el, 'p1')).not.toBeNull());
+    const caption = (id: string) => bar(el, id).querySelector('.sf-viewer-caption__text')!;
+    expect(caption('p1').textContent).toBe('A: The red one');
+    expect(caption('p1').querySelector('em')!.textContent).toBe('red');
+    expect(caption('p3').textContent).toBe('Which cover?');
+    expect(caption('p3').querySelector('strong')!.textContent).toBe('cover');
+  });
+
   it('answering from the open viewer moves focus to its Close before the focused button goes', async () => {
     const onAnswer = vi.fn().mockResolvedValue({
       response: { messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' },

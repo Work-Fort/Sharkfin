@@ -701,3 +701,37 @@ export function parseMarkdown(source: string): BlockNode[] {
   const normalized = source.replace(/\r\n?/g, '\n');
   return parseBlocks(normalized.split('\n'));
 }
+
+/** Blocks as one run of inline nodes, a line for each, for a place that takes no blocks (a line-clamped caption). */
+export function flattenBlocks(blocks: BlockNode[]): InlineNode[] {
+  return joinLines(blocks.flatMap(blockLines));
+}
+
+function joinLines(lines: InlineNode[][]): InlineNode[] {
+  return lines.flatMap((line, i): InlineNode[] => (i ? [{ type: 'break' }, ...line] : line));
+}
+
+function blockLines(block: BlockNode): InlineNode[][] {
+  switch (block.type) {
+    case 'paragraph':
+      return [block.children];
+    case 'heading':
+      return [[{ type: 'strong', children: block.children }]];
+    case 'code_block':
+      return block.code.split('\n').map((value) => [{ type: 'code', value }]);
+    case 'blockquote':
+      return block.children.flatMap(blockLines);
+    case 'list':
+      return block.items.flatMap((item, i) => {
+        const bullet = block.ordered ? `${(block.start ?? 1) + i}.` : '•';
+        const marker = item.checked == null ? bullet : item.checked ? '☑' : '☐';
+        return [[{ type: 'text', value: `${marker} ` }, ...item.children], ...(item.sublists ?? []).flatMap(blockLines)];
+      });
+    case 'table':
+      return [block.headers, ...block.rows].map((row) =>
+        row.flatMap((cell, i): InlineNode[] => (i ? [{ type: 'text', value: ' | ' }, ...cell] : cell)),
+      );
+    case 'hr':
+      return [];
+  }
+}

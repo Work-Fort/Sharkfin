@@ -6,13 +6,15 @@ import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachme
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
+import { flattenBlocks, parseMarkdown } from '../lib/markdown';
 import { trackPlayer } from '../lib/media-remote';
 import { poolVideo, type VideoSlot } from '../lib/video-pool';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import { IdentityBadge } from './identity-badge';
-import type { RenderCode, RenderText } from './markdown-content';
+import { inertRichText } from './inert-rich-text';
+import { InlineNodes, type RenderCode, type RenderText } from './markdown-content';
 
 /**
  * Gets a fresh signed link, or null if there is none to be had. Never rejects. With `proxy`, a link through the
@@ -559,12 +561,26 @@ interface ImageProps extends FileProps {
 }
 
 /**
+ * A caption's text, its Markdown formatted. All in one inline run, which the line clamp needs, and with nothing
+ * interactive: a link or mention past the clamp would take focus unseen.
+ */
+function CaptionText(props: { text?: string }) {
+  const text = createMemo(() => props.text ?? '');
+  const nodes = createMemo(() => flattenBlocks(parseMarkdown(text())));
+  return (
+    <span class="sf-viewer-caption__text">
+      <InlineNodes nodes={nodes()} renderText={inertRichText} inert />
+    </span>
+  );
+}
+
+/**
  * What the viewer shows below a picture or video: its caption and, for a question's option, the controls that answer
  * from the gallery. Voidable moves the caption element itself into the open viewer and back, so the controls keep their
  * state and handlers while the gallery is browsed.
  */
 function ViewerCaption(props: { caption?: string; actions?: () => JSX.Element }) {
-  const text = () => <span class="sf-viewer-caption__text">{props.caption}</span>;
+  const text = () => <CaptionText text={props.caption} />;
   return props.actions ? (
     <div class="sf-viewer-caption__row">
       {text()}
@@ -1180,7 +1196,7 @@ export function PlayerAttachment(props: PlayerProps) {
       <Show when={props.caption}>
         {(caption) => (
           <void-lightbox-caption class="sf-viewer-caption">
-            <span class="sf-viewer-caption__text">{caption()}</span>
+            <CaptionText text={caption()} />
           </void-lightbox-caption>
         )}
       </Show>

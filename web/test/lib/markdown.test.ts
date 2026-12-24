@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown, sanitizeUrl } from '../../src/lib/markdown';
+import { flattenBlocks, parseMarkdown, sanitizeUrl } from '../../src/lib/markdown';
 
 describe('sanitizeUrl', () => {
   it('allows http, https, and mailto URLs', () => {
@@ -300,5 +300,32 @@ describe('parseMarkdown', () => {
         ],
       });
     });
+  });
+});
+
+describe('flattenBlocks', () => {
+  /** The run as text, a line break as a newline. */
+  const text = (source: string) => {
+    const read = (nodes: ReturnType<typeof flattenBlocks>): string =>
+      nodes.map((n) => (n.type === 'break' ? '\n' : 'value' in n ? n.value : read(n.children))).join('');
+    return read(flattenBlocks(parseMarkdown(source)));
+  };
+
+  it('gives each block a line of its own', () => {
+    expect(text('# Title\n\nOne\n\n---\n\n> Two')).toBe('Title\nOne\nTwo');
+    expect(text('```js\na();\nb();\n```')).toBe('a();\nb();');
+    expect(text('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('a | b\n1 | 2');
+  });
+
+  it('marks list items by their kind', () => {
+    expect(text('- one\n  - two')).toBe('• one\n• two');
+    expect(text('3. three\n4. four')).toBe('3. three\n4. four');
+    expect(text('- [x] done\n- [ ] open')).toBe('☑ done\n☐ open');
+  });
+
+  it('keeps inline formatting, and a heading is bold', () => {
+    expect(flattenBlocks(parseMarkdown('# Hi'))).toEqual([{ type: 'strong', children: [{ type: 'text', value: 'Hi' }] }]);
+    expect(flattenBlocks(parseMarkdown('**a**'))).toEqual([{ type: 'strong', children: [{ type: 'text', value: 'a' }] }]);
+    expect(flattenBlocks([])).toEqual([]);
   });
 });

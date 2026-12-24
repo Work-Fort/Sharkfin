@@ -339,6 +339,29 @@ describe('the large view of the images', () => {
     expect(el.querySelector('void-image > void-image-caption')!.textContent).toBe('The waterfall was the best part of the weekend.');
   });
 
+  it('formats the Markdown of the caption, with nothing interactive in it', () => {
+    const el = renderInto(() => (
+      <MessageAttachments
+        attachments={[image()]}
+        group="message-1"
+        refreshLink={links()}
+        caption={'## Cover\n\nPick **bold** or `code`, see [docs](https://example.com) @kazw #general\n\n- one\n- *two*\n\n<img src=x onerror=alert(1)>'}
+      />
+    ));
+    const text = el.querySelector('void-image-caption > .sf-viewer-caption__text')!;
+    expect([...text.querySelectorAll('strong')].map((n) => n.textContent)).toEqual(['Cover', 'bold']);
+    expect(text.querySelector('code')!.textContent).toBe('code');
+    expect(text.querySelector('em')!.textContent).toBe('two');
+    expect(text.querySelector('.sf-md-inert-link')!.textContent).toBe('docs');
+    expect(text.querySelector('.sf-mention')!.textContent).toBe('@kazw');
+    expect(text.querySelector('.sf-channel-ref')!.textContent).toBe('#general');
+    expect(text.textContent).toContain('• one');
+    expect(text.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(text.textContent).not.toMatch(/\*|##|`/);
+    // The line clamp counts lines of one inline run: no blocks, and no control or raw HTML.
+    expect(text.querySelector('a, button, img, p, ul, li, h2, [tabindex]')).toBeNull();
+  });
+
   it('leaves out the caption of a message without text', () => {
     const el = renderInto(() => (
       <MessageAttachments attachments={[image()]} group="message-1" refreshLink={links()} caption="  " />
