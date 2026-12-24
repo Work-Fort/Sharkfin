@@ -19,7 +19,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
@@ -52,7 +52,7 @@ type healthEnv struct {
 
 func newHealthEnv(t *testing.T, mutate func(*ServerConfig)) *healthEnv {
 	t.Helper()
-	raw, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"))
+	raw, err := sqlitetest.OpenAt(filepath.Join(t.TempDir(), "s.db"))
 	require.NoError(t, err)
 	store := &pingFailStore{Store: raw}
 	_, err = store.SavePolicyRevision(healthTestPolicy, "test", "health")

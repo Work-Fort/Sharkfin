@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 func TestRESTChannelVisibility(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 	alice, err := store.UpsertIdentity("auth-alice", "alice", "Alice", "user", "admin")
@@ -123,7 +123,7 @@ func TestRESTChannelVisibility(t *testing.T) {
 }
 
 func TestMCPChannelSetVisibility(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	defer store.Close()
 	alice, err := store.UpsertIdentity("auth-alice", "alice", "Alice", "user", "admin")

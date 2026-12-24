@@ -34,6 +34,9 @@ func startDaemon(t *testing.T, srv *Server) {
 		}
 	}()
 	t.Cleanup(func() {
+		// The default client may hold a connection it dialled but never used.
+		// Shutdown waits about 5s for one of those unless the client closes it.
+		http.DefaultClient.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -44,7 +44,7 @@ func TestRESTChannelMessageRBAC(t *testing.T) {
 		{"remove reaction", "send_message", "DELETE", "/api/v1/channels/open/messages/1/reactions/👍", "", 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := sqlite.Open(":memory:")
+			store, err := sqlitetest.Open(t)
 			require.NoError(t, err)
 			t.Cleanup(func() { store.Close() })
 
@@ -114,7 +114,7 @@ func TestRESTCreateChannelRBAC(t *testing.T) {
 		{"policy, agent without manage", "a", "agent", pol, "proj-a", 403, "permission denied by policy: manage proj-a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := sqlite.Open(":memory:")
+			store, err := sqlitetest.Open(t)
 			require.NoError(t, err)
 			t.Cleanup(func() { store.Close() })
 			_, err = store.UpsertIdentity("uuid-owner", "owner", "Owner", "user", "user")
@@ -147,7 +147,7 @@ func TestRESTCreateChannelRBAC(t *testing.T) {
 // Rename tooling looks channels up by UUID or name first, so rename_channel is
 // enough for GET /channels/{channel}, but not for listing channels.
 func TestRESTGetChannelRenamePermission(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	_, err = store.UpsertIdentity("uuid-owner", "owner", "Owner", "user", "user")

@@ -13,7 +13,7 @@ import (
 
 	auth "github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 )
 
 // wsTestEnv bundles a test server, store, hub, and presence handler.
@@ -30,7 +30,7 @@ type wsTestEnv struct {
 
 func newWSTestEnv(t *testing.T) *wsTestEnv {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

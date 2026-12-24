@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/localseed"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
@@ -26,7 +26,7 @@ import (
 // may not.
 func TestLocalSeedGeneralAndChannelCreate(t *testing.T) {
 	dir := t.TempDir()
-	store, err := sqlite.Open(filepath.Join(dir, "s.db"))
+	store, err := sqlitetest.OpenAt(filepath.Join(dir, "s.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 

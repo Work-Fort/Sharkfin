@@ -16,7 +16,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -294,7 +294,7 @@ func jsonNumber(n int64) string {
 
 func notifTestSetup(t *testing.T) (domain.Store, *Hub, *WSHandler) {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 )
 
 // testStore creates an in-memory SQLite store for tests.
 func testStore(t *testing.T) domain.Store {
 	t.Helper()
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() })
 	return store
@@ -253,7 +253,7 @@ func TestFirePerIdentityWebhooks_PostsToRegisteredURL(t *testing.T) {
 }
 
 func TestComputeRecipients_IncludesServiceMembers(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlitetest.Open(t)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
