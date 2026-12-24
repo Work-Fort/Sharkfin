@@ -107,6 +107,7 @@ type watchOptions struct {
 type watchEntry struct {
 	Channel          string `json:"channel"`
 	NotifyLevel      string `json:"notify_level"`
+	NotifyCritical   bool   `json:"notify_critical"`
 	RemainingSeconds int64  `json:"remaining_seconds"`
 }
 
@@ -161,7 +162,9 @@ cursor, and exits 0 — ideal for waking agents from background tasks.
 While running, watch polls its binary on disk (--update-check-interval) and
 handles updates per --on-update (exec by default to reload in place, exit to
 return code 75 after saving the cursor, or ignore), and re-execs on TLS unknown
-authority errors when using system CA roots so OS trust rotations take effect.`,
+authority errors when using system CA roots so OS trust rotations take effect.
+
+` + jsonOutputHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.clientVersion = cmd.Root().Version
@@ -184,7 +187,7 @@ authority errors when using system CA roots so OS trust rotations take effect.`,
 	flags.BoolVar(&opts.join, "join", false, "Ensure membership in each literal --channel via POST /api/v1/channels/{channel}/join before watching")
 	flags.DurationVar(&opts.burst, "burst", 3*time.Second, "Burst collection window after first message in --once mode")
 	flags.StringSliceVar(&opts.channels, "channel", nil, "Optional client-side channel glob filter (repeatable or comma-separated)")
-	flags.StringVar(&opts.urgency, "urgency", "all", "Filter by urgency: all, active, or passive")
+	flags.StringVar(&opts.urgency, "urgency", "all", "Filter by urgency: all, passive, active (includes critical), or critical")
 	flags.StringVar(&opts.fromType, "from-type", "", "Filter by sender type (e.g. user, agent, bot)")
 	flags.StringVar(&opts.prefix, "prefix", "", "Prefix prepended to line output")
 	flags.StringVar(&opts.format, "format", "line", "Output format: line or json")
@@ -227,15 +230,34 @@ func newWatchListCmd(opts *watchOptions) *cobra.Command {
 }
 
 func newWatchSetCmd(opts *watchOptions) *cobra.Command {
-	return &cobra.Command{
-		Use:   "set <channel> <all|mentions|none>",
-		Short: "Set a permanent notification level for a channel (all, mentions, or none)",
-		Args:  cobra.ExactArgs(2),
+	var critical, noCritical bool
+	cmd := &cobra.Command{
+		Use:   "set <channel> [all|mentions|none]",
+		Short: "Set a channel's permanent notification level (all, mentions, or none) or critical alerts",
+		Long: `Sets a channel's permanent notification level, turns critical alerts on or off,
+or both. With --critical, everything the level lets through arrives as a
+critical notification: without the delay for unread messages, and with its own
+sound. A muted channel (none) stays silent. A DM is named by its channel name.`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			return runWatchSet(cmd.Context(), opts, args[0], args[1], 0)
+			var flag *bool
+			if critical || noCritical {
+				flag = &critical
+			}
+			if len(args) == 2 {
+				return runWatchSet(cmd.Context(), opts, args[0], args[1], 0, flag)
+			}
+			if flag == nil {
+				return errors.New("a level, --critical or --no-critical is required")
+			}
+			return runWatchCritical(cmd.Context(), opts, args[0], critical)
 		},
 	}
+	cmd.Flags().BoolVar(&critical, "critical", false, "Turn critical alerts on")
+	cmd.Flags().BoolVar(&noCritical, "no-critical", false, "Turn critical alerts off")
+	cmd.MarkFlagsMutuallyExclusive("critical", "no-critical")
+	return cmd
 }
 
 func newWatchAddCmd(opts *watchOptions) *cobra.Command {
@@ -270,12 +292,12 @@ mentions, so @mentions still reach you. Use --permanent for a standing watch.`,
 				if cmd.Flags().Changed("for") {
 					return errors.New("--for and --permanent are mutually exclusive")
 				}
-				return runWatchSet(cmd.Context(), opts, args[0], lvl, 0)
+				return runWatchSet(cmd.Context(), opts, args[0], lvl, 0, nil)
 			}
 			if ttl < time.Second {
 				return fmt.Errorf("invalid --for %s (want at least 1s)", ttl)
 			}
-			return runWatchSet(cmd.Context(), opts, args[0], lvl, ttl)
+			return runWatchSet(cmd.Context(), opts, args[0], lvl, ttl, nil)
 		},
 	}
 	cmd.Flags().StringVar(&level, "level", domain.NotifyAll, "Notification level: all or mentions")
@@ -291,7 +313,7 @@ func newWatchRemoveCmd(opts *watchOptions) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			applyEnvDefaults(opts, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone, 0)
+			return runWatchSet(cmd.Context(), opts, args[0], domain.NotifyNone, 0, nil)
 		},
 	}
 }
@@ -459,9 +481,9 @@ func validateAuthOptions(opts *watchOptions) error {
 
 func validateOptions(opts *watchOptions) error {
 	switch opts.urgency {
-	case "all", "active", "passive":
+	case "all", domain.UrgencyPassive, domain.UrgencyActive, domain.UrgencyCritical:
 	default:
-		return fmt.Errorf("invalid --urgency %q (want all, active, or passive)", opts.urgency)
+		return fmt.Errorf("invalid --urgency %q (want all, passive, active, or critical)", opts.urgency)
 	}
 	switch opts.format {
 	case "line", "json":
@@ -665,11 +687,15 @@ func runWatchList(ctx context.Context, opts *watchOptions, showAll bool, format 
 	}
 	tw := tabwriter.NewWriter(opts.out, 0, 2, 2, ' ', 0)
 	for _, w := range watches {
+		level := w.NotifyLevel
+		if w.NotifyCritical {
+			level += ", critical"
+		}
 		if w.RemainingSeconds > 0 {
-			fmt.Fprintf(tw, "#%s\t%s\t(%s left)\n", w.Channel, w.NotifyLevel, formatTTL(time.Duration(w.RemainingSeconds)*time.Second))
+			fmt.Fprintf(tw, "#%s\t%s\t(%s left)\n", w.Channel, level, formatTTL(time.Duration(w.RemainingSeconds)*time.Second))
 			continue
 		}
-		fmt.Fprintf(tw, "#%s\t%s\n", w.Channel, w.NotifyLevel)
+		fmt.Fprintf(tw, "#%s\t%s\n", w.Channel, level)
 	}
 	return tw.Flush()
 }
@@ -691,37 +717,84 @@ func formatTTL(d time.Duration) string {
 	}
 }
 
-// runWatchSet sets a channel's notify level; a zero ttl makes it permanent.
-func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level string, ttl time.Duration) error {
-	ch := strings.TrimPrefix(strings.TrimSpace(channelName), "#")
+type notifyReply struct {
+	NotifyLevel    string `json:"notify_level"`
+	NotifyCritical *bool  `json:"notify_critical"` // nil from servers without critical alerts
+	ExpiresAt      string `json:"expires_at"`
+}
+
+// putNotify changes a channel's notification settings.
+func putNotify(ctx context.Context, opts *watchOptions, ch string, body map[string]any) (notifyReply, error) {
+	var res notifyReply
 	if ch == "" {
-		return errors.New("channel name is required")
+		return res, errors.New("channel name is required")
 	}
+	if err := validateAuthOptions(opts); err != nil {
+		return res, err
+	}
+	raw, err := doWatchAPIRequest(ctx, opts, http.MethodPut, "/api/v1/channels/"+url.PathEscape(ch)+"/notify", "", body)
+	if err != nil {
+		return res, err
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return res, fmt.Errorf("decode notify response: %w", err)
+	}
+	return res, nil
+}
+
+func cleanChannelName(name string) string {
+	return strings.TrimPrefix(strings.TrimSpace(name), "#")
+}
+
+// runWatchCritical turns critical alerts on or off, keeping the level.
+func runWatchCritical(ctx context.Context, opts *watchOptions, channelName string, critical bool) error {
+	ch := cleanChannelName(channelName)
+	res, err := putNotify(ctx, opts, ch, map[string]any{"notify_critical": critical})
+	if err != nil {
+		return err
+	}
+	printCritical(opts, ch, critical, res)
+	return nil
+}
+
+func printCritical(opts *watchOptions, ch string, critical bool, res notifyReply) {
+	switch {
+	case res.NotifyCritical == nil:
+		fmt.Fprintf(opts.errWriter(), "warning: server does not support critical alerts; the setting of #%s is unchanged\n", ch)
+	case !critical:
+		fmt.Fprintf(opts.out, "Critical alerts off for #%s\n", ch)
+	case res.NotifyLevel == domain.NotifyNone:
+		fmt.Fprintf(opts.out, "Critical alerts on for #%s, but it is muted: nothing is delivered until its level changes\n", ch)
+	default:
+		fmt.Fprintf(opts.out, "Critical alerts on for #%s\n", ch)
+	}
+}
+
+// runWatchSet sets a channel's notify level; a zero ttl makes it permanent. A
+// nil critical leaves critical alerts as they are.
+func runWatchSet(ctx context.Context, opts *watchOptions, channelName, level string, ttl time.Duration, critical *bool) error {
+	ch := cleanChannelName(channelName)
 	lvl := strings.ToLower(strings.TrimSpace(level))
 	if !domain.ValidNotifyLevel(lvl) {
 		return fmt.Errorf("invalid notify level %q (want all, mentions, or none)", level)
 	}
-	if err := validateAuthOptions(opts); err != nil {
-		return err
-	}
-	apiPath := "/api/v1/channels/" + url.PathEscape(ch) + "/notify"
 	body := map[string]any{"level": lvl}
 	if ttl > 0 {
 		body["duration"] = ttl.String()
 	} else {
 		body["permanent"] = true
 	}
-	raw, err := doWatchAPIRequest(ctx, opts, http.MethodPut, apiPath, "", body)
+	if critical != nil {
+		body["notify_critical"] = *critical
+	}
+	res, err := putNotify(ctx, opts, ch, body)
 	if err != nil {
 		return err
 	}
+	if critical != nil {
+		defer printCritical(opts, ch, *critical, res)
+	}
 	if ttl > 0 {
-		var res struct {
-			ExpiresAt string `json:"expires_at"`
-		}
-		if err := json.Unmarshal(raw, &res); err != nil {
-			return fmt.Errorf("decode notify response: %w", err)
-		}
 		// Servers that predate temporary watches ignore the duration.
 		if res.ExpiresAt == "" {
 			fmt.Fprintf(opts.errWriter(), "warning: server does not support temporary watches; #%s is watched permanently\n", ch)
@@ -868,7 +941,8 @@ func saveCursor(filePath string, cur watchCursor) error {
 }
 
 func matchesNotification(n Notification, opts *watchOptions) bool {
-	if opts.urgency != "all" && n.Urgency != opts.urgency {
+	atLeast := opts.urgency == domain.UrgencyActive && n.Urgency == domain.UrgencyCritical
+	if opts.urgency != "all" && n.Urgency != opts.urgency && !atLeast {
 		return false
 	}
 	if opts.fromType != "" && n.FromType != opts.fromType {

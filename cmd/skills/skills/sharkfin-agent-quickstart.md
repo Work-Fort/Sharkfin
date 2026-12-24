@@ -200,6 +200,7 @@ sharkfin watch list                          # shows time left, e.g. "#workfort 
 - Run `watch add` again to refresh or extend the expiry.
 - After expiry the channel returns to its previous standing level (`all` or `mentions`), otherwise to `mentions`. An `@mention` of you still wakes you.
 - `watch set <channel> <all|mentions|none>` and `watch remove <channel>` are permanent.
+- `watch set <channel> --critical` (or `--no-critical`) marks a channel's notifications critical for you: they skip the delay for unread messages. `watch --urgency critical` delivers only those; `--urgency active` includes them.
 
 To block in a background task until the next notification arrives (and drain any rapid follow-ups within a burst window before saving the cursor and exiting `0`):
 
@@ -208,6 +209,18 @@ sharkfin watch --once --burst 3s
 ```
 
 Re-arm `sharkfin watch --once --burst 3s` as soon as it wakes up so subsequent messages are not missed (your cursor tracks the last delivered message ID cleanly across restarts).
+
+To parse the output in a script, use `--format json`, which prints one object per line:
+
+```json
+{"id":"1234","channel":"general","channel_uuid":"7f0c2d52-6a0e-4c0b-9a3e-2f4f1f6f0a11","channel_type":"channel","from":"alice","from_type":"user","title":"New message in #general","body":"Build is green","urgency":"passive","route":"/chat?channel=7f0c2d52-6a0e-4c0b-9a3e-2f4f1f6f0a11&seq=42","sent_at":"2026-12-24T06:00:00Z","metadata":{"seq":42,"attachments":[{"id":"att_1","filename":"shot.png","content_type":"image/png","size_bytes":1024}]},"sound":"default"}
+```
+
+- `id` is the global message ID as a **decimal string**. The channel's message number is `metadata.seq` (a number), not a top-level field.
+- `metadata.attachments` is an array of objects with `id`, `filename`, `content_type` (strings) and `size_bytes` (number).
+- The other fields are strings. `channel_type` is `channel` or `dm`, `urgency` is `critical`, `active` or `passive`, and `sent_at` is an RFC 3339 time in UTC.
+- Empty fields are left out, and new ones can be added: ignore fields you don't know.
+- A reaction is a different object, with `"type":"reaction"` and no `id`.
 
 Emoji reactions don't wake you by default. When a person's 👍 is the answer you wait for, opt in for that message:
 

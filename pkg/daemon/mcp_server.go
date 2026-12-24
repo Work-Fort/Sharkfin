@@ -924,12 +924,14 @@ func (s *SharkfinMCP) handleDMList(ctx context.Context, _ mcp.CallToolRequest) (
 	}
 
 	type dmInfo struct {
-		Channel     string `json:"channel"`
-		Participant string `json:"participant"`
+		Channel        string `json:"channel"`
+		Participant    string `json:"participant"`
+		NotifyLevel    string `json:"notify_level"`
+		NotifyCritical bool   `json:"notify_critical,omitempty"`
 	}
 	list := []dmInfo{}
 	for _, dm := range dms {
-		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername})
+		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername, NotifyLevel: dm.NotifyLevel, NotifyCritical: dm.NotifyCritical})
 	}
 
 	data, _ := json.Marshal(list)

@@ -3,7 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import type { Channel } from '@workfort/sharkfin-client';
-import { teamData } from '../team-data';
+import { NO_TEAM_CHANNELS, teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
 
 /** Set to a directory to save pictures of the sidebar in both color schemes. */
@@ -16,6 +16,8 @@ type Counts = Record<string, [unread: number, mentions: number]>;
 interface World {
   channels: Channel[];
   counts: Counts;
+  /** Leaves out the daemon's lounge, which has no team. */
+  noLounge?: boolean;
 }
 interface Frame {
   type?: string;
@@ -49,7 +51,7 @@ async function addTeams(page: Page, world: Partial<World> = {}): Promise<World> 
       if (msg.ok && type === 'user_list') msg.d.users = [...(msg.d.users ?? []), ...data.users];
       if (msg.ok && type === 'channel_list') {
         // The daemon's own channels depend on which specs ran before: leave only the lounge.
-        const lounge = (msg.d.channels ?? []).filter((c: Channel) => c.name === 'lounge');
+        const lounge = (msg.d.channels ?? []).filter((c: Channel) => c.name === 'lounge' && !state.noLounge);
         msg.d.channels = [...lounge, ...state.channels.map(({ parentName, ...c }) => ({ ...c, parent_name: parentName }))];
       }
       if (msg.ok && type === 'unread_counts') {
@@ -240,17 +242,39 @@ test('Alt+Down goes on to the next team', async ({ page }) => {
   await expect(row(sidebar, 'beacon-1-releases')).toHaveAttribute('aria-current', 'page');
 });
 
-for (const [name, channels] of Object.entries({
-  'one team': data.channels.filter((c) => !c.team || c.team.slug === 'atlas-1'),
-  'no team data': data.channels.slice(0, 60).map(({ team: _, ...c }) => c),
+const atlas = data.channels.filter((c) => c.team?.slug === 'atlas-1');
+
+test('one team next to channels without a team: a section for each', async ({ page }) => {
+  const channels = data.channels.filter((c) => !c.team || c.team.slug === 'atlas-1');
+  await addTeams(page, { channels, counts: { everyone: [2, 0] } });
+  const sidebar = await openStandalone(page, 'atlas-1-general');
+  await expect(sidebar.locator('.sf-team__head h3')).toHaveText(['Atlas 1', 'Other channels']);
+  await expect(sidebar.getByRole('heading', { name: 'Channels', exact: true })).toHaveCount(0);
+  await isOpen(sidebar, 'atlas-1', true);
+  await isOpen(sidebar, 'none', false);
+  await expect(team(sidebar, 'none').locator('.sf-team__head void-badge')).toHaveText('2');
+
+  await chevron(sidebar, 'none').click();
+  for (const name of [...NO_TEAM_CHANNELS, 'lounge']) await expect(row(team(sidebar, 'none'), name)).toBeVisible();
+  await expect(team(sidebar, 'none').locator('[data-channel^="atlas-"]')).toHaveCount(0);
+  await shoot(page, 'one-team-and-other');
+
+  await chevron(sidebar, 'atlas-1').click();
+  await isOpen(sidebar, 'atlas-1', false);
+  await expect(row(sidebar, 'atlas-1-general')).toHaveCount(0);
+});
+
+for (const [name, world] of Object.entries({
+  'only one team': { channels: atlas, noLounge: true },
+  'no team data': { channels: data.channels.slice(0, 60).map(({ team: _, ...c }) => c) },
 })) {
   test(`${name}: the plain list, without team headings`, async ({ page }) => {
-    await addTeams(page, { channels, counts: { 'atlas-1-dev-triage': [2, 1] } });
+    await addTeams(page, { ...world, counts: { 'atlas-1-dev-triage': [2, 1] } });
     const sidebar = await openStandalone(page, 'atlas-1-general');
     await expect(sidebar.locator('.sf-team')).toHaveCount(0);
     await expect(sidebar.getByRole('heading', { name: 'Channels', exact: true })).toBeVisible();
-    await expect(sidebar.locator('[data-channel]')).toHaveCount(channels.length + 1);
-    if (name === 'one team') await shoot(page, 'single-team');
+    await expect(sidebar.locator('[data-channel]')).toHaveCount(world.channels.length + ('noLounge' in world ? 0 : 1));
+    if (name === 'only one team') await shoot(page, 'single-team');
   });
 }
 

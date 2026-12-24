@@ -21,14 +21,14 @@ import (
 
 func TestHoldTargetChannels(t *testing.T) { storetest.HoldTargetChannels(t, openIdentityStore) }
 
-// TestHoldTargetMigrationFillsOldMessages upgrades a database at 049 with
+// TestHoldTargetMigrationFillsOldMessages upgrades a database at 050 with
 // messages that already name a hold target, and one whose metadata is not JSON.
 func TestHoldTargetMigrationFillsOldMessages(t *testing.T) {
 	dsn := os.Getenv("SHARKFIN_DB")
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	defer admin.Close()
-	scratch := fmt.Sprintf("sf_mig050_%d", time.Now().UnixNano())
+	scratch := fmt.Sprintf("sf_mig051_%d", time.Now().UnixNano())
 	if _, err := admin.Exec("CREATE DATABASE " + scratch); err != nil {
 		t.Skipf("cannot create scratch database: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestHoldTargetMigrationFillsOldMessages(t *testing.T) {
 	require.NoError(t, err)
 	for _, f := range files {
 		name := strings.TrimPrefix(f, "migrations/")
-		if name[:3] > "049" {
+		if name[:3] > "050" {
 			continue
 		}
 		data, err := fs.ReadFile(embedMigrations, f)

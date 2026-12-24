@@ -272,23 +272,25 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 // channelResp is the metadata-only JSON shape of a channel shared by
 // GET /api/v1/channels and GET /api/v1/channels/{channel}.
 type channelResp struct {
-	ID          int64                   `json:"id"`
-	UUID        string                  `json:"uuid"`
-	Name        string                  `json:"name"`
-	DisplayName string                  `json:"display_name,omitempty"`
-	ParentID    *int64                  `json:"parent_id,omitempty"`
-	ParentUUID  string                  `json:"parent_uuid,omitempty"`
-	ParentName  string                  `json:"parent_name,omitempty"`
-	Public      bool                    `json:"public"`
-	Member      bool                    `json:"member"`
-	NotifyLevel string                  `json:"notify_level,omitempty"`
-	Archived    bool                    `json:"archived"`
-	ArchivedAt  string                  `json:"archived_at,omitempty"`
-	ArchivedBy  string                  `json:"archived_by,omitempty"`
-	Starred     bool                    `json:"starred,omitempty"`
-	Aliases     []string                `json:"aliases,omitempty"`
-	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
-	Default     bool                    `json:"default,omitempty"`
+	ID          int64  `json:"id"`
+	UUID        string `json:"uuid"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	ParentID    *int64 `json:"parent_id,omitempty"`
+	ParentUUID  string `json:"parent_uuid,omitempty"`
+	ParentName  string `json:"parent_name,omitempty"`
+	Public      bool   `json:"public"`
+	Member      bool   `json:"member"`
+	NotifyLevel string `json:"notify_level,omitempty"`
+	// NotifyCritical is whether the caller marked the channel critical.
+	NotifyCritical bool                    `json:"notify_critical,omitempty"`
+	Archived       bool                    `json:"archived"`
+	ArchivedAt     string                  `json:"archived_at,omitempty"`
+	ArchivedBy     string                  `json:"archived_by,omitempty"`
+	Starred        bool                    `json:"starred,omitempty"`
+	Aliases        []string                `json:"aliases,omitempty"`
+	Team           *sharkfinv1.ChannelTeam `json:"team,omitempty"`
+	Default        bool                    `json:"default,omitempty"`
 }
 
 func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
@@ -297,22 +299,23 @@ func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp 
 		nl = ch.NotifyLevel
 	}
 	item := channelResp{
-		ID:          ch.ID,
-		UUID:        ch.UUID,
-		Name:        ch.Name,
-		DisplayName: ch.DisplayName,
-		ParentID:    ch.ParentID,
-		ParentUUID:  ch.ParentUUID,
-		ParentName:  ch.ParentName,
-		Public:      ch.Public,
-		Member:      ch.Member,
-		NotifyLevel: nl,
-		Archived:    ch.IsArchived(),
-		ArchivedBy:  ch.ArchivedBy,
-		Starred:     ch.Starred,
-		Aliases:     ch.Aliases,
-		Team:        view.team(ch.TeamID),
-		Default:     ch.DefaultLevel != "",
+		ID:             ch.ID,
+		UUID:           ch.UUID,
+		Name:           ch.Name,
+		DisplayName:    ch.DisplayName,
+		ParentID:       ch.ParentID,
+		ParentUUID:     ch.ParentUUID,
+		ParentName:     ch.ParentName,
+		Public:         ch.Public,
+		Member:         ch.Member,
+		NotifyLevel:    nl,
+		NotifyCritical: ch.NotifyCritical,
+		Archived:       ch.IsArchived(),
+		ArchivedBy:     ch.ArchivedBy,
+		Starred:        ch.Starred,
+		Aliases:        ch.Aliases,
+		Team:           view.team(ch.TeamID),
+		Default:        ch.DefaultLevel != "",
 	}
 	if ch.ArchivedAt != nil {
 		item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -443,7 +446,7 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	isMember, notifyLevel, err := h.store.GetChannelNotifyLevel(ch.ID, identity.ID)
+	notify, err := h.store.GetChannelNotify(ch.ID, identity.ID)
 	if err != nil {
 		log.Error("rest: get channel membership", "err", err)
 		http.Error(w, "get channel failed", http.StatusInternalServerError)
@@ -454,7 +457,7 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 		allowed = checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") ||
 			checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "manage")
 	} else {
-		allowed = ch.Public || isMember
+		allowed = ch.Public || notify.Member
 		if !allowed {
 			ok, err := h.store.HasPermission(identity.Username, "rename_channel")
 			if err != nil {
@@ -476,10 +479,11 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newChannelResp(domain.ChannelWithMembership{
-		Channel:     *ch,
-		Member:      isMember,
-		NotifyLevel: notifyLevel,
-		Starred:     starred,
+		Channel:        *ch,
+		Member:         notify.Member,
+		NotifyLevel:    notify.Level,
+		NotifyCritical: notify.Critical,
+		Starred:        starred,
 	}, newTeamView(h.teams, h.policy, caller)))
 }
 
@@ -666,17 +670,13 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 	if !h.requirePermission(w, identity, "channel_list") {
 		return
 	}
-	var req struct {
-		Level string `json:"level"`
-		watchTTL
-	}
+	var req notifyChange
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "level must be one of: all, mentions, none", http.StatusBadRequest)
+		http.Error(w, "invalid body: "+errNotifyLevel.Error()+"; notify_critical must be true or false", http.StatusBadRequest)
 		return
 	}
-	req.Level = strings.ToLower(strings.TrimSpace(req.Level))
-	if !domain.ValidNotifyLevel(req.Level) {
-		http.Error(w, "level must be one of: all, mentions, none", http.StatusBadRequest)
+	if err := req.validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -708,13 +708,18 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := applyNotifyLevel(h.store, ch.ID, identity.ID, req.Level, deadline); err != nil {
+	res, err := req.apply(h.store, ch, identity.ID, deadline)
+	if errors.Is(err, errCriticalMember) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if err != nil {
 		log.Error("rest: set notify level", "err", err)
 		http.Error(w, "set notify level failed", http.StatusInternalServerError)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, notifyResult(ch.Name, req.Level, deadline))
+	writeJSON(w, http.StatusOK, res)
 }
 
 // --- POST /api/v1/channels/{channel}/messages ---

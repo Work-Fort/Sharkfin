@@ -668,6 +668,34 @@ describe("SharkfinClient", () => {
     expect(res).toEqual({ channel: "general", notifyLevel: "mentions" });
   });
 
+  it("setChannelNotify sends notify_critical with or without a level", async () => {
+    const sent: unknown[] = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        sent.push(req.d);
+        ws.send(
+          JSON.stringify({
+            type: "reply",
+            ref: req.ref,
+            ok: true,
+            d: { channel: "ops", notify_level: "all", notify_critical: true },
+          }),
+        );
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const res = await client.setChannelNotify("ops", undefined, { notifyCritical: true });
+    expect(res).toEqual({ channel: "ops", notifyLevel: "all", notifyCritical: true });
+    await client.setChannelNotify("ops", "all", { notifyCritical: false });
+    expect(sent).toEqual([
+      { channel: "ops", notify_critical: true },
+      { channel: "ops", level: "all", notify_critical: false },
+    ]);
+  });
+
   it("dmList normalizes single participant field into participants array", async () => {
     const url = await startServer((ws) => {
       readReqAndReply(ws, {

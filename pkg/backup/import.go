@@ -200,6 +200,26 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		channelIDByName[dm.ChannelName] = ch.ID
 	}
 
+	// 5a. Members who marked a channel or DM critical.
+	for name, members := range b.CriticalMembers {
+		chID, ok := channelIDByName[name]
+		if !ok {
+			return fmt.Errorf("critical members: channel %q is not in the backup", name)
+		}
+		for _, m := range members {
+			identityID, ok := identityIDByName[m.Username]
+			if !ok {
+				return fmt.Errorf("critical members of %q: identity %q is not in the backup", name, m.Username)
+			}
+			if err := s.SetChannelNotifyLevel(chID, identityID, m.NotifyLevel); err != nil {
+				return fmt.Errorf("restore notify level of %q in %q: %w", m.Username, name, err)
+			}
+			if err := s.SetChannelNotifyCritical(chID, identityID, true); err != nil {
+				return fmt.Errorf("restore critical flag of %q in %q: %w", m.Username, name, err)
+			}
+		}
+	}
+
 	// 6. Messages (in order, mapping export ID -> real ID for threads)
 	exportIDToRealID := make(map[int]int64, len(b.Messages))
 	for _, msg := range b.Messages {

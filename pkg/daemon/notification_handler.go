@@ -40,11 +40,11 @@ type notificationPayload struct {
 	FromType    string `json:"from_type"`
 	Title       string `json:"title"`
 	Body        string `json:"body,omitempty"`
-	Urgency     string `json:"urgency"` // "passive" or "active"
+	Urgency     string `json:"urgency"` // a domain.Urgency* value
 	Route       string `json:"route,omitempty"`
 	SentAt      string `json:"sent_at"`
-	// Sound is a ServiceManifest.notification_sounds key: "urgent" for
-	// active, "default" for passive notifications.
+	// Sound is a ServiceManifest.notification_sounds key (see
+	// notificationSoundFor).
 	Sound string `json:"sound,omitempty"`
 	// Attachments are metadata only (no URLs) to keep watch output lean;
 	// clients fetch URLs on demand.
@@ -350,7 +350,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					}
 					continue
 				}
-				if delay > 0 {
+				if delay > 0 && n.Urgency != domain.UrgencyCritical {
 					if !nm.CreatedAt.IsZero() {
 						created := nm.CreatedAt
 						if created.Nanosecond() == 0 {
@@ -429,7 +429,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				continue
 			}
 
-			if delay > 0 && msg.MessageID > 0 {
+			if delay > 0 && msg.MessageID > 0 && notification.Urgency != domain.UrgencyCritical {
 				if isAlreadyRead(chID, msg.MessageID) {
 					continue
 				}
@@ -599,7 +599,8 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 // per-channel-level behavior; "starred_mentions" drops regular messages in
 // unstarred channels; "mentions" drops all regular messages; "none" drops
 // everything. DMs, @mentions and alerts stay active unless the mode is none
-// or the channel is muted.
+// or the channel is muted. Whatever a channel or DM the subscriber marked
+// critical lets through at its level is critical in every mode but none.
 func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
 	return classifyNotificationForMode(h.store, msg, username, identityID, mode, wantFull)
 }
@@ -649,7 +650,7 @@ func storedNotifyMode(store domain.Store, username, identityID, surface string) 
 
 // notifyNone is the message.new notify value for a message that
 // /notifications/subscribe would not deliver. Otherwise notify is the
-// notification's urgency, "active" or "passive".
+// notification's urgency.
 const notifyNone = "none"
 
 // desktopNotify classifies msg for one message.new recipient exactly as the
@@ -669,10 +670,14 @@ func desktopNotify(store domain.Store, msg domain.MessageEvent, username, identi
 // notificationSoundFor maps a notification urgency to the
 // ServiceManifest.notification_sounds key Scope plays for it.
 func notificationSoundFor(urgency string) string {
-	if urgency == "active" {
-		return "urgent"
+	switch urgency {
+	case domain.UrgencyCritical:
+		return domain.SoundCritical
+	case domain.UrgencyActive:
+		return domain.SoundUrgent
+	default:
+		return domain.SoundDefault
 	}
-	return "default"
 }
 
 func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
@@ -702,110 +707,53 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	if err != nil {
 		return nil, 0
 	}
-	isMember, level, err := store.GetChannelNotifyLevel(ch.ID, identityID)
+	settings, err := store.GetChannelNotify(ch.ID, identityID)
 	if err != nil {
 		return nil, 0
 	}
-	if !isMember {
+	notify := func(title, urgency string) (*notificationPayload, int64) {
+		if settings.Critical {
+			urgency = domain.UrgencyCritical
+		}
+		return &notificationPayload{
+			ID:          msg.MessageID,
+			Seq:         msg.MessageSeq,
+			Channel:     msg.ChannelName,
+			ChannelUUID: ch.UUID,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			Title:       title,
+			Body:        body,
+			Urgency:     urgency,
+			Route:       notifRoute(ch, msg),
+			SentAt:      sentAt.UTC().Format(time.RFC3339),
+			Attachments: attachmentBriefs(msg.Attachments),
+		}, ch.ID
+	}
+	mention := fmt.Sprintf("Mention in #%s", ch.Label())
+
+	if !settings.Member {
 		if ch.Public && ch.Type != "dm" && mentioned {
-			return &notificationPayload{
-				ID:          msg.MessageID,
-				Seq:         msg.MessageSeq,
-				Channel:     msg.ChannelName,
-				ChannelUUID: ch.UUID,
-				ChannelType: msg.ChannelType,
-				From:        msg.From,
-				FromType:    fromType,
-				Title:       fmt.Sprintf("Mention in #%s", ch.Label()),
-				Body:        body,
-				Urgency:     "active",
-				Route:       notifRoute(ch, msg),
-				SentAt:      sentAt.UTC().Format(time.RFC3339),
-				Attachments: attachmentBriefs(msg.Attachments),
-			}, ch.ID
+			return notify(mention, domain.UrgencyActive)
 		}
 		return nil, 0
 	}
-
-	// DM — always active urgency for the other participant unless explicitly muted.
-	if msg.ChannelType == "dm" {
-		if level == domain.NotifyNone {
-			return nil, 0
-		}
-		return &notificationPayload{
-			ID:          msg.MessageID,
-			Seq:         msg.MessageSeq,
-			Channel:     msg.ChannelName,
-			ChannelUUID: ch.UUID,
-			ChannelType: msg.ChannelType,
-			From:        msg.From,
-			FromType:    fromType,
-			Title:       fmt.Sprintf("DM from %s", msg.From),
-			Body:        body,
-			Urgency:     "active",
-			Route:       notifRoute(ch, msg),
-			SentAt:      sentAt.UTC().Format(time.RFC3339),
-			Attachments: attachmentBriefs(msg.Attachments),
-		}, ch.ID
-	}
-
-	switch level {
-	case domain.NotifyNone:
+	if settings.Level == domain.NotifyNone {
 		return nil, 0
-	case domain.NotifyMentions:
-		if !mentioned {
-			return nil, 0
-		}
-		return &notificationPayload{
-			ID:          msg.MessageID,
-			Seq:         msg.MessageSeq,
-			Channel:     msg.ChannelName,
-			ChannelUUID: ch.UUID,
-			ChannelType: msg.ChannelType,
-			From:        msg.From,
-			FromType:    fromType,
-			Title:       fmt.Sprintf("Mention in #%s", ch.Label()),
-			Body:        body,
-			Urgency:     "active",
-			Route:       notifRoute(ch, msg),
-			SentAt:      sentAt.UTC().Format(time.RFC3339),
-			Attachments: attachmentBriefs(msg.Attachments),
-		}, ch.ID
-	default: // domain.NotifyAll
-		if mentioned {
-			return &notificationPayload{
-				ID:          msg.MessageID,
-				Seq:         msg.MessageSeq,
-				Channel:     msg.ChannelName,
-				ChannelUUID: ch.UUID,
-				ChannelType: msg.ChannelType,
-				From:        msg.From,
-				FromType:    fromType,
-				Title:       fmt.Sprintf("Mention in #%s", ch.Label()),
-				Body:        body,
-				Urgency:     "active",
-				Route:       notifRoute(ch, msg),
-				SentAt:      sentAt.UTC().Format(time.RFC3339),
-				Attachments: attachmentBriefs(msg.Attachments),
-			}, ch.ID
-		}
-		if isAlertmanagerMessage(msg.Metadata) {
-			return &notificationPayload{
-				ID:          msg.MessageID,
-				Seq:         msg.MessageSeq,
-				Channel:     msg.ChannelName,
-				ChannelUUID: ch.UUID,
-				ChannelType: msg.ChannelType,
-				From:        msg.From,
-				FromType:    fromType,
-				Title:       fmt.Sprintf("Alert in #%s", ch.Label()),
-				Body:        body,
-				Urgency:     "active",
-				Route:       notifRoute(ch, msg),
-				SentAt:      sentAt.UTC().Format(time.RFC3339),
-				Attachments: attachmentBriefs(msg.Attachments),
-			}, ch.ID
-		}
+	}
+	switch {
+	case msg.ChannelType == "dm":
+		return notify(fmt.Sprintf("DM from %s", msg.From), domain.UrgencyActive)
+	case mentioned:
+		return notify(mention, domain.UrgencyActive)
+	case settings.Level == domain.NotifyMentions:
+		return nil, 0
+	case isAlertmanagerMessage(msg.Metadata):
+		return notify(fmt.Sprintf("Alert in #%s", ch.Label()), domain.UrgencyActive)
+	}
+	// Like alerts, a channel marked critical gets through every mode but none.
+	if !settings.Critical {
 		switch mode {
 		case domain.NotifyModeMentions:
 			return nil, 0
@@ -815,22 +763,8 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 				return nil, 0
 			}
 		}
-		return &notificationPayload{
-			ID:          msg.MessageID,
-			Seq:         msg.MessageSeq,
-			Channel:     msg.ChannelName,
-			ChannelUUID: ch.UUID,
-			ChannelType: msg.ChannelType,
-			From:        msg.From,
-			FromType:    fromType,
-			Title:       fmt.Sprintf("New message in #%s", msg.ChannelName),
-			Body:        body,
-			Urgency:     "passive",
-			Route:       notifRoute(ch, msg),
-			SentAt:      sentAt.UTC().Format(time.RFC3339),
-			Attachments: attachmentBriefs(msg.Attachments),
-		}, ch.ID
 	}
+	return notify(fmt.Sprintf("New message in #%s", msg.ChannelName), domain.UrgencyPassive)
 }
 
 func isAlertmanagerMessage(metadata *string) bool {

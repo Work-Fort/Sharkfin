@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled, untrack } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
-import type { Handle, NotifyLevel } from '@workfort/sharkfin-client';
+import type { Channel, DM, Handle, NotifyLevel } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
@@ -862,23 +862,26 @@ function ChatContent(props: { route?: string; username?: string }) {
   const loadOlderHistory = () =>
     (messages as { loadOlder?: () => Promise<boolean> }).loadOlder;
 
-  async function handleNotifyChange(level: NotifyLevel) {
+  /** Changes the open conversation's notification settings; false when they were not saved. */
+  async function saveNotify(level?: NotifyLevel, critical?: boolean): Promise<boolean> {
     const ch = channels.activeChannel();
-    if (!ch || notifySaving()) return;
+    if (!ch || notifySaving()) return false;
     setNotifySaving(true);
     try {
-      const client = getClient();
-      const res = await client.setChannelNotify(ch, level);
+      const res = await getClient().setChannelNotify(ch, level, { notifyCritical: critical });
       const nextLevel = res?.notifyLevel ?? level;
+      const apply = <T extends Channel | DM>(c: T): T => ({
+        ...c,
+        notifyLevel: nextLevel ?? c.notifyLevel,
+        notifyCritical: res?.notifyCritical ?? critical ?? c.notifyCritical,
+      });
       channels.setChannels?.((prev) =>
-        prev.map((c) =>
-          c.name === ch
-            ? { ...c, notifyLevel: nextLevel, member: nextLevel !== 'none' ? true : c.member }
-            : c,
-        ),
+        prev.map((c) => (c.name === ch ? { ...apply(c), member: nextLevel !== 'none' ? true : c.member } : c)),
       );
+      channels.setDms?.((prev) => prev.map((d) => (d.channel === ch ? apply(d) : d)));
+      return true;
     } catch {
-      // Non-fatal — keep previous selection on transient failure.
+      return false;
     } finally {
       setNotifySaving(false);
     }
@@ -1044,9 +1047,10 @@ function ChatContent(props: { route?: string; username?: string }) {
           onToggleStar={(starred) =>
             void channels.setChannelStarred(channels.activeChannel(), starred).catch(() => {})
           }
-          notifyLevel={activeChannelObj()?.notifyLevel}
-          notifySaving={notifySaving()}
-          onNotifyChange={isActiveDM() ? undefined : (level) => void handleNotifyChange(level)}
+          notifyLevel={(activeDMObj() ?? activeChannelObj())?.notifyLevel}
+          notifyCritical={(activeDMObj() ?? activeChannelObj())?.notifyCritical}
+          onNotifyChange={isActiveDM() ? undefined : (level) => saveNotify(level)}
+          onCriticalChange={(critical) => saveNotify(undefined, critical)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
           onChangeVisibility={() => setVisibilityOpen(true)}

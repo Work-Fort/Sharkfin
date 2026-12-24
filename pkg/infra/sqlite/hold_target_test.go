@@ -18,10 +18,10 @@ import (
 
 func TestHoldTargetChannels(t *testing.T) { storetest.HoldTargetChannels(t, openIdentityStore) }
 
-// TestHoldTargetMigrationFillsOldMessages upgrades a database at 049 with
+// TestHoldTargetMigrationFillsOldMessages upgrades a database at 050 with
 // messages that already name a hold target, and one whose metadata is not JSON.
 func TestHoldTargetMigrationFillsOldMessages(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "at049.db"))
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "at050.db"))
 	require.NoError(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
@@ -31,7 +31,7 @@ func TestHoldTargetMigrationFillsOldMessages(t *testing.T) {
 	require.NoError(t, err)
 	for _, f := range files {
 		name := strings.TrimPrefix(f, "migrations/")
-		if name[:3] > "049" {
+		if name[:3] > "050" {
 			continue
 		}
 		data, err := fs.ReadFile(embedMigrations, f)

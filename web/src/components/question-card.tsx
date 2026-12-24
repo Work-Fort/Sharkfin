@@ -45,6 +45,8 @@ type SurfaceElement = HTMLElement & {
   payload: unknown;
   strict: boolean;
   allowPasswordFields: boolean;
+  longTextRows?: number;
+  longTextMaxRows?: number;
   renderers?: Record<string, unknown>;
   markdownRenderer?: (text: string, node: { componentId: string }) => Node;
   updateComplete?: Promise<unknown>;
@@ -628,6 +630,8 @@ export function QuestionCard(props: QuestionCardProps) {
         const el = document.createElement('void-a2ui-surface') as SurfaceElement;
         el.strict = true;
         el.allowPasswordFields = false;
+        el.longTextRows = NOTE_ROWS.min;
+        el.longTextMaxRows = NOTE_ROWS.max;
         el.renderers = {
           Image: (node: { componentId: string; properties?: Record<string, unknown> }, ctx: unknown, depth: number) => {
             const props = mod.readProps(node as never) as Record<string, unknown>;

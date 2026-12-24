@@ -341,14 +341,14 @@ func TestWatchSubcommandsAndDistinctCursorState(t *testing.T) {
 
 	var setOut bytes.Buffer
 	opts.out = &setOut
-	require.NoError(t, runWatchSet(context.Background(), opts, "#general", "mentions", 0))
+	require.NoError(t, runWatchSet(context.Background(), opts, "#general", "mentions", 0, nil))
 	require.Equal(t, "/api/v1/channels/general/notify", lastPutPath)
 	require.JSONEq(t, `{"level":"mentions","permanent":true}`, lastPutLevel)
 	require.Contains(t, setOut.String(), "Updated #general notification level to mentions")
 
 	var rmOut bytes.Buffer
 	opts.out = &rmOut
-	require.NoError(t, runWatchSet(context.Background(), opts, "general", "none", 0))
+	require.NoError(t, runWatchSet(context.Background(), opts, "general", "none", 0, nil))
 	require.JSONEq(t, `{"level":"none","permanent":true}`, lastPutLevel)
 	require.Contains(t, rmOut.String(), "Muted #general notifications (level=none)")
 

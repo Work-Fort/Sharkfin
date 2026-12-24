@@ -112,6 +112,13 @@ type ChannelStore interface {
 	IsChannelMember(channelID int64, identityID string) (bool, error)
 	SetChannelNotifyLevel(channelID int64, identityID string, level string) error
 	GetChannelNotifyLevel(channelID int64, identityID string) (isMember bool, level string, err error)
+	// GetChannelNotify is GetChannelNotifyLevel with the critical flag; the
+	// zero value means the identity is not a member.
+	GetChannelNotify(channelID int64, identityID string) (ChannelNotify, error)
+	// SetChannelNotifyCritical marks a channel or DM critical for a member, or
+	// returns ErrNotChannelMember. The notify level is not changed.
+	SetChannelNotifyCritical(channelID int64, identityID string, critical bool) error
+	ListCriticalMembers(channelID int64) ([]CriticalMember, error)
 	ListChannelWatches(identityID string) ([]ChannelWatch, error)
 	SetTemporaryChannelNotifyLevel(channelID int64, identityID string, level string, expiresAt time.Time) error
 	ExpireChannelWatches(now time.Time) (int64, error)

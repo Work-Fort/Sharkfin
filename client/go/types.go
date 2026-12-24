@@ -52,7 +52,9 @@ type Channel struct {
 	Public      bool   `json:"public"`
 	Member      bool   `json:"member"`
 	NotifyLevel string `json:"notify_level,omitempty"`
-	Archived    bool   `json:"archived,omitempty"`
+	// NotifyCritical is whether you marked the channel critical.
+	NotifyCritical bool `json:"notify_critical,omitempty"`
+	Archived       bool `json:"archived,omitempty"`
 	// ArchivedAt is RFC 3339 UTC; empty unless archived.
 	ArchivedAt string `json:"archived_at,omitempty"`
 	ArchivedBy string `json:"archived_by,omitempty"`
@@ -120,8 +122,8 @@ type BroadcastMessage struct {
 	// "sender_metadata" key holds the sender's metadata at send time.
 	Metadata *string `json:"metadata,omitempty"`
 	// Notify is how the recipient's desktop should alert them, from their
-	// notification settings: "active", "passive" or "none". Empty on older
-	// servers.
+	// notification settings: "critical", "active", "passive" or "none". Empty
+	// on older servers.
 	Notify string `json:"notify,omitempty"`
 }
 
@@ -275,6 +277,9 @@ type UnreadCount struct {
 type DM struct {
 	Channel      string   `json:"channel"`
 	Participants []string `json:"participants"`
+	// NotifyLevel and NotifyCritical are your notification settings for the DM.
+	NotifyLevel    string `json:"notify_level,omitempty"`
+	NotifyCritical bool   `json:"notify_critical,omitempty"`
 }
 
 // DMOpenResult is the response from dm_open.

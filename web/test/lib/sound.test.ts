@@ -392,6 +392,19 @@ describe('sound synthesizer & classifier', () => {
       expect(play).toHaveBeenCalledTimes(4);
     });
 
+    it('plays critical over any recent chime, but not over itself', () => {
+      const play = vi.fn();
+      setBridge({ play });
+      expect(playNotificationSound('mention')).toBe(true);
+      expect(playNotificationSound('critical')).toBe(true);
+      expect(playNotificationSound('critical')).toBe(false);
+      expect(playNotificationSound('mention')).toBe(false);
+      expect(play.mock.calls).toEqual([
+        ['sharkfin', 'urgent'],
+        ['sharkfin', 'critical'],
+      ]);
+    });
+
     it('honors Scope mute, the Sharkfin toggle and the Android shell before delegating', () => {
       const play = vi.fn();
       setBridge({ play });

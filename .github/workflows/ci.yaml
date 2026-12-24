@@ -14,6 +14,7 @@ jobs:
   breaking-changes:
     name: Breaking-change authorization
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,6 +37,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -51,6 +53,7 @@ jobs:
 
   unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -67,6 +70,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
@@ -94,6 +98,7 @@ jobs:
 
   web-e2e:
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -112,6 +117,7 @@ jobs:
       # Usually under a minute; a slow package mirror once made it take 50.
       - run: pnpm --dir web exec playwright install --with-deps chromium webkit
         timeout-minutes: 15
+      # playwright.config.ts stops a hung run after 55 minutes, before this limit and the job's.
       - run: pnpm --filter @workfort/sharkfin-ui test:e2e
         timeout-minutes: 60
       - if: always()
@@ -123,6 +129,7 @@ jobs:
 
   e2e-sqlite:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -138,6 +145,7 @@ jobs:
 
   e2e-postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:

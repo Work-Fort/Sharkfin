@@ -3,10 +3,9 @@ import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { detectCompactViewport } from './input-bar';
+import { NotifyMenu } from './notify-menu';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
-
-const VALID_NOTIFY_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
 interface ChannelHeaderProps {
   name: string;
@@ -20,10 +19,12 @@ interface ChannelHeaderProps {
   archived?: boolean;
   presenceStatus?: 'online' | 'away' | 'offline';
   notifyLevel?: NotifyLevel;
-  notifySaving?: boolean;
+  notifyCritical?: boolean;
   starred?: boolean;
   onToggleStar?: (starred: boolean) => void;
-  onNotifyChange?: (level: NotifyLevel) => void;
+  /** Both resolve to whether the change was saved. */
+  onNotifyChange?: (level: NotifyLevel) => Promise<boolean>;
+  onCriticalChange?: (critical: boolean) => Promise<boolean>;
   onInvite?: () => void;
   onRename?: () => void;
   onChangeVisibility?: () => void;
@@ -99,7 +100,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
     else if (action === 'invite') props.onInvite?.();
   };
   const titleLabel = () => props.displayName || props.name;
-  const effectiveNotify = (): NotifyLevel => props.notifyLevel || 'none';
+  const effectiveNotify = (): NotifyLevel => props.notifyLevel || (props.isDM ? 'all' : 'none');
 
   return (
     <>
@@ -144,27 +145,14 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           <span class="sf-main__topic">{props.topic}</span>
         </Show>
         <void-spacer />
-        <Show when={!props.isDM && !props.archived && props.onNotifyChange}>
-          <void-select
-            size="sm"
-            class="sf-main__notify"
-            aria-label="Channel notifications"
-            value={effectiveNotify()}
-            ref={voidEvents('void-select', {
-              'void-change': (e) => {
-                const next = e.detail.value as NotifyLevel;
-                if (VALID_NOTIFY_LEVELS.has(next)) {
-                  props.onNotifyChange?.(next);
-                }
-              },
-            })}
-          >
-            <select disabled={props.notifySaving || undefined} value={effectiveNotify()}>
-              <option value="all">All messages</option>
-              <option value="mentions">Mentions only</option>
-              <option value="none">Muted</option>
-            </select>
-          </void-select>
+        <Show when={!props.archived && (props.onCriticalChange || (!props.isDM && props.onNotifyChange))}>
+          <NotifyMenu
+            label={props.isDM ? 'DM notifications' : 'Channel notifications'}
+            level={effectiveNotify()}
+            critical={Boolean(props.notifyCritical)}
+            onLevelChange={props.isDM ? undefined : props.onNotifyChange}
+            onCriticalChange={props.onCriticalChange}
+          />
         </Show>
         <Show
           when={compact()}

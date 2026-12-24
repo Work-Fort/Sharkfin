@@ -12,6 +12,7 @@ import type {
   UserMetadata,
   UserUpdated,
   Channel,
+  ChannelNotify,
   NotifyLevel,
   ChannelDisplayNameResult,
   ChannelRenamed,
@@ -662,12 +663,20 @@ export class SharkfinClient extends Emitter {
     return toCamel<ChannelStarred>(data);
   }
 
+  /**
+   * Changes your notification level for a channel or DM, whether it is critical,
+   * or both. What is left out stays as it is.
+   */
   async setChannelNotify(
     channel: string,
-    level: NotifyLevel,
-  ): Promise<{ channel: string; notifyLevel: NotifyLevel }> {
-    const data = (await this.request("channel_notify", { channel, level })) as unknown;
-    return toCamel<{ channel: string; notifyLevel: NotifyLevel }>(data);
+    level?: NotifyLevel,
+    opts?: { notifyCritical?: boolean },
+  ): Promise<ChannelNotify> {
+    const d: Record<string, unknown> = { channel };
+    if (level !== undefined) d.level = level;
+    if (opts?.notifyCritical !== undefined) d.notify_critical = opts.notifyCritical;
+    const data = (await this.request("channel_notify", d)) as unknown;
+    return toCamel<ChannelNotify>(data);
   }
 
   // --- Messages ---

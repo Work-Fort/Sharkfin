@@ -10,6 +10,7 @@ export type {
   UserMetadata,
   UserUpdated,
   Channel,
+  ChannelNotify,
   NotifyLevel,
   ChannelDisplayNameResult,
   ChannelRenamed,

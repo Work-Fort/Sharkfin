@@ -418,6 +418,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		SELECT DISTINCT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
 			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level,
+			COALESCE(cm.notify_critical, FALSE) AS notify_critical,
 			CASE WHEN cs.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS starred
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
@@ -436,7 +437,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -465,6 +466,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		SELECT `+channelSelectCols+`,
 			CASE WHEN cm.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS member,
 			COALESCE(`+effectiveNotifyLevel("cm", time.Now())+`, '') AS notify_level,
+			COALESCE(cm.notify_critical, FALSE) AS notify_critical,
 			CASE WHEN cs.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS starred
 		FROM channels c
 		LEFT JOIN channels p ON c.parent_id = p.id
@@ -483,7 +485,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -628,25 +630,72 @@ func (s *Store) SetChannelNotifyLevel(channelID int64, identityID string, level 
 
 // GetChannelNotifyLevel reports membership and the configured notification level for identityID on channelID.
 func (s *Store) GetChannelNotifyLevel(channelID int64, identityID string) (bool, string, error) {
-	var level string
+	n, err := s.GetChannelNotify(channelID, identityID)
+	return n.Member, n.Level, err
+}
+
+// GetChannelNotify returns identityID's notification settings for channelID.
+func (s *Store) GetChannelNotify(channelID int64, identityID string) (domain.ChannelNotify, error) {
+	n := domain.ChannelNotify{Member: true}
 	err := s.db.QueryRow(
-		"SELECT "+effectiveNotifyLevel("cm", time.Now())+" FROM channel_members cm WHERE cm.channel_id = $1 AND cm.identity_id = $2",
+		"SELECT "+effectiveNotifyLevel("cm", time.Now())+", cm.notify_critical FROM channel_members cm WHERE cm.channel_id = $1 AND cm.identity_id = $2",
 		channelID, identityID,
-	).Scan(&level)
+	).Scan(&n.Level, &n.Critical)
 	if err == sql.ErrNoRows {
-		return false, "", nil
+		return domain.ChannelNotify{}, nil
 	}
 	if err != nil {
-		return false, "", fmt.Errorf("get channel notify level: %w", err)
+		return domain.ChannelNotify{}, fmt.Errorf("get channel notify: %w", err)
 	}
-	return true, level, nil
+	return n, nil
+}
+
+// SetChannelNotifyCritical marks a channel or DM critical for a member, or not.
+func (s *Store) SetChannelNotifyCritical(channelID int64, identityID string, critical bool) error {
+	res, err := s.db.Exec("UPDATE channel_members SET notify_critical = $1 WHERE channel_id = $2 AND identity_id = $3", critical, channelID, identityID)
+	if err != nil {
+		return fmt.Errorf("set channel notify critical: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel notify critical rows: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrNotChannelMember
+	}
+	return nil
+}
+
+// ListCriticalMembers returns the members who marked a channel or DM critical.
+func (s *Store) ListCriticalMembers(channelID int64) ([]domain.CriticalMember, error) {
+	rows, err := s.db.Query(`
+		SELECT i.username,
+			CASE WHEN cm.notify_expires_at IS NULL THEN cm.notify_level ELSE COALESCE(cm.notify_revert_level, 'mentions') END
+		FROM channel_members cm
+		JOIN identities i ON cm.identity_id = i.id
+		WHERE cm.channel_id = $1 AND cm.notify_critical
+		ORDER BY i.username
+	`, channelID)
+	if err != nil {
+		return nil, fmt.Errorf("list critical members: %w", err)
+	}
+	defer rows.Close()
+	var members []domain.CriticalMember
+	for rows.Next() {
+		var m domain.CriticalMember
+		if err := rows.Scan(&m.Username, &m.Level); err != nil {
+			return nil, fmt.Errorf("scan critical member: %w", err)
+		}
+		members = append(members, m)
+	}
+	return members, rows.Err()
 }
 
 // ListChannelWatches returns all non-DM channels where identityID is a member along with notify_level.
 func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
 	now := time.Now()
 	rows, err := s.db.Query(`
-		SELECT c.id, c.uuid, c.name, c.type, c.public, `+effectiveNotifyLevel("cm", now)+`,
+		SELECT c.id, c.uuid, c.name, c.type, c.public, `+effectiveNotifyLevel("cm", now)+`, cm.notify_critical,
 			CASE WHEN cm.notify_expires_at > `+strconv.FormatInt(now.Unix(), 10)+` THEN cm.notify_expires_at END
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = $1
@@ -662,7 +711,7 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	for rows.Next() {
 		var w domain.ChannelWatch
 		var expires sql.NullInt64
-		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel, &expires); err != nil {
+		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel, &w.NotifyCritical, &expires); err != nil {
 			return nil, fmt.Errorf("scan channel watch: %w", err)
 		}
 		if expires.Valid {
@@ -704,6 +753,7 @@ func (s *Store) IsChannelStarred(channelID int64, identityID string) (bool, erro
 func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {
 	rows, err := s.db.Query(`
 		SELECT c.id, c.uuid, c.name, i.username,
+			`+effectiveNotifyLevel("cm1", time.Now())+`, cm1.notify_critical,
 			CASE WHEN cs.identity_id IS NOT NULL THEN TRUE ELSE FALSE END AS starred
 		FROM channels c
 		JOIN channel_members cm1 ON c.id = cm1.channel_id AND cm1.identity_id = $1
@@ -721,7 +771,7 @@ func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {
 	var dms []domain.DMInfo
 	for rows.Next() {
 		var dm domain.DMInfo
-		if err := rows.Scan(&dm.ChannelID, &dm.ChannelUUID, &dm.ChannelName, &dm.OtherUsername, &dm.Starred); err != nil {
+		if err := rows.Scan(&dm.ChannelID, &dm.ChannelUUID, &dm.ChannelName, &dm.OtherUsername, &dm.NotifyLevel, &dm.NotifyCritical, &dm.Starred); err != nil {
 			return nil, fmt.Errorf("scan dm: %w", err)
 		}
 		dms = append(dms, dm)

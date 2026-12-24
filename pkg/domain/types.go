@@ -18,6 +18,8 @@ var (
 	ErrSettingNotFound = errors.New("setting not found")
 	// ErrChannelNotFound is returned when a requested channel does not exist.
 	ErrChannelNotFound = errors.New("channel not found")
+	// ErrNotChannelMember is returned when a setting needs a membership that does not exist.
+	ErrNotChannelMember = errors.New("not a member of this channel")
 	// ErrMentionGroupNotExclusive is returned when claim/release targets a broadcast mention group.
 	ErrMentionGroupNotExclusive = errors.New("mention group is not a claimable (exclusive) handle")
 	// ErrIdentityConflict is returned when a sign-in names a username that
@@ -269,6 +271,36 @@ const (
 	NotifyNone     = "none"
 )
 
+// Notification urgencies. UrgencyCritical is only used where the recipient
+// marked the channel or DM critical: clients that don't know it may drop it.
+const (
+	UrgencyPassive  = "passive"
+	UrgencyActive   = "active"
+	UrgencyCritical = "critical"
+)
+
+// Notification sounds: keys of ServiceManifest.notification_sounds.
+const (
+	SoundDefault  = "default"
+	SoundUrgent   = "urgent"
+	SoundCritical = "critical"
+)
+
+// ChannelNotify is a member's notification settings for a channel or DM.
+type ChannelNotify struct {
+	Member bool
+	Level  string
+	// Critical makes everything Level lets through critical.
+	Critical bool
+}
+
+// CriticalMember is a member who marked a channel or DM critical.
+type CriticalMember struct {
+	Username string
+	// Level is the standing level, ignoring a temporary watch.
+	Level string
+}
+
 // Server setting keys persisted in SettingsStore.
 const (
 	SettingAutoJoinChannels    = "auto_join_channels"
@@ -383,20 +415,22 @@ func (c *Channel) IsArchived() bool {
 
 type ChannelWithMembership struct {
 	Channel
-	Member      bool
-	NotifyLevel string
-	Starred     bool
+	Member         bool
+	NotifyLevel    string
+	NotifyCritical bool
+	Starred        bool
 }
 
 // ChannelWatch represents an identity's configured watch level for a channel.
 type ChannelWatch struct {
-	ChannelID   int64
-	ChannelUUID string
-	Channel     string
-	ChannelType string
-	Public      bool
-	NotifyLevel string
-	ExpiresAt   *time.Time // nil for a standing watch
+	ChannelID      int64
+	ChannelUUID    string
+	Channel        string
+	ChannelType    string
+	Public         bool
+	NotifyLevel    string
+	NotifyCritical bool
+	ExpiresAt      *time.Time // nil for a standing watch
 }
 
 // ReactionGroup aggregates reactions of one emoji on a message.
@@ -596,6 +630,9 @@ type DMInfo struct {
 	ChannelName   string
 	OtherUsername string // removed OtherUserID — not needed
 	Starred       bool
+	// NotifyLevel and NotifyCritical are the identity's own settings.
+	NotifyLevel    string
+	NotifyCritical bool
 }
 
 type AllDMInfo struct {
