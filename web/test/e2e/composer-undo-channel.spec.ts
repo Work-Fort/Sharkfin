@@ -38,14 +38,6 @@ const switches: Record<string, (page: Page, channel: string) => Promise<void>> =
     page.locator(`void-list-item[data-channel="${channel}"]`).filter({ visible: true }).first().click(),
   // The two channels are neighbours in the sidebar.
   'Alt+arrow': (page, channel) => page.keyboard.press(channel === to ? 'Alt+ArrowDown' : 'Alt+ArrowUp'),
-  // The dialog gives the focus back as it closes, but the box it came from is gone by then.
-  'Ctrl+K': async (page, channel) => {
-    await page.keyboard.press('ControlOrMeta+k');
-    await expect(page.getByRole('searchbox', { name: 'Jump to channel or DM' })).toBeFocused();
-    await page.keyboard.type(channel);
-    await page.keyboard.press('Enter');
-    await expect(page.locator('void-dialog[open]')).toHaveCount(0);
-  },
 };
 
 async function switchTo(page: Page, how: string, channel: string): Promise<void> {
@@ -105,4 +97,29 @@ for (const [where, open] of Object.entries(mounts)) {
       expect(await drafts(page)).toEqual({ [from]: 'for the first channel', [to]: 'second' });
     });
   }
+
+  // One undo only: in WebKit a further one goes on to the text typed in the dialog and takes the focus there.
+  test(`after Ctrl+K to another channel its box has the focus, and undo takes back what was typed, ${where}`, async ({ page }) => {
+    await open(page);
+    await box(page).click();
+    await page.keyboard.type('for the first channel');
+
+    // The dialog gives the focus back as it closes, but the box it came from is gone by then.
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.getByRole('searchbox', { name: 'Jump to channel or DM' })).toBeFocused();
+    await page.keyboard.type(to);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('void-dialog[open]')).toHaveCount(0);
+    await expect(box(page)).toHaveAttribute('aria-label', `Message #${to}`);
+    await expect(box(page)).toBeFocused();
+    await settle(page);
+
+    await page.keyboard.type('second');
+    await expect(box(page)).toHaveValue('second');
+    await page.keyboard.press(UNDO);
+    await settle(page);
+    expect('second'.startsWith(await box(page).inputValue())).toBe(true);
+    await expect(box(page)).not.toHaveValue('second');
+    await expect(box(page)).toBeFocused();
+  });
 }
