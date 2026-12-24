@@ -34,7 +34,7 @@ pnpm install --frozen-lockfile --prefer-offline
 pnpm --filter @workfort/sharkfin-client build
 # This spec is not in webkitIgnore (playwright.config.ts), so both projects run it.
 for browser in chromium webkit; do
-  CI=true pnpm --filter @workfort/sharkfin-ui test:e2e --project "$browser" no-tts.spec.ts
+  CI=true pnpm --filter @workfort/sharkfin-ui test:e2e --project="$browser" no-tts.spec.ts
 done
 
 step "all smoke checks passed"
