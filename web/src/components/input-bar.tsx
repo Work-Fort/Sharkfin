@@ -312,7 +312,7 @@ export function InputBar(props: InputBarProps) {
 
   /**
    * Puts text in the composer (a channel's draft, a failed send, nothing), only through the element's `value`
-   * and clear(): they fill the textarea at once, and while it has focus Voidable (0.56.2) does so with one
+   * and clear(): they fill the textarea at once, and while it has focus Voidable (0.59.4) does so with one
    * native edit, which undo takes back. Never write the textarea's own `value`: that bypasses the native edit,
    * and undoing after it can crash WebKitGTK while a screen reader or dictation tool runs
    * (https://bugs.webkit.org/show_bug.cgi?id=279313).
