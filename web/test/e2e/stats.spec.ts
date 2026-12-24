@@ -1,0 +1,98 @@
+// The Stats page (#sharkfin#998): opened from the sidebar and by its own path, standalone and in Scope.
+import { test, expect, type Page } from '@playwright/test';
+import { request } from './files';
+import { getConfig, openScopeHost } from './scope-host';
+
+const run = Date.now().toString(36);
+const BUSY = `stats-busy-${run}`;
+let dm: string;
+const tokens = () => getConfig().statsTokens[test.info().project.name]!;
+
+// The server keeps counts for a minute per time zone. A retry seeds again in a new worker, so it asks for another zone.
+const ZONES = ['America/Edmonton', 'Asia/Kathmandu', 'Europe/Oslo', 'Asia/Tokyo', 'America/New_York', 'Australia/Sydney'];
+test.use({ timezoneId: async ({}, use, info) => use(ZONES[info.workerIndex % ZONES.length]) });
+
+test.beforeAll(async () => {
+  const { writer } = tokens();
+  await request('user_list', {}, tokens().reader); // signs the reader up
+  await request('channel_create', { name: BUSY, public: true }, getConfig().adminToken);
+  await request('channel_join', { channel: BUSY }, writer);
+  dm = (await request('dm_open', { username: `stats-reader-${test.info().project.name}` }, writer)).channel;
+  for (let i = 0; i < 40; i++) await request('send_message', { channel: BUSY, body: `busy ${i}` }, writer);
+  for (let i = 0; i < 41; i++) await request('send_message', { channel: dm, body: `direct ${i}` }, writer);
+});
+
+const stats = (page: Page) => page.getByRole('region', { name: 'Message statistics' });
+const statsItem = (page: Page) => page.locator('.sf-sidebar__stats-item:visible');
+
+async function openStandalone(page: Page, path: string, token = tokens().reader) {
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
+  await page.goto(`http://${getConfig().daemonAddr}${path}`);
+}
+
+/** What screen readers get from a chart: its data table. */
+async function chartTotal(page: Page, name: RegExp): Promise<number> {
+  const cells = stats(page).getByRole('table', { name }).locator('tbody td');
+  await expect(cells.first()).toBeAttached();
+  const values = await cells.allTextContents();
+  return values.reduce((sum, v) => sum + (Number(v.replace(/\D/g, '')) || 0), 0);
+}
+
+test('opens from the sidebar, counts messages, and links to a channel', async ({ page }) => {
+  await openStandalone(page, '/?channel=lounge');
+  await expect(page.getByText('Welcome', { exact: false }).first()).toBeVisible();
+  await statsItem(page).click();
+  await expect(page).toHaveURL(/\/stats$/);
+  await expect(statsItem(page)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('void-compose-input')).toHaveCount(0);
+
+  const today = stats(page).locator('void-stat[label="Today"]');
+  await expect(today).toBeVisible();
+  const shown = Number((await today.getAttribute('value'))!.replace(/\D/g, ''));
+  expect(shown).toBeGreaterThanOrEqual(81);
+  for (const name of [/^Messages per day/, /^Messages per hour/, /^Messages from people/]) {
+    expect(await chartTotal(page, name), String(name)).toBeGreaterThanOrEqual(81);
+  }
+  // Direct messages count, but are never listed.
+  await expect(stats(page).getByRole('link', { name: `#${BUSY}` })).toBeVisible();
+  await expect(stats(page).locator(`a[href*="${dm}"]`)).toHaveCount(0);
+
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await expect(stats(page).getByRole('table', { name: 'Messages per day, last 7 days' }).locator('tbody tr')).toHaveCount(7);
+
+  await stats(page).getByRole('link', { name: `#${BUSY}` }).click();
+  await expect(page).toHaveURL(new RegExp(`\\?channel=${BUSY}`));
+  await expect(page.getByText('busy 39')).toBeVisible();
+  await page.goBack();
+  await expect(stats(page)).toBeVisible();
+});
+
+test('opens from its own address, also after a reload', async ({ page }) => {
+  await openStandalone(page, '/stats');
+  await expect(stats(page).getByRole('link', { name: `#${BUSY}` })).toBeVisible();
+  await page.reload();
+  await expect(stats(page).getByRole('link', { name: `#${BUSY}` })).toBeVisible();
+});
+
+test('fits a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openStandalone(page, '/stats');
+  await expect(stats(page).locator('void-stat').first()).toBeVisible();
+  const overflow = await stats(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+for (const scopeVoidable of [false, true]) {
+  test(`works in Scope${scopeVoidable ? ' on the Voidable it ships' : ''}`, async ({ page }) => {
+    const errors = await openScopeHost(page, { scopeVoidable, token: tokens().reader });
+    await statsItem(page).click();
+    await expect(page).toHaveURL(/\/forts\/home\/chat\/stats$/);
+    await expect(stats(page).locator('void-stat[label="Today"]')).toBeVisible();
+    expect(await chartTotal(page, /^Messages per day/)).toBeGreaterThanOrEqual(81);
+    await page.reload();
+    await expect(stats(page).locator('void-stat[label="Today"]')).toBeVisible();
+    await stats(page).getByRole('link', { name: `#${BUSY}` }).click();
+    await expect(page.getByText('busy 39')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

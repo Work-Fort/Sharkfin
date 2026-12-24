@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-import { parseDeepLink, scopeChatBasePath } from './deeplink';
+import { isStatsPath, parseDeepLink, scopeChatBasePath } from './deeplink';
 
 /**
  * One place in Chat that browser Back/Forward can return to: a conversation (optionally a message
- * in it) or the Latest feed. `seq` is the per-channel message number; `messageId` the legacy
+ * in it), the Latest feed or the Stats page. `seq` is the per-channel message number; `messageId` the legacy
  * global id, used only when there is no seq.
  */
 export type NavEntry =
   | { view: 'feed' }
+  | { view: 'stats' }
   | { view: 'channel'; channel: string; seq?: number; messageId?: number };
 
 /** Key under which Chat keeps its entry in `window.history.state`, beside the host's own state. */
@@ -31,7 +32,7 @@ function positiveInt(value: unknown): number | undefined {
 /** Validates an entry read back from history state (it may come from an older build or a host). */
 function normalizeEntry(raw: unknown): NavEntry | null {
   if (!isPlainObject(raw)) return null;
-  if (raw.view === 'feed') return { view: 'feed' };
+  if (raw.view === 'feed' || raw.view === 'stats') return { view: raw.view };
   if (raw.view !== 'channel' || typeof raw.channel !== 'string' || !raw.channel) return null;
   const seq = positiveInt(raw.seq);
   const messageId = seq == null ? positiveInt(raw.messageId) : undefined;
@@ -48,10 +49,13 @@ export function navEntryFromState(state: unknown): NavEntry | null {
   return isPlainObject(state) ? normalizeEntry(state[NAV_STATE_KEY]) : null;
 }
 
-/** The entry a page URL names: `?view=feed`, or a channel (with an optional message) deep link. */
+/** The entry a page URL names: `?view=feed`, `/stats` (or `?view=stats`), or a channel (with an optional message) deep link. */
 export function navEntryFromUrl(loc: Pick<Location, 'pathname' | 'search' | 'hash'>): NavEntry | null {
   const params = new URLSearchParams(loc.search);
-  if (params.get('view') === 'feed' && !params.has('channel')) return { view: 'feed' };
+  if (!params.has('channel')) {
+    if (params.get('view') === 'feed') return { view: 'feed' };
+    if (params.get('view') === 'stats' || isStatsPath(loc.pathname)) return { view: 'stats' };
+  }
   const target = parseDeepLink(`${loc.pathname}${loc.search}${loc.hash}`);
   if (!target?.channel) return null;
   return normalizeEntry({ view: 'channel', ...target });
@@ -60,7 +64,7 @@ export function navEntryFromUrl(loc: Pick<Location, 'pathname' | 'search' | 'has
 export function sameNavEntry(a: NavEntry | null, b: NavEntry | null): boolean {
   if (!a || !b) return a === b;
   if (a.view !== b.view) return false;
-  if (a.view === 'feed' || b.view === 'feed') return true;
+  if (a.view !== 'channel' || b.view !== 'channel') return true;
   return a.channel === b.channel && a.seq === b.seq && a.messageId === b.messageId;
 }
 
@@ -68,7 +72,8 @@ export function sameNavEntry(a: NavEntry | null, b: NavEntry | null): boolean {
  * The page URL for an entry. Under Scope's chat mount (`/forts/<fort>/chat`) only `?channel=` or
  * `?view=feed` is kept (other host params survive): a message link there would be replayed by a
  * reload, so the message lives only in history state. Standalone uses its canonical
- * `/?channel=<ch>[&seq=<n>]` or `/?view=feed` (under `/ui/` when served there).
+ * `/?channel=<ch>[&seq=<n>]` or `/?view=feed` (under `/ui/` when served there). The Stats page is
+ * `/stats` under either; `/ui/` serves files only, so there it is `?view=stats`.
  */
 export function navUrl(entry: NavEntry, loc: Pick<Location, 'pathname' | 'search' | 'hash'>): string {
   const scopeBase = scopeChatBasePath(loc.pathname);
@@ -76,14 +81,16 @@ export function navUrl(entry: NavEntry, loc: Pick<Location, 'pathname' | 'search
     const params = new URLSearchParams(loc.search);
     for (const key of NAV_PARAMS) params.delete(key);
     if (entry.view === 'feed') params.set('view', 'feed');
-    else params.set('channel', entry.channel);
+    else if (entry.view === 'channel') params.set('channel', entry.channel);
     const hash = /^#(?:msg-|message-)?\d+$/i.test(loc.hash) ? '' : loc.hash;
-    return `${scopeBase}?${params.toString()}${hash}`;
+    const search = params.toString();
+    return `${scopeBase}${entry.view === 'stats' ? '/stats' : ''}${search ? `?${search}` : ''}${hash}`;
   }
   const base = loc.pathname.startsWith('/ui/') || loc.pathname === '/ui' ? '/ui/' : '/';
+  if (entry.view === 'stats' && base === '/') return '/stats';
   const params = new URLSearchParams();
-  if (entry.view === 'feed') {
-    params.set('view', 'feed');
+  if (entry.view !== 'channel') {
+    params.set('view', entry.view);
   } else {
     params.set('channel', entry.channel);
     if (entry.seq != null) params.set('seq', String(entry.seq));

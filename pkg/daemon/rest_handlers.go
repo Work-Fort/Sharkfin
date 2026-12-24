@@ -66,6 +66,7 @@ type RESTHandler struct {
 	presence  listenChecker
 	media     *MediaService
 	wake      *wakeStreams
+	stats     *messageStats
 	flow      *flowClient // nil: holding agents is off
 
 	metadataMu   sync.Mutex // serializes identity metadata updates
@@ -87,7 +88,7 @@ func (h *RESTHandler) handles() *handleService {
 }
 
 func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHandler {
-	return &RESTHandler{store: store, hub: hub, bus: bus, wake: newWakeStreams()}
+	return &RESTHandler{store: store, hub: hub, bus: bus, wake: newWakeStreams(), stats: newMessageStats(store)}
 }
 
 // SetPolicy configures an optional hot-reloaded policy for channel ACLs.

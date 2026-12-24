@@ -29,9 +29,10 @@ import { RenameChannelDialog } from './rename-channel-dialog';
 import { ChannelDefaultDialog } from './channel-default-dialog';
 import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
+import { StatsPage } from './stats-page';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
-import { channelLabel } from '../lib/channel-tree';
+import { channelLabel, channelLabelOf } from '../lib/channel-tree';
 import { teamChannelOrder } from '../lib/team-sections';
 import { recentTeams, steppingTo } from '../stores/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
@@ -156,6 +157,9 @@ function ChatContent(props: { route?: string; username?: string }) {
   );
   const feed = (stores as { feed?: FeedStore }).feed;
   const feedActive = () => Boolean(feed) && channels.activeView?.() === 'feed';
+  const statsActive = () => channels.activeView?.() === 'stats';
+  /** A page is shown in place of the conversation. */
+  const pageActive = () => feedActive() || statsActive();
   const readCursors = () =>
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
@@ -237,7 +241,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   }
 
   createEffect(
-    () => [channels.activeChannel(), feedActive()] as const,
+    () => [channels.activeChannel(), channels.activeView?.()] as const,
     () => {
       setInfoMessageId(null);
     },
@@ -378,6 +382,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     goToDeepLink(target, 'push');
   }
 
+  function openPage(view: 'feed' | 'stats') {
+    if (view === 'stats') channels.openStats?.();
+    else channels.openLatestFeed?.();
+  }
+
   /** Back/Forward landed on `entry`: show it without recording a new entry. */
   function restoreNav(entry: NavEntry) {
     navCurrent = entry;
@@ -386,13 +395,13 @@ function ChatContent(props: { route?: string; username?: string }) {
       navBaseline = 'done';
     }
     markDeepLinkConsumed(deepLinkKey(props.route));
-    if (entry.view === 'feed') {
-      if (!feed) return;
+    if (entry.view !== 'channel') {
+      if (entry.view === 'feed' && !feed) return;
       setPendingChannelRef('');
       setPendingMessageTarget(null);
-      // Cancel a message jump still loading so it does not finish behind the feed.
+      // Cancel a message jump still loading so it does not finish behind the page.
       deepLinkLoadSeq++;
-      channels.openLatestFeed?.();
+      openPage(entry.view);
       return;
     }
     if (entry.seq != null || entry.messageId != null) {
@@ -413,9 +422,9 @@ function ChatContent(props: { route?: string; username?: string }) {
       channels.setActiveChannel(resolved);
       return;
     }
-    // Same channel, maybe behind the Latest feed: leave the feed, and still return to the live
+    // Same channel, maybe behind the Latest feed or Stats: leave that page, and still return to the live
     // tail if a message jump detached it (the active channel does not change, so nothing reloads).
-    if (feedActive()) channels.setActiveChannel(resolved);
+    if (pageActive()) channels.setActiveChannel(resolved);
     if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.refresh();
     setSendScrollSeq((n) => n + 1);
   }
@@ -540,8 +549,8 @@ function ChatContent(props: { route?: string; username?: string }) {
         if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open], void-hover-card[open]')) {
           return;
         }
-        // The Latest feed is read-only: Escape there must not mark a hidden channel read.
-        const active = feedActive() ? '' : channels.activeChannel();
+        // The Latest feed and Stats are read-only: Escape there must not mark a hidden channel read.
+        const active = pageActive() ? '' : channels.activeChannel();
         if (active) {
           unreadStore?.markChannelRead?.(active);
           setFocusComposerSeq((n) => n + 1);
@@ -580,17 +589,17 @@ function ChatContent(props: { route?: string; username?: string }) {
         chs: channels.channels(),
         resolved: pending ? resolveChannelRef(pending) : null,
         active: channels.activeChannel(),
-        feed: feedActive(),
+        page: pageActive(),
       };
     },
-    ({ chs, resolved, active, feed }) => {
+    ({ chs, resolved, active, page }) => {
       if (resolved) {
         setPendingChannelRef('');
         setPendingMessageTarget((cur) => (cur ? { ...cur, channel: resolved } : null));
         channels.setActiveChannel(resolved);
         return;
       }
-      if (chs.length > 0 && !active && !feed) {
+      if (chs.length > 0 && !active && !page) {
         // Under Scope, a page URL without ?channel= reopens the conversation last open here.
         const last = underScope() ? loadLastChannel() : null;
         const reopened = last ? resolveChannelRef(last) : null;
@@ -623,17 +632,17 @@ function ChatContent(props: { route?: string; username?: string }) {
       const target = initial
         ? parseDeepLink({ serviceRoute: route, rawRoute: href })
         : (route ? parseDeepLink(route) : null);
-      const feedLink =
-        initial && !target && typeof window !== 'undefined' && navEntryFromUrl(window.location)?.view === 'feed';
-      return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target), feedLink };
+      const linked = initial && !target && typeof window !== 'undefined' ? navEntryFromUrl(window.location)?.view : undefined;
+      const pageLink = linked === 'stats' || (linked === 'feed' && feed) ? linked : undefined;
+      return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target), pageLink };
     },
-    ({ route, initial, key, target, ctx, feedLink }) => {
+    ({ route, initial, key, target, ctx, pageLink }) => {
       if (appliedRoute && appliedRoute.route === route) return;
       appliedRoute = { route };
       if (!(initial && isDeepLinkConsumed(key))) {
         markDeepLinkConsumed(key);
-        if (feedLink && feed) {
-          channels.openLatestFeed?.();
+        if (pageLink) {
+          openPage(pageLink);
         } else {
           applyDeepLink(target, ctx);
           // The entry the reader arrived on (initial) or the host made (a route change).
@@ -661,17 +670,18 @@ function ChatContent(props: { route?: string; username?: string }) {
     { defer: true },
   );
 
-  // A conversation or the Latest feed the reader opens (sidebar, quick switcher, Alt+arrows, a
-  // DM, the feed) is a new history entry. Places already recorded (a link, Back/Forward) match
+  // A conversation, the Latest feed or Stats the reader opens (sidebar, quick switcher, Alt+arrows,
+  // a DM) is a new history entry. Places already recorded (a link, Back/Forward) match
   // navCurrent and are skipped; a channel renamed or removed under the reader rewrites the entry.
   createEffect(
-    () => (feedActive() ? { view: 'feed' as const } : { view: 'channel' as const, channel: channels.activeChannel() }),
+    (): NavEntry =>
+      feedActive() ? { view: 'feed' } : statsActive() ? { view: 'stats' } : { view: 'channel', channel: channels.activeChannel() },
     (place) => {
       if (place.view === 'channel' && !place.channel) return;
       const cur = navCurrent;
-      if (cur && cur.view === place.view && (place.view === 'feed' || (cur.view === 'channel' && cur.channel === place.channel))) return;
-      if (place.view === 'feed') {
-        recordNav({ view: 'feed' }, cur ? 'push' : 'replace');
+      if (cur && cur.view === place.view && (place.view !== 'channel' || (cur.view === 'channel' && cur.channel === place.channel))) return;
+      if (place.view !== 'channel') {
+        recordNav(place, cur ? 'push' : 'replace');
         return;
       }
       if (cur?.view === 'channel') {
@@ -997,7 +1007,21 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   return (
     <>
+      <Show when={statsActive()}>
+        <Show
+          when={canHistory()}
+          fallback={
+            <div class="sf-messages sf-messages--center sf-muted">You don't have permission to view message statistics.</div>
+          }
+        >
+          <StatsPage
+            channelLabel={(name) => channelLabelOf(channels.channels(), name)}
+            onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+          />
+        </Show>
+      </Show>
       <Show when={feedActive()} fallback={
+      <Show when={!statsActive()}>
       <Show
         when={channels.activeChannel()}
         fallback={
@@ -1233,6 +1257,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             </void-button>
           </void-dialog-actions>
         </void-dialog>
+      </Show>
       </Show>
       }>
         <div class="sf-main__header sf-feed__header">

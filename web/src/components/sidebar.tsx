@@ -54,6 +54,9 @@ interface SidebarProps {
   /** True while the Latest feed view is shown (no conversation row is active). */
   latestFeedActive?: boolean;
   onOpenLatestFeed?: () => void;
+  /** True while the Stats page is shown (no conversation row is active). */
+  statsActive?: boolean;
+  onOpenStats?: () => void;
 }
 
 export function ChannelSidebar(props: SidebarProps) {
@@ -87,8 +90,8 @@ export function ChannelSidebar(props: SidebarProps) {
     },
   );
 
-  // The highlighted conversation row; none while the Latest feed is shown.
-  const selectedChannel = () => (props.latestFeedActive ? '' : props.activeChannel);
+  // The highlighted conversation row; none while the Latest feed or Stats is shown.
+  const selectedChannel = () => (props.latestFeedActive || props.statsActive ? '' : props.activeChannel);
 
   // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
   // was in view already, and reading it can move its row far down: the list stays with the user then.
@@ -592,6 +595,24 @@ export function ChannelSidebar(props: SidebarProps) {
             </void-tabs-content>
           </Show>
         </void-tabs>
+
+        <Show when={props.onOpenStats}>
+          <void-list class="sf-sidebar__stats">
+            <void-list-item
+              class="sf-sidebar__feed-item sf-sidebar__stats-item"
+              interactive
+              title="Stats"
+              selected={props.statsActive || undefined}
+              aria-current={props.statsActive ? 'page' : undefined}
+              ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenStats?.() })}
+            >
+              <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 20v-6M12 20V4M20 20v-10" />
+              </svg>
+              <span class="sf-sidebar__feed-label">Stats</span>
+            </void-list-item>
+          </void-list>
+        </Show>
       </void-stack>
     </nav>
   );

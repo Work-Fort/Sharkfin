@@ -68,5 +68,9 @@ export type {
   FeedOptions,
   FeedMessage,
   FeedResult,
+  MessageStats,
+  MessageStatsDays,
+  MessageStatsOptions,
+  MessageStatsTotal,
   ClientOptions,
 } from "./types.js";

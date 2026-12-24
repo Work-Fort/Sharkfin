@@ -266,6 +266,17 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 
 When a mentioned user, handle holder or group can't read the channel, the message is still sent but the response lists those names in `unreadable_mentions` (a group only when none of its members can read it). Only the sender gets the list and it is not stored. WebSocket `send_message` returns the same field, MCP `send_message` adds an `unreadable_mentions:` line, `sharkfin send` prints a warning on stderr (the exit code stays 0), and the web shows a note under the message until reload. Names the sender may not see in the directory are left out, and group members they may not see are not counted.
 
+## Message Statistics (`GET /api/v1/stats/messages`)
+
+The Stats page (`/stats`, at the bottom of the sidebar) shows how many messages were sent. It reads one endpoint, which needs the `history` permission:
+
+`GET /api/v1/stats/messages?days=30&tz=America/Edmonton`
+
+- `days` is 7, 30 (default) or 90 and ends today. `tz` is a time zone name (default `UTC`); days, hours and Monday-based weeks follow it.
+- `totals`, `daily`, `hourly` and `senders` count every message, private channels and direct messages included, and are the same for every caller.
+- `channels` lists the ten busiest channels the caller may read, never direct messages.
+- Counts are kept for up to a minute. No message text is returned.
+
 ## Attachments
 
 Files can be up to the `media_max_upload` server setting (for example `sharkfin admin setting set media_max_upload 100MiB`), or `--media-max-upload` (default `50MiB`) while that is unset.

@@ -205,6 +205,17 @@ type MessageStore interface {
 	GetChannelReadCursors(channelID int64) ([]ReadCursor, error)
 	ListReadCursorsByIdentity(identityID string) ([]IdentityReadCursor, error)
 	GetLatestMessageID(channelID int64) (int64, error)
+	// CountMessages counts the messages of every channel and DM sent from
+	// `from` up to, not including, `to`. A zero time leaves that end open.
+	CountMessages(from, to time.Time) (int64, error)
+	// MessageBuckets counts the messages of every channel and DM sent since a
+	// moment, per quarter of an hour and type of sender. Every time zone's
+	// offset is a multiple of that, so callers can group them into local days
+	// and hours. Quarters without messages are left out.
+	MessageBuckets(since time.Time) ([]MessageBucket, error)
+	// CountMessagesByChannel counts the messages sent since a moment per
+	// channel ID, without DMs and channels that have none.
+	CountMessagesByChannel(since time.Time) (map[int64]int64, error)
 }
 
 type SessionStore interface {

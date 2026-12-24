@@ -168,7 +168,7 @@ func TestUIRootAndAssetsEmbeddedFS(t *testing.T) {
 		t.Fatalf("GET /channels/sharkfin Cache-Control = %q, want no-cache", cc)
 	}
 
-	for _, path := range []string{"/c/sharkfin", "/c/sharkfin/42"} {
+	for _, path := range []string{"/c/sharkfin", "/c/sharkfin/42", "/stats"} {
 		req = httptest.NewRequest("GET", path, nil)
 		rec = httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

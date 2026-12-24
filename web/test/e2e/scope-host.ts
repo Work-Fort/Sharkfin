@@ -23,6 +23,7 @@ interface Config {
   askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
   docTokens: Record<string, { reader: string; poster: string }>;
   videoTokens: Record<string, { reader: string; poster: string }>;
+  statsTokens: Record<string, { reader: string; writer: string }>;
 }
 
 const FORT = 'home';
