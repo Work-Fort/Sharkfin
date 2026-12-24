@@ -138,7 +138,9 @@ describe('QuickSwitcher', () => {
     expect(names).toEqual(['e-mention', 'd-starred', 'c-unread', 'b-joined', 'a-unjoined']);
     const stars = el.querySelectorAll('.sf-star--on');
     expect(stars).toHaveLength(1);
-    // WebKitGTK can crash on a non-Latin-1 glyph with role="img" (https://bugs.webkit.org/show_bug.cgi?id=279313).
+    // The sidebar's drawn star, not a text glyph.
+    expect(stars[0].tagName.toLowerCase()).toBe('svg');
+    expect(stars[0].closest('void-list-item')!.textContent).not.toContain('★');
     expect(stars[0].getAttribute('aria-hidden')).toBe('true');
     expect(stars[0].hasAttribute('role')).toBe(false);
     const labels = Array.from(el.querySelectorAll('.sf-visually-hidden'));
