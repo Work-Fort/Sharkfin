@@ -159,6 +159,47 @@ func ExportData(s domain.Store) (*Backup, error) {
 		}
 	}
 
+	// --- Public share links ---
+	links, err := s.ListMediaShareLinks()
+	if err != nil {
+		return nil, fmt.Errorf("list share links: %w", err)
+	}
+	for _, l := range links {
+		a, err := s.GetAttachment(l.AttachmentID)
+		if err != nil {
+			return nil, fmt.Errorf("shared attachment %s: %w", l.AttachmentID, err)
+		}
+		ba := BackupAttachment{
+			ID:          a.ID,
+			Uploader:    usernameByID[a.UploaderIdentityID],
+			Channel:     channelNameByID[a.ChannelID],
+			Position:    a.Position,
+			Backend:     a.Backend,
+			ObjectKey:   a.ObjectKey,
+			Filename:    a.Filename,
+			ContentType: a.ContentType,
+			SizeBytes:   a.SizeBytes,
+			SHA256:      a.SHA256,
+			Width:       a.Width,
+			Height:      a.Height,
+			DurationMS:  a.DurationMS,
+			CreatedAt:   a.CreatedAt,
+			AttachedAt:  a.AttachedAt,
+		}
+		if a.MessageID != nil {
+			ba.MessageID = dbIDToExportID[*a.MessageID]
+		}
+		b.MediaShareLinks = append(b.MediaShareLinks, BackupMediaShareLink{
+			Token:      l.Token,
+			Attachment: ba,
+			CreatedBy:  usernameByID[l.CreatedBy],
+			CreatedAt:  l.CreatedAt,
+			ExpiresAt:  l.ExpiresAt,
+			RevokedAt:  l.RevokedAt,
+			RevokedBy:  usernameByID[l.RevokedBy],
+		})
+	}
+
 	// --- Roles ---
 	roles, err := s.ListRoles()
 	if err != nil {

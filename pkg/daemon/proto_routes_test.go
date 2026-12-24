@@ -133,6 +133,9 @@ var clientCalls = strings.Fields(`
 	POST /api/v1/handles/{slug}/release
 	DELETE /api/v1/channels/{channel}/attachments/{id}
 	GET /api/v1/attachments/{id}
+	GET /api/v1/attachments/{id}/share
+	POST /api/v1/attachments/{id}/share
+	DELETE /api/v1/attachments/{id}/share
 	GET /api/v1/agent-holds
 	POST /api/v1/agent-holds
 	POST /api/v1/agent-holds/{id}/release

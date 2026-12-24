@@ -53,7 +53,7 @@ export function StatsPage(props: StatsPageProps) {
   );
 
   const chart = (name: string, values: number[], labels: string[]) => ({ series: [{ name, values }], labels });
-  /** Voidable draws every label, so the style sheet hides those that would overlap; the chart's data table keeps all. */
+  /** Only for a Scope whose Voidable is older than 0.61: its charts draw every label, so the style sheet hides those that would overlap. */
   const labelStep = (s: MessageStats) => (s.days > 30 ? '15' : s.days > 7 ? '5' : undefined);
   const dates = (s: MessageStats) => s.daily.map((d) => formatCalendarDate(d.date));
 

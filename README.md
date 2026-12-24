@@ -121,7 +121,7 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 - **Channel team**: `sharkfin channel team <channel> <slug>|none`, `PATCH /api/v1/channels/{channel}` with `{"team": "<slug>"}` (`""` for none), WS / MCP `channel_set_team`, or the optional `team` when creating a channel. **The team is for grouping only and never gives or removes access**; that stays with the policy (including its `team:<slug>` entries), roles and membership. Needs the `set_channel_team` permission (admins have it) and policy `manage` on the channel. Sub-channels always have their parent's team (`400` if set on one); archived channels return `409`, unknown teams `400`, and setting a team without a usable [Hive team list](#hive-teams---hive-url) `503`. Clearing always works. Channel lists and `GET /api/v1/channels/{channel}` carry `team: {id, slug, name}`; it is left out when the channel has none, Hive no longer has the team, or the caller is limited by the policy's `directory` and not in it. Readers of the channel get `channel.updated`. The WS `capabilities` reply lists the caller's own `teams`.
 - **API keys (`/api/v1/api-keys`)**: `POST` `{name, principal, scopes, expires_at?}`, `GET ?principal=` and `DELETE /{id}`, requiring `manage_roles`. Scopes are added to the key's policy groups (they do not restrict it), so callers other than `super_admin` may only grant `agent-build` and may not manage administrators' keys.
 - **Prefix principals**: policy group members and channel rules accept a trailing `*` after a prefix (`local-worker-*`), matched against usernames.
-- **HuJSON Policy Engine (`--policy-file`)**: Default-deny per-channel `read` / `write` / `manage` rules using glob/UUID patterns and group mappings. Public channels with no explicit channel-specific rule default to `read` / `write` for standard workspace groups (`admin`, `human`, `agent-operations`, `agent-build`, customizable via optional `public_channels`), while restricted groups (e.g. `test-devices`, sandboxes), private channels, `manage`, and explicitly ruled channels stay default-deny. Hot-reloads on parent-directory changes (`fsnotify`) and `SIGHUP`. Validate policy & assertion suites offline with:
+- **HuJSON Policy Engine (`--policy-file`)**: Default-deny per-channel `read` / `write` / `share` / `manage` rules (`share` allows [public links](#public-links) to files; `manage` includes it) using glob/UUID patterns and group mappings. Public channels with no explicit channel-specific rule default to `read` / `write` for standard workspace groups (`admin`, `human`, `agent-operations`, `agent-build`, customizable via optional `public_channels`), while restricted groups (e.g. `test-devices`, sandboxes), private channels, `manage`, and explicitly ruled channels stay default-deny. Hot-reloads on parent-directory changes (`fsnotify`) and `SIGHUP`. Validate policy & assertion suites offline with:
 
 ```bash
 sharkfin policy check policy.hujson [policy-tests.hujson]
@@ -238,7 +238,7 @@ With `--flow-url`, people can stop a running agent from its hover card (**Interr
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `manage` rules, in `public_channels`, `dms` and `directory`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `dms` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -286,6 +286,24 @@ Files can be up to the `media_max_upload` server setting (for example `sharkfin 
 - **Disk space:** each upload is written to the temp directory (`$TMPDIR`, or `/tmp`) before it is stored. Leave room there for the largest upload times the number of simultaneous uploads: with a 500 MiB limit, 10 uploads at once need about 5 GiB. Avoid a RAM-backed `tmpfs`, where those files use memory. The `fs` backend writes its own copy under `--media-dir` before the temp file is removed.
 - **Look up by ID:** `GET /api/v1/attachments/{id}` returns an `att_...` attachment's `filename`, `content_type`, `size_bytes`, `width`/`height`/`duration_ms`, `inline`, `status`, `channel`/`channel_uuid` and a fresh signed `url` with `url_expires_at` (query `disposition=inline|attachment`, `proxy=true` for the daemon's `/media` route). Callers who can't read it (your own pending uploads, or attached files in channels you can read) get `404`, like unknown IDs. Go client: `RESTClient.GetAttachment`.
 - **Time limits:** an upload, including the copy to storage, gets 15 minutes plus the time its size takes at 1 Mbit/s, up to 2 hours (about 85 minutes for 500 MiB). Downloads through `sharkfind` get the same, but at least 1 hour. A reverse proxy in front needs body-size and timeout limits to match.
+
+### Public links
+
+A public link lets anyone fetch one attachment without signing in, until it expires (5 minutes to 90 days) or is revoked.
+
+- **Make, copy and revoke:** **Public link** on a file or in the large view, or:
+
+  ```sh
+  sharkfin attachment share <att_id> [--ttl 24h] [--replace]
+  sharkfin attachment share-get <att_id>
+  sharkfin attachment share-revoke <att_id>
+  ```
+
+- **REST:** `GET`, `POST` (`{"ttl_seconds": 300..7776000, "replace": false}`) and `DELETE /api/v1/attachments/{id}/share`. `GET` returns `active`, `can_share` and, for an active link, `token`, `url`, `expires_at` and `created_at`. An attachment has at most one active link: `POST` answers `409` with the existing one unless `replace` is `true`, which revokes it.
+- **Who:** with an active policy, whoever has `share` or `manage` on the channel (`{"channel": "releases", "share": ["team:core"]}`); without one, the `share_media` permission (admins have it). They must be able to read the channel. Everyone who can read the channel sees an active link and can copy it.
+- **`GET /s/{token}`** needs no sign-in. With the `s3` backend it redirects to a presigned URL that works for at most 5 minutes; with `fs` or `--media-s3-proxy` the daemon streams the file, with Range support. Images, video and audio open in the browser (`?download=1` saves them); other files download. After a revocation, a presigned URL that was already handed out works until its own 5 minutes are over. Expired, revoked and unknown links all answer `404`.
+- **Address:** links start with the `public_share_url` server setting (`sharkfin admin setting set public_share_url https://chat.example.com`), else `--public-share-url`, else the address the request came to. A reverse proxy must let `/s/` through without a login.
+- **Record:** links stay in the database (`media_share_links`) after they expired or were revoked, with who made and who revoked them, and are part of backups. A backup of the database therefore contains the links that still work.
 
 ## Agents and Bots
 

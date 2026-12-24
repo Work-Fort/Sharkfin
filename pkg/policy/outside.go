@@ -87,7 +87,8 @@ func (p *Policy) withoutOutsiders(outside []OutsidePrefixes) (*Policy, []string)
 	}
 	cp.Channels = slices.Clone(p.Channels)
 	for i, r := range cp.Channels {
-		cp.Channels[i].Read, cp.Channels[i].Write, cp.Channels[i].Manage = strip(r.Read), strip(r.Write), strip(r.Manage)
+		cp.Channels[i].Read, cp.Channels[i].Write = strip(r.Read), strip(r.Write)
+		cp.Channels[i].Share, cp.Channels[i].Manage = strip(r.Share), strip(r.Manage)
 	}
 	if r := p.PublicChannels; r != nil {
 		cp.PublicChannels = &PublicChannelRule{Read: strip(r.Read), Write: strip(r.Write)}

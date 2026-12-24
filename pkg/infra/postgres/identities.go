@@ -265,6 +265,7 @@ func (s *Store) WipeAll() error {
 	tables := []string{
 		"mention_group_members",
 		"mention_groups",
+		"media_share_links",
 		"attachments",
 		"message_reactions",
 		"message_mentions",

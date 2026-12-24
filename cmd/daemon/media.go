@@ -28,6 +28,7 @@ var mediaFlags = []struct {
 	{"media-image-url-ttl", "15m", "Lifetime of signed URLs for images"},
 	{"media-av-url-ttl", "1h", "Lifetime of signed URLs for audio, video and other (non-image) files"},
 	{"media-pending-ttl", "24h", "How long unsent uploads are kept before cleanup"},
+	{"public-share-url", "", "Base URL of public share links, such as https://chat.example.com (empty for the address the request came to); the public_share_url server setting overrides it"},
 	{"media-s3-endpoint", "", "S3-compatible endpoint URL (empty for AWS)"},
 	{"media-s3-region", "us-east-1", "S3 region"},
 	{"media-s3-bucket", "", "S3 bucket for media"},
@@ -82,11 +83,16 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 		}
 		durations[name] = d
 	}
+	shareURL, err := pkgdaemon.NormalizePublicShareURL(v.GetString("public-share-url"))
+	if err != nil {
+		return nil, fmt.Errorf("--public-share-url: %w", err)
+	}
 	cfg := &pkgdaemon.MediaConfig{
-		MaxUpload:  maxUpload,
-		ImageTTL:   durations["media-image-url-ttl"],
-		AVTTL:      durations["media-av-url-ttl"],
-		PendingTTL: durations["media-pending-ttl"],
+		PublicShareURL: shareURL,
+		MaxUpload:      maxUpload,
+		ImageTTL:       durations["media-image-url-ttl"],
+		AVTTL:          durations["media-av-url-ttl"],
+		PendingTTL:     durations["media-pending-ttl"],
 	}
 
 	switch backend := strings.ToLower(strings.TrimSpace(v.GetString("media-backend"))); backend {

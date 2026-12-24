@@ -59,7 +59,7 @@ func (p *Policy) TeamRefs() []string {
 	}
 	var lists [][]string
 	for _, r := range p.Channels {
-		lists = append(lists, r.Read, r.Write, r.Manage)
+		lists = append(lists, r.Read, r.Write, r.Share, r.Manage)
 	}
 	if p.PublicChannels != nil {
 		lists = append(lists, p.PublicChannels.Read, p.PublicChannels.Write)
@@ -120,12 +120,14 @@ var defaultPublicChannelGroups = []string{
 // prefix such as "local-worker-*" matched against the username only. A bare "*"
 // means everyone and is valid in channel and public_channels rules only.
 
-// ChannelRule grants read, write, or manage access for channels matching a glob pattern.
+// ChannelRule grants read, write, share, or manage access for channels matching a glob pattern.
 type ChannelRule struct {
 	Channel string   `json:"channel"`
 	Read    []string `json:"read,omitempty"`
 	Write   []string `json:"write,omitempty"`
-	Manage  []string `json:"manage,omitempty"`
+	// Share allows public share links for the channel's files. Manage implies it.
+	Share  []string `json:"share,omitempty"`
+	Manage []string `json:"manage,omitempty"`
 }
 
 // Parse parses and validates a HuJSON or JSON policy document.
@@ -315,7 +317,7 @@ func (p *Policy) validatePrincipals() error {
 	}
 	for i, rule := range p.Channels {
 		where := fmt.Sprintf("channel rule %d (%q)", i, rule.Channel)
-		for _, list := range [][]string{rule.Read, rule.Write, rule.Manage} {
+		for _, list := range [][]string{rule.Read, rule.Write, rule.Share, rule.Manage} {
 			if err := check(where, list); err != nil {
 				return err
 			}
@@ -421,14 +423,14 @@ func IsUUID(s string) bool {
 }
 
 // CanChannel reports whether the caller is allowed to perform action ("read",
-// "write", or "manage") on channelRef (either a channel UUID or name).
+// "write", "share", or "manage") on channelRef (either a channel UUID or name).
 // Default is deny if no rule matches.
 func (p *Policy) CanChannel(subject, username string, tokenGroups []string, channelRef, action string) bool {
 	return p.CanChannelRef(subject, username, tokenGroups, channelRef, channelRef, action)
 }
 
 // CanChannelRef reports whether the caller is allowed to perform action ("read",
-// "write", or "manage") on a channel identified by immutable channelUUID and/or
+// "write", "share", or "manage") on a channel identified by immutable channelUUID and/or
 // mutable channelName. Default is deny if no rule matches.
 //
 // Matching precedence per rule:
@@ -459,6 +461,8 @@ func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, c
 			principals = rule.Read
 		case "write":
 			principals = rule.Write
+		case "share":
+			principals = slices.Concat(rule.Share, rule.Manage)
 		case "manage":
 			principals = rule.Manage
 		default:
@@ -490,7 +494,7 @@ func (p *Policy) HasExplicitChannelRule(channelUUID, channelName string) bool {
 }
 
 // CanChannelAccess reports whether the caller is allowed to perform action ("read",
-// "write", or "manage") on a channel, factoring in public-channel fallback for
+// "write", "share", or "manage") on a channel, factoring in public-channel fallback for
 // channels not governed by an explicit channel-specific (non-"*") policy rule.
 func (p *Policy) CanChannelAccess(subject, username string, tokenGroups []string, channelUUID, channelName string, isPublic bool, action string) bool {
 	if p == nil {
@@ -625,6 +629,7 @@ func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bo
 	for _, rule := range p.Channels {
 		if p.matchesPrincipal(rule.Read, subject, username, emptyGroups) ||
 			p.matchesPrincipal(rule.Write, subject, username, emptyGroups) ||
+			p.matchesPrincipal(rule.Share, subject, username, emptyGroups) ||
 			p.matchesPrincipal(rule.Manage, subject, username, emptyGroups) {
 			return true
 		}

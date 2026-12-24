@@ -95,7 +95,7 @@ func newSettingsGetTool() mcp.Tool {
 func newSettingsSetTool() mcp.Tool {
 	return mcp.NewTool("settings_set",
 		mcp.WithDescription("Change one server setting, without a restart. An empty value returns to the server's startup value. Needs the manage_roles permission."),
-		mcp.WithString("key", mcp.Required(), mcp.Description("Setting name, such as media_max_upload (for example 100MiB), session_ttl, presence_timeout or alertmanager_channel")),
+		mcp.WithString("key", mcp.Required(), mcp.Description("Setting name, such as media_max_upload (for example 100MiB), session_ttl, presence_timeout, alertmanager_channel or public_share_url")),
 		mcp.WithString("value", mcp.Required(), mcp.Description("New value, or an empty string for the startup value")),
 	)
 }

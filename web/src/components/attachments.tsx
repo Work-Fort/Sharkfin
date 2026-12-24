@@ -10,6 +10,7 @@ import { trackPlayer } from '../lib/media-remote';
 import { poolVideo, type VideoSlot } from '../lib/video-pool';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
+import type { AttachmentShares } from '../stores/attachment-shares';
 import { IdentityBadge } from './identity-badge';
 import type { RenderCode, RenderText } from './markdown-content';
 
@@ -31,6 +32,26 @@ const MAX_REFRESHES = 3;
 interface FileProps {
   attachment: Attachment;
   refreshLink?: RefreshLink;
+  /** Public links; without it none are offered. */
+  shares?: AttachmentShares;
+}
+
+/** Opens the dialog of a file's public link, for those who may make one and wherever there is one to copy. */
+function ShareButton(props: Pick<FileProps, 'attachment' | 'shares'>) {
+  return (
+    <Show when={props.shares?.offered(props.attachment.id)}>
+      <void-button
+        size="sm"
+        class="sf-share-button"
+        variant="outline"
+        aria-haspopup="dialog"
+        aria-label={`Public link for ${props.attachment.filename}`}
+        ref={voidEvents('void-button', { 'void-click': () => props.shares?.open(props.attachment) })}
+      >
+        Public link
+      </void-button>
+    </Show>
+  );
 }
 
 /**
@@ -261,7 +282,7 @@ interface DocumentFileProps extends FileProps {
 }
 
 /** The header of the large view of a document: who sent it, and the file; without a sender, the file alone. */
-function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'image' | 'lightbox' }) {
+function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'image' | 'lightbox'; action?: () => JSX.Element }) {
   return (
     <Show
       when={props.sender}
@@ -270,10 +291,11 @@ function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'ima
           <span class="sf-viewer-header__who">
             <span class="sf-viewer-header__file sf-viewer-header__file--title">{props.file}</span>
           </span>
+          {props.action?.()}
         </Dynamic>
       }
     >
-      {(sender) => <ViewerHeader sender={sender()} file={props.file} part={props.part} />}
+      {(sender) => <ViewerHeader sender={sender()} file={props.file} part={props.part} action={props.action} />}
     </Show>
   );
 }
@@ -349,6 +371,7 @@ function DocumentFile(props: DocumentFileProps) {
     saveFile(link.url, props.attachment.filename, lightbox?.querySelector('void-lightbox-content') ?? box);
   }
 
+  const shareInViewer = () => <ShareButton attachment={props.attachment} shares={props.shares} />;
   const viewButton = (
     <void-button
       ref={[
@@ -403,7 +426,7 @@ function DocumentFile(props: DocumentFileProps) {
               download-src={props.gallery!.downloadLink?.url ?? ''}
             >
               <void-lightbox-trigger>{viewButton}</void-lightbox-trigger>
-              <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" />
+              <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" action={shareInViewer} />
               <void-lightbox-content
                 class="sf-doc-lightbox"
                 ref={domEvent('click', (e) => {
@@ -439,6 +462,7 @@ function DocumentFile(props: DocumentFileProps) {
         >
           Download
         </void-button>
+        <ShareButton attachment={props.attachment} shares={props.shares} />
       </div>
       <Show when={open() && viewer()}>
         {(m) => (
@@ -488,7 +512,13 @@ export interface ViewerSender {
 }
 
 /** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
-export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?: 'image' | 'lightbox' | 'player' }) {
+export function ViewerHeader(props: {
+  sender: ViewerSender;
+  file?: string;
+  part?: 'image' | 'lightbox' | 'player';
+  /** A control for the file, beside who sent it. */
+  action?: () => JSX.Element;
+}) {
   const when = () => {
     const day = formatDateLabel(props.sender.sentAt);
     const time = formatTime(props.sender.sentAt);
@@ -510,6 +540,7 @@ export function ViewerHeader(props: { sender: ViewerSender; file?: string; part?
           <span class="sf-viewer-header__file">{props.file}</span>
         </Show>
       </span>
+      {props.action?.()}
     </Dynamic>
   );
 }
@@ -604,7 +635,13 @@ function ImageAttachment(props: ImageProps) {
           src={state.link().url}
         />
         {/* With the file's name, as a document's: the bar stays where it is while the gallery is browsed. */}
-        <Show when={props.sender}>{(sender) => <ViewerHeader sender={sender()} file={props.attachment.filename} />}</Show>
+        <Show when={props.sender}>{(sender) => (
+          <ViewerHeader
+            sender={sender()}
+            file={props.attachment.filename}
+            action={() => <ShareButton attachment={props.attachment} shares={props.shares} />}
+          />
+        )}</Show>
         <Show when={props.caption || props.actions}>
           <void-image-caption class="sf-viewer-caption">
             <ViewerCaption caption={props.caption} actions={props.actions} />
@@ -1095,6 +1132,7 @@ export function PlayerAttachment(props: PlayerProps) {
     } else if (time !== undefined && Number.isFinite(time)) media.currentTime = time;
   }
 
+  const shareInViewer = () => <ShareButton attachment={props.attachment} shares={props.shares} />;
   const expand = () => (
     <void-lightbox
       ref={[
@@ -1122,7 +1160,7 @@ export function PlayerAttachment(props: PlayerProps) {
           Expand
         </void-button>
       </void-lightbox-trigger>
-      <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" />
+      <DocumentHeader sender={props.sender} file={props.attachment.filename} part="lightbox" action={shareInViewer} />
       <void-lightbox-content class="sf-video-lightbox">
         <Show when={shown()}>
           <GalleryVideo
@@ -1225,6 +1263,7 @@ export function PlayerAttachment(props: PlayerProps) {
               >
                 Download
               </void-button>
+              <ShareButton attachment={props.attachment} shares={props.shares} />
             </span>
             <Show when={error()}>
               <span class="sf-media-player__error" role="status">
@@ -1318,6 +1357,7 @@ interface MessageAttachmentsProps {
   attachments: Attachment[];
   group: string;
   refreshLink?: RefreshLink;
+  shares?: AttachmentShares;
   /** Shown above an image in the large view. */
   sender?: ViewerSender;
   /** The message text, shown below an image in the large view. */
@@ -1358,6 +1398,16 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
   const downloads = createDownloadLinks(galleryIds, galleryOpen, props.refreshLink);
   const caption = () => props.caption?.trim() || undefined;
 
+  /** Finds out which of the files have a public link or may get one, once a reader turns to them. */
+  const lookAtShares = () => props.shares?.look(props.attachments.map((a) => a.id));
+  // Without a pointer that hovers, or in the viewer, there is no such moment before the action is wanted.
+  onSettled(() => {
+    if (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) lookAtShares();
+  });
+  createEffect(galleryOpen, (isOpen) => {
+    if (isOpen) lookAtShares();
+  });
+
   /**
    * Download in the lightbox: the browser's is cancelled, and the file is saved under its own name from a link that
    * works now, fetched if the one shown hasn't come yet or has expired. Without that it would open the file in a new
@@ -1381,6 +1431,8 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
       <div
         ref={files}
         class={props.attachments.length > 1 ? 'sf-msg__files sf-msg__files--several' : 'sf-msg__files'}
+        onPointerOver={lookAtShares}
+        onFocusIn={lookAtShares}
       >
         <For each={[...byId().keys()]}>
           {(id) => {
@@ -1389,13 +1441,23 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
             // Without a link (media turned off since) there is nothing to show but the file's name.
             const kind = createMemo(() => (attachment().url ? attachmentKind(attachment()) : 'file'));
             return (
-              <Switch fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
+              <Switch
+                fallback={
+                  <Show when={props.shares} fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
+                    <div class="sf-file-row">
+                      <FileDownload attachment={attachment()} refreshLink={props.refreshLink} />
+                      <ShareButton attachment={attachment()} shares={props.shares} />
+                    </div>
+                  </Show>
+                }
+              >
                 <Match when={kind() === 'file' && viewableKind(attachment())}>
                   {(doc) => (
                     <DocumentFile
                       attachment={attachment()}
                       kind={doc()}
                       refreshLink={props.refreshLink}
+                      shares={props.shares}
                       sender={props.sender}
                       renderText={props.renderText}
                       renderCode={props.renderCode}
@@ -1408,6 +1470,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                   <ImageAttachment
                     attachment={attachment()}
                     refreshLink={props.refreshLink}
+                    shares={props.shares}
                     group={props.group}
                     galleryOpen={galleryOpen()}
                     onGalleryOpen={setGalleryOpen}
@@ -1422,13 +1485,14 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                     kind="video"
                     attachment={attachment()}
                     refreshLink={props.refreshLink}
+                    shares={props.shares}
                     gallery={galleryFor(id)}
                     sender={props.sender}
                     caption={caption()}
                   />
                 </Match>
                 <Match when={kind() === 'audio'}>
-                  <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} />
+                  <PlayerAttachment kind="audio" attachment={attachment()} refreshLink={props.refreshLink} shares={props.shares} />
                 </Match>
               </Switch>
             );

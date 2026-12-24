@@ -30,6 +30,7 @@ import { ChannelDefaultDialog } from './channel-default-dialog';
 import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { StatsPage } from './stats-page';
+import { ShareLinkDialog } from './share-link-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
 import { channelLabel, channelLabelOf } from '../lib/channel-tree';
@@ -1100,6 +1101,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 onToggleChecklist={(messages as { toggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown> }).toggleChecklist}
                 currentUserType={usersByName().get(activeUsername())?.type}
                 refreshLink={stores.attachmentLinks?.refresh}
+                shares={stores.attachmentShares}
                 readCursors={readCursors()}
                 currentUsername={activeUsername()}
                 highlightMessageId={highlightMessageId()}
@@ -1329,6 +1331,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   currentUserType={usersByName().get(activeUsername())?.type}
                   currentUsername={activeUsername()}
                   refreshLink={stores.attachmentLinks?.refresh}
+                  shares={stores.attachmentShares}
                   hasMore={feed!.hasMore()}
                   loadingOlder={feed!.loadingOlder()}
                   onLoadOlder={feed!.loadOlder}
@@ -1346,6 +1349,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           </Show>
         </div>
       </Show>
+        <Show when={stores.attachmentShares}>{(shares) => <ShareLinkDialog shares={shares()} />}</Show>
         <QuickSwitcher
           open={switcherOpen()}
           channels={channels.channels()}
