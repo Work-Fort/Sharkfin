@@ -57,6 +57,29 @@ export function ensureSessionIdentity(): Promise<string> {
   return request;
 }
 
+/** Asks the server again who is signed in; '' if it can't tell. Leaves the cached identity alone. */
+export async function fetchSessionUsername(): Promise<string> {
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/session`, { credentials: 'same-origin' });
+  if (!res.ok) return '';
+  return ((await res.json()) as SessionResponse).identity?.username ?? '';
+}
+
+/**
+ * Why Chat could not connect: the server can't be reached, or it doesn't know who we are. A WebSocket
+ * gives no reason itself.
+ */
+export async function connectionProblem(): Promise<'offline' | 'signed-out'> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/session`, { credentials: 'same-origin' });
+    if (res.status >= 500) return 'offline';
+    if (!res.ok) return 'signed-out';
+    return ((await res.json()) as SessionResponse).identity?.username ? 'offline' : 'signed-out';
+  } catch (err) {
+    // fetch rejects with a TypeError when the network fails.
+    return err instanceof TypeError ? 'offline' : 'signed-out';
+  }
+}
+
 /** Forget the cached identity (sign-out, store reset, tests). */
 export function resetSessionIdentity(): void {
   generation++;

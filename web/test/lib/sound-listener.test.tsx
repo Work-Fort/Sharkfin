@@ -56,6 +56,7 @@ vi.mock('../../src/stores', () => ({
   loading: () => false,
   currentUsername: () => storeUser(),
   setCurrentUsername: (u: string) => setStoreUser(u),
+  connectionState: () => 'connected',
   getStores: () => ({
     channels: {
       channels: channelList,

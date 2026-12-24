@@ -688,6 +688,14 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 // maxIdempotencyKeyBytes caps idempotency_key on message sends.
 const maxIdempotencyKeyBytes = 255
 
+// validateIdempotencyKey checks a send's optional idempotency key.
+func validateIdempotencyKey(k *string) error {
+	if k != nil && (*k == "" || len(*k) > maxIdempotencyKeyBytes || strings.ContainsRune(*k, 0)) {
+		return fmt.Errorf("idempotency_key must be 1 to %d bytes without NUL", maxIdempotencyKeyBytes)
+	}
+	return nil
+}
+
 func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
@@ -745,8 +753,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if k := req.IdempotencyKey; k != nil && (*k == "" || len(*k) > maxIdempotencyKeyBytes || strings.ContainsRune(*k, 0)) {
-		http.Error(w, fmt.Sprintf("idempotency_key must be 1 to %d bytes without NUL", maxIdempotencyKeyBytes), http.StatusBadRequest)
+	if err := validateIdempotencyKey(req.IdempotencyKey); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	// mentions, when present, replaces parsing mentions from the body. A null

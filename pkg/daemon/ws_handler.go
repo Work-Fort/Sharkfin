@@ -818,6 +818,19 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, socketDecodeError(err))
 		return
 	}
+	// idempotencyKey makes a repeated send return the first message. Proto's
+	// SocketSendMessageRequest doesn't have it yet.
+	var idempotencyKey *string
+	if raw := rawMember(members, "idempotency_key"); raw != nil {
+		if err := json.Unmarshal(raw, &idempotencyKey); err != nil {
+			sendError(sendCh, ref, `invalid arguments: "idempotency_key" has the wrong type`)
+			return
+		}
+	}
+	if err := validateIdempotencyKey(idempotencyKey); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	if d.Body == "" && len(d.AttachmentIds) == 0 {
 		sendError(sendCh, ref, "body or attachment_ids is required")
 		return
@@ -897,19 +910,22 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	sent, err := h.store.SendMessageOnce(domain.NewMessage{
 		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadId,
 		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIds,
-		Card: newCardFor(h.store, metadata, sender),
+		Card: newCardFor(h.store, metadata, sender), IdempotencyKey: idempotencyKey,
 	})
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 	msgID, msgSeq := sent.ID, sent.Seq
-	attachments := orderedAttachments(h.store, d.AttachmentIds)
 
 	mentionNames := mentionCandidates(d.Body)
 	reply := &sharkfinv1.SendMessageResponse{Id: msgID, Seq: msgSeq, Channel: ch.Name}
 	reply.UnreadableMentions = h.handles().unreadableMentions(view, sender, ch, mentionNames)
 	sendReply(sendCh, ref, true, reply)
+	if sent.Duplicate {
+		return // broadcast when it was first sent
+	}
+	attachments := orderedAttachments(h.store, d.AttachmentIds)
 
 	// Broadcast to other WS clients
 	msg := domain.Message{

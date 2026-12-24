@@ -10,6 +10,7 @@ vi.mock('../src/lib/session-identity', () => ({
 }));
 vi.mock('../src/stores', () => ({
   getStores: () => ({}),
+  connectionState: () => 'connected',
   loading: () => true,
   setCurrentUsername: () => {},
 }));

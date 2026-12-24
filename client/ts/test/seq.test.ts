@@ -81,6 +81,20 @@ describe("per-channel message seq", () => {
     });
   });
 
+  it("sendMessageResult sends idempotency_key only when given", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const url = await startServer((req) => (seen.push(req.d ?? {}), { id: 9, seq: 2 }));
+    const c = await connect(url);
+    await expect(c.sendMessageResult("general", "hi", { idempotencyKey: "k1" })).resolves.toEqual({ id: 9, seq: 2 });
+    await c.sendMessage("general", "hi", { idempotencyKey: "k2" });
+    await c.sendMessage("general", "hi");
+    expect(seen).toEqual([
+      { channel: "general", body: "hi", idempotency_key: "k1" },
+      { channel: "general", body: "hi", idempotency_key: "k2" },
+      { channel: "general", body: "hi" },
+    ]);
+  });
+
   it("history sends before_seq / after_seq and surfaces seq on messages", async () => {
     const seen: Record<string, unknown>[] = [];
     const url = await startServer((req) => {
@@ -182,4 +196,18 @@ describe("per-channel message seq", () => {
     expect((err as SharkfinError).status).toBe(404);
     expect(paths).toEqual(["GET /api/v1/channels/my%20chan/messages/12", "GET /api/v1/channels/my%20chan/messages/13"]);
   });
+});
+
+describe("connecting", () => {
+  it("fails when the socket closes before it opens, without an error event", async () => {
+    class ClosingSocket extends EventTarget {
+      constructor() {
+        super();
+        queueMicrotask(() => this.dispatchEvent(new Event("close")));
+      }
+      close() {}
+    }
+    client = new SharkfinClient("ws://nowhere/ws", { WebSocket: ClosingSocket as unknown as typeof WebSocket });
+    await expect(client.connect()).rejects.toThrow("Failed to connect");
+  }, 1000);
 });

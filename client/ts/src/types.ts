@@ -598,6 +598,11 @@ export interface SendOptions {
   attachmentIds?: string[];
   /** Message metadata: an object (JSON-encoded on send) or a JSON string. */
   metadata?: MessageMetadata | string;
+  /**
+   * Makes retries safe: repeating a key (1-255 bytes, unique per sender) in the same channel returns
+   * the first message and sends nothing. A send with a key fails if no reply comes within 15 seconds.
+   */
+  idempotencyKey?: string;
 }
 
 /** Result of sendMessageResult. */
