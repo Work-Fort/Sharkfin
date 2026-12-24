@@ -492,6 +492,54 @@ const caretAt = (page: Page, at: number) =>
     input.setSelectionRange(pos, pos);
   }, at);
 
+/**
+ * Presses Insert timestamp and, before the next frame, does `then` in the note; returns the note's state two frames
+ * later. In one task, so a slow frame can't decide the result.
+ */
+const insertThen = (scope: Locator, then: 'nothing' | 'select' | 'leave') =>
+  scope.getByRole('button', { name: 'Insert timestamp' }).evaluate(async (button: HTMLElement, what) => {
+    const deepActive = () => {
+      let a = document.activeElement;
+      while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+      return a;
+    };
+    button.click();
+    const input = deepActive() as HTMLTextAreaElement;
+    if (what === 'select') input.setSelectionRange(0, 3);
+    if (what === 'leave') input.blur();
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    return { value: input.value, start: input.selectionStart, end: input.selectionEnd, focused: deepActive() === input };
+  }, then);
+
+for (const where of ['card', 'viewer']) {
+  test(`Insert timestamp in the ${where} leaves the caret after the time, and what the person does next alone`, async ({ page }) => {
+    const channel = await askNote(page, `Caret after insert ${where}`);
+    await open(page, channel);
+    const video = card(page).locator('.sf-question__player void-player video');
+    await ready(video);
+    await pauseAt(video, 5);
+    await noteField(page).fill('one two');
+    let scope = card(page);
+    if (where === 'viewer') {
+      await card(page).getByRole('button', { name: /Expand/ }).click();
+      await expect(lightbox(page)).toBeVisible();
+      await settled(page);
+      scope = lightbox(page);
+    }
+    const note = scope.getByRole('textbox', { name: 'Notes' });
+    await expect.poll(async () => (await fieldState(note)).value).toBe('one two');
+    await note.evaluate((el: HTMLTextAreaElement) => {
+      el.focus();
+      el.setSelectionRange(3, 3);
+    });
+    expect(await insertThen(scope, 'nothing')).toEqual({ value: 'one 0:05 two', start: 8, end: 8, focused: true });
+    // A selection made right after the insertion stays, and the next time replaces it.
+    expect(await insertThen(scope, 'select')).toMatchObject({ value: 'one 0:05 0:05 two', start: 0, end: 3, focused: true });
+    // The field isn't focused again once the person has left it.
+    expect(await insertThen(scope, 'leave')).toMatchObject({ value: '0:05 0:05 0:05 two', focused: false });
+  });
+}
+
 for (const key of ['Enter', 'Space']) {
   test(`Insert timestamp with ${key} uses the caret of now, not of an earlier mouse press`, async ({ page }) => {
     const channel = await askNote(page, `Keyboard timestamp ${key}`);
