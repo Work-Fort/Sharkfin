@@ -3,7 +3,6 @@ package daemon
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -122,13 +123,18 @@ func (f *statsFixture) request(who *domain.Identity, days, tz string) *httptest.
 	return rec
 }
 
-func (f *statsFixture) get(who *domain.Identity, days, tz string) messageStatsResp {
+func (f *statsFixture) get(who *domain.Identity, days, tz string) *sharkfinv1.GetMessageStatsResponse {
 	rec := f.request(who, days, tz)
 	require.Equal(f.t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotContains(f.t, rec.Body.String(), "private words")
-	var out messageStatsResp
-	require.NoError(f.t, json.Unmarshal(rec.Body.Bytes(), &out))
+	out := &sharkfinv1.GetMessageStatsResponse{}
+	requireProtoAnswer(f.t, rec.Body.Bytes(), out)
 	return out
+}
+
+func requireProtoEqual(t *testing.T, want, got proto.Message) {
+	t.Helper()
+	require.True(t, proto.Equal(want, got), "want %v\ngot  %v", want, got)
 }
 
 func mustTime(t *testing.T, s string) time.Time {
@@ -137,7 +143,7 @@ func mustTime(t *testing.T, s string) time.Time {
 	return v
 }
 
-func channelNames(s messageStatsResp) []string {
+func channelNames(s *sharkfinv1.GetMessageStatsResponse) []string {
 	out := []string{}
 	for _, c := range s.Channels {
 		out = append(out, fmt.Sprintf("%s:%d", c.Name, c.Count))
@@ -162,14 +168,14 @@ func TestMessageStatsCounts(t *testing.T) {
 		f.add(f.secret, f.service, "2026-12-21T06:00:00Z") // Monday 00:00
 
 		got := f.get(f.alice, "7", "America/Edmonton")
-		require.Equal(t, 7, got.Days)
+		require.EqualValues(t, 7, got.Days)
 		require.Equal(t, "America/Edmonton", got.TimeZone)
-		require.Equal(t, statsTotals{
-			Today:   statsTotal{Count: 5, Previous: 1},
-			Week:    statsTotal{Count: 9, Previous: 1},
-			AllTime: statsTotal{Count: 12, Previous: 2},
+		requireProtoEqual(t, &sharkfinv1.MessageStatsTotals{
+			Today:   &sharkfinv1.MessageStatsTotal{Count: 5, Previous: 1},
+			Week:    &sharkfinv1.MessageStatsTotal{Count: 9, Previous: 1},
+			AllTime: &sharkfinv1.MessageStatsTotal{Count: 12, Previous: 2},
 		}, got.Totals)
-		require.Equal(t, []statsDay{
+		requireProtoEqual(t, &sharkfinv1.GetMessageStatsResponse{Daily: []*sharkfinv1.MessageStatsDay{
 			{Date: "2026-12-18", Count: 0, Total: 2},
 			{Date: "2026-12-19", Count: 1, Total: 3},
 			{Date: "2026-12-20", Count: 0, Total: 3},
@@ -177,7 +183,7 @@ func TestMessageStatsCounts(t *testing.T) {
 			{Date: "2026-12-22", Count: 1, Total: 5},
 			{Date: "2026-12-23", Count: 2, Total: 7},
 			{Date: "2026-12-24", Count: 5, Total: 12},
-		}, got.Daily)
+		}}, &sharkfinv1.GetMessageStatsResponse{Daily: got.Daily})
 		require.Len(t, got.Hourly, 24)
 		hours := map[int]int64{}
 		for h, n := range got.Hourly {
@@ -186,7 +192,7 @@ func TestMessageStatsCounts(t *testing.T) {
 			}
 		}
 		require.Equal(t, map[int]int64{0: 2, 8: 3, 9: 1, 11: 2, 12: 1, 23: 1}, hours)
-		require.Equal(t, statsSenders{People: 5, Agents: 4, Services: 1}, got.Senders)
+		requireProtoEqual(t, &sharkfinv1.MessageStatsSenders{People: 5, Agents: 4, Services: 1}, got.Senders)
 		require.Equal(t, []string{"open:5", "secret:4"}, channelNames(got))
 
 		require.Len(t, f.get(f.alice, "30", "America/Edmonton").Daily, 30)
@@ -206,7 +212,7 @@ func TestMessageStatsPrivateChannels(t *testing.T) {
 		require.Equal(t, []string{"open:1"}, channelNames(outsider))
 		require.EqualValues(t, 6, outsider.Totals.AllTime.Count, "private channels and DMs count for everyone")
 		member.Channels, outsider.Channels = nil, nil
-		require.Equal(t, member, outsider)
+		requireProtoEqual(t, member, outsider)
 
 		body := f.request(f.bob, "7", "UTC").Body.String()
 		require.NotContains(t, body, "secret")
@@ -244,8 +250,8 @@ func TestMessageStatsClockChanges(t *testing.T) {
 			"2026-11-02T04:59:59Z", // 23:59 EST
 			"2026-11-02T05:00:00Z") // 00:00 EST the next day
 		got := f.get(f.alice, "7", "America/New_York")
-		require.Equal(t, statsDay{Date: "2026-11-01", Count: 4, Total: 4}, got.Daily[5])
-		require.Equal(t, statsDay{Date: "2026-11-02", Count: 1, Total: 5}, got.Daily[6])
+		requireProtoEqual(t, &sharkfinv1.MessageStatsDay{Date: "2026-11-01", Count: 4, Total: 4}, got.Daily[5])
+		requireProtoEqual(t, &sharkfinv1.MessageStatsDay{Date: "2026-11-02", Count: 1, Total: 5}, got.Daily[6])
 		require.EqualValues(t, 2, got.Hourly[1])
 
 		// Edmonton: clocks went forward for the last time on 2026-03-08, a day of 23 hours.
@@ -284,9 +290,10 @@ func TestMessageStatsEmpty(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Contains(t, rec.Body.String(), `"channels":[]`)
 		got := f.get(f.alice, "", "")
-		require.Equal(t, 30, got.Days)
+		require.EqualValues(t, 30, got.Days)
 		require.Equal(t, "UTC", got.TimeZone)
-		require.Equal(t, statsTotals{}, got.Totals)
+		none := &sharkfinv1.MessageStatsTotal{}
+		requireProtoEqual(t, &sharkfinv1.MessageStatsTotals{Today: none, Week: none, AllTime: none}, got.Totals)
 		require.Len(t, got.Daily, 30)
 		require.Len(t, got.Hourly, 24)
 	})
