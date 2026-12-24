@@ -350,35 +350,38 @@ describe('InputBar', () => {
     const el = renderInto(() => (
       <InputBar channel={ch()} displayTarget={target()} onSend={onSend} />
     ));
-    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string; placeholder?: string };
-    expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message #general');
+    // Looked up each time: every channel has its own element, so undo stays within the channel.
+    const compose = () => el.querySelector('void-compose-input') as HTMLElement & { value?: string; placeholder?: string };
+    const first = compose();
+    expect(compose().placeholder ?? compose().getAttribute('placeholder')).toBe('Message #general');
 
-    compose.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'draft for general' }, bubbles: true }));
+    compose().dispatchEvent(new CustomEvent('void-input', { detail: { value: 'draft for general' }, bubbles: true }));
 
     setCh('dm_alice_bob');
     setTarget('@bob');
     await Promise.resolve();
-    expect(compose.placeholder ?? compose.getAttribute('placeholder')).toBe('Message @bob');
-    expect(compose.value).toBe('');
+    expect(compose().placeholder ?? compose().getAttribute('placeholder')).toBe('Message @bob');
+    expect(compose().value ?? '').toBe('');
+    expect(compose()).not.toBe(first);
 
-    compose.dispatchEvent(new CustomEvent('void-input', { detail: { value: 'hey bob' }, bubbles: true }));
+    compose().dispatchEvent(new CustomEvent('void-input', { detail: { value: 'hey bob' }, bubbles: true }));
     setCh('general');
     setTarget('#general');
     await Promise.resolve();
-    expect(compose.value).toBe('draft for general');
+    expect(compose().value).toBe('draft for general');
 
-    compose.dispatchEvent(new CustomEvent('void-submit', { detail: { value: 'draft for general' }, bubbles: true }));
+    compose().dispatchEvent(new CustomEvent('void-submit', { detail: { value: 'draft for general' }, bubbles: true }));
     expect(onSend).toHaveBeenCalledWith('draft for general');
 
     setCh('dm_alice_bob');
     setTarget('@bob');
     await Promise.resolve();
-    expect(compose.value).toBe('hey bob');
+    expect(compose().value).toBe('hey bob');
 
     setCh('general');
     setTarget('#general');
     await Promise.resolve();
-    expect(compose.value).toBe('');
+    expect(compose().value).toBe('');
   });
 
   it('ignores an insert request made before it was mounted, and takes the next one', async () => {

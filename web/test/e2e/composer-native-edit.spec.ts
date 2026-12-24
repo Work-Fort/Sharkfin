@@ -56,20 +56,23 @@ const forgetEdits = (page: Page) =>
     w.__assigned = [];
   });
 
-/** Holds the page's next message; the returned function makes the server refuse it. */
+/**
+ * Holds the page's next message; the returned function makes the server refuse it. Call it before opening the page:
+ * the route has to be in place when the page connects, or the message goes past it to the server.
+ */
 async function holdSend(page: Page): Promise<() => Promise<void>> {
   let refuse!: () => void;
-  const held = new Promise<void>((resolve) => {
-    void page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-      const server = ws.connectToServer();
-      ws.onMessage((m) => {
-        const j = JSON.parse(String(m));
-        if (j.type !== 'send_message') return server.send(m);
-        refuse = () => ws.send(JSON.stringify({ type: 'error', ref: j.ref, ok: false, d: { message: 'refused' } }));
-        resolve();
-      });
-      server.onMessage((m) => ws.send(m));
+  let hold!: () => void;
+  const held = new Promise<void>((resolve) => (hold = resolve));
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const j = JSON.parse(String(m));
+      if (j.type !== 'send_message') return server.send(m);
+      refuse = () => ws.send(JSON.stringify({ type: 'error', ref: j.ref, ok: false, d: { message: 'refused' } }));
+      hold();
     });
+    server.onMessage((m) => ws.send(m));
   });
   return async () => {
     await held;
