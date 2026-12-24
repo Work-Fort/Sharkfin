@@ -11,9 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // protoCall is a REST endpoint with Proto types. A nil type means that
@@ -82,12 +86,56 @@ var serviceCalls = map[string]protoCall{
 	"GET /api/v1/messages/{id}/card-revisions/{revision}":                     {nil, &sharkfinv1.CardRevision{}},
 	"POST /api/v1/messages/{id}/card-errors":                                  {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
 	"GET /api/v1/messages/{id}/card-errors":                                   {nil, &sharkfinv1.ListCardErrorsResponse{}},
+
+	"GET /api/v1/watches":                                 {nil, &sharkfinv1.ChannelWatch{}}, // a bare array of them
+	"GET /api/v1/admin/settings":                          {nil, &sharkfinv1.GetServerSettingsResponse{}},
+	"PUT /api/v1/admin/settings":                          {&sharkfinv1.SetServerSettingRequest{}, &sharkfinv1.SetServerSettingResponse{}},
+	"GET /api/v1/admin/seq-map":                           {nil, &sharkfinv1.MessageSeqMap{}},
+	"POST /api/v1/admin/rewrite-refs":                     {&sharkfinv1.RewriteMessageRefsRequest{}, &sharkfinv1.RewriteMessageRefsResponse{}},
+	"GET /api/v1/admin/roles":                             {nil, &sharkfinv1.ListChatRolesResponse{}},
+	"GET /api/v1/admin/identities":                        {nil, &sharkfinv1.ListChatIdentitiesResponse{}},
+	"PUT /api/v1/admin/identities/{username}/role":        {&sharkfinv1.SetChatIdentityRoleRequest{}, &sharkfinv1.SetChatIdentityRoleResponse{}},
+	"PUT /api/v1/admin/identities/{username}/type":        {&sharkfinv1.SetChatIdentityTypeRequest{}, &sharkfinv1.SetChatIdentityTypeResponse{}},
+	"POST /api/v1/admin/identities/{username}/deactivate": {nil, &sharkfinv1.ChatIdentityActivation{}},
+	"POST /api/v1/admin/identities/{username}/reactivate": {nil, &sharkfinv1.ChatIdentityActivation{}},
+	"DELETE /api/v1/admin/identities/{username}/sessions": {},
+	"GET /api/v1/admin/policy":                            {nil, &sharkfinv1.GetSharkfinPolicyResponse{}},
+	"PUT /api/v1/admin/policy":                            {&sharkfinv1.SetSharkfinPolicyRequest{}, &sharkfinv1.SetSharkfinPolicyResponse{}},
+	"POST /api/v1/admin/policy/validate":                  {&sharkfinv1.ValidateSharkfinPolicyRequest{}, &sharkfinv1.ValidateSharkfinPolicyResponse{}},
+	"POST /api/v1/admin/policy/import":                    {&sharkfinv1.ImportSharkfinPolicyRequest{}, &sharkfinv1.ImportSharkfinPolicyResponse{}},
+	"GET /api/v1/admin/policy/revisions":                  {nil, &sharkfinv1.ListSharkfinPolicyRevisionsResponse{}},
+	"POST /api/v1/api-keys":                               {&sharkfinv1.CreateSharkfinApiKeyRequest{}, &sharkfinv1.SharkfinApiKey{}},
+	"GET /api/v1/api-keys":                                {nil, &sharkfinv1.SharkfinApiKey{}}, // a bare array of them
+	"DELETE /api/v1/api-keys/{id}":                        {},
+	"GET /api/v1/presence":                                {nil, &sharkfinv1.ListUserPresenceResponse{}},
+	"GET /api/v1/presence/{target}":                       {nil, &sharkfinv1.UserPresence{}},
+	"PUT /api/v1/me/state":                                {&sharkfinv1.SetPresenceStateRequest{}, &sharkfinv1.UserPresence{}},
+	"GET /api/v1/me/metadata":                             {nil, &sharkfinv1.MyMetadataResponse{}},
+	"PUT /api/v1/me/metadata":                             {&sharkfinv1.PublishedMetadata{}, &sharkfinv1.MyMetadataResponse{}},
+	"PATCH /api/v1/me/metadata":                           {&structpb.Struct{}, &sharkfinv1.MyMetadataResponse{}},
+	"GET /api/v1/me/notification-preferences":             {nil, &sharkfinv1.NotificationModes{}},
+	"PUT /api/v1/me/notification-preferences":             {&sharkfinv1.NotificationModes{}, &sharkfinv1.NotificationModes{}},
+	"GET /api/v1/me/reaction-wakes":                       {nil, &sharkfinv1.ReactionWakeModes{}},
+	"PUT /api/v1/me/reaction-wakes":                       {&sharkfinv1.SetReactionWakeModeRequest{}, &sharkfinv1.ReactionWakeModes{}},
+	"GET /api/v1/handles":                                 {nil, &sharkfinv1.Handle{}}, // a bare array of them
+	"GET /api/v1/handles/{slug}":                          {nil, &sharkfinv1.Handle{}},
+	"POST /api/v1/handles/{slug}/claim":                   {nil, &sharkfinv1.HandleHolderChange{}},
+	"POST /api/v1/handles/{slug}/release":                 {nil, &sharkfinv1.HandleHolderChange{}},
+	"GET /api/v1/agent-holds":                             {nil, &flowv1.ActiveHoldResponse{}},
+	"POST /api/v1/agent-holds":                            {&sharkfinv1.HoldMessageSenderRequest{}, &flowv1.Hold{}},
+	"POST /api/v1/agent-holds/{id}/release":               {&sharkfinv1.ReleaseMessageSenderHoldRequest{}, &flowv1.Hold{}}, // or a flowv1.HoldConflict
+}
+
+// ownDecoders read a body that isn't decoded into its type, with the reason.
+var ownDecoders = map[string]string{
+	"PUT /api/v1/me/metadata":   "domain.ParseIdentityMetadata refuses unknown keys and long values by name; TestIdentityMetadataFieldsMatchProto compares the keys",
+	"PATCH /api/v1/me/metadata": "a merge patch: null removes a key",
 }
 
 // untypedServiceCalls are called by a service but have no Proto type yet.
 // Don't add to it: define the type in Proto first.
 var untypedServiceCalls = map[string]string{
-	"PATCH /api/v1/webhooks/{id}": "Flow sets the format; Proto v0.77.0 has no request type",
+	"PATCH /api/v1/webhooks/{id}": "Flow sets the format; Proto v0.87.1 has no request type (wi_a3404714)",
 }
 
 // externalCalls have a format Sharkfin doesn't own.
@@ -99,50 +147,13 @@ var externalCalls = map[string]string{
 // clientCalls are used only by the web UI, the CLI and agents, and have no
 // Proto type.
 var clientCalls = strings.Fields(`
-	GET /api/v1/watches
 	GET /api/v1/stats/messages
 	GET /api/v1/a2ui/capabilities
 	DELETE /api/v1/webhooks/{id}
-	GET /api/v1/admin/settings
-	GET /api/v1/admin/seq-map
-	POST /api/v1/admin/rewrite-refs
-	PUT /api/v1/admin/settings
-	GET /api/v1/admin/roles
-	GET /api/v1/admin/identities
-	PUT /api/v1/admin/identities/{username}/role
-	PUT /api/v1/admin/identities/{username}/type
-	POST /api/v1/admin/identities/{username}/deactivate
-	POST /api/v1/admin/identities/{username}/reactivate
-	DELETE /api/v1/admin/identities/{username}/sessions
-	GET /api/v1/admin/policy
-	POST /api/v1/admin/policy/validate
-	PUT /api/v1/admin/policy
-	POST /api/v1/admin/policy/import
-	GET /api/v1/admin/policy/revisions
-	POST /api/v1/api-keys
-	GET /api/v1/api-keys
-	DELETE /api/v1/api-keys/{id}
-	GET /api/v1/presence
-	GET /api/v1/presence/{target}
-	PUT /api/v1/me/state
-	GET /api/v1/me/metadata
-	PUT /api/v1/me/metadata
-	PATCH /api/v1/me/metadata
-	GET /api/v1/me/notification-preferences
-	PUT /api/v1/me/notification-preferences
-	GET /api/v1/me/reaction-wakes
-	PUT /api/v1/me/reaction-wakes
-	GET /api/v1/handles
-	GET /api/v1/handles/{slug}
-	POST /api/v1/handles/{slug}/claim
-	POST /api/v1/handles/{slug}/release
 	DELETE /api/v1/channels/{channel}/attachments/{id}
 	GET /api/v1/attachments/{id}/share
 	POST /api/v1/attachments/{id}/share
 	DELETE /api/v1/attachments/{id}/share
-	GET /api/v1/agent-holds
-	POST /api/v1/agent-holds
-	POST /api/v1/agent-holds/{id}/release
 `)
 
 var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+)$`)
@@ -234,7 +245,7 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 
 	// The handler reads the body with that type, not with a struct of its own.
 	for r, call := range serviceCalls {
-		if call.request == nil {
+		if call.request == nil || ownDecoders[r] != "" {
 			continue
 		}
 		fn := bodies[routes[r]]
@@ -252,4 +263,14 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 		name := string(call.request.ProtoReflect().Descriptor().Name())
 		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
 	}
+}
+
+// The keys a person may publish are those of the Proto type.
+func TestIdentityMetadataFieldsMatchProto(t *testing.T) {
+	fields := (&sharkfinv1.PublishedMetadata{}).ProtoReflect().Descriptor().Fields()
+	names := make([]string, fields.Len())
+	for i := range names {
+		names[i] = string(fields.Get(i).Name())
+	}
+	require.ElementsMatch(t, names, domain.IdentityMetadataFields)
 }

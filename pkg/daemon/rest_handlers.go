@@ -606,7 +606,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 	includeMuted := q.Get("all") == "true" || q.Get("all") == "1" || q.Get("include_muted") == "true"
 
 	now := time.Now()
-	out := make([]watchInfo, 0, len(watches))
+	out := make([]*sharkfinv1.ChannelWatch, 0, len(watches))
 	for _, cw := range watches {
 		if !checkPolicyChannelAccess(h.policy, caller, cw.ChannelUUID, cw.Channel, cw.Public, "read") {
 			continue
@@ -616,7 +616,7 @@ func (h *RESTHandler) handleListWatches(w http.ResponseWriter, r *http.Request) 
 		}
 		out = append(out, newWatchInfo(cw, now))
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, clientList(out))
 }
 
 // --- PUT /api/v1/channels/{channel}/notify ---
@@ -1337,7 +1337,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "list settings failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": settings})
+	writeJSON(w, http.StatusOK, &sharkfinv1.GetServerSettingsResponse{Settings: settings})
 }
 
 // --- PUT /api/v1/admin/settings ---
@@ -1353,11 +1353,8 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
 		return
 	}
-	var req struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.SetServerSettingRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -1380,10 +1377,7 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, err.Error(), status)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"key":   req.Key,
-		"value": req.Value,
-	})
+	writeJSON(w, http.StatusOK, &sharkfinv1.SetServerSettingResponse{Key: req.Key, Value: req.Value})
 }
 
 func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request) *domain.Identity {
@@ -1399,6 +1393,16 @@ func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request)
 	return identity
 }
 
+// chatRoleJSON writes a role. Clients get null, not [], for one without
+// permissions.
+func chatRoleJSON(role domain.Role, perms []string) clientJSON {
+	c := clientJSON{msg: &sharkfinv1.ChatRole{Name: role.Name, BuiltIn: role.BuiltIn, Permissions: perms}}
+	if perms == nil {
+		c.raw = map[string]any{"permissions": nil}
+	}
+	return c
+}
+
 // --- GET /api/v1/admin/roles ---
 
 func (h *RESTHandler) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
@@ -1411,12 +1415,7 @@ func (h *RESTHandler) handleAdminListRoles(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "list roles failed", http.StatusInternalServerError)
 		return
 	}
-	type roleResp struct {
-		Name        string   `json:"name"`
-		BuiltIn     bool     `json:"built_in"`
-		Permissions []string `json:"permissions"`
-	}
-	out := make([]roleResp, 0, len(roles))
+	out := make([]clientJSON, 0, len(roles))
 	for _, rl := range roles {
 		perms, err := h.store.GetRolePermissions(rl.Name)
 		if err != nil {
@@ -1424,9 +1423,9 @@ func (h *RESTHandler) handleAdminListRoles(w http.ResponseWriter, r *http.Reques
 			http.Error(w, "list roles failed", http.StatusInternalServerError)
 			return
 		}
-		out = append(out, roleResp{Name: rl.Name, BuiltIn: rl.BuiltIn, Permissions: perms})
+		out = append(out, chatRoleJSON(rl, perms))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roles": out})
+	writeJSON(w, http.StatusOK, clientJSON{msg: &sharkfinv1.ListChatRolesResponse{}, raw: map[string]any{"roles": out}})
 }
 
 // --- PUT /api/v1/admin/identities/{username}/role ---
@@ -1438,10 +1437,8 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	targetUsername := strings.TrimSpace(r.PathValue("username"))
-	var req struct {
-		Role string `json:"role"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.SetChatIdentityRoleRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -1456,10 +1453,7 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	broadcastRoleCapabilities(h.store, h.hub, req.Role)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"username": targetUsername,
-		"role":     req.Role,
-	})
+	writeJSON(w, http.StatusOK, &sharkfinv1.SetChatIdentityRoleResponse{Username: targetUsername, Role: req.Role})
 }
 
 // --- PUT /api/v1/admin/identities/{username}/type ---
@@ -1480,10 +1474,8 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), status)
 		return
 	}
-	var req struct {
-		Type string `json:"type"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.SetChatIdentityTypeRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -1501,10 +1493,7 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 		target.Type = req.Type
 		h.hub.BroadcastIdentityType(presenceEntryFor(h.hub, h.presence, *target))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"username": targetUsername,
-		"type":     req.Type,
-	})
+	writeJSON(w, http.StatusOK, &sharkfinv1.SetChatIdentityTypeResponse{Username: targetUsername, Type: req.Type})
 }
 
 // --- DELETE /api/v1/admin/identities/{username}/sessions ---
@@ -1544,19 +1533,10 @@ func (h *RESTHandler) handleAdminListIdentities(w http.ResponseWriter, r *http.R
 		http.Error(w, "list identities failed", http.StatusInternalServerError)
 		return
 	}
-	type identityResp struct {
-		ID            string `json:"id"`
-		Username      string `json:"username"`
-		DisplayName   string `json:"display_name,omitempty"`
-		Type          string `json:"type"`
-		Role          string `json:"role"`
-		Deactivated   bool   `json:"deactivated"`
-		DeactivatedAt string `json:"deactivated_at,omitempty"`
-	}
-	out := make([]identityResp, 0, len(identities))
+	out := make([]*sharkfinv1.ChatIdentity, 0, len(identities))
 	for _, ident := range identities {
-		item := identityResp{
-			ID:          ident.ID,
+		item := &sharkfinv1.ChatIdentity{
+			Id:          ident.ID,
 			Username:    ident.Username,
 			DisplayName: ident.DisplayName,
 			Type:        ident.Type,
@@ -1568,7 +1548,7 @@ func (h *RESTHandler) handleAdminListIdentities(w http.ResponseWriter, r *http.R
 		}
 		out = append(out, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identities": out})
+	writeJSON(w, http.StatusOK, &sharkfinv1.ListChatIdentitiesResponse{Identities: out})
 }
 
 func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r *http.Request, deactivate bool) {
@@ -1595,12 +1575,9 @@ func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r
 	if deactivate && h.hub != nil {
 		h.hub.BroadcastPresence(targetUsername, false, "")
 	}
-	resp := map[string]any{
-		"username":    updated.Username,
-		"deactivated": updated.IsDeactivated(),
-	}
+	resp := &sharkfinv1.ChatIdentityActivation{Username: updated.Username, Deactivated: updated.IsDeactivated()}
 	if updated.DeactivatedAt != nil {
-		resp["deactivated_at"] = updated.DeactivatedAt.UTC().Format(time.RFC3339)
+		resp.DeactivatedAt = updated.DeactivatedAt.UTC().Format(time.RFC3339)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

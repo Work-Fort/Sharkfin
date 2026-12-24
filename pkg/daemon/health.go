@@ -3,12 +3,12 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -30,21 +30,6 @@ const (
 	// notifications check degraded.
 	notificationErrorWindow = 5 * time.Minute
 )
-
-// healthCheck is one component's result.
-type healthCheck struct {
-	Status    string   `json:"status"`
-	LatencyMS *float64 `json:"latency_ms,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-	Error     string   `json:"error,omitempty"`
-}
-
-// healthReport is the body of GET /v1/health.
-type healthReport struct {
-	Status  string                 `json:"status"`
-	Version string                 `json:"version,omitempty"`
-	Checks  map[string]healthCheck `json:"checks"`
-}
 
 // hiveHealthSource is implemented by *teams.Directory.
 type hiveHealthSource interface {
@@ -87,8 +72,8 @@ func (h *healthChecker) setHive(src hiveHealthSource) {
 	h.mu.Unlock()
 }
 
-func (h *healthChecker) check() healthReport {
-	rep := healthReport{Status: healthOK, Version: h.version, Checks: map[string]healthCheck{}}
+func (h *healthChecker) check() *sharkfinv1.SharkfinHealth {
+	rep := &sharkfinv1.SharkfinHealth{Status: healthOK, Version: h.version, Checks: map[string]*sharkfinv1.SharkfinHealthCheck{}}
 	rep.Checks["database"] = h.checkDatabase()
 	rep.Checks["websocket"] = h.checkWebSocket()
 	h.mu.RLock()
@@ -111,7 +96,7 @@ func (h *healthChecker) check() healthReport {
 	return rep
 }
 
-func (h *healthChecker) checkDatabase() healthCheck {
+func (h *healthChecker) checkDatabase() *sharkfinv1.SharkfinHealthCheck {
 	ctx, cancel := context.WithTimeout(context.Background(), dbPingTimeout)
 	defer cancel()
 	start := time.Now()
@@ -120,24 +105,24 @@ func (h *healthChecker) checkDatabase() healthCheck {
 	h.dbPing.Observe(elapsed.Seconds())
 	ms := float64(elapsed.Microseconds()) / 1000
 	if err != nil {
-		return healthCheck{Status: healthUnhealthy, LatencyMS: &ms, Error: err.Error()}
+		return &sharkfinv1.SharkfinHealthCheck{Status: healthUnhealthy, LatencyMs: &ms, Error: err.Error()}
 	}
-	return healthCheck{Status: healthOK, LatencyMS: &ms}
+	return &sharkfinv1.SharkfinHealthCheck{Status: healthOK, LatencyMs: &ms}
 }
 
-func (h *healthChecker) checkWebSocket() healthCheck {
+func (h *healthChecker) checkWebSocket() *sharkfinv1.SharkfinHealthCheck {
 	if h.hub.Closed() {
-		return healthCheck{Status: healthUnhealthy, Error: "the WebSocket hub is shut down"}
+		return &sharkfinv1.SharkfinHealthCheck{Status: healthUnhealthy, Error: "the WebSocket hub is shut down"}
 	}
-	return healthCheck{Status: healthOK, Detail: fmt.Sprintf("%d connections", h.hub.ClientCount())}
+	return &sharkfinv1.SharkfinHealthCheck{Status: healthOK, Detail: fmt.Sprintf("%d connections", h.hub.ClientCount())}
 }
 
 // checkHive never reports unhealthy: a Hive outage must not take Sharkfin out
 // of rotation.
-func checkHive(st teams.Health) healthCheck {
+func checkHive(st teams.Health) *sharkfinv1.SharkfinHealthCheck {
 	switch {
 	case st.LastPollErr != nil:
-		c := healthCheck{Status: healthDegraded, Error: st.LastPollErr.Error()}
+		c := &sharkfinv1.SharkfinHealthCheck{Status: healthDegraded, Error: st.LastPollErr.Error()}
 		if st.Usable != nil {
 			c.Detail = st.Usable.Error()
 		} else {
@@ -145,9 +130,9 @@ func checkHive(st teams.Health) healthCheck {
 		}
 		return c
 	case st.Usable != nil:
-		return healthCheck{Status: healthDegraded, Error: st.Usable.Error()}
+		return &sharkfinv1.SharkfinHealthCheck{Status: healthDegraded, Error: st.Usable.Error()}
 	}
-	c := healthCheck{Status: healthOK}
+	c := &sharkfinv1.SharkfinHealthCheck{Status: healthOK}
 	if !st.LastPollAt.IsZero() {
 		c.Detail = "last sync " + st.LastPollAt.UTC().Format(time.RFC3339)
 	}
@@ -155,12 +140,12 @@ func checkHive(st teams.Health) healthCheck {
 }
 
 // checkNotifications never reports unhealthy: a failing receiver is not ours.
-func (h *healthChecker) checkNotifications() healthCheck {
+func (h *healthChecker) checkNotifications() *sharkfinv1.SharkfinHealthCheck {
 	last := h.metrics.lastNotificationError()
 	if !last.IsZero() && time.Since(last) < notificationErrorWindow {
-		return healthCheck{Status: healthDegraded, Error: "delivery failed at " + last.UTC().Format(time.RFC3339)}
+		return &sharkfinv1.SharkfinHealthCheck{Status: healthDegraded, Error: "delivery failed at " + last.UTC().Format(time.RFC3339)}
 	}
-	return healthCheck{Status: healthOK}
+	return &sharkfinv1.SharkfinHealthCheck{Status: healthOK}
 }
 
 // ServeHTTP serves GET /v1/health (unauthenticated).
@@ -173,8 +158,6 @@ func (h *healthChecker) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	case healthUnhealthy:
 		code = http.StatusServiceUnavailable
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(rep)
+	writeJSON(w, code, rep)
 }

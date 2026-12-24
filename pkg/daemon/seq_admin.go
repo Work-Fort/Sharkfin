@@ -2,11 +2,11 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/seqrewrite"
@@ -49,7 +49,10 @@ func (h *RESTHandler) handleAdminSeqMap(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "export seq map failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, m)
+	writeJSON(w, http.StatusOK, clientJSON{
+		msg: &sharkfinv1.MessageSeqMap{CutoffMaxId: m.CutoffMaxID},
+		raw: map[string]any{"channels": m.Channels}, // large: not copied into Structs
+	})
 }
 
 // --- POST /api/v1/admin/rewrite-refs ---
@@ -59,22 +62,18 @@ func (h *RESTHandler) handleAdminRewriteRefs(w http.ResponseWriter, r *http.Requ
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	var req struct {
-		CutoffMaxID *int64 `json:"cutoff_max_id"`
-		DryRun      *bool  `json:"dry_run"`
-		Force       bool   `json:"force"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.RewriteMessageRefsRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	if req.CutoffMaxID == nil || *req.CutoffMaxID <= 0 {
+	if req.GetCutoffMaxId() <= 0 {
 		http.Error(w, "cutoff_max_id is required", http.StatusBadRequest)
 		return
 	}
 	// Dry run unless explicitly disabled.
 	dryRun := req.DryRun == nil || *req.DryRun
-	res, err := seqrewrite.RewriteStore(h.store, *req.CutoffMaxID, dryRun, req.Force)
+	res, err := seqrewrite.RewriteStore(h.store, req.GetCutoffMaxId(), dryRun, req.Force)
 	switch {
 	case errors.Is(err, seqrewrite.ErrAlreadyRewritten):
 		http.Error(w, err.Error()+" (previous cutoff_max_id "+res.PreviousCutoff+")", http.StatusConflict)
@@ -90,5 +89,12 @@ func (h *RESTHandler) handleAdminRewriteRefs(w http.ResponseWriter, r *http.Requ
 	if res.Applied {
 		log.Info("rest: rewrite refs applied", "cutoff_max_id", res.CutoffMaxID, "messages", res.ChangedMessages, "replacements", res.Replacements)
 	}
-	writeJSON(w, http.StatusOK, res)
+	out := &sharkfinv1.RewriteMessageRefsResponse{
+		CutoffMaxId: res.CutoffMaxID, DryRun: res.DryRun, Applied: res.Applied, Scanned: int32(res.Scanned),
+		ChangedMessages: int32(res.ChangedMessages), Replacements: int32(res.Replacements), PreviousCutoff: res.PreviousCutoff,
+	}
+	for _, s := range res.Samples {
+		out.Samples = append(out.Samples, &sharkfinv1.RewrittenMessageSample{Id: s.ID, Before: s.Before, After: s.After})
+	}
+	writeJSON(w, http.StatusOK, out)
 }

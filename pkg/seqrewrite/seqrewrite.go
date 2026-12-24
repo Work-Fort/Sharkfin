@@ -113,22 +113,22 @@ type Store interface {
 
 // Sample is one rewritten message body.
 type Sample struct {
-	ID     int64  `json:"id"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	ID     int64
+	Before string
+	After  string
 }
 
 // Result reports a RewriteStore run.
 type Result struct {
-	CutoffMaxID     int64    `json:"cutoff_max_id"`
-	DryRun          bool     `json:"dry_run"`
-	Applied         bool     `json:"applied"`
-	Scanned         int      `json:"scanned"`
-	ChangedMessages int      `json:"changed_messages"`
-	Replacements    int      `json:"replacements"`
-	Samples         []Sample `json:"samples"`
+	CutoffMaxID     int64
+	DryRun          bool
+	Applied         bool
+	Scanned         int
+	ChangedMessages int
+	Replacements    int
+	Samples         []Sample
 	// PreviousCutoff is GuardSetting's value before this run, if any.
-	PreviousCutoff string `json:"previous_cutoff,omitempty"`
+	PreviousCutoff string
 }
 
 // BuildMap returns the cutoff map for messages with id <= cutoff. A cutoff

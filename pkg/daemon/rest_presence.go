@@ -6,25 +6,12 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
-
-// PresenceEntry is the API shape for one user's live presence.
-type PresenceEntry struct {
-	Username       string              `json:"username"`
-	Type           string              `json:"type"`
-	Online         bool                `json:"online"`
-	State          string              `json:"state,omitempty"`
-	WorkItem       string              `json:"work_item,omitempty"`
-	LastSeen       *time.Time          `json:"last_seen,omitempty"`
-	Connections    PresenceConnections `json:"connections"`
-	ResolvedHandle string              `json:"resolved_handle,omitempty"`
-}
 
 // userListEntry is the user_list (WS and MCP) shape.
 type userListEntry struct {
@@ -42,8 +29,8 @@ func (u userListEntry) MarshalJSON() ([]byte, error) {
 }
 
 // presenceEntryFor builds the presence entry for one identity.
-func presenceEntryFor(hub *Hub, presence listenChecker, ident domain.Identity) PresenceEntry {
-	e := PresenceEntry{Username: ident.Username, Type: ident.Type}
+func presenceEntryFor(hub *Hub, presence listenChecker, ident domain.Identity) *sharkfinv1.UserPresence {
+	e := &sharkfinv1.UserPresence{Username: ident.Username, Type: ident.Type, Connections: &sharkfinv1.PresenceConnections{}}
 	if hub == nil {
 		e.Online = presenceIsOnline(presence, ident.Username)
 		e.Connections.Presence = e.Online
@@ -53,8 +40,12 @@ func presenceEntryFor(hub *Hub, presence listenChecker, ident domain.Identity) P
 	e.Online = snap.Online
 	e.State = snap.State
 	e.WorkItem = snap.WorkItem
-	e.LastSeen = snap.LastSeen
-	e.Connections = snap.Connections
+	if snap.LastSeen != nil {
+		e.LastSeen = timestamppb.New(*snap.LastSeen)
+	}
+	e.Connections = &sharkfinv1.PresenceConnections{
+		Ws: int32(snap.Connections.WS), Watch: int32(snap.Connections.Watch), Presence: snap.Connections.Presence,
+	}
 	return e
 }
 
@@ -73,10 +64,8 @@ func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identit
 			Type:     e.Type,
 			State:    e.State,
 			WorkItem: e.WorkItem,
+			LastSeen: e.LastSeen,
 		}}
-		if e.LastSeen != nil {
-			u.LastSeen = timestamppb.New(*e.LastSeen)
-		}
 		if ident.Metadata != nil {
 			u.metadata = json.RawMessage(*ident.Metadata)
 		}
@@ -135,7 +124,7 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list identities failed", http.StatusInternalServerError)
 		return
 	}
-	users := []PresenceEntry{}
+	var users []*sharkfinv1.UserPresence
 	for _, ident := range view.identities(identities) {
 		if ident.IsDeactivated() {
 			continue
@@ -150,7 +139,7 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 		users = append(users, e)
 	}
 	sort.Slice(users, func(i, j int) bool { return users[i].Username < users[j].Username })
-	writeJSON(w, http.StatusOK, map[string]any{"users": users})
+	writeJSON(w, http.StatusOK, &sharkfinv1.ListUserPresenceResponse{Users: users})
 }
 
 // --- GET /api/v1/presence/{target} ---
@@ -209,11 +198,8 @@ func (h *RESTHandler) handleSetMyState(w http.ResponseWriter, r *http.Request) {
 	if identity == nil {
 		return
 	}
-	var body struct {
-		State    string `json:"state"`
-		WorkItem string `json:"work_item"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	var body sharkfinv1.SetPresenceStateRequest
+	if _, err := decodeRequest(r.Body, &body); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}

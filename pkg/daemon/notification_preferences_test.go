@@ -3,13 +3,13 @@ package daemon
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
@@ -51,9 +51,9 @@ func (e *notifPrefsEnv) do(who *auth.Identity, method, body string) *httptest.Re
 func decodePrefs(t *testing.T, rec *httptest.ResponseRecorder) domain.NotificationPreferences {
 	t.Helper()
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var p domain.NotificationPreferences
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p))
-	return p
+	var p sharkfinv1.NotificationModes
+	requireProtoAnswer(t, rec.Body.Bytes(), &p)
+	return domain.NotificationPreferences{DesktopMode: p.GetDesktopMode(), MobileMode: p.GetMobileMode()}
 }
 
 func TestNotificationPreferencesREST(t *testing.T) {

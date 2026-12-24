@@ -7,22 +7,21 @@ import (
 	"io"
 	"net/http"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
-
-type myMetadataResponse struct {
-	Username string          `json:"username"`
-	Metadata json.RawMessage `json:"metadata"`
-}
 
 func writeMyMetadata(w http.ResponseWriter, username string, metadata *string) {
 	raw := json.RawMessage("{}")
 	if metadata != nil {
 		raw = json.RawMessage(*metadata)
 	}
-	writeJSON(w, http.StatusOK, myMetadataResponse{Username: username, Metadata: raw})
+	writeJSON(w, http.StatusOK, clientJSON{
+		msg: &sharkfinv1.MyMetadataResponse{Username: username},
+		raw: map[string]any{"metadata": raw}, // as it is stored
+	})
 }
 
 // --- GET /api/v1/me/metadata ---

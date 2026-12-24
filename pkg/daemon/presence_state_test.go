@@ -262,17 +262,15 @@ func TestRESTPresence(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 		return rec
 	}
-	list := func(caller *domain.Identity, target string) []PresenceEntry {
+	list := func(caller *domain.Identity, target string) []*sharkfinv1.UserPresence {
 		t.Helper()
 		rec := do(caller, http.MethodGet, target, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		var out struct {
-			Users []PresenceEntry `json:"users"`
-		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-		return out.Users
+		var out sharkfinv1.ListUserPresenceResponse
+		requireProtoAnswer(t, rec.Body.Bytes(), &out)
+		return out.GetUsers()
 	}
-	names := func(es []PresenceEntry) []string {
+	names := func(es []*sharkfinv1.UserPresence) []string {
 		var out []string
 		for _, e := range es {
 			out = append(out, e.Username)
@@ -285,13 +283,14 @@ func TestRESTPresence(t *testing.T) {
 	defer untrack()
 	rec := do(claude, http.MethodPut, "/api/v1/me/state", `{"state":"working","work_item":"wi_e15decb7"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var me PresenceEntry
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+	var me sharkfinv1.UserPresence
+	requireProtoAnswer(t, rec.Body.Bytes(), &me)
 	require.Equal(t, "agent-sharkfin-claude", me.Username)
 	require.True(t, me.Online)
 	require.Equal(t, "working", me.State)
 	require.Equal(t, "wi_e15decb7", me.WorkItem)
-	require.Equal(t, PresenceConnections{Watch: 1}, me.Connections)
+	require.EqualValues(t, 1, me.GetConnections().GetWatch())
+	require.Contains(t, rec.Body.String(), `"connections":{"ws":0,"watch":1,"presence":false}`)
 
 	require.Equal(t, http.StatusBadRequest, do(claude, http.MethodPut, "/api/v1/me/state", `{"state":"nap"}`).Code)
 	require.Equal(t, http.StatusBadRequest, do(claude, http.MethodPut, "/api/v1/me/state", `{"state":"idle","work_item":"a\u0007"}`).Code)
@@ -309,11 +308,11 @@ func TestRESTPresence(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, do(kaz, http.MethodGet, "/api/v1/presence?online=maybe", "").Code)
 
 	// Lookup by username, by handle (with or without @), and misses.
-	get := func(target string) (int, PresenceEntry) {
+	get := func(target string) (int, *sharkfinv1.UserPresence) {
 		rec := do(kaz, http.MethodGet, "/api/v1/presence/"+target, "")
-		var e PresenceEntry
+		e := &sharkfinv1.UserPresence{}
 		if rec.Code == http.StatusOK {
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &e))
+			requireProtoAnswer(t, rec.Body.Bytes(), e)
 		}
 		return rec.Code, e
 	}

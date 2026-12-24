@@ -412,12 +412,12 @@ func cardActionMetadata(base *string, card *domain.Message, revision int, name s
 			return nil, err
 		}
 	}
-	obj[domain.CardActionKey] = map[string]any{
-		"message_id": card.ID, "seq": card.Seq, "revision": revision, "name": name, "action_id": actionID,
-		// text is "fixed" (written by the card) or "bound" (from the data
-		// model, where the person may have typed it).
-		"text": textSource,
-	}
+	obj[domain.CardActionKey] = clientJSON{msg: &sharkfinv1.A2UICardAction{
+		ActionId: actionID, MessageId: card.ID, Name: name, Revision: uint32(revision), Seq: card.Seq,
+		// "fixed" (written by the card) or "bound" (from the data model, where the
+		// person may have typed it).
+		Text: textSource,
+	}}
 	b, err := json.Marshal(obj)
 	if err != nil {
 		return nil, err

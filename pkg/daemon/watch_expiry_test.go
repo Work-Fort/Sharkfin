@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -76,9 +77,9 @@ func TestTemporaryWatchRESTAndFanout(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"expires_at"`)
 
 	rec = do(http.MethodGet, "/api/v1/watches", "")
-	var watches []watchInfo
+	var watches []*sharkfinv1.ChannelWatch
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &watches))
-	byName := map[string]watchInfo{}
+	byName := map[string]*sharkfinv1.ChannelWatch{}
 	for _, w := range watches {
 		byName[w.Channel] = w
 	}

@@ -12,6 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // testdata/client_json.json holds what Sharkfin's own structs wrote before the
@@ -86,4 +89,35 @@ func decodeUserList(t *testing.T, users string) []*sharkfinv1.ChatUser {
 	var list sharkfinv1.ListChatUsersResponse
 	requireProtoAnswer(t, []byte(users), &list)
 	return list.GetUsers()
+}
+
+// Where Sharkfin sent null for a list without values, it still does.
+func TestClientJSONKeepsNull(t *testing.T) {
+	pol, err := policy.Parse([]byte(`{"groups":{"a":null},"dms":[{"from":["a"],"to":["*"]}]}`))
+	require.NoError(t, err)
+	want, err := json.Marshal(pol)
+	require.NoError(t, err)
+	for want, v := range map[string]any{
+		string(want): policyJSON(pol),
+		`{"groups":{"a":["b"]},"channels":[{"channel":"c"}]}`: policyJSON(&policy.Policy{Groups: map[string][]string{"a": {"b"}}, Channels: []policy.ChannelRule{{Channel: "c"}}}),
+		`null`: policyJSON(nil),
+		`{"name":"r","built_in":false,"permissions":null}`:                                 chatRoleJSON(domain.Role{Name: "r"}, nil),
+		`{"id":"","name":"","principal":"","key_prefix":"","scopes":null,"created_at":""}`: apiKeyJSON(&sharkfinv1.SharkfinApiKey{}),
+	} {
+		got, err := json.Marshal(v)
+		require.NoError(t, err)
+		require.JSONEq(t, want, string(got))
+	}
+}
+
+func TestTakeMember(t *testing.T) {
+	tests, rest, err := takeMember(strings.NewReader(`{"policy":"{}","tests":{"tests":[]}}`), "tests")
+	require.NoError(t, err)
+	require.Equal(t, `{"tests":[]}`, string(tests))
+	var req sharkfinv1.ValidateSharkfinPolicyRequest
+	_, err = decodeRequest(rest, &req)
+	require.NoError(t, err)
+	require.Equal(t, "{}", req.GetPolicy())
+	_, _, err = takeMember(strings.NewReader(`[]`), "tests")
+	require.Error(t, err)
 }

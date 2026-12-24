@@ -11,6 +11,7 @@ import (
 	"time"
 
 	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/Work-Fort/Proto/wire"
 	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -253,12 +254,6 @@ func reactionToProto(rw domain.ReactionWake, ch *domain.Channel) *commonv1.Notif
 	}
 }
 
-// reactionWakesResult is the body of GET and PUT /api/v1/me/reaction-wakes.
-type reactionWakesResult struct {
-	Mode     string            `json:"mode"`
-	Channels map[string]string `json:"channels"`
-}
-
 func (h *RESTHandler) writeReactionWakes(w http.ResponseWriter, caller auth.Identity, identity *domain.Identity) {
 	fail := func(err error) {
 		log.Error("rest: get reaction wakes", "username", identity.Username, "err", err)
@@ -269,7 +264,7 @@ func (h *RESTHandler) writeReactionWakes(w http.ResponseWriter, caller auth.Iden
 		fail(err)
 		return
 	}
-	res := reactionWakesResult{Mode: prefs.Mode, Channels: map[string]string{}}
+	res := &sharkfinv1.ReactionWakeModes{Mode: prefs.Mode, Channels: map[string]string{}}
 	for id, mode := range prefs.Channels {
 		ch, err := h.store.GetChannelByID(id)
 		if err != nil {
@@ -303,11 +298,8 @@ func (h *RESTHandler) handlePutMyReactionWakes(w http.ResponseWriter, r *http.Re
 	if identity == nil {
 		return
 	}
-	var req struct {
-		Mode    string `json:"mode"`
-		Channel string `json:"channel"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+	var req sharkfinv1.SetReactionWakeModeRequest
+	if _, err := decodeRequest(http.MaxBytesReader(w, r.Body, 4<<10), &req); err != nil {
 		http.Error(w, "reaction wakes: body must be a JSON object", http.StatusBadRequest)
 		return
 	}
