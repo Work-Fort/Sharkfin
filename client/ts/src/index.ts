@@ -58,6 +58,8 @@ export type {
   SendMessageResult,
   MessageTarget,
   Attachment,
+  AttachmentShare,
+  AttachmentShareLink,
   AttachmentUrl,
   AttachmentDisposition,
   AttachmentBody,

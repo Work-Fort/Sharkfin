@@ -58,6 +58,8 @@ import type {
   SendMessageResult,
   MessageTarget,
   Attachment,
+  AttachmentShare,
+  AttachmentShareLink,
   AttachmentUrl,
   AttachmentDisposition,
   AttachmentBody,
@@ -158,11 +160,26 @@ function parseRetryAfter(value: string | null): number | undefined {
 }
 
 /** Turn an HTTP reply into parsed JSON (undefined when empty), or throw SharkfinError on non-2xx. */
+/** The JSON object in an error reply, for those that carry more than a message. */
+function jsonObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const v: unknown = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseHttpReply(status: number, text: string, retryAfter: string | null): unknown {
   if (status < 200 || status > 299) {
-    throw new SharkfinError(`HTTP ${status}: ${text.trim()}`, status, parseRetryAfter(retryAfter));
+    throw new SharkfinError(`HTTP ${status}: ${text.trim()}`, status, parseRetryAfter(retryAfter), jsonObject(text));
   }
   return text ? JSON.parse(text) : undefined;
+}
+
+function toShareLink(raw: unknown): AttachmentShareLink {
+  const { token, url, expiresAt, createdAt } = toCamel<AttachmentShareLink>(raw);
+  return { token, url, expiresAt, createdAt };
 }
 
 /** Derive the HTTP base URL from a WebSocket URL (ws→http, wss→https, trailing /ws removed). */
@@ -837,6 +854,42 @@ export class SharkfinClient extends Emitter {
   }
 
   /** Server media settings (HTTP GET /api/v1/media/config). */
+  /** The attachment's active public link, if any, and whether you may make or revoke one. */
+  async getAttachmentShare(id: string): Promise<AttachmentShare> {
+    const d = (await this.http(this.sharePath(id))) as { active?: boolean; can_share?: boolean };
+    return { canShare: !!d.can_share, link: d.active ? toShareLink(d) : null };
+  }
+
+  /**
+   * Makes a public link to an attachment that works for ttlSeconds (300 to 7776000). An attachment has one active
+   * link: without `replace`, an existing one is returned with `created: false`; with it, that one is revoked.
+   */
+  async createAttachmentShare(
+    id: string,
+    opts: { ttlSeconds: number; replace?: boolean },
+  ): Promise<{ created: boolean; link: AttachmentShareLink }> {
+    try {
+      const d = await this.http(this.sharePath(id), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl_seconds: opts.ttlSeconds, ...(opts.replace ? { replace: true } : {}) }),
+      });
+      return { created: true, link: toShareLink(d) };
+    } catch (err) {
+      if (!(err instanceof SharkfinError) || err.status !== 409 || !err.body?.url) throw err;
+      return { created: false, link: toShareLink(err.body) };
+    }
+  }
+
+  /** Revokes the attachment's active public link; it stops working at once. */
+  async revokeAttachmentShare(id: string): Promise<void> {
+    await this.http(this.sharePath(id), { method: "DELETE" });
+  }
+
+  private sharePath(id: string): string {
+    return `/api/v1/attachments/${encodeURIComponent(id)}/share`;
+  }
+
   async mediaConfig(): Promise<MediaConfig> {
     return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
   }

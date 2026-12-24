@@ -16,6 +16,7 @@ import { createFeedStore } from './feed';
 import { createMediaStore } from './media';
 import { createUploadStore } from './uploads';
 import { createAttachmentLinks } from './attachment-links';
+import { createAttachmentShares } from './attachment-shares';
 import { resetSessionIdentity } from '../lib/session-identity';
 import { resetSoundListener } from '../lib/sound-listener';
 
@@ -94,7 +95,8 @@ function createStores() {
     messages.applyAttachmentUrls(urls);
     feed.applyAttachmentUrls(urls);
   });
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks };
+  const attachmentShares = createAttachmentShares(client, permissions.can);
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, attachmentShares };
 }
 
 function refreshAll(): void {

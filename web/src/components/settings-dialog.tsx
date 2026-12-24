@@ -139,6 +139,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [initialAlertChannel, setInitialAlertChannel] = createSignal('');
   const [maxUpload, setMaxUpload] = createSignal('');
   const [initialMaxUpload, setInitialMaxUpload] = createSignal('');
+  const [shareUrl, setShareUrl] = createSignal('');
+  const [initialShareUrl, setInitialShareUrl] = createSignal('');
   const [initialAutoJoin, setInitialAutoJoin] = createSignal('');
 
   // Policy tab state.
@@ -487,6 +489,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
         const mu = settings['media_max_upload'] ?? '';
         setMaxUpload(mu);
         setInitialMaxUpload(mu);
+        const share = settings['public_share_url'] ?? '';
+        setShareUrl(share);
+        setInitialShareUrl(share);
         const ttl = settings['session_ttl'] ?? '';
         const pt = settings['presence_timeout'] ?? '';
         const am = settings['alertmanager_channel'] ?? '';
@@ -550,6 +555,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
       if (maxUpload().trim() !== initialMaxUpload().trim()) {
         await client.setSetting('media_max_upload', maxUpload().trim());
         setInitialMaxUpload(maxUpload().trim());
+      }
+      if (shareUrl().trim() !== initialShareUrl().trim()) {
+        await client.setSetting('public_share_url', shareUrl().trim());
+        setInitialShareUrl(shareUrl().trim());
       }
       props.onClose();
     } catch (err) {
@@ -894,6 +903,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         placeholder="50MiB (server default)"
                         value={maxUpload()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setMaxUpload(e.detail.value) })}
+                      />
+                    </void-field>
+
+                    <void-field label="Public Link Address" helper="Where public file links point (e.g. https://chat.example.com)">
+                      <void-input
+                        size="sm"
+                        name="public_share_url"
+                        placeholder="this server's address (default)"
+                        value={shareUrl()}
+                        ref={voidEvents('void-input', { 'void-input': (e) => setShareUrl(e.detail.value) })}
                       />
                     </void-field>
                   </div>
