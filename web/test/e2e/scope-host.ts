@@ -35,7 +35,9 @@ const OLD_VOIDABLE = '0.28';
 const SCOPE_VOIDABLE = '0.48';
 /** The @voidable/ui in the Scope releases v0.79.0 to v0.81.0: its ghost buttons are filled at rest (0.52.0 to 0.56.0). */
 const FILLED_GHOST_VOIDABLE = '0.55';
-type VoidableVersion = typeof OLD_VOIDABLE | typeof SCOPE_VOIDABLE | typeof FILLED_GHOST_VOIDABLE;
+/** The @voidable/ui (0.58.1) in Scope v0.81.1: its ghost buttons draw nothing at rest. */
+const QUIET_GHOST_VOIDABLE = '0.58';
+type VoidableVersion = typeof OLD_VOIDABLE | typeof SCOPE_VOIDABLE | typeof FILLED_GHOST_VOIDABLE | typeof QUIET_GHOST_VOIDABLE;
 const themeDir = (v: VoidableVersion) => join(WEB_ROOT, 'node_modules', '@voidable', `theme-${v}`, 'dist');
 
 const bundles = new Map<VoidableVersion, Promise<string>>();
@@ -147,6 +149,8 @@ export interface HostOptions {
   scopeVoidable?: boolean;
   /** A host that registers Voidable 0.55.0 (Scope v0.81.0) first. */
   filledGhostVoidable?: boolean;
+  /** A host that registers Voidable 0.58.1 (Scope v0.81.1) first. */
+  quietGhostVoidable?: boolean;
   /** A Scope with notifications muted: sets window.__WORKFORT_NOTIFICATIONS_MUTED__ before mounting. */
   notificationsMuted?: boolean;
 }
@@ -154,9 +158,9 @@ export interface HostOptions {
 /** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
-  const { token = aliceToken, channel = 'lounge', seq, oldTheme = false, oldVoidable = false, scopeVoidable = false, filledGhostVoidable = false, notificationsMuted = false } = options;
+  const { token = aliceToken, channel = 'lounge', seq, oldTheme = false, oldVoidable = false, scopeVoidable = false, filledGhostVoidable = false, quietGhostVoidable = false, notificationsMuted = false } = options;
   const origin = `http://${daemonAddr}`;
-  const hostVersion: VoidableVersion | null = filledGhostVoidable ? FILLED_GHOST_VOIDABLE : scopeVoidable ? SCOPE_VOIDABLE : oldVoidable ? OLD_VOIDABLE : null;
+  const hostVersion: VoidableVersion | null = quietGhostVoidable ? QUIET_GHOST_VOIDABLE : filledGhostVoidable ? FILLED_GHOST_VOIDABLE : scopeVoidable ? SCOPE_VOIDABLE : oldVoidable ? OLD_VOIDABLE : null;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 

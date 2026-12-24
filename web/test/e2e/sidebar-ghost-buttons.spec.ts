@@ -20,7 +20,7 @@ const mounts: Record<string, (page: Page) => Promise<unknown>> = {
   },
   'in Scope': (page) => openScopeHost(page, { token: getConfig().adminToken }),
   // The button styles come from the host's Voidable there, not from the one Sharkfin is built with.
-  'in Scope v0.81.0': (page) => openScopeHost(page, { token: getConfig().adminToken, filledGhostVoidable: true }),
+  'in Scope v0.81.1': (page) => openScopeHost(page, { token: getConfig().adminToken, quietGhostVoidable: true }),
 };
 
 const sidebarOf = (page: Page) => page.locator('.sf-sidebar').filter({ visible: true });
@@ -120,4 +120,17 @@ for (const [where, open] of Object.entries(mounts)) {
       }
     });
   }
+}
+
+// The fill these tests guard against, as the Voidable 0.55.0 in Scope v0.81.0 drew it: proof that `drawn` sees it.
+for (const theme of ['dark', 'light'] as const) {
+  test(`the green fill of Voidable 0.55.0's ghost buttons is detected (${theme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await openScopeHost(page, { token: getConfig().adminToken, filledGhostVoidable: true });
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+    await installColorHelpers(page);
+    const chevron = buttons.chevron!.find(sidebarOf(page));
+    await expect(chevron).toBeVisible();
+    await expect.poll(async () => (await drawn(chevron)).green).not.toEqual([]);
+  });
 }
