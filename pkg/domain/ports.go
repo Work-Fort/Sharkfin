@@ -11,12 +11,16 @@ import (
 // excluded from the composite Store to honour the Interface Segregation
 // Principle — daemon handlers must not accidentally call WipeAll or
 // ImportMessage. A concrete adapter satisfies BackupStore if and only if
-// it implements Store plus the three methods below.
+// it implements Store plus the methods below.
 type BackupStore interface {
 	Store
 	// ImportMessage preserves seq when > 0 (advancing channels.last_seq) and
 	// allocates the next seq for legacy backups that carry none (seq == 0).
 	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64, mentionsExplicit bool) (int64, error)
+	// ImportChannelParent makes a channel a sub-channel with the given label.
+	// Unlike MoveChannel it accepts a public channel under a private parent,
+	// which exists when a parent was made private later.
+	ImportChannelParent(id, parentID int64, displayName string) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }

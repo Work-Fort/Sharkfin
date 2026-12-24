@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/Work-Fort/sharkfin/pkg/backup"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -266,13 +268,71 @@ func TestImportDataRoundtripChannelDisplayName(t *testing.T) {
 	if err := backup.ImportData(dst, exported, true); err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	// A backup does not hold parents, so "ci" alone would lose its context.
-	for name, want := range map[string]string{"dev": "Dév³", "dev-ci": ""} {
+	for name, want := range map[string]string{"dev": "Dév³", "dev-ci": "ci"} {
 		ch, err := dst.GetChannelByName(name)
 		if err != nil || ch.DisplayName != want {
 			t.Fatalf("%s after import: %+v %v, want display name %q", name, ch, err, want)
 		}
 	}
+}
+
+func TestImportDataRoundtripChannelParent(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	dev, err := src.GetChannelByName("dev")
+	require.NoError(t, err)
+	require.NoError(t, src.SetChannelTeam(dev.ID, "tm-dev"))
+	general, err := src.GetChannelByName("general")
+	require.NoError(t, err)
+	// Every new database already has "general".
+	require.NoError(t, src.MoveChannel(general.ID, &dev.ID, true))
+	// Listed before its parent, with a label that does not follow from its name.
+	_, err = src.CreateSubChannel(dev.ID, "a-ci", "ci", true, "", nil)
+	require.NoError(t, err)
+	// Making a parent private leaves its sub-channels public.
+	require.NoError(t, src.SetChannelPublic(dev.ID, false))
+
+	exported, err := backup.ExportData(src)
+	require.NoError(t, err)
+	raw, err := json.Marshal(exported)
+	require.NoError(t, err)
+
+	for _, force := range []bool{false, true} {
+		var b backup.Backup
+		require.NoError(t, json.Unmarshal(raw, &b))
+		dst := newTestStore(t)
+		if force {
+			_, err := dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+			require.NoError(t, err)
+		}
+		require.NoError(t, backup.ImportData(dst, &b, force))
+
+		parent, err := dst.GetChannelByName("dev")
+		require.NoError(t, err)
+		require.Nil(t, parent.ParentID)
+		require.False(t, parent.Public)
+		for name, label := range map[string]string{"a-ci": "ci", "general": "general"} {
+			ch, err := dst.GetChannelByName(name)
+			require.NoError(t, err)
+			require.NotNil(t, ch.ParentID, "%s keeps its parent (force=%v)", name, force)
+			require.Equal(t, parent.ID, *ch.ParentID, name)
+			require.Equal(t, label, ch.DisplayName, name)
+			require.True(t, ch.Public, name)
+			require.Equal(t, "tm-dev", ch.TeamID, name)
+		}
+		secret, err := dst.GetChannelByName("secret")
+		require.NoError(t, err)
+		require.Nil(t, secret.ParentID)
+	}
+}
+
+func TestImportDataUnknownParent(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	b, err := backup.ExportData(src)
+	require.NoError(t, err)
+	b.Channels[0].Parent = "missing"
+	require.ErrorContains(t, backup.ImportData(newTestStore(t), b, false), `parent "missing"`)
 }
 
 func TestImportDataDefaultChannels(t *testing.T) {

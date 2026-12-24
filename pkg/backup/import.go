@@ -127,6 +127,10 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 				}
 			}
 		}
+		channelIDByName[ch.Name] = chID
+		if ch.Parent != "" {
+			continue // 4a sets the label, and the team is the parent's
+		}
 		if ch.DisplayName != "" {
 			if err := s.SetChannelDisplayName(chID, ch.DisplayName); err != nil {
 				return fmt.Errorf("restore channel display name %q: %w", ch.Name, err)
@@ -137,7 +141,20 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 				return fmt.Errorf("restore channel team %q: %w", ch.Name, err)
 			}
 		}
-		channelIDByName[ch.Name] = chID
+	}
+
+	// 4a. Parents (after every channel exists: a sub-channel can come first).
+	for _, ch := range b.Channels {
+		if ch.Parent == "" {
+			continue
+		}
+		parentID, ok := channelIDByName[ch.Parent]
+		if !ok {
+			return fmt.Errorf("channel %q: parent %q is not in the backup", ch.Name, ch.Parent)
+		}
+		if err := s.ImportChannelParent(channelIDByName[ch.Name], parentID, ch.DisplayName); err != nil {
+			return fmt.Errorf("restore parent of channel %q: %w", ch.Name, err)
+		}
 	}
 
 	// 4b. Channel aliases (after every channel exists so collisions are real).

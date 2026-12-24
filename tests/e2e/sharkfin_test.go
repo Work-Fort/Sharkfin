@@ -3422,6 +3422,13 @@ func TestBackupExportImport(t *testing.T) {
 		t.Fatalf("create channel: err=%v rpc=%+v", err, r.Error)
 	}
 
+	r, err = alice.ToolCall("channel_create", map[string]any{
+		"name": "ci", "parent": "test-backup-channel", "public": true,
+	})
+	if err != nil || r.Error != nil {
+		t.Fatalf("create sub-channel: err=%v rpc=%+v", err, r.Error)
+	}
+
 	r, err = alice.ToolCall("send_message", map[string]any{
 		"channel": "test-backup-channel", "message": "hello from @bob via alice",
 	})
@@ -3490,6 +3497,15 @@ func TestBackupExportImport(t *testing.T) {
 	}
 	if !strings.Contains(ur.Text, "alice") || !strings.Contains(ur.Text, "bob") {
 		t.Errorf("expected alice and bob in user_list, got: %s", ur.Text)
+	}
+
+	// Verify the sub-channel kept its parent
+	cr, err := verifier.ToolCall("channel_list", map[string]any{})
+	if err != nil || cr.Error != nil {
+		t.Fatalf("channel_list: err=%v rpc=%+v", err, cr.Error)
+	}
+	if !strings.Contains(cr.Text, `"parent_name":"test-backup-channel"`) {
+		t.Errorf("expected the sub-channel under test-backup-channel, got: %s", cr.Text)
 	}
 
 	// Verify messages in test-backup-channel
