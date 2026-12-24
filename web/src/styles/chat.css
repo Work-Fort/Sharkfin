@@ -435,6 +435,10 @@ void-list-item.sf-channel-item--child {
 .sf-quick-switcher__list void-list-item {
   position: relative;
 }
+/* A long name is cut off instead of squeezing the star. */
+.sf-quick-switcher__list .sf-star--on {
+  flex-shrink: 0;
+}
 .sf-messages--center {
   align-items: center;
   justify-content: center;

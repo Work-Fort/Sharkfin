@@ -6,6 +6,7 @@ import { compareNames } from '../lib/channel-rank';
 import { channelLabel } from '../lib/channel-tree';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { voidEvents } from '../lib/void-events';
+import { StarIcon } from './star-icon';
 
 interface QuickSwitcherProps {
   open: boolean;
@@ -249,8 +250,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                       <span class="sf-autocomplete__desc">#{item.address}</span>
                     </Show>
                     <Show when={item.starred}>
-                      {/* Not role="img": WebKitGTK can crash on one with non-Latin-1 text (https://bugs.webkit.org/show_bug.cgi?id=279313). */}
-                      <span class="sf-star--on" aria-hidden="true">★</span>
+                      <StarIcon class="sf-star--on" filled />
                       <span class="sf-visually-hidden">Starred</span>
                     </Show>
                     <Show when={item.unreadCount > item.mentionCount}>
