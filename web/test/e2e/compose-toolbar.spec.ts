@@ -25,11 +25,26 @@ async function request(type: string, d: object, token = userToken()): Promise<an
 }
 
 let channel = '';
+/** Messages that lie behind the open emoji picker. */
+const SEEDED = [
+  'The release build finished, and the images are on the registry now.',
+  'Thanks! I will read the changelog and check the upgrade steps before lunch.',
+  'Two people asked about the new search. Should we add a short note about it to the docs?',
+  'Yes, a paragraph with one example is enough. I can write it this afternoon.',
+  'The tests pass on both browsers, so nothing else is holding this back.',
+  'Good. Then we ship it today and look at the feedback tomorrow morning.',
+  'One more thing: the settings page still shows the old description of the notification levels, so I will correct that text too.',
+  'Thank you. Please also check that the examples in the docs match the names on that page, because people copy them as they are.',
+  'I compared them all just now, and two were out of date. Both are corrected, and the preview of the docs shows the new names.',
+  'Great, that was the last open point on my list. I will start the rollout after the meeting and keep an eye on the error rate.',
+  'I will post the summary here when the rollout is done, with the numbers from the first hour and anything that looked unusual.',
+];
 
 test.beforeAll(async () => {
   channel = `format-${Date.now().toString(36)}`;
   await request('channel_create', { name: channel, public: true }, getConfig().adminToken);
   await request('channel_join', { channel });
+  for (const body of SEEDED) await request('send_message', { channel, body });
 });
 
 test.afterAll(async () => {
@@ -187,12 +202,6 @@ for (const [where, open] of Object.entries(mounts)) {
 
       await tool(page, 'Emoji').click();
       await expect(picker(page)).toBeVisible();
-      // One frame: the popover adds no border, padding, fill or shadow of its own around the picker's.
-      const frame = await page.locator('.sf-format-emoji > void-popover-content').evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return [cs.borderTopWidth, cs.paddingTop, cs.backgroundColor, cs.boxShadow].join(' ');
-      });
-      expect(frame).toBe('0px 0px rgba(0, 0, 0, 0) none');
       await picker(page).getByRole('searchbox').fill('tada');
       await picker(page).locator('[role="gridcell"], button').filter({ hasText: '🎉' }).first().click();
       await expect(picker(page)).toBeHidden();
@@ -215,6 +224,81 @@ for (const [where, open] of Object.entries(mounts)) {
       await expect(bar(page)).toBeVisible();
       await expect(picker(page)).toHaveCount(0);
       await expect(box(page)).toHaveValue('ab');
+    });
+  });
+}
+
+/** What the popover around an open emoji picker draws, and where the focus is. */
+const popoverFrame = (page: Page) =>
+  page.locator('void-popover-content:popover-open').evaluate((el) => {
+    const cs = getComputedStyle(el);
+    // A canvas pixel gives the alpha of any color syntax.
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.fillStyle = cs.backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const pickerStyle = getComputedStyle(el.querySelector('void-emoji-picker')!);
+    return {
+      alpha: ctx.getImageData(0, 0, 1, 1).data[3]! / 255,
+      borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+      borderStyle: cs.borderTopStyle,
+      pickerBorder: pickerStyle.borderTopWidth,
+      hasShadow: cs.boxShadow !== 'none',
+      outline: cs.outlineStyle,
+      popoverFocused: document.activeElement === el,
+    };
+  });
+
+/** One opaque frame with no focus ring, and the focus in the search field, so typing filters. */
+async function expectFramedAndSearchable(page: Page) {
+  const search = picker(page).getByRole('searchbox');
+  await expect.soft(search).toBeFocused();
+  expect.soft(await popoverFrame(page)).toEqual({
+    alpha: 1,
+    borders: ['1px', '1px', '1px', '1px'],
+    borderStyle: 'solid',
+    pickerBorder: '0px',
+    hasShadow: true,
+    outline: 'none',
+    popoverFocused: false,
+  });
+  await page.keyboard.type('tada');
+  await expect(search).toHaveValue('tada');
+  await expect(picker(page).getByRole('gridcell').filter({ hasText: '🎉' }).first()).toBeVisible();
+  await expect(picker(page).getByRole('gridcell').filter({ hasText: '😀' })).toHaveCount(0);
+}
+
+const pickerMounts: Record<string, (page: Page) => Promise<unknown>> = {
+  'on its own page': mounts['on its own page']!,
+  "in Scope on Scope's Voidable": (page) => openScopeHost(page, { token: userToken(), channel, scopeVoidable: true }),
+};
+
+for (const [where, open] of Object.entries(pickerMounts)) {
+  test.describe(`emoji pickers ${where}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await open(page);
+      await expect(box(page)).toBeVisible();
+    });
+
+    test('the message box picker has an opaque frame and takes typing at once', async ({ page }) => {
+      await box(page).click();
+      await page.keyboard.type('ab');
+      await aa(page).click();
+      await tool(page, 'Emoji').click();
+      await expect(picker(page)).toBeVisible();
+      await expectFramedAndSearchable(page);
+      await expect(box(page)).toHaveValue('ab');
+      await page.keyboard.press('Escape');
+      await expect(picker(page)).toHaveCount(0);
+    });
+
+    test('the reaction picker has an opaque frame and takes typing at once', async ({ page }) => {
+      const message = page.locator('.sf-msg').filter({ hasText: SEEDED[SEEDED.length - 1]! }).last();
+      await message.hover();
+      await message.getByRole('button', { name: 'Add reaction' }).first().click();
+      await expect(picker(page)).toBeVisible();
+      await expectFramedAndSearchable(page);
+      await page.keyboard.press('Escape');
+      await expect(picker(page)).toHaveCount(0);
     });
   });
 }
@@ -303,5 +387,12 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(picker(page)).toBeVisible();
     await shoot('emoji', true);
     await page.keyboard.press('Escape');
+
+    await openScopeHost(page, { token: userToken(), channel, scopeVoidable: true });
+    await expect(box(page)).toBeVisible();
+    await aa(page).click();
+    await tool(page, 'Emoji').click();
+    await expect(picker(page)).toBeVisible();
+    await shoot('emoji-scope', true);
   });
 }

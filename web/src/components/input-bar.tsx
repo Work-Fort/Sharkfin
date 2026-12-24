@@ -17,6 +17,7 @@ import {
 import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
 import { domEvent, voidEvents } from '../lib/void-events';
+import { focusEmojiSearch } from '../lib/emoji-search';
 import { formatMarkdown, formatShortcut, type FormatEdit, type FormatKind } from '../lib/markdown-format';
 import {
   completionColor,
@@ -145,7 +146,10 @@ export function InputBar(props: InputBarProps) {
     setToolbarOpen(open);
   };
   const emojiPopoverEvents = voidEvents('void-popover', {
-    'void-open': () => setEmojiOpen(true),
+    'void-open': (e) => {
+      setEmojiOpen(true);
+      focusEmojiSearch(e.currentTarget as HTMLElement);
+    },
     'void-close': () => setEmojiOpen(false),
   });
   const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
