@@ -206,10 +206,12 @@ export default async function globalSetup() {
     };
   }
   // Videos in questions: an asker and answerer of their own, so these uploads do not use up the askTokens asker's per-minute upload limit before question.spec.ts runs.
-  const askVideoTokens: Record<string, { asker: string; answerer: string }> = {};
+  // The questions with a note have a second asker, for the same limit.
+  const askVideoTokens: Record<string, { asker: string; noteAsker: string; answerer: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
     askVideoTokens[browser] = {
       asker: await signJWT(`askv-asker-${i}-id`, `askv-asker-${browser}`, 'Asker', 'agent'),
+      noteAsker: await signJWT(`askv-note-asker-${i}-id`, `askv-note-asker-${browser}`, 'Note Asker', 'agent'),
       answerer: await signJWT(`askv-answerer-${i}-id`, `askv-answerer-${browser}`, 'Answerer', 'user'),
     };
   }

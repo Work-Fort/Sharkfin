@@ -465,6 +465,7 @@ export function QuestionCard(props: QuestionCardProps) {
     e.composedPath().find((n): n is HTMLElement => n instanceof HTMLElement && n.tagName === 'VOID-TEXTAREA');
   // Whether the card's field was ever focused (a caret to insert at), and the clip played or sought last.
   let fieldTouched = false;
+  // The note's caret as a mouse or touch press on Insert timestamp began; only for the insertion that press makes.
   let cardSel: [number, number] | null = null;
   let lastVideo: string | undefined;
   /** The note changed (typed, or inserted): kept for a reload, and shown in the card's field. */
@@ -677,7 +678,9 @@ export function QuestionCard(props: QuestionCardProps) {
         el.addEventListener('void-a2ui-action', (e) => {
           const detail = (e as CustomEvent<{ name: string; context?: Record<string, unknown> }>).detail;
           if (detail.name === TIMESTAMP_ACTION) {
-            insertTimestamp(nativeInput(cardField()), fieldTouched, undefined, cardSel);
+            const sel = cardSel;
+            cardSel = null;
+            insertTimestamp(nativeInput(cardField()), fieldTouched, undefined, sel);
             return;
           }
           if (detail.name === 'choose') choose(detail.context ?? {});
@@ -704,6 +707,8 @@ export function QuestionCard(props: QuestionCardProps) {
             true,
           );
         }
+        // A key (Enter or Space on the button) uses the note's caret of now, also after a press let go off the button.
+        el.addEventListener('keydown', () => (cardSel = null), true);
         el.addEventListener('focusin', (e) => {
           if (fieldIn(e)) fieldTouched = true;
         });

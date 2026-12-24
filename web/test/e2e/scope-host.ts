@@ -19,7 +19,7 @@ interface Config {
   viewerTokens: Record<string, { reader: string; poster: string }>;
   replyHolderTokens: Record<string, string>;
   askTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
-  askVideoTokens: Record<string, { asker: string; answerer: string }>;
+  askVideoTokens: Record<string, { asker: string; noteAsker: string; answerer: string }>;
   askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
   docTokens: Record<string, { reader: string; poster: string }>;
   videoTokens: Record<string, { reader: string; poster: string }>;
