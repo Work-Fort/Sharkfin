@@ -14,6 +14,8 @@ import { watchLongPress } from '../lib/long-press';
 import { touchInput, watchTouchInput } from '../lib/touch-input';
 import { voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
+import { holdTargetOf } from '../lib/holds';
+import type { HoldStore } from '../stores/holds';
 
 /** Something shown among the messages that isn't one (a command card only you see), by time. */
 export interface EphemeralRow {
@@ -33,6 +35,8 @@ interface MessageAreaProps {
   /** Live user records, for the cards of senders and mentioned users. */
   usersByName?: ReadonlyMap<string, User>;
   handlesBySlug?: ReadonlyMap<string, Handle>;
+  /** Holds and releases agents from their cards; missing hides the controls. */
+  agentControl?: HoldStore;
   knownChannels?: ReadonlySet<string>;
   /** Display names by channel name, for the source tags in feed mode. */
   channelLabels?: ReadonlyMap<string, string>;
@@ -853,6 +857,8 @@ export function MessageArea(props: MessageAreaProps) {
                 if (!p || p.from !== msg.from || p.sentAt == null) return false;
                 if (props.feedMode && p.channel !== msg.channel) return false;
                 if (!isSameDay(p.sentAt, msg.sentAt)) return false;
+                // Workers share a name: each needs a card of its own, or a hold would hit the wrong one.
+                if (holdTargetOf(p.metadata?.sender_metadata) !== holdTargetOf(msg.metadata?.sender_metadata)) return false;
                 if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
                 const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
                 return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
@@ -880,6 +886,7 @@ export function MessageArea(props: MessageAreaProps) {
                     fromType={row().fromType}
                     sender={props.usersByName?.get(row().from)}
                     senderMetadata={row().metadata?.sender_metadata}
+                    agentControl={props.agentControl}
                     body={row().body}
                     attachments={row().attachments}
                     refreshLink={props.refreshLink}

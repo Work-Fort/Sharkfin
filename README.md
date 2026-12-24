@@ -222,6 +222,16 @@ In both formats `source` (`data.source` in `proto`) names the service that resol
 
 With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
 
+### Holding agents (`--flow-url`)
+
+With `--flow-url`, people can stop a running agent from its hover card (**Interrupt & hold**) and release it later. Flow owns the hold: Sharkfin shows it, passes requests on with the `--webhook-client-cert` identity and the person as `actor`, and stores nothing. The URL must be `https`; plain `http` works only on loopback.
+
+- **Target:** the card acts on `hold_target` (such as `worker:wkr_…`) in the message's sender metadata. A message without one has no buttons.
+- **Permissions:** `agent_control:hold` and `agent_control:release`, granted to `admin` and `super_admin`. Without either, holds are not shown. Only people count: the token says `type: user`, or the session comes from a browser sign-in. Agents, services, API keys, client certificates, tokens without a type, and sessions made from any of these are always refused, whatever their role. Sessions from before this version are refused too, until the person signs in again. Flow decides again on every request.
+- **Routes:** `GET /api/v1/agent-holds?message_id=…`, `POST /api/v1/agent-holds` (`{"message_id","reason"}`) and `POST /api/v1/agent-holds/{id}/release` (`{"message_id","generation"}`). They take a message the caller can read, and Sharkfin reads the target from it. A hold that changed since it was shown answers `409` with the current one. A failed request is never repeated.
+- **Live changes:** with `--flow-webhook-secret-file` (a `whsec_…` secret), Flow sends its signed `hold.*` events to `POST /api/v1/webhooks/flow`, and open cards follow through the WebSocket event `hold.changed`. Without the file the receiver answers `404`.
+- **In Flow:** subscribe the receiver to `hold.*`, and grant Sharkfin's identity `agent_control:delegate` and `agent_control:read`.
+
 ### Hive teams (`--hive-url`)
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
@@ -477,6 +487,8 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Hive poll interval | `--hive-poll-interval` | `SHARKFIN_HIVE_POLL_INTERVAL` | `30s` |
 | Webhook CA bundle | `--webhook-ca-cert` | `SHARKFIN_WEBHOOK_CA_CERT` | system roots |
 | Webhook client cert/key (mTLS) | `--webhook-client-cert` / `--webhook-client-key` | `SHARKFIN_WEBHOOK_CLIENT_CERT` / `_KEY` | — |
+| Flow URL (hold and release agents) | `--flow-url` | `SHARKFIN_FLOW_URL` | — |
+| Flow webhook signing secret file | `--flow-webhook-secret-file` | `SHARKFIN_FLOW_WEBHOOK_SECRET_FILE` | — |
 | Daemon log destination (`stderr`, `file` or `both`) | `--log-output` | `SHARKFIN_LOG_OUTPUT` | `both` |
 | Prometheus `/metrics` listen address (off when empty) | `--metrics-addr` | `SHARKFIN_METRICS_ADDR` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |

@@ -8,6 +8,7 @@ import { createChannelStore } from './channels';
 import { createMessageStore } from './messages';
 import { createUserStore } from './users';
 import { createHandleStore } from './handles';
+import { createHoldStore } from './holds';
 import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
@@ -86,13 +87,14 @@ function createStores() {
   );
   const readCursors = createReadCursorStore(client, channels.activeChannel);
   const permissions = _permissions!;
+  const holds = createHoldStore(client, permissions.can);
   const media = createMediaStore(client, permissions.can);
   const uploads = createUploadStore(client, { media, sendMessage: messages.sendMessage });
   const attachmentLinks = createAttachmentLinks(client, (urls) => {
     messages.applyAttachmentUrls(urls);
     feed.applyAttachmentUrls(urls);
   });
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, media, uploads, attachmentLinks };
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks };
 }
 
 function refreshAll(): void {

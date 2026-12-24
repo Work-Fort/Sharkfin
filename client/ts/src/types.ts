@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import type {
+  ActorRef as ProtoActorRef,
   ChannelTeam as ProtoChannelTeam,
   ChannelUpdated as ProtoChannelUpdated,
+  Hold as ProtoHold,
+  HoldDelivery as ProtoHoldDelivery,
+  HoldTarget as ProtoHoldTarget,
   SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
   SetChannelDefaultResponse,
   SetChannelTeamResponse,
@@ -9,6 +13,38 @@ import type {
 
 /** A generated message as the plain object this client returns, without Protobuf's own `$` fields. */
 export type Fields<M> = Omit<M, "$typeName" | "$unknown">;
+
+/** Who asked for, passed on or ended a hold. Fields Flow left empty are absent. */
+export type HoldActor = Partial<Fields<ProtoActorRef>>;
+
+/** What one receiver of a hold (the runner or the VM's host) reported. */
+export type HoldDelivery = Pick<ProtoHoldDelivery, "status"> &
+  Partial<Pick<ProtoHoldDelivery, "detail" | "vmHoldGeneration">> & { updatedAt?: string };
+
+/**
+ * A hold on an agent or worker, as Flow recorded it. `state` is an open list
+ * (`accepted`, `holding`, `quiesced`, `partial`, `paused_unconfirmed`,
+ * `released`, ...); every state but `released` is an open hold. Times are ISO 8601.
+ */
+export type Hold = Pick<ProtoHold, "holdId" | "generation" | "state" | "reason"> &
+  Partial<Pick<ProtoHold, "origin">> & {
+    target: Fields<ProtoHoldTarget>;
+    actor?: HoldActor;
+    /** The service that passed the request on for the actor. */
+    delegate?: HoldActor;
+    createdAt?: string;
+    updatedAt?: string;
+    releasedAt?: string;
+    releasedBy?: HoldActor;
+    runner?: HoldDelivery;
+    vm?: HoldDelivery;
+  };
+
+export interface HoldAgentResult {
+  hold: Hold;
+  /** False when the target already had an open hold, which `hold` then is. */
+  created: boolean;
+}
 
 /** Presence state reported via set_state. */
 export type PresenceState = "active" | "idle" | "waking" | "working" | (string & {});

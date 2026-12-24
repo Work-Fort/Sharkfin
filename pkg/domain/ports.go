@@ -204,7 +204,7 @@ type MessageStore interface {
 }
 
 type SessionStore interface {
-	CreateSession(tokenHash, identityID, authMethod, issuer string, groups []string, expiresAt time.Time) error
+	CreateSession(tokenHash, identityID, authMethod, issuer string, person bool, groups []string, expiresAt time.Time) error
 	GetSession(tokenHash string) (*Session, error)
 	RevokeSession(tokenHash string) error
 	RevokeSessionsForIdentity(identityID string) error

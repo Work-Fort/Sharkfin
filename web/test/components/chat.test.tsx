@@ -103,6 +103,7 @@ vi.mock('../../src/stores', async () => {
       users: { users, setUsers: () => {} },
       unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead, markAllRead: mocks.markAllRead },
       permissions: { can: mocks.can, permissions: () => [] },
+      holds: { request: () => null, visible: () => false },
     }),
     connectionState,
     disconnected,

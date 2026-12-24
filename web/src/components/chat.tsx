@@ -27,6 +27,7 @@ import { getCommandStore } from '../stores/commands';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { ChannelDefaultDialog } from './channel-default-dialog';
+import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
@@ -1051,6 +1052,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 knownUsers={knownUsers()}
                 usersByName={usersByName()}
                 handlesBySlug={handlesBySlug()}
+                agentControl={stores.holds}
                 knownChannels={knownChannels()}
                 channelAliases={channelAliases()}
                 onSelectChannel={(ch) => channels.setActiveChannel(ch)}
@@ -1201,6 +1203,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           onConfirm={handleVisibility}
           onClose={() => setVisibilityOpen(false)}
         />
+        <AgentHoldDialog control={stores.holds} />
         <ChannelDefaultDialog
           open={defaultOpen()}
           channel={channels.activeChannel()}
@@ -1282,6 +1285,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   knownUsers={knownUsers()}
                   usersByName={usersByName()}
                   handlesBySlug={handlesBySlug()}
+                  agentControl={stores.holds}
                   knownChannels={knownChannels()}
                   channelLabels={channelLabels()}
                   channelAliases={channelAliases()}

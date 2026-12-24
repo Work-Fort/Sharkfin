@@ -54,6 +54,7 @@ var untypedServiceCalls = map[string]string{
 // externalCalls have a format Sharkfin doesn't own.
 var externalCalls = map[string]string{
 	"POST /api/v1/webhooks/alertmanager": "Alertmanager's webhook format",
+	"POST /api/v1/webhooks/flow":         "Flow's HoldEvent as a Standard Webhook (workfort.flow.v1)",
 }
 
 // clientCalls are used only by the web UI, the CLI and agents.
@@ -129,6 +130,9 @@ var clientCalls = strings.Fields(`
 	POST /api/v1/handles/{slug}/release
 	DELETE /api/v1/channels/{channel}/attachments/{id}
 	GET /api/v1/attachments/{id}
+	GET /api/v1/agent-holds
+	POST /api/v1/agent-holds
+	POST /api/v1/agent-holds/{id}/release
 `)
 
 var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+)$`)
