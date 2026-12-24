@@ -301,7 +301,7 @@ function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'ima
 }
 
 /**
- * A Markdown, PDF or Word file: its card, with View beside Download. Its name opens it too. With a Voidable that
+ * A Markdown, PDF or Word file: its card, with View and Download in it. Its name opens it too. With a Voidable that
  * has `void-lightbox` it is an item of the message's gallery, browsed with its pictures and other documents;
  * otherwise it opens in a viewer of its own.
  */
