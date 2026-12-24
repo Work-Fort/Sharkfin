@@ -354,10 +354,12 @@ void-list-item.sf-channel-item--child {
 .sf-stats__grid > .sf-stats__channels {
   grid-column: 1 / -1;
 }
-/* Days count back from today, hours from midnight. */
-.sf-stats [data-label-step="5"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
-.sf-stats [data-label-step="15"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
-.sf-stats [data-label-step="3"] .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
+/* Charts of a host's Voidable before 0.61 draw every label (their svg has no width attribute). Newer ones thin their
+   labels out themselves, and hiding any here would also hide the ones they measure to do so.
+   Days count back from today, hours from midnight. */
+.sf-stats [data-label-step="5"] > svg:not([width]) :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
+.sf-stats [data-label-step="15"] > svg:not([width]) :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
+.sf-stats [data-label-step="3"] > svg:not([width]) .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
   display: none;
 }
 .sf-stats__channels a {
