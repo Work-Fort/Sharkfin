@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import {
-  buildChannelTree,
+  buildChannelTree, channelLabel, channelLabelOf, channelLabelWithName,
   channelShortName,
 } from '../../src/lib/channel-tree';
 import { unreadLookup } from '../../src/lib/channel-rank';
@@ -44,5 +44,24 @@ describe('channel-tree helpers', () => {
       unreadCount: 6,
       mentionCount: 1,
     });
+  });
+});
+
+describe('top-level display names', () => {
+  const cubed = { name: 'tangledcubed', displayName: 'Tangled³', public: true, member: true };
+  const editor = { name: 'show-editor', displayName: 'editor', parentName: 'show', public: true, member: true };
+  const ops = { name: 'ops', public: true, member: true };
+
+  it('labels a top-level channel by its display name and a sub-channel by its full name', () => {
+    expect([cubed, editor, ops].map(channelLabel)).toEqual(['Tangled³', 'show-editor', 'ops']);
+    expect([cubed, editor].map(channelLabelWithName)).toEqual(['#Tangled³ (#tangledcubed)', '#show-editor']);
+    expect(channelLabelOf([cubed], 'tangledcubed')).toBe('Tangled³');
+    expect(channelLabelOf([cubed], 'dm-1')).toBe('dm-1');
+  });
+
+  it('finds a channel by either', () => {
+    for (const term of ['tangled³', 'cubed']) {
+      expect(buildChannelTree([cubed, editor, ops], term).map((n) => n.channel.name)).toEqual(['tangledcubed']);
+    }
   });
 });

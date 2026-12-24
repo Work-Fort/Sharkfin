@@ -377,7 +377,8 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		}
 	}
 	var req sharkfinv1.CreateChannelRequest
-	if _, err := decodeRequest(r.Body, &req); err != nil {
+	members, err := decodeRequest(r.Body, &req)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -385,7 +386,16 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam())
+	// Proto's CreateChannelRequest has no display_name yet (wi_795a956b), so it
+	// is read from the body's members until then.
+	var displayName string
+	if raw, ok := members["display_name"]; ok {
+		if err := json.Unmarshal(raw, &displayName); err != nil {
+			http.Error(w, `invalid JSON body: "display_name" has the wrong type`, http.StatusBadRequest)
+			return
+		}
+	}
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam(), displayName)
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -474,7 +484,8 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 
 // --- PATCH /api/v1/channels/{channel} ---
 
-// handleUpdateChannel renames a channel ({"name": ...}), changes its visibility
+// handleUpdateChannel renames a channel ({"name": ...}), sets a top-level
+// channel's display name ({"display_name": ...}, "" for none), changes its visibility
 // ({"public": true|false}), groups it under a team ({"team": "<slug>"}, "" for
 // none), sets whether new users join it ({"default": true|false}) or moves it
 // under a parent ({"parent": "<channel>"}, "" for the top level), one change per
@@ -490,6 +501,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		Public  *bool   `json:"public"`
 		Default *bool   `json:"default"`
 		Parent  *string `json:"parent"`
+
+		DisplayName *string `json:"display_name"`
 		sharkfinv1.SetChannelTeamRequest
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -497,13 +510,13 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changes := 0
-	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil, req.Parent != nil} {
+	for _, set := range []bool{req.Name != nil, req.Public != nil, req.Team != nil, req.Default != nil, req.Parent != nil, req.DisplayName != nil} {
 		if set {
 			changes++
 		}
 	}
 	if changes > 1 {
-		http.Error(w, "change name, public, team, default and parent in separate requests", http.StatusBadRequest)
+		http.Error(w, "change name, display_name, public, team, default and parent in separate requests", http.StatusBadRequest)
 		return
 	}
 	var res any
@@ -517,6 +530,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		res, err = executeChannelDefault(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Default)
 	case req.Parent != nil:
 		res, err = executeChannelMove(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), req.Parent)
+	case req.DisplayName != nil:
+		res, err = executeChannelDisplayName(h.store, h.hub, h.policy, caller, identity.Username, r.PathValue("channel"), *req.DisplayName)
 	default:
 		name := ""
 		if req.Name != nil {

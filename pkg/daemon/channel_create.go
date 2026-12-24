@@ -39,12 +39,18 @@ func executeChannelCreate(
 	parentRef string,
 	memberUsernames []string,
 	teamSlug string,
+	rawDisplayName string,
 ) (*channelCreateResult, error) {
 	cleanName := strings.TrimPrefix(strings.TrimSpace(rawName), "#")
 	if cleanName == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "name is required"}
 	}
 	if err := domain.ValidateChannelName(cleanName); err != nil {
+		return nil, &channelRenameError{status: http.StatusBadRequest, message: err.Error()}
+	}
+
+	displayLabel, err := domain.CleanChannelDisplayName(rawDisplayName)
+	if err != nil {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: err.Error()}
 	}
 
@@ -102,6 +108,12 @@ func executeChannelCreate(
 			Name:   cleanName,
 			Public: public,
 		}
+		if displayLabel != "" {
+			if err := store.SetChannelDisplayName(chID, displayLabel); err != nil {
+				return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("channel created, but without its display_name: %v", err)}
+			}
+			res.DisplayName = displayLabel
+		}
 		if team != nil {
 			if err := store.SetChannelTeam(chID, team.ID); err != nil {
 				return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("channel created, but without its team: %v", err)}
@@ -116,6 +128,9 @@ func executeChannelCreate(
 
 	if strings.TrimSpace(teamSlug) != "" {
 		return nil, errSubChannelTeam
+	}
+	if displayLabel != "" {
+		return nil, &channelRenameError{status: http.StatusBadRequest, message: domain.ErrSubChannelDisplayName.Error()}
 	}
 	parent, err := store.GetChannelByRef(pRef)
 	if err != nil {

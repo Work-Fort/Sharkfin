@@ -11,12 +11,16 @@ import (
 // excluded from the composite Store to honour the Interface Segregation
 // Principle — daemon handlers must not accidentally call WipeAll or
 // ImportMessage. A concrete adapter satisfies BackupStore if and only if
-// it implements Store plus the three methods below.
+// it implements Store plus the methods below.
 type BackupStore interface {
 	Store
 	// ImportMessage preserves seq when > 0 (advancing channels.last_seq) and
 	// allocates the next seq for legacy backups that carry none (seq == 0).
 	ImportMessage(channelID int64, identityID string, body string, threadID *int64, mentionIdentityIDs []string, createdAt time.Time, seq int64, mentionsExplicit bool) (int64, error)
+	// ImportChannelParent makes a channel a sub-channel with the given label.
+	// Unlike MoveChannel it accepts a public channel under a private parent,
+	// which exists when a parent was made private later.
+	ImportChannelParent(id, parentID int64, displayName string) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -51,8 +55,9 @@ type ChannelStore interface {
 	// RenameChannel is RenameChannelFamily without the list of changes.
 	RenameChannel(id int64, newName string) error
 	// RenameChannelFamily renames a non-DM channel and every sub-channel named
-	// "<old name>-...", all or nothing. Old names become aliases; sub-channels
-	// keep their display names. It returns the renamed channel first, then its
+	// "<old name>-...", all or nothing. Old names become aliases; top-level
+	// channels, and sub-channels renamed with their parent, keep their display
+	// names. It returns the renamed channel first, then its
 	// sub-channels, or nothing when the name is unchanged. check, when not nil, is
 	// called for each of them inside the transaction; its error undoes the whole
 	// rename and is returned. It must not use the store.
@@ -73,6 +78,10 @@ type ChannelStore interface {
 	ListChannelAliases() ([]ChannelAlias, error)
 	// SetChannelPublic makes a non-DM channel public or private.
 	SetChannelPublic(id int64, public bool) error
+	// SetChannelDisplayName sets a top-level channel's display name; "" clears
+	// it. A sub-channel's follows its name, so that returns
+	// ErrSubChannelDisplayName.
+	SetChannelDisplayName(id int64, displayName string) error
 	// SetChannelTeam sets a top-level channel's Hive team ID; "" clears it.
 	SetChannelTeam(id int64, teamID string) error
 	// SetChannelDefault makes new users join a non-DM channel at the given

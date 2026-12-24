@@ -52,6 +52,42 @@ describe('RenameChannelDialog', () => {
     expect(onRename).toHaveBeenCalledWith('sharkfin');
   });
 
+  it('sets or clears the display name without renaming', async () => {
+    const onRename = vi.fn();
+    const onDisplayName = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const el = renderInto(() => (
+      <RenameChannelDialog
+        open={true}
+        channel="tangledcubed"
+        displayName="Tangled"
+        onDisplayName={onDisplayName}
+        onRename={onRename}
+        onClose={onClose}
+      />
+    ));
+    const field = el.querySelectorAll('void-input')[1] as HTMLElement;
+    expect(field.getAttribute('value')).toBe('Tangled');
+    const save = el.querySelectorAll('void-dialog-actions void-button')[1] as HTMLElement;
+    expect(save.hasAttribute('disabled')).toBe(true);
+    const type = (value: string) => field.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value } }));
+    type('³'.repeat(65));
+    expect(save.hasAttribute('disabled')).toBe(true);
+    for (const [typed, sent] of [[' Tangled³ ', 'Tangled³'], ['', '']]) {
+      type(typed);
+      save.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      await flushPromises();
+      expect(onDisplayName).toHaveBeenLastCalledWith(sent);
+    }
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it('has no display name field for a sub-channel', () => {
+    const el = renderInto(() => <RenameChannelDialog open={true} channel="show-ci" onRename={() => {}} onClose={() => {}} />);
+    expect(el.querySelectorAll('void-input')).toHaveLength(1);
+  });
+
   it('shows error alert when rename rejects', async () => {
     const onRename = vi.fn().mockRejectedValue(new Error('channel name already exists'));
     const el = renderInto(() => (

@@ -149,3 +149,38 @@ func TestRenameChannelFamily(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "studio", parent.Name)
 }
+
+func TestSetChannelDisplayName(t *testing.T) {
+	s := newTestStore(t)
+	aliceID := upsertTestIdentity(t, s, "alice")
+	bobID := upsertTestIdentity(t, s, "bob")
+	id, err := s.CreateChannel("tangledcubed", true, []string{aliceID}, "channel")
+	require.NoError(t, err)
+	subID, err := s.CreateSubChannel(id, "tangledcubed-ci", "ci", true, aliceID, nil)
+	require.NoError(t, err)
+	display := func(id int64) string {
+		t.Helper()
+		ch, err := s.GetChannelByID(id)
+		require.NoError(t, err)
+		return ch.DisplayName
+	}
+	require.NoError(t, s.SetChannelDisplayName(id, "Tangled³"))
+	require.Equal(t, "Tangled³", display(id))
+	require.ErrorIs(t, s.SetChannelDisplayName(subID, "CI"), domain.ErrSubChannelDisplayName)
+	require.ErrorIs(t, s.SetChannelDisplayName(99999, "X"), domain.ErrChannelNotFound)
+	dmName, _, err := s.OpenDM(aliceID, bobID, "bob")
+	require.NoError(t, err)
+	dm, err := s.GetChannelByName(dmName)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.SetChannelDisplayName(dm.ID, "X"), domain.ErrCannotRenameDM)
+
+	// It stays when the channel is renamed; a sub-channel's follows its own name.
+	require.NoError(t, s.RenameChannel(id, "tangled"))
+	require.Equal(t, "Tangled³", display(id))
+	require.Equal(t, "ci", display(subID))
+	require.NoError(t, s.RenameChannel(subID, "tangled-builds"))
+	require.Equal(t, "builds", display(subID))
+
+	require.NoError(t, s.SetChannelDisplayName(id, ""))
+	require.Empty(t, display(id))
+}

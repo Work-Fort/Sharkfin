@@ -44,6 +44,8 @@ func ExportData(s domain.Store) (*Backup, error) {
 			Name:         ch.Name,
 			Public:       ch.Public,
 			Type:         ch.Type,
+			Parent:       ch.ParentName,
+			DisplayName:  ch.DisplayName,
 			TeamID:       ch.TeamID,
 			Aliases:      ch.Aliases,
 			DefaultLevel: ch.DefaultLevel,

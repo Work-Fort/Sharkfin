@@ -49,16 +49,18 @@ func (s *Store) RenameChannelFamily(id int64, newName string, check func(domain.
 		return nil, nil
 	}
 
-	displayName := ""
+	// A sub-channel's display name follows its name; a top-level channel keeps its own.
+	var displayName *string
 	if parentName.Valid && parentName.String != "" {
-		displayName = domain.SubChannelDisplayName(parentName.String, newName)
+		short := domain.SubChannelDisplayName(parentName.String, newName)
+		displayName = &short
 	}
 	if check != nil {
 		if err := check(first); err != nil {
 			return nil, err
 		}
 	}
-	if err := renameOne(tx, first, &displayName); err != nil {
+	if err := renameOne(tx, first, displayName); err != nil {
 		return nil, err
 	}
 	renames := []domain.ChannelRename{first}
@@ -252,6 +254,23 @@ func (s *Store) MoveChannel(id int64, parentID *int64, allowTeamChange bool) err
 		return fmt.Errorf("move channel: %w", err)
 	}
 	return commitMove(tx)
+}
+
+// ImportChannelParent restores a sub-channel's parent and label from a backup.
+// The stored team is cleared because a sub-channel reads as its parent's.
+func (s *Store) ImportChannelParent(id, parentID int64, displayName string) error {
+	res, err := s.db.Exec("UPDATE channels SET parent_id = ?, display_name = ?, team_id = NULL WHERE id = ? AND type = 'channel'", parentID, displayName, id)
+	if err != nil {
+		return fmt.Errorf("import channel parent: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("import channel parent rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
 }
 
 func commitMove(tx *sql.Tx) error {

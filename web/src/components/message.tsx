@@ -24,7 +24,7 @@ import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegment
 import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
 import { QUICK_REACTIONS } from '../lib/reactions';
-import { domEvent, voidEvents } from '../lib/void-events';
+import { voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
@@ -136,6 +136,8 @@ interface MessageProps {
   onInsertReference?: (ref: string) => void;
   /** Latest feed: show a clickable source-channel tag in the header. */
   showChannelTag?: boolean;
+  /** What people see as the channel's name, for that tag. Default: the name. */
+  channelLabel?: string;
   /** Message metadata; `a2ui` + `a2ui_prompt` make it a question card. */
   metadata?: MessageMetadata;
   /** Answers to this question (history or the a2ui.responded push). */
@@ -154,42 +156,13 @@ function formatUnreadableMentions(names: string[], where: string): string {
   return `${list} can't read ${where} and ${people.length > 1 ? "weren't" : "wasn't"} notified.`;
 }
 
-export type CompactActionsPlacement = 'bottom' | 'top' | 'overlay';
-
-/** Height of the compact action bar when it can't be measured (one row of small buttons plus its border). */
-export const COMPACT_ACTIONS_HEIGHT = 40;
-
-/**
- * Where the compact action bar floats: just below the message if it fits inside the list there, else just above it,
- * else (no room on either side, e.g. the only message or one taller than the list) superimposed on the list's top.
- */
-export function computeCompactActionsPlacement(
-  msgRect: Pick<DOMRect, 'top' | 'bottom'>,
-  scrollerRect: Pick<DOMRect, 'top' | 'bottom'>,
-  barHeight: number = COMPACT_ACTIONS_HEIGHT,
-): CompactActionsPlacement {
-  const fitsBelow = msgRect.bottom >= scrollerRect.top && msgRect.bottom + barHeight <= scrollerRect.bottom;
-  if (fitsBelow) return 'bottom';
-  const fitsAbove = msgRect.top <= scrollerRect.bottom && msgRect.top - barHeight >= scrollerRect.top;
-  if (fitsAbove) return 'top';
-  return 'overlay';
-}
-
 export function Message(props: MessageProps) {
-  const channelTagLabel = () => `#${props.channel ?? ''}${props.messageSeq ? `#${props.messageSeq}` : ''}`;
+  const channelTagLabel = () => `#${props.channelLabel ?? props.channel ?? ''}${props.messageSeq ? `#${props.messageSeq}` : ''}`;
   let msgEl!: HTMLDivElement;
   const [copiedAction, setCopiedAction] = createSignal<'text' | 'link' | null>(null);
   const [actionPickerOpen, setActionPickerOpen] = createSignal(false);
   const [replyMenuOpen, setReplyMenuOpen] = createSignal(false);
   const [barPickerOpen, setBarPickerOpen] = createSignal(false);
-  const [hovered, setHovered] = createSignal(false);
-  const [focusedWithin, setFocusedWithin] = createSignal(false);
-  const [actionsPos, setActionsPos] = createSignal<CompactActionsPlacement | undefined>(undefined);
-  const [overlayCoords, setOverlayCoords] = createSignal<{ top: number; right: number } | null>(null);
-  // A memo, so the placement listeners are set up again only when the bar shows or hides.
-  const activeForActions = createMemo(
-    () => hovered() || focusedWithin() || actionPickerOpen() || replyMenuOpen() || barPickerOpen(),
-  );
 
   const overlayOpen = createMemo(() => actionPickerOpen() || replyMenuOpen() || barPickerOpen());
   createEffect(
@@ -202,57 +175,6 @@ export function Message(props: MessageProps) {
     },
   );
 
-  createEffect(
-    () => activeForActions(),
-    (active) => {
-      if (!active) {
-        setActionsPos(undefined);
-        setOverlayCoords(null);
-        return;
-      }
-      if (typeof window === 'undefined') return;
-      const mql = window.matchMedia?.('(max-width: 640px)') ?? null;
-      const scroller = msgEl?.closest('.sf-messages') as HTMLElement | null;
-
-      const syncPlacement = () => {
-        const isCompact = mql ? mql.matches : window.innerWidth <= 640;
-        if (!isCompact || !msgEl || !scroller) {
-          setActionsPos(undefined);
-          setOverlayCoords(null);
-          return;
-        }
-        const msgRect = msgEl.getBoundingClientRect();
-        const scrollerRect = scroller.getBoundingClientRect();
-        if (scrollerRect.height <= 0 || msgRect.height <= 0) {
-          setActionsPos('bottom');
-          setOverlayCoords(null);
-          return;
-        }
-        const barHeight =
-          msgEl.querySelector('.sf-msg__actions')?.getBoundingClientRect().height || COMPACT_ACTIONS_HEIGHT;
-        const pos = computeCompactActionsPlacement(msgRect, scrollerRect, barHeight);
-        setActionsPos(pos);
-        if (pos === 'overlay') {
-          setOverlayCoords({
-            top: Math.max(8, scrollerRect.top + 8),
-            right: Math.max(8, window.innerWidth - scrollerRect.right + 12),
-          });
-        } else {
-          setOverlayCoords(null);
-        }
-      };
-
-      syncPlacement();
-      scroller?.addEventListener('scroll', syncPlacement, { passive: true });
-      window.addEventListener('resize', syncPlacement, { passive: true });
-      mql?.addEventListener?.('change', syncPlacement);
-      return () => {
-        scroller?.removeEventListener('scroll', syncPlacement);
-        window.removeEventListener('resize', syncPlacement);
-        mql?.removeEventListener?.('change', syncPlacement);
-      };
-    },
-  );
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const messageRef = () => ({ seq: props.messageSeq, id: props.messageId });
   /** Latest feed: opens the message in its own channel, scrolled to it and highlighted (the deep-link path). */
@@ -486,18 +408,7 @@ export function Message(props: MessageProps) {
 
   return (
     <div
-      ref={[
-        (el) => (msgEl = el),
-        // Native listeners on the row itself, as in 1.x: Solid's delegation would miss events a
-        // descendant (a Voidable popover, hover card, ...) stops from bubbling.
-        domEvent('mouseenter', () => setHovered(true)),
-        domEvent('mouseleave', () => setHovered(false)),
-        domEvent('focusin', () => setFocusedWithin(true)),
-        domEvent('focusout', (e) => {
-          if (msgEl && e.relatedTarget instanceof Node && msgEl.contains(e.relatedTarget)) return;
-          setFocusedWithin(false);
-        }),
-      ]}
+      ref={(el) => (msgEl = el)}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${props.infoActive ? ' sf-msg--info-active' : ''}${
@@ -507,7 +418,6 @@ export function Message(props: MessageProps) {
       }`}
       data-message-id={props.messageId}
       data-message-seq={props.messageSeq}
-      data-actions-pos={actionsPos()}
     >
       <div class="sf-msg__gutter">
         <Show
@@ -767,17 +677,7 @@ export function Message(props: MessageProps) {
           </void-reaction-bar>
         </Show>
       </div>
-      <div
-        class="sf-msg__actions-col"
-        style={
-          actionsPos() === 'overlay' && overlayCoords()
-            ? {
-                '--sf-overlay-top': `${overlayCoords()!.top}px`,
-                '--sf-overlay-right': `${overlayCoords()!.right}px`,
-              }
-            : undefined
-        }
-      >
+      <div class="sf-msg__actions-col">
         <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
           <Show when={canInteractReactions()}>
             {renderReactionPicker(

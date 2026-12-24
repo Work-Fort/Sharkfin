@@ -125,7 +125,7 @@ export function defaultChannels(channels: Channel[], order: TeamOrder): Channel[
   const keep = new Set<string>();
   for (const ch of channels) {
     const u = order.unreads.get(ch.name);
-    const isGeneral = channelShortName(ch) === 'general' || ch.name.endsWith('-general');
+    const isGeneral = ch.name === 'general' || channelShortName(ch) === 'general' || ch.name.endsWith('-general');
     if (ch.member || isGeneral || ch.name === order.active || (u?.unreadCount ?? 0) > 0 || (u?.mentionCount ?? 0) > 0) {
       keep.add(ch.name);
       // A sub-channel is listed under its parent.
