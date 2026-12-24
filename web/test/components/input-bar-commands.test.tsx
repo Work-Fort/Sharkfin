@@ -45,24 +45,27 @@ function setup(opts: { bridge?: boolean; complete?: (name: string, q: string, ct
       container,
     ),
   );
-  const compose = container.querySelector('void-compose-input') as Compose;
+  // Looked up each time: every channel has its own element.
+  const composeNow = () => container.querySelector('void-compose-input') as Compose;
   const type = (value: string) => {
+    const compose = composeNow();
     compose.value = value;
     compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value, composing: false } }));
     flush();
   };
-  const options = () => [...compose.querySelectorAll('void-compose-input-suggestions void-option')] as HTMLElement[];
-  const isOpen = () => Boolean(compose.open) || compose.hasAttribute('open');
+  const options = () => [...composeNow().querySelectorAll('void-compose-input-suggestions void-option')] as HTMLElement[];
+  const isOpen = () => Boolean(composeNow().open) || composeNow().hasAttribute('open');
   const pick = (value: string) => {
+    const compose = composeNow();
     compose.dispatchEvent(new CustomEvent('void-close', { bubbles: true, detail: { reason: 'select' } }));
     compose.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value } }));
     flush();
   };
   const submit = (value: string) => {
-    compose.dispatchEvent(new CustomEvent('void-submit', { bubbles: true, cancelable: true, detail: { value } }));
+    composeNow().dispatchEvent(new CustomEvent('void-submit', { bubbles: true, cancelable: true, detail: { value } }));
     flush();
   };
-  return { compose, type, options, isOpen, pick, submit, onSend, onCommand, complete, setChannel };
+  return { compose: composeNow(), type, options, isOpen, pick, submit, onSend, onCommand, complete, setChannel };
 }
 
 describe('InputBar slash commands', () => {

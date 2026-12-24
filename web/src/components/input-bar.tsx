@@ -104,6 +104,9 @@ export function InputBar(props: InputBarProps) {
       selectMode?: 'select' | 'start' | 'end' | 'preserve',
     ) => void;
     clear?: () => void;
+    updateComplete?: Promise<unknown>;
+    /** False until the element has rendered its textarea. */
+    hasUpdated?: boolean;
   };
 
   // Not a signal: nothing renders it, and the handlers that read it often do so right after writing it.
@@ -340,6 +343,8 @@ export function InputBar(props: InputBarProps) {
     };
     focusNow();
     queueMicrotask(focusNow);
+    // The element of a channel just opened has no textarea until it renders.
+    if (composeEl && !getTextarea()) void composeEl.updateComplete?.then(focusNow);
   };
 
   /** applyComposeValue(), then the caret at `caret`: for an element without replaceRange(). */
@@ -373,7 +378,7 @@ export function InputBar(props: InputBarProps) {
       lastSelection = { ...caret };
     };
     apply();
-    void Promise.resolve((composeEl as { updateComplete?: Promise<unknown> } | undefined)?.updateComplete).then(apply);
+    void Promise.resolve(composeEl?.updateComplete).then(apply);
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
   };
 
@@ -392,6 +397,8 @@ export function InputBar(props: InputBarProps) {
       cancelCompletion();
       setCompletions({ key: '', items: [] });
       setDismissedKey('');
+      // The emoji picker was in the previous channel's element.
+      setEmojiOpen(false);
       const saved = ch ? loadDraft(ch) : '';
       const caret = ch ? recordedCaret(ch, saved) : null;
       applyComposeValue(saved);
@@ -425,10 +432,14 @@ export function InputBar(props: InputBarProps) {
   );
 
   // The keys attribute too, as before (the typings only allow the property, an object): for a Voidable that reads it.
-  createEffect(isTouchInput, (touch) => {
-    if (touch) composeEl?.setAttribute('keys', '{"send":[]}');
-    else composeEl?.removeAttribute('keys');
-  });
+  // Each channel has its own element, so a channel change sets it again.
+  createEffect(
+    () => ({ touch: isTouchInput(), channel: props.channel }),
+    ({ touch }) => {
+      if (touch) composeEl?.setAttribute('keys', '{"send":[]}');
+      else composeEl?.removeAttribute('keys');
+    },
+  );
 
   const insertTextAtCursor = (snippet: string, explicitRange?: { start: number; end: number }) => {
     const currentText = composeEl?.value ?? draft;
@@ -451,7 +462,8 @@ export function InputBar(props: InputBarProps) {
     lastSelection = { start: nextCaret, end: nextCaret };
     recordCaret(nextText, nextCaret, nextCaret);
 
-    if (typeof composeEl?.replaceRange === 'function') {
+    // Right after a channel change the new element has no textarea yet, and replaceRange() would do nothing.
+    if (typeof composeEl?.replaceRange === 'function' && composeEl.hasUpdated !== false) {
       composeEl.replaceRange(start, end, insertion, 'end');
     } else {
       applyComposeValue(nextText);
@@ -729,375 +741,381 @@ export function InputBar(props: InputBarProps) {
           onRetry={(id) => props.uploads?.retry(props.channel, id)}
         />
         <div class="sf-input__row">
-          <void-compose-input
-            ref={[
-              (el: HTMLElement) => {
-                composeEl = el as typeof composeEl;
-              },
-              voidEvents('void-compose-input', {
-                'void-input': (e) => {
-                  const val = e.detail.value ?? '';
-                  draft = val;
-                  saveDraft(props.channel, val);
-                  const ta = getTextarea();
-                  const caret =
-                    typeof composeEl?.selectionStart === 'number'
-                      ? composeEl.selectionStart
-                      : typeof ta?.selectionStart === 'number'
-                        ? ta.selectionStart
-                        : val.length;
-                  const selEnd =
-                    typeof composeEl?.selectionEnd === 'number'
-                      ? composeEl.selectionEnd
-                      : typeof ta?.selectionEnd === 'number'
-                        ? ta.selectionEnd
-                        : caret;
-                  lastSelection = { start: caret, end: selEnd };
-                  recordCaret(val, caret, selEnd);
-                  if (e.detail.composing) return;
-                  syncTrigger(val, caret);
-                },
-                'void-selection-change': (e) => {
-                  const val = composeEl?.value ?? draft;
-                  lastSelection = {
-                    start: e.detail.selectionStart,
-                    end: e.detail.selectionEnd ?? e.detail.selectionStart,
-                  };
-                  recordCaret(val, lastSelection.start, lastSelection.end);
-                  syncTrigger(val, e.detail.selectionStart);
-                },
-                'void-select': (e) => {
-                  selectSuggestion(e.detail.value);
-                },
-                'void-close': (e) => {
-                  // Also fired for a list that isOpen() closed itself.
-                  const reason = e.detail?.reason;
-                  if (commandMode()) {
-                    if (!isOpen() || reason === 'select') return;
-                    cancelCompletion();
-                    if (reason === 'escape') setDismissedKey(cmdKey());
-                    else setCmdTrigger(null);
-                    return;
-                  }
-                  const active = trigger();
-                  // After "select", void-select still needs the trigger and clears it.
-                  if (!active || !isOpen() || reason === 'select') return;
-                  // Escape closes it for this word. Anything else (a click, a dialog, focus) closes it until
-                  // the text changes; isOpen() has to follow, or it could never open the list again.
-                  if (reason === 'escape') setDismissedKey(`${active.kind}:${active.start}`);
-                  else setTrigger(null);
-                },
-                'void-submit': (e) => {
-                  if (sendBlocker()) {
+          {/* A new element for each channel: browsers have no way to empty a textarea's undo history, so in one
+              shared by all channels undo and redo bring back another channel's text. */}
+          <For each={[props.channel]}>
+            {() => (
+              <void-compose-input
+                ref={[
+                  (el: HTMLElement) => {
+                    composeEl = el as typeof composeEl;
+                  },
+                  voidEvents('void-compose-input', {
+                    'void-input': (e) => {
+                      const val = e.detail.value ?? '';
+                      draft = val;
+                      saveDraft(props.channel, val);
+                      const ta = getTextarea();
+                      const caret =
+                        typeof composeEl?.selectionStart === 'number'
+                          ? composeEl.selectionStart
+                          : typeof ta?.selectionStart === 'number'
+                            ? ta.selectionStart
+                            : val.length;
+                      const selEnd =
+                        typeof composeEl?.selectionEnd === 'number'
+                          ? composeEl.selectionEnd
+                          : typeof ta?.selectionEnd === 'number'
+                            ? ta.selectionEnd
+                            : caret;
+                      lastSelection = { start: caret, end: selEnd };
+                      recordCaret(val, caret, selEnd);
+                      if (e.detail.composing) return;
+                      syncTrigger(val, caret);
+                    },
+                    'void-selection-change': (e) => {
+                      const val = composeEl?.value ?? draft;
+                      lastSelection = {
+                        start: e.detail.selectionStart,
+                        end: e.detail.selectionEnd ?? e.detail.selectionStart,
+                      };
+                      recordCaret(val, lastSelection.start, lastSelection.end);
+                      syncTrigger(val, e.detail.selectionStart);
+                    },
+                    'void-select': (e) => {
+                      selectSuggestion(e.detail.value);
+                    },
+                    'void-close': (e) => {
+                      // Also fired for a list that isOpen() closed itself.
+                      const reason = e.detail?.reason;
+                      if (commandMode()) {
+                        if (!isOpen() || reason === 'select') return;
+                        cancelCompletion();
+                        if (reason === 'escape') setDismissedKey(cmdKey());
+                        else setCmdTrigger(null);
+                        return;
+                      }
+                      const active = trigger();
+                      // After "select", void-select still needs the trigger and clears it.
+                      if (!active || !isOpen() || reason === 'select') return;
+                      // Escape closes it for this word. Anything else (a click, a dialog, focus) closes it until
+                      // the text changes; isOpen() has to follow, or it could never open the list again.
+                      if (reason === 'escape') setDismissedKey(`${active.kind}:${active.start}`);
+                      else setTrigger(null);
+                    },
+                    'void-submit': (e) => {
+                      if (sendBlocker()) {
+                        e.preventDefault();
+                        return;
+                      }
+                      const text = e.detail.value.trim();
+                      const slash = commandsEnabled() ? parseSlashInput(text) : null;
+                      const known = slash ? resolveCommand(props.commands ?? [], slash.name) : undefined;
+                      if (slash && known) {
+                        runCommand(known.name, slash.args, slash.share);
+                        return;
+                      }
+                      setRefusals([]);
+                      lastSelection = null;
+                      draft = '';
+                      clearDraft(props.channel);
+                      forgetCaret(props.channel);
+                      setTrigger(null);
+                      setCmdTrigger(null);
+                      cancelCompletion();
+                      setDismissedKey('');
+                      if (text || canSendFilesOnly()) props.onSend(text);
+                    },
+                  }),
+                  domEvent('keydown', (e) => {
+                    const kind = formatShortcut(e);
+                    // Only in the text itself: not in the emoji picker's search box, which sits inside the composer.
+                    if (!kind || e.composedPath()[0] !== getTextarea()) return;
                     e.preventDefault();
-                    return;
-                  }
-                  const text = e.detail.value.trim();
-                  const slash = commandsEnabled() ? parseSlashInput(text) : null;
-                  const known = slash ? resolveCommand(props.commands ?? [], slash.name) : undefined;
-                  if (slash && known) {
-                    runCommand(known.name, slash.args, slash.share);
-                    return;
-                  }
-                  setRefusals([]);
-                  lastSelection = null;
-                  draft = '';
-                  clearDraft(props.channel);
-                  forgetCaret(props.channel);
-                  setTrigger(null);
-                  setCmdTrigger(null);
-                  cancelCompletion();
-                  setDismissedKey('');
-                  if (text || canSendFilesOnly()) props.onSend(text);
-                },
-              }),
-              domEvent('keydown', (e) => {
-                const kind = formatShortcut(e);
-                // Only in the text itself: not in the emoji picker's search box, which sits inside the composer.
-                if (!kind || e.composedPath()[0] !== getTextarea()) return;
-                e.preventDefault();
-                e.stopPropagation();
-                applyFormat(kind);
-              }),
-              // Native on the element, as before: ahead of the dropzone's own paste handling further up.
-              domEvent('paste', (e) => {
-                const pasted = e.clipboardData?.getData('text/plain') ?? '';
-                const shortRef = formatPastedPermalink(pasted);
-                if (!shortRef) return;
-                e.preventDefault();
-                const ta = getTextarea();
-                const currentText = composeEl?.value ?? draft;
-                const start =
-                  typeof composeEl?.selectionStart === 'number'
-                    ? composeEl.selectionStart
-                    : typeof ta?.selectionStart === 'number'
-                      ? ta.selectionStart
-                      : lastSelection?.start ?? currentText.length;
-                const end =
-                  typeof composeEl?.selectionEnd === 'number'
-                    ? composeEl.selectionEnd
-                    : typeof ta?.selectionEnd === 'number'
-                      ? ta.selectionEnd
-                      : lastSelection?.end ?? start;
-                insertTextAtCursor(shortRef, { start, end });
-              }),
-            ]}
-            class="sf-compose"
-            inline
-            rows={1}
-            max-rows={maxRows()}
-            prop:maxRows={maxRows()}
-            aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-            placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-            open={isOpen()}
-            prop:open={isOpen()}
-            enterkeyhint={isTouchInput() ? 'enter' : undefined}
-            allow-empty={canSendFilesOnly()}
-            prop:keys={isTouchInput() ? { send: [] } : null}
-          >
-            <void-compose-input-toolbar hidden={!toolbarOpen()}>
-              <void-toolbar label="Formatting" orientation="horizontal">
-                {formatTool('bold', 'Bold', 'Bold (Ctrl+B)', <span class="sf-format-tool__glyph sf-format-tool__glyph--bold">B</span>)}
-                {formatTool('italic', 'Italic', 'Italic (Ctrl+I)', <span class="sf-format-tool__glyph sf-format-tool__glyph--italic">I</span>)}
-                {formatTool(
-                  'strike',
-                  'Strikethrough',
-                  'Strikethrough (Ctrl+Shift+X)',
-                  <span class="sf-format-tool__glyph sf-format-tool__glyph--strike">S</span>,
-                )}
-                <void-divider orientation="vertical" />
-                {formatTool(
-                  'link',
-                  'Link',
-                  'Link (Ctrl+Shift+U)',
-                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.6.6M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.1 2.1a2.75 2.75 0 0 0 3.9 3.9l.6-.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>,
-                )}
-                {formatTool(
-                  'list',
-                  'Bulleted list',
-                  'Bulleted list',
-                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <circle cx="2.75" cy="4" r="1" fill="currentColor" />
-                    <circle cx="2.75" cy="8" r="1" fill="currentColor" />
-                    <circle cx="2.75" cy="12" r="1" fill="currentColor" />
-                    <path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                  </svg>,
-                )}
-                {formatTool(
-                  'code',
-                  'Code',
-                  'Code',
-                  <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M5.5 4 1.75 8l3.75 4M10.5 4l3.75 4-3.75 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>,
-                )}
-                <void-divider orientation="vertical" />
-                <void-popover
-                  class="sf-format-emoji"
-                  side="top"
-                  align="start"
-                  close-on-select
-                  ref={(el: HTMLElement & { open?: boolean }) => {
-                    emojiPopover = el;
-                    emojiPopoverEvents(el as never);
-                  }}
-                >
-                  <void-popover-trigger>
-                    <void-button
-                      class="sf-format-tool"
-                      variant="ghost"
-                      size="sm"
-                      aria-label="Emoji"
-                      title="Emoji"
-                      onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                    >
+                    e.stopPropagation();
+                    applyFormat(kind);
+                  }),
+                  // Native on the element, as before: ahead of the dropzone's own paste handling further up.
+                  domEvent('paste', (e) => {
+                    const pasted = e.clipboardData?.getData('text/plain') ?? '';
+                    const shortRef = formatPastedPermalink(pasted);
+                    if (!shortRef) return;
+                    e.preventDefault();
+                    const ta = getTextarea();
+                    const currentText = composeEl?.value ?? draft;
+                    const start =
+                      typeof composeEl?.selectionStart === 'number'
+                        ? composeEl.selectionStart
+                        : typeof ta?.selectionStart === 'number'
+                          ? ta.selectionStart
+                          : lastSelection?.start ?? currentText.length;
+                    const end =
+                      typeof composeEl?.selectionEnd === 'number'
+                        ? composeEl.selectionEnd
+                        : typeof ta?.selectionEnd === 'number'
+                          ? ta.selectionEnd
+                          : lastSelection?.end ?? start;
+                    insertTextAtCursor(shortRef, { start, end });
+                  }),
+                ]}
+                class="sf-compose"
+                inline
+                rows={1}
+                max-rows={maxRows()}
+                prop:maxRows={maxRows()}
+                aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+                placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+                open={isOpen()}
+                prop:open={isOpen()}
+                enterkeyhint={isTouchInput() ? 'enter' : undefined}
+                allow-empty={canSendFilesOnly()}
+                prop:keys={isTouchInput() ? { send: [] } : null}
+              >
+                <void-compose-input-toolbar hidden={!toolbarOpen()}>
+                  <void-toolbar label="Formatting" orientation="horizontal">
+                    {formatTool('bold', 'Bold', 'Bold (Ctrl+B)', <span class="sf-format-tool__glyph sf-format-tool__glyph--bold">B</span>)}
+                    {formatTool('italic', 'Italic', 'Italic (Ctrl+I)', <span class="sf-format-tool__glyph sf-format-tool__glyph--italic">I</span>)}
+                    {formatTool(
+                      'strike',
+                      'Strikethrough',
+                      'Strikethrough (Ctrl+Shift+X)',
+                      <span class="sf-format-tool__glyph sf-format-tool__glyph--strike">S</span>,
+                    )}
+                    <void-divider orientation="vertical" />
+                    {formatTool(
+                      'link',
+                      'Link',
+                      'Link (Ctrl+Shift+U)',
                       <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5" />
-                        <circle cx="6" cy="6.75" r="0.9" fill="currentColor" />
-                        <circle cx="10" cy="6.75" r="0.9" fill="currentColor" />
-                        <path d="M5.5 9.75a3 3 0 0 0 5 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                      </svg>
-                    </void-button>
-                  </void-popover-trigger>
-                  <void-popover-content>
-                    <Show when={emojiOpen()}>
-                      <void-emoji-picker
-                        size="sm"
-                        ref={voidEvents('void-emoji-picker', {
-                          'void-select': (e) => {
-                            const emoji = e.detail?.value;
-                            if (emoji) insertEmoji(emoji);
-                          },
-                        })}
-                      />
-                    </Show>
-                  </void-popover-content>
-                </void-popover>
-              </void-toolbar>
-            </void-compose-input-toolbar>
-            <void-compose-input-actions>
-              <Show when={canAttach()}>
-                <void-dropzone-trigger>
+                        <path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.6.6M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.1 2.1a2.75 2.75 0 0 0 3.9 3.9l.6-.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>,
+                    )}
+                    {formatTool(
+                      'list',
+                      'Bulleted list',
+                      'Bulleted list',
+                      <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="2.75" cy="4" r="1" fill="currentColor" />
+                        <circle cx="2.75" cy="8" r="1" fill="currentColor" />
+                        <circle cx="2.75" cy="12" r="1" fill="currentColor" />
+                        <path d="M6 4h8M6 8h8M6 12h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                      </svg>,
+                    )}
+                    {formatTool(
+                      'code',
+                      'Code',
+                      'Code',
+                      <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M5.5 4 1.75 8l3.75 4M10.5 4l3.75 4-3.75 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>,
+                    )}
+                    <void-divider orientation="vertical" />
+                    <void-popover
+                      class="sf-format-emoji"
+                      side="top"
+                      align="start"
+                      close-on-select
+                      ref={(el: HTMLElement & { open?: boolean }) => {
+                        emojiPopover = el;
+                        emojiPopoverEvents(el as never);
+                      }}
+                    >
+                      <void-popover-trigger>
+                        <void-button
+                          class="sf-format-tool"
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Emoji"
+                          title="Emoji"
+                          onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                        >
+                          <svg class="sf-format-tool__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.5" />
+                            <circle cx="6" cy="6.75" r="0.9" fill="currentColor" />
+                            <circle cx="10" cy="6.75" r="0.9" fill="currentColor" />
+                            <path d="M5.5 9.75a3 3 0 0 0 5 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                          </svg>
+                        </void-button>
+                      </void-popover-trigger>
+                      <void-popover-content>
+                        <Show when={emojiOpen()}>
+                          <void-emoji-picker
+                            size="sm"
+                            ref={voidEvents('void-emoji-picker', {
+                              'void-select': (e) => {
+                                const emoji = e.detail?.value;
+                                if (emoji) insertEmoji(emoji);
+                              },
+                            })}
+                          />
+                        </Show>
+                      </void-popover-content>
+                    </void-popover>
+                  </void-toolbar>
+                </void-compose-input-toolbar>
+                <void-compose-input-actions>
+                  <Show when={canAttach()}>
+                    <void-dropzone-trigger>
+                      <button
+                        type="button"
+                        class="sf-attach-btn"
+                        aria-label="Attach files"
+                        title="Attach files"
+                        onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                      >
+                        <svg class="sf-attach-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M13.25 7.5 8 12.75a3.25 3.25 0 0 1-4.6-4.6l5.5-5.5a2.15 2.15 0 0 1 3.05 3.05l-5.4 5.4a1.05 1.05 0 0 1-1.5-1.5L9.9 4.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                    </void-dropzone-trigger>
+                  </Show>
                   <button
                     type="button"
-                    class="sf-attach-btn"
-                    aria-label="Attach files"
-                    title="Attach files"
+                    class={`sf-attach-btn sf-format-btn${toolbarOpen() ? ' sf-format-btn--active' : ''}`}
+                    aria-label="Toggle formatting toolbar"
+                    title="Formatting"
+                    aria-expanded={toolbarOpen() ? 'true' : 'false'}
+                    aria-pressed={toolbarOpen() ? 'true' : 'false'}
                     onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                    onClick={toggleToolbar}
                   >
-                    <svg class="sf-attach-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M13.25 7.5 8 12.75a3.25 3.25 0 0 1-4.6-4.6l5.5-5.5a2.15 2.15 0 0 1 3.05 3.05l-5.4 5.4a1.05 1.05 0 0 1-1.5-1.5L9.9 4.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
+                    Aa
                   </button>
-                </void-dropzone-trigger>
-              </Show>
-              <button
-                type="button"
-                class={`sf-attach-btn sf-format-btn${toolbarOpen() ? ' sf-format-btn--active' : ''}`}
-                aria-label="Toggle formatting toolbar"
-                title="Formatting"
-                aria-expanded={toolbarOpen() ? 'true' : 'false'}
-                aria-pressed={toolbarOpen() ? 'true' : 'false'}
-                onMouseDown={(e: MouseEvent) => e.preventDefault()}
-                onClick={toggleToolbar}
-              >
-                Aa
-              </button>
-              <void-button
-                type="submit"
-                variant="filled"
-                color="success"
-                size="sm"
-                aria-label="Send message"
-                disabled={Boolean(sendBlocker())}
-                title={sendBlocker()}
-              >
-                Send
-              </void-button>
-            </void-compose-input-actions>
-            <void-compose-input-suggestions
-              aria-label={
-                commandMode()
-                  ? cmdTrigger()?.mode === 'command'
-                    ? 'Slash commands'
-                    : 'Command options'
-                  : trigger()?.kind === '@'
-                    ? 'Mention person or agent'
-                    : 'Channels'
-              }
-            >
-              <For each={suggestions()}>
-                {(item) => (
-                  <void-option
-                    value={item.value}
-                    label={
-                      item.kind === '@'
-                        ? `@${item.label}`
-                        : item.kind === '#'
-                          ? `#${item.label}`
-                          : item.kind === '/'
-                            ? `/${item.label}`
-                            : item.label
-                    }
+                  <void-button
+                    type="submit"
+                    variant="filled"
+                    color="success"
+                    size="sm"
+                    aria-label="Send message"
+                    disabled={Boolean(sendBlocker())}
+                    title={sendBlocker()}
                   >
-                    <Switch>
-                      <Match when={item.kind === '@' && 'user' in item && item}>
-                        {(uItem) => (
-                          <>
-                            <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
-                            <span class="sf-autocomplete__name">{uItem().user.username}</span>
-                            <IdentityBadge type={uItem().user.type} />
-                            <void-spacer />
-                            <void-status-dot status={uItem().status} />
-                          </>
-                        )}
-                      </Match>
-                      <Match when={item.kind === '@' && 'handle' in item && item}>
-                        {(hItem) => {
-                          const h = () => hItem().handle;
-                          const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
-                          return (
-                            <>
-                              <void-avatar initials="@" alt={h().slug} size="sm" />
-                              <span class="sf-autocomplete__name">{h().slug}</span>
-                              <void-badge size="sm" variant="outline" color="info">handle</void-badge>
-                              <void-spacer />
-                              <span class="sf-autocomplete__desc" title={desc()}>{desc()}</span>
-                              <void-status-dot status={hItem().status} />
-                            </>
-                          );
-                        }}
-                      </Match>
-                      <Match when={item.kind === '@' && 'broadcast' in item && item}>
-                        {(b) => (
-                          <>
-                            <void-avatar initials="@" alt={b().label} size="sm" />
-                            <span class="sf-autocomplete__name">{b().label}</span>
-                            <void-badge size="sm" variant="outline" color="warning">{b().value === 'all' ? 'channel' : 'group'}</void-badge>
-                            <void-spacer />
-                            <span class="sf-autocomplete__desc">{b().description}</span>
-                          </>
-                        )}
-                      </Match>
-                      <Match when={item.kind === '/' && item}>
-                        {(cItem) => {
-                          const c = () => cItem().command;
-                          const service = () => c().serviceLabel || c().service;
-                          return (
-                            <>
-                              <span class="sf-autocomplete__name">/{c().name}</span>
-                              <Show when={cItem().alias}>
-                                <span class="sf-autocomplete__desc sf-autocomplete__alias">/{cItem().alias}</span>
-                              </Show>
-                              <Show when={c().argPlaceholder}>
-                                <span class="sf-autocomplete__desc sf-autocomplete__arg">{c().argPlaceholder}</span>
-                              </Show>
-                              <Show when={service()}>
-                                <void-badge size="sm" variant="outline">{service()}</void-badge>
-                              </Show>
-                              <void-spacer />
-                              <span class="sf-autocomplete__desc" title={c().description}>{c().description}</span>
-                            </>
-                          );
-                        }}
-                      </Match>
-                      <Match when={item.kind === 'arg' && item}>
-                        {(aItem) => {
-                          const c = () => aItem().completion;
-                          return (
-                            <>
-                              <span class="sf-autocomplete__name">{c().label}</span>
-                              <Show when={c().badge}>
-                                <void-badge size="sm" variant="outline" color={completionColor(c().tone)}>{c().badge}</void-badge>
-                              </Show>
-                              <void-spacer />
-                              <Show when={c().subtitle}>
-                                <span class="sf-autocomplete__desc" title={c().subtitle}>{c().subtitle}</span>
-                              </Show>
-                            </>
-                          );
-                        }}
-                      </Match>
-                      <Match when={item.kind === '#' && item}>
-                        {(chItem) => (
-                          <>
-                            <span class="sf-channel__hash">#</span>
-                            <span class="sf-autocomplete__name">{chItem().label}</span>
-                            <Show when={chItem().channel.member}>
-                              <void-spacer />
-                              <span class="sf-autocomplete__desc">joined</span>
-                            </Show>
-                          </>
-                        )}
-                      </Match>
-                    </Switch>
-                  </void-option>
-                )}
-              </For>
-            </void-compose-input-suggestions>
-          </void-compose-input>
+                    Send
+                  </void-button>
+                </void-compose-input-actions>
+                <void-compose-input-suggestions
+                  aria-label={
+                    commandMode()
+                      ? cmdTrigger()?.mode === 'command'
+                        ? 'Slash commands'
+                        : 'Command options'
+                      : trigger()?.kind === '@'
+                        ? 'Mention person or agent'
+                        : 'Channels'
+                  }
+                >
+                  <For each={suggestions()}>
+                    {(item) => (
+                      <void-option
+                        value={item.value}
+                        label={
+                          item.kind === '@'
+                            ? `@${item.label}`
+                            : item.kind === '#'
+                              ? `#${item.label}`
+                              : item.kind === '/'
+                                ? `/${item.label}`
+                                : item.label
+                        }
+                      >
+                        <Switch>
+                          <Match when={item.kind === '@' && 'user' in item && item}>
+                            {(uItem) => (
+                              <>
+                                <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
+                                <span class="sf-autocomplete__name">{uItem().user.username}</span>
+                                <IdentityBadge type={uItem().user.type} />
+                                <void-spacer />
+                                <void-status-dot status={uItem().status} />
+                              </>
+                            )}
+                          </Match>
+                          <Match when={item.kind === '@' && 'handle' in item && item}>
+                            {(hItem) => {
+                              const h = () => hItem().handle;
+                              const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
+                              return (
+                                <>
+                                  <void-avatar initials="@" alt={h().slug} size="sm" />
+                                  <span class="sf-autocomplete__name">{h().slug}</span>
+                                  <void-badge size="sm" variant="outline" color="info">handle</void-badge>
+                                  <void-spacer />
+                                  <span class="sf-autocomplete__desc" title={desc()}>{desc()}</span>
+                                  <void-status-dot status={hItem().status} />
+                                </>
+                              );
+                            }}
+                          </Match>
+                          <Match when={item.kind === '@' && 'broadcast' in item && item}>
+                            {(b) => (
+                              <>
+                                <void-avatar initials="@" alt={b().label} size="sm" />
+                                <span class="sf-autocomplete__name">{b().label}</span>
+                                <void-badge size="sm" variant="outline" color="warning">{b().value === 'all' ? 'channel' : 'group'}</void-badge>
+                                <void-spacer />
+                                <span class="sf-autocomplete__desc">{b().description}</span>
+                              </>
+                            )}
+                          </Match>
+                          <Match when={item.kind === '/' && item}>
+                            {(cItem) => {
+                              const c = () => cItem().command;
+                              const service = () => c().serviceLabel || c().service;
+                              return (
+                                <>
+                                  <span class="sf-autocomplete__name">/{c().name}</span>
+                                  <Show when={cItem().alias}>
+                                    <span class="sf-autocomplete__desc sf-autocomplete__alias">/{cItem().alias}</span>
+                                  </Show>
+                                  <Show when={c().argPlaceholder}>
+                                    <span class="sf-autocomplete__desc sf-autocomplete__arg">{c().argPlaceholder}</span>
+                                  </Show>
+                                  <Show when={service()}>
+                                    <void-badge size="sm" variant="outline">{service()}</void-badge>
+                                  </Show>
+                                  <void-spacer />
+                                  <span class="sf-autocomplete__desc" title={c().description}>{c().description}</span>
+                                </>
+                              );
+                            }}
+                          </Match>
+                          <Match when={item.kind === 'arg' && item}>
+                            {(aItem) => {
+                              const c = () => aItem().completion;
+                              return (
+                                <>
+                                  <span class="sf-autocomplete__name">{c().label}</span>
+                                  <Show when={c().badge}>
+                                    <void-badge size="sm" variant="outline" color={completionColor(c().tone)}>{c().badge}</void-badge>
+                                  </Show>
+                                  <void-spacer />
+                                  <Show when={c().subtitle}>
+                                    <span class="sf-autocomplete__desc" title={c().subtitle}>{c().subtitle}</span>
+                                  </Show>
+                                </>
+                              );
+                            }}
+                          </Match>
+                          <Match when={item.kind === '#' && item}>
+                            {(chItem) => (
+                              <>
+                                <span class="sf-channel__hash">#</span>
+                                <span class="sf-autocomplete__name">{chItem().label}</span>
+                                <Show when={chItem().channel.member}>
+                                  <void-spacer />
+                                  <span class="sf-autocomplete__desc">joined</span>
+                                </Show>
+                              </>
+                            )}
+                          </Match>
+                        </Switch>
+                      </void-option>
+                    )}
+                  </For>
+                </void-compose-input-suggestions>
+              </void-compose-input>
+            )}
+          </For>
         </div>
       </void-dropzone>
     </div>
