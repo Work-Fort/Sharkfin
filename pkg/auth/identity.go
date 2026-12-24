@@ -40,6 +40,14 @@ type Identity struct {
 	AuthMethod  string   // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
 	Issuer      string   // OIDC issuer that vouched for the caller, if any
 	External    bool     // from an additional OIDC issuer: never the first admin, no webhooks
+
+	// Person means the sign-in itself showed a person: a token with an explicit
+	// "user" type, or a browser sign-in. Type alone doesn't, because it
+	// defaults to TypeUser. API keys and certificates never set it.
+	Person bool
+	// SessionMethod is the AuthMethod a session was made with, when AuthMethod
+	// is "session".
+	SessionMethod string
 }
 
 // Validator validates a raw credential token and returns the authenticated Identity.

@@ -55,6 +55,7 @@ type WSClient struct {
 	identityID   string
 	authIdentity auth.Identity
 	identityType string // user, agent or service; for metrics
+	person       bool   // signed in as a person (see isPerson)
 	send         chan []byte
 	hub          *Hub
 

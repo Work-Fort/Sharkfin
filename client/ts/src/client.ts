@@ -4,6 +4,10 @@ import { SharkfinError } from "./errors.js";
 import type { ClientCapabilities, SetChannelTeamRequest } from "@workfort/proto";
 import type {
   Fields,
+  Hold,
+  HoldActor,
+  HoldDelivery,
+  HoldAgentResult,
   User,
   UserMetadata,
   UserUpdated,
@@ -91,6 +95,26 @@ function toCamelArray<T>(arr: unknown): T[] {
   // Older daemons send null for an empty list.
   if (!Array.isArray(arr)) return [];
   return arr.map((item) => toCamel<T>(item));
+}
+
+/** Convert a hold (snake_case ProtoJSON, which leaves out empty fields) to the public shape. */
+function toHold(raw: unknown): Hold {
+  const h = toCamel<Hold>(raw);
+  const actor = (a?: HoldActor) => (a ? toCamel<HoldActor>(a) : undefined);
+  const delivery = (d?: HoldDelivery) => (d ? { ...toCamel<HoldDelivery>(d), status: d.status ?? "" } : undefined);
+  return {
+    ...h,
+    holdId: h.holdId ?? "",
+    generation: h.generation ?? 0,
+    state: h.state ?? "",
+    reason: h.reason ?? "",
+    target: { kind: h.target?.kind ?? "", id: h.target?.id ?? "" },
+    actor: actor(h.actor),
+    delegate: actor(h.delegate),
+    releasedBy: actor(h.releasedBy),
+    runner: delivery(h.runner),
+    vm: delivery(h.vm),
+  };
 }
 
 /** Decode message metadata (a JSON string on the wire). Anything but an object yields undefined. */
@@ -280,6 +304,9 @@ export class SharkfinClient extends Emitter {
           case "card.updated":
             this.emit("card.updated", toCardUpdated(env.d));
             break;
+          case "hold.changed":
+            this.emit("hold.changed", toHold(env.d));
+            break;
           case "handle.changed":
             this.emit("handle.changed", toCamel<HandleChange>(env.d));
             break;
@@ -394,6 +421,52 @@ export class SharkfinClient extends Emitter {
     const headers = this.httpHeaders(init.headers);
     const res = await fetchImpl(base + path, { credentials: "same-origin", ...init, headers });
     return parseHttpReply(res.status, await res.text(), res.headers.get("Retry-After"));
+  }
+
+  /** Send a hold request. Errors carry the server's own text; a 409 also carries `{code, hold}` as `body`. */
+  private async holdHttp(path: string, body?: object): Promise<{ status: number; data: any }> {
+    const fetchImpl = this.opts.fetch ?? globalThis.fetch;
+    if (!fetchImpl) throw new Error("client: fetch is not available; pass opts.fetch");
+    const res = await fetchImpl(`${this.baseUrl}/api/v1/agent-holds${path}`, {
+      credentials: "same-origin",
+      headers: this.httpHeaders(body ? { "Content-Type": "application/json" } : undefined),
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    if (res.ok) return { status: res.status, data: JSON.parse(text) };
+    let conflict: { code?: string; hold?: unknown } | undefined;
+    if (res.status === 409) {
+      try {
+        conflict = JSON.parse(text);
+      } catch {
+        // Plain text: an ordinary refusal.
+      }
+    }
+    if (conflict?.hold) {
+      throw new SharkfinError("the hold changed", 409, undefined, { code: conflict.code, hold: toHold(conflict.hold) });
+    }
+    throw new SharkfinError(text.trim() || `HTTP ${res.status}`, res.status);
+  }
+
+  /** The open hold on the sender of a message (its `sender_metadata.hold_target`), or undefined. */
+  async agentHold(messageId: number): Promise<Hold | undefined> {
+    const { data } = await this.holdHttp(`?message_id=${messageId}`);
+    return data.active ? toHold(data.hold) : undefined;
+  }
+
+  /** Interrupt and hold the sender of a message, for a signed-in person with `agent_control:hold`. Never retried. */
+  async holdAgent(messageId: number, reason: string): Promise<HoldAgentResult> {
+    const { status, data } = await this.holdHttp("", { message_id: messageId, reason });
+    return { hold: toHold(data), created: status === 201 };
+  }
+
+  /**
+   * Release a hold on the sender of a message, for a signed-in person with `agent_control:release`. When `generation` is no longer
+   * current it throws a SharkfinError with status 409 whose `body.hold` is the current Hold.
+   */
+  async releaseAgent(messageId: number, holdId: string, generation: number): Promise<Hold> {
+    const { data } = await this.holdHttp(`/${encodeURIComponent(holdId)}/release`, { message_id: messageId, generation });
+    return toHold(data);
   }
 
   /** POST or DELETE an attachment: the only requests that carry ClientOptions.uploadHeaders. */

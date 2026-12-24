@@ -102,22 +102,22 @@ func APIKeyRecord(raw, identityID, name string, scopes []string, expiresAt time.
 
 // Create mints a new session token and stores its hash in the database.
 func (m *SessionManager) Create(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
-	return m.createWithPrefix(identityID, authMethod, "", groups, SessionTokenPrefix)
+	return m.createWithPrefix(identityID, authMethod, "", false, groups, SessionTokenPrefix)
 }
 
 // CreateFor is Create for a signed-in caller; the session remembers the
-// caller's issuer.
+// caller's issuer and whether a person signed in.
 func (m *SessionManager) CreateFor(caller Identity, identityID string, groups []string) (rawToken string, expiresAt time.Time, err error) {
-	return m.createWithPrefix(identityID, caller.AuthMethod, caller.Issuer, groups, SessionTokenPrefix)
+	return m.createWithPrefix(identityID, caller.AuthMethod, caller.Issuer, caller.Person, groups, SessionTokenPrefix)
 }
 
 // CreateKey mints a new revocable agent/service key with the KeyTokenPrefix ("sfk_")
 // and stores its hash in the database.
 func (m *SessionManager) CreateKey(identityID, authMethod string, groups []string) (rawToken string, expiresAt time.Time, err error) {
-	return m.createWithPrefix(identityID, authMethod, "", groups, KeyTokenPrefix)
+	return m.createWithPrefix(identityID, authMethod, "", false, groups, KeyTokenPrefix)
 }
 
-func (m *SessionManager) createWithPrefix(identityID, authMethod, issuer string, groups []string, prefix string) (rawToken string, expiresAt time.Time, err error) {
+func (m *SessionManager) createWithPrefix(identityID, authMethod, issuer string, person bool, groups []string, prefix string) (rawToken string, expiresAt time.Time, err error) {
 	if m == nil || m.store == nil {
 		return "", time.Time{}, errors.New("session store unavailable")
 	}
@@ -127,7 +127,7 @@ func (m *SessionManager) createWithPrefix(identityID, authMethod, issuer string,
 	}
 	rawToken = prefix + hex.EncodeToString(buf)
 	expiresAt = time.Now().UTC().Add(m.TTL())
-	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, issuer, groups, expiresAt); err != nil {
+	if err := m.store.CreateSession(HashToken(rawToken), identityID, authMethod, issuer, person, groups, expiresAt); err != nil {
 		return "", time.Time{}, err
 	}
 	return rawToken, expiresAt, nil
@@ -180,6 +180,9 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		AuthMethod:  "session",
 		Issuer:      sess.Issuer,
 		External:    m.external.Has(ident.AuthID),
+
+		Person:        sess.Person,
+		SessionMethod: sess.AuthMethod,
 	}, sess, nil
 }
 
