@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/mark3labs/mcp-go/mcp"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -82,7 +83,7 @@ func (s *SharkfinMCP) handleWatchList(ctx context.Context, req mcp.CallToolReque
 	}
 	includeMuted := req.GetBool("all", false)
 	now := time.Now()
-	out := make([]watchInfo, 0, len(watches))
+	out := make([]*sharkfinv1.ChannelWatch, 0, len(watches))
 	for _, cw := range watches {
 		if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), cw.ChannelUUID, cw.Channel, cw.Public, "read") {
 			continue
@@ -92,7 +93,7 @@ func (s *SharkfinMCP) handleWatchList(ctx context.Context, req mcp.CallToolReque
 		}
 		out = append(out, newWatchInfo(cw, now))
 	}
-	data, err := json.Marshal(out)
+	data, err := json.Marshal(clientList(out))
 	if err != nil {
 		return nil, fmt.Errorf("marshal watches: %w", err)
 	}

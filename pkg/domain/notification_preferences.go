@@ -43,8 +43,8 @@ func ValidNotificationMode(mode string) bool {
 
 // NotificationPreferences are an identity's notification modes per surface.
 type NotificationPreferences struct {
-	DesktopMode string `json:"desktop_mode"`
-	MobileMode  string `json:"mobile_mode"`
+	DesktopMode string
+	MobileMode  string
 }
 
 // DefaultNotificationPreferences are used when an identity stored none.

@@ -1,4 +1,22 @@
 {
+ "A2UICardAction": {
+  "empty": {
+   "message_id": 0,
+   "seq": 0,
+   "revision": 0,
+   "name": "",
+   "action_id": 0,
+   "text": ""
+  },
+  "full": {
+   "message_id": 7,
+   "seq": 7,
+   "revision": 7,
+   "name": "a \u003cb\u003e \u0026 c",
+   "action_id": 7,
+   "text": "a \u003cb\u003e \u0026 c"
+  }
+ },
  "ActOnCardResponse": {
   "empty": {
    "action_id": 0,
@@ -460,6 +478,63 @@
    "starred": true
   }
  },
+ "ChannelWatch": {
+  "empty": {
+   "channel": "",
+   "notify_level": ""
+  },
+  "full": {
+   "channel": "a \u003cb\u003e \u0026 c",
+   "channel_uuid": "a \u003cb\u003e \u0026 c",
+   "notify_level": "a \u003cb\u003e \u0026 c",
+   "notify_critical": true,
+   "expires_at": "a \u003cb\u003e \u0026 c",
+   "remaining_seconds": 7
+  }
+ },
+ "ChatIdentity": {
+  "empty": {
+   "id": "",
+   "username": "",
+   "type": "",
+   "role": "",
+   "deactivated": false
+  },
+  "full": {
+   "id": "a \u003cb\u003e \u0026 c",
+   "username": "a \u003cb\u003e \u0026 c",
+   "display_name": "a \u003cb\u003e \u0026 c",
+   "type": "a \u003cb\u003e \u0026 c",
+   "role": "a \u003cb\u003e \u0026 c",
+   "deactivated": true,
+   "deactivated_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ChatIdentityActivation": {
+  "empty": {
+   "username": "",
+   "deactivated": false
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "deactivated": true,
+   "deactivated_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ChatRole": {
+  "empty": {
+   "name": "",
+   "built_in": false,
+   "permissions": []
+  },
+  "full": {
+   "name": "a \u003cb\u003e \u0026 c",
+   "built_in": true,
+   "permissions": [
+    "a \u003cb\u003e \u0026 c"
+   ]
+  }
+ },
  "ChatUser": {
   "empty": {
    "username": "",
@@ -520,6 +595,109 @@
    "notify_critical": true
   }
  },
+ "GetServerSettingsResponse": {
+  "empty": {
+   "settings": {}
+  },
+  "full": {
+   "settings": {
+    "7": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "GetSharkfinPolicyResponse": {
+  "empty": {
+   "source": "",
+   "version": 0,
+   "policy_raw": ""
+  },
+  "full": {
+   "source": "a \u003cb\u003e \u0026 c",
+   "path": "a \u003cb\u003e \u0026 c",
+   "version": 7,
+   "policy_raw": "a \u003cb\u003e \u0026 c",
+   "policy": {
+    "groups": {
+     "7": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "channels": [
+     {
+      "channel": "a \u003cb\u003e \u0026 c",
+      "read": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "write": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "share": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "manage": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "public_channels": {
+     "read": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "write": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "handles": [
+     {
+      "handle": "a \u003cb\u003e \u0026 c",
+      "claim": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "autocomplete": {
+     "hide_handle_holders": true,
+     "hide": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "wake": {
+     "subscribers": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "callers": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "targets": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "prompts": {
+     "resolvers": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "dms": [
+     {
+      "from": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "to": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "directory": {
+     "read": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   },
+   "updated_by": "a \u003cb\u003e \u0026 c",
+   "note": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
  "Handle": {
   "empty": {
    "slug": "",
@@ -548,6 +726,24 @@
    "changed": true
   }
  },
+ "ImportSharkfinPolicyResponse": {
+  "empty": {
+   "source": "",
+   "version": 0,
+   "updated_by": "",
+   "note": "",
+   "created_at": "",
+   "active_in_memory": false
+  },
+  "full": {
+   "source": "a \u003cb\u003e \u0026 c",
+   "version": 7,
+   "updated_by": "a \u003cb\u003e \u0026 c",
+   "note": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c",
+   "active_in_memory": true
+  }
+ },
  "ListCardErrorsResponse": {
   "empty": {
    "message_id": 0,
@@ -569,6 +765,40 @@
       1,
       "x",
       null
+     ]
+    }
+   ]
+  }
+ },
+ "ListChatIdentitiesResponse": {
+  "empty": {
+   "identities": []
+  },
+  "full": {
+   "identities": [
+    {
+     "id": "a \u003cb\u003e \u0026 c",
+     "username": "a \u003cb\u003e \u0026 c",
+     "display_name": "a \u003cb\u003e \u0026 c",
+     "type": "a \u003cb\u003e \u0026 c",
+     "role": "a \u003cb\u003e \u0026 c",
+     "deactivated": true,
+     "deactivated_at": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
+ "ListChatRolesResponse": {
+  "empty": {
+   "roles": []
+  },
+  "full": {
+   "roles": [
+    {
+     "name": "a \u003cb\u003e \u0026 c",
+     "built_in": true,
+     "permissions": [
+      "a \u003cb\u003e \u0026 c"
      ]
     }
    ]
@@ -618,6 +848,44 @@
    ]
   }
  },
+ "ListSharkfinPolicyRevisionsResponse": {
+  "empty": {
+   "revisions": []
+  },
+  "full": {
+   "revisions": [
+    {
+     "version": 7,
+     "updated_by": "a \u003cb\u003e \u0026 c",
+     "note": "a \u003cb\u003e \u0026 c",
+     "created_at": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
+ "ListUserPresenceResponse": {
+  "empty": {
+   "users": []
+  },
+  "full": {
+   "users": [
+    {
+     "username": "a \u003cb\u003e \u0026 c",
+     "type": "a \u003cb\u003e \u0026 c",
+     "online": true,
+     "state": "a \u003cb\u003e \u0026 c",
+     "work_item": "a \u003cb\u003e \u0026 c",
+     "last_seen": "2026-12-24T01:02:03.456Z",
+     "connections": {
+      "ws": 7,
+      "watch": 7,
+      "presence": true
+     },
+     "resolved_handle": "a \u003cb\u003e \u0026 c"
+    }
+   ]
+  }
+ },
  "MentionGroup": {
   "empty": {
    "id": 0,
@@ -634,6 +902,20 @@
     "a \u003cb\u003e \u0026 c"
    ],
    "created_at": "2026-12-24T01:02:03.456Z"
+  }
+ },
+ "MessageSeqMap": {
+  "empty": {
+   "cutoff_max_id": 0,
+   "channels": {}
+  },
+  "full": {
+   "cutoff_max_id": 7,
+   "channels": {
+    "7": {
+     "7": 7
+    }
+   }
   }
  },
  "MessageWebhook": {
@@ -666,6 +948,40 @@
    "parent_id": 7,
    "parent_uuid": "a \u003cb\u003e \u0026 c",
    "parent_name": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "MyMetadataResponse": {
+  "empty": {
+   "username": "",
+   "metadata": {}
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "metadata": {
+    "model": "a \u003cb\u003e \u0026 c"
+   }
+  }
+ },
+ "NotificationModes": {
+  "empty": {
+   "desktop_mode": "",
+   "mobile_mode": ""
+  },
+  "full": {
+   "desktop_mode": "a \u003cb\u003e \u0026 c",
+   "mobile_mode": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ReactionWakeModes": {
+  "empty": {
+   "mode": "",
+   "channels": {}
+  },
+  "full": {
+   "mode": "a \u003cb\u003e \u0026 c",
+   "channels": {
+    "7": "a \u003cb\u003e \u0026 c"
+   }
   }
  },
  "RenameChannelResponse": {
@@ -731,6 +1047,33 @@
    }
   }
  },
+ "RewriteMessageRefsResponse": {
+  "empty": {
+   "cutoff_max_id": 0,
+   "dry_run": false,
+   "applied": false,
+   "scanned": 0,
+   "changed_messages": 0,
+   "replacements": 0,
+   "samples": []
+  },
+  "full": {
+   "cutoff_max_id": 7,
+   "dry_run": true,
+   "applied": true,
+   "scanned": 7,
+   "changed_messages": 7,
+   "replacements": 7,
+   "samples": [
+    {
+     "id": 7,
+     "before": "a \u003cb\u003e \u0026 c",
+     "after": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "previous_cutoff": "a \u003cb\u003e \u0026 c"
+  }
+ },
  "SetChannelDisplayNameResponse": {
   "empty": {
    "id": 0,
@@ -757,6 +1100,190 @@
    "uuid": "a \u003cb\u003e \u0026 c",
    "name": "a \u003cb\u003e \u0026 c",
    "public": true
+  }
+ },
+ "SetChatIdentityRoleResponse": {
+  "empty": {
+   "username": "",
+   "role": ""
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "role": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SetChatIdentityTypeResponse": {
+  "empty": {
+   "username": "",
+   "type": ""
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "type": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SetServerSettingResponse": {
+  "empty": {
+   "key": "",
+   "value": ""
+  },
+  "full": {
+   "key": "a \u003cb\u003e \u0026 c",
+   "value": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SetSharkfinPolicyResponse": {
+  "empty": {
+   "source": "",
+   "version": 0,
+   "updated_by": "",
+   "note": "",
+   "created_at": ""
+  },
+  "full": {
+   "source": "a \u003cb\u003e \u0026 c",
+   "version": 7,
+   "updated_by": "a \u003cb\u003e \u0026 c",
+   "note": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SharkfinApiKey": {
+  "empty": {
+   "id": "",
+   "name": "",
+   "principal": "",
+   "key_prefix": "",
+   "scopes": [],
+   "created_at": ""
+  },
+  "full": {
+   "id": "a \u003cb\u003e \u0026 c",
+   "name": "a \u003cb\u003e \u0026 c",
+   "principal": "a \u003cb\u003e \u0026 c",
+   "key_prefix": "a \u003cb\u003e \u0026 c",
+   "scopes": [
+    "a \u003cb\u003e \u0026 c"
+   ],
+   "expires_at": "a \u003cb\u003e \u0026 c",
+   "revoked_at": "a \u003cb\u003e \u0026 c",
+   "last_used_at": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c",
+   "key": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "SharkfinHealth": {
+  "empty": {
+   "status": "",
+   "checks": {}
+  },
+  "full": {
+   "status": "a \u003cb\u003e \u0026 c",
+   "version": "a \u003cb\u003e \u0026 c",
+   "checks": {
+    "7": {
+     "status": "a \u003cb\u003e \u0026 c",
+     "latency_ms": 0.125,
+     "detail": "a \u003cb\u003e \u0026 c",
+     "error": "a \u003cb\u003e \u0026 c"
+    }
+   }
+  }
+ },
+ "SharkfinPolicy": {
+  "empty": {
+   "groups": {},
+   "channels": []
+  },
+  "full": {
+   "groups": {
+    "7": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   },
+   "channels": [
+    {
+     "channel": "a \u003cb\u003e \u0026 c",
+     "read": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "write": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "share": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "manage": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ],
+   "public_channels": {
+    "read": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "write": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   },
+   "handles": [
+    {
+     "handle": "a \u003cb\u003e \u0026 c",
+     "claim": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ],
+   "autocomplete": {
+    "hide_handle_holders": true,
+    "hide": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   },
+   "wake": {
+    "subscribers": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "callers": [
+     "a \u003cb\u003e \u0026 c"
+    ],
+    "targets": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   },
+   "prompts": {
+    "resolvers": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   },
+   "dms": [
+    {
+     "from": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "to": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   ],
+   "directory": {
+    "read": [
+     "a \u003cb\u003e \u0026 c"
+    ]
+   }
+  }
+ },
+ "SharkfinPolicyRevision": {
+  "empty": {
+   "version": 0,
+   "updated_by": "",
+   "created_at": ""
+  },
+  "full": {
+   "version": 7,
+   "updated_by": "a \u003cb\u003e \u0026 c",
+   "note": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
   }
  },
  "StaleCardError": {
@@ -896,6 +1423,126 @@
      null
     ]
    }
+  }
+ },
+ "UserPresence": {
+  "empty": {
+   "username": "",
+   "type": "",
+   "online": false,
+   "connections": {
+    "ws": 0,
+    "watch": 0,
+    "presence": false
+   }
+  },
+  "full": {
+   "username": "a \u003cb\u003e \u0026 c",
+   "type": "a \u003cb\u003e \u0026 c",
+   "online": true,
+   "state": "a \u003cb\u003e \u0026 c",
+   "work_item": "a \u003cb\u003e \u0026 c",
+   "last_seen": "2026-12-24T01:02:03.456Z",
+   "connections": {
+    "ws": 7,
+    "watch": 7,
+    "presence": true
+   },
+   "resolved_handle": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "ValidateSharkfinPolicyResponse": {
+  "empty": {
+   "valid": false
+  },
+  "full": {
+   "valid": true,
+   "policy": {
+    "groups": {
+     "7": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "channels": [
+     {
+      "channel": "a \u003cb\u003e \u0026 c",
+      "read": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "write": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "share": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "manage": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "public_channels": {
+     "read": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "write": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "handles": [
+     {
+      "handle": "a \u003cb\u003e \u0026 c",
+      "claim": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "autocomplete": {
+     "hide_handle_holders": true,
+     "hide": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "wake": {
+     "subscribers": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "callers": [
+      "a \u003cb\u003e \u0026 c"
+     ],
+     "targets": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "prompts": {
+     "resolvers": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    },
+    "dms": [
+     {
+      "from": [
+       "a \u003cb\u003e \u0026 c"
+      ],
+      "to": [
+       "a \u003cb\u003e \u0026 c"
+      ]
+     }
+    ],
+    "directory": {
+     "read": [
+      "a \u003cb\u003e \u0026 c"
+     ]
+    }
+   },
+   "results": [
+    {
+     "Name": "a \u003cb\u003e \u0026 c",
+     "Passed": true,
+     "Got": "a \u003cb\u003e \u0026 c",
+     "Want": "a \u003cb\u003e \u0026 c"
+    }
+   ],
+   "tests_passed": true
   }
  }
 }

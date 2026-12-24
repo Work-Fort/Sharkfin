@@ -263,27 +263,16 @@ type CardUpdatedEvent struct {
 	Card          json.RawMessage
 }
 
-// BroadcastCardUpdated's data is not built from sharkfinv1.CardUpdated yet: its
-// IDs are uint32 until wi_60da86dd.
-//
 // BroadcastCardUpdated sends card.updated to every connected client that may
 // read the card's channel. It is not published on the bus (no webhook, no
 // notification, no wake) and posts no message.
 func (h *Hub) BroadcastCardUpdated(ev CardUpdatedEvent, store domain.Store) {
-	d := map[string]interface{}{
-		"channel":      ev.ChannelName,
-		"channel_type": ev.ChannelType,
-		"message_id":   ev.MessageID,
-		"seq":          ev.Seq,
-		"revision":     ev.Revision,
-		"updated_at":   ev.UpdatedAt.UTC().Format(time.RFC3339),
-		"card":         ev.Card,
-	}
-	if ev.Closed {
-		d["closed"] = true
-	}
-	if ev.ChannelUUID != "" {
-		d["channel_uuid"] = ev.ChannelUUID
+	d := clientJSON{
+		msg: &sharkfinv1.CardUpdated{
+			Channel: ev.ChannelName, ChannelType: ev.ChannelType, ChannelUuid: ev.ChannelUUID, Closed: ev.Closed,
+			MessageId: ev.MessageID, Revision: uint32(ev.Revision), Seq: ev.Seq, UpdatedAt: ev.UpdatedAt.UTC().Format(time.RFC3339),
+		},
+		raw: map[string]any{"card": ev.Card},
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: domain.EventCardUpdated, D: d})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)

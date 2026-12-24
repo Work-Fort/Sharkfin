@@ -3,15 +3,19 @@ package daemon
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
@@ -56,6 +60,64 @@ func (h *RESTHandler) checkSavable(pol *policy.Policy, bases ...*policy.Policy) 
 	return checkTeamRefs(h.teams, pol, bases...)
 }
 
+// policyJSON writes a parsed policy, null for none. Its document decides between
+// null and [] for a list that it must have, which the type can't tell apart.
+func policyJSON(p *policy.Policy) any {
+	if p == nil {
+		return nil
+	}
+	c := clientJSON{msg: protoPolicy(p), raw: map[string]any{}}
+	if p.Channels == nil {
+		c.raw["channels"] = nil
+	}
+	for _, members := range p.Groups {
+		if members == nil {
+			c.raw["groups"] = p.Groups
+		}
+	}
+	return c
+}
+
+func protoPolicy(p *policy.Policy) *sharkfinv1.SharkfinPolicy {
+	out := &sharkfinv1.SharkfinPolicy{Groups: make(map[string]*structpb.ListValue, len(p.Groups))}
+	for name, members := range p.Groups {
+		list := &structpb.ListValue{}
+		for _, m := range members {
+			list.Values = append(list.Values, structpb.NewStringValue(m))
+		}
+		out.Groups[name] = list
+	}
+	for _, r := range p.Channels {
+		out.Channels = append(out.Channels, &sharkfinv1.SharkfinPolicyChannelRule{Channel: r.Channel, Read: r.Read, Write: r.Write, Share: r.Share, Manage: r.Manage})
+	}
+	if r := p.PublicChannels; r != nil {
+		out.PublicChannels = &sharkfinv1.SharkfinPolicyPublicChannels{Read: r.Read, Write: r.Write}
+	}
+	for _, r := range p.Handles {
+		out.Handles = append(out.Handles, &sharkfinv1.SharkfinPolicyHandleRule{Handle: r.Handle, Claim: r.Claim})
+	}
+	if r := p.Autocomplete; r != nil {
+		out.Autocomplete = &sharkfinv1.SharkfinPolicyAutocomplete{HideHandleHolders: r.HideHandleHolders, Hide: r.Hide}
+	}
+	if r := p.Wake; r != nil {
+		out.Wake = &sharkfinv1.SharkfinPolicyWake{Subscribers: r.Subscribers, Callers: r.Callers, Targets: r.Targets}
+	}
+	if r := p.Prompts; r != nil {
+		out.Prompts = &sharkfinv1.SharkfinPolicyPrompts{Resolvers: r.Resolvers}
+	}
+	for _, r := range p.DMs {
+		out.Dms = append(out.Dms, &sharkfinv1.SharkfinPolicyDirectMessageRule{From: r.From, To: r.To})
+	}
+	if r := p.Directory; r != nil {
+		out.Directory = &sharkfinv1.SharkfinPolicyDirectory{Read: r.Read}
+	}
+	return out
+}
+
+func writeInvalidPolicy(w http.ResponseWriter, reason string) {
+	writeJSON(w, http.StatusBadRequest, &sharkfinv1.ValidateSharkfinPolicyResponse{Error: reason})
+}
+
 // --- GET /api/v1/admin/policy ---
 
 func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -65,13 +127,9 @@ func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Reques
 
 	source := h.policy.Source()
 	if source == "file" {
-		raw := string(h.policy.Raw())
-		writeJSON(w, http.StatusOK, map[string]any{
-			"source":     "file",
-			"path":       h.policy.Path(),
-			"version":    0,
-			"policy_raw": raw,
-			"policy":     h.policy.Current(),
+		writeJSON(w, http.StatusOK, clientJSON{
+			msg: &sharkfinv1.GetSharkfinPolicyResponse{Source: "file", Path: h.policy.Path(), PolicyRaw: string(h.policy.Raw())},
+			raw: map[string]any{"policy": policyJSON(h.policy.Current())},
 		})
 		return
 	}
@@ -83,23 +141,20 @@ func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if rev == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"source":     "none",
-			"version":    0,
-			"policy_raw": "",
-			"policy":     nil,
+		writeJSON(w, http.StatusOK, clientJSON{
+			msg: &sharkfinv1.GetSharkfinPolicyResponse{Source: "none"},
+			raw: map[string]any{"policy": nil},
 		})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"source":     "db",
-		"version":    rev.Version,
-		"policy_raw": rev.PolicyJSON,
-		"policy":     h.policy.Current(),
-		"updated_by": rev.UpdatedBy,
-		"note":       rev.Note,
-		"created_at": rev.CreatedAt.UTC().Format(time.RFC3339),
+	writeJSON(w, http.StatusOK, clientJSON{
+		msg: &sharkfinv1.GetSharkfinPolicyResponse{
+			Source: "db", Version: rev.Version, PolicyRaw: rev.PolicyJSON,
+			UpdatedBy: rev.UpdatedBy, Note: rev.Note, CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
+		},
+		always: []string{"updated_by", "note", "created_at"},
+		raw:    map[string]any{"policy": policyJSON(h.policy.Current())},
 	})
 }
 
@@ -111,47 +166,39 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	var req struct {
-		Policy string          `json:"policy"`
-		Tests  json.RawMessage `json:"tests,omitempty"`
+	// tests may also be a test suite, an object with the list, which the type
+	// doesn't have. RunTests reads both and refuses unknown keys.
+	tests, body, err := takeMember(r.Body, "tests")
+	var req sharkfinv1.ValidateSharkfinPolicyRequest
+	if err == nil {
+		_, err = decodeRequest(body, &req)
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 	if strings.TrimSpace(req.Policy) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"valid": false,
-			"error": "policy is required",
-		})
+		writeInvalidPolicy(w, "policy is required")
 		return
 	}
 
 	pol, err := policy.Parse([]byte(req.Policy))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"valid": false,
-			"error": err.Error(),
-		})
+		writeInvalidPolicy(w, err.Error())
 		return
 	}
 	if err := h.checkSavable(pol, h.policy.Current()); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"valid": false,
-			"error": err.Error(),
-		})
+		writeInvalidPolicy(w, err.Error())
 		return
 	}
 	if h.teams != nil {
 		pol = pol.WithTeams(h.teams)
 	}
 
-	resp := map[string]any{
-		"valid":  true,
-		"policy": pol,
-	}
+	res := &sharkfinv1.ValidateSharkfinPolicyResponse{Valid: true}
+	resp := clientJSON{msg: res, raw: map[string]any{"policy": policyJSON(pol)}}
 
-	trimmedTests := bytes.TrimSpace(req.Tests)
+	trimmedTests := bytes.TrimSpace(tests)
 	if len(trimmedTests) > 0 && !bytes.Equal(trimmedTests, []byte("null")) {
 		testPayload := trimmedTests
 		if trimmedTests[0] == '[' {
@@ -159,23 +206,17 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 		}
 		results, err := policy.RunTests(pol, testPayload)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"valid": false,
-				"error": err.Error(),
-			})
+			writeInvalidPolicy(w, err.Error())
 			return
 		}
 		allPassed := true
-		for _, res := range results {
-			if !res.Passed {
-				allPassed = false
-				break
-			}
+		for _, t := range results {
+			allPassed = allPassed && t.Passed
+			res.Results = append(res.Results, &sharkfinv1.SharkfinPolicyTestResult{Name: t.Name, Passed: t.Passed, Got: t.Got, Want: t.Want})
 		}
-		resp["results"] = results
-		resp["tests_passed"] = allPassed
+		res.Valid, res.TestsPassed = allPassed, proto.Bool(allPassed)
+		resp.always = []string{"results"}
 		if !allPassed {
-			resp["valid"] = false
 			writeJSON(w, http.StatusBadRequest, resp)
 			return
 		}
@@ -197,11 +238,8 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var req struct {
-		Policy string `json:"policy"`
-		Note   string `json:"note"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.SetSharkfinPolicyRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -242,12 +280,8 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		h.policy.SetPolicy(newPol, []byte(req.Policy))
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"source":     "db",
-		"version":    rev.Version,
-		"updated_by": rev.UpdatedBy,
-		"note":       rev.Note,
-		"created_at": rev.CreatedAt.UTC().Format(time.RFC3339),
+	writeJSON(w, http.StatusOK, &sharkfinv1.SetSharkfinPolicyResponse{
+		Source: "db", Version: rev.Version, UpdatedBy: rev.UpdatedBy, Note: rev.Note, CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -260,12 +294,9 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	var req struct {
-		Policy string `json:"policy"`
-		Note   string `json:"note"`
-	}
+	var req sharkfinv1.ImportSharkfinPolicyRequest
 	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+		if _, err := decodeRequest(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
@@ -328,13 +359,9 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 		source = "db"
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"source":           source,
-		"active_in_memory": activeInMemory,
-		"version":          rev.Version,
-		"updated_by":       rev.UpdatedBy,
-		"note":             rev.Note,
-		"created_at":       rev.CreatedAt.UTC().Format(time.RFC3339),
+	writeJSON(w, http.StatusCreated, &sharkfinv1.ImportSharkfinPolicyResponse{
+		Source: source, ActiveInMemory: activeInMemory, Version: rev.Version,
+		UpdatedBy: rev.UpdatedBy, Note: rev.Note, CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -359,20 +386,14 @@ func (h *RESTHandler) handleAdminListPolicyRevisions(w http.ResponseWriter, r *h
 		return
 	}
 
-	type revResp struct {
-		Version   int64  `json:"version"`
-		UpdatedBy string `json:"updated_by"`
-		Note      string `json:"note,omitempty"`
-		CreatedAt string `json:"created_at"`
-	}
-	out := make([]revResp, 0, len(revs))
+	out := make([]*sharkfinv1.SharkfinPolicyRevision, 0, len(revs))
 	for _, rev := range revs {
-		out = append(out, revResp{
+		out = append(out, &sharkfinv1.SharkfinPolicyRevision{
 			Version:   rev.Version,
 			UpdatedBy: rev.UpdatedBy,
 			Note:      rev.Note,
 			CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"revisions": out})
+	writeJSON(w, http.StatusOK, &sharkfinv1.ListSharkfinPolicyRevisionsResponse{Revisions: out})
 }

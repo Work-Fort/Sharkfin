@@ -144,17 +144,8 @@ func notifyResult(channel string, n domain.ChannelNotify, deadline *time.Time) *
 	return res
 }
 
-type watchInfo struct {
-	Channel          string `json:"channel"`
-	ChannelUUID      string `json:"channel_uuid,omitempty"`
-	NotifyLevel      string `json:"notify_level"`
-	NotifyCritical   bool   `json:"notify_critical,omitempty"`
-	ExpiresAt        string `json:"expires_at,omitempty"`
-	RemainingSeconds int64  `json:"remaining_seconds,omitempty"`
-}
-
-func newWatchInfo(cw domain.ChannelWatch, now time.Time) watchInfo {
-	info := watchInfo{Channel: cw.Channel, ChannelUUID: cw.ChannelUUID, NotifyLevel: cw.NotifyLevel, NotifyCritical: cw.NotifyCritical}
+func newWatchInfo(cw domain.ChannelWatch, now time.Time) *sharkfinv1.ChannelWatch {
+	info := &sharkfinv1.ChannelWatch{Channel: cw.Channel, ChannelUuid: cw.ChannelUUID, NotifyLevel: cw.NotifyLevel, NotifyCritical: cw.NotifyCritical}
 	if cw.ExpiresAt != nil {
 		info.ExpiresAt = cw.ExpiresAt.UTC().Format(time.RFC3339)
 		info.RemainingSeconds = max(int64(cw.ExpiresAt.Sub(now).Seconds()), 1)

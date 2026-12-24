@@ -640,7 +640,7 @@ func (h *Hub) BroadcastPresence(username string, online bool, state string, work
 
 // BroadcastIdentityType announces an admin's identity type change as a presence
 // event with the user's unchanged presence plus the new type.
-func (h *Hub) BroadcastIdentityType(e PresenceEntry) {
+func (h *Hub) BroadcastIdentityType(e *sharkfinv1.UserPresence) {
 	d := presencePayload(e.Username, e.Online, e.State, e.WorkItem)
 	d.msg.Type = e.Type
 	h.sendPresence(e.Username, d)

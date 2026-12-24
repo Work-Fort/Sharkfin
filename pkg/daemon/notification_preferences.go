@@ -2,15 +2,18 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
+
+func protoNotificationModes(p domain.NotificationPreferences) *sharkfinv1.NotificationModes {
+	return &sharkfinv1.NotificationModes{DesktopMode: p.DesktopMode, MobileMode: p.MobileMode}
+}
 
 // --- GET /api/v1/me/notification-preferences ---
 
@@ -25,7 +28,7 @@ func (h *RESTHandler) handleGetMyNotificationPreferences(w http.ResponseWriter, 
 		http.Error(w, "get notification preferences failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, prefs)
+	writeJSON(w, http.StatusOK, protoNotificationModes(prefs))
 }
 
 // --- PUT /api/v1/me/notification-preferences ---
@@ -37,14 +40,13 @@ func (h *RESTHandler) handlePutMyNotificationPreferences(w http.ResponseWriter, 
 	if identity == nil {
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
-	if err != nil {
-		http.Error(w, "notification preferences: request body is unreadable or too large", http.StatusBadRequest)
-		return
-	}
-	var in domain.NotificationPreferences
-	if err := json.Unmarshal(body, &in); err != nil {
-		http.Error(w, "notification preferences: body must be a JSON object", http.StatusBadRequest)
+	var in sharkfinv1.NotificationModes
+	if _, err := decodeRequest(http.MaxBytesReader(w, r.Body, 4<<10), &in); err != nil {
+		msg := "notification preferences: body must be a JSON object"
+		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
+			msg = "notification preferences: request body is unreadable or too large"
+		}
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 
@@ -73,5 +75,5 @@ func (h *RESTHandler) handlePutMyNotificationPreferences(w http.ResponseWriter, 
 		http.Error(w, "update notification preferences failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, prefs)
+	writeJSON(w, http.StatusOK, protoNotificationModes(prefs))
 }

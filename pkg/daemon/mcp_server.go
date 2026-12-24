@@ -986,22 +986,13 @@ func (s *SharkfinMCP) handleListRoles(_ context.Context, _ mcp.CallToolRequest) 
 		return nil, fmt.Errorf("list roles: %w", err)
 	}
 
-	type roleInfo struct {
-		Name        string   `json:"name"`
-		BuiltIn     bool     `json:"built_in"`
-		Permissions []string `json:"permissions"`
-	}
-	list := []roleInfo{}
+	list := []clientJSON{}
 	for _, r := range roles {
 		perms, err := s.store.GetRolePermissions(r.Name)
 		if err != nil {
 			return nil, fmt.Errorf("get role permissions: %w", err)
 		}
-		list = append(list, roleInfo{
-			Name:        r.Name,
-			BuiltIn:     r.BuiltIn,
-			Permissions: perms,
-		})
+		list = append(list, chatRoleJSON(r, perms))
 	}
 
 	data, _ := json.Marshal(list)

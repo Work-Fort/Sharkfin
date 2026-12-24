@@ -207,12 +207,12 @@ func TestSeq_REST_AdminSeqMapAndRewriteRefs(t *testing.T) {
 	// Dry run (default) reports but does not write.
 	rec = env.do(admin, http.MethodPost, "/api/v1/admin/rewrite-refs", map[string]any{"cutoff_max_id": ref})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var res seqrewrite.Result
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+	var res sharkfinv1.RewriteMessageRefsResponse
+	requireProtoAnswer(t, rec.Body.Bytes(), &res)
 	require.True(t, res.DryRun)
 	require.False(t, res.Applied)
-	require.Equal(t, 1, res.ChangedMessages)
-	require.Equal(t, 3, res.Replacements)
+	require.EqualValues(t, 1, res.ChangedMessages)
+	require.EqualValues(t, 3, res.Replacements)
 	require.Len(t, res.Samples, 1)
 	want := "see #dev#1 and #ops/1 and https://x/?channel=dev&seq=1 #dev#999"
 	require.Equal(t, want, res.Samples[0].After)
@@ -244,7 +244,7 @@ func TestSeq_REST_AdminSeqMapAndRewriteRefs(t *testing.T) {
 	rec = env.do(admin, http.MethodPost, "/api/v1/admin/rewrite-refs", map[string]any{"cutoff_max_id": ref, "dry_run": false, "force": true})
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
-	require.Equal(t, 0, res.ChangedMessages, "already-rewritten refs are not in the map as ids")
+	require.Zero(t, res.ChangedMessages, "already-rewritten refs are not in the map as ids")
 }
 
 func TestSeq_WS_SendHistoryAndReactions(t *testing.T) {

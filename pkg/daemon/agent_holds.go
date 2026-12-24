@@ -19,6 +19,7 @@ import (
 
 	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/Work-Fort/Proto/wire"
 	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/proto"
@@ -252,14 +253,6 @@ func writeFlowError(w http.ResponseWriter, err error) {
 	http.Error(w, "hold request failed", http.StatusInternalServerError)
 }
 
-func readHoldRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxHoldRequestBytes)).Decode(dst); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return false
-	}
-	return true
-}
-
 // --- GET /api/v1/agent-holds?message_id=<id> ---
 
 func (h *RESTHandler) handleGetAgentHold(w http.ResponseWriter, r *http.Request) {
@@ -295,19 +288,17 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 	if identity == nil {
 		return
 	}
-	var req struct {
-		MessageID int64  `json:"message_id"`
-		Reason    string `json:"reason"`
-	}
-	if !readHoldRequest(w, r, &req) {
+	var req sharkfinv1.HoldMessageSenderRequest
+	if _, err := decodeRequest(http.MaxBytesReader(w, r.Body, maxHoldRequestBytes), &req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	reason := strings.TrimSpace(req.Reason)
+	reason := strings.TrimSpace(req.GetReason())
 	if utf8.RuneCountInString(reason) > maxHoldReasonChars {
 		http.Error(w, fmt.Sprintf("reason must be at most %d characters", maxHoldReasonChars), http.StatusBadRequest)
 		return
 	}
-	target, ok := h.messageHoldTarget(w, caller, identity, req.MessageID)
+	target, ok := h.messageHoldTarget(w, caller, identity, req.GetMessageId())
 	if !ok {
 		return
 	}
@@ -327,7 +318,7 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 		writeFlowError(w, err)
 		return
 	}
-	log.Info("agent hold requested", "user", identity.Username, "target", target.GetKind()+":"+target.GetId(), "message", req.MessageID, "hold", hold.GetHoldId(), "new", status == http.StatusCreated)
+	log.Info("agent hold requested", "user", identity.Username, "target", target.GetKind()+":"+target.GetId(), "message", req.GetMessageId(), "hold", hold.GetHoldId(), "new", status == http.StatusCreated)
 	if status != http.StatusCreated {
 		status = http.StatusOK // the hold that was already open
 	}
@@ -346,18 +337,16 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "invalid hold ID", http.StatusBadRequest)
 		return
 	}
-	var req struct {
-		MessageID  int64  `json:"message_id"`
-		Generation uint32 `json:"generation"`
-	}
-	if !readHoldRequest(w, r, &req) {
+	var req sharkfinv1.ReleaseMessageSenderHoldRequest
+	if _, err := decodeRequest(http.MaxBytesReader(w, r.Body, maxHoldRequestBytes), &req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.Generation == 0 {
+	if req.GetGeneration() == 0 {
 		http.Error(w, "generation is required", http.StatusBadRequest)
 		return
 	}
-	target, ok := h.messageHoldTarget(w, caller, identity, req.MessageID)
+	target, ok := h.messageHoldTarget(w, caller, identity, req.GetMessageId())
 	if !ok {
 		return
 	}
@@ -377,7 +366,7 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	status, raw, err = h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds", id, "release"), &flowv1.ReleaseHoldRequest{
-		Generation: req.Generation, Actor: holdActor(caller, identity),
+		Generation: req.GetGeneration(), Actor: holdActor(caller, identity),
 	})
 	if err != nil {
 		writeFlowError(w, err)
@@ -397,6 +386,6 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		writeFlowError(w, err)
 		return
 	}
-	log.Info("agent hold released", "user", identity.Username, "hold", id, "generation", req.Generation)
+	log.Info("agent hold released", "user", identity.Username, "hold", id, "generation", req.GetGeneration())
 	writeProto(w, http.StatusOK, hold)
 }

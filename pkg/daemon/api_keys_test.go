@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -68,25 +69,25 @@ func newKeyFixture(t *testing.T) keyFixture {
 	return f
 }
 
-func (f keyFixture) create(t *testing.T, token, principal string, scopes ...string) (int, apiKeyResponse) {
+func (f keyFixture) create(t *testing.T, token, principal string, scopes ...string) (int, *sharkfinv1.SharkfinApiKey) {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"name": principal, "principal": principal, "scopes": scopes})
 	require.NoError(t, err)
 	code, raw := f.do(token, http.MethodPost, "/api/v1/api-keys", string(body))
-	var resp apiKeyResponse
+	var resp *sharkfinv1.SharkfinApiKey
 	if code == http.StatusCreated {
 		require.NoError(t, json.Unmarshal(raw, &resp))
 	}
 	return code, resp
 }
 
-func (f keyFixture) list(t *testing.T, principal string) []apiKeyResponse {
+func (f keyFixture) list(t *testing.T, principal string) []*sharkfinv1.SharkfinApiKey {
 	t.Helper()
 	code, raw := f.do(f.flow, http.MethodGet, "/api/v1/api-keys?principal="+principal, "")
 	require.Equal(t, http.StatusOK, code, string(raw))
 	require.True(t, strings.HasPrefix(strings.TrimSpace(string(raw)), "["), "bare array: %s", raw)
 	require.NotContains(t, string(raw), `"key":`)
-	var keys []apiKeyResponse
+	var keys []*sharkfinv1.SharkfinApiKey
 	require.NoError(t, json.Unmarshal(raw, &keys))
 	return keys
 }
@@ -122,7 +123,7 @@ func TestAPIKeyLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, code)
 
 	for range 2 {
-		code, raw := f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+created.ID, "")
+		code, raw := f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+created.Id, "")
 		require.Equal(t, http.StatusNoContent, code, string(raw))
 	}
 	code, _ = f.do(created.Key, http.MethodGet, "/api/v1/auth/session", "")
@@ -179,9 +180,9 @@ func TestAPIKeyEscalationGuards(t *testing.T) {
 	require.Equal(t, http.StatusCreated, code)
 	code, rootMinted := f.create(t, f.root, "boss", "admin")
 	require.Equal(t, http.StatusCreated, code)
-	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.ID, "")
+	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.Id, "")
 	require.Equal(t, http.StatusForbidden, code)
-	code, _ = f.do(f.root, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.ID, "")
+	code, _ = f.do(f.root, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.Id, "")
 	require.Equal(t, http.StatusNoContent, code)
 }
 

@@ -2,7 +2,6 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -25,22 +25,9 @@ const maxKeyNameLen = 128
 
 var principalRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
-type apiKeyResponse struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Principal  string   `json:"principal"`
-	KeyPrefix  string   `json:"key_prefix"`
-	Scopes     []string `json:"scopes"`
-	ExpiresAt  string   `json:"expires_at,omitempty"`
-	RevokedAt  string   `json:"revoked_at,omitempty"`
-	LastUsedAt string   `json:"last_used_at,omitempty"`
-	CreatedAt  string   `json:"created_at"`
-	Key        string   `json:"key,omitempty"`
-}
-
-func newAPIKeyResponse(k domain.APIKey) apiKeyResponse {
-	resp := apiKeyResponse{
-		ID:        k.ID,
+func newAPIKeyResponse(k domain.APIKey) *sharkfinv1.SharkfinApiKey {
+	resp := &sharkfinv1.SharkfinApiKey{
+		Id:        k.ID,
 		Name:      k.Name,
 		Principal: k.Principal,
 		KeyPrefix: k.KeyPrefix,
@@ -57,6 +44,15 @@ func newAPIKeyResponse(k domain.APIKey) apiKeyResponse {
 		resp.LastUsedAt = k.LastUsedAt.UTC().Format(time.RFC3339)
 	}
 	return resp
+}
+
+// apiKeyJSON writes a key; a key stored without scopes has null, not [].
+func apiKeyJSON(k *sharkfinv1.SharkfinApiKey) clientJSON {
+	c := clientJSON{msg: k}
+	if k.Scopes == nil {
+		c.raw = map[string]any{"scopes": nil}
+	}
+	return c
 }
 
 // isPrivilegedPrincipal reports whether a key for this principal would carry
@@ -98,13 +94,8 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	if actor == nil {
 		return
 	}
-	var req struct {
-		Name      string     `json:"name"`
-		Principal string     `json:"principal"`
-		Scopes    []string   `json:"scopes"`
-		ExpiresAt *time.Time `json:"expires_at"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.CreateSharkfinApiKeyRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -123,7 +114,7 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	}
 	var expiresAt time.Time
 	if req.ExpiresAt != nil {
-		expiresAt = req.ExpiresAt.UTC()
+		expiresAt = req.ExpiresAt.AsTime()
 		if !expiresAt.After(time.Now()) || !expiresAt.Before(domain.NoExpiry) {
 			http.Error(w, "expires_at must be a future time", http.StatusBadRequest)
 			return
@@ -192,7 +183,7 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	resp := newAPIKeyResponse(key)
 	resp.Key = raw
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, resp)
+	writeJSON(w, http.StatusCreated, apiKeyJSON(resp))
 }
 
 // --- GET /api/v1/api-keys ---
@@ -207,9 +198,9 @@ func (h *RESTHandler) handleListAPIKeys(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "list api keys failed", http.StatusInternalServerError)
 		return
 	}
-	resp := make([]apiKeyResponse, 0, len(keys))
+	resp := make([]clientJSON, 0, len(keys))
 	for _, k := range keys {
-		resp = append(resp, newAPIKeyResponse(k))
+		resp = append(resp, apiKeyJSON(newAPIKeyResponse(k)))
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

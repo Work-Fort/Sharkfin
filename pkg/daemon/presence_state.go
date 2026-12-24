@@ -29,9 +29,9 @@ type PresenceState struct {
 
 // PresenceConnections counts a user's live connections per surface.
 type PresenceConnections struct {
-	WS       int  `json:"ws"`
-	Watch    int  `json:"watch"`
-	Presence bool `json:"presence"`
+	WS       int
+	Watch    int
+	Presence bool
 }
 
 // PresenceSnapshot is the live presence view of one user.

@@ -60,6 +60,20 @@ func decodeRequest(body io.Reader, m proto.Message) (map[string]json.RawMessage,
 	return members, nil
 }
 
+// takeMember splits one member off a JSON object body, for a member that callers
+// may also send in a form its generated type refuses. The rest is for
+// decodeRequest.
+func takeMember(body io.Reader, name string) (json.RawMessage, io.Reader, error) {
+	var members map[string]json.RawMessage
+	if err := json.NewDecoder(body).Decode(&members); err != nil {
+		return nil, nil, fmt.Errorf("invalid JSON body: %w", err)
+	}
+	member := members[name]
+	delete(members, name)
+	rest, err := json.Marshal(members)
+	return member, bytes.NewReader(rest), err
+}
+
 func unmarshalDoc(doc map[string]any, m proto.Message) error {
 	b, err := json.Marshal(doc)
 	if err != nil {

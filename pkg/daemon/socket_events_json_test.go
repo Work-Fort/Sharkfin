@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -87,7 +88,7 @@ func TestSocketEventJSON(t *testing.T) {
 		{"presence no state", func() { f.hub.BroadcastPresence("kazw", true, "") }},
 		{"presence offline", func() { f.hub.BroadcastPresence("kazw", false, "active") }},
 		{"presence waking", func() { f.hub.BroadcastPresence("kazw", false, "waking") }},
-		{"presence type", func() { f.hub.BroadcastIdentityType(PresenceEntry{Username: "kazw", Type: "agent"}) }},
+		{"presence type", func() { f.hub.BroadcastIdentityType(&sharkfinv1.UserPresence{Username: "kazw", Type: "agent"}) }},
 		{"handle.changed", func() {
 			f.hub.BroadcastHandleChanged(handleChangedInput{Change: HandleChange{Slug: "lead", Holder: "kazw", PreviousHolder: "bob", Changed: true}})
 		}},
