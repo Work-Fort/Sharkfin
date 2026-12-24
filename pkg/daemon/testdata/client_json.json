@@ -200,6 +200,38 @@
    "channel_uuid": "a \u003cb\u003e \u0026 c"
   }
  },
+ "AttachmentShareExistsError": {
+  "empty": {
+   "error": "",
+   "active": false,
+   "token": "",
+   "url": "",
+   "expires_at": "",
+   "created_at": ""
+  },
+  "full": {
+   "error": "a \u003cb\u003e \u0026 c",
+   "active": true,
+   "token": "a \u003cb\u003e \u0026 c",
+   "url": "a \u003cb\u003e \u0026 c",
+   "expires_at": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
+ "AttachmentShareLink": {
+  "empty": {
+   "token": "",
+   "url": "",
+   "expires_at": "",
+   "created_at": ""
+  },
+  "full": {
+   "token": "a \u003cb\u003e \u0026 c",
+   "url": "a \u003cb\u003e \u0026 c",
+   "expires_at": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c"
+  }
+ },
  "AttachmentUrl": {
   "empty": {
    "url": "",
@@ -593,6 +625,99 @@
    "starred": true,
    "notify_level": "a \u003cb\u003e \u0026 c",
    "notify_critical": true
+  }
+ },
+ "GetAttachmentShareResponse": {
+  "empty": {
+   "active": false,
+   "can_share": false
+  },
+  "full": {
+   "active": true,
+   "token": "a \u003cb\u003e \u0026 c",
+   "url": "a \u003cb\u003e \u0026 c",
+   "expires_at": "a \u003cb\u003e \u0026 c",
+   "created_at": "a \u003cb\u003e \u0026 c",
+   "can_share": true
+  }
+ },
+ "GetMessageStatsResponse": {
+  "empty": {
+   "days": 0,
+   "time_zone": "",
+   "totals": {
+    "today": {
+     "count": 0,
+     "previous": 0
+    },
+    "week": {
+     "count": 0,
+     "previous": 0
+    },
+    "all_time": {
+     "count": 0,
+     "previous": 0
+    }
+   },
+   "daily": [],
+   "hourly": [],
+   "channels": [],
+   "senders": {
+    "people": 0,
+    "agents": 0,
+    "services": 0
+   }
+  },
+  "full": {
+   "days": 7,
+   "time_zone": "a \u003cb\u003e \u0026 c",
+   "totals": {
+    "today": {
+     "count": 7,
+     "previous": 7
+    },
+    "week": {
+     "count": 7,
+     "previous": 7
+    },
+    "all_time": {
+     "count": 7,
+     "previous": 7
+    }
+   },
+   "daily": [
+    {
+     "date": "a \u003cb\u003e \u0026 c",
+     "count": 7,
+     "total": 7
+    },
+    {
+     "date": "",
+     "count": 0,
+     "total": 0
+    }
+   ],
+   "hourly": [
+    0,
+    7
+   ],
+   "channels": [
+    {
+     "uuid": "a \u003cb\u003e \u0026 c",
+     "name": "a \u003cb\u003e \u0026 c",
+     "count": 7
+    },
+    {
+     "uuid": "",
+     "name": "",
+     "count": 0
+    }
+   ],
+   "senders": {
+    "people": 7,
+    "agents": 7,
+    "services": 7
+   }
   }
  },
  "GetServerSettingsResponse": {

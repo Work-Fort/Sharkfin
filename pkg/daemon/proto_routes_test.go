@@ -44,6 +44,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/messages/{id}/a2ui-resolve":                     {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/webhooks":                                       {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/webhooks":                                        {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
+	"PATCH /api/v1/webhooks/{id}":                                 {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/media/config":                                    {nil, &sharkfinv1.MediaConfig{}},
 	"POST /api/v1/channels/{channel}/attachments":                 {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
 	"POST /api/v1/attachments/urls":                               {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
@@ -65,6 +66,10 @@ var serviceCalls = map[string]protoCall{
 	"GET /api/v1/channels/{channel}/read-cursors":                             {nil, &sharkfinv1.ListReadCursorsResponse{}},
 	"POST /api/v1/channels/{channel}/read":                                    {&sharkfinv1.MarkReadRequest{}, nil}, // the body may be empty
 	"GET /api/v1/attachments/{id}":                                            {nil, &sharkfinv1.AttachmentDetails{}},
+	"GET /api/v1/attachments/{id}/share":                                      {nil, &sharkfinv1.GetAttachmentShareResponse{}},
+	"POST /api/v1/attachments/{id}/share":                                     {&sharkfinv1.CreateAttachmentShareRequest{}, &sharkfinv1.AttachmentShareLink{}}, // or an AttachmentShareExistsError
+	"DELETE /api/v1/attachments/{id}/share":                                   {},
+	"GET /api/v1/stats/messages":                                              {nil, &sharkfinv1.GetMessageStatsResponse{}},
 	"GET /api/v1/card-actions/{id}":                                           {nil, &sharkfinv1.StoredCardAction{}},
 	"GET /api/v1/channels/{channel}/messages/{seq}/reactions":                 {nil, &sharkfinv1.ListReactionsResponse{}},
 	"PUT /api/v1/channels/{channel}/messages/{seq}/reactions/{emoji}":         {nil, &sharkfinv1.AddReactionResponse{}},
@@ -134,9 +139,7 @@ var ownDecoders = map[string]string{
 
 // untypedServiceCalls are called by a service but have no Proto type yet.
 // Don't add to it: define the type in Proto first.
-var untypedServiceCalls = map[string]string{
-	"PATCH /api/v1/webhooks/{id}": "Flow sets the format; Proto v0.87.1 has no request type (wi_a3404714)",
-}
+var untypedServiceCalls = map[string]string{}
 
 // externalCalls have a format Sharkfin doesn't own.
 var externalCalls = map[string]string{
@@ -147,13 +150,9 @@ var externalCalls = map[string]string{
 // clientCalls are used only by the web UI, the CLI and agents, and have no
 // Proto type.
 var clientCalls = strings.Fields(`
-	GET /api/v1/stats/messages
 	GET /api/v1/a2ui/capabilities
 	DELETE /api/v1/webhooks/{id}
 	DELETE /api/v1/channels/{channel}/attachments/{id}
-	GET /api/v1/attachments/{id}/share
-	POST /api/v1/attachments/{id}/share
-	DELETE /api/v1/attachments/{id}/share
 `)
 
 var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+)$`)

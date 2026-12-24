@@ -1201,7 +1201,7 @@ func webhookView(h domain.IdentityWebhook) *sharkfinv1.MessageWebhook {
 
 const webhookFormatError = `format must be "legacy" or "proto"`
 
-// parseWebhookFormat reads a request's format, which may be any JSON value.
+// parseWebhookFormat reads an MCP tool's format, which may be any JSON value.
 func parseWebhookFormat(v any) (string, bool) {
 	s, _ := v.(string)
 	return s, domain.ValidWebhookFormat(s)
@@ -1274,19 +1274,16 @@ func (h *RESTHandler) handleUpdateWebhook(w http.ResponseWriter, r *http.Request
 		http.Error(w, webhookForbiddenError, http.StatusForbidden)
 		return
 	}
-	var req struct {
-		Format any `json:"format"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body: "+webhookFormatError, http.StatusBadRequest)
+	var req sharkfinv1.UpdateWebhookRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error()+": "+webhookFormatError, http.StatusBadRequest)
 		return
 	}
-	format, ok := parseWebhookFormat(req.Format)
-	if !ok {
+	if !domain.ValidWebhookFormat(req.GetFormat()) {
 		http.Error(w, webhookFormatError, http.StatusBadRequest)
 		return
 	}
-	hook, err := h.store.SetWebhookFormat(identity.ID, r.PathValue("id"), format)
+	hook, err := h.store.SetWebhookFormat(identity.ID, r.PathValue("id"), req.GetFormat())
 	if errors.Is(err, domain.ErrWebhookNotFound) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return

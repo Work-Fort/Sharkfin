@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -72,28 +72,13 @@ func canShareMedia(store domain.Store, polRel *policy.Reloader, caller auth.Iden
 	return store.HasPermission(username, permShareMedia)
 }
 
-// mediaShareView is the wire shape of an active link.
-type mediaShareView struct {
-	Token     string `json:"token"`
-	URL       string `json:"url"`
-	ExpiresAt string `json:"expires_at"`
-	CreatedAt string `json:"created_at"`
-}
-
-func (m *MediaService) shareView(r *http.Request, l *domain.MediaShareLink) *mediaShareView {
-	return &mediaShareView{
+func (m *MediaService) shareView(r *http.Request, l *domain.MediaShareLink) *sharkfinv1.AttachmentShareLink {
+	return &sharkfinv1.AttachmentShareLink{
 		Token:     l.Token,
-		URL:       m.shareURL(r, l.Token),
+		Url:       m.shareURL(r, l.Token),
 		ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339),
 		CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339),
 	}
-}
-
-// attachmentShareState is the wire shape of GET /api/v1/attachments/{id}/share.
-type attachmentShareState struct {
-	Active bool `json:"active"`
-	*mediaShareView
-	CanShare bool `json:"can_share"`
 }
 
 // shareTarget resolves the attachment of a share request for a caller who can
@@ -158,11 +143,13 @@ func (h *RESTHandler) handleGetAttachmentShare(w http.ResponseWriter, r *http.Re
 	if a == nil {
 		return
 	}
-	out := attachmentShareState{CanShare: canShare}
+	out := &sharkfinv1.GetAttachmentShareResponse{CanShare: canShare}
 	link, err := h.store.ActiveMediaShareLink(a.ID, h.media.now())
 	switch {
 	case err == nil:
-		out.Active, out.mediaShareView = true, h.media.shareView(r, link)
+		view := h.media.shareView(r, link)
+		out.Active = true
+		out.Token, out.Url, out.ExpiresAt, out.CreatedAt = view.Token, view.Url, view.ExpiresAt, view.CreatedAt
 	case !errors.Is(err, domain.ErrMediaShareNotFound):
 		log.Error("rest: get share link", "attachment", a.ID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -184,16 +171,13 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 		http.Error(w, "permission denied: "+permShareMedia, http.StatusForbidden)
 		return
 	}
-	var req struct {
-		TTLSeconds int64 `json:"ttl_seconds"`
-		Replace    bool  `json:"replace"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+	var req sharkfinv1.CreateAttachmentShareRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	const minTTL, maxTTL = int64(domain.MinMediaShareTTL / time.Second), int64(domain.MaxMediaShareTTL / time.Second)
-	if req.TTLSeconds < minTTL || req.TTLSeconds > maxTTL {
+	const minTTL, maxTTL = int32(domain.MinMediaShareTTL / time.Second), int32(domain.MaxMediaShareTTL / time.Second)
+	if req.GetTtlSeconds() < minTTL || req.GetTtlSeconds() > maxTTL {
 		http.Error(w, fmt.Sprintf("ttl_seconds must be between %d (5 minutes) and %d (90 days)", minTTL, maxTTL), http.StatusBadRequest)
 		return
 	}
@@ -209,18 +193,18 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 		ChannelID:    a.ChannelID,
 		CreatedBy:    identity.ID,
 		CreatedAt:    now,
-		ExpiresAt:    now.Add(time.Duration(req.TTLSeconds) * time.Second),
+		ExpiresAt:    now.Add(time.Duration(req.GetTtlSeconds()) * time.Second),
 	}
-	existing, err := h.store.CreateMediaShareLink(link, req.Replace)
+	existing, err := h.store.CreateMediaShareLink(link, req.GetReplace())
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusCreated, h.media.shareView(r, &link))
 	case errors.Is(err, domain.ErrMediaShareExists):
-		writeJSON(w, http.StatusConflict, struct {
-			Error  string `json:"error"`
-			Active bool   `json:"active"`
-			*mediaShareView
-		}{err.Error(), true, h.media.shareView(r, existing)})
+		view := h.media.shareView(r, existing)
+		writeJSON(w, http.StatusConflict, &sharkfinv1.AttachmentShareExistsError{
+			Error: err.Error(), Active: true,
+			Token: view.Token, Url: view.Url, ExpiresAt: view.ExpiresAt, CreatedAt: view.CreatedAt,
+		})
 	case errors.Is(err, domain.ErrAttachmentUnavailable):
 		http.Error(w, "attachment not found", http.StatusNotFound)
 	default:

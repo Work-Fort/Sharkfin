@@ -12,7 +12,9 @@ import (
 	// For hosts without a time zone database; the system's is used first.
 	_ "time/tzdata"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
@@ -24,58 +26,16 @@ const (
 	statsKeepFor = time.Minute
 )
 
-// messageStatsResp is the body of GET /api/v1/stats/messages. Everything but
-// Channels counts every message and is the same for every caller.
-type messageStatsResp struct {
-	Days     int            `json:"days"`
-	TimeZone string         `json:"time_zone"`
-	Totals   statsTotals    `json:"totals"`
-	Daily    []statsDay     `json:"daily"`  // oldest first, ending today
-	Hourly   []int64        `json:"hourly"` // by hour of the day, 0 to 23
-	Channels []statsChannel `json:"channels"`
-	Senders  statsSenders   `json:"senders"`
-}
-
-type statsTotals struct {
-	Today   statsTotal `json:"today"`
-	Week    statsTotal `json:"week"`
-	AllTime statsTotal `json:"all_time"`
-}
-
-// statsTotal is a count and what it is compared with: yesterday or last week
-// up to the same time, or for all time, the total when the range began.
-type statsTotal struct {
-	Count    int64 `json:"count"`
-	Previous int64 `json:"previous"`
-}
-
-type statsDay struct {
-	Date  string `json:"date"` // YYYY-MM-DD in the time zone
-	Count int64  `json:"count"`
-	Total int64  `json:"total"` // of all messages up to the end of the day
-}
-
-type statsChannel struct {
-	UUID  string `json:"uuid"`
-	Name  string `json:"name"`
-	Count int64  `json:"count"`
-}
-
-type statsSenders struct {
-	People   int64 `json:"people"`
-	Agents   int64 `json:"agents"`
-	Services int64 `json:"services"`
-}
-
 type statsKey struct {
 	days int
 	zone string
 }
 
 // keptStats are counts of the whole server. perChannel holds channels not
-// every caller may see, so it never leaves the daemon as it is.
+// every caller may see, so it never leaves the daemon as it is. resp has no
+// channels and is shared between requests: clone it before changing it.
 type keptStats struct {
-	resp       messageStatsResp
+	resp       *sharkfinv1.GetMessageStatsResponse
 	perChannel map[int64]int64
 	at         time.Time
 }
@@ -155,16 +115,22 @@ func (s *messageStats) count(days int, loc *time.Location, now time.Time) (keptS
 		return keptStats{}, err
 	}
 
-	resp := messageStatsResp{
-		Days:     days,
+	resp := &sharkfinv1.GetMessageStatsResponse{
+		Days:     int32(days),
 		TimeZone: loc.String(),
-		Daily:    make([]statsDay, days),
-		Hourly:   make([]int64, 24),
+		Totals: &sharkfinv1.MessageStatsTotals{
+			Today:   &sharkfinv1.MessageStatsTotal{},
+			Week:    &sharkfinv1.MessageStatsTotal{Previous: lastWeek},
+			AllTime: &sharkfinv1.MessageStatsTotal{},
+		},
+		Daily:   make([]*sharkfinv1.MessageStatsDay, days),
+		Hourly:  make([]int64, 24),
+		Senders: &sharkfinv1.MessageStatsSenders{},
 	}
 	index := make(map[string]int, days)
 	for i := range days {
 		date := time.Date(y, m, d-(days-1)+i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-		resp.Daily[i].Date = date
+		resp.Daily[i] = &sharkfinv1.MessageStatsDay{Date: date}
 		index[date] = i
 	}
 	for _, b := range buckets {
@@ -192,9 +158,8 @@ func (s *messageStats) count(days int, loc *time.Location, now time.Time) (keptS
 		total += resp.Daily[i].Count
 		resp.Daily[i].Total = total
 	}
-	resp.Totals.Today = statsTotal{Count: resp.Daily[days-1].Count, Previous: yesterday}
-	resp.Totals.Week.Previous = lastWeek
-	resp.Totals.AllTime = statsTotal{Count: total, Previous: before}
+	resp.Totals.Today.Count, resp.Totals.Today.Previous = resp.Daily[days-1].Count, yesterday
+	resp.Totals.AllTime.Count, resp.Totals.AllTime.Previous = total, before
 	return keptStats{resp: resp, perChannel: perChannel, at: now}, nil
 }
 
@@ -258,7 +223,7 @@ func (h *RESTHandler) handleMessageStats(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// The same rules as handleListChannels: only channels the caller may read.
-	listed := []statsChannel{}
+	listed := []*sharkfinv1.MessageStatsChannel{}
 	for _, ch := range channels {
 		n := stats.perChannel[ch.ID]
 		if n == 0 || ch.Type == "dm" || ch.IsArchived() {
@@ -270,12 +235,12 @@ func (h *RESTHandler) handleMessageStats(w http.ResponseWriter, r *http.Request)
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		listed = append(listed, statsChannel{UUID: ch.UUID, Name: ch.Name, Count: n})
+		listed = append(listed, &sharkfinv1.MessageStatsChannel{Uuid: ch.UUID, Name: ch.Name, Count: n})
 	}
-	slices.SortFunc(listed, func(a, b statsChannel) int {
+	slices.SortFunc(listed, func(a, b *sharkfinv1.MessageStatsChannel) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Name, b.Name))
 	})
-	resp := stats.resp
+	resp := proto.CloneOf(stats.resp)
 	resp.Channels = listed[:min(len(listed), statsTopChannels)]
 	writeJSON(w, http.StatusOK, resp)
 }

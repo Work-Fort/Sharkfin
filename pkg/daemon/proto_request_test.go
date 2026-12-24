@@ -381,3 +381,24 @@ func addPendingAttachment(t *testing.T, f *promptFixture, contentType string) st
 	}))
 	return id
 }
+
+func TestServiceCall_UpdateWebhook(t *testing.T) {
+	f, rest := newServiceCallFixture(t)
+	f.mux.HandleFunc("PATCH /api/v1/webhooks/{id}", rest.handleUpdateWebhook)
+	var hook sharkfinv1.MessageWebhook
+	requireProtoAnswer(t, f.call(t, http.StatusCreated, http.MethodPost, "/api/v1/webhooks", `{"url":"https://flow.example/hook","format":"legacy"}`).Body.Bytes(), &hook)
+	path := "/api/v1/webhooks/" + hook.GetId()
+
+	for _, body := range []string{``, `null`, `[]`, `{}`, `{"format":null}`, `{"format":""}`, `{"format":5}`, `{"format":"xml"}`} {
+		require.Contains(t, f.call(t, http.StatusBadRequest, http.MethodPatch, path, body).Body.String(), webhookFormatError, body)
+	}
+	f.call(t, http.StatusNotFound, http.MethodPatch, "/api/v1/webhooks/nope", `{"format":"proto"}`)
+
+	for body, want := range map[string]string{
+		wireJSON(t, &sharkfinv1.UpdateWebhookRequest{Format: "proto"}): "proto",
+		`{"format":"legacy","new_key":1}`:                              "legacy",
+	} {
+		rec := f.call(t, http.StatusOK, http.MethodPatch, path, body)
+		require.JSONEq(t, `{"id":"`+hook.GetId()+`","url":"https://flow.example/hook","format":"`+want+`","active":true}`, rec.Body.String())
+	}
+}
