@@ -45,6 +45,17 @@ describe('applyCompletion', () => {
   });
 });
 
+describe('filterChannels with display names', () => {
+  it('matches the name and the display name, prefixes of either first', () => {
+    const list: Channel[] = [
+      { name: 'a-tangled', public: true, member: true },
+      { name: 'cubed', displayName: 'Tangled³', public: true, member: true },
+    ];
+    expect(filterChannels(list, 'tangled').map((c) => c.name)).toEqual(['cubed', 'a-tangled']);
+    expect(filterChannels(list, 'cub').map((c) => c.name)).toEqual(['cubed']);
+  });
+});
+
 describe('filterUsers and filterChannels', () => {
   const users: User[] = [
     { username: 'charlie', online: false, type: 'user' },

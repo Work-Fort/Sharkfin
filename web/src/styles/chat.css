@@ -404,7 +404,8 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   overflow-y: auto;
   overflow-anchor: none;
-  padding: var(--void-space-md) var(--sf-pane-padding);
+  --sf-list-padding-block: var(--void-space-md);
+  padding: var(--sf-list-padding-block) var(--sf-pane-padding);
   scrollbar-width: thin;
   scrollbar-color: var(--void-color-border) transparent;
 }
@@ -481,7 +482,9 @@ void-list-item.sf-channel-item--child {
 }
 .sf-msg__actions {
   position: sticky;
-  top: var(--void-space-xs);
+  /* Sticky offsets start inside the list's padding: without taking it off, the bar of the first visible message would
+     hang over the next one. */
+  top: calc(var(--void-space-xs) - var(--sf-list-padding-block, 0px));
   display: flex;
   align-items: center;
   /* Never squeezed into its column: a longer label ("Copied") makes it stick out to the left. */
@@ -1443,10 +1446,11 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-messages {
     --sf-pane-padding: var(--void-space-md);
-    padding: var(--void-space-sm) var(--sf-pane-padding);
+    --sf-list-padding-block: var(--void-space-sm);
+    padding: var(--sf-list-padding-block) var(--sf-pane-padding);
   }
 
-  /* The toolbar is below the message here, not beside it. */
+  /* The toolbar is over the message here, not beside it. */
   .sf-msg__files {
     --sf-beside: 0px;
   }
@@ -1477,26 +1481,16 @@ void-compose-input-suggestions > void-option > void-status-dot {
     flex-wrap: wrap;
   }
 
-  /* The toolbar floats just below (or above) the message, over its neighbour, like the desktop bar: showing it never
-     changes the message's height, so the list never moves under the pointer. */
+  /* No room for a column beside the text: the toolbar floats over the message's top edge, at its right end. Showing it
+     never changes the message's height, so the list never moves under the pointer. The column reaches above the message
+     and ends with it, and the toolbar sticks to the list's top inside it: where there is no room above, it moves down
+     into the message's own corner and never past the message. */
   .sf-msg__actions-col {
     display: none;
     position: absolute;
-    left: 0;
-    top: 100%;
+    inset: calc(-1 * var(--void-space-6)) 0 0;
     z-index: 5;
-    box-sizing: border-box;
-    min-width: 0;
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  /* The bar starts at the text column, but never ends past the list's right edge, whatever the fonts make of it: when
-     it would, this indent gives way first and the bar slides left, and only a bar wider than the whole row wraps. */
-  .sf-msg__actions-col::before {
-    content: '';
-    flex: 0 1000 calc(var(--sf-msg-gutter) + var(--void-space-sm));
-    min-width: 0;
+    width: auto;
   }
 
   .sf-msg:hover .sf-msg__actions-col,
@@ -1505,35 +1499,13 @@ void-compose-input-suggestions > void-option > void-status-dot {
     display: flex;
   }
 
+  /* Wraps only when it is wider than the whole row. */
   .sf-msg__actions {
-    position: static;
-    top: auto;
-    flex: 0 0 auto;
-    min-width: 0;
     max-width: 100%;
+    box-sizing: border-box;
     margin-block: 0;
     flex-wrap: wrap;
-  }
-
-  .sf-msg[data-actions-pos="top"] .sf-msg__actions-col {
-    top: auto;
-    bottom: 100%;
-  }
-
-  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col {
-    position: fixed;
-    width: auto;
-    padding-left: 0;
-    left: auto;
-    bottom: auto;
-    top: var(--sf-overlay-top, 4rem);
-    right: var(--sf-overlay-right, 1rem);
-    z-index: 20;
     justify-content: flex-end;
-  }
-
-  .sf-msg[data-actions-pos="overlay"] .sf-msg__actions-col::before {
-    content: none;
   }
 }
 

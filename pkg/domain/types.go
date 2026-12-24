@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,6 +39,8 @@ var (
 	// ErrAttachmentUnavailable means an attachment id is unknown, already sent,
 	// owned by someone else, or belongs to a different channel.
 	ErrAttachmentUnavailable = errors.New("attachment not found or not available")
+	// ErrSubChannelDisplayName is returned when setting a sub-channel's display name.
+	ErrSubChannelDisplayName = errors.New("display_name is for top-level channels: a sub-channel's comes from its name")
 	// ErrMaxChannelDepth is returned when nesting a sub-channel below depth 2.
 	ErrMaxChannelDepth = errors.New("sub-channels cannot be nested more than 2 levels deep")
 	// ErrInvalidParentChannel is returned when creating a sub-channel under a DM or non-channel.
@@ -110,6 +113,31 @@ func ValidateChannelName(name string) error {
 		return fmt.Errorf("invalid channel name %q: must be 1-64 characters of [a-zA-Z0-9_-]", name)
 	}
 	return nil
+}
+
+// CleanChannelDisplayName trims a top-level channel's display name and checks
+// it: any Unicode text of 1-64 characters on one line. Text that is empty after
+// trimming means no display name.
+func CleanChannelDisplayName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(name) > 64 {
+		return "", errors.New("display_name must be 1-64 characters")
+	}
+	visible := false
+	for _, r := range name {
+		// Bidirectional controls would also reorder the text around the name.
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Bidi_Control) {
+			return "", errors.New("display_name must not contain control characters or newlines")
+		}
+		visible = visible || (unicode.IsGraphic(r) && !unicode.IsSpace(r))
+	}
+	if !visible {
+		return "", errors.New("display_name must contain a visible character")
+	}
+	return name, nil
 }
 
 // ChannelRename is one channel that a rename changed.
@@ -314,6 +342,16 @@ type ChannelAlias struct {
 // NormalizeChannelAlias returns the canonical stored form of an alias.
 func NormalizeChannelAlias(name string) string {
 	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "#"))
+}
+
+// Label returns what people see as the channel's name: a top-level channel's
+// display name when it has one, otherwise Name. A sub-channel's display name
+// only makes sense under its parent, so its label is the full name.
+func (c *Channel) Label() string {
+	if c.ParentID == nil && c.DisplayName != "" {
+		return c.DisplayName
+	}
+	return c.Name
 }
 
 // ShortName returns the sub-channel display label when available, otherwise Name.

@@ -51,6 +51,14 @@ func (c *RESTClient) CreateChannel(ctx context.Context, name string, public bool
 	return err
 }
 
+// CreateChannelWithDisplayName creates a top-level channel that people see as
+// displayName. The name stays its address.
+func (c *RESTClient) CreateChannelWithDisplayName(ctx context.Context, name, displayName string, public bool) error {
+	body := map[string]any{"name": name, "display_name": displayName, "public": public}
+	_, err := c.transport.do(ctx, http.MethodPost, "/api/v1/channels", body, nil)
+	return err
+}
+
 // JoinChannel joins a public channel by name or UUID.
 func (c *RESTClient) JoinChannel(ctx context.Context, channel string) error {
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/join"
@@ -85,6 +93,15 @@ func (c *RESTClient) UnarchiveChannel(ctx context.Context, channel string) error
 func (c *RESTClient) RenameChannel(ctx context.Context, channel, newName string) error {
 	path := "/api/v1/channels/" + url.PathEscape(channel)
 	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"name": newName}, nil)
+	return err
+}
+
+// SetChannelDisplayName sets the display name of a top-level channel,
+// identified by name or UUID, or clears it when empty. The name stays its
+// address.
+func (c *RESTClient) SetChannelDisplayName(ctx context.Context, channel, displayName string) error {
+	path := "/api/v1/channels/" + url.PathEscape(channel)
+	_, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"display_name": displayName}, nil)
 	return err
 }
 

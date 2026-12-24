@@ -50,16 +50,18 @@ func (s *Store) RenameChannelFamily(id int64, newName string, check func(domain.
 		return nil, nil
 	}
 
-	displayName := ""
+	// A sub-channel's display name follows its name; a top-level channel keeps its own.
+	var displayName *string
 	if parentName.Valid && parentName.String != "" {
-		displayName = domain.SubChannelDisplayName(parentName.String, newName)
+		short := domain.SubChannelDisplayName(parentName.String, newName)
+		displayName = &short
 	}
 	if check != nil {
 		if err := check(first); err != nil {
 			return nil, err
 		}
 	}
-	if err := renameOne(tx, first, &displayName); err != nil {
+	if err := renameOne(tx, first, displayName); err != nil {
 		return nil, err
 	}
 	renames := []domain.ChannelRename{first}

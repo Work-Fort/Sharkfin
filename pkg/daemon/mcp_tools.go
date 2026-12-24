@@ -27,14 +27,16 @@ func newChannelCreateTool() mcp.Tool {
 		mcp.WithString("parent", mcp.Description("Optional parent top-level channel name or UUID to create a sub-channel under")),
 		mcp.WithArray("members", mcp.Description("Usernames of initial members"), mcp.WithStringItems()),
 		mcp.WithString("team", mcp.Description("Optional Hive team slug to group a top-level channel under. Grouping only: it gives nobody access. Needs the set_channel_team permission")),
+		mcp.WithString("display_name", mcp.Description("Optional label people see for a top-level channel: any text of 1-64 characters. The name stays the channel's address")),
 	)
 }
 
 func newChannelRenameTool() mcp.Tool {
 	return mcp.NewTool("channel_rename",
-		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID. Its sub-channels named \"<old name>-...\" are renamed with it. Old names keep working as aliases."),
+		mcp.WithDescription("Rename a non-DM channel while preserving its immutable ID and UUID. Its sub-channels named \"<old name>-...\" are renamed with it. Old names keep working as aliases. Or, with display_name instead of name, change the label people see for a top-level channel; its name and links stay."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Existing channel name or UUID")),
-		mcp.WithString("name", mcp.Required(), mcp.Description("New channel name")),
+		mcp.WithString("name", mcp.Description("New channel name. Required unless display_name is given; change one per call")),
+		mcp.WithString("display_name", mcp.Description("New display name of a top-level channel: any text of 1-64 characters, or an empty string for none")),
 	)
 }
 

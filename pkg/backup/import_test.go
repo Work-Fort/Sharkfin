@@ -244,6 +244,37 @@ func TestImportDataRoundtripChannelTeam(t *testing.T) {
 	}
 }
 
+func TestImportDataRoundtripChannelDisplayName(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	dev, err := src.GetChannelByName("dev")
+	if err != nil {
+		t.Fatalf("get dev: %v", err)
+	}
+	if err := src.SetChannelDisplayName(dev.ID, "Dév³"); err != nil {
+		t.Fatalf("set display name: %v", err)
+	}
+	if _, err := src.CreateSubChannel(dev.ID, "dev-ci", "ci", true, "", nil); err != nil {
+		t.Fatalf("create sub-channel: %v", err)
+	}
+	exported, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	dst := newTestStore(t)
+	dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+	if err := backup.ImportData(dst, exported, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	// A backup does not hold parents, so "ci" alone would lose its context.
+	for name, want := range map[string]string{"dev": "Dév³", "dev-ci": ""} {
+		ch, err := dst.GetChannelByName(name)
+		if err != nil || ch.DisplayName != want {
+			t.Fatalf("%s after import: %+v %v, want display name %q", name, ch, err, want)
+		}
+	}
+}
+
 func TestImportDataDefaultChannels(t *testing.T) {
 	src := newTestStore(t)
 	populateSource(t, src)

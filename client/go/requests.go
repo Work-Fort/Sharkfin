@@ -51,6 +51,17 @@ func (c *Client) CreateChannel(ctx context.Context, name string, public bool) er
 	return err
 }
 
+// CreateChannelWithDisplayName creates a top-level channel that people see as
+// displayName. The name stays its address.
+func (c *Client) CreateChannelWithDisplayName(ctx context.Context, name, displayName string, public bool) error {
+	_, err := c.request(ctx, "channel_create", map[string]any{
+		"name":         name,
+		"display_name": displayName,
+		"public":       public,
+	})
+	return err
+}
+
 // InviteToChannel invites a user to a channel.
 func (c *Client) InviteToChannel(ctx context.Context, channel, username string) error {
 	_, err := c.request(ctx, "channel_invite", map[string]any{
@@ -96,6 +107,17 @@ func (c *Client) RenameChannel(ctx context.Context, channel, newName string) err
 	_, err := c.request(ctx, "channel_rename", map[string]any{
 		"channel": channel,
 		"name":    newName,
+	})
+	return err
+}
+
+// SetChannelDisplayName sets the display name of a top-level channel,
+// identified by name or UUID, or clears it when empty. The name stays its
+// address.
+func (c *Client) SetChannelDisplayName(ctx context.Context, channel, displayName string) error {
+	_, err := c.request(ctx, "channel_rename", map[string]any{
+		"channel":      channel,
+		"display_name": displayName,
 	})
 	return err
 }

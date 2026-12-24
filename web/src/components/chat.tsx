@@ -31,6 +31,7 @@ import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
+import { channelLabel } from '../lib/channel-tree';
 import { teamChannelOrder } from '../lib/team-sections';
 import { recentTeams, steppingTo } from '../stores/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
@@ -832,6 +833,11 @@ function ChatContent(props: { route?: string; username?: string }) {
   );
   const usersByName = createMemo(() => new Map(users.users().map((u) => [u.username, u])));
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
+  const channelLabels = createMemo(() => new Map(channels.channels().map((c) => [c.name, channelLabel(c)])));
+  const activeLabel = () => {
+    const ch = activeChannelObj();
+    return ch ? channelLabel(ch) : channels.activeChannel();
+  };
   const canHistory = createMemo(() => permissions.can('history'));
   const canSend = createMemo(() => permissions.can('send_message'));
   const canJoin = createMemo(() => permissions.can('join_channel'));
@@ -905,6 +911,13 @@ function ChatContent(props: { route?: string; username?: string }) {
       channels.setActiveChannel(newName);
     }
     setRenameOpen(false);
+  }
+
+  async function handleDisplayName(displayName: string) {
+    const ref = activeChannelObj()?.uuid || channels.activeChannel();
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().setChannelDisplayName(ref, displayName);
   }
 
   async function handleVisibility(isPublic: boolean) {
@@ -998,7 +1011,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       >
         <ChannelHeader
           name={channels.activeChannel()}
-          displayName={isActiveDM() ? activeDMPeer() : undefined}
+          displayName={isActiveDM() ? activeDMPeer() : activeLabel()}
           presenceStatus={isActiveDM() ? activeDMPresence() : undefined}
           isPublic={activeChannelObj()?.public ?? true}
           isDM={isActiveDM()}
@@ -1142,7 +1155,7 @@ function ChatContent(props: { route?: string; username?: string }) {
               </Show>
               <InputBar
                 channel={channels.activeChannel()}
-                displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${channels.activeChannel()}`}
+                displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${activeLabel()}`}
                 isDM={isActiveDM()}
                 focusTrigger={focusComposerSeq()}
                 insertRequest={insertRequest()}
@@ -1178,6 +1191,8 @@ function ChatContent(props: { route?: string; username?: string }) {
           open={renameOpen()}
           channel={channels.activeChannel()}
           uuid={activeChannelObj()?.uuid}
+          displayName={activeChannelObj()?.displayName}
+          onDisplayName={activeChannelObj()?.parentName ? undefined : handleDisplayName}
           onRename={handleRename}
           onClose={() => setRenameOpen(false)}
         />
@@ -1272,6 +1287,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   handlesBySlug={handlesBySlug()}
                   agentControl={stores.holds}
                   knownChannels={knownChannels()}
+                  channelLabels={channelLabels()}
                   channelAliases={channelAliases()}
                   onSelectChannel={(ch) => channels.setActiveChannel(ch)}
                   onNavigateDeepLink={navigateToDeepLink}
