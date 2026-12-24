@@ -5,7 +5,7 @@ import { createSignal, flush } from 'solid-js';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 import { resetTeamSections, steppingTo } from '../../src/stores/team-sections';
-import { teamData, unread } from '../team-data';
+import { NO_TEAM_CHANNELS, teamData, unread } from '../team-data';
 
 const data = teamData();
 let dispose = () => {};
@@ -155,8 +155,20 @@ describe('team sections', () => {
     expect(s.rows().filter((n) => n === 'cobalt-1-dev')).toHaveLength(1);
   });
 
-  it('is the plain list for one team, or without team data', () => {
-    const one = data.channels.filter((c) => !c.team || c.team.slug === 'atlas-1');
+  it('has a section for one team and one for the channels without a team', () => {
+    const channels = data.channels.filter((c) => !c.team || c.team.slug === 'atlas-1');
+    const s = show('atlas-1-dev', { channels });
+    expect(s.titles()).toEqual(['Atlas 1', 'Other channels']);
+    expect(s.el.querySelector('[data-section="channels"]')).toBeNull();
+    expect([s.isOpen('atlas-1'), s.isOpen('none')]).toEqual(['true', 'false']);
+    s.toggle('none');
+    expect(s.rows(s.section('none')!)).toEqual(NO_TEAM_CHANNELS);
+    s.toggle('atlas-1');
+    expect(s.rows()).toEqual(NO_TEAM_CHANNELS);
+  });
+
+  it('is the plain list when all channels are in one team, or none is', () => {
+    const one = data.channels.filter((c) => c.team?.slug === 'atlas-1');
     for (const channels of [one, one.map(({ team: _, ...c }) => c)]) {
       const s = show('atlas-1-dev', { channels });
       expect(s.el.querySelector('.sf-teams, .sf-team')).toBeNull();

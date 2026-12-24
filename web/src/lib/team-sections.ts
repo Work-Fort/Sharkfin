@@ -40,15 +40,12 @@ export interface TeamOrder {
   active: string;
 }
 
-/** Sections are for people who see channels of several teams; otherwise the sidebar keeps its plain list. */
-export function hasSeveralTeams(channels: Channel[]): boolean {
-  let first: string | undefined;
-  for (const { team } of channels) {
-    if (!team || team.id === first) continue;
-    if (first !== undefined) return true;
-    first = team.id;
-  }
-  return false;
+/**
+ * Whether the channels fall in two or more sections: several teams, or a team next to channels without one. When all
+ * of them are in the same team, or none has a team, the sidebar keeps its plain list.
+ */
+export function needsTeamSections(channels: Channel[]): boolean {
+  return channels.some((ch) => teamKeyOf(ch) !== teamKeyOf(channels[0]));
 }
 
 /**
@@ -159,7 +156,7 @@ export function teamChannelOrder(
   const { unreads } = order;
   const flatten = (list: Channel[]) =>
     rankChannelTree(unstarredChannelTree(list), unreads).flatMap((node) => [node.channel, ...rankChildren(node.children)]);
-  if (!hasSeveralTeams(channels)) return sidebarChannelOrder(channels, unreads);
+  if (!needsTeamSections(channels)) return sidebarChannelOrder(channels, unreads);
   const sections = teamSections(channels.filter((c) => !c.starred));
   const { listed } = orderTeams(sections, order, myTeamIds, true);
   return [...rankStarredChannels(channels, unreads), ...listed.flatMap((key) => flatten(sections.get(key)!.channels))];

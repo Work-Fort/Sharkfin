@@ -24,7 +24,7 @@ import {
   unreadLookup,
   unstarredChannelTree,
 } from '../lib/channel-rank';
-import { hasSeveralTeams, sumCounts, teamKeyOf } from '../lib/team-sections';
+import { needsTeamSections, sumCounts, teamKeyOf } from '../lib/team-sections';
 import { showSectionOf } from '../stores/team-sections';
 import { voidEvents } from '../lib/void-events';
 import { Chevron, CountBadges, TeamSections } from './team-sections';
@@ -165,14 +165,14 @@ export function ChannelSidebar(props: SidebarProps) {
   const userStatus = (username: string) =>
     props.users.find((u) => u.username === username);
 
-  const severalTeams = createMemo(() => hasSeveralTeams(props.channels));
+  const showTeamSections = createMemo(() => needsTeamSections(props.channels));
   // Built and ranked separately: unread changes then only reorder the same nodes.
   // Starred channels have a section of their own and are left out of the tree.
   const starredChannels = createMemo(() =>
     rankStarredChannels(props.channels, unreadMap(), searchTerm()),
   );
   const channelTree = createMemo(() =>
-    severalTeams() ? [] : unstarredChannelTree(props.channels, searchTerm()),
+    showTeamSections() ? [] : unstarredChannelTree(props.channels, searchTerm()),
   );
   const rankedTree = createMemo(() => rankChannelTree(channelTree(), unreadMap()));
 
@@ -512,7 +512,7 @@ export function ChannelSidebar(props: SidebarProps) {
                 fallback={<div class="sf-muted">No channel access</div>}
               >
                 <Show
-                  when={severalTeams()}
+                  when={showTeamSections()}
                   fallback={
                     <div class="sf-sidebar__section" data-section="channels">
                       <div class="sf-sidebar__section-head">
