@@ -600,3 +600,61 @@ func TestImportDataRoundtripPrivateGeneral(t *testing.T) {
 		require.Equal(t, general.UUID, got.UUID)
 	}
 }
+
+func TestImportDataRoundtripCritical(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	alice, err := src.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	names := []string{"dev", "secret", "dm-alice-bob"}
+	for _, name := range names {
+		ch, err := src.GetChannelByName(name)
+		require.NoError(t, err)
+		require.NoError(t, src.SetChannelNotifyCritical(ch.ID, alice.ID, true))
+	}
+	// A muted channel must not come back as one with critical alerts.
+	secret, err := src.GetChannelByName("secret")
+	require.NoError(t, err)
+	require.NoError(t, src.SetChannelNotifyLevel(secret.ID, alice.ID, domain.NotifyNone))
+
+	exported, err := backup.ExportData(src)
+	require.NoError(t, err)
+	raw, err := json.Marshal(exported)
+	require.NoError(t, err)
+	restore := func(raw []byte) map[string]domain.ChannelNotify {
+		var b backup.Backup
+		require.NoError(t, json.Unmarshal(raw, &b))
+		dst := newTestStore(t)
+		require.NoError(t, backup.ImportData(dst, &b, false))
+		out := map[string]domain.ChannelNotify{}
+		for _, who := range []string{"alice", "bob"} {
+			i, err := dst.GetIdentityByUsername(who)
+			require.NoError(t, err)
+			for _, name := range names {
+				ch, err := dst.GetChannelByName(name)
+				require.NoError(t, err)
+				out[who+" "+name], err = dst.GetChannelNotify(ch.ID, i.ID)
+				require.NoError(t, err)
+			}
+		}
+		return out
+	}
+	require.Equal(t, map[string]domain.ChannelNotify{
+		"alice dev":          {Member: true, Level: domain.NotifyAll, Critical: true},
+		"alice secret":       {Member: true, Level: domain.NotifyNone, Critical: true},
+		"alice dm-alice-bob": {Member: true, Level: domain.NotifyAll, Critical: true},
+		"bob dev":            {Member: true, Level: domain.NotifyAll},
+		"bob secret":         {},
+		"bob dm-alice-bob":   {Member: true, Level: domain.NotifyAll},
+	}, restore(raw))
+
+	// Backups from before the flag have no "critical_members" key.
+	var old map[string]any
+	require.NoError(t, json.Unmarshal(raw, &old))
+	delete(old, "critical_members")
+	raw, err = json.Marshal(old)
+	require.NoError(t, err)
+	for who, n := range restore(raw) {
+		require.False(t, n.Critical, who)
+	}
+}

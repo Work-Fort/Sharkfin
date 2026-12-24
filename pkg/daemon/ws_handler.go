@@ -550,22 +550,23 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	}
 	dbElapsed := time.Since(t0)
 	type channelInfo struct {
-		UUID        string                  `json:"uuid"`
-		Name        string                  `json:"name"`
-		DisplayName string                  `json:"display_name,omitempty"`
-		ParentID    *int64                  `json:"parent_id,omitempty"`
-		ParentUUID  string                  `json:"parent_uuid,omitempty"`
-		ParentName  string                  `json:"parent_name,omitempty"`
-		Public      bool                    `json:"public"`
-		Member      bool                    `json:"member"`
-		NotifyLevel string                  `json:"notify_level,omitempty"`
-		Archived    bool                    `json:"archived,omitempty"`
-		ArchivedAt  string                  `json:"archived_at,omitempty"`
-		ArchivedBy  string                  `json:"archived_by,omitempty"`
-		Starred     bool                    `json:"starred,omitempty"`
-		Aliases     []string                `json:"aliases,omitempty"`
-		Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
-		Default     bool                    `json:"default,omitempty"`
+		UUID           string                  `json:"uuid"`
+		Name           string                  `json:"name"`
+		DisplayName    string                  `json:"display_name,omitempty"`
+		ParentID       *int64                  `json:"parent_id,omitempty"`
+		ParentUUID     string                  `json:"parent_uuid,omitempty"`
+		ParentName     string                  `json:"parent_name,omitempty"`
+		Public         bool                    `json:"public"`
+		Member         bool                    `json:"member"`
+		NotifyLevel    string                  `json:"notify_level,omitempty"`
+		NotifyCritical bool                    `json:"notify_critical,omitempty"`
+		Archived       bool                    `json:"archived,omitempty"`
+		ArchivedAt     string                  `json:"archived_at,omitempty"`
+		ArchivedBy     string                  `json:"archived_by,omitempty"`
+		Starred        bool                    `json:"starred,omitempty"`
+		Aliases        []string                `json:"aliases,omitempty"`
+		Team           *sharkfinv1.ChannelTeam `json:"team,omitempty"`
+		Default        bool                    `json:"default,omitempty"`
 	}
 	view := newTeamView(h.teams, h.policy, caller)
 	list := []channelInfo{}
@@ -586,21 +587,22 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 			nl = ch.NotifyLevel
 		}
 		item := channelInfo{
-			UUID:        ch.UUID,
-			Name:        ch.Name,
-			DisplayName: ch.DisplayName,
-			ParentID:    ch.ParentID,
-			ParentUUID:  ch.ParentUUID,
-			ParentName:  ch.ParentName,
-			Public:      ch.Public,
-			Member:      ch.Member,
-			NotifyLevel: nl,
-			Archived:    ch.IsArchived(),
-			ArchivedBy:  ch.ArchivedBy,
-			Starred:     ch.Starred,
-			Aliases:     ch.Aliases,
-			Team:        view.team(ch.TeamID),
-			Default:     ch.DefaultLevel != "",
+			UUID:           ch.UUID,
+			Name:           ch.Name,
+			DisplayName:    ch.DisplayName,
+			ParentID:       ch.ParentID,
+			ParentUUID:     ch.ParentUUID,
+			ParentName:     ch.ParentName,
+			Public:         ch.Public,
+			Member:         ch.Member,
+			NotifyLevel:    nl,
+			NotifyCritical: ch.NotifyCritical,
+			Archived:       ch.IsArchived(),
+			ArchivedBy:     ch.ArchivedBy,
+			Starred:        ch.Starred,
+			Aliases:        ch.Aliases,
+			Team:           view.team(ch.TeamID),
+			Default:        ch.DefaultLevel != "",
 		}
 		if ch.ArchivedAt != nil {
 			item.ArchivedAt = ch.ArchivedAt.UTC().Format(time.RFC3339)
@@ -831,16 +833,14 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d struct {
 		Channel string `json:"channel"`
-		Level   string `json:"level"`
-		watchTTL
+		notifyChange
 	}
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
-	level := strings.ToLower(strings.TrimSpace(d.Level))
-	if !domain.ValidNotifyLevel(level) {
-		sendError(sendCh, ref, "level must be one of: all, mentions, none")
+	if err := d.validate(); err != nil {
+		sendError(sendCh, ref, err.Error())
 		return
 	}
 	ch, err := h.store.GetChannelByRef(d.Channel)
@@ -868,17 +868,18 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		}
 	}
 
-	deadline, err := d.deadline(level, time.Now())
+	deadline, err := d.deadline(d.Level, time.Now())
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if err := applyNotifyLevel(h.store, ch.ID, identityID, level, deadline); err != nil {
+	res, err := d.apply(h.store, ch, identityID, deadline)
+	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
 
-	sendReply(sendCh, ref, true, notifyResult(ch.Name, level, deadline))
+	sendReply(sendCh, ref, true, res)
 }
 
 func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, senderType string, identityID string) {
@@ -1385,13 +1386,18 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 		return
 	}
 	type dmInfo struct {
-		Channel     string `json:"channel"`
-		Participant string `json:"participant"`
-		Starred     bool   `json:"starred,omitempty"`
+		Channel        string `json:"channel"`
+		Participant    string `json:"participant"`
+		Starred        bool   `json:"starred,omitempty"`
+		NotifyLevel    string `json:"notify_level"`
+		NotifyCritical bool   `json:"notify_critical,omitempty"`
 	}
 	list := []dmInfo{}
 	for _, dm := range dms {
-		list = append(list, dmInfo{Channel: dm.ChannelName, Participant: dm.OtherUsername, Starred: dm.Starred})
+		list = append(list, dmInfo{
+			Channel: dm.ChannelName, Participant: dm.OtherUsername, Starred: dm.Starred,
+			NotifyLevel: dm.NotifyLevel, NotifyCritical: dm.NotifyCritical,
+		})
 	}
 	sendReply(sendCh, ref, true, map[string]interface{}{"dms": list})
 }

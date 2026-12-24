@@ -14,6 +14,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 		Version:         1,
 		ExportedAt:      time.Now().UTC(),
 		ChannelMembers:  make(map[string][]string),
+		CriticalMembers: make(map[string][]BackupCriticalMember),
 		RolePermissions: make(map[string][]string),
 		Settings:        make(map[string]string),
 	}
@@ -90,6 +91,16 @@ func ExportData(s domain.Store) (*Backup, error) {
 	}
 	for _, dm := range dms {
 		channelNameByID[dm.ChannelID] = dm.ChannelName
+	}
+
+	for chID, name := range channelNameByID {
+		members, err := s.ListCriticalMembers(chID)
+		if err != nil {
+			return nil, fmt.Errorf("critical members %q: %w", name, err)
+		}
+		for _, m := range members {
+			b.CriticalMembers[name] = append(b.CriticalMembers[name], BackupCriticalMember{Username: m.Username, NotifyLevel: m.Level})
+		}
 	}
 
 	// Collect all channel IDs to export messages from.

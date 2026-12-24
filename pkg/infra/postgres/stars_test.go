@@ -60,7 +60,7 @@ func TestChannelStars(t *testing.T) {
 	require.NoError(t, s.SetChannelStarred(dm.ID, alice, true))
 	mine, err := s.ListDMsForUser(alice)
 	require.NoError(t, err)
-	require.Equal(t, []domain.DMInfo{{ChannelID: dm.ID, ChannelUUID: dm.UUID, ChannelName: name, OtherUsername: "bob", Starred: true}}, mine)
+	require.Equal(t, []domain.DMInfo{{ChannelID: dm.ID, ChannelUUID: dm.UUID, ChannelName: name, OtherUsername: "bob", Starred: true, NotifyLevel: domain.NotifyAll}}, mine)
 	theirs, err := s.ListDMsForUser(bob)
 	require.NoError(t, err)
 	require.False(t, theirs[0].Starred)

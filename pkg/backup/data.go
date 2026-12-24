@@ -15,16 +15,19 @@ type BackupStore = domain.BackupStore
 
 // Backup is the top-level JSON-serializable backup format.
 type Backup struct {
-	Version         int                 `json:"version"`
-	ExportedAt      time.Time           `json:"exported_at"`
-	Users           []BackupUser        `json:"users"`
-	Channels        []BackupChannel     `json:"channels"`
-	ChannelMembers  map[string][]string `json:"channel_members"`
-	Messages        []BackupMessage     `json:"messages"`
-	Roles           []BackupRole        `json:"roles"`
-	RolePermissions map[string][]string `json:"role_permissions"`
-	Settings        map[string]string   `json:"settings"`
-	DMs             []BackupDM          `json:"dms"`
+	Version        int                 `json:"version"`
+	ExportedAt     time.Time           `json:"exported_at"`
+	Users          []BackupUser        `json:"users"`
+	Channels       []BackupChannel     `json:"channels"`
+	ChannelMembers map[string][]string `json:"channel_members"`
+	// CriticalMembers are the members who marked a channel or DM critical, by
+	// channel name. Older backups lack it, and restore no one as critical.
+	CriticalMembers map[string][]BackupCriticalMember `json:"critical_members,omitempty"`
+	Messages        []BackupMessage                   `json:"messages"`
+	Roles           []BackupRole                      `json:"roles"`
+	RolePermissions map[string][]string               `json:"role_permissions"`
+	Settings        map[string]string                 `json:"settings"`
+	DMs             []BackupDM                        `json:"dms"`
 }
 
 // BackupUser represents a user in the backup.
@@ -61,6 +64,14 @@ type BackupChannel struct {
 	// and restore every channel open.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 	ArchivedBy string     `json:"archived_by,omitempty"`
+}
+
+// BackupCriticalMember is a member who marked a channel or DM critical. It
+// carries the notify level so that a muted channel is not restored as one with
+// critical alerts; other members' levels are not in the backup.
+type BackupCriticalMember struct {
+	Username    string `json:"username"`
+	NotifyLevel string `json:"notify_level"`
 }
 
 // BackupMessage represents a message in the backup.

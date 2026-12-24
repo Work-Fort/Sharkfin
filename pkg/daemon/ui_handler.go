@@ -14,10 +14,12 @@ import (
 	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	"github.com/Work-Fort/Proto/wire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 func computeUIHash(uiDir string, embeddedFS fs.FS) string {
-	candidates := []string{"index.html", "remoteEntry.js", "sounds/default.wav", "sounds/urgent.wav"}
+	candidates := []string{"index.html", "remoteEntry.js", "sounds/default.wav", "sounds/urgent.wav", "sounds/critical.wav"}
 	h := sha256.New()
 	hashedAny := false
 	for _, name := range candidates {
@@ -63,8 +65,9 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 		WsPaths:          []string{"/ws", "/presence"},
 		NotificationPath: proto.String("/notifications/subscribe"),
 		NotificationSounds: map[string]string{
-			"default": "/ui/sounds/default.wav",
-			"urgent":  "/ui/sounds/urgent.wav",
+			domain.SoundDefault:  "/ui/sounds/default.wav",
+			domain.SoundUrgent:   "/ui/sounds/urgent.wav",
+			domain.SoundCritical: "/ui/sounds/critical.wav",
 		},
 	}
 	if version != "" {

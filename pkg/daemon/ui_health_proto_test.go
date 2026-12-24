@@ -36,7 +36,7 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 	}
 	body := rec.Body.Bytes()
 
-	want := `{"name":"sharkfin","label":"Chat","route":"/chat","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok","notification_sounds":{"default":"/ui/sounds/default.wav","urgent":"/ui/sounds/urgent.wav"}}`
+	want := `{"name":"sharkfin","label":"Chat","route":"/chat","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok","notification_sounds":{"critical":"/ui/sounds/critical.wav","default":"/ui/sounds/default.wav","urgent":"/ui/sounds/urgent.wav"}}`
 	var got, wantV any
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("decode: %v (%s)", err, body)
@@ -69,7 +69,7 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 		t.Fatalf("unexpected optional fields set: %v", &m)
 	}
 	sounds := m.GetNotificationSounds()
-	if len(sounds) != 2 || sounds["default"] != "/ui/sounds/default.wav" || sounds["urgent"] != "/ui/sounds/urgent.wav" {
+	if len(sounds) != 3 || sounds["critical"] != "/ui/sounds/critical.wav" || sounds["default"] != "/ui/sounds/default.wav" || sounds["urgent"] != "/ui/sounds/urgent.wav" {
 		t.Fatalf("notification_sounds = %v", sounds)
 	}
 	var raw map[string]json.RawMessage

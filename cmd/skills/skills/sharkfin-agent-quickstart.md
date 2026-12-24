@@ -200,6 +200,7 @@ sharkfin watch list                          # shows time left, e.g. "#workfort 
 - Run `watch add` again to refresh or extend the expiry.
 - After expiry the channel returns to its previous standing level (`all` or `mentions`), otherwise to `mentions`. An `@mention` of you still wakes you.
 - `watch set <channel> <all|mentions|none>` and `watch remove <channel>` are permanent.
+- `watch set <channel> --critical` (or `--no-critical`) marks a channel's notifications critical for you: they skip the delay for unread messages. `watch --urgency critical` delivers only those; `--urgency active` includes them.
 
 To block in a background task until the next notification arrives (and drain any rapid follow-ups within a burst window before saving the cursor and exiting `0`):
 
@@ -217,7 +218,7 @@ To parse the output in a script, use `--format json`, which prints one object pe
 
 - `id` is the global message ID as a **decimal string**. The channel's message number is `metadata.seq` (a number), not a top-level field.
 - `metadata.attachments` is an array of objects with `id`, `filename`, `content_type` (strings) and `size_bytes` (number).
-- The other fields are strings. `channel_type` is `channel` or `dm`, `urgency` is `active` or `passive`, and `sent_at` is an RFC 3339 time in UTC.
+- The other fields are strings. `channel_type` is `channel` or `dm`, `urgency` is `critical`, `active` or `passive`, and `sent_at` is an RFC 3339 time in UTC.
 - Empty fields are left out, and new ones can be added: ignore fields you don't know.
 - A reaction is a different object, with `"type":"reaction"` and no `id`.
 

@@ -127,6 +127,14 @@ export interface User {
 
 export type NotifyLevel = "all" | "mentions" | "none";
 
+/** Result of channel_notify RPC. */
+export interface ChannelNotify {
+  channel: string;
+  notifyLevel: NotifyLevel;
+  /** Absent on older servers. */
+  notifyCritical?: boolean;
+}
+
 /** Channel from channel_list response. */
 export interface Channel {
   uuid?: string;
@@ -139,6 +147,8 @@ export interface Channel {
   public: boolean;
   member: boolean;
   notifyLevel?: NotifyLevel;
+  /** Whether you marked the channel critical. Absent when you didn't. */
+  notifyCritical?: boolean;
   archived?: boolean;
   archivedAt?: string;
   archivedBy?: string;
@@ -251,10 +261,11 @@ export interface BroadcastMessage {
   metadata?: MessageMetadata;
   /**
    * How this user's desktop should alert them, from their notification
-   * settings: `active` (DMs, mentions, alerts), `passive` (other messages they
-   * want to hear about) or `none`. Missing on older servers.
+   * settings: `critical` (from a channel or DM they marked critical), `active`
+   * (DMs, mentions, alerts), `passive` (other messages they want to hear about)
+   * or `none`. Missing on older servers.
    */
-  notify?: 'active' | 'passive' | 'none';
+  notify?: 'critical' | 'active' | 'passive' | 'none';
 }
 
 /**
@@ -518,6 +529,10 @@ export interface DM {
   participants: string[];
   participant?: string;
   starred?: boolean;
+  /** Your notification level for the DM. Absent on older servers. */
+  notifyLevel?: NotifyLevel;
+  /** Whether you marked the DM critical. Absent when you didn't. */
+  notifyCritical?: boolean;
 }
 
 /** Result of dm_open. */

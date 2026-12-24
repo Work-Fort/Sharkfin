@@ -289,7 +289,13 @@ for (const [where, mount] of Object.entries(mounts)) {
     test('the notification setting decides which messages chime', async ({ page }) => {
       await installChimeCounter(page);
       await open(page, B);
-      const setting = page.getByRole('combobox', { name: 'Channel notifications' });
+      const setting = page.getByRole('button', { name: 'Channel notifications' });
+      const choose = async (label: string) => {
+        await setting.click();
+        await page.getByRole('radio', { name: label }).click();
+        await expect(setting).toHaveText(label);
+        await page.keyboard.press('Escape');
+      };
       const arrives = async (body: string) => {
         await post(B, body);
         await expect(message(page, body)).toBeVisible();
@@ -298,8 +304,7 @@ for (const [where, mount] of Object.entries(mounts)) {
       await arrives(`plain, all ${stamp}`);
       await expect.poll(() => chimes(page)).toBe(1);
 
-      await setting.selectOption({ label: 'Mentions only' });
-      await expect(setting).toHaveValue('mentions');
+      await choose('Mentions only');
       await page.waitForTimeout(1300); // Past the chime cooldown.
       await arrives(`plain, mentions only ${stamp}`);
       await page.waitForTimeout(300);
@@ -307,8 +312,7 @@ for (const [where, mount] of Object.entries(mounts)) {
       await arrives(`@${reader()} mention, mentions only ${stamp}`);
       await expect.poll(() => chimes(page)).toBe(2);
 
-      await setting.selectOption({ label: 'Muted' });
-      await expect(setting).toHaveValue('none');
+      await choose('Muted');
       await page.waitForTimeout(1300);
       await arrives(`@${reader()} mention, muted ${stamp}`);
       await page.waitForTimeout(300);
@@ -317,9 +321,8 @@ for (const [where, mount] of Object.entries(mounts)) {
       // The server keeps the setting.
       await page.reload();
       await expectOpen(page, B);
-      await expect(setting).toHaveValue('none');
-      await setting.selectOption({ label: 'All messages' });
-      await expect(setting).toHaveValue('all');
+      await expect(setting).toHaveText('Muted');
+      await choose('All messages');
       await arrives(`plain, all again ${stamp}`);
       await expect.poll(() => chimes(page)).toBe(1);
     });

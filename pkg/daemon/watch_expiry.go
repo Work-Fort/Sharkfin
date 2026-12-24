@@ -54,6 +54,64 @@ func (t watchTTL) deadline(level string, now time.Time) (*time.Time, error) {
 	return &deadline, nil
 }
 
+var (
+	errNotifyLevel    = errors.New("level must be one of: all, mentions, none")
+	errCriticalMember = errors.New("join the channel or set a level before marking it critical")
+)
+
+// notifyChange is a change of one's notification settings for a channel or DM
+// (REST, WS, MCP): a level, the critical flag, or both. What is left out stays
+// as it is.
+type notifyChange struct {
+	Level    string `json:"level"`
+	Critical *bool  `json:"notify_critical"`
+	watchTTL
+}
+
+// validate normalizes the level. Errors are safe to return to the caller.
+func (c *notifyChange) validate() error {
+	c.Level = strings.ToLower(strings.TrimSpace(c.Level))
+	if c.Level == "" && c.Critical != nil {
+		if c.watchTTL != (watchTTL{}) {
+			return errors.New("duration, expires_at and permanent need a level")
+		}
+		return nil
+	}
+	if !domain.ValidNotifyLevel(c.Level) {
+		return errNotifyLevel
+	}
+	return nil
+}
+
+// apply stores the change and returns the reply to it.
+func (c *notifyChange) apply(store domain.ChannelStore, ch *domain.Channel, identityID string, deadline *time.Time) (map[string]any, error) {
+	if c.Level != "" {
+		if err := applyNotifyLevel(store, ch.ID, identityID, c.Level, deadline); err != nil {
+			return nil, err
+		}
+	}
+	if c.Critical != nil {
+		err := store.SetChannelNotifyCritical(ch.ID, identityID, *c.Critical)
+		if errors.Is(err, domain.ErrNotChannelMember) {
+			err = nil
+			if *c.Critical {
+				err = errCriticalMember
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	now, err := store.GetChannelNotify(ch.ID, identityID)
+	if err != nil {
+		return nil, err
+	}
+	if !now.Member {
+		now.Level = domain.NotifyNone
+	}
+	return notifyResult(ch.Name, now, deadline), nil
+}
+
 // applyNotifyLevel stores level for identityID, temporarily when deadline is
 // set. Muting a channel the identity never joined is a no-op.
 func applyNotifyLevel(store domain.ChannelStore, channelID int64, identityID, level string, deadline *time.Time) error {
@@ -69,9 +127,9 @@ func applyNotifyLevel(store domain.ChannelStore, channelID int64, identityID, le
 	return store.SetChannelNotifyLevel(channelID, identityID, level)
 }
 
-// notifyResult is the reply to a successful notify-level change.
-func notifyResult(channel, level string, deadline *time.Time) map[string]any {
-	res := map[string]any{"channel": channel, "notify_level": level}
+// notifyResult is the reply to a successful notifyChange.
+func notifyResult(channel string, n domain.ChannelNotify, deadline *time.Time) map[string]any {
+	res := map[string]any{"channel": channel, "notify_level": n.Level, "notify_critical": n.Critical}
 	if deadline != nil {
 		res["expires_at"] = deadline.Format(time.RFC3339)
 	}
@@ -82,12 +140,13 @@ type watchInfo struct {
 	Channel          string `json:"channel"`
 	ChannelUUID      string `json:"channel_uuid,omitempty"`
 	NotifyLevel      string `json:"notify_level"`
+	NotifyCritical   bool   `json:"notify_critical,omitempty"`
 	ExpiresAt        string `json:"expires_at,omitempty"`
 	RemainingSeconds int64  `json:"remaining_seconds,omitempty"`
 }
 
 func newWatchInfo(cw domain.ChannelWatch, now time.Time) watchInfo {
-	info := watchInfo{Channel: cw.Channel, ChannelUUID: cw.ChannelUUID, NotifyLevel: cw.NotifyLevel}
+	info := watchInfo{Channel: cw.Channel, ChannelUUID: cw.ChannelUUID, NotifyLevel: cw.NotifyLevel, NotifyCritical: cw.NotifyCritical}
 	if cw.ExpiresAt != nil {
 		info.ExpiresAt = cw.ExpiresAt.UTC().Format(time.RFC3339)
 		info.RemainingSeconds = max(int64(cw.ExpiresAt.Sub(now).Seconds()), 1)
