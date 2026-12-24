@@ -577,7 +577,7 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
 
 ### Build image
 
-`ghcr.io/work-fort/sharkfin-build` is a public amd64 image that can run all of the checks above, for example as Nexus jobs. Use `ghcr.io/work-fort/sharkfin-build:latest`, or a fixed `:<date>-<short sha>` tag, as the image of the Nexus build profile named in Flow's `job_profiles`.
+`ghcr.io/work-fort/sharkfin-build` is a public amd64 image that can run all of the checks above, for example as Nexus jobs.
 
 - **Contents:** Ubuntu 24.04, the `mise.toml` tools (Go, `golangci-lint`), Node.js 22, pnpm 9.15.9, Playwright's Chromium and WebKit in `/opt/ms-playwright`, PostgreSQL 17, and a warm Go module cache and pnpm store. It runs as the non-root user `build` in `/workspace`.
 - **PostgreSQL:** `sharkfin-build-pg` starts a throwaway server and prints its DSN; `sharkfin-build-pg stop` removes it. Without `SHARKFIN_DB`, the e2e tests use SQLite.
@@ -588,6 +588,52 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
   ```
 
   Run the e2e tests in shards on PostgreSQL, as CI does: all of them in one run can pass the 240-second limit.
+
+- **Nexus profile:** `sharkfin-test`, listed in `job_profiles` in the `runtime` config of Sharkfin's Flow instance. Nexus accepts only an image with a digest; the summary of the `Build Image` run on `master` shows the full reference. Flow fills `script1` to `script16` with the commands of `flow jobs run`.
+
+  ```json
+  {
+    "runtime": "cloud:<pool>",
+    "image": "ghcr.io/work-fort/sharkfin-build:<date>-<short sha>@sha256:<digest>",
+    "repos": {"sharkfin": "<URL of the repository that workers push to>"},
+    "params": {
+      "script1": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script2": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script3": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script4": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script5": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script6": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script7": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script8": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script9": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script10": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script11": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script12": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script13": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script14": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script15": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""},
+      "script16": {"pattern": "^[A-Za-z0-9+/=]{0,200}$", "default": ""}
+    },
+    "steps": [{
+      "name": "run",
+      "argv": ["sh", "-c", "printf %s \"$1\" | base64 -d > /tmp/flow-job.sh && mkdir -p job-output && sh /tmp/flow-job.sh && tar -czf job-output.tar.gz job-output", "flow-job",
+        "{script1}{script2}{script3}{script4}{script5}{script6}{script7}{script8}{script9}{script10}{script11}{script12}{script13}{script14}{script15}{script16}"]
+    }],
+    "artifacts": ["job-output.tar.gz"],
+    "max_artifact_mib": 256,
+    "max_job_artifacts_mib": 256,
+    "cpus": 4,
+    "memory_gib": 8,
+    "disk_gib": 30,
+    "timeout_min": 60
+  }
+  ```
+
+  The job keeps what its commands write to `job-output/`; Nexus requires an artifact that always exists. The profile needs no `env`. A pool job passes on only `PATH`, `HOME`, `LANG`, `TZ` and the SSL paths of an image's `ENV`, so the image keeps its other settings (mise, Go module cache, pnpm store, Playwright browsers) in files.
+
+  ```bash
+  flow jobs run 'mise run lint' 'go test ./pkg/policy/...'
+  ```
 
 The files are in `ci/build-image/`. The `Build Image` workflow rebuilds the image when the tools, lockfiles or those files change, and on demand. It pushes from `master` only, after `ci/build-image/smoke.sh` has passed in the new image.
 

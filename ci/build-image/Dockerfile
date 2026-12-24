@@ -43,6 +43,8 @@ RUN userdel --remove ubuntu 2>/dev/null || true; \
     useradd --create-home --uid 1000 --shell /bin/bash build \
     && install -d -o build -g build /workspace /opt/mise /opt/go /opt/pnpm-store /opt/ms-playwright
 
+# A Nexus pool job passes on only PATH, HOME, LANG, TZ and the SSL paths of an image's ENV. So
+# everything else here is only for "docker run"; the files written below set the same for jobs.
 ENV LANG=C.UTF-8 \
     MISE_DATA_DIR=/opt/mise \
     MISE_TRUSTED_CONFIG_PATHS=/ \
@@ -64,9 +66,19 @@ COPY ci/build-image/sharkfin-build-pg /usr/local/bin/sharkfin-build-pg
 
 # System-wide config too, so go and golangci-lint also work outside a checkout.
 COPY mise.toml /etc/mise/config.toml
+RUN printf '\n[settings]\nyes = true\ntrusted_config_paths = ["/"]\n' >> /etc/mise/config.toml
 
-USER build
+# Numeric, so that Nexus can give the job's files to this user.
+USER 1000:1000
+ENV HOME=/home/build
 WORKDIR /workspace
+
+# The same settings as in ENV above, for jobs that don't get them.
+RUN mkdir -p ~/.local/share ~/.cache ~/.config/go ~/.config/pnpm \
+    && ln -s /opt/mise ~/.local/share/mise \
+    && ln -s /opt/ms-playwright ~/.cache/ms-playwright \
+    && echo 'GOMODCACHE=/opt/go/mod' > ~/.config/go/env \
+    && echo 'store-dir=/opt/pnpm-store' > ~/.config/pnpm/rc
 
 # The token only avoids GitHub's rate limit for anonymous downloads. It stays out of the image.
 RUN --mount=type=secret,id=github_token,uid=1000 \

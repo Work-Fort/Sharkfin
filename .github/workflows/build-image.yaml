@@ -38,12 +38,13 @@ jobs:
             -f ci/build-image/Dockerfile -t "$IMAGE:smoke" .
           docker image ls "$IMAGE"
 
-      # The checkout goes in as an archive, so the image's user owns the files.
+      # The checkout goes in as an archive, so the image's user owns the files. env -i leaves what
+      # a Nexus pool job passes on of the image's ENV.
       - name: Smoke test
         timeout-minutes: 30
         run: |
           git archive HEAD | docker run --rm -i --init "$IMAGE:smoke" \
-            bash -c 'tar -xf - && exec ci/build-image/smoke.sh < /dev/null'
+            bash -c 'tar -xf - && exec env -i PATH="$PATH" HOME="$HOME" LANG="$LANG" ci/build-image/smoke.sh < /dev/null'
 
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/master'
@@ -61,4 +62,11 @@ jobs:
             docker tag "$IMAGE:smoke" "$IMAGE:$t"
             docker push "$IMAGE:$t"
           done
-          echo "Pushed \`$IMAGE:$tag\` and \`$IMAGE:latest\`" >> "$GITHUB_STEP_SUMMARY"
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$tag" \
+            | sed -n "s|^$IMAGE@||p" | head -n 1)"
+          [[ "$digest" == sha256:* ]]
+          {
+            echo "Pushed \`$IMAGE:$tag\` and \`$IMAGE:latest\`. Image for the Nexus build profile:"
+            echo
+            echo "    $IMAGE:$tag@$digest"
+          } >> "$GITHUB_STEP_SUMMARY"
