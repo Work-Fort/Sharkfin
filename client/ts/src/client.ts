@@ -68,6 +68,8 @@ import type {
   FeedOptions,
   FeedMessage,
   FeedResult,
+  MessageStats,
+  MessageStatsOptions,
   ClientOptions,
   Envelope,
 } from "./types.js";
@@ -727,6 +729,23 @@ export class SharkfinClient extends Emitter {
     const data = (await this.request("feed", d)) as { messages?: unknown[]; has_more?: boolean };
     const messages = (Array.isArray(data?.messages) ? data.messages : []).map((m) => this.toMessage<FeedMessage>(m));
     return { messages, hasMore: !!data?.has_more };
+  }
+
+  /**
+   * Message counts of the whole server (HTTP GET /api/v1/stats/messages).
+   * Days and hours are grouped in `timeZone`, an IANA name; UTC by default.
+   */
+  async messageStats(opts: MessageStatsOptions = {}): Promise<MessageStats> {
+    const q = new URLSearchParams();
+    if (opts.days != null) q.set("days", String(opts.days));
+    if (opts.timeZone) q.set("tz", opts.timeZone);
+    const query = q.toString();
+    const { time_zone, totals, ...rest } = (await this.http(`/api/v1/stats/messages${query ? `?${query}` : ""}`)) as any;
+    return {
+      ...rest,
+      timeZone: time_zone,
+      totals: { today: totals.today, week: totals.week, allTime: totals.all_time },
+    };
   }
 
   /**

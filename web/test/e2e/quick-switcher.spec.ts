@@ -1,5 +1,5 @@
 // The quick switcher keeps the arrow-key selection in view (#sharkfin#886).
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -26,22 +26,34 @@ test('arrow keys keep the selected quick switcher row in view', async ({ page })
   await checkSwitcherKeepsSelectionInView(page);
 });
 
-// WebKitGTK can crash on a non-Latin-1 glyph with role="img" while a screen reader runs
-// (https://bugs.webkit.org/show_bug.cgi?id=279313), so the star is hidden and its label is text.
-test('a starred row says "Starred" without exposing the star glyph', async ({ page }) => {
+/** A star's shape and layout size, which the dialog's opening animation does not change. */
+const look = (star: Locator) =>
+  star.evaluate((el) => {
+    const { width, height, strokeWidth } = getComputedStyle(el);
+    return { shape: el.innerHTML, width, height, strokeWidth };
+  });
+
+test('a starred row shows the sidebar star and says "Starred"', async ({ page }) => {
   const config = getConfig();
-  const channel = await channelWith(config, 'switcher-star', []);
+  // Long enough to be cut off, which must not squeeze the star.
+  const channel = await channelWith(config, 'switcher-star-with-a-name-too-long-for-its-row', []);
   try {
     await request(config, config.adminToken, 'channel_star', { channel, starred: true });
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${config.adminToken}` });
     await page.goto(`http://${config.daemonAddr}/ui/?channel=lounge`);
     await expect(page.getByText('reading', { exact: false }).first()).toBeVisible();
+    const sidebarStar = page
+      .locator(`[data-section="starred"] [data-channel="${channel}"] .sf-star--on svg`)
+      .filter({ visible: true });
+    await expect(sidebarStar).toHaveCount(1);
+    const sidebarLook = await look(sidebarStar);
     await page.keyboard.press('Control+k');
     await page.keyboard.type(channel);
 
     const row = page.locator('.sf-quick-switcher__list void-list-item');
     await expect(row).toHaveCount(1);
     await expect(row.locator('.sf-star--on')).toBeVisible();
+    expect(await look(row.locator('.sf-star--on'))).toEqual(sidebarLook);
     await expect(row).toMatchAriaSnapshot(`- listitem: "# ${channel} Starred"`);
     expect(await row.ariaSnapshot()).not.toContain('★');
     // The hidden text stays inside its row, so it can't add scrolling to the dialog.

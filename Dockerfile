@@ -30,7 +30,7 @@ ARG VERSION=dev
 RUN eval "$(mise activate bash)" && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} VERSION=${VERSION} TAGS=ui mise run build:release
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates tzdata
 COPY --from=build /src/build/sharkfin /usr/local/bin/sharkfin
 ENTRYPOINT ["sharkfin"]
 CMD ["daemon"]

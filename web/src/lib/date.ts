@@ -387,6 +387,33 @@ export function formatDateLabel(iso: string, locale: string | string[] = [], now
   return formatInHostZone(date, locale, opts);
 }
 
+/**
+ * The time zone name to group statistics in: Scope's override or the browser's zone. The server reads names
+ * only, so an override that is an offset (`+05:30`) is skipped.
+ */
+export function statsTimeZone(): string {
+  const host = hostTimeZone();
+  if (host && !/^[+-]/.test(host)) return host;
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
+/** A calendar date (`2026-12-24`) as a short month and day, whatever the time zone. */
+export function formatCalendarDate(date: string, locale?: string | string[]): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+}
+
+/** An hour of the day (0 to 23) as `3 PM` or `15:00`, honoring the host 12h/24h override. */
+export function formatHourOfDay(hour: number, locale?: string | string[]): string {
+  const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', timeZone: 'UTC' };
+  const hc = hostHourCycle();
+  if (hc) opts.hourCycle = hc;
+  let formatter = new Intl.DateTimeFormat(locale, opts);
+  if (!formatter.resolvedOptions().hour12) {
+    formatter = new Intl.DateTimeFormat(locale, { ...opts, minute: '2-digit' });
+  }
+  return normalizeMeridiem(formatter.format(new Date(Date.UTC(2026, 0, 1, hour))));
+}
+
 /** Derives 1-2 uppercase initials from a username or display name. */
 export function initialsFor(name: string): string {
   const trimmed = name.trim();

@@ -112,6 +112,14 @@
   color: var(--void-color-text);
 }
 
+/* Stays in reach below a long list when the whole sidebar scrolls (Scope, the mobile drawer). */
+.sf-sidebar__stats {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  background: var(--_void-under, var(--void-color-bg));
+}
+
 /* Channel & DM items */
 .sf-channel__hash {
   font-size: var(--void-text-md);
@@ -292,6 +300,59 @@ void-list-item.sf-channel-item--child {
   min-height: 0;
 }
 
+/* Stats page */
+.sf-stats {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--void-space-lg);
+}
+.sf-stats__loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--void-space-lg);
+}
+.sf-stats__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-lg);
+  max-width: 80rem;
+  margin-inline: auto;
+}
+.sf-stats__totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: var(--void-space-md);
+}
+.sf-stats__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--void-space-md);
+}
+.sf-stats__grid > void-card {
+  min-width: 0;
+  /* Holds the charts' visually hidden tables, which are wider than a phone. */
+  position: relative;
+  overflow: hidden;
+}
+.sf-stats__grid > .sf-stats__channels {
+  grid-column: 1 / -1;
+}
+/* Days count back from today, hours from midnight. */
+.sf-stats [data-label-step="5"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
+.sf-stats [data-label-step="15"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
+.sf-stats [data-label-step="3"] .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
+  display: none;
+}
+.sf-stats__channels a {
+  overflow-wrap: anywhere;
+}
+.sf-stats__note {
+  margin: 0;
+  font-size: var(--void-text-sm);
+}
+
 /* Message Info drawer — mirrors the channel sidebar on the right (#sharkfin#3027) */
 .sf-msg-info {
   display: flex;
@@ -435,6 +496,10 @@ void-list-item.sf-channel-item--child {
 .sf-quick-switcher__list void-list-item {
   position: relative;
 }
+/* A long name is cut off instead of squeezing the star. */
+.sf-quick-switcher__list .sf-star--on {
+  flex-shrink: 0;
+}
 .sf-messages--center {
   align-items: center;
   justify-content: center;
@@ -498,12 +563,24 @@ void-list-item.sf-channel-item--child {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
-/* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
+/* :has(:focus-visible) rather than :focus-within: a mouse click leaves focus behind, and that message's bar would stay up
+   beside the hovered one's (#sharkfin#3396).
+   Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
+.sf-msg:has(:focus-visible):not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
 .sf-msg--picker-open .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* One bar at a time: an open picker or menu goes first, then the hovered message while the mouse is in use, or the
+   focused one while the keyboard is (data-mouse: see touch-input.ts). Not by visibility: a clicked button would lose
+   focus, and with it the keyboard user's place. */
+.sf-messages:has(.sf-msg--picker-open) .sf-msg:not(.sf-msg--picker-open) .sf-msg__actions,
+.sf-messages[data-mouse]:has(.sf-msg:hover) .sf-msg:not(:hover, .sf-msg--picker-open) .sf-msg__actions,
+.sf-messages:not([data-mouse]):has(.sf-msg :focus-visible:not([data-question-state='waiting'] *))
+  .sf-msg:not(:has(:focus-visible), .sf-msg--picker-open) .sf-msg__actions {
+  opacity: 0;
+  pointer-events: none;
 }
 /* A finger has no bar: a tap or a scroll leaves :hover and focus behind, and the bar would cover the messages. A long
    press opens the drawer instead (#sharkfin#2513). By the input in use, not the screen: see touch-input.ts. */
@@ -1489,6 +1566,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
     width: auto;
   }
 
+  /* :focus-within here: the bar itself isn't shown, but a clicked button in it stays rendered and keeps focus. */
   .sf-msg:hover .sf-msg__actions-col,
   .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col {

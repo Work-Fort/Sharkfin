@@ -128,6 +128,8 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 			// Short permalinks: /c/<channel> and /c/<channel>/<seq>.
 			mux.HandleFunc("GET /c/{channel}", spa)
 			mux.HandleFunc("GET /c/{channel}/{seq}", spa)
+			// The statistics page.
+			mux.HandleFunc("GET /stats", spa)
 		}
 	}
 }

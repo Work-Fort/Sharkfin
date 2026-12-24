@@ -38,6 +38,11 @@ vi.mock('../../src/client', () => {
       ],
       hasMore: false,
     }),
+    messageStats: async () => ({
+      days: 30, timeZone: 'UTC', daily: [], hourly: [], channels: [{ uuid: 'uuid-sf', name: 'sharkfin', count: 3 }],
+      totals: { today: { count: 0, previous: 0 }, week: { count: 0, previous: 0 }, allTime: { count: 0, previous: 0 } },
+      senders: { people: 0, agents: 0, services: 0 },
+    }),
     connect: async () => {},
     capabilities: async () => ['send_message', 'history', 'unread_messages', 'join_channel'],
     on: () => {},
@@ -260,6 +265,46 @@ describe('SharkfinChat browser Back/Forward (#sharkfin#1684)', () => {
       );
       await tick();
       expect(active()).toBe('sharkfin');
+    });
+  });
+
+  describe('the Stats page', () => {
+    for (const [url, route, base] of [
+      ['/stats', undefined, '/'],
+      ['/forts/home/chat/stats', '/chat/stats', '/forts/home/chat'],
+    ] as const) {
+      it(`opens from ${url}, links to a channel, and Back returns to it`, async () => {
+        await mountAt(url, route);
+        expect(view()).toBe('stats');
+        expect(here()).toBe(url);
+        expect(el!.querySelector('.sf-stats')).toBeTruthy();
+        // Nothing is read behind the page.
+        expect(getStores().channels.readableChannel()).toBe('');
+
+        el!.querySelector<HTMLAnchorElement>('.sf-stats__channels a')!.click();
+        await tick();
+        expect(view()).toBe('channel');
+        expect(active()).toBe('sharkfin');
+        expect(here()).toBe(`${base}?channel=sharkfin`);
+
+        await back();
+        expect(view()).toBe('stats');
+        expect(here()).toBe(url);
+        await forward();
+        expect(active()).toBe('sharkfin');
+        expect(view()).toBe('channel');
+      });
+    }
+
+    it('opens over a conversation and returns to it, also when that conversation is picked again', async () => {
+      await mountAt('/?channel=general');
+      getStores().channels.openStats();
+      await tick();
+      expect(here()).toBe('/stats');
+      getStores().channels.setActiveChannel('general');
+      await tick();
+      expect(here()).toBe('/?channel=general');
+      expect(el!.querySelector('.sf-stats')).toBeNull();
     });
   });
 });

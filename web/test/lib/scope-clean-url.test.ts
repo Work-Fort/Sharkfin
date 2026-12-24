@@ -30,6 +30,7 @@ describe('scopeCleanUrl (#scope#924)', () => {
   });
 
   it('leaves a clean Scope URL and every standalone URL alone', () => {
+    expect(scopeCleanUrl(at('/forts/home/chat/stats'))).toBeNull();
     expect(scopeCleanUrl(at('/forts/home/chat'))).toBeNull();
     expect(scopeCleanUrl(at('/forts/home/chat?tab=x'))).toBeNull();
     expect(scopeCleanUrl(at('/?channel=general&seq=3'))).toBeNull();

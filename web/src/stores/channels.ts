@@ -33,19 +33,24 @@ export function createChannelStore(client: SharkfinClient) {
   const [dms, setDms] = createSignal<DM[]>([]);
   /** The teams the signed-in person is in; empty without team data. */
   const [myTeams, setMyTeams] = createSignal<ChannelTeam[]>([]);
-  // Main view: a single conversation, or the cross-channel Latest feed.
-  const [activeView, setActiveView] = createSignal<'channel' | 'feed'>('channel');
+  // Main view: a single conversation, the cross-channel Latest feed or the Stats page.
+  const [activeView, setActiveView] = createSignal<'channel' | 'feed' | 'stats'>('channel');
 
   /** Show the Latest feed. The last conversation stays remembered but inactive. */
   function openLatestFeed() {
     setActiveView('feed');
   }
 
+  /** Show the Stats page, remembering the last conversation as openLatestFeed does. */
+  function openStats() {
+    setActiveView('stats');
+  }
+
   /**
    * The conversation whose read cursor may advance: none while the Latest feed
-   * is shown, so browsing the feed never marks anything read.
+   * or the Stats page is shown, so browsing those never marks anything read.
    */
-  const readableChannel = () => (activeView() === 'feed' ? '' : activeChannel());
+  const readableChannel = () => (activeView() === 'channel' ? activeChannel() : '');
 
   function setActiveChannel(name: string) {
     setActiveView('channel');
@@ -229,6 +234,7 @@ export function createChannelStore(client: SharkfinClient) {
     setActiveChannel,
     activeView,
     openLatestFeed,
+    openStats,
     readableChannel,
     dms,
     myTeams,

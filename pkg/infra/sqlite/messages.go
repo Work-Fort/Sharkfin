@@ -248,7 +248,7 @@ func (s *Store) ImportMessage(channelID int64, identityID string, body string, t
 
 	res, err := tx.Exec(
 		"INSERT INTO messages (channel_id, seq, identity_id, body, thread_id, created_at, mentions_explicit) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		channelID, seq, identityID, body, threadID, createdAt, mentionsExplicit,
+		channelID, seq, identityID, body, threadID, createdAt.UTC(), mentionsExplicit,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("import message: %w", err)

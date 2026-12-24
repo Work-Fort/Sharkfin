@@ -85,12 +85,24 @@ importers:
       '@voidable/theme-0.48':
         specifier: npm:@voidable/theme@0.48.0
         version: '@voidable/theme@0.48.0'
+      '@voidable/theme-0.55':
+        specifier: npm:@voidable/theme@0.55.0
+        version: '@voidable/theme@0.55.0'
+      '@voidable/theme-0.58':
+        specifier: npm:@voidable/theme@0.58.1
+        version: '@voidable/theme@0.58.1'
       '@voidable/ui-0.28':
         specifier: npm:@voidable/ui@0.28.0
         version: '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@2.0.5)'
       '@voidable/ui-0.48':
         specifier: npm:@voidable/ui@0.48.0
         version: '@voidable/ui@0.48.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)'
+      '@voidable/ui-0.55':
+        specifier: npm:@voidable/ui@0.55.0
+        version: '@voidable/ui@0.55.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)'
+      '@voidable/ui-0.58':
+        specifier: npm:@voidable/ui@0.58.1
+        version: '@voidable/ui@0.58.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)'
       axe-core:
         specifier: ^4.10.0
         version: 4.14.1
@@ -1171,8 +1183,14 @@ packages:
   '@voidable/theme@0.48.0':
     resolution: {integrity: sha512-8XUpM5G/zIDLHrOoJx0lrRo9HINRAQV1p/6Nh32nCde68BEX/3IWugwrl9mXVA7NyZBRiAautwtGOTJdzBsGsA==}
 
+  '@voidable/theme@0.55.0':
+    resolution: {integrity: sha512-5npFN9R3m66N7fvZ0qOm55pRynbHNFqUufAMOHrQNnecotBo2MdRknv7DnSdlWnNQYunk5GV5T5X21AfNlzaeA==}
+
   '@voidable/theme@0.56.2':
     resolution: {integrity: sha512-rHm693c8WJnKdKQYmZcvwRZz7fil3Z4P2Vl5F0EJGNFdUJrQ6wJNR44ovqd491o2raYI7dCeQB7N/JpXIg3ijg==}
+
+  '@voidable/theme@0.58.1':
+    resolution: {integrity: sha512-gqjy0C23tS0u6mPHVYfMyp67H3u8RvCq6MkprrjUgVxvu2//Nqo0eqW/YgO6ktat0YSJWLeSyEjP/rYVoJsrzQ==}
 
   '@voidable/ui@0.28.0':
     resolution: {integrity: sha512-wS8z7vtpSZ2ZUbq7Hx0UDSIYgcftwHhv3JFVw3aeFNOSMkAmD0nzDXDzZly2kgoitJdTjXe9zEDtyBBkHsK9og==}
@@ -1225,8 +1243,62 @@ packages:
       vue:
         optional: true
 
+  '@voidable/ui@0.55.0':
+    resolution: {integrity: sha512-4gBZzShF7mMkXQCynpXhjelxPKzAk5hOFmTYO5QRp9fmH6UqJ8VFd7xWOIyukeO4ZJH6RUEfSSQkONDyVwDjqw==}
+    peerDependencies:
+      '@angular/core': '>=19'
+      '@angular/forms': '>=19'
+      '@solidjs/web': '>=2.0.0'
+      '@types/react': '>=19'
+      lit: ^3.3.0
+      solid-js: '>=1.8.0'
+      svelte: '>=5'
+      vue: '>=3.5'
+    peerDependenciesMeta:
+      '@angular/core':
+        optional: true
+      '@angular/forms':
+        optional: true
+      '@solidjs/web':
+        optional: true
+      '@types/react':
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
+
   '@voidable/ui@0.56.2':
     resolution: {integrity: sha512-N80Bgz8A7rASWHzrBwKz22h/g9lmP+peNtTyDuJUMQqn0Itr6W2jU1MXeFoFMnqairoOSEFphfaEwhFFZ63Vgg==}
+    peerDependencies:
+      '@angular/core': '>=19'
+      '@angular/forms': '>=19'
+      '@solidjs/web': '>=2.0.0'
+      '@types/react': '>=19'
+      lit: ^3.3.0
+      solid-js: '>=1.8.0'
+      svelte: '>=5'
+      vue: '>=3.5'
+    peerDependenciesMeta:
+      '@angular/core':
+        optional: true
+      '@angular/forms':
+        optional: true
+      '@solidjs/web':
+        optional: true
+      '@types/react':
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
+
+  '@voidable/ui@0.58.1':
+    resolution: {integrity: sha512-ODALmb8zKN4qurzhwckNwLmv7MHgJHFgKsvMODY4dpZTHi5PXou2AUaH+uLmgNvZIFaJBolSf5vJo9y8PI6azg==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -3337,7 +3409,11 @@ snapshots:
 
   '@voidable/theme@0.48.0': {}
 
+  '@voidable/theme@0.55.0': {}
+
   '@voidable/theme@0.56.2': {}
+
+  '@voidable/theme@0.58.1': {}
 
   '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
@@ -3352,7 +3428,21 @@ snapshots:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       solid-js: 2.0.5
 
+  '@voidable/ui@0.55.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
+    dependencies:
+      lit: 3.3.3
+    optionalDependencies:
+      '@solidjs/web': 2.0.5(solid-js@2.0.5)
+      solid-js: 2.0.5
+
   '@voidable/ui@0.56.2(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
+    dependencies:
+      lit: 3.3.3
+    optionalDependencies:
+      '@solidjs/web': 2.0.5(solid-js@2.0.5)
+      solid-js: 2.0.5
+
+  '@voidable/ui@0.58.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:

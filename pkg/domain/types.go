@@ -330,6 +330,14 @@ type Channel struct {
 	Aliases []string
 }
 
+// MessageBucket is how many messages one type of sender sent in the quarter of
+// an hour from Start.
+type MessageBucket struct {
+	Start      time.Time
+	SenderType string // "user", "agent", "service"
+	Count      int64
+}
+
 // ChannelAlias maps a former (or admin-seeded) channel name to a live channel.
 type ChannelAlias struct {
 	Alias       string

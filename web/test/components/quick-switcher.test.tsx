@@ -57,12 +57,12 @@ describe('QuickSwitcher', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('shows a display name with the address, and matches both', () => {
+  it('shows a display name with the address and star, and matches both', () => {
     const onSelect = vi.fn();
     const el = renderInto(() => (
       <QuickSwitcher
         open={true}
-        channels={[...channels, { name: 'tangledcubed', displayName: 'Tangled³', public: true, member: true }]}
+        channels={[...channels, { name: 'tangledcubed', displayName: 'Tangled³', public: true, member: true, starred: true }]}
         dms={[]}
         unreads={[]}
         users={[]}
@@ -79,6 +79,7 @@ describe('QuickSwitcher', () => {
       expect(items).toHaveLength(1);
       expect(items[0].querySelector('.sf-picker__name')?.textContent).toBe('Tangled³');
       expect(items[0].textContent).toContain('#tangledcubed');
+      expect(items[0].querySelectorAll('svg.sf-star--on')).toHaveLength(1);
     }
     el.querySelector('void-list-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('tangledcubed');
@@ -165,7 +166,9 @@ describe('QuickSwitcher', () => {
     expect(names).toEqual(['e-mention', 'd-starred', 'c-unread', 'b-joined', 'a-unjoined']);
     const stars = el.querySelectorAll('.sf-star--on');
     expect(stars).toHaveLength(1);
-    // WebKitGTK can crash on a non-Latin-1 glyph with role="img" (https://bugs.webkit.org/show_bug.cgi?id=279313).
+    // The sidebar's drawn star, not a text glyph.
+    expect(stars[0].tagName.toLowerCase()).toBe('svg');
+    expect(stars[0].closest('void-list-item')!.textContent).not.toContain('★');
     expect(stars[0].getAttribute('aria-hidden')).toBe('true');
     expect(stars[0].hasAttribute('role')).toBe(false);
     const labels = Array.from(el.querySelectorAll('.sf-visually-hidden'));

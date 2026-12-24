@@ -138,10 +138,16 @@ const rowsInView = (sidebar: Locator) =>
       .filter((at) => at.top >= view.top && at.bottom <= view.bottom);
   });
 
+/** Where the list ends on screen: above the Stats item, which does not scroll it. */
+async function listBottom(page: Page, sidebar: Locator) {
+  const list = (await shown(sidebar, 'void-tabs-content').boundingBox())!;
+  return Math.min(list.y + list.height, page.viewportSize()!.height);
+}
+
 /** Turns the wheel over the list, by what is still missing, until the row is on screen. */
 async function wheelTo(page: Page, over: Locator, target: Locator) {
   const box = (await over.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, page.viewportSize()!.height - 60);
+  await page.mouse.move(box.x + box.width / 2, (await listBottom(page, over)) - 60);
   await expect(async () => {
     await page.mouse.wheel(0, (await settled(target)).off);
     await expect(target).toBeInViewport({ ratio: 0.95, timeout: 500 });
@@ -220,12 +226,13 @@ test.describe('on a touch screen', () => {
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 100, y }] });
     const target = row(sidebar, channelName(20));
+    const bottom = await listBottom(page, sidebar);
     await expect(target).not.toBeInViewport();
     await expect(async () => {
       // By what is still missing and a row more, as far as a finger gets in one go: a drag of a few pixels is a tap.
       const { off } = await settled(target);
       const by = Math.sign(off) * Math.min(400, Math.abs(off) + 40);
-      const from = by > 0 ? 680 : 280;
+      const from = by > 0 ? bottom - 20 : 280;
       await touch('touchStart', from);
       for (let i = 1; i <= 10; i++) await touch('touchMove', from - (by * i) / 10);
       await touch('touchEnd');

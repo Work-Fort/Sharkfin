@@ -68,6 +68,7 @@ var clientCalls = strings.Fields(`
 	POST /api/v1/channels/{channel}/archive
 	POST /api/v1/channels/{channel}/unarchive
 	GET /api/v1/watches
+	GET /api/v1/stats/messages
 	PUT /api/v1/channels/{channel}/notify
 	PUT /api/v1/channels/{channel}/star
 	GET /api/v1/channels/{channel}/messages

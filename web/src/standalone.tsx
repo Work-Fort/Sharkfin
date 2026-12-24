@@ -42,8 +42,9 @@ function getInitialStandaloneRoute(): string | undefined {
   if (parseDeepLink(window.location.href)) {
     return `${window.location.pathname}${window.location.search}${window.location.hash}`;
   }
-  // ?view=feed: Chat opens the Latest feed from the page URL.
-  if (navEntryFromUrl(window.location)?.view === 'feed') return undefined;
+  // Chat opens the Latest feed (?view=feed) and Stats (/stats) from the page URL.
+  const view = navEntryFromUrl(window.location)?.view;
+  if (view === 'feed' || view === 'stats') return undefined;
   const saved = loadLastChannel();
   return saved ? `/?channel=${encodeURIComponent(saved)}` : undefined;
 }
@@ -340,6 +341,8 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onSelectChannel={(ch) => channels.setActiveChannel(ch)}
             latestFeedActive={channels.activeView?.() === 'feed'}
             onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
+            statsActive={channels.activeView?.() === 'stats'}
+            onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
             currentUsername={props.identity.username}
             onNewDM={() => setDmDialogOpen(true)}
             onNewChannel={() => {
@@ -393,6 +396,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                 canHistory()
                   ? () => {
                       channels.openLatestFeed?.();
+                      setMobileNavOpen(false);
+                    }
+                  : undefined
+              }
+              statsActive={channels.activeView?.() === 'stats'}
+              onOpenStats={
+                canHistory()
+                  ? () => {
+                      channels.openStats?.();
                       setMobileNavOpen(false);
                     }
                   : undefined

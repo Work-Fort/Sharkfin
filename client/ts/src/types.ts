@@ -468,6 +468,43 @@ export interface UserUpdated {
 export type PresenceEvent = PresenceUpdate;
 
 /** One entry in unread_counts response. */
+/** The ranges messageStats() can count. */
+export type MessageStatsDays = 7 | 30 | 90;
+
+export interface MessageStatsOptions {
+  /** 30 by default. */
+  days?: MessageStatsDays;
+  /** IANA name such as `America/Edmonton`. */
+  timeZone?: string;
+}
+
+/** A count and what to compare it with. */
+export interface MessageStatsTotal {
+  count: number;
+  previous: number;
+}
+
+/** Counts of every message, private channels and DMs included. Only `channels` depends on the caller. */
+export interface MessageStats {
+  days: number;
+  timeZone: string;
+  totals: {
+    /** `previous` is yesterday up to the same time. */
+    today: MessageStatsTotal;
+    /** Since Monday; `previous` is last week up to the same time. */
+    week: MessageStatsTotal;
+    /** `previous` is the total when the range began. */
+    allTime: MessageStatsTotal;
+  };
+  /** Every day of the range, oldest first. `total` counts all messages up to the end of that day. */
+  daily: { date: string; count: number; total: number }[];
+  /** Messages in the range by hour of the day, 0 to 23. */
+  hourly: number[];
+  /** The ten busiest channels the caller may read, never DMs. */
+  channels: { uuid: string; name: string; count: number }[];
+  senders: { people: number; agents: number; services: number };
+}
+
 export interface UnreadCount {
   channel: string;
   type: string;
