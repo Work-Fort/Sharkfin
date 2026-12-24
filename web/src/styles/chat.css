@@ -1399,14 +1399,6 @@ void-player.sf-media--unsized > video {
 .sf-format-tool__glyph--strike {
   text-decoration: line-through;
 }
-/* The emoji picker brings its own rounded frame: drop the popover's so only one border shows. */
-.sf-format-emoji > void-popover-content {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
 .sf-format-tool__icon {
   width: 1rem;
   height: 1rem;

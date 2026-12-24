@@ -25,6 +25,7 @@ import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
 import { QUICK_REACTIONS } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
+import { focusEmojiSearch } from '../lib/emoji-search';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import { QuestionCard } from './question-card';
@@ -270,7 +271,13 @@ export function Message(props: MessageProps) {
       side="top"
       align={align}
       close-on-select
-      ref={voidEvents('void-popover', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
+      ref={voidEvents('void-popover', {
+        'void-open': (e) => {
+          setOpen(true);
+          focusEmojiSearch(e.currentTarget as HTMLElement);
+        },
+        'void-close': () => setOpen(false),
+      })}
     >
       <void-popover-trigger>
         <void-button
