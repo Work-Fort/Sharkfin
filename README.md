@@ -575,6 +575,20 @@ mise run e2e         # end-to-end tests only (builds binary, tests externally)
 
 The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports. It builds the binary, starts it as a subprocess, and exercises it over HTTP, WebSocket, and stdio — the same way an LLM application would.
 
+### Build image
+
+`ghcr.io/work-fort/sharkfin-build` is a public amd64 image that can run all of the checks above, for example as Nexus jobs. Use `ghcr.io/work-fort/sharkfin-build:latest`, or a fixed `:<date>-<short sha>` tag, as the image of the Nexus build profile named in Flow's `job_profiles`.
+
+- **Contents:** Ubuntu 24.04, the `mise.toml` tools (Go, `golangci-lint`), Node.js 22, pnpm 9.15.9, Playwright's Chromium and WebKit in `/opt/ms-playwright`, PostgreSQL 17, and a warm Go module cache and pnpm store. It runs as the non-root user `build` in `/workspace`.
+- **PostgreSQL:** `sharkfin-build-pg` starts a throwaway server and prints its DSN; `sharkfin-build-pg stop` removes it. Without `SHARKFIN_DB`, the e2e tests use SQLite.
+
+  ```bash
+  export SHARKFIN_DB="$(sharkfin-build-pg)"
+  mise run e2e
+  ```
+
+The files are in `ci/build-image/`. The `Build Image` workflow rebuilds the image when the tools, lockfiles or those files change, and on demand. It pushes from `master` only, after `ci/build-image/smoke.sh` has passed in the new image.
+
 ## License
 
 [Apache-2.0](LICENSE.md)

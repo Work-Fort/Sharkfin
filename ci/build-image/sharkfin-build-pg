@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# Start a throwaway PostgreSQL cluster and print the SHARKFIN_DB DSN that CI uses:
+#
+#   export SHARKFIN_DB="$(sharkfin-build-pg)"
+#
+# Only the DSN goes to stdout. If the cluster already runs, this just prints the DSN again.
+# Stop it with "sharkfin-build-pg stop", which also deletes its data. PostgreSQL refuses to run
+# as root. SHARKFIN_PG_DIR and SHARKFIN_PG_PORT change the directory and the port.
+set -euo pipefail
+
+dir="${SHARKFIN_PG_DIR:-${TMPDIR:-/tmp}/sharkfin-build-pg}"
+port="${SHARKFIN_PG_PORT:-5432}"
+data="$dir/data"
+
+running() { pg_ctl -D "$data" status >/dev/null 2>&1; }
+
+case "${1:-start}" in
+  start) ;;
+  stop)
+    if running; then pg_ctl -D "$data" -m immediate -w stop >&2; fi
+    rm -rf "$data" "$dir/log"
+    exit 0
+    ;;
+  *)
+    echo "usage: sharkfin-build-pg [start|stop]" >&2
+    exit 2
+    ;;
+esac
+
+if ! running; then
+  rm -rf "$data"
+  mkdir -p "$dir"
+  # The password is the public one from .github/workflows/ci.yaml, for a server on localhost only.
+  initdb -D "$data" -U sharkfin --pwfile=<(echo sharkfin) -E UTF8 --locale=C.UTF-8 \
+    --auth-local=trust --auth-host=scram-sha-256 --no-sync >&2
+  # The data is thrown away, so skip the work that protects it from a crash.
+  if ! pg_ctl -D "$data" -l "$dir/log" -w -t 60 \
+    -o "-p $port -k '$dir' -c listen_addresses=localhost -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
+    start >&2; then
+    cat "$dir/log" >&2
+    exit 1
+  fi
+  createdb -h "$dir" -p "$port" -U sharkfin sharkfin_test >&2
+fi
+
+echo "postgres://sharkfin:sharkfin@localhost:$port/sharkfin_test?sslmode=disable"
