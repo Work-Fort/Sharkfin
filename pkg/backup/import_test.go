@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -502,5 +503,100 @@ func TestImportDataLegacyBackupAllocatesSeq(t *testing.T) {
 	ident, _ := dst.GetIdentityByUsername("alice")
 	if _, seq, err := dst.SendMessage(dev.ID, ident.ID, "after import", nil, nil, nil); err != nil || seq != next["dev"]+1 {
 		t.Errorf("post-import send seq = %d (%v), want %d", seq, err, next["dev"]+1)
+	}
+}
+
+func TestImportDataRoundtripArchivedChannel(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	dev, err := src.GetChannelByName("dev")
+	require.NoError(t, err)
+	_, err = src.CreateSubChannel(dev.ID, "dev-ci", "ci", true, "", nil)
+	require.NoError(t, err)
+	// An archived parent with an open sub-channel, messages and an alias, and
+	// an archived private channel.
+	_, err = src.SetChannelArchived(dev.ID, true, "alice")
+	require.NoError(t, err)
+	secret, err := src.GetChannelByName("secret")
+	require.NoError(t, err)
+	_, err = src.SetChannelArchived(secret.ID, true, "cli-admin")
+	require.NoError(t, err)
+
+	exported, err := backup.ExportData(src)
+	require.NoError(t, err)
+	raw, err := json.Marshal(exported)
+	require.NoError(t, err)
+	var b backup.Backup
+	require.NoError(t, json.Unmarshal(raw, &b))
+	dst := newTestStore(t)
+	require.NoError(t, backup.ImportData(dst, &b, false))
+
+	for name, by := range map[string]string{"dev": "alice", "secret": "cli-admin"} {
+		want, err := src.GetChannelByName(name)
+		require.NoError(t, err)
+		got, err := dst.GetChannelByName(name)
+		require.NoError(t, err)
+		require.True(t, got.IsArchived(), "%s stays archived", name)
+		require.True(t, want.ArchivedAt.Equal(*got.ArchivedAt), "%s archived at %v, want %v", name, got.ArchivedAt, want.ArchivedAt)
+		require.Equal(t, by, got.ArchivedBy, name)
+	}
+	for _, name := range []string{"general", "dev-ci"} {
+		got, err := dst.GetChannelByName(name)
+		require.NoError(t, err)
+		require.False(t, got.IsArchived(), "%s stays open", name)
+	}
+}
+
+// The archive time is the backup's, not the time of the restore.
+func TestImportDataKeepsArchiveTime(t *testing.T) {
+	raw := `{"version":1,"channels":[{"name":"old","public":true,"type":"channel","archived_at":"2026-03-06T14:30:00.123456+02:00","archived_by":"alice"}]}`
+	var b backup.Backup
+	require.NoError(t, json.Unmarshal([]byte(raw), &b))
+	s := newTestStore(t)
+	require.NoError(t, backup.ImportData(s, &b, false))
+	ch, err := s.GetChannelByName("old")
+	require.NoError(t, err)
+	require.True(t, ch.IsArchived())
+	require.Equal(t, "2026-03-06T12:30:00.123456Z", ch.ArchivedAt.UTC().Format(time.RFC3339Nano))
+	require.Equal(t, "alice", ch.ArchivedBy)
+}
+
+func TestImportDataWithoutArchiveFields(t *testing.T) {
+	// Backups taken before archiving was exported have no "archived_at" key.
+	raw := `{"version":1,"channels":[{"name":"dev","public":true,"type":"channel"},{"name":"general","public":true,"type":"channel"}]}`
+	var b backup.Backup
+	require.NoError(t, json.Unmarshal([]byte(raw), &b))
+	s := newTestStore(t)
+	require.NoError(t, backup.ImportData(s, &b, false))
+	for _, name := range []string{"dev", "general"} {
+		ch, err := s.GetChannelByName(name)
+		require.NoError(t, err)
+		require.False(t, ch.IsArchived(), name)
+		require.Empty(t, ch.ArchivedBy, name)
+		require.True(t, ch.Public, name)
+	}
+}
+
+// Every new database already has a public "general".
+func TestImportDataRoundtripPrivateGeneral(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	general, err := src.GetChannelByName("general")
+	require.NoError(t, err)
+	require.NoError(t, src.SetChannelPublic(general.ID, false))
+	exported, err := backup.ExportData(src)
+	require.NoError(t, err)
+
+	for _, force := range []bool{false, true} {
+		dst := newTestStore(t)
+		if force {
+			_, err := dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+			require.NoError(t, err)
+		}
+		require.NoError(t, backup.ImportData(dst, exported, force))
+		got, err := dst.GetChannelByName("general")
+		require.NoError(t, err)
+		require.False(t, got.Public, "general stays private (force=%v)", force)
+		require.Equal(t, general.UUID, got.UUID)
 	}
 }

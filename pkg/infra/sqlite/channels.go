@@ -395,6 +395,22 @@ func (s *Store) SetChannelArchived(id int64, archived bool, archivedBy string) (
 	return s.GetChannelByID(id)
 }
 
+// ImportChannelArchived restores a channel's archived state from a backup.
+func (s *Store) ImportChannelArchived(id int64, archivedAt time.Time, archivedBy string) error {
+	res, err := s.db.Exec("UPDATE channels SET archived_at = ?, archived_by = ? WHERE id = ? AND type = 'channel'", archivedAt.UTC(), archivedBy, id)
+	if err != nil {
+		return fmt.Errorf("import channel archived: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("import channel archived rows: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: %d", domain.ErrChannelNotFound, id)
+	}
+	return nil
+}
+
 // ListChannelsForUser returns non-DM channels visible to an identity:
 // all public channels plus private channels where the identity is a member.
 // Each result includes whether the identity is a member.
