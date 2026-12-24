@@ -176,6 +176,9 @@ function deriveBaseUrl(wsUrl: string): string {
 /** How long an action on a card waits for its answer before the caller may retry the same click. */
 const CARD_ACTION_TIMEOUT_MS = 15000;
 
+/** How long a send with an idempotency key waits for its answer. Others wait on: a retry could send them twice. */
+const KEYED_SEND_TIMEOUT_MS = 15000;
+
 export class SharkfinClient extends Emitter {
   private ws: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
@@ -215,6 +218,7 @@ export class SharkfinClient extends Emitter {
       const onOpen = () => {
         ws.removeEventListener("open", onOpen as EventListener);
         ws.removeEventListener("error", onError);
+        ws.removeEventListener("close", onError);
         this.setupMessageHandler(ws);
         resolve();
       };
@@ -226,6 +230,8 @@ export class SharkfinClient extends Emitter {
 
       ws.addEventListener("open", onOpen as EventListener);
       ws.addEventListener("error", onError);
+      // A socket closed before it opened may end without an error event.
+      ws.addEventListener("close", onError);
     });
   }
 
@@ -694,7 +700,9 @@ export class SharkfinClient extends Emitter {
     if (opts?.metadata != null) {
       d.metadata = typeof opts.metadata === "string" ? opts.metadata : JSON.stringify(opts.metadata);
     }
-    const data = (await this.request("send_message", d)) as {
+    if (opts?.idempotencyKey != null) d.idempotency_key = opts.idempotencyKey;
+    const timeoutMs = opts?.idempotencyKey != null ? KEYED_SEND_TIMEOUT_MS : undefined;
+    const data = (await this.request("send_message", d, timeoutMs)) as {
       id: number;
       seq?: number;
       unreadable_mentions?: string[];
