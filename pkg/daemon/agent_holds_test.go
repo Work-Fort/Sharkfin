@@ -532,30 +532,78 @@ func TestFlowWebhookReachesPermittedPeopleOnce(t *testing.T) {
 	send("msg_1", "paused_unconfirmed") // Flow retried it with the same ID
 	send("msg_2", "released")
 
-	// states returns the hold states a connection got before the reply to its version request.
-	states := func(conn *websocket.Conn) []string {
-		require.NoError(t, conn.WriteJSON(map[string]any{"type": "version", "ref": "end"}))
-		require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
-		var out []string
-		for {
-			var env struct {
-				Type string          `json:"type"`
-				Ref  string          `json:"ref"`
-				D    json.RawMessage `json:"d"`
-			}
-			require.NoError(t, conn.ReadJSON(&env))
-			if env.Ref == "end" {
-				return out
-			}
-			if env.Type == "hold.changed" {
-				var h flowv1.Hold
-				require.NoError(t, wire.Unmarshal(env.D, &h))
-				require.Equal(t, "wkr_wi_1", h.GetTarget().GetId())
-				out = append(out, h.GetState())
-			}
+	require.Equal(t, []string{"paused_unconfirmed", "released"}, holdStates(t, kaz))
+	require.Empty(t, holdStates(t, bob))
+	require.Empty(t, holdStates(t, robot))
+}
+
+// holdStates returns the states of the holds a connection got before the reply
+// to its version request.
+func holdStates(t *testing.T, conn *websocket.Conn) []string {
+	t.Helper()
+	require.NoError(t, conn.WriteJSON(map[string]any{"type": "version", "ref": "end"}))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	var out []string
+	for {
+		var env struct {
+			Type string          `json:"type"`
+			Ref  string          `json:"ref"`
+			D    json.RawMessage `json:"d"`
+		}
+		require.NoError(t, conn.ReadJSON(&env))
+		if env.Ref == "end" {
+			return out
+		}
+		if env.Type == "hold.changed" {
+			var h flowv1.Hold
+			require.NoError(t, wire.Unmarshal(env.D, &h))
+			out = append(out, h.GetState())
 		}
 	}
-	require.Equal(t, []string{"paused_unconfirmed", "released"}, states(kaz))
-	require.Empty(t, states(bob))
-	require.Empty(t, states(robot))
+}
+
+// kaz may hold and release agents, but only hears of holds on agents that
+// posted where kaz can read.
+func TestFlowWebhookNeedsAReadableChannel(t *testing.T) {
+	fx := newHoldsFixture(t, withFlow(newFakeFlow(t)))
+	fx.say(t, "secret", false, "worker:wkr_secret")
+	fx.say(t, "secret", false, testHoldTarget) // also posted in #work
+	fx.say(t, "joined", false, "agent:wkr_joined")
+	kaz, err := fx.store.GetIdentityByUsername("kaz")
+	require.NoError(t, err)
+	joined, err := fx.store.GetChannelByName("joined")
+	require.NoError(t, err)
+	require.NoError(t, fx.store.AddChannelMember(joined.ID, kaz.ID))
+	robot, err := fx.store.GetIdentityByUsername("robot")
+	require.NoError(t, err)
+	bob, err := fx.store.GetIdentityByUsername("bob")
+	require.NoError(t, err)
+	dm, err := fx.store.CreateChannel("dm-robot-bob", false, []string{robot.ID, bob.ID}, "dm")
+	require.NoError(t, err)
+	metadata := `{"sender_metadata":{"hold_target":"worker:wkr_dm"}}`
+	_, _, err = fx.store.SendMessage(dm, robot.ID, "working", nil, nil, &metadata)
+	require.NoError(t, err)
+
+	conn := fx.connect(t, "kaz")
+	require.Eventually(t, func() bool { return fx.srv.hub.ClientCount() == 1 }, 5*time.Second, 10*time.Millisecond)
+	for name, tc := range map[string]struct {
+		kind, id string
+		want     []string
+	}{
+		"private channel":            {"worker", "wkr_secret", nil},
+		"someone else's DM":          {"worker", "wkr_dm", nil},
+		"never posted":               {"worker", "wkr_unknown", nil},
+		"same ID, other kind":        {"worker", "wkr_joined", nil},
+		"public channel":             {"worker", "wkr_wi_1", []string{"holding"}},
+		"private channel, as member": {"agent", "wkr_joined", []string{"holding"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hold := testHold("holding", 1)
+			hold.Target.Kind, hold.Target.Id = tc.kind, tc.id
+			rec := httptest.NewRecorder()
+			fx.handler.ServeHTTP(rec, flowEvent(t, "msg_"+tc.kind+tc.id, time.Now(), hold))
+			require.Equal(t, http.StatusNoContent, rec.Code)
+			require.Equal(t, tc.want, holdStates(t, conn))
+		})
+	}
 }

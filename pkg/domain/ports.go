@@ -102,6 +102,10 @@ type ChannelStore interface {
 	SetChannelUUID(id int64, uuid string) error
 	ListChannelsForUser(identityID string) ([]ChannelWithMembership, error)
 	ListAllChannelsWithMembership(identityID string) ([]ChannelWithMembership, error)
+	// ListChannelsByHoldTarget returns the channels and DMs, without their
+	// aliases, that have a message whose sender metadata names target
+	// ("worker:<id>" or "agent:<id>") as its hold_target.
+	ListChannelsByHoldTarget(target string) ([]Channel, error)
 	AddChannelMember(channelID int64, identityID string) error
 	ChannelMemberUsernames(channelID int64) ([]string, error)
 	ChannelMemberIdentities(channelID int64) ([]Identity, error)

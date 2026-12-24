@@ -902,3 +902,26 @@ func (s *Store) ExpireChannelWatches(now time.Time) (int64, error) {
 	}
 	return res.RowsAffected()
 }
+
+// ListChannelsByHoldTarget returns the channels with a message naming target.
+// See domain.ChannelStore.
+func (s *Store) ListChannelsByHoldTarget(target string) ([]domain.Channel, error) {
+	rows, err := s.db.Query(`
+		SELECT `+channelSelectCols+`
+		FROM channels c LEFT JOIN channels p ON c.parent_id = p.id
+		WHERE c.id IN (SELECT channel_id FROM messages WHERE hold_target = $1)
+		ORDER BY c.id`, target)
+	if err != nil {
+		return nil, fmt.Errorf("list channels by hold target: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.Channel
+	for rows.Next() {
+		ch, err := scanChannel(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("scan channel: %w", err)
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
