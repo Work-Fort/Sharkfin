@@ -161,7 +161,9 @@ cursor, and exits 0 — ideal for waking agents from background tasks.
 While running, watch polls its binary on disk (--update-check-interval) and
 handles updates per --on-update (exec by default to reload in place, exit to
 return code 75 after saving the cursor, or ignore), and re-execs on TLS unknown
-authority errors when using system CA roots so OS trust rotations take effect.`,
+authority errors when using system CA roots so OS trust rotations take effect.
+
+` + jsonOutputHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.clientVersion = cmd.Root().Version

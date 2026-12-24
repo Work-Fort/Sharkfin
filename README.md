@@ -467,6 +467,35 @@ When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate ap
 - **Continuous stream:** `sharkfin watch` prints one line per matching notification (or NDJSON with `--format json`) and reconnects with automatic `?since=` replay. No `--channel` flag is needed unless you want an extra client-side glob filter.
 - **One-shot agent wakeup (`--once`):** `sharkfin watch --once --burst 3s` blocks until the first matching notification arrives, drains any burst within `--burst`, saves the resume cursor atomically, and exits `0` so no messages are lost between agent turns.
 
+### JSON lines (`--format json`)
+
+`sharkfin watch --format json` prints one JSON object per line. A message is the server's `workfort.common.v1.Notification` frame, unchanged:
+
+```json
+{"id":"1234","channel":"general","channel_uuid":"7f0c2d52-6a0e-4c0b-9a3e-2f4f1f6f0a11","channel_type":"channel","from":"alice","from_type":"user","title":"New message in #general","body":"Build is green","urgency":"passive","route":"/chat?channel=7f0c2d52-6a0e-4c0b-9a3e-2f4f1f6f0a11&seq=42","sent_at":"2026-12-24T06:00:00Z","metadata":{"seq":42,"attachments":[{"id":"att_1","filename":"shot.png","content_type":"image/png","size_bytes":1024}]},"sound":"default"}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string | Global message ID in decimal (`"1234"`, not a number) |
+| `channel` | string | Channel name |
+| `channel_uuid` | string | Channel ID that survives renames |
+| `channel_type` | string | `channel` or `dm` |
+| `from`, `from_type` | string | Sender's username and type (e.g. `user`, `agent`) |
+| `title` | string | Notification title |
+| `body` | string | Message text |
+| `urgency` | string | `active` or `passive` |
+| `route` | string | Web UI path of the message |
+| `sent_at` | string | RFC 3339 time in UTC |
+| `sound` | string | Notification sound name |
+| `metadata.seq` | number | Message number in the channel (42 in `#general#42`) |
+| `metadata.attachments` | array | Objects with `id`, `filename`, `content_type` (strings) and `size_bytes` (number) |
+| `metadata.a2ui_card_action` | object | Set when a person's card action posted the message |
+
+- Empty fields are left out (a message with only attachments has no `body`), and new ones can be added: ignore fields you don't know.
+- Reactions are a different object, with `"type":"reaction"` and no `id` (see above).
+- Servers before v0.82.0 sent `id` as a number, and `seq` and `attachments` at the top level.
+
 ## Configuration
 
 Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/) paths and can be configured via config file, environment variables, or CLI flags.
