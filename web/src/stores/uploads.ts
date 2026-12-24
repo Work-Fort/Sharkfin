@@ -97,7 +97,7 @@ function isPreviewable(file: File): boolean {
 
 interface UploadStoreOptions {
   media: Pick<MediaStore, 'enabled' | 'hasPermission' | 'maxUploadBytes' | 'maxAttachments'>;
-  sendMessage: (body: string, opts: SendMessageOptions) => Promise<void>;
+  sendMessage: (body: string, opts: SendMessageOptions) => Promise<unknown>;
 }
 
 /** Files waiting to be sent, per channel. Kept in memory only. */

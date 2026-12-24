@@ -8,6 +8,7 @@ import { Match, Show, Switch, createEffect, createSignal, onCleanup, onSettled }
 import { render } from '@solidjs/web';
 import { ChannelSidebar } from './components/sidebar';
 import { SharkfinChat } from './components/chat';
+import { OfflineStart } from './components/pending-messages';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
@@ -34,6 +35,7 @@ import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { domEvent, voidEvents } from './lib/void-events';
 import { loadLastChannel, saveLastChannel } from './lib/last-channel';
 import { navEntryFromUrl } from './lib/nav-history';
+import { getOutbox } from './stores/outbox';
 
 export { buildLoginUrl };
 
@@ -68,6 +70,7 @@ type BootPhase =
   | { state: 'checking' }
   | { state: 'unauthenticated' }
   | { state: 'error'; message: string }
+  | { state: 'offline' }
   | { state: 'ready'; identity: SessionIdentity };
 
 function StandaloneWorkspace(props: { identity: SessionIdentity }) {
@@ -499,12 +502,16 @@ function StandaloneApp() {
     return p.state === 'ready' ? p : undefined;
   };
 
-  async function bootstrap() {
-    setPhase({ state: 'checking' });
+  async function bootstrap(quiet = false) {
+    if (!quiet) setPhase({ state: 'checking' });
     try {
       const res = await fetch('/api/v1/auth/session', { credentials: 'same-origin' });
       if (res.status === 401) {
         setPhase({ state: 'unauthenticated' });
+        return;
+      }
+      if (res.status >= 502 && res.status <= 504) {
+        setPhase({ state: 'offline' });
         return;
       }
       if (!res.ok) {
@@ -516,9 +523,21 @@ function StandaloneApp() {
         setPhase({ state: 'unauthenticated' });
         return;
       }
-      await initApp();
+      getOutbox().setUser(data.identity.username);
+      try {
+        await initApp();
+      } catch {
+        // Signed in, so it is the connection.
+        setPhase({ state: 'offline' });
+        return;
+      }
       setPhase({ state: 'ready', identity: data.identity });
     } catch (err) {
+      if (err instanceof TypeError) {
+        // How fetch reports a network failure.
+        setPhase({ state: 'offline' });
+        return;
+      }
       setPhase({
         state: 'error',
         message: err instanceof Error ? err.message : 'Unable to connect to Sharkfin.',
@@ -538,6 +557,11 @@ function StandaloneApp() {
             <void-spinner size="lg" />
             <span class="sf-muted">Connecting to Sharkfin...</span>
           </void-stack>
+        </div>
+      </Match>
+      <Match when={phase().state === 'offline'}>
+        <div class="sf-standalone">
+          <OfflineStart retry={() => bootstrap(true)} />
         </div>
       </Match>
       <Match when={phase().state === 'unauthenticated'}>

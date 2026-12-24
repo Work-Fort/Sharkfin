@@ -255,7 +255,7 @@ A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-han
 
 `POST /api/v1/channels/{channel}/messages` takes `body` plus optional `metadata`, `thread_id` and `attachment_ids`, and returns `201` with the message's `id`, `seq` and `sent_at`. Two more optional fields help integrations that retry or that post untrusted text:
 
-- **`idempotency_key`** (string, 1-255 bytes): unique per sender. Repeating a key in the same channel returns the original message with `200` instead of `201`, and nothing is stored, broadcast or notified again, even if the rest of the request differs. Reusing a key in a different channel returns `409`. Access checks still apply to repeats.
+- **`idempotency_key`** (string, 1-255 bytes): unique per sender. Repeating a key in the same channel returns the original message with `200` instead of `201`, and nothing is stored, broadcast or notified again, even if the rest of the request differs. Reusing a key in a different channel returns `409`. Access checks still apply to repeats. WebSocket `send_message` takes it too.
 - **`mentions`** (array of strings): notifies only these usernames, role handles or mention groups, with or without a leading `@`. The body is not parsed for mentions, so `@all` or `@someone` in it is plain text, and `[]` notifies nobody. This controls mentions only: channel members watching at `all` still receive the message. `all` is rejected with `400`. Names that match nobody are listed in `unresolved_mentions` and the message is still delivered. Omit the field to parse mentions from the body.
 
 ```json

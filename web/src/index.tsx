@@ -5,7 +5,7 @@ import { ChannelSidebar } from './components/sidebar';
 import { CreateChannelDialog } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
-import { getStores, loading, setCurrentUsername } from './stores';
+import { connectionState, getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
 import { Show, createEffect, createSignal, onSettled } from 'solid-js';
@@ -21,6 +21,10 @@ import { acquireSoundListener } from './lib/sound-listener';
 function useMfUsername() {
   onSettled(() => {
     void ensureSessionIdentity();
+  });
+  // Opened without a network, the first try failed: queued messages wait for the name.
+  createEffect(connectionState, (state) => {
+    if (state === 'connected') void ensureSessionIdentity();
   });
   return sessionUsername;
 }

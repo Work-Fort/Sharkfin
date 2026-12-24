@@ -143,6 +143,8 @@ export interface SendMessageOptions {
   channel?: string;
   /** Finished uploads to attach, in order. */
   attachmentIds?: string[];
+  /** Makes sending the message again safe. */
+  idempotencyKey?: string;
 }
 
 const SEND_BROADCAST_FALLBACK_MS = 150;
@@ -411,14 +413,18 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  /** Sends to `opts.channel`, or else the active channel. The body may be empty only with attachments. */
-  async function sendMessage(body: string, opts?: SendMessageOptions): Promise<void> {
+  /** Sends to `opts.channel`, or else the active channel, and returns the message's ID. The body may be empty only with attachments. */
+  async function sendMessage(body: string, opts?: SendMessageOptions): Promise<number | undefined> {
     const ch = opts?.channel ?? activeChannel();
-    if (!ch) return;
+    if (!ch) return undefined;
     const attachmentIds = opts?.attachmentIds ?? [];
     if (!body.trim() && attachmentIds.length === 0) throw new Error('A message needs text or an attachment.');
-    const { id: msgId, unreadableMentions: unreadable } = await (attachmentIds.length > 0
-      ? client.sendMessageResult(ch, body, { attachmentIds })
+    const sendOpts = {
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+    };
+    const { id: msgId, unreadableMentions: unreadable } = await (Object.keys(sendOpts).length > 0
+      ? client.sendMessageResult(ch, body, sendOpts)
       : client.sendMessageResult(ch, body));
     if (unreadable?.length) setUnreadableMentions((prev) => new Map(prev).set(msgId, unreadable));
     if (typeof msgId === 'number' && !listNow.some((m) => m.id === msgId)) {
@@ -430,6 +436,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       }, SEND_BROADCAST_FALLBACK_MS);
       pendingFallbackTimers.add(timer);
     }
+    return msgId;
   }
 
   function loadAroundMessage(rawTarget: MessageJumpTarget): Promise<boolean> {
