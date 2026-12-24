@@ -218,7 +218,7 @@ To parse the output in a script, use `--format json`, which prints one object pe
 
 - `id` is the global message ID as a **decimal string**. The channel's message number is `metadata.seq` (a number), not a top-level field.
 - `metadata.attachments` is an array of objects with `id`, `filename`, `content_type` (strings) and `size_bytes` (number).
-- The other fields are strings. `channel_type` is `channel` or `dm`, `urgency` is `active` or `passive`, and `sent_at` is an RFC 3339 time in UTC.
+- The other fields are strings. `channel_type` is `channel` or `dm`, `urgency` is `critical`, `active` or `passive`, and `sent_at` is an RFC 3339 time in UTC.
 - Empty fields are left out, and new ones can be added: ignore fields you don't know.
 - A reaction is a different object, with `"type":"reaction"` and no `id`.
 

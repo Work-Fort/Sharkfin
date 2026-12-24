@@ -485,7 +485,7 @@ When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate ap
 | `from`, `from_type` | string | Sender's username and type (e.g. `user`, `agent`) |
 | `title` | string | Notification title |
 | `body` | string | Message text |
-| `urgency` | string | `active` or `passive` |
+| `urgency` | string | `critical`, `active` or `passive` |
 | `route` | string | Web UI path of the message |
 | `sent_at` | string | RFC 3339 time in UTC |
 | `sound` | string | Notification sound name |

@@ -17,7 +17,7 @@ const jsonOutputHelp = `JSON output (--format json) is one object per line. For 
   from_type     string  sender's type, e.g. "user" or "agent"
   title         string  notification title
   body          string  message text
-  urgency       string  "active" or "passive"
+  urgency       string  "critical", "active" or "passive"
   route         string  web UI path of the message
   sent_at       string  RFC 3339 time in UTC
   sound         string  notification sound name
