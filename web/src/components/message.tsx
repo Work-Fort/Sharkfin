@@ -26,6 +26,7 @@ import { isBotType } from '../lib/identity-type';
 import { QUICK_REACTIONS } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
 import { MessageAttachments, type RefreshLink } from './attachments';
+import type { AttachmentShares } from '../stores/attachment-shares';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
 import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
@@ -106,6 +107,7 @@ interface MessageProps {
   body: string;
   attachments?: Attachment[];
   refreshLink?: RefreshLink;
+  shares?: AttachmentShares;
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
@@ -621,6 +623,7 @@ export function Message(props: MessageProps) {
             attachments={listedFiles()}
             group={`message-${props.messageId ?? fallbackKey}`}
             refreshLink={props.refreshLink}
+            shares={props.shares}
             sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
             caption={alert() ? undefined : props.body}
             renderText={renderRichText}

@@ -41,6 +41,10 @@ var (
 	// ErrAttachmentUnavailable means an attachment id is unknown, already sent,
 	// owned by someone else, or belongs to a different channel.
 	ErrAttachmentUnavailable = errors.New("attachment not found or not available")
+	// ErrMediaShareExists means the attachment already has an active share link.
+	ErrMediaShareExists = errors.New("attachment already has an active public link")
+	// ErrMediaShareNotFound means no such (active) share link exists.
+	ErrMediaShareNotFound = errors.New("public link not found")
 	// ErrSubChannelDisplayName is returned when setting a sub-channel's display name.
 	ErrSubChannelDisplayName = errors.New("display_name is for top-level channels: a sub-channel's comes from its name")
 	// ErrMaxChannelDepth is returned when nesting a sub-channel below depth 2.
@@ -308,6 +312,7 @@ const (
 	SettingPresenceTimeout     = "presence_timeout"
 	SettingAlertmanagerChannel = "alertmanager_channel"
 	SettingMediaMaxUpload      = "media_max_upload"
+	SettingPublicShareURL      = "public_share_url"
 	// SettingDefaultChannelsMigrated records that the default channel flags were
 	// filled from auto_join_channels and --seed-channels. Since then the flags
 	// decide, and the stored auto_join_channels value is not read any more.
@@ -525,6 +530,30 @@ type Attachment struct {
 	Status             string
 	CreatedAt          time.Time
 	AttachedAt         *time.Time
+}
+
+// Bounds on how long a public share link can live.
+const (
+	MinMediaShareTTL = 5 * time.Minute
+	MaxMediaShareTTL = 90 * 24 * time.Hour
+)
+
+// MediaShareLink is a public, expiring link to an attachment. The row stays
+// after the link expired or was revoked, as a record of who shared what.
+type MediaShareLink struct {
+	Token        string
+	AttachmentID string
+	ChannelID    int64
+	CreatedBy    string // identity ID
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	RevokedAt    *time.Time
+	RevokedBy    string // identity ID, "" while not revoked
+}
+
+// ActiveAt reports whether the link works at now.
+func (l *MediaShareLink) ActiveAt(now time.Time) bool {
+	return l.RevokedAt == nil && l.ExpiresAt.After(now)
 }
 
 // NotificationMessage is a message with channel metadata for notification replay.

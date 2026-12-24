@@ -275,6 +275,7 @@ var validWipeTables = map[string]bool{
 	"channels":                          true,
 	"settings":                          true,
 	"hive_team_snapshot":                true,
+	"media_share_links":                 true,
 	"identity_webhooks":                 true,
 	"sessions":                          true,
 	"identity_notification_preferences": true,
@@ -286,6 +287,7 @@ func (s *Store) WipeAll() error {
 	tables := []string{
 		"mention_group_members",
 		"mention_groups",
+		"media_share_links",
 		"attachments",
 		"message_reactions",
 		"message_mentions",

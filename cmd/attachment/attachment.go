@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package attachment implements `sharkfin attachment url|get`.
+// Package attachment implements `sharkfin attachment url|get|share|share-get|share-revoke`.
 package attachment
 
 import (
@@ -40,6 +40,8 @@ type options struct {
 	clientVersion   string
 	format          string
 	download        bool
+	ttl             string
+	replace         bool
 	output          string
 	force           bool
 	out             io.Writer
@@ -50,7 +52,7 @@ func NewAttachmentCmd() *cobra.Command {
 	var opts options
 	cmd := &cobra.Command{
 		Use:   "attachment",
-		Short: "Fetch message attachments",
+		Short: "Fetch and share message attachments",
 		Long: `Message lines show attachments as tags like
 [📎 shot.png image/png 240KB att_…]. Use the att_ id with these commands.
 Access follows the channel: you can fetch attachments of messages you can read.`,
@@ -91,7 +93,7 @@ Access follows the channel: you can fetch attachments of messages you can read.`
 	getCmd.Flags().StringVarP(&opts.output, "output", "o", "", "Output path, or - for stdout (default: the attachment's filename in the current directory)")
 	getCmd.Flags().BoolVar(&opts.force, "force", false, "Overwrite an existing output file")
 
-	for _, c := range []*cobra.Command{urlCmd, getCmd} {
+	for _, c := range append([]*cobra.Command{urlCmd, getCmd}, shareCmds(&opts, prep)...) {
 		f := c.Flags()
 		f.StringVar(&opts.credentialsFile, "credentials-file", "", "Path to credentials file containing Bearer key/token (defaults to $XDG_CONFIG_HOME/sharkfin/credentials)")
 		f.StringVar(&opts.token, "token", "", "Bearer token")

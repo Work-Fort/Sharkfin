@@ -298,6 +298,24 @@ export interface AttachmentUrl {
   urlExpiresAt: string;
 }
 
+/** A public link to an attachment: anyone who has it can fetch the file until it expires or is revoked. */
+export interface AttachmentShareLink {
+  token: string;
+  url: string;
+  /** ISO 8601 UTC. */
+  expiresAt: string;
+  /** ISO 8601 UTC. */
+  createdAt: string;
+}
+
+/** An attachment's public link as the current user sees it. */
+export interface AttachmentShare {
+  /** Whether you may create, replace and revoke the link. */
+  canShare: boolean;
+  /** The active link, or null. */
+  link: AttachmentShareLink | null;
+}
+
 /** Disposition for attachmentUrls(); "inline" is downgraded server-side for non-inline types. */
 export type AttachmentDisposition = "inline" | "attachment";
 

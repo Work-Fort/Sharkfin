@@ -7,6 +7,7 @@ import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
 import { imageSize } from '../lib/image-size';
+import type { AttachmentShares } from '../stores/attachment-shares';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
@@ -54,6 +55,7 @@ interface MessageAreaProps {
   onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
   currentUserType?: string;
   refreshLink?: RefreshLink;
+  shares?: AttachmentShares;
   readCursors?: ReadCursor[];
   currentUsername?: string;
   highlightMessageId?: number | null;
@@ -891,6 +893,7 @@ export function MessageArea(props: MessageAreaProps) {
                     body={row().body}
                     attachments={row().attachments}
                     refreshLink={props.refreshLink}
+                    shares={props.shares}
                     sentAt={row().sentAt}
                     continuation={isContinuation()}
                     mentions={row().mentions}

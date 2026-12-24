@@ -106,7 +106,7 @@ func (p *Policy) hasOwnGrant(caller Person) bool {
 		if r.Channel == "*" && slices.Contains(r.Read, "*") {
 			return true
 		}
-		principals = slices.Concat(principals, r.Read, r.Write, r.Manage)
+		principals = slices.Concat(principals, r.Read, r.Write, r.Share, r.Manage)
 	}
 	if p.PublicChannels != nil {
 		principals = slices.Concat(principals, p.PublicChannels.Read, p.PublicChannels.Write)

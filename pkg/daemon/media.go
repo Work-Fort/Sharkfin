@@ -54,6 +54,9 @@ type MediaConfig struct {
 	// S3Proxy streams objects through sharkfind's signed /media route even
 	// when the store can presign direct URLs (e.g. browsers can't reach S3).
 	S3Proxy bool
+	// PublicShareURL is the base of public share links while the
+	// public_share_url setting is empty ("" = the request's own origin).
+	PublicShareURL string
 	// TempDir holds uploads while they are hashed and sniffed ("" = os.TempDir()).
 	TempDir string
 }
@@ -797,8 +800,6 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serveTimeout(a.SizeBytes)))
-
 	// The signed disposition can only make serving stricter, never inline a
 	// type outside the allowlist.
 	disp = normalizeDisposition(a.ContentType, disp)
@@ -806,13 +807,20 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 	if remaining < 0 {
 		remaining = 0
 	}
+	m.serveBlob(w, r, a, disp, fmt.Sprintf("private, max-age=%d", int(remaining/time.Second)))
+}
+
+// serveBlob streams an attachment the caller was allowed to fetch, with Range
+// support on every backend. disp must come from normalizeDisposition.
+func (m *MediaService) serveBlob(w http.ResponseWriter, r *http.Request, a *domain.Attachment, disp, cacheControl string) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serveTimeout(a.SizeBytes)))
 	hdr := w.Header()
 	hdr.Set("Content-Type", a.ContentType)
 	hdr.Set("Content-Disposition", media.ContentDisposition(disp, a.Filename))
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	hdr.Set("Referrer-Policy", "no-referrer")
-	hdr.Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(remaining/time.Second)))
+	hdr.Set("Cache-Control", cacheControl)
 	hdr.Set("Accept-Ranges", "bytes")
 
 	// Prefer a seekable stream: net/http then handles Range and conditional
