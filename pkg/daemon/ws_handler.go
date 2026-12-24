@@ -568,7 +568,6 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 
 func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
 	var d sharkfinv1.CreateChannelRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -593,7 +592,6 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.RenameChannelRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -608,7 +606,6 @@ func (h *WSHandler) handleWSChannelRename(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSChannelSetVisibility(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.SetChannelVisibilityRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -665,7 +662,6 @@ func (h *WSHandler) handleWSChannelMove(sendCh chan<- []byte, ref string, rawD j
 
 func (h *WSHandler) handleWSChannelArchive(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, archived bool) {
 	var d sharkfinv1.ArchiveChannelRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -680,7 +676,6 @@ func (h *WSHandler) handleWSChannelArchive(sendCh chan<- []byte, ref string, raw
 
 func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, callerID string) {
 	var d sharkfinv1.InviteToChannelRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -730,7 +725,6 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 
 func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d sharkfinv1.JoinChannelRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -945,7 +939,6 @@ func (h *WSHandler) handleWSAttachmentURLs(sendCh chan<- []byte, ref string, raw
 		return
 	}
 	var d sharkfinv1.CreateAttachmentUrlsRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -968,7 +961,6 @@ func (h *WSHandler) handles() *handleService {
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d sharkfinv1.ListMessagesRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1188,7 +1180,6 @@ func (h *WSHandler) handleWSDMList(sendCh chan<- []byte, ref string, identityID 
 
 func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, identityID string) {
 	var d sharkfinv1.OpenDirectMessageRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1218,7 +1209,6 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 
 func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, senderType, identityID string) {
 	var d sharkfinv1.MarkReadRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1259,7 +1249,6 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 
 func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d sharkfinv1.ListReadCursorsRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1296,7 +1285,6 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 
 func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.SetServerSettingRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1335,7 +1323,6 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 		return
 	}
 	var d sharkfinv1.MentionGroupRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1362,7 +1349,6 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 
 func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d sharkfinv1.MentionGroupRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1390,7 +1376,6 @@ func (h *WSHandler) handleWSMentionGroupDelete(sendCh chan<- []byte, ref string,
 
 func (h *WSHandler) handleWSMentionGroupGet(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
 	var d sharkfinv1.MentionGroupRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1429,7 +1414,6 @@ func (h *WSHandler) handleWSMentionGroupList(sendCh chan<- []byte, ref string, c
 
 func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d sharkfinv1.MentionGroupMemberRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1466,7 +1450,6 @@ func (h *WSHandler) handleWSMentionGroupAddMember(sendCh chan<- []byte, ref stri
 
 func (h *WSHandler) handleWSMentionGroupRemoveMember(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
 	var d sharkfinv1.MentionGroupMemberRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1546,7 +1529,6 @@ func writeWSJSON(conn *websocket.Conn, v interface{}) error {
 
 func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string, mode string) {
 	var d sharkfinv1.ReactToMessageRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1575,7 +1557,6 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 
 func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
 	var d sharkfinv1.ListReactionsRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
@@ -1600,7 +1581,6 @@ func (h *WSHandler) handleWSReactionList(sendCh chan<- []byte, ref string, rawD 
 
 func (h *WSHandler) handleWSHandleMutate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, op string) {
 	var d sharkfinv1.ChangeHandleHolderRequest
-
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
