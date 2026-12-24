@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flush } from 'solid-js';
-import { touchInput, watchTouchInput } from '../../src/lib/touch-input';
+import { mouseInput, touchInput, watchTouchInput } from '../../src/lib/touch-input';
 
 describe('touchInput', () => {
   let stop: () => void;
@@ -31,6 +31,18 @@ describe('touchInput', () => {
     expect(after('pointermove', 'mouse', 10)).toBe(true);
     expect(after('pointermove', 'mouse', 10)).toBe(true);
     expect(after('pointermove', 'mouse', 14)).toBe(false);
+  });
+
+  it('knows whether the mouse was used after the last key', () => {
+    after('pointerdown', 'mouse', 10);
+    expect(mouseInput()).toBe(true);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    flush();
+    expect(mouseInput()).toBe(false);
+    after('pointermove', 'mouse', 10);
+    expect(mouseInput()).toBe(false);
+    after('pointermove', 'mouse', 40);
+    expect(mouseInput()).toBe(true);
   });
 
   it('takes Tab for a keyboard, and stops when no one needs it', () => {
