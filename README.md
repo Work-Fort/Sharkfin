@@ -584,8 +584,10 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
 
   ```bash
   export SHARKFIN_DB="$(sharkfin-build-pg)"
-  mise run e2e
+  E2E_SHARD=1 E2E_SHARDS=3 mise run e2e   # then shards 2 and 3
   ```
+
+  Run the e2e tests in shards on PostgreSQL, as CI does: all of them in one run can pass the 240-second limit.
 
 The files are in `ci/build-image/`. The `Build Image` workflow rebuilds the image when the tools, lockfiles or those files change, and on demand. It pushes from `master` only, after `ci/build-image/smoke.sh` has passed in the new image.
 
