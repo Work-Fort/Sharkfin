@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, createRoot, onCleanup } from 'solid-js';
+import { createEffect, createSignal, createRoot, onCleanup } from 'solid-js';
 import { resetDeepLinkGuard } from '../lib/deeplink-guard';
 import { resetCaretMemory } from '../lib/caret-memory';
 import { getClient } from '../client';
@@ -16,7 +16,8 @@ import { createFeedStore } from './feed';
 import { createMediaStore } from './media';
 import { createUploadStore } from './uploads';
 import { createAttachmentLinks } from './attachment-links';
-import { resetSessionIdentity } from '../lib/session-identity';
+import { getOutbox, resetOutbox } from './outbox';
+import { fetchSessionUsername, resetSessionIdentity } from '../lib/session-identity';
 import { resetSoundListener } from '../lib/sound-listener';
 
 const [connectionState, setConnectionState] = createSignal<'connecting' | 'connected' | 'disconnected'>('connecting');
@@ -94,10 +95,16 @@ function createStores() {
     messages.applyAttachmentUrls(urls);
     feed.applyAttachmentUrls(urls);
   });
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks };
+  const outbox = getOutbox();
+  outbox.setWhoami(fetchSessionUsername);
+  outbox.setDeliver((channel, body, idempotencyKey) => messages.sendMessage(body, { channel, idempotencyKey }));
+  outbox.setConnected(connectionState() === 'connected');
+  // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
+  createEffect(currentUsername, (name) => outbox.setUser(name));
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, outbox };
 }
 
-function refreshAll(): void {
+function refreshAll(messagesAfter?: Promise<unknown>): void {
   if (!_stores) return;
   _lastRefreshAt = Date.now();
   const stores = _stores;
@@ -123,7 +130,9 @@ function refreshAll(): void {
     })
     .catch(() => {});
   client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
-  stores.messages.refresh({ preserveDetached: true }).catch(() => {});
+  const refreshMessages = () => stores.messages.refresh({ preserveDetached: true }).catch(() => {});
+  if (messagesAfter) void messagesAfter.then(refreshMessages);
+  else void refreshMessages();
   stores.readCursors.refresh().catch(() => {});
   if (stores.channels.activeView() === 'feed') void stores.feed.refresh();
 
@@ -150,6 +159,7 @@ export async function initApp(): Promise<void> {
 
     const onDisconnect = () => {
       setConnectionState('disconnected');
+      getOutbox().setConnected(false);
       if (_reconnectDebounce) {
         clearTimeout(_reconnectDebounce);
         _reconnectDebounce = null;
@@ -164,7 +174,12 @@ export async function initApp(): Promise<void> {
         setDisconnected(false);
         _reconnectDebounce = null;
       }, 500);
-      refreshAll();
+      const outbox = getOutbox();
+      outbox.setConnected(true);
+      // A queued message the server already has must leave the outbox before history shows it.
+      const unconfirmed = outbox.hasUnconfirmed();
+      const flushed = outbox.flush();
+      refreshAll(unconfirmed ? Promise.race([flushed, new Promise((r) => setTimeout(r, 2000))]) : undefined);
     };
 
     client.on('disconnect', onDisconnect);
@@ -252,4 +267,5 @@ export function resetStores(): void {
   resetDeepLinkGuard();
   resetCaretMemory();
   resetTeamSections();
+  resetOutbox();
 }

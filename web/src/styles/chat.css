@@ -846,6 +846,39 @@ void-list-item.sf-channel-item--child {
   color: var(--void-color-text-muted);
   overflow-wrap: anywhere;
 }
+/* Your messages the server doesn't have yet. */
+.sf-pending {
+  margin-top: var(--void-space-sm);
+}
+.sf-pending .sf-msg__text {
+  opacity: 0.7;
+}
+.sf-pending__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-xs);
+  padding-inline-start: calc(var(--sf-msg-gutter) + var(--void-space-sm));
+}
+/* A server's reason can be long: wrap it rather than widen the list. */
+.sf-pending__status {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sf-offline {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.sf-offline__list {
+  --sf-msg-gutter: 0px;
+}
+.sf-offline__body {
+  white-space: pre-wrap;
+}
 .sf-msg__react-icon {
   width: 0.875rem;
   height: 0.875rem;

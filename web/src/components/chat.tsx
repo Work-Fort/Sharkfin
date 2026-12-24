@@ -24,6 +24,9 @@ import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { CommandCardRow } from './command-card';
 import { getCommandStore } from '../stores/commands';
+import { OfflineStart } from './pending-messages';
+import { connectionProblem } from '../lib/session-identity';
+import type { Outbox } from '../stores/outbox';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { ChannelDefaultDialog } from './channel-default-dialog';
@@ -47,6 +50,7 @@ interface SharkfinChatProps {
 
 export function SharkfinChat(props: SharkfinChatProps) {
   const [initFailed, setInitFailed] = createSignal(false);
+  const [offline, setOffline] = createSignal(false);
   let stopIdle: (() => void) | undefined;
 
   function startIdleDetection() {
@@ -71,10 +75,21 @@ export function SharkfinChat(props: SharkfinChatProps) {
     return () => leaveChatView();
   });
 
+  async function start() {
+    try {
+      await initApp();
+      setOffline(false);
+      setInitFailed(false);
+      startIdleDetection();
+    } catch {
+      const problem = await connectionProblem().catch(() => 'signed-out');
+      setOffline(problem === 'offline');
+      setInitFailed(problem !== 'offline');
+    }
+  }
+
   onSettled(() => {
-    initApp()
-      .then(() => startIdleDetection())
-      .catch(() => setInitFailed(true));
+    void start();
   });
 
   // Retry when connected flips to true after auth failure.
@@ -83,13 +98,15 @@ export function SharkfinChat(props: SharkfinChatProps) {
     (retry) => {
       if (!retry) return;
       setInitFailed(false);
-      initApp()
-        .then(() => {
-          startIdleDetection();
-        })
-        .catch(() => setInitFailed(true));
+      void start();
     },
   );
+
+  const queuedNote = () => {
+    const outbox = (getStores() as { outbox?: Outbox }).outbox;
+    const n = outbox?.items().filter((i) => i.status === 'queued').length ?? 0;
+    return n === 0 ? '' : ` ${n === 1 ? '1 message' : `${n} messages`} will be sent then.`;
+  };
 
   return (
     <div class="sf-main">
@@ -98,7 +115,10 @@ export function SharkfinChat(props: SharkfinChatProps) {
           <void-banner-description>Sign in to use Chat</void-banner-description>
         </void-banner>
       </Show>
-      <Show when={!initFailed() && loading()}>
+      <Show when={offline() && loading()}>
+        <OfflineStart retry={start} />
+      </Show>
+      <Show when={!initFailed() && !offline() && loading()}>
         <div class="sf-loading">
           <void-stack gap="inside">
             <void-skeleton shape="text" />
@@ -110,7 +130,7 @@ export function SharkfinChat(props: SharkfinChatProps) {
       <Show when={!initFailed() && !loading() && connectionState() !== 'connecting'}>
         <Show when={disconnected()}>
           <void-banner color="warning">
-            <void-banner-description>Connection lost. Reconnecting…</void-banner-description>
+            <void-banner-description>Connection lost. Reconnecting…{queuedNote()}</void-banner-description>
           </void-banner>
         </Show>
         <ChatContent route={props.route} username={props.username} />
@@ -140,6 +160,7 @@ function matchesRef(m: { id?: number; seq?: number }, ref: MessageRef): boolean 
 function ChatContent(props: { route?: string; username?: string }) {
   const stores = getStores();
   const { channels, messages, users, permissions, uploads } = stores;
+  const outbox = (stores as { outbox?: Outbox }).outbox;
   const unreadStore = (stores as {
     unread?: {
       unreads?: () => import('@workfort/sharkfin-client').UnreadCount[];
@@ -434,6 +455,18 @@ function ChatContent(props: { route?: string; username?: string }) {
     commandStore.setSender((channel, body, metadata) => getClient().sendMessageResult(channel, body, { metadata }));
     return commandStore.watchCommands();
   });
+  /** Your unsent messages here. A delivered one goes in the same update that shows the real message. */
+  const pendingMessages = createMemo(() => {
+    const active = channels.activeChannel();
+    const all = outbox?.items() ?? [];
+    if (all.length === 0) return all;
+    return all.filter(
+      (i) =>
+        (i.channel === active || resolveChannelRef(i.channel) === active) &&
+        !(i.sentId !== undefined && messages.messages().some((m) => m.id === i.sentId)),
+    );
+  });
+
   const commandCards = () => commandStore.cardsFor(channels.activeChannel());
 
   async function handleCommand(name: string, args: string, share: boolean) {
@@ -993,8 +1026,15 @@ function ChatContent(props: { route?: string; username?: string }) {
     setSendScrollSeq((n) => n + 1);
     // Fixed now: the user may switch channel while this is in flight.
     const channel = channels.activeChannel();
+    const hasFiles = (uploads.items?.(channel).length ?? 0) > 0;
+    if (outbox && hasFiles && connectionState() !== 'connected') {
+      restoreDraft(channel, body);
+      setSendError("You're offline, and messages with files can't wait to be sent. Your text and files are still here: send them once you're connected.");
+      return;
+    }
     try {
-      await uploads.send(channel, body);
+      if (outbox && !hasFiles) await outbox.send(channel, body);
+      else await uploads.send(channel, body);
       setSendScrollSeq((n) => n + 1);
     } catch (err) {
       restoreDraft(channel, body);
@@ -1077,6 +1117,9 @@ function ChatContent(props: { route?: string; username?: string }) {
                 unreadableMentions={messages.unreadableMentions?.()}
                 ephemeral={commandCards()}
                 renderEphemeral={renderCommandCard}
+                pending={pendingMessages()}
+                onCancelPending={outbox?.cancel}
+                onRetryPending={outbox?.retry}
                 knownUsers={knownUsers()}
                 usersByName={usersByName()}
                 handlesBySlug={handlesBySlug()}

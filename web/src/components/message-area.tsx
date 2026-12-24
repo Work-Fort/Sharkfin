@@ -10,12 +10,14 @@ import { imageSize } from '../lib/image-size';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
+import { PendingMessages } from './pending-messages';
 import { watchLongPress } from '../lib/long-press';
 import { mouseInput, touchInput, watchTouchInput } from '../lib/touch-input';
 import { voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
 import { holdTargetOf } from '../lib/holds';
 import type { HoldStore } from '../stores/holds';
+import type { OutboxItem } from '../stores/outbox';
 
 /** Something shown among the messages that isn't one (a command card only you see), by time. */
 export interface EphemeralRow {
@@ -74,6 +76,10 @@ interface MessageAreaProps {
   ephemeral?: readonly EphemeralRow[];
   /** Renders an ephemeral row by ID (rows stay mounted while their content changes). */
   renderEphemeral?: (id: string) => JSX.Element;
+  /** Your messages waiting to be sent here, shown after all others. */
+  pending?: readonly OutboxItem[];
+  onCancelPending?: (id: string) => void;
+  onRetryPending?: (id: string) => void;
 }
 
 const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
@@ -929,6 +935,29 @@ export function MessageArea(props: MessageAreaProps) {
               );
             }}
           </For>
+          <PendingMessages
+            items={props.pending ?? []}
+            onCancel={(id) => props.onCancelPending?.(id)}
+            onRetry={(id) => props.onRetryPending?.(id)}
+            renderMessage={(item) => (
+              <Message
+                channel={props.channel}
+                from={props.currentUsername ?? ''}
+                fromType={props.currentUserType}
+                sender={props.usersByName?.get(props.currentUsername ?? '')}
+                body={item.body}
+                sentAt={item.createdAt}
+                isDM={props.isDM}
+                knownUsers={props.knownUsers}
+                usersByName={props.usersByName}
+                handlesBySlug={props.handlesBySlug}
+                knownChannels={props.knownChannels}
+                channelAliases={props.channelAliases}
+                onSelectChannel={props.onSelectChannel}
+                onNavigateDeepLink={props.onNavigateDeepLink}
+              />
+            )}
+          />
         </div>
       </div>
       <Show when={showJumpLatest() || props.detachedFromTail}>
