@@ -54,6 +54,17 @@ func TestCreateChannelWithDisplayName(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), "display_name")
 }
 
+func TestCreateChannelDisplayNameWrongType(t *testing.T) {
+	e := newDisplayNameEnv(t)
+	for _, bad := range []string{`3`, `true`, `["Fresh"]`, `{"text":"Fresh"}`} {
+		rec := e.do(http.MethodPost, "alice", "/api/v1/channels", `{"name":"fresh","public":true,"display_name":`+bad+`}`)
+		require.Equal(t, http.StatusBadRequest, rec.Code, bad)
+		require.Contains(t, rec.Body.String(), `"display_name" has the wrong type`, bad)
+		_, err := e.store.GetChannelByName("fresh")
+		require.ErrorIs(t, err, domain.ErrChannelNotFound, bad)
+	}
+}
+
 func TestEditAndClearChannelDisplayName(t *testing.T) {
 	e := newDisplayNameEnv(t)
 	id := e.create("tangledcubed", true)

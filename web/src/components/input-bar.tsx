@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
@@ -121,7 +121,9 @@ export function InputBar(props: InputBarProps) {
   const commandsEnabled = () => Boolean(props.onCommand && getCommandBridge());
   const [dismissedKey, setDismissedKey] = createSignal('');
   let lastSelection: { start: number; end: number } | null = null;
-  let lastHandledInsertSeq = 0;
+  // The chat keeps the last request after it is handled. A composer mounted later (back from the Latest feed or a
+  // channel without one) must not put it in again (#sharkfin#2499).
+  let lastHandledInsertSeq = untrack(() => props.insertRequest?.seq ?? 0);
   /** isTouchInput() as of the last write, for imperative code (a signal read lags a write, and tracks). */
   let touchInput = detectTouchPrimary();
   const [isTouchInput, setIsTouchInput] = createSignal(touchInput);

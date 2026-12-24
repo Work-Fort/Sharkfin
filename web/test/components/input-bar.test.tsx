@@ -381,6 +381,19 @@ describe('InputBar', () => {
     expect(compose.value).toBe('');
   });
 
+  it('ignores an insert request made before it was mounted, and takes the next one', async () => {
+    resetDrafts();
+    const [insertReq, setInsertReq] = createSignal({ text: '@bob #general#1', seq: 1 });
+    const el = renderInto(() => <InputBar channel="general" insertRequest={insertReq()} onSend={() => {}} />);
+    const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+    await Promise.resolve();
+    expect(compose.value ?? '').toBe('');
+
+    setInsertReq({ text: '@bob #general#2', seq: 2 });
+    await Promise.resolve();
+    expect(compose.value).toBe('@bob #general#2 ');
+  });
+
   it('inserts message reference at remembered cursor without clearing draft and converts pasted local permalinks', async () => {
     resetDrafts();
     const [insertReq, setInsertReq] = createSignal<{ text: string; seq: number } | null>(null);

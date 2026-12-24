@@ -477,6 +477,7 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Hive poll interval | `--hive-poll-interval` | `SHARKFIN_HIVE_POLL_INTERVAL` | `30s` |
 | Webhook CA bundle | `--webhook-ca-cert` | `SHARKFIN_WEBHOOK_CA_CERT` | system roots |
 | Webhook client cert/key (mTLS) | `--webhook-client-cert` / `--webhook-client-key` | `SHARKFIN_WEBHOOK_CLIENT_CERT` / `_KEY` | — |
+| Daemon log destination (`stderr`, `file` or `both`) | `--log-output` | `SHARKFIN_LOG_OUTPUT` | `both` |
 | Prometheus `/metrics` listen address (off when empty) | `--metrics-addr` | `SHARKFIN_METRICS_ADDR` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |
 | mTLS server cert/key | `--mtls-cert` / `--mtls-key` | `SHARKFIN_MTLS_CERT` / `_KEY` | — |
@@ -484,8 +485,9 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 
 Config file: `$XDG_CONFIG_HOME/sharkfin/config.yaml`
 
-## Health & Metrics
+## Logs, Health & Metrics
 
+- **Logs**: `sharkfin daemon` writes JSON log lines to stderr (so `docker logs` and journald show them) and to `$XDG_STATE_HOME/sharkfin/debug.log`. `--log-output stderr` turns the file off and `--log-output file` keeps the log out of stderr. `--log-level` applies to both. The file is not rotated. Other commands ignore `--log-output` and log only to the file, so their output stays clean.
 - **`GET /ui/health`**: the static `workfort.common.v1.ServiceManifest` for Pylon/Scope service discovery (unchanged).
 - **`GET /v1/health`** (unauthenticated, main and mTLS listeners): JSON readiness report `{"status","version","checks"}` with `200` (`ok`), `218` (`degraded`) or `503` (`unhealthy`). Checks: `database` (bounded 2s ping; failure is `unhealthy`), `websocket` (hub liveness and connection count), `hive` (only with `--hive-url`; `degraded` when the latest sync failed or the team list is stale) and `notifications` (`degraded` for 5 minutes after a failed webhook delivery). Hive and notification problems never return `503`.
 - **`GET /metrics`** (only with `--metrics-addr`): a separate plain-HTTP listener that serves nothing else, so it can be bound to loopback/VPN addresses only. Exposes Go and process metrics plus `sharkfin_build_info`, `sharkfin_database_up`, `sharkfin_database_ping_duration_seconds`, `sharkfin_health_status{status}`, `sharkfin_ws_connections{type}`, `sharkfin_presence_connections`, `sharkfin_messages_total{transport}`, `sharkfin_ws_send_drops_total` and `sharkfin_notification_errors_total{sink}`. Database and health gauges are evaluated on every scrape.

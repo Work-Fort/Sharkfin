@@ -331,6 +331,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-client-cert", "", "Client certificate PEM path for outbound webhooks (mTLS; reloaded when it changes)"},
 		{"webhook-client-key", "", "Client private key PEM path for outbound webhooks (required with --webhook-client-cert)"},
 		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
+		{"log-output", LogOutputBoth, "Where the daemon writes its log: stderr, file ($XDG_STATE_HOME/sharkfin/debug.log) or both"},
 		{"metrics-addr", "", "Listen address for a separate plain-HTTP Prometheus /metrics listener (e.g. 127.0.0.1:9464); off when empty"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
