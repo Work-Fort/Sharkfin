@@ -10,6 +10,9 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/Work-Fort/sharkfin/pkg/a2uicard"
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -17,29 +20,32 @@ import (
 
 // cardUpdateRequest is an agent's update of a card it sent.
 type cardUpdateRequest struct {
-	MessageID int64  `json:"message_id"`
-	Channel   string `json:"channel"`
-	Seq       int64  `json:"seq"`
+	MessageID int64
+	Channel   string
+	Seq       int64
 	// A2UI holds updateComponents, updateDataModel and deleteSurface
 	// messages (a JSON array, or a string holding it) for the card's surface.
-	A2UI json.RawMessage `json:"a2ui"`
+	A2UI json.RawMessage
 	// ExpectedRevision, when set, refuses the update with 409 unless it is
 	// the card's latest revision (a lost update).
-	ExpectedRevision int `json:"expected_revision,omitempty"`
+	ExpectedRevision int
 }
 
 // cardUpdateResult answers an update.
 type cardUpdateResult struct {
-	MessageID int64     `json:"message_id"`
-	Seq       int64     `json:"seq"`
-	Channel   string    `json:"channel"`
-	Revision  int       `json:"revision"`
-	Closed    bool      `json:"closed,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"`
-	// RendererFunctionResponse answers a callRendererFunction (the update was
-	// that call alone): the spec's message, with the error
-	// INVALID_FUNCTION_CALL. Nothing was stored or sent to anyone.
-	RendererFunctionResponse json.RawMessage `json:"renderer_function_response,omitempty"`
+	*sharkfinv1.UpdateCardResponse
+	// rendererResponse answers a callRendererFunction (the update was that call
+	// alone): the spec's message, with the error INVALID_FUNCTION_CALL. Nothing
+	// was stored or sent to anyone.
+	rendererResponse json.RawMessage
+}
+
+func (r cardUpdateResult) MarshalJSON() ([]byte, error) {
+	c := clientJSON{msg: r.UpdateCardResponse}
+	if len(r.rendererResponse) > 0 {
+		c.raw = map[string]any{"renderer_function_response": r.rendererResponse}
+	}
+	return json.Marshal(c)
 }
 
 var cardUpdateLimiter = newActionLimiter(60, time.Minute)
@@ -152,7 +158,10 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 		if len(errs) > 0 {
 			return nil, &cardError{msg: "a2ui update invalid", errs: errs}
 		}
-		return &cardUpdateResult{MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: latest.Revision, RendererFunctionResponse: ans.Response}, nil
+		return &cardUpdateResult{
+			UpdateCardResponse: &sharkfinv1.UpdateCardResponse{MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(latest.Revision)},
+			rendererResponse:   ans.Response,
+		}, nil
 	}
 
 	// deleteSurface closes the card; it stands alone.
@@ -234,7 +243,9 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 			MessageID: msg.ID, Seq: msg.Seq, Revision: revision, Closed: closed, UpdatedAt: updatedAt, Card: json.RawMessage(rev.Card),
 		}, p.store)
 	}
-	return &cardUpdateResult{MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: revision, Closed: closed, UpdatedAt: updatedAt}, nil
+	return &cardUpdateResult{UpdateCardResponse: &sharkfinv1.UpdateCardResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(revision), Closed: closed, UpdatedAt: timestamppb.New(updatedAt),
+	}}, nil
 }
 
 // CardUpdatedEvent is what the WebSocket event card.updated carries.
@@ -252,6 +263,9 @@ type CardUpdatedEvent struct {
 	Card          json.RawMessage
 }
 
+// BroadcastCardUpdated's data is not built from sharkfinv1.CardUpdated yet: its
+// IDs are uint32 until wi_60da86dd.
+//
 // BroadcastCardUpdated sends card.updated to every connected client that may
 // read the card's channel. It is not published on the bus (no webhook, no
 // notification, no wake) and posts no message.
@@ -287,11 +301,13 @@ func (h *RESTHandler) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req cardUpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var body sharkfinv1.UpdateCardRequest
+	members, err := decodeRequest(r.Body, &body)
+	if err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
+	req := cardUpdateRequestFromProto(&body, members)
 	req.MessageID, req.Channel, req.Seq = msgID, "", 0
 	res, err := h.prompts().UpdateCard(caller, identity, req)
 	if err != nil {
@@ -308,8 +324,9 @@ func (h *RESTHandler) handleCardUpdate(w http.ResponseWriter, r *http.Request) {
 // --- WebSocket a2ui_card_update ---
 
 func (h *WSHandler) handleWSCardUpdate(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d cardUpdateRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
+	var d sharkfinv1.UpdateCardRequest
+	members, err := decodeSocketRequest(rawD, &d)
+	if err != nil {
 		sendError(sendCh, ref, "invalid arguments")
 		return
 	}
@@ -318,7 +335,7 @@ func (h *WSHandler) handleWSCardUpdate(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, err := h.prompts().UpdateCard(caller, identity, d)
+	res, err := h.prompts().UpdateCard(caller, identity, cardUpdateRequestFromProto(&d, members))
 	if err != nil {
 		var ce *cardActionError
 		if errors.As(err, &ce) && ce.Body != nil {

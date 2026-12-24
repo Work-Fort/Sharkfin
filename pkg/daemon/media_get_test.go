@@ -68,14 +68,14 @@ func TestGetAttachmentMetadata(t *testing.T) {
 	pngBytes := testPNG(t, 6, 3)
 	_, inDM := f.upload(t, "alice", "dm-alice-bob", "dm.png", "image/png", pngBytes)
 	_, pending := f.upload(t, "alice", "open", "pending.png", "image/png", pngBytes)
-	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{inDM.ID}})
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{inDM.Id}})
 	rec := f.do("alice", http.MethodPost, "/api/v1/channels/dm-alice-bob/messages", bytes.NewReader(payload), nil)
 	require.Equal(t, http.StatusCreated, rec.Code)
 
 	// A member reads metadata of an attached file, with a signed URL.
-	code, m := f.getAttachment(t, "bob", inDM.ID, "")
+	code, m := f.getAttachment(t, "bob", inDM.Id, "")
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, inDM.ID, m.ID)
+	require.Equal(t, inDM.Id, m.ID)
 	require.Equal(t, "dm.png", m.Filename)
 	require.Equal(t, "image/png", m.ContentType)
 	require.EqualValues(t, len(pngBytes), m.SizeBytes)
@@ -86,7 +86,7 @@ func TestGetAttachmentMetadata(t *testing.T) {
 	require.Equal(t, "attached", m.Status)
 	require.Equal(t, "dm-alice-bob", m.Channel)
 	require.NotEmpty(t, m.ChannelUUID)
-	require.True(t, strings.HasPrefix(m.URL, "/media/"+inDM.ID+"?"), m.URL)
+	require.True(t, strings.HasPrefix(m.URL, "/media/"+inDM.Id+"?"), m.URL)
 	exp, err := time.Parse(time.RFC3339, m.URLExpiresAt)
 	require.NoError(t, err)
 	require.True(t, exp.After(time.Now()))
@@ -95,23 +95,23 @@ func TestGetAttachmentMetadata(t *testing.T) {
 	require.True(t, strings.HasPrefix(rec.Header().Get("Content-Disposition"), "inline"))
 
 	// disposition=attachment is signed into the URL.
-	code, m = f.getAttachment(t, "bob", inDM.ID, "disposition=attachment")
+	code, m = f.getAttachment(t, "bob", inDM.Id, "disposition=attachment")
 	require.Equal(t, http.StatusOK, code)
 	rec = f.do("", http.MethodGet, m.URL, nil, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.True(t, strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment"), rec.Header().Get("Content-Disposition"))
 
 	// The uploader reads its own pending upload; others don't see it.
-	code, m = f.getAttachment(t, "alice", pending.ID, "")
+	code, m = f.getAttachment(t, "alice", pending.Id, "")
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "pending", m.Status)
 	require.Empty(t, m.Channel)
-	code, _ = f.getAttachment(t, "bob", pending.ID, "")
+	code, _ = f.getAttachment(t, "bob", pending.Id, "")
 	require.Equal(t, http.StatusNotFound, code)
 
 	// Non-members, super admins outside a DM and unknown IDs get 404.
 	for _, user := range []string{"eve", "root"} {
-		code, _ = f.getAttachment(t, user, inDM.ID, "")
+		code, _ = f.getAttachment(t, user, inDM.Id, "")
 		require.Equal(t, http.StatusNotFound, code, user)
 	}
 	code, _ = f.getAttachment(t, "alice", "att_00000000000000000000000000000000", "")
@@ -120,18 +120,18 @@ func TestGetAttachmentMetadata(t *testing.T) {
 	// Invalid IDs and dispositions are bad requests.
 	code, _ = f.getAttachment(t, "alice", "garbage", "")
 	require.Equal(t, http.StatusBadRequest, code)
-	code, _ = f.getAttachment(t, "alice", inDM.ID, "disposition=evil")
+	code, _ = f.getAttachment(t, "alice", inDM.Id, "disposition=evil")
 	require.Equal(t, http.StatusBadRequest, code)
 
 	// Unauthenticated callers are refused.
-	rec = f.do("", http.MethodGet, "/api/v1/attachments/"+inDM.ID, nil, nil)
+	rec = f.do("", http.MethodGet, "/api/v1/attachments/"+inDM.Id, nil, nil)
 	require.NotEqual(t, http.StatusOK, rec.Code)
 }
 
 func TestGetAttachmentPolicyDenied(t *testing.T) {
 	f := newMediaFixture(t, nil, MediaConfig{})
 	_, att := f.upload(t, "alice", "open", "a.png", "image/png", testPNG(t, 2, 2))
-	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.ID}})
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.Id}})
 	rec := f.do("alice", http.MethodPost, "/api/v1/channels/open/messages", bytes.NewReader(payload), nil)
 	require.Equal(t, http.StatusCreated, rec.Code)
 
@@ -146,9 +146,9 @@ func TestGetAttachmentPolicyDenied(t *testing.T) {
 	f.rest.SetPolicy(rel)
 	f.routeGetAttachment()
 
-	code, _ := f.getAttachment(t, "alice", att.ID, "")
+	code, _ := f.getAttachment(t, "alice", att.Id, "")
 	require.Equal(t, http.StatusOK, code)
-	code, _ = f.getAttachment(t, "bob", att.ID, "")
+	code, _ = f.getAttachment(t, "bob", att.Id, "")
 	require.Equal(t, http.StatusNotFound, code, "policy-denied reads must not leak")
 }
 
@@ -165,13 +165,13 @@ func TestGetAttachmentProxy(t *testing.T) {
 	f.routeGetAttachment()
 	_, att := f.upload(t, "alice", "open", "s3.png", "image/png", testPNG(t, 4, 4))
 
-	code, m := f.getAttachment(t, "alice", att.ID, "")
+	code, m := f.getAttachment(t, "alice", att.Id, "")
 	require.Equal(t, http.StatusOK, code)
 	require.True(t, strings.HasPrefix(m.URL, srv.URL), m.URL)
 	for _, q := range []string{"proxy=true", "proxy=1"} {
-		code, m = f.getAttachment(t, "alice", att.ID, q)
+		code, m = f.getAttachment(t, "alice", att.Id, q)
 		require.Equal(t, http.StatusOK, code)
-		require.True(t, strings.HasPrefix(m.URL, "/media/"+att.ID+"?"), m.URL)
+		require.True(t, strings.HasPrefix(m.URL, "/media/"+att.Id+"?"), m.URL)
 	}
 }
 

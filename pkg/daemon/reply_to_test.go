@@ -17,15 +17,15 @@ func TestReplyTo_AnswerMentionsReplyToTargets(t *testing.T) {
 	req := f.defaultQuestionReq
 	req.ReplyTo = []string{"@bob", " other-agent", "BOB"}
 	q := f.ask(req)
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Equal(t, []string{"bob", "other-agent"}, domain.ParseReplyTo(*msg.Metadata))
 	_, ok := domain.ParsePrompt(msg.Metadata)
 	require.True(t, ok, "reply_to must not clobber a2ui_prompt")
 
-	res, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	res, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err, "status %d", status)
-	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageID)
+	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageId)
 	require.NoError(t, err)
 	require.Equal(t, "@bob @other-agent Answer to #design#"+strconv.FormatInt(q.Seq, 10)+": A - Beside Send", reply.Body)
 	require.ElementsMatch(t, []string{"bob", "other-agent"}, reply.Mentions)
@@ -34,9 +34,9 @@ func TestReplyTo_AnswerMentionsReplyToTargets(t *testing.T) {
 func TestReplyTo_AnswerWithoutReplyToMentionsAsker(t *testing.T) {
 	f := newPromptFixture(t)
 	q := f.ask(f.defaultQuestionReq)
-	res, _, err := f.answer(f.kaz, q.ID, []string{"B"}, nil)
+	res, _, err := f.answer(f.kaz, q.Id, []string{"B"}, nil)
 	require.NoError(t, err)
-	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageID)
+	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageId)
 	require.NoError(t, err)
 	require.Equal(t, "@asker Answer to #design#"+strconv.FormatInt(q.Seq, 10)+": B - Inside a + menu", reply.Body)
 }
@@ -50,22 +50,22 @@ func TestReplyTo_ChecklistRepliesMentionTargets(t *testing.T) {
 	})
 	seq := strconv.FormatInt(q.Seq, 10)
 
-	res, status, err := f.toggle(t, f.kaz, q.ID, "A", true)
+	res, status, err := f.toggle(t, f.kaz, q.Id, "A", true)
 	require.NoError(t, err, "status %d", status)
-	reply, err := f.store.GetMessageByID(res.ReplyID)
+	reply, err := f.store.GetMessageByID(res.ReplyId)
 	require.NoError(t, err)
 	require.Equal(t, "@bob Checked off [1/2] on #design#"+seq+": A - Tag", reply.Body)
 	require.Equal(t, []string{"bob"}, reply.Mentions)
 
-	note, _, err := f.answer(f.kaz, q.ID, nil, strp("slow build"))
+	note, _, err := f.answer(f.kaz, q.Id, nil, strp("slow build"))
 	require.NoError(t, err)
-	reply, err = f.store.GetMessageByID(note.NoteMessageID)
+	reply, err = f.store.GetMessageByID(note.NoteMessageId)
 	require.NoError(t, err)
 	require.Equal(t, "@bob Note on #design#"+seq+": slow build", reply.Body)
 
-	res, _, err = f.toggle(t, f.kaz, q.ID, "B", true)
+	res, _, err = f.toggle(t, f.kaz, q.Id, "B", true)
 	require.NoError(t, err)
-	reply, err = f.store.GetMessageByID(res.ReplyID)
+	reply, err = f.store.GetMessageByID(res.ReplyId)
 	require.NoError(t, err)
 	require.Equal(t, "@bob Completed checklist #design#"+seq+" (2/2): A - Tag, B - Deploy", reply.Body)
 }

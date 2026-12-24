@@ -6,29 +6,12 @@ import (
 	"fmt"
 	"net/http"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-type reactionResult struct {
-	MessageID   int64                  `json:"message_id"`
-	Seq         int64                  `json:"seq"`
-	Channel     string                 `json:"channel"`
-	ChannelUUID string                 `json:"channel_uuid,omitempty"`
-	Emoji       string                 `json:"emoji"`
-	Added       bool                   `json:"added"`
-	Changed     bool                   `json:"changed"`
-	Reactions   []domain.ReactionGroup `json:"reactions"`
-}
-
-type reactionListResult struct {
-	MessageID   int64                  `json:"message_id"`
-	Seq         int64                  `json:"seq"`
-	Channel     string                 `json:"channel"`
-	ChannelUUID string                 `json:"channel_uuid,omitempty"`
-	Reactions   []domain.ReactionGroup `json:"reactions"`
-}
 
 // resolveMessageRef turns either a global message id or a (channel, seq)
 // pair into a global message id. Access checks happen afterwards on the
@@ -108,7 +91,7 @@ func executeReactionMutation(
 	messageID int64,
 	rawEmoji string,
 	mode string,
-) (*reactionResult, int, error) {
+) (*sharkfinv1.AddReactionResponse, int, error) {
 	emoji, err := domain.NormalizeReactionEmoji(rawEmoji)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -174,15 +157,15 @@ func executeReactionMutation(
 		}
 	}
 
-	return &reactionResult{
-		MessageID:   messageID,
+	return &sharkfinv1.AddReactionResponse{
+		MessageId:   messageID,
 		Seq:         msg.Seq,
 		Channel:     ch.Name,
-		ChannelUUID: ch.UUID,
+		ChannelUuid: ch.UUID,
 		Emoji:       emoji,
 		Added:       add,
 		Changed:     changed,
-		Reactions:   reactions,
+		Reactions:   protoReactions(reactions),
 	}, 0, nil
 }
 
@@ -192,7 +175,7 @@ func executeReactionList(
 	caller auth.Identity,
 	identity *domain.Identity,
 	messageID int64,
-) (*reactionListResult, int, error) {
+) (*sharkfinv1.ListReactionsResponse, int, error) {
 	msg, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "read")
 	if err != nil {
 		return nil, status, err
@@ -204,12 +187,12 @@ func executeReactionList(
 	if reactions == nil {
 		reactions = []domain.ReactionGroup{}
 	}
-	return &reactionListResult{
-		MessageID:   messageID,
+	return &sharkfinv1.ListReactionsResponse{
+		MessageId:   messageID,
 		Seq:         msg.Seq,
 		Channel:     ch.Name,
-		ChannelUUID: ch.UUID,
-		Reactions:   reactions,
+		ChannelUuid: ch.UUID,
+		Reactions:   protoReactions(reactions),
 	}, 0, nil
 }
 

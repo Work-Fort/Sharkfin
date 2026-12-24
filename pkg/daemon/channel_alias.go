@@ -2,32 +2,24 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
-// channelAliasResp is the REST shape of one channel alias.
-type channelAliasResp struct {
-	Alias       string `json:"alias"`
-	ChannelID   int64  `json:"channel_id"`
-	ChannelUUID string `json:"channel_uuid"`
-	ChannelName string `json:"channel_name"`
-	CreatedAt   string `json:"created_at"`
-}
-
-func toChannelAliasResp(a domain.ChannelAlias) channelAliasResp {
-	return channelAliasResp{
+func newChannelAlias(a domain.ChannelAlias) *sharkfinv1.ChannelAlias {
+	return &sharkfinv1.ChannelAlias{
 		Alias:       a.Alias,
-		ChannelID:   a.ChannelID,
-		ChannelUUID: a.ChannelUUID,
+		ChannelId:   a.ChannelID,
+		ChannelUuid: a.ChannelUUID,
 		ChannelName: a.ChannelName,
 		CreatedAt:   a.CreatedAt.UTC().Format(time.RFC3339),
 	}
@@ -76,14 +68,14 @@ func (h *RESTHandler) handleListChannelAliases(w http.ResponseWriter, r *http.Re
 		http.Error(w, "list channel aliases failed", http.StatusInternalServerError)
 		return
 	}
-	out := []channelAliasResp{}
+	var out []*sharkfinv1.ChannelAlias
 	for _, a := range aliases {
 		if channelID != 0 && a.ChannelID != channelID {
 			continue
 		}
-		out = append(out, toChannelAliasResp(a))
+		out = append(out, newChannelAlias(a))
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, clientList(out))
 }
 
 // --- POST /api/v1/channels/{channel}/aliases ---
@@ -94,10 +86,8 @@ func (h *RESTHandler) handleAddChannelAlias(w http.ResponseWriter, r *http.Reque
 	if identity == nil {
 		return
 	}
-	var req struct {
-		Alias string `json:"alias"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.AddChannelAliasRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -143,10 +133,10 @@ func (h *RESTHandler) handleAddChannelAlias(w http.ResponseWriter, r *http.Reque
 	if h.hub != nil {
 		h.hub.BroadcastChannelAliases(ch, h.store)
 	}
-	writeJSON(w, http.StatusCreated, channelAliasResp{
+	writeJSON(w, http.StatusCreated, &sharkfinv1.ChannelAlias{
 		Alias:       alias,
-		ChannelID:   ch.ID,
-		ChannelUUID: ch.UUID,
+		ChannelId:   ch.ID,
+		ChannelUuid: ch.UUID,
 		ChannelName: ch.Name,
 		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 	})

@@ -11,58 +11,32 @@ import (
 	"sync"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // cardActionRequest is a person's action on an agent's card.
 type cardActionRequest struct {
-	MessageID int64  `json:"message_id"`
-	Channel   string `json:"channel"`
-	Seq       int64  `json:"seq"`
+	MessageID int64
+	Channel   string
+	Seq       int64
 	// Revision is the revision of the card the person saw.
-	Revision int `json:"revision"`
+	Revision int
 	// ClickID is made by the web app per click: a retry sends the same one.
-	ClickID string `json:"click_id"`
+	ClickID string
 	// Action is the spec's action message (or its inner object).
-	Action json.RawMessage `json:"action"`
+	Action json.RawMessage
 	// DataModel is sent when the card set sendDataModel.
-	DataModel json.RawMessage `json:"dataModel,omitempty"`
+	DataModel json.RawMessage
 	// ConfirmedText is the text the person agreed to post, where the card's
 	// text differs from the button's label or is bound to the data model.
-	ConfirmedText *string `json:"confirmed_text,omitempty"`
+	ConfirmedText *string
 	// SenderMetadata, when set, replaces the actor's identity metadata in the
 	// reply's sender_metadata snapshot.
-	SenderMetadata json.RawMessage `json:"sender_metadata,omitempty"`
-}
-
-// cardActionResult answers an action. It never holds the payload.
-type cardActionResult struct {
-	ActionID  int64  `json:"action_id"`
-	MessageID int64  `json:"message_id"`
-	Seq       int64  `json:"seq"`
-	Channel   string `json:"channel"`
-	Revision  int    `json:"revision"`
-	ReplyID   int64  `json:"reply_id,omitempty"`
-	ReplySeq  int64  `json:"reply_seq,omitempty"`
-	// Repeat is set when this click was counted before.
-	Repeat bool `json:"repeat,omitempty"`
-}
-
-// cardConflict is the body of a 409: the latest card.
-type cardConflict struct {
-	Error    string          `json:"error"`
-	Revision int             `json:"latest_revision"`
-	Closed   bool            `json:"closed,omitempty"`
-	Card     json.RawMessage `json:"card,omitempty"`
-}
-
-// cardConfirmation is the body of a 422: the text to show first.
-type cardConfirmation struct {
-	Error string `json:"error"`
-	// Text is the stored text for fixed text; empty when it is bound to the
-	// data model (the client resolves and shows it).
-	Text string `json:"text,omitempty"`
+	SenderMetadata json.RawMessage
 }
 
 // cardError carries the status and JSON body of a refusal.
@@ -209,7 +183,7 @@ func cardFail(status int, format string, a ...any) *cardActionError {
 
 // ActOnCard stores a person's action on a card and posts the reply that
 // wakes the agent.
-func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identity, req cardActionRequest) (*cardActionResult, error) {
+func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identity, req cardActionRequest) (*sharkfinv1.ActOnCardResponse, error) {
 	messageID, status, err := resolveMessageRef(p.store, req.MessageID, req.Channel, req.Seq)
 	if err != nil {
 		return nil, cardFail(status, "%s", err.Error())
@@ -251,10 +225,10 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 		return nil, cardFail(http.StatusBadRequest, "%s", err.Error())
 	}
 
-	result := func(a domain.CardAction, repeat bool) *cardActionResult {
-		return &cardActionResult{
-			ActionID: a.ID, MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: a.Revision,
-			ReplyID: a.ReplyMessageID, ReplySeq: a.ReplySeq, Repeat: repeat,
+	result := func(a domain.CardAction, repeat bool) *sharkfinv1.ActOnCardResponse {
+		return &sharkfinv1.ActOnCardResponse{
+			ActionId: a.ID, MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(a.Revision),
+			ReplyId: a.ReplyMessageID, ReplySeq: a.ReplySeq, Repeat: repeat,
 		}
 	}
 	// A repeat of a counted click is answered first, also after an update.
@@ -304,12 +278,12 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	if fixed {
 		if needConfirm && (req.ConfirmedText == nil || cleanCardText(*req.ConfirmedText) != cleanCardText(text)) {
 			return nil, &cardActionError{Status: http.StatusUnprocessableEntity, Msg: "confirmation required: the person must agree to the text first",
-				Body: cardConfirmation{Error: "confirmation_required", Text: text}}
+				Body: &sharkfinv1.CardConfirmationRequired{Error: "confirmation_required", Text: text}}
 		}
 	} else {
 		if req.ConfirmedText == nil || strings.TrimSpace(*req.ConfirmedText) == "" {
 			return nil, &cardActionError{Status: http.StatusUnprocessableEntity, Msg: "confirmation required: the person must agree to the text first",
-				Body: cardConfirmation{Error: "confirmation_required"}}
+				Body: &sharkfinv1.CardConfirmationRequired{Error: "confirmation_required"}}
 		}
 		text = *req.ConfirmedText
 	}
@@ -377,13 +351,17 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 }
 
 func staleError(latest *domain.CardRevision) *cardActionError {
-	body := cardConflict{Error: domain.ErrCardRevisionStale.Error()}
 	msg := domain.ErrCardRevisionStale.Error()
+	stale := &sharkfinv1.StaleCardError{Error: msg}
+	body := clientJSON{msg: stale}
 	if latest != nil {
-		body.Revision, body.Closed, body.Card = latest.Revision, latest.Closed, json.RawMessage(latest.Card)
+		stale.LatestRevision, stale.Closed = int32(latest.Revision), latest.Closed
+		if latest.Card != "" {
+			body.raw = map[string]any{"card": json.RawMessage(latest.Card)}
+		}
 		if latest.Closed {
-			body.Error = domain.ErrCardClosed.Error()
-			msg = body.Error
+			msg = domain.ErrCardClosed.Error()
+			stale.Error = msg
 		}
 	}
 	return &cardActionError{Status: http.StatusConflict, Msg: msg, Body: body}
@@ -495,18 +473,14 @@ func newCardFor(store domain.Store, metadata *string, sender *domain.Identity) *
 
 // cardRevisionView is a stored revision as read through the API.
 type cardRevisionView struct {
-	MessageID int64           `json:"message_id"`
-	Seq       int64           `json:"seq"`
-	Channel   string          `json:"channel"`
-	Revision  int             `json:"revision"`
-	Latest    int             `json:"latest_revision"`
-	Closed    bool            `json:"closed,omitempty"`
-	Card      json.RawMessage `json:"card"`
-	CreatedAt time.Time       `json:"created_at"`
-	// Attachments are the card message's own files, with links, so an old
-	// revision shows its pictures (the same access check and links as history).
-	Attachments []attachmentView `json:"attachments,omitempty"`
-	files       []domain.Attachment
+	*sharkfinv1.CardRevision
+	// card is the stored card, kept as it is.
+	card  string
+	files []domain.Attachment
+}
+
+func (v cardRevisionView) MarshalJSON() ([]byte, error) {
+	return json.Marshal(clientJSON{msg: v.CardRevision, raw: map[string]any{"card": json.RawMessage(v.card)}})
 }
 
 // CardRevision returns one revision of a card to anyone who can read the
@@ -542,30 +516,24 @@ func (p *promptService) CardRevision(caller auth.Identity, identity *domain.Iden
 		return nil, http.StatusInternalServerError, err
 	}
 	return &cardRevisionView{
-		MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: rev.Revision, Latest: latest.Revision,
-		Closed: rev.Closed, Card: json.RawMessage(rev.Card), CreatedAt: rev.CreatedAt.UTC(),
+		CardRevision: &sharkfinv1.CardRevision{
+			MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(rev.Revision), LatestRevision: int32(latest.Revision),
+			Closed: rev.Closed, CreatedAt: timestamppb.New(rev.CreatedAt),
+		},
+		card:  rev.Card,
 		files: msg.Attachments,
 	}, 0, nil
 }
 
 // cardActionView is a stored action with its private payload.
 type cardActionView struct {
-	ID                int64  `json:"id"`
-	MessageID         int64  `json:"message_id"`
-	Seq               int64  `json:"seq"`
-	Channel           string `json:"channel"`
-	Revision          int    `json:"revision"`
-	Actor             string `json:"actor"`
-	Name              string `json:"name"`
-	SourceComponentID string `json:"source_component_id"`
-	ReplyID           int64  `json:"reply_id,omitempty"`
-	ReplySeq          int64  `json:"reply_seq,omitempty"`
-	// Text is "fixed" (the card wrote the posted text) or "bound" (it came
-	// from the data model), the same as in the reply's metadata. Absent for
-	// actions stored without it.
-	Text      string          `json:"text,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	Payload   json.RawMessage `json:"payload"`
+	*sharkfinv1.StoredCardAction
+	// payload is what the person entered, kept as it is.
+	payload string
+}
+
+func (v cardActionView) MarshalJSON() ([]byte, error) {
+	return json.Marshal(clientJSON{msg: v.StoredCardAction, raw: map[string]any{"payload": json.RawMessage(v.payload)}})
 }
 
 // CardAction returns an action with its payload to the sending agent, the
@@ -611,10 +579,12 @@ func (p *promptService) CardAction(identity *domain.Identity, id int64) (*cardAc
 		}
 	}
 	return &cardActionView{
-		Text: text,
-		ID:   a.ID, MessageID: a.MessageID, Seq: msg.Seq, Channel: ch.Name, Revision: a.Revision, Actor: actor.Username,
-		Name: a.Name, SourceComponentID: a.SourceComponentID, ReplyID: a.ReplyMessageID, ReplySeq: a.ReplySeq,
-		CreatedAt: a.CreatedAt.UTC(), Payload: json.RawMessage(a.Payload),
+		StoredCardAction: &sharkfinv1.StoredCardAction{
+			Id: a.ID, MessageId: a.MessageID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(a.Revision), Actor: actor.Username,
+			Name: a.Name, SourceComponentId: a.SourceComponentID, ReplyId: a.ReplyMessageID, ReplySeq: a.ReplySeq,
+			Text: text, CreatedAt: timestamppb.New(a.CreatedAt),
+		},
+		payload: a.Payload,
 	}, nil
 }
 
@@ -644,11 +614,13 @@ func (h *RESTHandler) handleCardAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req cardActionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+	var body sharkfinv1.ActOnCardRequest
+	members, err := decodeRequest(r.Body, &body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	req := cardActionRequestFromProto(&body, members)
 	req.MessageID, req.Channel, req.Seq = msgID, "", 0
 	res, err := h.prompts().ActOnCard(caller, identity, req)
 	if err != nil {
@@ -713,9 +685,10 @@ func (h *RESTHandler) handleCardActionGet(w http.ResponseWriter, r *http.Request
 // --- WebSocket a2ui_card_action ---
 
 func (h *WSHandler) handleWSCardAction(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d cardActionRequest
-	if err := json.Unmarshal(rawD, &d); err != nil {
-		sendError(sendCh, ref, "invalid arguments")
+	var d sharkfinv1.ActOnCardRequest
+	members, err := decodeSocketRequest(rawD, &d)
+	if err != nil {
+		sendError(sendCh, ref, socketDecodeError(err))
 		return
 	}
 	identity, err := h.store.GetIdentityByUsername(username)
@@ -723,7 +696,7 @@ func (h *WSHandler) handleWSCardAction(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, err := h.prompts().ActOnCard(caller, identity, d)
+	res, err := h.prompts().ActOnCard(caller, identity, cardActionRequestFromProto(&d, members))
 	if err != nil {
 		var ce *cardActionError
 		if errors.As(err, &ce) && ce.Body != nil {

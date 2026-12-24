@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -181,12 +182,8 @@ func TestWSSetStateWorkItemAndUserList(t *testing.T) {
 	resp = wsReq(t, bob, "user_list", map[string]any{}, "u1")
 	require.True(t, *resp.OK)
 	raw, _ := json.Marshal(resp.D)
-	var list struct {
-		Users []userListEntry `json:"users"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &list))
-	byName := map[string]userListEntry{}
-	for _, u := range list.Users {
+	byName := map[string]*sharkfinv1.ChatUser{}
+	for _, u := range decodeUserList(t, string(raw)) {
 		byName[u.Username] = u
 	}
 	require.True(t, byName["alice"].Online)
@@ -223,8 +220,7 @@ func TestMCPSetStateWorkItem(t *testing.T) {
 	hub.SetPresenceState("alice", "working", "wi_9")
 	listRes, err := s.handleUserList(ctx, mcp.CallToolRequest{})
 	require.NoError(t, err)
-	var list []userListEntry
-	require.NoError(t, json.Unmarshal([]byte(listRes.Content[0].(mcp.TextContent).Text), &list))
+	list := decodeUserList(t, `{"users":`+listRes.Content[0].(mcp.TextContent).Text+`}`)
 	require.Len(t, list, 1)
 	require.True(t, list[0].Online)
 	require.Equal(t, "wi_9", list[0].WorkItem)

@@ -64,7 +64,7 @@ func (s *SharkfinMCP) handleWatchSet(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return nil, fmt.Errorf("set notify level: %w", err)
 	}
-	data, err := json.Marshal(res)
+	data, err := marshalClient(res)
 	if err != nil {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}

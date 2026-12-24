@@ -17,6 +17,7 @@ import (
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -51,7 +52,7 @@ func restIdentity(w http.ResponseWriter, r *http.Request, store domain.Store, po
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(w).Encode(clientValue(v))
 }
 
 // RESTHandler holds all REST endpoint handlers.
@@ -269,42 +270,23 @@ func (h *RESTHandler) handleRegisterIdentity(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// channelResp is the metadata-only JSON shape of a channel shared by
-// GET /api/v1/channels and GET /api/v1/channels/{channel}.
-type channelResp struct {
-	ID          int64  `json:"id"`
-	UUID        string `json:"uuid"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name,omitempty"`
-	ParentID    *int64 `json:"parent_id,omitempty"`
-	ParentUUID  string `json:"parent_uuid,omitempty"`
-	ParentName  string `json:"parent_name,omitempty"`
-	Public      bool   `json:"public"`
-	Member      bool   `json:"member"`
-	NotifyLevel string `json:"notify_level,omitempty"`
-	// NotifyCritical is whether the caller marked the channel critical.
-	NotifyCritical bool                    `json:"notify_critical,omitempty"`
-	Archived       bool                    `json:"archived"`
-	ArchivedAt     string                  `json:"archived_at,omitempty"`
-	ArchivedBy     string                  `json:"archived_by,omitempty"`
-	Starred        bool                    `json:"starred,omitempty"`
-	Aliases        []string                `json:"aliases,omitempty"`
-	Team           *sharkfinv1.ChannelTeam `json:"team,omitempty"`
-	Default        bool                    `json:"default,omitempty"`
-}
+// channelRecordAlways are fields REST sends also when they are empty; the
+// WebSocket's channel_list leaves them out.
+var channelRecordAlways = []string{"archived"}
 
-func newChannelResp(ch domain.ChannelWithMembership, view teamView) channelResp {
+// newChannelRecord is a channel as the viewer sees it. It holds only metadata.
+func newChannelRecord(ch domain.ChannelWithMembership, view teamView) *sharkfinv1.ChannelRecord {
 	nl := ""
 	if ch.Member {
 		nl = ch.NotifyLevel
 	}
-	item := channelResp{
-		ID:             ch.ID,
-		UUID:           ch.UUID,
+	item := &sharkfinv1.ChannelRecord{
+		Id:             ch.ID,
+		Uuid:           ch.UUID,
 		Name:           ch.Name,
 		DisplayName:    ch.DisplayName,
-		ParentID:       ch.ParentID,
-		ParentUUID:     ch.ParentUUID,
+		ParentId:       ch.ParentID,
+		ParentUuid:     ch.ParentUUID,
 		ParentName:     ch.ParentName,
 		Public:         ch.Public,
 		Member:         ch.Member,
@@ -340,7 +322,7 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list channels failed", http.StatusInternalServerError)
 		return
 	}
-	out := []channelResp{}
+	var out []*sharkfinv1.ChannelRecord
 	view := newTeamView(h.teams, h.policy, caller)
 	for _, ch := range channels {
 		if ch.IsArchived() && !includeArchived {
@@ -354,13 +336,9 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
-		item := newChannelResp(ch, view)
-		out = append(out, item)
+		out = append(out, newChannelRecord(ch, view))
 	}
-	if out == nil {
-		out = []channelResp{}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, clientList(out, channelRecordAlways...))
 }
 
 // --- POST /api/v1/channels ---
@@ -381,8 +359,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		}
 	}
 	var req sharkfinv1.CreateChannelRequest
-	members, err := decodeRequest(r.Body, &req)
-	if err != nil {
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -390,16 +367,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	// Proto's CreateChannelRequest has no display_name yet (wi_795a956b), so it
-	// is read from the body's members until then.
-	var displayName string
-	if raw, ok := members["display_name"]; ok {
-		if err := json.Unmarshal(raw, &displayName); err != nil {
-			http.Error(w, `invalid JSON body: "display_name" has the wrong type`, http.StatusBadRequest)
-			return
-		}
-	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam(), displayName)
+	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam(), req.GetDisplayName())
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -478,13 +446,13 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "get channel failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, newChannelResp(domain.ChannelWithMembership{
+	writeJSON(w, http.StatusOK, clientJSON{always: channelRecordAlways, msg: newChannelRecord(domain.ChannelWithMembership{
 		Channel:        *ch,
 		Member:         notify.Member,
 		NotifyLevel:    notify.Level,
 		NotifyCritical: notify.Critical,
 		Starred:        starred,
-	}, newTeamView(h.teams, h.policy, caller)))
+	}, newTeamView(h.teams, h.policy, caller))})
 }
 
 // --- PATCH /api/v1/channels/{channel} ---
@@ -501,16 +469,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 	if identity == nil {
 		return
 	}
-	var req struct {
-		Name    *string `json:"name"`
-		Public  *bool   `json:"public"`
-		Default *bool   `json:"default"`
-		Parent  *string `json:"parent"`
-
-		DisplayName *string `json:"display_name"`
-		sharkfinv1.SetChannelTeamRequest
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req sharkfinv1.UpdateChannelRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -524,7 +484,7 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "change name, display_name, public, team, default and parent in separate requests", http.StatusBadRequest)
 		return
 	}
-	var res any
+	var res proto.Message
 	var err error
 	switch {
 	case req.Public != nil:
@@ -670,11 +630,12 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 	if !h.requirePermission(w, identity, "channel_list") {
 		return
 	}
-	var req notifyChange
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var body sharkfinv1.SetChannelNotifyRequest
+	if _, err := decodeRequest(r.Body, &body); err != nil {
 		http.Error(w, "invalid body: "+errNotifyLevel.Error()+"; notify_critical must be true or false", http.StatusBadRequest)
 		return
 	}
+	req := notifyChangeFromProto(&body)
 	if err := req.validate(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -972,72 +933,35 @@ type mentionNotes struct {
 
 // writeSentMessage writes the send-message response for m.
 func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, notes mentionNotes) {
-	var metadata json.RawMessage
+	resp := clientJSON{
+		msg: &sharkfinv1.SendMessageResponse{
+			Id:                 m.ID,
+			Seq:                m.Seq,
+			Channel:            ch.Name,
+			Body:               m.Body,
+			SentAt:             m.CreatedAt.UTC().Format(time.RFC3339),
+			Attachments:        h.media.attachmentViews(r.Context(), m.Attachments),
+			UnresolvedMentions: notes.unresolved,
+			UnreadableMentions: notes.unreadable,
+		},
+		always: []string{"body"},
+		raw:    map[string]any{"metadata": nil}, // null without any
+	}
 	if m.Metadata != nil {
-		metadata = json.RawMessage(*m.Metadata)
-	}
-	resp := map[string]any{
-		"id":       m.ID,
-		"seq":      m.Seq,
-		"channel":  ch.Name,
-		"body":     m.Body,
-		"metadata": metadata,
-		"sent_at":  m.CreatedAt.UTC().Format(time.RFC3339),
-	}
-	if len(m.Attachments) > 0 {
-		resp["attachments"] = h.media.attachmentViews(r.Context(), m.Attachments)
-	}
-	if len(notes.unresolved) > 0 {
-		resp["unresolved_mentions"] = notes.unresolved
-	}
-	if len(notes.unreadable) > 0 {
-		resp["unreadable_mentions"] = notes.unreadable
+		resp.raw["metadata"] = json.RawMessage(*m.Metadata)
 	}
 	writeJSON(w, status, resp)
 }
 
 // --- GET /api/v1/channels/{channel}/messages ---
 
-// restMessage is the REST wire shape of a message. Seq is the per-channel
-// sequential number; ID is the global id (read cursors, watch --since).
-type restMessage struct {
-	ID              int64                       `json:"id"`
-	Seq             int64                       `json:"seq"`
-	Channel         string                      `json:"channel,omitempty"`
-	ChannelType     string                      `json:"channel_type,omitempty"`
-	From            string                      `json:"from"`
-	FromType        string                      `json:"from_type"`
-	Body            string                      `json:"body"`
-	Metadata        *string                     `json:"metadata,omitempty"`
-	ThreadID        *int64                      `json:"thread_id,omitempty"`
-	Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
-	PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-	ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-	Attachments     []attachmentView            `json:"attachments,omitempty"`
-	SentAt          string                      `json:"sent_at"`
-}
-
-func (h *RESTHandler) toRESTMessage(ctx context.Context, ch *domain.Channel, m domain.Message) restMessage {
-	ft := m.FromType
-	if ft == "" {
-		ft = "user"
-	}
-	return restMessage{
-		ID:              m.ID,
-		Seq:             m.Seq,
-		Channel:         ch.Name,
-		ChannelType:     ch.Type,
-		From:            m.From,
-		FromType:        ft,
-		Body:            m.Body,
-		Metadata:        m.Metadata,
-		ThreadID:        m.ThreadID,
-		Reactions:       m.Reactions,
-		PromptResponses: m.PromptResponses,
-		ChecklistState:  m.ChecklistState,
-		Attachments:     h.media.attachmentViews(ctx, m.Attachments),
-		SentAt:          m.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-	}
+// restMessage is m as REST sends it: with its channel's type, without the
+// mentions, which only the WebSocket has.
+func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m domain.Message) *sharkfinv1.ChannelMessage {
+	out := newChannelMessage(ctx, h.media, ch.Name, m)
+	out.ChannelType = ch.Type
+	out.Mentions, out.MentionsExplicit = nil, false
+	return out
 }
 
 // readableChannel resolves {channel} and applies the message read checks
@@ -1141,11 +1065,11 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	out := make([]restMessage, 0, len(msgs))
+	out := make([]*sharkfinv1.ChannelMessage, 0, len(msgs))
 	for _, m := range msgs {
-		out = append(out, h.toRESTMessage(r.Context(), ch, m))
+		out = append(out, h.restMessage(r.Context(), ch, m))
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, clientList(out))
 }
 
 // --- GET /api/v1/channels/{channel}/messages/{seq} ---
@@ -1170,7 +1094,7 @@ func (h *RESTHandler) handleGetMessageBySeq(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "get message failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.toRESTMessage(r.Context(), ch, *m))
+	writeJSON(w, http.StatusOK, h.restMessage(r.Context(), ch, *m))
 }
 
 // --- GET /api/v1/channels/{channel}/read-cursors ---
@@ -1246,9 +1170,7 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var req struct {
-		MessageID *int64 `json:"message_id"`
-	}
+	var req sharkfinv1.MarkReadRequest
 	if r.Body != nil {
 		var bodyBytes []byte
 		bodyBytes, err = io.ReadAll(r.Body)
@@ -1257,14 +1179,14 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(bytes.TrimSpace(bodyBytes)) > 0 {
-			if err := json.Unmarshal(bodyBytes, &req); err != nil {
+			if _, err := decodeRequest(bytes.NewReader(bodyBytes), &req); err != nil {
 				http.Error(w, "invalid request body", http.StatusBadRequest)
 				return
 			}
 		}
 	}
 
-	if err := markReadAndBroadcast(h.store, h.hub, ch, identity.ID, identity.Username, identity.Type, req.MessageID); err != nil {
+	if err := markReadAndBroadcast(h.store, h.hub, ch, identity.ID, identity.Username, identity.Type, req.MessageId); err != nil {
 		log.Error("rest: mark read", "err", err)
 		http.Error(w, "mark read failed", http.StatusInternalServerError)
 		return
@@ -1272,16 +1194,9 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// webhookResp is a webhook in REST responses and update_webhook results.
-type webhookResp struct {
-	ID     string `json:"id"`
-	URL    string `json:"url"`
-	Active bool   `json:"active"`
-	Format string `json:"format"`
-}
-
-func webhookView(h domain.IdentityWebhook) webhookResp {
-	return webhookResp{ID: h.ID, URL: h.URL, Active: h.Active, Format: h.Format}
+// webhookView is a webhook in REST responses and update_webhook results.
+func webhookView(h domain.IdentityWebhook) *sharkfinv1.MessageWebhook {
+	return &sharkfinv1.MessageWebhook{Id: h.ID, Url: h.URL, Active: h.Active, Format: h.Format}
 }
 
 const webhookFormatError = `format must be "legacy" or "proto"`
@@ -1340,11 +1255,11 @@ func (h *RESTHandler) handleListWebhooks(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list webhooks failed", http.StatusInternalServerError)
 		return
 	}
-	out := make([]webhookResp, 0, len(hooks))
+	out := make([]*sharkfinv1.MessageWebhook, 0, len(hooks))
 	for _, h := range hooks {
 		out = append(out, webhookView(h))
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, clientList(out))
 }
 
 // --- PATCH /api/v1/webhooks/{id} ---
@@ -1900,11 +1815,13 @@ func (h *RESTHandler) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req answerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+	var body sharkfinv1.AnswerQuestionRequest
+	members, err := decodeRequest(r.Body, &body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	req := answerRequestFromProto(&body, members)
 	req.MessageID, req.Channel, req.Seq = msgID, "", 0
 	res, status, err := h.prompts().Answer(caller, identity, req)
 	if err != nil {
@@ -1929,11 +1846,13 @@ func (h *RESTHandler) handleChecklistToggle(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	var req checklistToggleRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+	var body sharkfinv1.ToggleChecklistItemRequest
+	members, err := decodeRequest(r.Body, &body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	req := checklistToggleRequestFromProto(&body, members)
 	req.MessageID, req.Channel, req.Seq = msgID, "", 0
 	res, status, err := h.prompts().ToggleChecklist(caller, identity, req)
 	if err != nil {

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/mark3labs/mcp-go/mcp"
 
 	"github.com/Work-Fort/sharkfin/pkg/a2uicard"
@@ -31,24 +33,24 @@ var cardErrorLimiter = newActionLimiter(30, time.Minute)
 // cardErrorRequest is a report. Unknown fields are refused, so that no client
 // can hand the server the error's text.
 type cardErrorRequest struct {
-	MessageID   int64  `json:"message_id,omitempty"`
-	Channel     string `json:"channel,omitempty"`
-	Seq         int64  `json:"seq,omitempty"`
-	Revision    int    `json:"revision"`
-	Code        string `json:"code"`
-	ComponentID string `json:"component_id,omitempty"`
-	Path        string `json:"path,omitempty"`
+	MessageID   int64
+	Channel     string
+	Seq         int64
+	Revision    int
+	Code        string
+	ComponentID string
+	Path        string
 }
 
 // cardErrorsView is what the agent reads.
 type cardErrorsView struct {
-	MessageID int64  `json:"message_id"`
-	Seq       int64  `json:"seq"`
-	Channel   string `json:"channel"`
-	Revision  int    `json:"revision"`
-	Latest    int    `json:"latest_revision"`
-	// Errors are messages in the spec's renderer-to-agent `error` shape.
-	Errors []json.RawMessage `json:"errors"`
+	*sharkfinv1.ListCardErrorsResponse
+	// errors are messages in the spec's renderer-to-agent `error` shape.
+	errors []json.RawMessage
+}
+
+func (v cardErrorsView) MarshalJSON() ([]byte, error) {
+	return json.Marshal(clientJSON{msg: v.ListCardErrorsResponse, raw: map[string]any{"errors": v.errors}})
 }
 
 // existsInCard says whether component id and JSON pointer path exist in the
@@ -204,13 +206,18 @@ func (p *promptService) CardErrors(caller auth.Identity, identity *domain.Identi
 		return nil, err
 	}
 	_, _, surface := existsInCard(rev.Card, "", "")
-	out := &cardErrorsView{MessageID: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: revision, Latest: latest.Revision, Errors: []json.RawMessage{}}
+	out := &cardErrorsView{
+		ListCardErrorsResponse: &sharkfinv1.ListCardErrorsResponse{
+			MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, Revision: int32(revision), LatestRevision: int32(latest.Revision),
+		},
+		errors: []json.RawMessage{},
+	}
 	for _, r := range rows {
 		m, err := a2uicard.ErrorMessage(r.Code, surface, r.Path, r.ComponentID)
 		if err != nil {
 			continue
 		}
-		out.Errors = append(out.Errors, m)
+		out.errors = append(out.errors, m)
 	}
 	return out, nil
 }
@@ -227,19 +234,18 @@ func (h *RESTHandler) handleCardErrorReport(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	var req cardErrorRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	var body sharkfinv1.ReportCardErrorRequest
+	if err := decodeKnownRequest(r.Body, &body); err != nil {
 		http.Error(w, "invalid JSON body: only revision, code, component_id and path are accepted", http.StatusBadRequest)
 		return
 	}
+	req := cardErrorRequestFromProto(&body)
 	req.MessageID, req.Channel, req.Seq = msgID, "", 0
 	if err := h.prompts().ReportCardError(caller, identity, req); err != nil {
 		writeCardActionError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{})
+	writeJSON(w, http.StatusAccepted, &sharkfinv1.ReportCardErrorResponse{})
 }
 
 func (h *RESTHandler) handleCardErrors(w http.ResponseWriter, r *http.Request) {
@@ -287,10 +293,8 @@ func (h *RESTHandler) handleCardErrors(w http.ResponseWriter, r *http.Request) {
 // --- WebSocket a2ui_card_error ---
 
 func (h *WSHandler) handleWSCardError(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
-	var d cardErrorRequest
-	dec := json.NewDecoder(bytes.NewReader(rawD))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&d); err != nil {
+	var d sharkfinv1.ReportCardErrorRequest
+	if err := decodeKnownRequest(bytes.NewReader(rawD), &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments: only revision, code, component_id and path are accepted")
 		return
 	}
@@ -299,7 +303,7 @@ func (h *WSHandler) handleWSCardError(sendCh chan<- []byte, ref string, rawD jso
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if err := h.prompts().ReportCardError(caller, identity, d); err != nil {
+	if err := h.prompts().ReportCardError(caller, identity, cardErrorRequestFromProto(&d)); err != nil {
 		var ce *cardActionError
 		if errors.As(err, &ce) && ce.Body != nil {
 			sendReply(sendCh, ref, false, ce.Body)
@@ -308,7 +312,7 @@ func (h *WSHandler) handleWSCardError(sendCh chan<- []byte, ref string, rawD jso
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	sendReply(sendCh, ref, true, map[string]any{})
+	sendReply(sendCh, ref, true, &sharkfinv1.ReportCardErrorResponse{})
 }
 
 // --- MCP card_errors ---

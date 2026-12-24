@@ -324,7 +324,7 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	return mcp.NewToolResultText(fmt.Sprintf("created channel %s (id: %d)", res.Name, res.ID)), nil
+	return mcp.NewToolResultText(fmt.Sprintf("created channel %s (id: %d)", res.Name, res.Id)), nil
 }
 
 func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -340,7 +340,7 @@ func (s *SharkfinMCP) handleChannelRename(ctx context.Context, req mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -353,7 +353,7 @@ func (s *SharkfinMCP) handleChannelSetVisibility(ctx context.Context, req mcp.Ca
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -366,7 +366,7 @@ func (s *SharkfinMCP) handleChannelSetTeam(ctx context.Context, req mcp.CallTool
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -379,7 +379,7 @@ func (s *SharkfinMCP) handleChannelSetDefault(ctx context.Context, req mcp.CallT
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -392,7 +392,7 @@ func (s *SharkfinMCP) handleChannelMove(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -402,7 +402,7 @@ func (s *SharkfinMCP) handleChannelArchive(archived bool) server.ToolHandlerFunc
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		data, _ := json.Marshal(res)
+		data, _ := marshalClient(res)
 		return mcp.NewToolResultText(string(data)), nil
 	}
 }
@@ -669,23 +669,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		public bool
 	}
 	channelNames := make(map[int64]channelRef)
-	type msgInfo struct {
-		Channel         string                      `json:"channel"`
-		ID              int64                       `json:"id"`
-		Seq             int64                       `json:"seq"`
-		From            string                      `json:"from"`
-		FromType        string                      `json:"from_type"`
-		Body            string                      `json:"body"`
-		SentAt          string                      `json:"sent_at"`
-		ThreadID        *int64                      `json:"thread_id,omitempty"`
-		Mentions        []string                    `json:"mentions,omitempty"`
-		Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
-		PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-		ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-		Attachments     []attachmentView            `json:"attachments,omitempty"`
-		Metadata        *string                     `json:"metadata,omitempty"`
-	}
-	list := []msgInfo{}
+	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range messages {
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
@@ -697,29 +681,12 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if cr.name != "" && !checkPolicyChannelAccess(s.policy, caller, cr.uuid, cr.name, cr.public, "read") {
 			continue
 		}
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		list = append(list, msgInfo{
-			Channel:         cr.name,
-			ID:              m.ID,
-			Seq:             m.Seq,
-			From:            m.From,
-			FromType:        ft,
-			Body:            m.Body,
-			SentAt:          m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:        m.ThreadID,
-			Mentions:        m.Mentions,
-			Reactions:       m.Reactions,
-			PromptResponses: m.PromptResponses,
-			ChecklistState:  m.ChecklistState,
-			Attachments:     s.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:        m.Metadata,
-		})
+		msg := newChannelMessage(ctx, s.media, cr.name, m)
+		msg.MentionsExplicit = false // not a part of the tool's result
+		list = append(list, msg)
 	}
 
-	data, _ := json.Marshal(list)
+	data, _ := json.Marshal(clientList(list))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -816,7 +783,7 @@ func (s *SharkfinMCP) handleReadCursors(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return nil, err
 	}
-	data, _ := json.Marshal(resp)
+	data, _ := marshalClient(resp)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -868,47 +835,14 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		return nil, fmt.Errorf("get messages: %w", err)
 	}
 
-	type msgInfo struct {
-		Channel         string                      `json:"channel"`
-		ID              int64                       `json:"id"`
-		Seq             int64                       `json:"seq"`
-		From            string                      `json:"from"`
-		FromType        string                      `json:"from_type"`
-		Body            string                      `json:"body"`
-		SentAt          string                      `json:"sent_at"`
-		ThreadID        *int64                      `json:"thread_id,omitempty"`
-		Mentions        []string                    `json:"mentions,omitempty"`
-		Reactions       []domain.ReactionGroup      `json:"reactions,omitempty"`
-		PromptResponses []domain.PromptResponse     `json:"prompt_responses,omitempty"`
-		ChecklistState  []domain.ChecklistItemState `json:"checklist_state,omitempty"`
-		Attachments     []attachmentView            `json:"attachments,omitempty"`
-		Metadata        *string                     `json:"metadata,omitempty"`
-	}
-	list := []msgInfo{}
+	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range messages {
-		ft := m.FromType
-		if ft == "" {
-			ft = "user"
-		}
-		list = append(list, msgInfo{
-			Channel:         channel,
-			ID:              m.ID,
-			Seq:             m.Seq,
-			From:            m.From,
-			FromType:        ft,
-			Body:            m.Body,
-			SentAt:          m.CreatedAt.UTC().Format(time.RFC3339),
-			ThreadID:        m.ThreadID,
-			Mentions:        m.Mentions,
-			Reactions:       m.Reactions,
-			PromptResponses: m.PromptResponses,
-			ChecklistState:  m.ChecklistState,
-			Attachments:     s.media.attachmentViews(context.Background(), m.Attachments),
-			Metadata:        m.Metadata,
-		})
+		msg := newChannelMessage(ctx, s.media, channel, m)
+		msg.MentionsExplicit = false // not a part of the tool's result
+		list = append(list, msg)
 	}
 
-	data, _ := json.Marshal(list)
+	data, _ := json.Marshal(clientList(list))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1195,7 +1129,7 @@ func (s *SharkfinMCP) handleMentionGroupGet(ctx context.Context, req mcp.CallToo
 	if !ok {
 		return mcp.NewToolResultError("mention group not found: " + slug), nil
 	}
-	data, _ := json.Marshal(seen)
+	data, _ := marshalClient(protoMentionGroup(seen))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1208,7 +1142,7 @@ func (s *SharkfinMCP) handleMentionGroupList(ctx context.Context, _ mcp.CallTool
 	if err != nil {
 		return nil, err
 	}
-	data, _ := json.Marshal(view.groups(groups))
+	data, _ := json.Marshal(clientList(protoMentionGroups(view.groups(groups))))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1318,7 +1252,7 @@ func (s *SharkfinMCP) handleUpdateWebhook(ctx context.Context, req mcp.CallToolR
 	if err != nil {
 		return nil, fmt.Errorf("update webhook: %w", err)
 	}
-	data, _ := json.Marshal(webhookView(*hook))
+	data, _ := marshalClient(webhookView(*hook))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1388,7 +1322,7 @@ func (s *SharkfinMCP) handleReactionMutate(ctx context.Context, req mcp.CallTool
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1436,7 +1370,7 @@ func (s *SharkfinMCP) handleReactionList(ctx context.Context, req mcp.CallToolRe
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1451,7 +1385,7 @@ func (s *SharkfinMCP) handleHandleClaim(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res.proto())
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1464,7 +1398,7 @@ func (s *SharkfinMCP) handleHandleRelease(ctx context.Context, req mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res.proto())
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1477,7 +1411,7 @@ func (s *SharkfinMCP) handleHandleList(ctx context.Context, req mcp.CallToolRequ
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(views)
+	data, _ := json.Marshal(clientList(views))
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1505,10 +1439,10 @@ func (s *SharkfinMCP) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if res.Prompt.IsChecklist() {
-		return mcp.NewToolResultText(fmt.Sprintf("checklist sent (id: %d, seq: %d, ref: #%s#%d); every tick arrives as a message mentioning you", res.ID, res.Seq, res.Channel, res.Seq)), nil
+	if res.GetPrompt().GetKind() == domain.PromptKindChecklist {
+		return mcp.NewToolResultText(fmt.Sprintf("checklist sent (id: %d, seq: %d, ref: #%s#%d); every tick arrives as a message mentioning you", res.Id, res.Seq, res.Channel, res.Seq)), nil
 	}
-	return mcp.NewToolResultText(fmt.Sprintf("question sent (id: %d, seq: %d, ref: #%s#%d); the answer arrives as a message mentioning you", res.ID, res.Seq, res.Channel, res.Seq)), nil
+	return mcp.NewToolResultText(fmt.Sprintf("question sent (id: %d, seq: %d, ref: #%s#%d); the answer arrives as a message mentioning you", res.Id, res.Seq, res.Channel, res.Seq)), nil
 }
 
 func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1533,7 +1467,7 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1624,7 +1558,7 @@ func (s *SharkfinMCP) handleChecklistToggle(ctx context.Context, req mcp.CallToo
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }
 
@@ -1651,7 +1585,7 @@ func (s *SharkfinMCP) handleUpdateCard(ctx context.Context, req mcp.CallToolRequ
 				return nil, err
 			}
 			if ce.Body != nil {
-				b, _ := json.Marshal(ce.Body)
+				b, _ := marshalClient(ce.Body)
 				return mcp.NewToolResultError(string(b)), nil
 			}
 		}
@@ -1660,6 +1594,6 @@ func (s *SharkfinMCP) handleUpdateCard(ctx context.Context, req mcp.CallToolRequ
 		}
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	data, _ := json.Marshal(res)
+	data, _ := marshalClient(res)
 	return mcp.NewToolResultText(string(data)), nil
 }

@@ -16,14 +16,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// protoCall is a REST endpoint another service calls. A nil type means that
+// protoCall is a REST endpoint with Proto types. A nil type means that
 // the direction has no JSON body.
 type protoCall struct {
 	request  proto.Message
 	response proto.Message
 }
 
-// serviceCalls are the endpoints other services call, with their Proto types.
+// serviceCalls are the endpoints other services call, and the client endpoints
+// Proto covers, with their Proto types.
 var serviceCalls = map[string]protoCall{
 	"POST /api/v1/auth/session":                                   {nil, &sharkfinv1.CreateSessionResponse{}},
 	"GET /api/v1/auth/session":                                    {nil, &sharkfinv1.GetSessionResponse{}},
@@ -43,12 +44,50 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/attachments":                 {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
 	"POST /api/v1/attachments/urls":                               {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
 	"GET /api/v1/wake/events":                                     {nil, &sharkfinv1.WakeEvent{}},
+
+	// Called by the web UI, the CLI and agents, and typed too.
+	"GET /api/v1/channels":                                                    {nil, &sharkfinv1.ChannelRecord{}}, // a bare array of them
+	"GET /api/v1/channels/{channel}":                                          {nil, &sharkfinv1.ChannelRecord{}},
+	"PATCH /api/v1/channels/{channel}":                                        {&sharkfinv1.UpdateChannelRequest{}, nil}, // the answer depends on the change: see channel_api.proto
+	"POST /api/v1/channels/{channel}/archive":                                 {nil, &sharkfinv1.ArchiveChannelResponse{}},
+	"POST /api/v1/channels/{channel}/unarchive":                               {nil, &sharkfinv1.ArchiveChannelResponse{}},
+	"PUT /api/v1/channels/{channel}/notify":                                   {&sharkfinv1.SetChannelNotifyRequest{}, &sharkfinv1.SetChannelNotifyResponse{}},
+	"PUT /api/v1/channels/{channel}/star":                                     {&sharkfinv1.SetChannelStarRequest{}, &sharkfinv1.ChannelStar{}},
+	"GET /api/v1/channel-aliases":                                             {nil, &sharkfinv1.ChannelAlias{}}, // a bare array of them
+	"POST /api/v1/channels/{channel}/aliases":                                 {&sharkfinv1.AddChannelAliasRequest{}, &sharkfinv1.ChannelAlias{}},
+	"DELETE /api/v1/channel-aliases/{alias}":                                  {},
+	"GET /api/v1/channels/{channel}/messages":                                 {nil, &sharkfinv1.ChannelMessage{}}, // a bare array of them
+	"GET /api/v1/channels/{channel}/messages/{seq}":                           {nil, &sharkfinv1.ChannelMessage{}},
+	"GET /api/v1/channels/{channel}/read-cursors":                             {nil, &sharkfinv1.ListReadCursorsResponse{}},
+	"POST /api/v1/channels/{channel}/read":                                    {&sharkfinv1.MarkReadRequest{}, nil}, // the body may be empty
+	"GET /api/v1/attachments/{id}":                                            {nil, &sharkfinv1.AttachmentDetails{}},
+	"GET /api/v1/card-actions/{id}":                                           {nil, &sharkfinv1.StoredCardAction{}},
+	"GET /api/v1/channels/{channel}/messages/{seq}/reactions":                 {nil, &sharkfinv1.ListReactionsResponse{}},
+	"PUT /api/v1/channels/{channel}/messages/{seq}/reactions/{emoji}":         {nil, &sharkfinv1.AddReactionResponse{}},
+	"DELETE /api/v1/channels/{channel}/messages/{seq}/reactions/{emoji}":      {nil, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-respond":             {&sharkfinv1.AnswerQuestionRequest{}, &sharkfinv1.AnswerQuestionResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-checklist":           {&sharkfinv1.ToggleChecklistItemRequest{}, &sharkfinv1.ToggleChecklistItemResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/card-actions":             {&sharkfinv1.ActOnCardRequest{}, &sharkfinv1.ActOnCardResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/card-updates":             {&sharkfinv1.UpdateCardRequest{}, &sharkfinv1.UpdateCardResponse{}},
+	"GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}": {nil, &sharkfinv1.CardRevision{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/card-errors":              {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
+	"GET /api/v1/channels/{channel}/messages/{seq}/card-errors":               {nil, &sharkfinv1.ListCardErrorsResponse{}},
+	"GET /api/v1/messages/{id}/reactions":                                     {nil, &sharkfinv1.ListReactionsResponse{}},
+	"PUT /api/v1/messages/{id}/reactions/{emoji}":                             {nil, &sharkfinv1.AddReactionResponse{}},
+	"DELETE /api/v1/messages/{id}/reactions/{emoji}":                          {nil, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/messages/{id}/a2ui-respond":                                 {&sharkfinv1.AnswerQuestionRequest{}, &sharkfinv1.AnswerQuestionResponse{}},
+	"POST /api/v1/messages/{id}/a2ui-checklist":                               {&sharkfinv1.ToggleChecklistItemRequest{}, &sharkfinv1.ToggleChecklistItemResponse{}},
+	"POST /api/v1/messages/{id}/card-actions":                                 {&sharkfinv1.ActOnCardRequest{}, &sharkfinv1.ActOnCardResponse{}},
+	"POST /api/v1/messages/{id}/card-updates":                                 {&sharkfinv1.UpdateCardRequest{}, &sharkfinv1.UpdateCardResponse{}},
+	"GET /api/v1/messages/{id}/card-revisions/{revision}":                     {nil, &sharkfinv1.CardRevision{}},
+	"POST /api/v1/messages/{id}/card-errors":                                  {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
+	"GET /api/v1/messages/{id}/card-errors":                                   {nil, &sharkfinv1.ListCardErrorsResponse{}},
 }
 
 // untypedServiceCalls are called by a service but have no Proto type yet.
 // Don't add to it: define the type in Proto first.
 var untypedServiceCalls = map[string]string{
-	"PATCH /api/v1/webhooks/{id}": "Flow sets the format; Proto v0.47.0 has no request type",
+	"PATCH /api/v1/webhooks/{id}": "Flow sets the format; Proto v0.77.0 has no request type",
 }
 
 // externalCalls have a format Sharkfin doesn't own.
@@ -57,46 +96,12 @@ var externalCalls = map[string]string{
 	"POST /api/v1/webhooks/flow":         "Flow's HoldEvent as a Standard Webhook (workfort.flow.v1)",
 }
 
-// clientCalls are used only by the web UI, the CLI and agents.
+// clientCalls are used only by the web UI, the CLI and agents, and have no
+// Proto type.
 var clientCalls = strings.Fields(`
-	GET /api/v1/channels
-	GET /api/v1/channels/{channel}
-	PATCH /api/v1/channels/{channel}
-	GET /api/v1/channel-aliases
-	POST /api/v1/channels/{channel}/aliases
-	DELETE /api/v1/channel-aliases/{alias}
-	POST /api/v1/channels/{channel}/archive
-	POST /api/v1/channels/{channel}/unarchive
 	GET /api/v1/watches
 	GET /api/v1/stats/messages
-	PUT /api/v1/channels/{channel}/notify
-	PUT /api/v1/channels/{channel}/star
-	GET /api/v1/channels/{channel}/messages
-	GET /api/v1/channels/{channel}/messages/{seq}
-	GET /api/v1/channels/{channel}/messages/{seq}/reactions
-	PUT /api/v1/channels/{channel}/messages/{seq}/reactions/{emoji}
-	DELETE /api/v1/channels/{channel}/messages/{seq}/reactions/{emoji}
-	POST /api/v1/channels/{channel}/messages/{seq}/a2ui-respond
-	POST /api/v1/messages/{id}/a2ui-respond
-	POST /api/v1/channels/{channel}/messages/{seq}/a2ui-checklist
-	POST /api/v1/messages/{id}/a2ui-checklist
-	POST /api/v1/channels/{channel}/messages/{seq}/card-actions
-	POST /api/v1/messages/{id}/card-actions
-	POST /api/v1/channels/{channel}/messages/{seq}/card-updates
-	POST /api/v1/messages/{id}/card-updates
-	GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}
-	GET /api/v1/messages/{id}/card-revisions/{revision}
-	POST /api/v1/channels/{channel}/messages/{seq}/card-errors
-	GET /api/v1/channels/{channel}/messages/{seq}/card-errors
-	POST /api/v1/messages/{id}/card-errors
-	GET /api/v1/messages/{id}/card-errors
 	GET /api/v1/a2ui/capabilities
-	GET /api/v1/card-actions/{id}
-	GET /api/v1/messages/{id}/reactions
-	PUT /api/v1/messages/{id}/reactions/{emoji}
-	DELETE /api/v1/messages/{id}/reactions/{emoji}
-	GET /api/v1/channels/{channel}/read-cursors
-	POST /api/v1/channels/{channel}/read
 	DELETE /api/v1/webhooks/{id}
 	GET /api/v1/admin/settings
 	GET /api/v1/admin/seq-map
@@ -132,7 +137,6 @@ var clientCalls = strings.Fields(`
 	POST /api/v1/handles/{slug}/claim
 	POST /api/v1/handles/{slug}/release
 	DELETE /api/v1/channels/{channel}/attachments/{id}
-	GET /api/v1/attachments/{id}
 	GET /api/v1/attachments/{id}/share
 	POST /api/v1/attachments/{id}/share
 	DELETE /api/v1/attachments/{id}/share
@@ -202,8 +206,8 @@ func daemonRoutes(t *testing.T) (routes map[string]string, bodies map[string]*as
 }
 
 // Every call between services has a Proto type. A new REST endpoint fails here
-// until it is listed: with its types in serviceCalls when another service calls
-// it, or in clientCalls when only the UI, the CLI or agents do.
+// until it is listed: with its types in serviceCalls when Proto has them or
+// another service calls it, or in clientCalls when only the UI, the CLI or agents do.
 func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 	routes, bodies := daemonRoutes(t)
 	listed := map[string]int{}
@@ -246,6 +250,6 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 			return true
 		})
 		name := string(call.request.ProtoReflect().Descriptor().Name())
-		require.True(t, used[name] && used["decodeRequest"], "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
+		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
 	}
 }

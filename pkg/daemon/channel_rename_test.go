@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -108,10 +109,10 @@ func TestRESTChannelRenameAndUUIDPolicy(t *testing.T) {
 	// Admin Alice renames channel via REST using its old name.
 	rec = doReq(http.MethodPatch, "/api/v1/channels/"+ch.Name, `{"name":"sharkfin"}`, aliceAuth)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var res channelRenameResult
+	var res sharkfinv1.RenameChannelResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
-	require.Equal(t, ch.ID, res.ID)
-	require.Equal(t, ch.UUID, res.UUID)
+	require.Equal(t, ch.ID, res.Id)
+	require.Equal(t, ch.UUID, res.Uuid)
 	require.Equal(t, "agent-sharkfin-antigravity", res.OldName)
 	require.Equal(t, "sharkfin", res.NewName)
 

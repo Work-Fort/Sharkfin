@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
@@ -65,7 +66,7 @@ func TestChannelArchiveLifecycleAndGuards(t *testing.T) {
 	// Admin archives #ops-legacy.
 	rec = doReq(http.MethodPost, "/api/v1/channels/ops-legacy/archive", "", adminAuth)
 	require.Equal(t, http.StatusOK, rec.Code)
-	var archResp channelArchiveResult
+	var archResp sharkfinv1.ArchiveChannelResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &archResp))
 	require.True(t, archResp.Archived)
 	require.Equal(t, "adminuser", archResp.ArchivedBy)
@@ -127,8 +128,8 @@ func TestChannelArchiveLifecycleAndGuards(t *testing.T) {
 	// WS channel_archive works for authorized callers.
 	ws.handleWSChannelArchive(sendCh, "r2", json.RawMessage(`{"channel":"ops-legacy"}`), adminAuth, "adminuser", true)
 	var wsArchReply struct {
-		OK bool                 `json:"ok"`
-		D  channelArchiveResult `json:"d"`
+		OK bool                              `json:"ok"`
+		D  sharkfinv1.ArchiveChannelResponse `json:"d"`
 	}
 	require.NoError(t, json.Unmarshal(<-sendCh, &wsArchReply))
 	require.True(t, wsArchReply.OK)

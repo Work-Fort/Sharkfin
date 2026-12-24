@@ -57,10 +57,10 @@ func (f *mediaFixture) sent(t *testing.T, channel, name, contentType string, dat
 	t.Helper()
 	code, att := f.upload(t, "alice", channel, name, contentType, data)
 	require.Equal(t, http.StatusCreated, code)
-	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.ID}})
+	payload, _ := json.Marshal(map[string]any{"body": "", "attachment_ids": []string{att.Id}})
 	rec := f.do("alice", http.MethodPost, "/api/v1/channels/"+channel+"/messages", bytes.NewReader(payload), nil)
 	require.Equal(t, http.StatusCreated, rec.Code)
-	return att.ID
+	return att.Id
 }
 
 func path(t *testing.T, raw string) string {
@@ -173,7 +173,7 @@ func TestShareChannelAccess(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, code, method)
 		code, _ = f.share(t, "eve", method, "bad", body)
 		require.Equal(t, http.StatusBadRequest, code, method)
-		code, _ = f.share(t, "eve", method, pending.ID, body)
+		code, _ = f.share(t, "eve", method, pending.Id, body)
 		require.Equal(t, http.StatusNotFound, code, "%s of an upload that was not sent", method)
 	}
 }

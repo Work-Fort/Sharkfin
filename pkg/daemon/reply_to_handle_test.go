@@ -176,7 +176,7 @@ func TestReplyToHandle_AskAnswerTickNoteAndHandoff(t *testing.T) {
 	require.NoError(t, err)
 
 	q := f.ask(f.defaultQuestionReq)
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Equal(t, []string{"sharkfin"}, replyToOf(msg.Metadata))
 	_, ok := domain.ParsePrompt(msg.Metadata)
@@ -186,12 +186,12 @@ func TestReplyToHandle_AskAnswerTickNoteAndHandoff(t *testing.T) {
 	req := f.defaultQuestionReq
 	req.ReplyTo = []string{"asker"}
 	q2 := f.ask(req)
-	msg2, _ := f.store.GetMessageByID(q2.ID)
+	msg2, _ := f.store.GetMessageByID(q2.Id)
 	require.Equal(t, []string{"asker"}, replyToOf(msg2.Metadata))
 
-	res, _, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	res, _, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err)
-	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageID)
+	reply, err := f.store.GetMessageByID(*res.Response.ReplyMessageId)
 	require.NoError(t, err)
 	require.Equal(t, "@sharkfin Answer to #design#"+strconv.FormatInt(q.Seq, 10)+": A - Beside Send", reply.Body)
 	require.Equal(t, []string{"asker"}, reply.Mentions, "the handle expands to its holder")
@@ -202,16 +202,16 @@ func TestReplyToHandle_AskAnswerTickNoteAndHandoff(t *testing.T) {
 		Options: []domain.PromptOption{{ID: "A", Label: "Tag"}, {ID: "B", Label: "Deploy"}},
 	})
 	seq := strconv.FormatInt(cl.Seq, 10)
-	tick, _, err := f.toggle(t, f.kaz, cl.ID, "A", true)
+	tick, _, err := f.toggle(t, f.kaz, cl.Id, "A", true)
 	require.NoError(t, err)
-	reply, _ = f.store.GetMessageByID(tick.ReplyID)
+	reply, _ = f.store.GetMessageByID(tick.ReplyId)
 	require.Equal(t, "@sharkfin Checked off [1/2] on #design#"+seq+": A - Tag", reply.Body)
 
 	_, _, err = f.store.ClaimHandle("sharkfin", f.agent.ID) // handoff
 	require.NoError(t, err)
-	note, _, err := f.answer(f.kaz, cl.ID, nil, strp("slow"))
+	note, _, err := f.answer(f.kaz, cl.Id, nil, strp("slow"))
 	require.NoError(t, err)
-	reply, _ = f.store.GetMessageByID(note.NoteMessageID)
+	reply, _ = f.store.GetMessageByID(note.NoteMessageId)
 	require.Equal(t, "@sharkfin Note on #design#"+seq+": slow", reply.Body)
 	require.Equal(t, []string{"other-agent"}, reply.Mentions, "the new holder is notified")
 }

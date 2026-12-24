@@ -6,20 +6,14 @@ import (
 	"errors"
 	"net/http"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-// channelStar is the reply to a star change and the channel.starred push.
-type channelStar struct {
-	Channel string `json:"channel"`
-	UUID    string `json:"uuid"`
-	Type    string `json:"type"`
-	Starred bool   `json:"starred"`
-}
 
 var (
 	errStarNotParticipant = errors.New("you are not a participant of this channel")
@@ -29,30 +23,30 @@ var (
 
 // executeChannelStar stars or unstars ch for identityID after checking that the
 // caller may see it, then syncs the identity's other sessions.
-func executeChannelStar(store domain.ChannelStore, hub *Hub, pol *policy.Reloader, caller auth.Identity, identityID string, ch *domain.Channel, starred bool) (channelStar, error) {
+func executeChannelStar(store domain.ChannelStore, hub *Hub, pol *policy.Reloader, caller auth.Identity, identityID string, ch *domain.Channel, starred bool) (*sharkfinv1.ChannelStar, error) {
 	if ch.Type != "dm" && !checkPolicyChannelAccess(pol, caller, ch.UUID, ch.Name, ch.Public, "read") {
-		return channelStar{}, errStarPolicy
+		return nil, errStarPolicy
 	}
 	if ch.Type == "dm" || (!ch.Public && (pol == nil || pol.Current() == nil)) {
 		isMember, err := store.IsChannelMember(ch.ID, identityID)
 		if err != nil {
-			return channelStar{}, err
+			return nil, err
 		}
 		if !isMember {
 			if ch.Type == "dm" {
-				return channelStar{}, errStarNotParticipant
+				return nil, errStarNotParticipant
 			}
-			return channelStar{}, errStarPrivate
+			return nil, errStarPrivate
 		}
 	}
 	// Unstarring stays allowed so archived channels can be cleaned up.
 	if starred && ch.IsArchived() {
-		return channelStar{}, domain.ErrChannelArchived
+		return nil, domain.ErrChannelArchived
 	}
 	if err := store.SetChannelStarred(ch.ID, identityID, starred); err != nil {
-		return channelStar{}, err
+		return nil, err
 	}
-	star := channelStar{Channel: ch.Name, UUID: ch.UUID, Type: ch.Type, Starred: starred}
+	star := &sharkfinv1.ChannelStar{Channel: ch.Name, Uuid: ch.UUID, Type: ch.Type, Starred: starred}
 	if hub != nil {
 		hub.BroadcastChannelStarred(identityID, star)
 	}
@@ -60,11 +54,8 @@ func executeChannelStar(store domain.ChannelStore, hub *Hub, pol *policy.Reloade
 }
 
 func (h *WSHandler) handleWSChannelStar(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username, identityID string) {
-	var d struct {
-		Channel string `json:"channel"`
-		Starred *bool  `json:"starred"`
-	}
-	if err := json.Unmarshal(rawD, &d); err != nil || d.Channel == "" || d.Starred == nil {
+	var d sharkfinv1.SetChannelStarRequest
+	if _, err := decodeSocketRequest(rawD, &d); err != nil || d.Channel == "" || d.Starred == nil {
 		sendError(sendCh, ref, "channel and starred are required")
 		return
 	}
@@ -96,10 +87,8 @@ func (h *RESTHandler) handleSetChannelStar(w http.ResponseWriter, r *http.Reques
 	if identity == nil {
 		return
 	}
-	var req struct {
-		Starred *bool `json:"starred"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Starred == nil {
+	var req sharkfinv1.SetChannelStarRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil || req.Starred == nil {
 		http.Error(w, "starred is required", http.StatusBadRequest)
 		return
 	}

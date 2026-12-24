@@ -63,7 +63,7 @@ func (h *RESTHandler) handleListHandles(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), handleErrorStatus(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, views)
+	writeJSON(w, http.StatusOK, clientList(views))
 }
 
 // --- GET /api/v1/handles/{slug} ---
@@ -93,7 +93,7 @@ func (h *RESTHandler) handleClaimHandle(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), handleErrorStatus(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, res.proto())
 }
 
 // --- POST /api/v1/handles/{slug}/release ---
@@ -108,5 +108,5 @@ func (h *RESTHandler) handleReleaseHandle(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), handleErrorStatus(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, res.proto())
 }

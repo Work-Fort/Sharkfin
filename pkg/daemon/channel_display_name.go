@@ -7,17 +7,13 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-type channelDisplayNameResult struct {
-	ID          int64  `json:"id"`
-	UUID        string `json:"uuid"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-}
 
 // executeChannelNaming serves the rename request of WS and MCP, which changes
 // either a channel's name or its display name.
@@ -30,7 +26,7 @@ func executeChannelNaming(
 	channelRef string,
 	newName string,
 	displayName *string,
-) (any, error) {
+) (proto.Message, error) {
 	if displayName == nil {
 		return executeChannelRename(store, hub, polRel, caller, username, channelRef, newName)
 	}
@@ -51,7 +47,7 @@ func executeChannelDisplayName(
 	username string,
 	channelRef string,
 	rawDisplayName string,
-) (*channelDisplayNameResult, error) {
+) (*sharkfinv1.SetChannelDisplayNameResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -85,7 +81,7 @@ func executeChannelDisplayName(
 		return nil, displayNameError(domain.ErrSubChannelDisplayName)
 	}
 
-	res := &channelDisplayNameResult{ID: ch.ID, UUID: ch.UUID, Name: ch.Name, DisplayName: displayName}
+	res := &sharkfinv1.SetChannelDisplayNameResponse{Id: ch.ID, Uuid: ch.UUID, Name: ch.Name, DisplayName: displayName}
 	if ch.DisplayName == displayName {
 		return res, nil
 	}

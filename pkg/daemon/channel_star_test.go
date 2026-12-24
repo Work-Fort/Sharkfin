@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +30,7 @@ func requireNoStarPush(t *testing.T, conn *websocket.Conn) {
 	}
 }
 
-func readStarPush(t *testing.T, conn *websocket.Conn) channelStar {
+func readStarPush(t *testing.T, conn *websocket.Conn) *sharkfinv1.ChannelStar {
 	t.Helper()
 	for {
 		env := readWSEnvelope(t, conn)
@@ -37,9 +38,9 @@ func readStarPush(t *testing.T, conn *websocket.Conn) channelStar {
 			continue
 		}
 		raw, _ := json.Marshal(env.D)
-		var star channelStar
+		var star sharkfinv1.ChannelStar
 		require.NoError(t, json.Unmarshal(raw, &star))
-		return star
+		return &star
 	}
 }
 
@@ -74,7 +75,7 @@ func TestWSChannelStar(t *testing.T) {
 	push := readStarPush(t, aliceTab)
 	require.Equal(t, "general", push.Channel)
 	require.True(t, push.Starred)
-	require.NotEmpty(t, push.UUID)
+	require.NotEmpty(t, push.Uuid)
 	requireNoStarPush(t, bob)
 	require.True(t, flags(alice, "channel_list", "channels")["general"])
 	require.False(t, flags(bob, "channel_list", "channels")["general"])

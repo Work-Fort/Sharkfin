@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/gorilla/websocket"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -101,13 +102,13 @@ func TestRESTReadCursorsAndMarkReadBroadcast(t *testing.T) {
 	mux.ServeHTTP(agentRec, agentReq)
 	require.Equal(t, http.StatusOK, agentRec.Code, agentRec.Body.String())
 
-	var cursorsResp channelReadCursorsResp
+	var cursorsResp sharkfinv1.ListReadCursorsResponse
 	require.NoError(t, json.Unmarshal(agentRec.Body.Bytes(), &cursorsResp))
 	require.Equal(t, "ops", cursorsResp.Channel)
-	require.Equal(t, m2, cursorsResp.LatestMessageID)
+	require.Equal(t, m2, cursorsResp.LatestMessageId)
 	require.Len(t, cursorsResp.Cursors, 1)
 	require.Equal(t, "bob", cursorsResp.Cursors[0].Username)
-	require.Equal(t, m1, cursorsResp.Cursors[0].LastReadMessageID)
+	require.Equal(t, m1, cursorsResp.Cursors[0].LastReadMessageId)
 	require.NotEmpty(t, cursorsResp.Cursors[0].UpdatedAt)
 }
 
@@ -145,12 +146,12 @@ func TestWSAndMCPReadCursors(t *testing.T) {
 	require.NotNil(t, rcResp.OK)
 	require.True(t, *rcResp.OK)
 	rawBytes, _ := json.Marshal(rcResp.D)
-	var parsed channelReadCursorsResp
+	var parsed sharkfinv1.ListReadCursorsResponse
 	require.NoError(t, json.Unmarshal(rawBytes, &parsed))
-	require.Equal(t, m1, parsed.LatestMessageID)
+	require.Equal(t, m1, parsed.LatestMessageId)
 	require.Len(t, parsed.Cursors, 1)
 	require.Equal(t, bobIdent.Username, parsed.Cursors[0].Username)
-	require.Equal(t, m1, parsed.Cursors[0].LastReadMessageID)
+	require.Equal(t, m1, parsed.Cursors[0].LastReadMessageId)
 
 	// MCP read_cursors returns the same data cleanly.
 	s := NewSharkfinMCP(env.store, env.hub, env.presence, "test")

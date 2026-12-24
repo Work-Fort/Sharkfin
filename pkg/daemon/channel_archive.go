@@ -8,20 +8,12 @@ import (
 	"strings"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-type channelArchiveResult struct {
-	ID         int64  `json:"id"`
-	UUID       string `json:"uuid"`
-	Name       string `json:"name"`
-	Public     bool   `json:"public"`
-	Archived   bool   `json:"archived"`
-	ArchivedAt string `json:"archived_at,omitempty"`
-	ArchivedBy string `json:"archived_by,omitempty"`
-}
 
 func executeChannelArchive(
 	store domain.Store,
@@ -31,7 +23,7 @@ func executeChannelArchive(
 	username string,
 	channelRef string,
 	archived bool,
-) (*channelArchiveResult, error) {
+) (*sharkfinv1.ArchiveChannelResponse, error) {
 	ref := strings.TrimPrefix(strings.TrimSpace(channelRef), "#")
 	if ref == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
@@ -81,9 +73,9 @@ func executeChannelArchive(
 		hub.BroadcastChannelArchived(updated.ID, updated.UUID, updated.Public, updated.Name, archived, updated.ArchivedAt, updated.ArchivedBy, store)
 	}
 
-	res := &channelArchiveResult{
-		ID:         updated.ID,
-		UUID:       updated.UUID,
+	res := &sharkfinv1.ArchiveChannelResponse{
+		Id:         updated.ID,
+		Uuid:       updated.UUID,
 		Name:       updated.Name,
 		Public:     updated.Public,
 		Archived:   archived,

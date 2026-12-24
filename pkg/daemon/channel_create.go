@@ -15,18 +15,6 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/teams"
 )
 
-type channelCreateResult struct {
-	ID          int64                   `json:"id"`
-	UUID        string                  `json:"uuid"`
-	Name        string                  `json:"name"`
-	DisplayName string                  `json:"display_name,omitempty"`
-	Public      bool                    `json:"public"`
-	ParentID    *int64                  `json:"parent_id,omitempty"`
-	ParentUUID  string                  `json:"parent_uuid,omitempty"`
-	ParentName  string                  `json:"parent_name,omitempty"`
-	Team        *sharkfinv1.ChannelTeam `json:"team,omitempty"`
-}
-
 func executeChannelCreate(
 	store domain.Store,
 	polRel *policy.Reloader,
@@ -40,7 +28,7 @@ func executeChannelCreate(
 	memberUsernames []string,
 	teamSlug string,
 	rawDisplayName string,
-) (*channelCreateResult, error) {
+) (*sharkfinv1.CreateChannelResponse, error) {
 	cleanName := strings.TrimPrefix(strings.TrimSpace(rawName), "#")
 	if cleanName == "" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "name is required"}
@@ -103,8 +91,8 @@ func executeChannelCreate(
 			}
 			return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}
 		}
-		res := &channelCreateResult{
-			ID:     chID,
+		res := &sharkfinv1.CreateChannelResponse{
+			Id:     chID,
 			Name:   cleanName,
 			Public: public,
 		}
@@ -121,7 +109,7 @@ func executeChannelCreate(
 			res.Team = newTeamView(dir, polRel, caller).team(team.ID)
 		}
 		if created, err := store.GetChannelByID(chID); err == nil {
-			res.UUID = created.UUID
+			res.Uuid = created.UUID
 		}
 		return res, nil
 	}
@@ -204,17 +192,17 @@ func executeChannelCreate(
 		}
 	}
 
-	res := &channelCreateResult{
-		ID:          chID,
+	res := &sharkfinv1.CreateChannelResponse{
+		Id:          chID,
 		Name:        slug,
 		DisplayName: displayName,
 		Public:      public,
-		ParentID:    &parent.ID,
-		ParentUUID:  parent.UUID,
+		ParentId:    &parent.ID,
+		ParentUuid:  parent.UUID,
 		ParentName:  parent.Name,
 	}
 	if created, err := store.GetChannelByID(chID); err == nil {
-		res.UUID = created.UUID
+		res.Uuid = created.UUID
 	}
 	return res, nil
 }

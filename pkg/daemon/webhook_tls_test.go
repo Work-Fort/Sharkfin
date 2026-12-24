@@ -197,7 +197,7 @@ func TestWebhookTLS_SubscriberUsesClientCert(t *testing.T) {
 	t.Cleanup(sub.Close)
 
 	q := f.serviceAsk(t, flowSvc)
-	_, _, err = f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	_, _, err = f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return hits.Load() >= 1 }, 3*time.Second, 20*time.Millisecond)
 }

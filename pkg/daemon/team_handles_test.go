@@ -132,12 +132,12 @@ func (e *teamEnv) changes() []HandleChange {
 		select {
 		case raw := <-e.conn.send:
 			var env struct {
-				Type string       `json:"type"`
-				D    HandleChange `json:"d"`
+				Type string           `json:"type"`
+				D    handleChangeJSON `json:"d"`
 			}
 			require.NoError(e.t, json.Unmarshal(raw, &env))
 			if env.Type == "handle.changed" {
-				out = append(out, env.D)
+				out = append(out, HandleChange(env.D))
 			}
 		default:
 			return out

@@ -189,16 +189,16 @@ func TestRESTAttachmentReadRBAC(t *testing.T) {
 
 	check := func(status int, contains string) {
 		t.Helper()
-		rec := f.do("alice", "POST", "/api/v1/attachments/urls", strings.NewReader(fmt.Sprintf(`{"ids":[%q]}`, att.ID)), nil)
+		rec := f.do("alice", "POST", "/api/v1/attachments/urls", strings.NewReader(fmt.Sprintf(`{"ids":[%q]}`, att.Id)), nil)
 		require.Equal(t, status, rec.Code, "urls: %s", rec.Body)
 		require.Contains(t, rec.Body.String(), contains)
-		rec = f.do("alice", "GET", "/api/v1/attachments/"+att.ID, nil, nil)
+		rec = f.do("alice", "GET", "/api/v1/attachments/"+att.Id, nil, nil)
 		require.Equal(t, status, rec.Code, "get: %s", rec.Body)
 		require.Contains(t, rec.Body.String(), contains)
 	}
 	check(http.StatusForbidden, "permission denied: history")
 	require.NoError(t, f.store.GrantPermission("limited", "history"))
-	check(http.StatusOK, att.ID)
+	check(http.StatusOK, att.Id)
 }
 
 func restRBACDo(mux *http.ServeMux, user, typ, method, path, body string) *httptest.ResponseRecorder {

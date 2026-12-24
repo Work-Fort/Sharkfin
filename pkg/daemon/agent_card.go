@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/a2uicard"
@@ -22,7 +24,11 @@ type cardError struct {
 }
 
 func (e *cardError) Error() string {
-	b, _ := json.Marshal(map[string]any{"error": e.msg, "errors": e.errs})
+	out := &sharkfinv1.InvalidCardError{Error: e.msg}
+	for _, p := range e.errs {
+		out.Errors = append(out.Errors, &sharkfinv1.CardProblem{Code: p.Code, SurfaceId: p.SurfaceID, Path: p.Path, Message: p.Message})
+	}
+	b, _ := marshalClient(out)
 	return string(b)
 }
 

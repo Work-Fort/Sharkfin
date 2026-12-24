@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -66,7 +67,7 @@ func newServiceAskerFixture(t *testing.T) (*promptFixture, *domain.Identity, *ho
 	return f, flowSvc, rec
 }
 
-func (f *promptFixture) serviceAsk(t *testing.T, who *domain.Identity) *askResult {
+func (f *promptFixture) serviceAsk(t *testing.T, who *domain.Identity) *sharkfinv1.AskQuestionResponse {
 	t.Helper()
 	req := f.defaultQuestionReq
 	req.For = []string{"kazw"}
@@ -83,7 +84,7 @@ func TestPromptWebhook_ChoiceToNonMemberAsker(t *testing.T) {
 	require.False(t, isMember)
 
 	q := f.serviceAsk(t, flowSvc)
-	ans, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	ans, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err, "status %d", status)
 
 	require.Eventually(t, func() bool { return len(rec.events("a2ui.responded")) == 1 }, 2*time.Second, 20*time.Millisecond)
@@ -91,7 +92,7 @@ func TestPromptWebhook_ChoiceToNonMemberAsker(t *testing.T) {
 
 	ch, err := f.store.GetChannelByName("design")
 	require.NoError(t, err)
-	msg, err := f.store.GetMessageByID(q.ID)
+	msg, err := f.store.GetMessageByID(q.Id)
 	require.NoError(t, err)
 	require.Len(t, msg.PromptResponses, 1)
 	resp := msg.PromptResponses[0]
@@ -105,7 +106,7 @@ func TestPromptWebhook_ChoiceToNonMemberAsker(t *testing.T) {
 		"channel_uuid":        ch.UUID,
 		"channel_name":        "design",
 		"channel_type":        "public",
-		"question_message_id": float64(q.ID),
+		"question_message_id": float64(q.Id),
 		"question_seq":        float64(q.Seq),
 		"reply_message_id":    float64(*resp.ReplyMessageID),
 		"reply_seq":           float64(*resp.ReplySeq),
@@ -126,7 +127,7 @@ func TestPromptWebhook_ChoiceToNonMemberAsker(t *testing.T) {
 func TestPromptWebhook_OtherOnlyAnswer(t *testing.T) {
 	f, flowSvc, rec := newServiceAskerFixture(t)
 	q := f.serviceAsk(t, flowSvc)
-	_, status, err := f.answer(f.kaz, q.ID, nil, strp("Trim the intro"))
+	_, status, err := f.answer(f.kaz, q.Id, nil, strp("Trim the intro"))
 	require.NoError(t, err, "status %d", status)
 
 	require.Eventually(t, func() bool { return len(rec.events("a2ui.responded")) == 1 }, 2*time.Second, 20*time.Millisecond)
@@ -139,7 +140,7 @@ func TestPromptWebhook_DedupedWhenAskerIsMember(t *testing.T) {
 	f, flowSvc, rec := newServiceAskerFixture(t)
 	require.NoError(t, f.store.AddChannelMember(f.chID, flowSvc.ID))
 	q := f.serviceAsk(t, flowSvc)
-	_, status, err := f.answer(f.kaz, q.ID, []string{"B"}, nil)
+	_, status, err := f.answer(f.kaz, q.Id, []string{"B"}, nil)
 	require.NoError(t, err, "status %d", status)
 
 	require.Eventually(t, func() bool { return len(rec.events("a2ui.responded")) >= 1 }, 2*time.Second, 20*time.Millisecond)
@@ -158,7 +159,7 @@ func TestPromptWebhook_ChannelServiceMembers(t *testing.T) {
 	t.Cleanup(sub.Close)
 
 	q := f.serviceAsk(t, f.asker)
-	_, status, err := f.answer(f.kaz, q.ID, []string{"A"}, nil)
+	_, status, err := f.answer(f.kaz, q.Id, []string{"A"}, nil)
 	require.NoError(t, err, "status %d", status)
 	require.Eventually(t, func() bool { return len(rec.events("a2ui.responded")) == 1 }, 2*time.Second, 20*time.Millisecond)
 	// message.new still arrives for the answer message.
