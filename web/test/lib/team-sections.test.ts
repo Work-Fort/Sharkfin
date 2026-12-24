@@ -4,7 +4,7 @@ import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { sidebarChannelOrder, unreadLookup } from '../../src/lib/channel-rank';
 import {
   defaultChannels,
-  hasSeveralTeams,
+  needsTeamSections,
   orderTeams,
   OTHER_CHANNELS,
   reuseNodes,
@@ -110,14 +110,33 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
   });
 });
 
-describe('without several teams', () => {
-  it('keeps the plain list', () => {
-    const one = data.channels.filter((c) => !c.team || c.team.slug === 'atlas-1');
-    expect(hasSeveralTeams(data.channels)).toBe(true);
-    expect(hasSeveralTeams(one)).toBe(false);
-    expect(hasSeveralTeams(one.map(({ team: _, ...c }) => c))).toBe(false);
-    expect(teamChannelOrder(one, orderOf(), mine)).toEqual(sidebarChannelOrder(one, orderOf().unreads));
+describe('when the sidebar has sections', () => {
+  const atlas = data.channels.filter((c) => c.team?.slug === 'atlas-1');
+  const unteamed = data.channels.filter((c) => !c.team);
+  const plain = (list: Channel[]) => {
+    expect(needsTeamSections(list)).toBe(false);
+    expect(teamChannelOrder(list, orderOf(), mine)).toEqual(sidebarChannelOrder(list, orderOf().unreads));
+  };
+
+  it('has them for several teams', () => {
+    expect(needsTeamSections(data.channels)).toBe(true);
+    expect(needsTeamSections(data.channels.filter((c) => c.team))).toBe(true);
   });
+
+  it('has them for one team next to channels without a team, whichever comes first', () => {
+    for (const list of [[...atlas, ...unteamed], [...unteamed, ...atlas]]) {
+      expect(needsTeamSections(list)).toBe(true);
+      // "announcements" sorts before "atlas-1-…" in the plain list; in sections, other channels come last.
+      const order = names(teamChannelOrder(list, orderOf(), mine));
+      expect(order).toHaveLength(list.length);
+      expect(new Set(order.slice(0, atlas.length))).toEqual(new Set(names(atlas)));
+      expect(order.slice(atlas.length)).toEqual(NO_TEAM_CHANNELS);
+    }
+  });
+
+  it('keeps the plain list when every channel is in the same team', () => plain(atlas));
+  it('keeps the plain list when no channel has a team', () => plain(atlas.map(({ team: _, ...c }) => c)));
+  it('keeps the plain list without channels', () => plain([]));
 });
 
 it('adds up unread and mention counts', () => {
