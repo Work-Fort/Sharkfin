@@ -2,7 +2,7 @@
 // never pinned somewhere else in the list.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, postFiles } from './image-viewer';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 /** How far below its message's top edge the bar may start, when there is no room above. */
 const INSET = 8;
@@ -14,7 +14,8 @@ test.afterAll(async () => {
   for (const channel of channels.splice(0)) await archiveChannel(getConfig(), channel);
 });
 
-async function openLongChannel(page: Page): Promise<void> {
+/** A channel that scrolls, in the standalone page, or in a Scope host when given its options. */
+async function openLongChannel(page: Page, scope?: HostOptions): Promise<void> {
   const { reader, poster } = tokens();
   const channel = await channelWith(getConfig(), 'barpos', [reader, poster]);
   channels.push(channel);
@@ -22,8 +23,12 @@ async function openLongChannel(page: Page): Promise<void> {
     const long = i % 4 === 0 ? ' that is long enough to wrap onto a second line in a narrow window, as many real messages do' : '';
     await postFiles(getConfig(), i % 6 < 3 ? poster : reader, channel, `Message number ${i}${long}.`, []);
   }
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  if (scope) {
+    await openScopeHost(page, { ...scope, token: reader, channel });
+  } else {
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+  }
   await expect(page.locator('.sf-msg', { hasText: 'Message number 24' })).toBeVisible();
   await expect.poll(() => page.locator('.sf-messages').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 }
@@ -72,27 +77,45 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
+/** Checks the newest message, one in the middle of the list and the first visible one. */
+async function expectBarsAtTopRight(page: Page, shots: string): Promise<void> {
+  const message = (n: number) => page.locator('.sf-msg', { hasText: `Message number ${n}` });
+  await expectBarAtTopRight(page, message(24), 'newest message');
+
+  // Message 12 starts exactly at the list's top edge; 16 is then in the middle.
+  const top = await message(12).evaluate((el) => {
+    const scroller = el.closest('.sf-messages')!;
+    scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    return el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  expect(Math.abs(top)).toBeLessThan(1);
+  await expectBarAtTopRight(page, message(16), 'middle message');
+  await shoot(page, `middle-${shots}`);
+  await expectBarAtTopRight(page, message(12), 'first visible message');
+  await shoot(page, `first-${shots}`);
+}
+
 for (const width of [1280, 760, 640, 480, 320]) {
   test(`the action bar is at the top right of its message at ${width}px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 520 });
     await openLongChannel(page);
-    const list = page.locator('.sf-messages');
-    const message = (n: number) => page.locator('.sf-msg', { hasText: `Message number ${n}` });
+    // Up to 640px the sidebar is collapsed: how a mouse user gets the narrow layout (#sharkfin#3309).
+    await expect(page.locator('.sf-standalone__sidebar')).toBeVisible({ visible: width > 640 });
+    await expectBarsAtTopRight(page, String(width));
+  });
+}
 
-    await expectBarAtTopRight(page, message(24), 'newest message');
-
-    // Message 12 starts exactly at the list's top edge; 16 is then in the middle.
-    const top = await message(12).evaluate((el) => {
-      const scroller = el.closest('.sf-messages')!;
-      scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      return el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    });
-    expect(Math.abs(top)).toBeLessThan(1);
-    await expect(list).toBeVisible();
-    await expectBarAtTopRight(page, message(16), 'middle message');
-    await shoot(page, `middle-${width}`);
-    await expectBarAtTopRight(page, message(12), 'first visible message');
-    await shoot(page, `first-${width}`);
+// Hosts bring their own Voidable theme, and at 700px Scope's sidebar leaves the chat a narrow pane in a wide window.
+for (const [name, width, scope] of [
+  ['this Voidable', 700, {}],
+  ['this Voidable', 480, {}],
+  ['Voidable 0.48', 480, { scopeVoidable: true }],
+  ['Voidable 0.28', 480, { oldVoidable: true }],
+] as const) {
+  test(`the action bar is at the top right of its message in a Scope with ${name} at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 520 });
+    await openLongChannel(page, scope);
+    await expectBarsAtTopRight(page, `scope-${name.replace(/\W+/g, '-')}-${width}`);
   });
 }
 
