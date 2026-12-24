@@ -354,10 +354,12 @@ void-list-item.sf-channel-item--child {
 .sf-stats__grid > .sf-stats__channels {
   grid-column: 1 / -1;
 }
-/* Days count back from today, hours from midnight. */
-.sf-stats [data-label-step="5"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
-.sf-stats [data-label-step="15"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
-.sf-stats [data-label-step="3"] .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
+/* Charts of a host's Voidable before 0.61 draw every label (their svg has no width attribute). Newer ones thin their
+   labels out themselves, and hiding any here would also hide the ones they measure to do so.
+   Days count back from today, hours from midnight. */
+.sf-stats [data-label-step="5"] > svg:not([width]) :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
+.sf-stats [data-label-step="15"] > svg:not([width]) :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
+.sf-stats [data-label-step="3"] > svg:not([width]) .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
   display: none;
 }
 .sf-stats__channels a {
@@ -2688,4 +2690,38 @@ void-compose-input-suggestions > void-option[active] {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
   overflow-wrap: anywhere;
+}
+
+/* A plain file: its card, with the action for its public link beside it. */
+.sf-file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+}
+.sf-file-row > void-file-chip {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.sf-share-button {
+  flex: none;
+}
+.sf-share-dialog__file {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sf-share-dialog__link,
+.sf-share-dialog__replace {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--void-space-xs);
+}
+.sf-share-dialog__link > void-input,
+.sf-share-dialog__replace > void-field {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.sf-share-dialog__link > void-button,
+.sf-share-dialog__replace > void-button {
+  flex: none;
 }

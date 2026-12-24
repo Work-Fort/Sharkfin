@@ -157,6 +157,8 @@ func validateAndNormalizeSetting(key, raw string) (string, error) {
 			return "", fmt.Errorf("media_max_upload: %w", err)
 		}
 		return trimmed, nil
+	case domain.SettingPublicShareURL:
+		return NormalizePublicShareURL(raw)
 	case domain.SettingDefaultChannelsMigrated:
 		return "", fmt.Errorf("setting %q is reserved", key)
 	default:
@@ -223,7 +225,7 @@ func validateAndNormalizeAutoJoinSetting(raw string) (string, error) {
 }
 
 // checkPolicyChannel verifies whether caller is allowed to perform action
-// ("read", "write", or "manage") on the channel identified by channelUUID and/or
+// ("read", "write", "share", or "manage") on the channel identified by channelUUID and/or
 // channelName under the active policy.
 // When no policy reloader is configured, it returns true (legacy RBAC only).
 func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName, action string) bool {
@@ -238,7 +240,7 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 }
 
 // checkPolicyChannelAccess verifies whether caller is allowed to perform action
-// ("read", "write", or "manage") on a channel.
+// ("read", "write", "share", or "manage") on a channel.
 //
 // When a policy is active:
 //  1. If any policy rule grants (channelUUID, channelName, action), allow.

@@ -254,6 +254,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		exportIDToRealID[msg.ID] = realID
 	}
 
+	// 6a. Public share links, with the attachments they point to.
+	if err := importMediaShares(s, b.MediaShareLinks, identityIDByName, channelIDByName, exportIDToRealID); err != nil {
+		return err
+	}
+
 	// 7. Settings
 	for key, value := range b.Settings {
 		if domain.IsSecretSetting(key) || key == domain.SettingAutoJoinChannels {
@@ -288,6 +293,61 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		}
 	}
 
+	return nil
+}
+
+func importMediaShares(s BackupStore, links []BackupMediaShareLink, identityIDs map[string]string, channelIDs map[string]int64, messageIDs map[int]int64) error {
+	restored := map[string]bool{}
+	for _, l := range links {
+		a := l.Attachment
+		chID, ok := channelIDs[a.Channel]
+		if !ok {
+			return fmt.Errorf("share link of %s: channel %q is not in the backup", a.ID, a.Channel)
+		}
+		for _, name := range []string{a.Uploader, l.CreatedBy, l.RevokedBy} {
+			if _, ok := identityIDs[name]; !ok && name != "" {
+				return fmt.Errorf("share link of %s: identity %q is not in the backup", a.ID, name)
+			}
+		}
+		if !restored[a.ID] {
+			restored[a.ID] = true
+			att := domain.Attachment{
+				ID:                 a.ID,
+				UploaderIdentityID: identityIDs[a.Uploader],
+				ChannelID:          chID,
+				Position:           a.Position,
+				Backend:            a.Backend,
+				ObjectKey:          a.ObjectKey,
+				Filename:           a.Filename,
+				ContentType:        a.ContentType,
+				SizeBytes:          a.SizeBytes,
+				SHA256:             a.SHA256,
+				Width:              a.Width,
+				Height:             a.Height,
+				DurationMS:         a.DurationMS,
+				CreatedAt:          a.CreatedAt,
+				AttachedAt:         a.AttachedAt,
+			}
+			if id, ok := messageIDs[a.MessageID]; ok {
+				att.MessageID = &id
+			}
+			if err := s.ImportAttachment(att); err != nil {
+				return fmt.Errorf("restore shared attachment %s: %w", a.ID, err)
+			}
+		}
+		if err := s.ImportMediaShareLink(domain.MediaShareLink{
+			Token:        l.Token,
+			AttachmentID: a.ID,
+			ChannelID:    chID,
+			CreatedBy:    identityIDs[l.CreatedBy],
+			CreatedAt:    l.CreatedAt,
+			ExpiresAt:    l.ExpiresAt,
+			RevokedAt:    l.RevokedAt,
+			RevokedBy:    identityIDs[l.RevokedBy],
+		}); err != nil {
+			return fmt.Errorf("restore share link of %s: %w", a.ID, err)
+		}
+	}
 	return nil
 }
 

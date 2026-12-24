@@ -24,6 +24,10 @@ type BackupStore interface {
 	// ImportChannelArchived archives a non-DM channel with the time and name
 	// from the backup, where SetChannelArchived would record the restore's time.
 	ImportChannelArchived(id int64, archivedAt time.Time, archivedBy string) error
+	// ImportAttachment inserts a sent attachment as it was, keeping its ID.
+	ImportAttachment(a Attachment) error
+	// ImportMediaShareLink inserts a share link as it was, active or not.
+	ImportMediaShareLink(l MediaShareLink) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -308,6 +312,27 @@ type AttachmentStore interface {
 	DeleteAttachmentRow(id string) error
 }
 
+// MediaShareStore keeps the public share links of attachments. Rows are never
+// deleted on expiry or revocation.
+type MediaShareStore interface {
+	// CreateMediaShareLink adds a link. An attachment has at most one active
+	// link: if there is one at l.CreatedAt, it is returned with
+	// ErrMediaShareExists, or with replace revoked by l.CreatedBy in the same
+	// transaction. ErrAttachmentUnavailable means no such sent attachment.
+	CreateMediaShareLink(l MediaShareLink, replace bool) (existing *MediaShareLink, err error)
+	// ActiveMediaShareLink returns the attachment's link that is active at now,
+	// or ErrMediaShareNotFound.
+	ActiveMediaShareLink(attachmentID string, now time.Time) (*MediaShareLink, error)
+	// GetMediaShareLink returns a link by token, active or not, or
+	// ErrMediaShareNotFound.
+	GetMediaShareLink(token string) (*MediaShareLink, error)
+	// RevokeMediaShareLink revokes the attachment's active link, or returns
+	// ErrMediaShareNotFound.
+	RevokeMediaShareLink(attachmentID, revokedBy string, now time.Time) error
+	// ListMediaShareLinks returns every link, oldest first.
+	ListMediaShareLinks() ([]MediaShareLink, error)
+}
+
 type SettingsStore interface {
 	// GetSetting returns ErrSettingNotFound for a key that was never set.
 	GetSetting(key string) (string, error)
@@ -354,6 +379,7 @@ type Store interface {
 	MentionGroupStore
 	SettingsStore
 	AttachmentStore
+	MediaShareStore
 	WebhookStore
 	SessionStore
 	PolicyStore

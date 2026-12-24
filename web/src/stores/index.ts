@@ -16,6 +16,7 @@ import { createFeedStore } from './feed';
 import { createMediaStore } from './media';
 import { createUploadStore } from './uploads';
 import { createAttachmentLinks } from './attachment-links';
+import { createAttachmentShares } from './attachment-shares';
 import { getOutbox, resetOutbox } from './outbox';
 import { fetchSessionUsername, resetSessionIdentity } from '../lib/session-identity';
 import { resetSoundListener } from '../lib/sound-listener';
@@ -95,13 +96,14 @@ function createStores() {
     messages.applyAttachmentUrls(urls);
     feed.applyAttachmentUrls(urls);
   });
+  const attachmentShares = createAttachmentShares(client, permissions.can);
   const outbox = getOutbox();
   outbox.setWhoami(fetchSessionUsername);
   outbox.setDeliver((channel, body, idempotencyKey) => messages.sendMessage(body, { channel, idempotencyKey }));
   outbox.setConnected(connectionState() === 'connected');
   // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
   createEffect(currentUsername, (name) => outbox.setUser(name));
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, outbox };
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, attachmentShares, outbox };
 }
 
 function refreshAll(messagesAfter?: Promise<unknown>): void {

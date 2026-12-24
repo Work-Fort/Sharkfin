@@ -28,6 +28,43 @@ type Backup struct {
 	RolePermissions map[string][]string               `json:"role_permissions"`
 	Settings        map[string]string                 `json:"settings"`
 	DMs             []BackupDM                        `json:"dms"`
+	// MediaShareLinks are the public links to attachments, active or not.
+	// Older backups lack them, and restore none.
+	MediaShareLinks []BackupMediaShareLink `json:"media_share_links,omitempty"`
+}
+
+// BackupMediaShareLink is a public share link. Other attachments are not in the
+// backup, so each link carries the metadata of its file; the file itself stays
+// in the media store.
+type BackupMediaShareLink struct {
+	Token      string           `json:"token"`
+	Attachment BackupAttachment `json:"attachment"`
+	CreatedBy  string           `json:"created_by"`
+	CreatedAt  time.Time        `json:"created_at"`
+	ExpiresAt  time.Time        `json:"expires_at"`
+	RevokedAt  *time.Time       `json:"revoked_at,omitempty"`
+	RevokedBy  string           `json:"revoked_by,omitempty"`
+}
+
+// BackupAttachment is the metadata of a shared attachment.
+type BackupAttachment struct {
+	ID       string `json:"id"`
+	Uploader string `json:"uploader"`
+	Channel  string `json:"channel"`
+	// MessageID is the ID of its message in this backup.
+	MessageID   int        `json:"message_id,omitempty"`
+	Position    int        `json:"position"`
+	Backend     string     `json:"backend"`
+	ObjectKey   string     `json:"object_key"`
+	Filename    string     `json:"filename"`
+	ContentType string     `json:"content_type"`
+	SizeBytes   int64      `json:"size_bytes"`
+	SHA256      string     `json:"sha256"`
+	Width       *int       `json:"width,omitempty"`
+	Height      *int       `json:"height,omitempty"`
+	DurationMS  *int64     `json:"duration_ms,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	AttachedAt  *time.Time `json:"attached_at,omitempty"`
 }
 
 // BackupUser represents a user in the backup.

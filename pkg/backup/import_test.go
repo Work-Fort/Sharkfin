@@ -658,3 +658,78 @@ func TestImportDataRoundtripCritical(t *testing.T) {
 		require.False(t, n.Critical, who)
 	}
 }
+
+func TestImportDataRoundtripMediaShares(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	alice, err := src.GetIdentityByUsername("alice")
+	require.NoError(t, err)
+	bob, err := src.GetIdentityByUsername("bob")
+	require.NoError(t, err)
+	dev, err := src.GetChannelByName("dev")
+	require.NoError(t, err)
+	const att = "att_0123456789abcdef0123456789abcdef"
+	width := 7
+	require.NoError(t, src.CreateAttachment(&domain.Attachment{
+		ID: att, UploaderIdentityID: alice.ID, ChannelID: dev.ID, Backend: "s3", ObjectKey: "media/k",
+		Filename: "app.apk", ContentType: "application/zip", SizeBytes: 3, SHA256: "abc", Width: &width,
+	}))
+	_, _, err = src.SendMessageWithAttachments(dev.ID, alice.ID, "the build", nil, nil, nil, []string{att})
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Second)
+	link := domain.MediaShareLink{Token: "old", AttachmentID: att, ChannelID: dev.ID, CreatedBy: alice.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	_, err = src.CreateMediaShareLink(link, false)
+	require.NoError(t, err)
+	link.Token, link.CreatedBy, link.CreatedAt = "new", bob.ID, now.Add(time.Minute)
+	_, err = src.CreateMediaShareLink(link, true)
+	require.NoError(t, err)
+
+	exported, err := backup.ExportData(src)
+	require.NoError(t, err)
+	raw, err := json.Marshal(exported)
+	require.NoError(t, err)
+	dst := newTestStore(t)
+	for _, force := range []bool{false, true} {
+		var b backup.Backup
+		require.NoError(t, json.Unmarshal(raw, &b))
+		require.NoError(t, backup.ImportData(dst, &b, force))
+
+		bob, err := dst.GetIdentityByUsername("bob")
+		require.NoError(t, err)
+		links, err := dst.ListMediaShareLinks()
+		require.NoError(t, err)
+		require.Len(t, links, 2)
+		require.Equal(t, "old", links[0].Token)
+		require.Equal(t, bob.ID, links[0].RevokedBy)
+		require.True(t, links[0].RevokedAt.Equal(now.Add(time.Minute)))
+		active, err := dst.ActiveMediaShareLink(att, now.Add(2*time.Minute))
+		require.NoError(t, err)
+		require.Equal(t, "new", active.Token)
+		require.Equal(t, bob.ID, active.CreatedBy)
+
+		// The shared file is back on its message.
+		a, err := dst.GetAttachment(att)
+		require.NoError(t, err)
+		require.Equal(t, domain.AttachmentAttached, a.Status)
+		require.Equal(t, "media/k", a.ObjectKey)
+		require.Equal(t, 7, *a.Width)
+		require.NotNil(t, a.MessageID)
+		m, err := dst.GetMessageByID(*a.MessageID)
+		require.NoError(t, err)
+		require.Equal(t, "the build", m.Body)
+	}
+
+	// Backups from before share links have no "media_share_links" key.
+	var old map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &old))
+	require.Contains(t, old, "media_share_links")
+	delete(old, "media_share_links")
+	raw, err = json.Marshal(old)
+	require.NoError(t, err)
+	var b backup.Backup
+	require.NoError(t, json.Unmarshal(raw, &b))
+	require.NoError(t, backup.ImportData(dst, &b, true))
+	links, err := dst.ListMediaShareLinks()
+	require.NoError(t, err)
+	require.Empty(t, links)
+}
