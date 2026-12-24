@@ -501,24 +501,17 @@ export function QuestionCard(props: QuestionCardProps) {
     // The caret as Insert timestamp was pressed (the press blurs the field, and its value sync can move the caret).
     const at = sel && focused ? sel : focused && input ? [input.selectionStart ?? text.length, input.selectionEnd ?? text.length] : [text.length, text.length];
     const next = insertAtSelection(text, at[0]!, at[1]!, stamp);
-    if (input) {
-      input.value = next.text;
-      input.focus();
-      input.setSelectionRange(next.caret, next.caret);
-    }
+    if (input) input.value = next.text;
     // The field elements keep their own value in step with the model.
     for (const f of [cardField(), input?.getRootNode() instanceof ShadowRoot ? (input.getRootNode() as ShadowRoot).host : null]) {
       if (f && 'value' in f) (f as HTMLInputElement).value = next.text;
     }
     changeNote(next.text, true);
     fieldTouched = true;
-    const keep = () => {
-      if (!input || !input.isConnected) return;
-      input.focus();
-      input.setSelectionRange(next.caret, next.caret);
-    };
-    keep();
-    requestAnimationFrame(keep);
+    if (!input?.isConnected) return;
+    // Only now, never again on a later frame: by then the person may have selected something else or left the field.
+    input.focus();
+    input.setSelectionRange(next.caret, next.caret);
   }
   /** The caption of a card video: the question for its own, "A: label" for an option's. */
   function mediaCaption(componentId: string): string {
