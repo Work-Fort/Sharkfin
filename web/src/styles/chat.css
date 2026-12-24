@@ -2040,8 +2040,8 @@ void-compose-input-suggestions > void-option[active] {
 /* ── Documents ──
    A Markdown, PDF or Word file: one card with the file, View and Download, the buttons in the size and variant of the
    others by files (Try again). Pressing the name opens it too. void-file-chip has no place for actions, so the card
-   is drawn here, with the tokens of the chip's own, and the chip inside it is bare. When the card has no room for a
-   long name and the buttons side by side, the buttons go below the name. */
+   is drawn here, with the tokens of the chip's own, and the chip inside it is bare. A long name is
+   shortened as in other chips; where the name and the buttons don't fit side by side, the buttons go below it. */
 .sf-doc-file {
   display: flex;
   flex-wrap: wrap;
@@ -2061,7 +2061,8 @@ void-compose-input-suggestions > void-option[active] {
 .sf-doc-file > void-file-chip {
   flex: 0 1 auto;
   min-inline-size: 0;
-  max-inline-size: 100%;
+  /* No percentage here: the card would then be sized for the whole of a long name, and end far after its buttons. */
+  max-inline-size: var(--void-file-chip-width, 17rem);
   min-block-size: 0;
   padding: 0;
   border: none;
