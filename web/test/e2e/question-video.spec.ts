@@ -1013,3 +1013,91 @@ test('while an answer waits in the viewer the note is off there and on the card,
   const { messages } = await request('history', { channel }, tokens().answerer);
   expect(messages, 'only the question').toHaveLength(1);
 });
+
+// --- The viewer's controls as one composed area: the note at full width, one bar of buttons under it (#sharkfin#3569) ---
+
+type Box = { x: number; y: number; width: number; height: number };
+const right = (b: Box) => b.x + b.width;
+const bottom = (b: Box) => b.y + b.height;
+const overlap = (a: Box, b: Box) => a.x < right(b) - 0.5 && b.x < right(a) - 0.5 && a.y < bottom(b) - 0.5 && b.y < bottom(a) - 0.5;
+
+/** The open viewer's note field and buttons, each whole inside the viewport and the caption, none over another. */
+async function viewerControls(page: Page, names: string[]): Promise<{ field: Box; caption: Box; buttons: Box[] }> {
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const caption = await box(lightbox(page).locator('.void-lightbox-viewer-caption'));
+  const note = lightbox(page).getByRole('textbox', { name: 'Notes' });
+  const controls: [string, Locator][] = [
+    ['Notes', note],
+    ...names.map((name): [string, Locator] => [name, lightbox(page).getByRole('button', { name, exact: true })]),
+  ];
+  const all: Box[] = [];
+  for (const [name, el] of controls) {
+    await inViewport(page, el, name);
+    const b = await box(el);
+    expect(b.x, `${name} not clipped at the caption's start`).toBeGreaterThanOrEqual(caption.x - 1);
+    expect(right(b), `${name} not clipped at the caption's end`).toBeLessThanOrEqual(right(caption) + 1);
+    expect(b.y, `${name} not clipped at the caption's top`).toBeGreaterThanOrEqual(caption.y - 1);
+    expect(bottom(b), `${name} not clipped at the caption's bottom`).toBeLessThanOrEqual(bottom(caption) + 1);
+    all.push(b);
+  }
+  for (let i = 0; i < all.length; i++)
+    for (let j = i + 1; j < all.length; j++) expect(overlap(all[i]!, all[j]!), `${controls[i]![0]} and ${controls[j]![0]} apart`).toBe(false);
+  const [field, ...buttons] = all;
+  return { field: field!, caption, buttons };
+}
+
+for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800], ['small-phone', 320, 700]] as const) {
+  test(`the viewer's note is full width over a bar of equally tall buttons (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const channel = await askNote(page, 'Review the final cut before it is published');
+    await open(page, channel);
+    await ready(card(page).locator('.sf-question__player void-player video'));
+    await card(page).getByRole('button', { name: /Expand/ }).click();
+    await expect(lightbox(page)).toBeVisible();
+    await settled(page);
+    await shot(page, `viewer-controls-${name}`, true);
+
+    const { field, caption, buttons } = await viewerControls(page, ['Insert timestamp', 'Send', 'Approve']);
+    const [insert, send, approve] = buttons as [Box, Box, Box];
+    expect(field.width, 'the note takes the whole caption').toBeGreaterThan(caption.width - 40);
+    for (const b of buttons) {
+      expect(b.y, 'the buttons sit under the note').toBeGreaterThanOrEqual(bottom(field));
+      // The smallest phone has no room for all three: the answer has a line of its own, from edge to edge.
+      if (name !== 'small-phone' || b !== approve) expect(Math.abs(b.y - insert.y), 'one row').toBeLessThanOrEqual(1);
+      expect(Math.abs(b.height - insert.height), 'one height').toBeLessThanOrEqual(1);
+    }
+    // Two groups: what belongs to the note at its start edge, the answer at its end edge.
+    expect(Math.abs(insert.x - field.x), 'the note actions start where the note does').toBeLessThanOrEqual(1);
+    expect(Math.abs(right(approve) - right(field)), 'the answer ends where the note does').toBeLessThanOrEqual(1);
+    if (name === 'small-phone') expect(Math.abs(approve.width - field.width), 'the answer fills its line').toBeLessThanOrEqual(1);
+    else expect(approve.x - right(send), 'the groups are further apart than the buttons in one').toBeGreaterThan(send.x - right(insert) + 4);
+
+    // Choosing doesn't move the note or its buttons sideways; Undo and Send now are as tall as the rest.
+    await lightbox(page).getByRole('button', { name: 'Approve' }).click();
+    await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+    await settled(page);
+    await shot(page, `viewer-controls-waiting-${name}`, true);
+    const waiting = await viewerControls(page, ['Insert timestamp', 'Send', 'Undo', 'Send now']);
+    expect(Math.abs(waiting.field.width - field.width), 'the note keeps its width').toBeLessThanOrEqual(1);
+    for (const b of waiting.buttons) expect(Math.abs(b.height - insert.height), 'one height while waiting').toBeLessThanOrEqual(1);
+    await lightbox(page).getByRole('button', { name: 'Undo' }).click();
+    await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  });
+}
+
+for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]] as const) {
+  test(`a long question and a full note leave the viewer's buttons in view (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const channel = await askNote(page, 'The second cut moves the title card and trims the opening. '.repeat(6).trim());
+    await open(page, channel);
+    await ready(card(page).locator('.sf-question__player void-player video'));
+    await card(page).getByRole('button', { name: /Expand/ }).click();
+    await expect(lightbox(page)).toBeVisible();
+    await setText(lightbox(page).getByRole('textbox', { name: 'Notes' }), 'note '.repeat(12000));
+    await expect(lightbox(page).locator('[data-note-counter]')).toBeVisible();
+    await settled(page);
+    await shot(page, `viewer-controls-full-${name}`, true);
+    await viewerControls(page, ['Insert timestamp', 'Send', 'Approve']);
+    await inViewport(page, lightbox(page).locator('video'), 'video');
+  });
+}

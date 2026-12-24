@@ -306,8 +306,9 @@ export function QuestionCard(props: QuestionCardProps) {
 
   /**
    * The controls below a picture or video in the open gallery (inside its `<void-*-caption>`, which Voidable moves into
-   * the viewer): Select for one answer, a toggle and Submit (N) for several, and once answered a locked badge. Answering
-   * keeps the gallery open; the card itself is rebuilt when it closes.
+   * the viewer): Select for one answer, a toggle and Submit (N) for several, and once answered a locked badge. A video
+   * that takes a note has its field above them, and one bar of buttons: the note's at the start, the answer's at the end.
+   * Answering keeps the gallery open; the card itself is rebuilt when it closes.
    */
   function GalleryActions(p: { attachmentId: string }) {
     const option = () => galleryOption(p.attachmentId);
@@ -351,14 +352,6 @@ export function QuestionCard(props: QuestionCardProps) {
                   });
                 }}
               />
-              <div class="sf-gallery-note__buttons">
-                <void-button size="sm" disabled={busy()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
-                  Insert timestamp
-                </void-button>
-                <void-button size="sm" disabled={busy() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
-                  Send
-                </void-button>
-              </div>
               <Show when={limit().show}>
                 <span class="sf-gallery-note__limit" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>
                   {limitText()}
@@ -366,60 +359,74 @@ export function QuestionCard(props: QuestionCardProps) {
               </Show>
             </div>
           </Show>
-          <Show
-            when={!response()}
-            fallback={
-              <void-badge size="sm" color={isChosen() ? 'success' : 'default'}>
-                {withdrawn() ? 'Withdrawn' : isChosen() ? `Answered: ${option()!.id}` : 'Answered'}
-              </void-badge>
-            }
-          >
-            <Show when={waiting()}>
-              <WaitingAnswer size="sm" />
+          <div class="sf-gallery-bar">
+            <Show when={!response() && noteHere()}>
+              <div class="sf-gallery-bar__note">
+                <void-button size="sm" disabled={busy()} onClick={() => insertTimestamp(nativeInput(noteField), noteFocused, p.attachmentId)}>
+                  Insert timestamp
+                </void-button>
+                <void-button size="sm" disabled={busy() || limit().over} aria-busy={sending() ? 'true' : undefined} onClick={() => void answer('other', { other_text: fieldValue() })}>
+                  Send
+                </void-button>
+              </div>
             </Show>
-            <Show when={!waiting() && option()}>
-              {(o) => (
-                <Show
-                  when={multi()}
-                  fallback={
-                    <void-button
-                      variant="filled"
-                      size="sm"
-                      disabled={sending()}
-                      aria-busy={sending() ? 'true' : undefined}
-                      onClick={() => choose({ choice: o().id })}
-                    >
-                      {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
-                    </void-button>
-                  }
-                >
-                  <void-button
-                    size="sm"
-                    color={picks().has(o().id!) ? 'success' : 'default'}
-                    aria-pressed={picks().has(o().id!) ? 'true' : 'false'}
-                    disabled={sending()}
-                    onClick={() => togglePick(o().id!)}
-                  >
-                    <Show when={picks().has(o().id!)} fallback={`Select ${o().id}`}>
-                      Selected
-                      <svg class="sf-gallery-actions__check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                      </svg>
-                    </Show>
-                  </void-button>
-                  <void-button
-                    variant="filled"
-                    size="sm"
-                    disabled={picks().size === 0 || sending()}
-                    aria-busy={sending() ? 'true' : undefined}
-                    onClick={() => void answer('submit', { choices: picksModel(picks()) })}
-                  >
-                    {`Submit (${picks().size})`}
-                  </void-button>
+            <div class="sf-gallery-bar__answer">
+              <Show
+                when={!response()}
+                fallback={
+                  <void-badge size="sm" color={isChosen() ? 'success' : 'default'}>
+                    {withdrawn() ? 'Withdrawn' : isChosen() ? `Answered: ${option()!.id}` : 'Answered'}
+                  </void-badge>
+                }
+              >
+                <Show when={waiting()}>
+                  <WaitingAnswer size="sm" />
                 </Show>
-              )}
-            </Show>
-          </Show>
+                <Show when={!waiting() && option()}>
+                  {(o) => (
+                    <Show
+                      when={multi()}
+                      fallback={
+                        <void-button
+                          variant="filled"
+                          size="sm"
+                          disabled={sending()}
+                          aria-busy={sending() ? 'true' : undefined}
+                          onClick={() => choose({ choice: o().id })}
+                        >
+                          {props.prompt.options.length === 1 ? o().label : `Select ${o().id}`}
+                        </void-button>
+                      }
+                    >
+                      <void-button
+                        size="sm"
+                        color={picks().has(o().id!) ? 'success' : 'default'}
+                        aria-pressed={picks().has(o().id!) ? 'true' : 'false'}
+                        disabled={sending()}
+                        onClick={() => togglePick(o().id!)}
+                      >
+                        <Show when={picks().has(o().id!)} fallback={`Select ${o().id}`}>
+                          Selected
+                          <svg class="sf-gallery-actions__check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                        </Show>
+                      </void-button>
+                      <void-button
+                        variant="filled"
+                        size="sm"
+                        disabled={picks().size === 0 || sending()}
+                        aria-busy={sending() ? 'true' : undefined}
+                        onClick={() => void answer('submit', { choices: picksModel(picks()) })}
+                      >
+                        {`Submit (${picks().size})`}
+                      </void-button>
+                    </Show>
+                  )}
+                </Show>
+              </Show>
+            </div>
+          </div>
           <span class="sf-visually-hidden" aria-live="polite">
             {live()}
           </span>

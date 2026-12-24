@@ -1067,42 +1067,72 @@ void-image > :is(void-image-header, void-image-caption) {
 .sf-viewer-caption__row > .sf-gallery-actions {
   flex: none;
 }
-.sf-viewer-caption__row:has(.sf-gallery-note) {
-  flex-wrap: wrap;
-}
-.sf-viewer-caption__row > .sf-gallery-actions:has(.sf-gallery-note) {
-  flex: 1 1 100%;
-}
-.sf-gallery-actions {
+.sf-gallery-actions,
+.sf-gallery-bar,
+.sf-gallery-bar__note,
+.sf-gallery-bar__answer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-2);
+  min-inline-size: 0;
+}
+.sf-gallery-actions {
   margin-inline-start: auto;
 }
-/* The note beside a video in the viewer: the field, and Insert timestamp and Send on one row beside it, or under it
-   where the field would be squeezed. */
+.sf-gallery-bar__answer > .sf-question__waiting {
+  justify-content: flex-end;
+  gap: var(--void-space-2);
+  margin: 0;
+}
+/* A video that takes a note (#sharkfin#3569): caption, note and buttons stacked at one width, whatever the caption's
+   length. The bar has the note's buttons at its start and the answer at its end, all as tall as the tallest. */
+.sf-viewer-caption__row:has(.sf-gallery-note) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--void-space-3);
+  /* Wider than the viewer's caption gets, which is sized to its content: so it is always at its full measure. */
+  inline-size: var(--void-measure, 34rem);
+  max-inline-size: 100%;
+}
+.sf-gallery-actions:has(.sf-gallery-note) {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--void-space-3);
+  margin-inline-start: 0;
+}
 .sf-gallery-note {
   display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: var(--void-space-xs);
+  flex-direction: column;
+  gap: var(--void-space-1);
   min-inline-size: 0;
 }
-.sf-gallery-note__field {
-  flex: 1 1 18rem;
-  min-inline-size: 0;
+.sf-gallery-note + .sf-gallery-bar {
+  align-items: stretch;
+  justify-content: space-between;
+  gap: var(--void-space-2) var(--void-space-4);
 }
-.sf-gallery-note__buttons {
-  display: flex;
-  flex: none;
-  gap: var(--void-space-xs);
+.sf-gallery-note + .sf-gallery-bar > * {
+  align-items: stretch;
+}
+.sf-gallery-note + .sf-gallery-bar .sf-question__note {
+  align-self: center;
+}
+/* As tall as the viewer's own buttons (Download, Close). The surface the card is in would size each by its label and
+   set the label at the start, for option buttons that wrap. */
+.sf-gallery-note + .sf-gallery-bar void-button {
+  --void-button-height: var(--void-control-height);
+  justify-content: center;
+  padding-block: var(--void-space-1);
+  text-align: center;
+}
+/* The viewer lets a caption take 30% of the window and then scrolls it, which would hide the buttons under a long note. */
+.void-lightbox-viewer-caption:has(.sf-gallery-note) {
+  max-block-size: 45svh;
 }
 .sf-gallery-note__limit {
-  flex-basis: 100%;
   text-align: end;
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
@@ -1134,12 +1164,23 @@ void-image > :is(void-image-header, void-image-caption) {
     flex-basis: 100%;
     text-align: center;
   }
-  .sf-gallery-actions {
+  .sf-gallery-actions,
+  .sf-gallery-bar,
+  .sf-gallery-bar__answer {
     justify-content: center;
     margin-inline-start: 0;
   }
-  .sf-gallery-note {
-    justify-content: center;
+  /* With a note everything keeps to the field's two edges: the caption starts there, and the buttons fill the bar. The
+     answer takes a line of its own where the bar is too short for all. */
+  .sf-viewer-caption__row:has(.sf-gallery-note) > .sf-viewer-caption__text {
+    flex-basis: auto;
+    text-align: start;
+  }
+  .sf-gallery-note + .sf-gallery-bar > *,
+  .sf-gallery-note + .sf-gallery-bar > * > void-button,
+  .sf-gallery-note + .sf-gallery-bar .sf-question__waiting,
+  .sf-gallery-note + .sf-gallery-bar .sf-question__note {
+    flex: 1 1 auto;
   }
   .sf-gallery-actions__error {
     text-align: center;
