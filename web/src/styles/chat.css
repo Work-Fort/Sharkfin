@@ -563,12 +563,24 @@ void-list-item.sf-channel-item--child {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
-/* Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
+/* :has(:focus-visible) rather than :focus-within: a mouse click leaves focus behind, and that message's bar would stay up
+   beside the hovered one's (#sharkfin#3396).
+   Focus on a waiting question's Undo doesn't show the bar: on a phone it would cover the next card (#general#302). */
 .sf-msg:hover .sf-msg__actions,
-.sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
+.sf-msg:has(:focus-visible):not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions,
 .sf-msg--picker-open .sf-msg__actions {
   opacity: 1;
   pointer-events: auto;
+}
+/* One bar at a time: an open picker or menu goes first, then the hovered message while the mouse is in use, or the
+   focused one while the keyboard is (data-mouse: see touch-input.ts). Not by visibility: a clicked button would lose
+   focus, and with it the keyboard user's place. */
+.sf-messages:has(.sf-msg--picker-open) .sf-msg:not(.sf-msg--picker-open) .sf-msg__actions,
+.sf-messages[data-mouse]:has(.sf-msg:hover) .sf-msg:not(:hover, .sf-msg--picker-open) .sf-msg__actions,
+.sf-messages:not([data-mouse]):has(.sf-msg :focus-visible:not([data-question-state='waiting'] *))
+  .sf-msg:not(:has(:focus-visible), .sf-msg--picker-open) .sf-msg__actions {
+  opacity: 0;
+  pointer-events: none;
 }
 /* A finger has no bar: a tap or a scroll leaves :hover and focus behind, and the bar would cover the messages. A long
    press opens the drawer instead (#sharkfin#2513). By the input in use, not the screen: see touch-input.ts. */
@@ -1554,6 +1566,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
     width: auto;
   }
 
+  /* :focus-within here: the bar itself isn't shown, but a clicked button in it stays rendered and keeps focus. */
   .sf-msg:hover .sf-msg__actions-col,
   .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
   .sf-msg--picker-open .sf-msg__actions-col {

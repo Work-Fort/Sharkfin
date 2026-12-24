@@ -11,7 +11,7 @@ import type { RefreshLink } from './attachments';
 import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
 import { watchLongPress } from '../lib/long-press';
-import { touchInput, watchTouchInput } from '../lib/touch-input';
+import { mouseInput, touchInput, watchTouchInput } from '../lib/touch-input';
 import { voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
 import { holdTargetOf } from '../lib/holds';
@@ -725,6 +725,7 @@ export function MessageArea(props: MessageAreaProps) {
         class="sf-messages"
         data-image-size={imageSize()}
         data-touch={touchInput() ? '' : undefined}
+        data-mouse={mouseInput() ? '' : undefined}
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;

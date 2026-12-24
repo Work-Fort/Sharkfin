@@ -13,7 +13,10 @@ function startsWithTouch(): boolean {
 
 const [touchInput, setTouchInput] = createSignal(startsWithTouch());
 
-export { touchInput };
+/** Whether a mouse was used after the last key: then the hovered message has the action bar, not the focused one. */
+const [mouseInput, setMouseInput] = createSignal(false);
+
+export { mouseInput, touchInput };
 
 let last: { x: number; y: number } | null = null;
 
@@ -23,10 +26,14 @@ function onPointer(e: PointerEvent): void {
   // A pen hovers on some screens and not on others: it changes nothing.
   if (e.pointerType === 'touch') setTouchInput(true);
   // After a tap WebKit reports a mouse resting on that spot whenever the page changes under it: no one moved a mouse.
-  else if (e.pointerType === 'mouse' && (e.type === 'pointerdown' || moved)) setTouchInput(false);
+  else if (e.pointerType === 'mouse' && (e.type === 'pointerdown' || moved)) {
+    setTouchInput(false);
+    setMouseInput(true);
+  }
 }
 
 function onKeyDown(e: KeyboardEvent): void {
+  setMouseInput(false);
   // Tabbing through a page is a keyboard, which reaches the action bar by focus.
   if (e.key === 'Tab') setTouchInput(false);
 }
