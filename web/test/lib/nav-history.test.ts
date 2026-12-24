@@ -27,6 +27,22 @@ describe('nav-history (#sharkfin#1684)', () => {
     expect(navUrl({ view: 'feed' }, at('/forts/home/chat?channel=x'))).toBe('/forts/home/chat?view=feed');
   });
 
+  it('gives the Stats page a path of its own, standalone and in Scope', () => {
+    expect(navUrl({ view: 'stats' }, at('/?channel=x&seq=2'))).toBe('/stats');
+    expect(navUrl({ view: 'stats' }, at('/ui/?channel=x'))).toBe('/ui/?view=stats');
+    expect(navUrl({ view: 'stats' }, at('/forts/home/chat?tab=1&channel=x'))).toBe('/forts/home/chat/stats?tab=1');
+    expect(navUrl({ view: 'channel', channel: 'ch' }, at('/stats'))).toBe('/?channel=ch');
+    expect(navUrl({ view: 'channel', channel: 'ch' }, at('/forts/home/chat/stats'))).toBe('/forts/home/chat?channel=ch');
+    for (const url of ['/stats', '/stats/', '/ui/?view=stats', '/forts/home/chat/stats', '/forts/home/chat?view=stats']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'stats' });
+    }
+    // A channel named "stats" keeps its own links.
+    for (const url of ['/c/stats', '/channels/stats', '/?channel=stats', '/stats?channel=stats']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'channel', channel: 'stats' });
+    }
+    expect(navEntryFromState({ [NAV_STATE_KEY]: { view: 'stats' } })).toEqual({ view: 'stats' });
+  });
+
   it('reads entries from state and URLs', () => {
     expect(navEntryFromState({ other: 1, [NAV_STATE_KEY]: { view: 'channel', channel: 'ch', seq: 2 } })).toEqual({
       view: 'channel',

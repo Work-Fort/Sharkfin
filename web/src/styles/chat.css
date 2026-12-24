@@ -112,6 +112,14 @@
   color: var(--void-color-text);
 }
 
+/* Stays in reach below a long list when the whole sidebar scrolls (Scope, the mobile drawer). */
+.sf-sidebar__stats {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  background: var(--_void-under, var(--void-color-bg));
+}
+
 /* Channel & DM items */
 .sf-channel__hash {
   font-size: var(--void-text-md);
@@ -290,6 +298,59 @@ void-list-item.sf-channel-item--child {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+/* Stats page */
+.sf-stats {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--void-space-lg);
+}
+.sf-stats__loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--void-space-lg);
+}
+.sf-stats__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-lg);
+  max-width: 80rem;
+  margin-inline: auto;
+}
+.sf-stats__totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: var(--void-space-md);
+}
+.sf-stats__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--void-space-md);
+}
+.sf-stats__grid > void-card {
+  min-width: 0;
+  /* Holds the charts' visually hidden tables, which are wider than a phone. */
+  position: relative;
+  overflow: hidden;
+}
+.sf-stats__grid > .sf-stats__channels {
+  grid-column: 1 / -1;
+}
+/* Days count back from today, hours from midnight. */
+.sf-stats [data-label-step="5"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(5n + 1)),
+.sf-stats [data-label-step="15"] :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
+.sf-stats [data-label-step="3"] .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
+  display: none;
+}
+.sf-stats__channels a {
+  overflow-wrap: anywhere;
+}
+.sf-stats__note {
+  margin: 0;
+  font-size: var(--void-text-sm);
 }
 
 /* Message Info drawer — mirrors the channel sidebar on the right (#sharkfin#3027) */

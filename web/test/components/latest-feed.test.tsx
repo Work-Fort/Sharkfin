@@ -112,3 +112,35 @@ describe('MessageArea feed mode', () => {
     expect(el.querySelector('.sf-msg__channel-tag')).toBeNull();
   });
 });
+
+describe('Stats sidebar entry', () => {
+  const entry = (props: { onOpenStats?: () => void; statsActive?: boolean }) =>
+    renderInto(() => (
+      <ChannelSidebar
+        channels={[{ name: 'general', public: true, member: true }]} dms={[]} unreads={[]} users={[]}
+        activeChannel="general" onSelectChannel={() => {}} currentUsername="me" {...props}
+      />
+    ));
+
+  it('is the last item of the sidebar and opens the page', () => {
+    const open = vi.fn();
+    const el = entry({ onOpenStats: open });
+    const item = el.querySelector('.sf-sidebar__stats-item')!;
+    expect(item.textContent).toContain('Stats');
+    const items = el.querySelectorAll('void-list-item');
+    expect(items[items.length - 1]).toBe(item);
+    item.dispatchEvent(new CustomEvent('void-click'));
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it('is the only selected item while the page is shown', () => {
+    const el = entry({ onOpenStats: () => {}, statsActive: true });
+    const current = el.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0].classList).toContain('sf-sidebar__stats-item');
+  });
+
+  it('is hidden from people who may not read messages', () => {
+    expect(entry({}).querySelector('.sf-sidebar__stats-item')).toBeNull();
+  });
+});

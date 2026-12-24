@@ -243,6 +243,14 @@ export default async function globalSetup() {
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
     replyHolderTokens[browser] = await signJWT(`reply-holder-${i}-id`, `reply-holder-${browser}`, 'Reply Holder', 'agent');
   }
+  // The Stats page spec: who reads the page, and who sends them direct messages, in each browser.
+  const statsTokens: Record<string, { reader: string; writer: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    statsTokens[browser] = {
+      reader: await signJWT(`stats-reader-${i}-id`, `stats-reader-${browser}`, 'Stats Reader', 'user'),
+      writer: await signJWT(`stats-writer-${i}-id`, `stats-writer-${browser}`, 'Stats Writer', 'agent'),
+    };
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -350,7 +358,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

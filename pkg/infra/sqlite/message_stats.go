@@ -12,6 +12,21 @@ import (
 // UTC text starting like this, so they compare in order of time.
 func sqliteTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05") }
 
+// Imported times have a zone name after the seconds, which strftime can't read.
+const messageBucketsQuery = `
+	SELECT CAST(strftime('%s', substr(m.created_at, 1, 19)) AS INTEGER) / 900 AS quarter, i.type, COUNT(*)
+	FROM messages m JOIN identities i ON i.id = m.identity_id
+	WHERE m.created_at >= ?
+	GROUP BY quarter, i.type ORDER BY quarter, i.type`
+
+// The + keeps SQLite from reading every message in channel order instead of
+// the recent ones by time.
+const countByChannelQuery = `
+	SELECT m.channel_id, COUNT(*)
+	FROM messages m JOIN channels c ON c.id = m.channel_id
+	WHERE m.created_at >= ? AND c.type != 'dm'
+	GROUP BY +m.channel_id`
+
 func (s *Store) CountMessages(from, to time.Time) (int64, error) {
 	q := "SELECT COUNT(*) FROM messages WHERE 1 = 1"
 	var args []any
@@ -31,12 +46,7 @@ func (s *Store) CountMessages(from, to time.Time) (int64, error) {
 }
 
 func (s *Store) MessageBuckets(since time.Time) ([]domain.MessageBucket, error) {
-	// Imported times have a zone name after the seconds, which strftime can't read.
-	rows, err := s.db.Query(`
-		SELECT CAST(strftime('%s', substr(m.created_at, 1, 19)) AS INTEGER) / 900 AS quarter, i.type, COUNT(*)
-		FROM messages m JOIN identities i ON i.id = m.identity_id
-		WHERE m.created_at >= ?
-		GROUP BY quarter, i.type ORDER BY quarter, i.type`, sqliteTime(since))
+	rows, err := s.db.Query(messageBucketsQuery, sqliteTime(since))
 	if err != nil {
 		return nil, fmt.Errorf("message buckets: %w", err)
 	}
@@ -55,11 +65,7 @@ func (s *Store) MessageBuckets(since time.Time) ([]domain.MessageBucket, error) 
 }
 
 func (s *Store) CountMessagesByChannel(since time.Time) (map[int64]int64, error) {
-	rows, err := s.db.Query(`
-		SELECT m.channel_id, COUNT(*)
-		FROM messages m JOIN channels c ON c.id = m.channel_id
-		WHERE m.created_at >= ? AND c.type != 'dm'
-		GROUP BY m.channel_id`, sqliteTime(since))
+	rows, err := s.db.Query(countByChannelQuery, sqliteTime(since))
 	if err != nil {
 		return nil, fmt.Errorf("count messages by channel: %w", err)
 	}
