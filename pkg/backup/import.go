@@ -127,6 +127,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 				}
 			}
 		}
+		if ch.DisplayName != "" {
+			if err := s.SetChannelDisplayName(chID, ch.DisplayName); err != nil {
+				return fmt.Errorf("restore channel display name %q: %w", ch.Name, err)
+			}
+		}
 		if ch.TeamID != "" {
 			if err := s.SetChannelTeam(chID, ch.TeamID); err != nil {
 				return fmt.Errorf("restore channel team %q: %w", ch.Name, err)

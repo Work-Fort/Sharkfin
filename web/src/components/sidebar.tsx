@@ -3,6 +3,8 @@ import { createEffect, createSignal, createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
+  channelLabel,
+  channelLabelWithName,
   channelShortName,
   loadCollapsedParents,
   saveCollapsedParents,
@@ -227,8 +229,8 @@ export function ChannelSidebar(props: SidebarProps) {
         class={opts.class ?? 'sf-channel-item'}
         interactive
         data-channel={ch.name}
-        aria-label={`#${ch.name}`}
-        onPointerEnter={(e) => titleWhenCutOff(e, `#${ch.name}`)}
+        aria-label={channelLabelWithName(ch)}
+        onPointerEnter={(e) => titleWhenCutOff(e, channelLabelWithName(ch))}
         selected={ch.name === selectedChannel() || undefined}
         aria-current={ch.name === selectedChannel() ? 'page' : undefined}
         ref={voidEvents('void-list-item', {
@@ -315,9 +317,9 @@ export function ChannelSidebar(props: SidebarProps) {
 
     return (
       <>
-        {/* Top-level rows show the full name, so an orphaned sub-channel keeps its context. */}
+        {/* Top-level rows show the display name or the full name, so an orphaned sub-channel keeps its context. */}
         {renderChannelRow(ch, {
-          label: ch.name,
+          label: channelLabel(ch),
           class: hasChildren ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item',
           before: chevron,
           after: rollup,
@@ -496,7 +498,7 @@ export function ChannelSidebar(props: SidebarProps) {
                   </div>
                   <void-list aria-label="Starred channels">
                     <For each={starredChannels()}>
-                      {(ch) => renderChannelRow(ch, { label: ch.name })}
+                      {(ch) => renderChannelRow(ch, { label: channelLabel(ch) })}
                     </For>
                   </void-list>
                 </div>

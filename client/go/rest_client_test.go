@@ -708,3 +708,27 @@ func TestRESTClientGetChannel(t *testing.T) {
 		t.Errorf("missing: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestRESTClientChannelDisplayName(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(raw))
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL)
+	if err := c.CreateChannelWithDisplayName(context.Background(), "tangledcubed", "Tangled³", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetChannelDisplayName(context.Background(), "tangledcubed", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`POST /api/v1/channels {"display_name":"Tangled³","name":"tangledcubed","public":true}`,
+		`PATCH /api/v1/channels/tangledcubed {"display_name":""}`,
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("requests = %q, want %q", got, want)
+	}
+}

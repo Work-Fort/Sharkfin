@@ -110,6 +110,11 @@ describe('notify on message.new', () => {
     }
   });
 
+  it('names the channel by its label', () => {
+    expect(popupTitle({ ...mention, notify: 'active' }, 'kazw', 'Général')).toBe('bob mentioned you in #Général');
+    expect(popupTitle({ ...alert, notify: 'active' }, 'kazw', 'Général')).toBe('Alert in #Général');
+  });
+
   it('without notify, DMs and direct mentions pop up as before', () => {
     expect(popupTitle(dm, 'kazw')).toBe('DM from bob');
     expect(popupTitle(mention, 'kazw')).toBe('bob mentioned you in #general');

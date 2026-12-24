@@ -238,6 +238,29 @@ func (s *Store) SetChannelUUID(id int64, chUUID string) error {
 	return nil
 }
 
+// SetChannelDisplayName sets a top-level channel's display name; "" clears it.
+func (s *Store) SetChannelDisplayName(id int64, displayName string) error {
+	res, err := s.db.Exec("UPDATE channels SET display_name = ? WHERE id = ? AND type = 'channel' AND parent_id IS NULL", displayName, id)
+	if err != nil {
+		return fmt.Errorf("set channel display name: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("set channel display name rows: %w", err)
+	}
+	if n == 1 {
+		return nil
+	}
+	ch, err := s.GetChannelByID(id)
+	if err != nil {
+		return err
+	}
+	if ch.ParentID != nil {
+		return domain.ErrSubChannelDisplayName
+	}
+	return domain.ErrCannotRenameDM
+}
+
 // SetChannelPublic sets a non-DM channel's visibility. It never touches the
 // channel's sub-channels, members or messages.
 func (s *Store) SetChannelPublic(id int64, public bool) error {

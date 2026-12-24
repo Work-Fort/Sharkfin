@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { Channel, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { compareNames } from '../lib/channel-rank';
+import { channelLabel } from '../lib/channel-tree';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { voidEvents } from '../lib/void-events';
 
@@ -22,6 +23,8 @@ export interface SwitcherItem {
   kind: 'channel' | 'dm';
   channel: string;
   label: string;
+  /** The channel's name, when the label is its display name. */
+  address?: string;
   member: boolean;
   starred: boolean;
   unreadCount: number;
@@ -58,7 +61,8 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
         return {
           kind: 'channel' as const,
           channel: ch.name,
-          label: ch.name,
+          label: channelLabel(ch),
+          address: channelLabel(ch) === ch.name ? undefined : ch.name,
           member: ch.member,
           starred: Boolean(ch.starred),
           unreadCount: u?.unreadCount ?? 0,
@@ -84,9 +88,10 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
     const score = (item: SwitcherItem): number => {
       const name = item.label.toLowerCase();
       if (q) {
-        if (name === q) return 0;
-        if (name.startsWith(q)) return 1;
-        if (name.includes(q)) return 2;
+        const names = item.address ? [name, item.address.toLowerCase()] : [name];
+        if (names.some((n) => n === q)) return 0;
+        if (names.some((n) => n.startsWith(q))) return 1;
+        if (names.some((n) => n.includes(q))) return 2;
         return 999;
       }
       if (item.mentionCount > 0) return 0;
@@ -240,6 +245,9 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                     <span class={item.member ? 'sf-picker__name' : 'sf-picker__name sf-channel__name--unjoined'}>
                       {item.label}
                     </span>
+                    <Show when={item.address}>
+                      <span class="sf-autocomplete__desc">#{item.address}</span>
+                    </Show>
                     <Show when={item.starred}>
                       {/* Not role="img": WebKitGTK can crash on one with non-Latin-1 text (https://bugs.webkit.org/show_bug.cgi?id=279313). */}
                       <span class="sf-star--on" aria-hidden="true">★</span>

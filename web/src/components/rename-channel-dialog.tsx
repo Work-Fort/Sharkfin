@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 
 import { voidEvents } from '../lib/void-events';
 
@@ -9,12 +9,16 @@ interface RenameChannelDialogProps {
   open: boolean;
   channel: string;
   uuid?: string;
+  displayName?: string;
+  /** Sets or, with "", clears the display name. Missing for sub-channels, which have none of their own. */
+  onDisplayName?: (displayName: string) => Promise<void> | void;
   onRename: (newName: string) => Promise<void> | void;
   onClose: () => void;
 }
 
 export function RenameChannelDialog(props: RenameChannelDialogProps) {
   const [name, setName] = createSignal('');
+  const [displayName, setDisplayName] = createSignal('');
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
 
@@ -24,6 +28,7 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
     (channel) => {
       if (channel === undefined) return;
       setName(channel);
+      setDisplayName(untrack(() => props.displayName ?? ''));
       setError('');
       setSaving(false);
     },
@@ -31,8 +36,12 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
 
   const trimmed = createMemo(() => name().trim().replace(/^#/, ''));
   const validFormat = createMemo(() => CHANNEL_NAME_RE.test(trimmed()));
+  const nameChanged = () => trimmed() !== props.channel;
+  const displayNameChanged = () =>
+    Boolean(props.onDisplayName) && displayName().trim() !== (props.displayName ?? '');
+  const validDisplayName = () => [...displayName().trim()].length <= 64;
   const canSubmit = createMemo(
-    () => validFormat() && trimmed() !== props.channel && !saving(),
+    () => validFormat() && validDisplayName() && (nameChanged() || displayNameChanged()) && !saving(),
   );
 
   async function handleSubmit() {
@@ -41,12 +50,15 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
       setError('Channel name must be 1–64 characters of letters, numbers, hyphens, or underscores.');
       return;
     }
-    if (next === props.channel || saving()) return;
+    if (!canSubmit()) return;
+    const renamed = nameChanged();
 
     setSaving(true);
     setError('');
     try {
-      await props.onRename(next);
+      if (displayNameChanged()) await props.onDisplayName?.(displayName().trim());
+      if (renamed) await props.onRename(next);
+      else props.onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to rename channel.');
     } finally {
@@ -81,6 +93,28 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
           </void-field>
           <Show when={trimmed().length > 0 && !validFormat()}>
             <div class="sf-muted">Use 1–64 characters: letters, numbers, - or _.</div>
+          </Show>
+          <Show when={props.onDisplayName}>
+            <void-field label="Display name (optional)">
+              <void-input
+                placeholder={props.channel}
+                value={displayName()}
+                ref={voidEvents('void-input', {
+                  'void-input': (e) => {
+                    setDisplayName(e.detail.value);
+                    if (error()) setError('');
+                  },
+                })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSubmit();
+                }}
+              />
+            </void-field>
+            <div class="sf-muted">
+              {validDisplayName()
+                ? `Shown instead of the name. Links keep #${trimmed() || props.channel}.`
+                : 'Use at most 64 characters.'}
+            </div>
           </Show>
           <Show when={props.uuid}>
             <div class="sf-muted">UUID: {props.uuid}</div>

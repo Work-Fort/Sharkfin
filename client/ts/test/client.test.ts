@@ -441,6 +441,27 @@ describe("SharkfinClient", () => {
     ]);
   });
 
+  it("creates a channel with a display name, and sets it", async () => {
+    const seen: unknown[] = [];
+    const url = await startServer((ws) => {
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        seen.push([req.type, req.d]);
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: { id: 4, uuid: "u", name: "tangledcubed", display_name: req.d.display_name } }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+
+    const created = await client.createChannel("tangledcubed", true, { displayName: "Tangled³" });
+    expect(created.displayName).toBe("Tangled³");
+    expect((await client.setChannelDisplayName("tangledcubed", "")).displayName).toBe("");
+    expect(seen).toEqual([
+      ["channel_create", { name: "tangledcubed", public: true, display_name: "Tangled³" }],
+      ["channel_rename", { channel: "tangledcubed", display_name: "" }],
+    ]);
+  });
+
   it("setChannelPublic sends channel_set_visibility and emits channel.updated push", async () => {
     const updated = { id: 4, uuid: "550e8400-e29b-41d4-a716-446655440000", name: "ops", public: true };
     const url = await startServer((ws) => {

@@ -35,6 +35,70 @@ func call(cmd *cobra.Command, opts *restcall.Options, method, ref, suffix string
 	return nil
 }
 
+func newCreateCmd() *cobra.Command {
+	var opts restcall.Options
+	var private bool
+	var parent, displayName string
+	cmd := &cobra.Command{
+		Use:   "create <name>",
+		Short: "Create a channel",
+		Long: `Creates a channel, or with --parent a sub-channel named "<parent>-<name>".
+
+The name is the channel's address in links and commands: 1-64 letters, numbers,
+"-" or "_". --display-name sets what people see instead for a top-level channel:
+any text of 1-64 characters. A sub-channel shows without its parent's prefix and
+cannot have one of its own.
+
+New channels are public. A sub-channel is as visible as its parent, unless
+--private is set.
+
+Needs the create_channel permission or, when a policy is active, "manage" on the
+channel.`,
+		Example: `  sharkfin channel create tangledcubed --display-name "Tangled³"
+  sharkfin channel create editor --parent showrunner`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name, err := cleanRef(args[0])
+			if err != nil {
+				return err
+			}
+			body := map[string]any{"name": name}
+			if parent = strings.TrimPrefix(strings.TrimSpace(parent), "#"); parent != "" {
+				body["parent"] = parent
+			}
+			if private || parent == "" {
+				body["public"] = !private
+			}
+			if displayName != "" {
+				body["display_name"] = displayName
+			}
+			opts.Resolve(cmd)
+			raw, err := restcall.Do(cmd.Context(), &opts, http.MethodPost, "/api/v1/channels", body)
+			if err != nil {
+				return err
+			}
+			var res struct {
+				Name       string `json:"name"`
+				ParentName string `json:"parent_name"`
+			}
+			if err := json.Unmarshal(raw, &res); err != nil {
+				return fmt.Errorf("decode response: %w", err)
+			}
+			if res.ParentName == "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "created #%s\n", res.Name)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "created #%s under #%s\n", res.Name, res.ParentName)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&private, "private", false, "Only members can see the channel")
+	cmd.Flags().StringVar(&parent, "parent", "", "Top-level channel to create a sub-channel under")
+	cmd.Flags().StringVar(&displayName, "display-name", "", "What people see instead of the name (top-level channels)")
+	opts.AddFlags(cmd)
+	return cmd
+}
+
 func newMoveCmd() *cobra.Command {
 	var opts restcall.Options
 	cmd := &cobra.Command{
@@ -92,23 +156,48 @@ its UUID.`,
 
 func newRenameCmd() *cobra.Command {
 	var opts restcall.Options
+	var displayName string
 	cmd := &cobra.Command{
-		Use:   "rename <channel> <new-name>",
-		Short: "Rename a channel and the sub-channels named after it",
+		Use:   "rename <channel> [<new-name>]",
+		Short: "Rename a channel and the sub-channels named after it, or set its display name",
 		Long: `Renames a channel. Its sub-channels named "<old name>-..." are renamed with it,
 all or nothing. UUIDs, history and members stay, and the old names keep working
 as aliases.
+
+With --display-name instead of a new name, it sets what people see for a
+top-level channel (any text of 1-64 characters, "" for none). The name, and with
+it every link, stays.
 
 Policy rules match channel names, so check rules that use an old name.
 
 Needs the rename_channel permission (admins have it) and, when a policy is
 active, "manage" on every renamed channel under its old and new name.`,
-		Example: `  sharkfin channel rename release shipping`,
-		Args:    cobra.ExactArgs(2),
+		Example: `  sharkfin channel rename release shipping
+  sharkfin channel rename tangledcubed --display-name "Tangled³"`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref, err := cleanRef(args[0])
 			if err != nil {
 				return err
+			}
+			setDisplayName := cmd.Flags().Changed("display-name")
+			if setDisplayName == (len(args) == 2) {
+				return errors.New("give either a new name or --display-name")
+			}
+			if setDisplayName {
+				var res struct {
+					Name        string `json:"name"`
+					DisplayName string `json:"display_name"`
+				}
+				if err := call(cmd, &opts, http.MethodPatch, ref, "", map[string]string{"display_name": displayName}, &res); err != nil {
+					return err
+				}
+				if res.DisplayName == "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "#%s has no display name\n", res.Name)
+				} else {
+					fmt.Fprintf(cmd.OutOrStdout(), "#%s now shows as %s\n", res.Name, res.DisplayName)
+				}
+				return nil
 			}
 			name := strings.TrimPrefix(strings.TrimSpace(args[1]), "#")
 			if name == "" {
@@ -131,6 +220,7 @@ active, "manage" on every renamed channel under its old and new name.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&displayName, "display-name", "", `What people see instead of the name (top-level channels, "" for none)`)
 	opts.AddFlags(cmd)
 	return cmd
 }
