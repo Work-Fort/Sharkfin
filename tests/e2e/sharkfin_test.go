@@ -4112,6 +4112,17 @@ func TestTemporaryWatchExpiry(t *testing.T) {
 		t.Fatalf("expected mention notification after expiry: %v", err)
 	}
 
+	// The critical flag stays until it is changed, whatever happens to the level.
+	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "all", "notify_critical": true})
+	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "mentions"})
+	if list := call(bob, "watch_list", map[string]any{}); !strings.Contains(list, "notify_critical") {
+		t.Fatalf("watch_list lacks the critical flag: %s", list)
+	}
+	call(bob, "watch_set", map[string]any{"channel": "temp-watch", "level": "mentions", "notify_critical": false})
+	if list := call(bob, "watch_list", map[string]any{}); strings.Contains(list, "notify_critical") {
+		t.Fatalf("watch_list keeps the critical flag: %s", list)
+	}
+
 	// Non-members cannot bypass invite-only private channels via watch_set.
 	call(alice, "channel_create", map[string]any{"name": "priv-watch", "public": false})
 	r, err := bob.ToolCall("watch_set", map[string]any{"channel": "priv-watch", "level": "all", "duration": "10m"})
