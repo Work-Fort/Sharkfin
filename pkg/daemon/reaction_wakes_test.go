@@ -97,8 +97,24 @@ func (f *reactionWakeFixture) setMode(t *testing.T, body string, wantStatus int)
 // and the ids of all other notifications.
 func readFrames(t *testing.T, s *notifStream) (reactions []map[string]any, cursor int64, others []string) {
 	t.Helper()
+	return readFramesUntil(t, s, func(int, int64) bool { return true })
+}
+
+func gotReaction(reactions int, _ int64) bool { return reactions > 0 }
+
+func gotCursor(_ int, cursor int64) bool { return cursor >= 0 }
+
+// readFramesUntil is readFrames for a frame that may be late, such as one sent
+// after a retry: it allows long silences until arrived reports true for the
+// number of reactions and the last cursor (-1 for none) read so far.
+func readFramesUntil(t *testing.T, s *notifStream, arrived func(reactions int, cursor int64) bool) (reactions []map[string]any, cursor int64, others []string) {
+	t.Helper()
 	cursor = -1
 	for {
+		quiet := 10 * time.Second
+		if arrived(len(reactions), cursor) {
+			quiet = 250 * time.Millisecond
+		}
 		select {
 		case raw, ok := <-s.frames:
 			if !ok {
@@ -115,7 +131,7 @@ func readFrames(t *testing.T, s *notifStream) (reactions []map[string]any, curso
 			default:
 				others = append(others, fmt.Sprint(m["id"]))
 			}
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(quiet):
 			return
 		}
 	}
@@ -457,12 +473,12 @@ func TestReactionWakes_LiveReadFailsOnce(t *testing.T) {
 			require.NoError(t, err)
 			msg := f.post(t, priv, f.bot, "Ship it?", watchReactionsMeta)
 			s := dialNotif(t, f.srv, "?include_reactions=1")
-			_, cursor, _ := readFrames(t, s)
+			_, cursor, _ := readFramesUntil(t, s, gotCursor)
 			require.EqualValues(t, 0, cursor)
 
 			flaky.set(method, 1)
 			f.react(t, f.kaz, msg, "👍", "add")
-			got, _, _ := readFrames(t, s)
+			got, _, _ := readFramesUntil(t, s, gotReaction)
 			require.Zero(t, flaky.left(method), "the read failed")
 			require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 		})
@@ -476,7 +492,7 @@ func TestReactionWakes_ReplayReadFailsOnce(t *testing.T) {
 
 	flaky.set("ListReactionWakes", 1)
 	s := dialNotif(t, f.srv, "?include_reactions=1&since_reaction_id=0")
-	got, cursor, _ := readFrames(t, s)
+	got, cursor, _ := readFramesUntil(t, s, gotReaction)
 	require.Zero(t, flaky.left("ListReactionWakes"), "the read failed")
 	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 	require.EqualValues(t, 1, cursor)
@@ -488,7 +504,7 @@ func TestReactionWakes_ClosesWhenReadsKeepFailing(t *testing.T) {
 	f, flaky := newFlakyReactionWakeFixture(t)
 	msg := f.post(t, f.dev, f.bot, "Ship it?", watchReactionsMeta)
 	s := dialNotif(t, f.srv, "?include_reactions=1")
-	_, cursor, _ := readFrames(t, s)
+	_, cursor, _ := readFramesUntil(t, s, gotCursor)
 
 	flaky.set("ListReactionWakes", 1000)
 	f.react(t, f.kaz, msg, "👍", "add")
@@ -501,6 +517,6 @@ func TestReactionWakes_ClosesWhenReadsKeepFailing(t *testing.T) {
 
 	flaky.set("ListReactionWakes", 0)
 	s = dialNotif(t, f.srv, fmt.Sprintf("?include_reactions=1&since_reaction_id=%d", cursor))
-	got, _, _ := readFrames(t, s)
+	got, _, _ := readFramesUntil(t, s, gotReaction)
 	require.Equal(t, []string{target(msg, "👍")}, reactionTargets(got))
 }
