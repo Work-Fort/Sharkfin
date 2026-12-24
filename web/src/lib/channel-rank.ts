@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
-import { buildChannelTree, channelShortName, type ChannelTreeNode } from './channel-tree';
+import { buildChannelTree, channelLabel, channelMatches, channelShortName, type ChannelTreeNode } from './channel-tree';
 import { dmPeerName } from './dm';
 
 /**
@@ -54,14 +54,14 @@ export function rankChannelTree(nodes: ChannelTreeNode[], unreads: UnreadLookup)
   const tier = (node: ChannelTreeNode) =>
     Math.min(channelTier(node.channel, unreads), ...node.children.map((c) => channelTier(c, unreads)));
   return [...nodes].sort(
-    (a, b) => tier(a) - tier(b) || compareNames(a.channel.name, b.channel.name),
+    (a, b) => tier(a) - tier(b) || compareNames(channelLabel(a.channel), channelLabel(b.channel)),
   );
 }
 
 /** True when the search term (any case) is part of the channel's full or short name. */
 export function channelMatchesSearch(ch: Channel, searchTerm: string): boolean {
   const term = searchTerm.trim().toLowerCase();
-  return !term || ch.name.toLowerCase().includes(term) || channelShortName(ch).toLowerCase().includes(term);
+  return !term || channelMatches(ch, term);
 }
 
 /**
@@ -71,7 +71,7 @@ export function channelMatchesSearch(ch: Channel, searchTerm: string): boolean {
 export function rankStarredChannels(channels: Channel[], unreads: UnreadLookup, searchTerm = ''): Channel[] {
   return channels
     .filter((ch) => ch.starred && channelMatchesSearch(ch, searchTerm))
-    .sort((a, b) => channelTier(a, unreads) - channelTier(b, unreads) || compareNames(a.name, b.name));
+    .sort((a, b) => channelTier(a, unreads) - channelTier(b, unreads) || compareNames(channelLabel(a), channelLabel(b)));
 }
 
 /**

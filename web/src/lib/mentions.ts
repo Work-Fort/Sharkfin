@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
+import { channelLabel, channelMatches } from './channel-tree';
 
 export type MentionPresenceStatus = 'online' | 'away' | 'offline';
 
@@ -320,15 +321,15 @@ export function filterMentionCandidates(opts: {
 export function filterChannels(channels: Channel[], query: string): Channel[] {
   const q = query.trim().toLowerCase();
   const matches = q
-    ? channels.filter((c) => c.name.toLowerCase().includes(q))
+    ? channels.filter((c) => channelMatches(c, q))
     : [...channels];
 
   matches.sort((a, b) => {
     const aName = a.name.toLowerCase();
     const bName = b.name.toLowerCase();
     if (q) {
-      const aPrefix = aName.startsWith(q) ? 0 : 1;
-      const bPrefix = bName.startsWith(q) ? 0 : 1;
+      const aPrefix = aName.startsWith(q) || channelLabel(a).toLowerCase().startsWith(q) ? 0 : 1;
+      const bPrefix = bName.startsWith(q) || channelLabel(b).toLowerCase().startsWith(q) ? 0 : 1;
       if (aPrefix !== bPrefix) return aPrefix - bPrefix;
     }
     if (a.member !== b.member) return a.member ? -1 : 1;

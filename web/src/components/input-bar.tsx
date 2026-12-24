@@ -30,6 +30,7 @@ import {
   type SlashCommandDescriptor,
   type SlashCommandResult,
 } from '../lib/commands';
+import { channelLabel } from '../lib/channel-tree';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
 
@@ -71,7 +72,7 @@ type AutocompleteItem =
   | { kind: '@'; label: string; value: string; user: User; status: MentionPresenceStatus }
   | { kind: '@'; label: string; value: string; broadcast: true; description: string }
   | { kind: '@'; label: string; value: string; handle: Handle; status: MentionPresenceStatus }
-  | { kind: '#'; label: string; value: string; channel: Channel }
+  | { kind: '#'; label: string; value: string; displayName?: string; channel: Channel }
   | { kind: '/'; label: string; value: string; command: SlashCommandDescriptor; alias?: string }
   | { kind: 'arg'; label: string; value: string; completion: SlashCommandCompletion };
 
@@ -258,6 +259,7 @@ export function InputBar(props: InputBarProps) {
       kind: '#',
       label: channel.name,
       value: channel.name,
+      displayName: channelLabel(channel) === channel.name ? undefined : channelLabel(channel),
       channel,
     }));
   });
@@ -1085,6 +1087,9 @@ export function InputBar(props: InputBarProps) {
                           <>
                             <span class="sf-channel__hash">#</span>
                             <span class="sf-autocomplete__name">{chItem().label}</span>
+                            <Show when={chItem().displayName}>
+                              <span class="sf-autocomplete__desc">{chItem().displayName}</span>
+                            </Show>
                             <Show when={chItem().channel.member}>
                               <void-spacer />
                               <span class="sf-autocomplete__desc">joined</span>

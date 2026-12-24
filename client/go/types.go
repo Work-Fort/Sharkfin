@@ -192,12 +192,14 @@ type ChannelUpdatedEvent struct {
 	Default bool `json:"default"`
 	// Team is nil when the channel has none or you may not see it.
 	Team *ChannelTeam `json:"team,omitempty"`
-	// DisplayName and the parent fields are empty for a top-level channel, and
-	// from servers that cannot move channels.
+	// DisplayName is a sub-channel's short label, or the display name of a
+	// top-level channel that has one.
 	DisplayName string `json:"display_name,omitempty"`
-	ParentID    *int64 `json:"parent_id,omitempty"`
-	ParentUUID  string `json:"parent_uuid,omitempty"`
-	ParentName  string `json:"parent_name,omitempty"`
+	// The parent fields are empty for a top-level channel, and from servers that
+	// cannot move channels.
+	ParentID   *int64 `json:"parent_id,omitempty"`
+	ParentUUID string `json:"parent_uuid,omitempty"`
+	ParentName string `json:"parent_name,omitempty"`
 }
 
 // ChannelAliasesEvent is the payload of a channel.aliases server push, sent

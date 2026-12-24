@@ -10,6 +10,7 @@ const VALID_NOTIFY_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
 interface ChannelHeaderProps {
   name: string;
+  /** What to show instead of the name: the other person in a DM, or a channel's display name. */
   displayName?: string;
   topic?: string;
   isPublic?: boolean;
@@ -108,7 +109,12 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           fallback={
             <>
               <span class="sf-main__channel-hash">#</span>
-              <span class="sf-main__channel-name">{titleLabel()}</span>
+              <span
+                class="sf-main__channel-name"
+                title={titleLabel() === props.name ? undefined : `#${props.name}`}
+              >
+                {titleLabel()}
+              </span>
               <Show when={props.archived}>
                 <void-badge size="sm" variant="outline">Archived</void-badge>
               </Show>
