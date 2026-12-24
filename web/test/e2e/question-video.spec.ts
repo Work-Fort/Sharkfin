@@ -26,12 +26,12 @@ test.afterAll(async () => {
 
 const answerer = () => `askv-answerer-${test.info().project.name}`;
 
-async function upload(channel: string, f: TestFile): Promise<string> {
+async function upload(channel: string, f: TestFile, token = tokens().asker): Promise<string> {
   const { daemonAddr } = getConfig();
   const size = f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : '';
   const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${size}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': f.mimeType },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': f.mimeType },
     body: new Uint8Array(f.buffer),
   });
   expect(res.ok, `upload ${f.name}: ${res.status}`).toBe(true);
@@ -386,7 +386,7 @@ test('from the lightbox buttons of a question, ArrowLeft and ArrowRight browse i
 
 async function askNote(page: Page, question: string, extra: Record<string, unknown> = {}): Promise<string> {
   const channel = await newChannel();
-  const id = await upload(channel, LONG_VIDEO);
+  const id = await upload(channel, LONG_VIDEO, tokens().noteAsker);
   await request(
     'ask',
     {
@@ -400,7 +400,7 @@ async function askNote(page: Page, question: string, extra: Record<string, unkno
       for: [answerer()],
       ...extra,
     },
-    tokens().asker,
+    tokens().noteAsker,
   );
   return channel;
 }
@@ -798,8 +798,8 @@ test('someone else answered first: the unsent note stays visible and copyable, l
   const q = [...asked.messages].reverse().find((m: { prompt?: unknown; metadata?: unknown }) => JSON.stringify(m).includes('a2ui_prompt'));
   const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages/${q.seq}/a2ui-resolve`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-asker-${test.info().project.name}` }),
+    headers: { Authorization: `Bearer ${tokens().noteAsker}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-note-asker-${test.info().project.name}` }),
   });
   expect(res.ok, `resolve ${res.status}`).toBe(true);
   // The push locks the card; the note is still shown, as not sent.
@@ -828,8 +828,8 @@ test('a send that loses the race keeps the note too', async ({ page }) => {
   const q = [...asked.messages].reverse().find((m: unknown) => JSON.stringify(m).includes('a2ui_prompt'));
   const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/messages/${q.seq}/a2ui-resolve`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-asker-${test.info().project.name}` }),
+    headers: { Authorization: `Bearer ${tokens().noteAsker}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary: 'Resolved elsewhere', resolved_by: `askv-note-asker-${test.info().project.name}` }),
   });
   expect(res.ok).toBe(true);
   await sendButton(page).click();
