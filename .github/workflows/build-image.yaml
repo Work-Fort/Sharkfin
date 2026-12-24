@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Build Image
+
+# Branches build and test the image; only master pushes it.
+on:
+  push:
+    paths:
+      - 'mise.toml'
+      - 'pnpm-lock.yaml'
+      - '**/go.sum'
+      - 'ci/build-image/**'
+      - '.github/workflows/build-image.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-image-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/work-fort/sharkfin-build
+
+jobs:
+  build-image:
+    name: Build, smoke-test and push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker build --pull --secret id=github_token,env=GITHUB_TOKEN \
+            -f ci/build-image/Dockerfile -t "$IMAGE:smoke" .
+          docker image ls "$IMAGE"
+
+      # The checkout goes in as an archive, so the image's user owns the files. env -i leaves what
+      # a Nexus pool job passes on of the image's ENV.
+      - name: Smoke test
+        timeout-minutes: 30
+        run: |
+          git archive HEAD | docker run --rm -i --init "$IMAGE:smoke" \
+            bash -c 'tar -xf - && exec env -i PATH="$PATH" HOME="$HOME" LANG="$LANG" ci/build-image/smoke.sh < /dev/null'
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/master'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push
+        if: github.ref == 'refs/heads/master'
+        run: |
+          tag="$(date -u +%Y%m%d)-$(git rev-parse --short=7 HEAD)"
+          for t in "$tag" latest; do
+            docker tag "$IMAGE:smoke" "$IMAGE:$t"
+            docker push "$IMAGE:$t"
+          done
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$tag" \
+            | sed -n "s|^$IMAGE@||p" | head -n 1)"
+          [[ "$digest" == sha256:* ]]
+          {
+            echo "Pushed \`$IMAGE:$tag\` and \`$IMAGE:latest\`. Image for the Nexus build profile:"
+            echo
+            echo "    $IMAGE:$tag@$digest"
+          } >> "$GITHUB_STEP_SUMMARY"
