@@ -345,6 +345,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
 		{"flow-url", "", "Flow base URL (https) for holding and releasing agents, called with --webhook-client-cert; off when empty"},
 		{"flow-webhook-secret-file", "", "Path to file containing the whsec_ secret that signs Flow's hold events (POST /api/v1/webhooks/flow); off when empty"},
+		{"log-output", LogOutputBoth, "Where the daemon writes its log: stderr, file ($XDG_STATE_HOME/sharkfin/debug.log) or both"},
 		{"metrics-addr", "", "Listen address for a separate plain-HTTP Prometheus /metrics listener (e.g. 127.0.0.1:9464); off when empty"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},
 		{"mtls-cert", "", "Server TLS certificate PEM path for the mTLS listener"},
