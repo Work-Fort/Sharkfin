@@ -54,6 +54,17 @@ to inspect channel formatting, heredoc sending, and watch workflow conventions.`
 			return err
 		}
 
+		// Only the daemon has --log-output. Other commands ignore the setting, so
+		// that a container-wide SHARKFIN_LOG_OUTPUT can't mix log lines into
+		// their output.
+		output := daemon.LogOutputFile
+		if cmd.Flags().Lookup("log-output") != nil {
+			output = viper.GetString("log-output")
+			if err := daemon.ValidateLogOutput(output); err != nil {
+				return err
+			}
+		}
+
 		ll := viper.GetString("log-level")
 		if ll == "disabled" {
 			log.SetOutput(io.Discard)
@@ -74,13 +85,12 @@ to inspect channel formatting, heredoc sending, and watch workflow conventions.`
 			level = log.DebugLevel
 		}
 
-		logFile := filepath.Join(config.GlobalPaths.StateDir, "debug.log")
-		f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		w, err := openLogOutput(output)
 		if err != nil {
-			return fmt.Errorf("failed to open log file: %w", err)
+			return err
 		}
 
-		logger := log.NewWithOptions(f, log.Options{
+		logger := log.NewWithOptions(w, log.Options{
 			ReportTimestamp: true,
 			TimeFormat:      "2006-01-02T15:04:05.000Z07:00",
 			Level:           level,
@@ -91,6 +101,24 @@ to inspect channel formatting, heredoc sending, and watch workflow conventions.`
 
 		return nil
 	},
+}
+
+// openLogOutput returns the writer for a validated log output.
+func openLogOutput(output string) (io.Writer, error) {
+	if output == daemon.LogOutputStderr {
+		return os.Stderr, nil
+	}
+	logFile := filepath.Join(config.GlobalPaths.StateDir, "debug.log")
+	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open log file: %w", err)
+	}
+	if output == daemon.LogOutputBoth {
+		// MultiWriter stops at the first error: stderr goes first so that it
+		// still gets the lines when the disk is full.
+		return io.MultiWriter(os.Stderr, f), nil
+	}
+	return f, nil
 }
 
 type exitCoder interface {
