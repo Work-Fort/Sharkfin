@@ -1,6 +1,6 @@
-// The sidebar's ghost buttons (the expand/collapse chevrons, "+ New channel" and "+ New DM") are as quiet as the
-// rest of the sidebar: no accent green at rest, nor once the pointer has left after a click (#sharkfin#3322).
-// Keyboard focus still shows a focus ring.
+// Default ghost and outline buttons never draw the accent green: not at rest, not hovered or pressed, nor once the
+// pointer has left after a click (#sharkfin#3322, #sharkfin#3384). Checked on the sidebar's chevron, "+ New channel"
+// and "+ New DM", the message action bar and the channel header. Keyboard focus still shows a focus ring.
 //
 // `GHOST_SHOTS=<dir>` saves review screenshots, dark and light.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -13,14 +13,26 @@ const SHOTS = process.env.GHOST_SHOTS;
 
 test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 
-const mounts: Record<string, (page: Page) => Promise<unknown>> = {
-  'on its own page': async (page) => {
-    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
-    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+interface Mount {
+  open: (page: Page) => Promise<unknown>;
+  /** Whether hovered and pressed buttons are neutral there too: from Voidable 0.59.4 on. */
+  neutralHover: boolean;
+}
+const mounts: Record<string, Mount> = {
+  'on its own page': {
+    open: async (page) => {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+      await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+    },
+    neutralHover: true,
   },
-  'in Scope': (page) => openScopeHost(page, { token: getConfig().adminToken }),
-  // The button styles come from the host's Voidable there, not from the one Sharkfin is built with.
-  'in Scope v0.81.1': (page) => openScopeHost(page, { token: getConfig().adminToken, quietGhostVoidable: true }),
+  'in Scope': { open: (page) => openScopeHost(page, { token: getConfig().adminToken }), neutralHover: true },
+  // The button styles come from the host's Voidable there, not from the one Sharkfin is built with: 0.58.1, which
+  // still tints hovered and pressed buttons green.
+  'in Scope v0.81.1': {
+    open: (page) => openScopeHost(page, { token: getConfig().adminToken, quietGhostVoidable: true }),
+    neutralHover: false,
+  },
 };
 
 const sidebarOf = (page: Page) => page.locator('.sf-sidebar').filter({ visible: true });
@@ -68,7 +80,32 @@ const drawn = (button: Locator): Promise<Drawn> =>
     return { hovered: host.matches(':hover'), focusVisible: host.matches(':focus-visible'), green, ring };
   });
 
-for (const [where, open] of Object.entries(mounts)) {
+/** What the button draws once the color transitions are over, with a review screenshot of `area` if asked for. */
+async function lookAt(button: Locator, area: Locator | Page, labels: string[]): Promise<Drawn> {
+  await button.page().waitForTimeout(400);
+  const result = await drawn(button);
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true });
+    const file = [test.info().project.name, ...labels].join('-').replaceAll(' ', '-');
+    await area.screenshot({ path: join(SHOTS, `${file}.png`) });
+    console.log(file, JSON.stringify(result));
+  }
+  return result;
+}
+
+/** Presses the button without clicking it: the pointer is released elsewhere. */
+async function pressed<T>(page: Page, button: Locator, look: () => Promise<T>): Promise<T> {
+  await button.hover();
+  await page.mouse.down();
+  try {
+    return await look();
+  } finally {
+    await page.mouse.move(900, 600);
+    await page.mouse.up();
+  }
+}
+
+for (const [where, { open, neutralHover }] of Object.entries(mounts)) {
   for (const theme of ['dark', 'light'] as const) {
     test(`the sidebar's ghost buttons draw no green, ${where} (${theme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
@@ -82,25 +119,17 @@ for (const [where, open] of Object.entries(mounts)) {
         const button = find(sidebar);
         await expect(button).toBeVisible();
 
-        const look = async (state: string): Promise<Drawn> => {
-          // Past the color transitions.
-          await page.waitForTimeout(400);
-          const result = await drawn(button);
-          if (SHOTS) {
-            mkdirSync(SHOTS, { recursive: true });
-            const file = [test.info().project.name, where, name, state, theme].join('-').replaceAll(' ', '-');
-            await sidebar.screenshot({ path: join(SHOTS, `${file}.png`) });
-            console.log(file, JSON.stringify(result));
-          }
-          return result;
-        };
+        const look = (state: string) => lookAt(button, sidebar, [where, name, state, theme]);
 
         await page.mouse.move(900, 600);
         expect.soft((await look('rest')).green, `${name} at rest`).toEqual([]);
 
-        if (SHOTS) {
+        if (neutralHover) {
           await button.hover();
-          await look('hover');
+          const hover = await look('hover');
+          expect.soft(hover.hovered, `${name} is hovered`).toBe(true);
+          expect.soft(hover.green, `${name} hovered`).toEqual([]);
+          expect.soft((await pressed(page, button, () => look('pressed'))).green, `${name} pressed`).toEqual([]);
         }
 
         await button.click();
@@ -117,6 +146,52 @@ for (const [where, open] of Object.entries(mounts)) {
         await page.keyboard.press('Tab');
         await button.focus();
         expect.soft((await look('keyboard')).ring, `${name} shows a ring on keyboard focus`).not.toBeNull();
+      }
+    });
+  }
+}
+
+const lastMessage = (page: Page) => page.locator('.sf-msg').filter({ visible: true }).last();
+const inBar = (selector: string) => (page: Page) => lastMessage(page).locator(`.sf-msg__actions ${selector}`).first();
+const inHeader = (label: RegExp) => (page: Page) =>
+  page.locator('.sf-main__header void-button[variant="outline"]').filter({ visible: true, hasText: label });
+const chatButtons: Record<string, (page: Page) => Locator> = {
+  'emoji react': inBar('.sf-msg__react-popover void-button'),
+  Copy: inBar('void-button[aria-label="Copy message text"]'),
+  Reply: inBar('void-button[aria-label="Reply options"]'),
+  Rename: inHeader(/^\s*Rename\s*$/),
+  'Make private': inHeader(/^\s*Make private\s*$/),
+  'Make default': inHeader(/^\s*Make default\s*$/),
+  Archive: inHeader(/^\s*Archive\s*$/),
+};
+
+for (const [where, { open }] of Object.entries(mounts).filter(([, m]) => m.neutralHover)) {
+  for (const theme of ['dark', 'light'] as const) {
+    test(`the message and header buttons draw no green, ${where} (${theme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await open(page);
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await installColorHelpers(page);
+
+      for (const [name, find] of Object.entries(chatButtons)) {
+        // The action bar shows for the hovered message only.
+        if (name in { 'emoji react': 1, Copy: 1, Reply: 1 }) await lastMessage(page).hover();
+        const button = find(page);
+        await expect(button).toBeVisible();
+
+        const look = (state: string) => lookAt(button, page, [where, name, state, theme]);
+
+        await button.hover();
+        const hover = await look('hover');
+        expect.soft(hover.hovered, `${name} is hovered`).toBe(true);
+        expect.soft(hover.green, `${name} hovered`).toEqual([]);
+        expect.soft((await pressed(page, button, () => look('pressed'))).green, `${name} pressed`).toEqual([]);
+
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await page.keyboard.press('Tab');
+        await button.focus();
+        expect.soft((await look('keyboard')).ring, `${name} shows a ring on keyboard focus`).not.toBeNull();
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       }
     });
   }
