@@ -293,11 +293,13 @@ func TestOIDCWebPKCEFlow(t *testing.T) {
 	require.Equal(t, before, after)
 }
 
-func TestNormalizeOIDCIdentityType(t *testing.T) {
-	require.Equal(t, TypeUser, normalizeOIDCIdentityType("id-token"))
-	require.Equal(t, TypeUser, normalizeOIDCIdentityType(""))
-	require.Equal(t, TypeUser, normalizeOIDCIdentityType("user"))
-	require.Equal(t, TypeAgent, normalizeOIDCIdentityType("agent"))
-	require.Equal(t, TypeService, normalizeOIDCIdentityType("service"))
-	require.Equal(t, "bot", normalizeOIDCIdentityType("bot"))
+func TestNormalizeIdentityType(t *testing.T) {
+	require.Equal(t, TypeUser, normalizeIdentityType("id-token"))
+	require.Equal(t, TypeUser, normalizeIdentityType(""))
+	require.Equal(t, TypeUser, normalizeIdentityType("user"))
+	require.Equal(t, TypeAgent, normalizeIdentityType("agent"))
+	require.Equal(t, TypeService, normalizeIdentityType("service"))
+	require.Equal(t, TypeService, normalizeIdentityType("bot"))
+	require.Equal(t, TypeUser, normalizeIdentityType("admin"))
+	require.Equal(t, TypeUser, normalizeIdentityType("super_admin"))
 }

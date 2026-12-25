@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tailscale/hujson"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 // Policy defines coarse group memberships and per-channel ACL rules loaded from HuJSON.
@@ -581,6 +583,7 @@ func (p *Policy) IsSuperAdmin(subject, username string, tokenGroups []string) bo
 
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
 // built-in RBAC role name ("super_admin", "admin", "agent", "bot", or "user").
+// Only groups can yield an admin role, never the identityType.
 func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, identityType string) string {
 	groups := p.EffectiveGroups(subject, username, tokenGroups)
 	groupSet := make(map[string]struct{}, len(groups))
@@ -604,14 +607,7 @@ func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, id
 		return "user"
 	}
 
-	switch identityType {
-	case "admin", "agent", "user":
-		return identityType
-	case "service":
-		return "bot"
-	default:
-		return "user"
-	}
+	return domain.RoleForIdentityType(identityType)
 }
 
 // HasAnyAccess reports whether the caller has at least one group membership or

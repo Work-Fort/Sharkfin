@@ -504,3 +504,23 @@ func TestReloader_BindsTeams(t *testing.T) {
 	rel.SetPolicy(pol, raw)
 	require.True(t, rel.Current().CanChannel("", "ann", nil, "dev", "read"), "later policy")
 }
+
+func TestResolvedRoleIdentityTypeNeverGrantsAdmin(t *testing.T) {
+	pol, err := Parse([]byte(`{"groups": {"admin": ["alice"], "super_admin": ["owner"]}, "channels": []}`))
+	require.NoError(t, err)
+
+	for typ, want := range map[string]string{
+		"admin":       "user",
+		"super_admin": "user",
+		"":            "user",
+		"user":        "user",
+		"agent":       "agent",
+		"service":     "bot",
+	} {
+		require.Equal(t, want, pol.ResolvedRole("sub-m", "mallory", nil, typ), "%q", typ)
+	}
+
+	// Saved policy groups still decide.
+	require.Equal(t, "admin", pol.ResolvedRole("", "alice", nil, "user"))
+	require.Equal(t, "super_admin", pol.ResolvedRole("", "owner", nil, "admin"))
+}
