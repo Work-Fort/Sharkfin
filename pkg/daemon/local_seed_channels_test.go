@@ -97,8 +97,8 @@ func TestLocalSeedGeneralAndChannelCreate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "human-sub", ident.AuthID, "OIDC login claims the seeded identity")
 
-	onboarding := auth.Identity{ID: "key:onboarding", Username: "onboarding", Type: auth.TypeAgent, Groups: []string{"admin"}, AuthMethod: "session"}
-	builder := auth.Identity{ID: "key:builder", Username: "builder", Type: auth.TypeAgent, Groups: []string{"agent-build"}, AuthMethod: "session"}
+	onboarding := auth.Identity{ID: "key:onboarding", Username: "onboarding", Type: auth.TypeAgent, Groups: []string{"admin"}, Granted: []string{"admin"}, AuthMethod: "session"}
+	builder := auth.Identity{ID: "key:builder", Username: "builder", Type: auth.TypeAgent, Groups: []string{"agent-build"}, Granted: []string{"agent-build"}, AuthMethod: "session"}
 	rec = do(onboarding, http.MethodPost, "/api/v1/channels", `{"name":"new-project","public":true}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	rec = do(builder, http.MethodPost, "/api/v1/channels", `{"name":"worker-project","public":true}`)

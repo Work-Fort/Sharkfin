@@ -111,16 +111,16 @@ func TestApplyImportsOnce(t *testing.T) {
 	require.NoError(t, err)
 	pol, err := policy.Parse([]byte(rev.PolicyJSON))
 	require.NoError(t, err)
-	require.True(t, pol.IsSuperAdmin("human-sub", "anything", nil))
-	require.False(t, pol.IsSuperAdmin("", "flow", nil))
+	require.True(t, pol.IsSuperAdmin(policy.Person{Subject: "human-sub", Username: "anything"}))
+	require.False(t, pol.IsSuperAdmin(policy.Person{Username: "flow"}))
 	for _, ch := range []struct {
 		name   string
 		public bool
 	}{{"general", true}, {"dm-a-b", false}} {
-		require.True(t, pol.CanChannelAccess("", "local-worker-wi-1", nil, "", ch.name, ch.public, "write"), ch.name)
-		require.False(t, pol.CanChannelAccess("", "stranger", nil, "", ch.name, ch.public, "read"), ch.name)
+		require.True(t, pol.CanChannelAccess(policy.Person{Username: "local-worker-wi-1"}, "", ch.name, ch.public, "write"), ch.name)
+		require.False(t, pol.CanChannelAccess(policy.Person{Username: "stranger"}, "", ch.name, ch.public, "read"), ch.name)
 	}
-	require.False(t, pol.CanChannelAccess("", "local-worker-wi-1", nil, "", "secret", false, "read"))
+	require.False(t, pol.CanChannelAccess(policy.Person{Username: "local-worker-wi-1"}, "", "secret", false, "read"))
 
 	// Initialized: the seed is not read again, even if it is now invalid.
 	require.NoError(t, Apply(store, writeSeed(t, "not json")))
@@ -136,7 +136,7 @@ func TestSeededPolicyLetsOnlyAdminsManageChannels(t *testing.T) {
 	require.NoError(t, err)
 
 	can := func(username, group, channel string, public bool, action string) bool {
-		return pol.CanChannelAccess("", username, []string{group}, "", channel, public, action)
+		return pol.CanChannelAccess(policy.Person{Username: username, Granted: []string{group}}, "", channel, public, action)
 	}
 	for _, channel := range []string{"general", "new-project", "secret"} {
 		for _, public := range []bool{true, false} {
@@ -162,17 +162,21 @@ func TestSeededPolicyWake(t *testing.T) {
 
 	// Flow (seeded API key in group admin) subscribes; the local human, by
 	// subject, does not need to but may as super_admin.
-	require.True(t, pol.CanSubscribeWake("key:flow", "flow", []string{"admin"}))
-	require.True(t, pol.CanSubscribeWake("human-sub", "jane.doe", nil))
-	require.False(t, pol.CanSubscribeWake("key:local-worker-wi-1", "local-worker-wi-1", []string{"agent-build"}))
-	require.False(t, pol.CanSubscribeWake("", "local-worker-wi-2", nil))
+	require.True(t, pol.CanSubscribeWake(policy.Person{Subject: "key:flow", Username: "flow", Granted: []string{"admin"}}))
+	require.False(t, pol.CanSubscribeWake(policy.Person{Subject: "key:flow", Username: "flow", TokenGroups: []string{"admin"}}))
+	require.True(t, pol.CanSubscribeWake(policy.Person{Subject: "human-sub", Username: "jane.doe"}))
+	require.False(t, pol.CanSubscribeWake(policy.Person{Subject: "key:local-worker-wi-1", Username: "local-worker-wi-1", Granted: []string{"agent-build"}}))
+	require.False(t, pol.CanSubscribeWake(policy.Person{Username: "local-worker-wi-2"}))
 
-	require.True(t, pol.CanTriggerWake("human-sub", "jane.doe", nil), "seeded human (super_admin)")
-	require.True(t, pol.CanTriggerWake("", "someone", []string{"super_admin"}))
-	require.True(t, pol.CanTriggerWake("key:flow", "flow", []string{"admin"}))
-	require.True(t, pol.CanTriggerWake("", "person", []string{"human"}))
-	require.False(t, pol.CanTriggerWake("key:local-worker-wi-1", "local-worker-wi-1", []string{"agent-build"}))
-	require.False(t, pol.CanTriggerWake("", "local-worker-wi-2", nil))
+	require.True(t, pol.CanTriggerWake(policy.Person{Subject: "human-sub", Username: "jane.doe"}), "seeded human (super_admin)")
+	require.True(t, pol.CanTriggerWake(policy.Person{Username: "someone", Granted: []string{"super_admin"}}))
+	require.False(t, pol.CanTriggerWake(policy.Person{Username: "someone", TokenGroups: []string{"super_admin"}}))
+	require.True(t, pol.CanTriggerWake(policy.Person{Subject: "key:flow", Username: "flow", Granted: []string{"admin"}}))
+	require.False(t, pol.CanTriggerWake(policy.Person{Subject: "key:flow", Username: "flow", TokenGroups: []string{"admin"}}))
+	require.True(t, pol.CanTriggerWake(policy.Person{Username: "person", Granted: []string{"human"}}))
+	require.False(t, pol.CanTriggerWake(policy.Person{Username: "person", TokenGroups: []string{"human"}}))
+	require.False(t, pol.CanTriggerWake(policy.Person{Subject: "key:local-worker-wi-1", Username: "local-worker-wi-1", Granted: []string{"agent-build"}}))
+	require.False(t, pol.CanTriggerWake(policy.Person{Username: "local-worker-wi-2"}))
 
 	require.True(t, pol.CanWakeTarget("", "local-worker-wi-1", "agent"))
 }

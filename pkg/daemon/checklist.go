@@ -188,7 +188,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 		From:        identity.Username,
 		FromType:    identity.Type,
 		FromSubject: caller.ID,
-		FromGroups:  caller.Groups,
+		FromGranted: caller.Granted,
 		Metadata:    res.Reply.Metadata,
 	}, mentionUsernames, mentionIDs)
 
@@ -256,7 +256,7 @@ func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.I
 		From:        identity.Username,
 		FromType:    identity.Type,
 		FromSubject: caller.ID,
-		FromGroups:  caller.Groups,
+		FromGranted: caller.Granted,
 		Metadata:    metadata,
 	}, mentionUsernames, mentionIDs)
 	return &sharkfinv1.AnswerQuestionResponse{

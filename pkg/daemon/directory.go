@@ -29,7 +29,7 @@ type directoryView struct {
 }
 
 func callerPerson(caller auth.Identity) policy.Person {
-	return policy.Person{Subject: caller.ID, Username: caller.Username, Groups: caller.Groups}
+	return caller.Principal()
 }
 
 func targetPerson(i domain.Identity) policy.Person {

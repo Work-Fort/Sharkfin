@@ -205,9 +205,9 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 
 func TestPolicy_CanClaimHandle(t *testing.T) {
 	var nilPol *policy.Policy
-	require.True(t, nilPol.CanClaimHandle("", "agent-hive-claude", nil, "hive"))
-	require.False(t, nilPol.CanClaimHandle("", "agent-hivemind-claude", nil, "hive"))
-	require.False(t, nilPol.CanClaimHandle("", "kazw", nil, "hive"))
+	require.True(t, nilPol.CanClaimHandle(policy.Person{Username: "agent-hive-claude"}, "hive"))
+	require.False(t, nilPol.CanClaimHandle(policy.Person{Username: "agent-hivemind-claude"}, "hive"))
+	require.False(t, nilPol.CanClaimHandle(policy.Person{Username: "kazw"}, "hive"))
 
 	pol, err := policy.Parse([]byte(`{
 		"groups": {"leads": ["kazw"]},
@@ -217,11 +217,11 @@ func TestPolicy_CanClaimHandle(t *testing.T) {
 		]
 	}`))
 	require.NoError(t, err)
-	require.True(t, pol.CanClaimHandle("", "agent-design-claude", nil, "voidable"))
-	require.True(t, pol.CanClaimHandle("", "agent-voidable-antigravity", nil, "voidable"))
-	require.True(t, pol.CanClaimHandle("", "kazw", nil, "lead-ops"))
-	require.False(t, pol.CanClaimHandle("", "agent-lead-ops-claude", nil, "lead-ops"))
-	require.True(t, pol.CanClaimHandle("", "agent-flow-claude", nil, "flow"))
+	require.True(t, pol.CanClaimHandle(policy.Person{Username: "agent-design-claude"}, "voidable"))
+	require.True(t, pol.CanClaimHandle(policy.Person{Username: "agent-voidable-antigravity"}, "voidable"))
+	require.True(t, pol.CanClaimHandle(policy.Person{Username: "kazw"}, "lead-ops"))
+	require.False(t, pol.CanClaimHandle(policy.Person{Username: "agent-lead-ops-claude"}, "lead-ops"))
+	require.True(t, pol.CanClaimHandle(policy.Person{Username: "agent-flow-claude"}, "flow"))
 
 	_, err = policy.Parse([]byte(`{"handles": [{"handle": ""}]}`))
 	require.Error(t, err)

@@ -62,16 +62,16 @@ func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, p
 	return isProtectedRole(store, storedRole)
 }
 
+// ensureSuperAdminGroups gives a stored super admin the super_admin group.
+// The groups of its login token wouldn't count for that.
 func ensureSuperAdminGroups(caller auth.Identity) auth.Identity {
-	for _, g := range caller.Groups {
-		if g == domain.RoleSuperAdmin {
-			return caller
+	with := func(groups []string) []string {
+		if slices.Contains(groups, domain.RoleSuperAdmin) {
+			return groups
 		}
+		return append(slices.Clone(groups), domain.RoleSuperAdmin)
 	}
-	groups := make([]string, len(caller.Groups)+1)
-	copy(groups, caller.Groups)
-	groups[len(caller.Groups)] = domain.RoleSuperAdmin
-	caller.Groups = groups
+	caller.Groups, caller.Granted = with(caller.Groups), with(caller.Granted)
 	return caller
 }
 
