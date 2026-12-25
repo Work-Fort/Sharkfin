@@ -302,6 +302,37 @@ func TestSharedPolicyDelegatedRefusals(t *testing.T) {
 	require.EqualValues(t, 2, e.latest())
 }
 
+// Managing a public channel is a routine grant, so it must not bring the
+// protected right to share files outside the install.
+func TestSharedPolicyDelegatedManageGivesNoShare(t *testing.T) {
+	e := newPolicyEnv(t, sharedTestPolicy)
+	raw := strings.Replace(sharedTestPolicy, `{"channel": "general"`, `{"channel": "random", "read": ["bob"], "manage": ["bob"]}, {"channel": "general"`, 1)
+	e.put("infra", raw, proto.Int64(1), 200)
+
+	check := func() {
+		t.Helper()
+		bob := policy.Person{Subject: e.ids["bob"].AuthID, Username: "bob"}
+		require.True(t, e.rel.Current().CanChannel(bob, "random", "manage"))
+		require.False(t, e.rel.Current().CanChannel(bob, "random", "share"))
+		for capability, want := range map[string]bool{policy.CapChannelManage: true, policy.CapChannelShare: false} {
+			for _, req := range []*policyv1.EvalPolicyRequest{
+				{Principal: proto.String("bob"), Permission: capability, Resource: map[string]string{"channel": "random"}},
+				{Principal: proto.String("bob"), Permission: capability, Anywhere: true},
+			} {
+				var res policyv1.EvalPolicyResponse
+				e.call("infra", "POST", "/api/v1/policy/shared/eval", req, &res, 200)
+				require.Equal(t, want, res.GetDecisions()[0].GetAllowed(), req.String())
+			}
+		}
+	}
+	check()
+	e.mustActivate()
+	check()
+	perms, err := authorizer{e.store, e.rel}.Permissions("bob")
+	require.NoError(t, err)
+	require.NotContains(t, perms, permShareMedia)
+}
+
 func TestSharedPolicyBuiltInRolesOnlyBeforeTheFirstSave(t *testing.T) {
 	e := newPolicyEnv(t, "")
 	got := e.get("owner")

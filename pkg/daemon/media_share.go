@@ -62,8 +62,8 @@ func (m *MediaService) shareURL(r *http.Request, token string) string {
 }
 
 // canShareMedia reports whether the caller may make and revoke public links to
-// the files of ch: with an active policy, a channel's "share" or "manage"
-// grant; without one, the share_media role permission. It doesn't check that
+// the files of ch: with an active policy, a channel's "share" grant
+// ("manage" doesn't include it); without one, the share_media role permission. It doesn't check that
 // the caller can read the channel.
 func canShareMedia(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, username string) (bool, error) {
 	if polRel != nil && polRel.Current() != nil {

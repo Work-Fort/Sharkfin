@@ -76,7 +76,7 @@ for (const theme of ['dark', 'light'] as const) {
       const reader = await browser.newContext();
       try {
         const alice = await reader.newPage();
-        // This daemon's policy lets everyone manage every channel, and so share. The daemon's own tests cover who may.
+        // This daemon's policy lets everyone share from every channel. The daemon's own tests cover who may.
         await alice.route('**/api/v1/attachments/*/share', async (route) => {
           const res = await route.fetch();
           await route.fulfill({ response: res, json: { ...(await res.json()), can_share: false } });

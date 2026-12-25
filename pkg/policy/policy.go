@@ -135,7 +135,8 @@ type ChannelRule struct {
 	Channel string   `json:"channel"`
 	Read    []string `json:"read,omitempty"`
 	Write   []string `json:"write,omitempty"`
-	// Share allows public share links for the channel's files. Manage implies it.
+	// Share allows public share links for the channel's files. It is a protected
+	// right of its own: Manage, which delegated admins may grant, doesn't give it.
 	Share  []string `json:"share,omitempty"`
 	Manage []string `json:"manage,omitempty"`
 }
@@ -505,7 +506,7 @@ func (p *Policy) CanChannelRef(caller Person, channelUUID, channelName, action s
 		case "write":
 			principals = rule.Write
 		case "share":
-			principals = slices.Concat(rule.Share, rule.Manage)
+			principals = rule.Share
 		case "manage":
 			principals = rule.Manage
 		default:

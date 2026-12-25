@@ -126,11 +126,6 @@ func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywh
 		if who := p.matchedPrincipal(r.principals(action), s, groups, false); who != "" {
 			out = append(out, ruleSource(id+"/"+action, who, c, scope))
 		}
-		if action == "share" { // manage implies it
-			if who := p.matchedPrincipal(r.Manage, s, groups, false); who != "" {
-				out = append(out, ruleSource(id+"/manage", who, FindCapability(CapChannelManage), scope))
-			}
-		}
 	}
 	if (action != "read" && action != "write") || (ch == nil && !anywhere) ||
 		(ch != nil && (!ch.Public || p.HasExplicitChannelRule(ch.UUID, ch.Name))) {
