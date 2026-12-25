@@ -191,7 +191,11 @@ func TestAPIKeyExistingIdentityUnchanged(t *testing.T) {
 	before, err := f.store.UpsertIdentity("oidc-sub", "carol", "Carol C", "user", domain.RoleUser)
 	require.NoError(t, err)
 
+	// A key signs in as its principal, so a delegated admin gets none for carol.
 	code, _ := f.create(t, f.flow, "carol", "agent-build")
+	require.Equal(t, http.StatusForbidden, code)
+	require.Empty(t, f.list(t, "carol"))
+	code, _ = f.create(t, f.root, "carol", "agent-build")
 	require.Equal(t, http.StatusCreated, code)
 	after, err := f.store.GetIdentityByUsername("carol")
 	require.NoError(t, err)
@@ -199,8 +203,48 @@ func TestAPIKeyExistingIdentityUnchanged(t *testing.T) {
 
 	_, err = f.store.SetIdentityDeactivated("carol", true)
 	require.NoError(t, err)
-	code, _ = f.create(t, f.flow, "carol", "agent-build")
+	code, _ = f.create(t, f.root, "carol", "agent-build")
 	require.Equal(t, http.StatusForbidden, code)
+}
+
+func TestAPIKeyDelegatedOnlyFirstKey(t *testing.T) {
+	f := newKeyFixture(t)
+	code, first := f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusCreated, code)
+	code, _ = f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusForbidden, code, "a second key for the same identity")
+
+	// Revoking the key does not make the identity new again.
+	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+first.Id, "")
+	require.Equal(t, http.StatusNoContent, code)
+	code, _ = f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusForbidden, code)
+	require.Len(t, f.list(t, "worker"), 1)
+
+	code, _ = f.create(t, f.root, "worker", "agent-build")
+	require.Equal(t, http.StatusCreated, code)
+	for range 2 {
+		code, _ = f.create(t, f.flow, "flow", "agent-build")
+		require.Equal(t, http.StatusCreated, code, "own keys")
+	}
+
+	// Of concurrent requests for one new name, one wins.
+	codes := make(chan int, 8)
+	for range cap(codes) {
+		go func() {
+			code, _ := f.do(f.flow, http.MethodPost, "/api/v1/api-keys", `{"name":"r","principal":"raced","scopes":["agent-build"]}`)
+			codes <- code
+		}()
+	}
+	created := 0
+	for range cap(codes) {
+		if code := <-codes; code == http.StatusCreated {
+			created++
+		} else {
+			require.Equal(t, http.StatusForbidden, code)
+		}
+	}
+	require.Equal(t, 1, created)
 }
 
 func TestSettingsReserveLocalOIDC(t *testing.T) {

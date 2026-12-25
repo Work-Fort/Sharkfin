@@ -218,26 +218,24 @@ func TestMigrateDefaultChannelsIsAtomic(t *testing.T) {
 	require.Equal(t, domain.NotifyMentions, ops.DefaultLevel)
 }
 
-// Writing auto_join_channels sets the same flags as channel_set_default, so it
-// needs the same rights.
-func TestSetAutoJoinNeedsDefaultChannelRights(t *testing.T) {
+// Writing auto_join_channels sets the same flags as channel_set_default and
+// sends the same events. Rights to manage every channel are not enough: only a
+// super_admin may write settings.
+func TestSetAutoJoinNeedsSuperAdmin(t *testing.T) {
 	env := newWSTestEnv(t)
 	for _, name := range []string{"ops", "extra", "locked"} {
 		_, err := env.store.CreateChannel(name, true, nil, "channel")
 		require.NoError(t, err)
 	}
 	require.NoError(t, env.store.ReplaceDefaultChannels(map[int64]string{}))
-	// Rae may change settings but not default channels.
-	require.NoError(t, env.store.GrantPermission("user", "manage_roles"))
 	watcher := connectUser(t, env, "watcher")
-	rae, adele := connectUser(t, env, "rae"), connectUser(t, env, "adele")
+	adele, root := connectUser(t, env, "adele"), connectUser(t, env, "root")
 	grantAdmin(t, env, "adele")
+	grantSuperAdmin(t, env, "root")
 
 	path := filepath.Join(t.TempDir(), "policy.hujson")
-	require.NoError(t, os.WriteFile(path, []byte(`{"groups": {"admin": ["adele"]}, "channels": [
-		{"channel": "*", "read": ["*"]},
-		{"channel": "ops", "read": ["*"], "manage": ["adele", "rae"]},
-		{"channel": "extra", "read": ["*"], "manage": ["adele", "rae"]},
+	require.NoError(t, os.WriteFile(path, []byte(`{"groups": {"super_admin": ["root"], "admin": ["adele"]}, "channels": [
+		{"channel": "*", "read": ["*"], "manage": ["adele"]},
 	]}`), 0o600))
 	pol, err := policy.NewReloader(t.Context(), path, 0)
 	require.NoError(t, err)
@@ -261,33 +259,27 @@ func TestSetAutoJoinNeedsDefaultChannelRights(t *testing.T) {
 		require.NoError(t, err)
 		return settings[domain.SettingAutoJoinChannels]
 	}
-	set := map[string]any{"key": domain.SettingAutoJoinChannels, "value": "ops"}
+	set := func(value string) map[string]any {
+		return map[string]any{"key": domain.SettingAutoJoinChannels, "value": value}
+	}
 
-	rec := put("rae", "ops")
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), permSetDefaultChannel)
-	denied := wsReq(t, rae, "set_setting", set, "s1")
+	require.Equal(t, http.StatusForbidden, put("adele", "ops").Code)
+	denied := wsReq(t, adele, "set_setting", set("ops"), "s1")
 	require.True(t, denied.OK != nil && !*denied.OK, "%+v", denied)
 	mcpSrv := &SharkfinMCP{store: env.store, hub: env.hub, policy: pol}
 	var call mcp.CallToolRequest
-	call.Params.Arguments = set
-	res, err := mcpSrv.handleSettingsSet(context.WithValue(t.Context(), usernameKey, "rae"), call)
+	call.Params.Arguments = set("ops")
+	res, err := mcpSrv.handleSettingsSet(context.WithValue(t.Context(), usernameKey, "adele"), call)
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 	require.Empty(t, defaults())
 
-	rec = put("adele", "ops,locked")
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), "manage locked")
-	require.Empty(t, defaults(), "one refused channel refuses the whole list")
-
-	// A channel whose flag stays the same needs no right and sends no event.
+	// A channel whose flag stays the same sends no event.
 	locked, err := env.store.GetChannelByName("locked")
 	require.NoError(t, err)
 	require.NoError(t, env.store.SetChannelDefault(locked.ID, domain.NotifyAll))
-	require.Equal(t, http.StatusOK, put("adele", "locked,ops").Code)
-	require.Equal(t, http.StatusForbidden, put("adele", "ops").Code, "removing a flag needs manage too")
-	allowed := wsReq(t, adele, "set_setting", map[string]any{"key": domain.SettingAutoJoinChannels, "value": "locked,extra"}, "s2")
+	require.Equal(t, http.StatusOK, put("root", "locked,ops").Code)
+	allowed := wsReq(t, root, "set_setting", set("locked,extra"), "s2")
 	require.True(t, allowed.OK != nil && *allowed.OK, "%+v", allowed)
 	require.Equal(t, "extra:all,locked:all", defaults())
 

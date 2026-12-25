@@ -123,6 +123,13 @@ func grantAdmin(t *testing.T, env *wsTestEnv, username string) {
 	}
 }
 
+func grantSuperAdmin(t *testing.T, env *wsTestEnv, username string) {
+	t.Helper()
+	if err := env.store.SetUserRole(username, domain.RoleSuperAdmin); err != nil {
+		t.Fatalf("grant super_admin to %s: %v", username, err)
+	}
+}
+
 // initUser is a test helper that upserts an identity directly in the store,
 // consuming the first-user auto-admin slot when called on an empty DB.
 func (env *wsTestEnv) initUser(authID, username, displayName string) {
@@ -498,7 +505,7 @@ func TestWSPublicHistoryAndAutoJoinGeneral(t *testing.T) {
 func TestWSSetAndGetSettings(t *testing.T) {
 	env := newWSTestEnv(t)
 	conn := connectUser(t, env, "alice")
-	grantAdmin(t, env, "alice")
+	grantSuperAdmin(t, env, "alice")
 
 	// Set a setting
 	resp := wsReq(t, conn, "set_setting", map[string]interface{}{
@@ -986,7 +993,7 @@ func TestWSMultiDeviceBroadcast(t *testing.T) {
 func TestWSSetSettingAutoJoinValidation(t *testing.T) {
 	env := newWSTestEnv(t)
 	aliceConn := connectUser(t, env, "alice")
-	grantAdmin(t, env, "alice")
+	grantSuperAdmin(t, env, "alice")
 	bobConn := connectUser(t, env, "bob")
 
 	if _, err := env.store.CreateChannel("alerts", true, nil, "channel"); err != nil {

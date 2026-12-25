@@ -94,7 +94,7 @@ func newSettingsGetTool() mcp.Tool {
 
 func newSettingsSetTool() mcp.Tool {
 	return mcp.NewTool("settings_set",
-		mcp.WithDescription("Change one server setting, without a restart. An empty value returns to the server's startup value. Needs the manage_roles permission."),
+		mcp.WithDescription("Change one server setting, without a restart. An empty value returns to the server's startup value. Only a super_admin may."),
 		mcp.WithString("key", mcp.Required(), mcp.Description("Setting name, such as media_max_upload (for example 100MiB), session_ttl, presence_timeout, alertmanager_channel or public_share_url")),
 		mcp.WithString("value", mcp.Required(), mcp.Description("New value, or an empty string for the startup value")),
 	)
@@ -213,7 +213,7 @@ func newCapabilitiesTool() mcp.Tool {
 
 func newSetRoleTool() mcp.Tool {
 	return mcp.NewTool("set_role",
-		mcp.WithDescription("Set a user's role."),
+		mcp.WithDescription("Set a user's role. Only a super_admin may change an administrator or assign admin, super_admin or a role with manage_roles."),
 		mcp.WithString("username", mcp.Required(), mcp.Description("Username to update")),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Role to assign")),
 	)
@@ -221,21 +221,21 @@ func newSetRoleTool() mcp.Tool {
 
 func newCreateRoleTool() mcp.Tool {
 	return mcp.NewTool("create_role",
-		mcp.WithDescription("Create a new custom role."),
+		mcp.WithDescription("Create a new custom role. Only a super_admin may."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Role name")),
 	)
 }
 
 func newDeleteRoleTool() mcp.Tool {
 	return mcp.NewTool("delete_role",
-		mcp.WithDescription("Delete a custom role. Built-in roles cannot be deleted."),
+		mcp.WithDescription("Delete a custom role. Built-in roles cannot be deleted. Only a super_admin may."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Role name")),
 	)
 }
 
 func newGrantPermissionTool() mcp.Tool {
 	return mcp.NewTool("grant_permission",
-		mcp.WithDescription("Grant a permission to a role."),
+		mcp.WithDescription("Grant a permission to a role. Only a super_admin may."),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Role name")),
 		mcp.WithString("permission", mcp.Required(), mcp.Description("Permission to grant")),
 	)
@@ -243,7 +243,7 @@ func newGrantPermissionTool() mcp.Tool {
 
 func newRevokePermissionTool() mcp.Tool {
 	return mcp.NewTool("revoke_permission",
-		mcp.WithDescription("Revoke a permission from a role."),
+		mcp.WithDescription("Revoke a permission from a role other than admin and super_admin. Only a super_admin may."),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Role name")),
 		mcp.WithString("permission", mcp.Required(), mcp.Description("Permission to revoke")),
 	)

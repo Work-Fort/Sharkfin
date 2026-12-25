@@ -425,7 +425,7 @@ func (s *SharkfinMCP) handleSettingsSet(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError("value is required"), nil
 	}
-	value, err := executeSetSetting(s.store, s.hub, s.policy, callerFromCtx(ctx), usernameFromCtx(ctx), key, raw)
+	value, err := executeSetSetting(s.store, s.hub, usernameFromCtx(ctx), key, raw)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -922,7 +922,7 @@ func (s *SharkfinMCP) handleSetRole(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return nil, fmt.Errorf("get actor identity: %w", err)
 	}
-	if _, err := validateRoleAssignment(s.store, s.bootstrap, actor.Role, username, role); err != nil {
+	if _, err := validateRoleAssignment(s.store, s.bootstrap, s.policy, actor.Role, username, role); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
@@ -934,7 +934,10 @@ func (s *SharkfinMCP) handleSetRole(ctx context.Context, req mcp.CallToolRequest
 	return mcp.NewToolResultText(fmt.Sprintf("set %s role to %s", username, role)), nil
 }
 
-func (s *SharkfinMCP) handleCreateRole(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleCreateRole(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if _, err := requireSuperAdmin(s.store, usernameFromCtx(ctx), "create roles"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	name := req.GetString("name", "")
 	if err := s.store.CreateRole(name); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -942,10 +945,13 @@ func (s *SharkfinMCP) handleCreateRole(_ context.Context, req mcp.CallToolReques
 	return mcp.NewToolResultText(fmt.Sprintf("created role %s", name)), nil
 }
 
-func (s *SharkfinMCP) handleDeleteRole(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleDeleteRole(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if _, err := requireSuperAdmin(s.store, usernameFromCtx(ctx), "delete roles"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	name := req.GetString("name", "")
-	if name == domain.RoleSuperAdmin {
-		return mcp.NewToolResultError("cannot delete built-in super_admin role"), nil
+	if name == domain.RoleSuperAdmin || name == domain.RoleAdmin {
+		return mcp.NewToolResultError(fmt.Sprintf("cannot delete built-in %s role", name)), nil
 	}
 	if err := s.store.DeleteRole(name); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -953,7 +959,10 @@ func (s *SharkfinMCP) handleDeleteRole(_ context.Context, req mcp.CallToolReques
 	return mcp.NewToolResultText(fmt.Sprintf("deleted role %s", name)), nil
 }
 
-func (s *SharkfinMCP) handleGrantPermission(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleGrantPermission(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if _, err := requireSuperAdmin(s.store, usernameFromCtx(ctx), "grant permissions"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	role := req.GetString("role", "")
 	permission := req.GetString("permission", "")
 
@@ -965,11 +974,14 @@ func (s *SharkfinMCP) handleGrantPermission(_ context.Context, req mcp.CallToolR
 	return mcp.NewToolResultText(fmt.Sprintf("granted %s to %s", permission, role)), nil
 }
 
-func (s *SharkfinMCP) handleRevokePermission(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *SharkfinMCP) handleRevokePermission(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if _, err := requireSuperAdmin(s.store, usernameFromCtx(ctx), "revoke permissions"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	role := req.GetString("role", "")
 	permission := req.GetString("permission", "")
-	if role == domain.RoleSuperAdmin {
-		return mcp.NewToolResultError("cannot revoke permissions from super_admin role"), nil
+	if role == domain.RoleSuperAdmin || role == domain.RoleAdmin {
+		return mcp.NewToolResultError(fmt.Sprintf("cannot revoke permissions from %s role", role)), nil
 	}
 
 	if err := s.store.RevokePermission(role, permission); err != nil {

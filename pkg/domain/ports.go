@@ -50,6 +50,10 @@ type IdentityStore interface {
 	// (no first-user promotion). An existing identity with that username is
 	// returned unchanged.
 	CreateIdentityIfAbsent(authID, username, displayName, identityType, role string) (*Identity, error)
+	// CreateIdentityWithKey inserts a new identity and its first API key
+	// together, setting the key's IdentityID. If the username is taken it
+	// changes nothing and returns ErrIdentityExists.
+	CreateIdentityWithKey(authID, username, displayName, identityType, role string, key APIKey) (*Identity, error)
 }
 
 type ChannelStore interface {

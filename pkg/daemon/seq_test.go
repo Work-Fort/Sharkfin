@@ -204,6 +204,10 @@ func TestSeq_REST_AdminSeqMapAndRewriteRefs(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &m))
 	require.Equal(t, late, m.CutoffMaxID)
 
+	// A delegated admin may read the map but not rewrite messages.
+	require.Equal(t, http.StatusForbidden, env.do(admin, http.MethodPost, "/api/v1/admin/rewrite-refs", map[string]any{"cutoff_max_id": ref}).Code)
+	require.NoError(t, env.store.SetUserRole("admin", domain.RoleSuperAdmin))
+
 	// Dry run (default) reports but does not write.
 	rec = env.do(admin, http.MethodPost, "/api/v1/admin/rewrite-refs", map[string]any{"cutoff_max_id": ref})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
