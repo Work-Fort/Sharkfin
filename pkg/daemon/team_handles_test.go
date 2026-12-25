@@ -424,14 +424,15 @@ func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 		{"name":"token group","username":"b","groups":["core","team:core"],"channel":"core","action":"read","expect":"deny"}]`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, http.StatusOK, do("PUT", "/policy", withTeam("core")).Code)
-	require.True(t, rel.Current().CanChannel("", "a", nil, "core", "read"))
+	require.True(t, rel.Current().CanChannel(policy.Person{Username: "a"}, "core", "read"))
 
 	// Without a usable snapshot, existing references may stay but none added.
 	e.expire()
 	rel.SetTeams(e.dir)
 	rest.SetTeams(e.dir)
-	require.False(t, rel.Current().CanChannel("", "a", nil, "core", "read"), "expired: team grants stop")
-	require.True(t, rel.Current().CanChannel("", "x", []string{"super_admin"}, "core", "read"))
+	require.False(t, rel.Current().CanChannel(policy.Person{Username: "a"}, "core", "read"), "expired: team grants stop")
+	require.True(t, rel.Current().CanChannel(policy.Person{Username: "x", Granted: []string{"super_admin"}}, "core", "read"))
+	require.False(t, rel.Current().CanChannel(policy.Person{Username: "x", TokenGroups: []string{"super_admin"}}, "core", "read"))
 	for _, ep := range endpoints {
 		rec := do(ep[0], ep[1], withTeam("fresh"))
 		require.Equal(t, http.StatusBadRequest, rec.Code, ep)

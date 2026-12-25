@@ -282,7 +282,7 @@ func TestWakeStreamAuthz(t *testing.T) {
 	for _, tc := range []struct {
 		user   string
 		groups []string
-	}{{"stranger", nil}, {"kazw", nil}, {"worker", []string{"agent-build"}}} {
+	}{{"stranger", nil}, {"kazw", nil}, {"worker", []string{"agent-build"}}, {"stranger", []string{"flow", "super_admin"}}} {
 		resp, cancel := env.get(tc.user, tc.groups...)
 		require.Equal(t, http.StatusForbidden, resp.StatusCode, tc.user)
 		resp.Body.Close()
@@ -291,7 +291,6 @@ func TestWakeStreamAuthz(t *testing.T) {
 
 	env.subscribe("flow")
 	env.subscribe("root")
-	env.subscribe("stranger", "flow") // token group
 }
 
 func TestWakeStreamNoPolicyRequiresSuperAdmin(t *testing.T) {
@@ -485,12 +484,12 @@ func TestWakeStreamMultiTargetAndTypeFilter(t *testing.T) {
 	env.expectNext(c, "offline")
 }
 
-func TestWakeStreamGroupCallerFromToken(t *testing.T) {
+func TestWakeStreamTokenGroupIsNoCaller(t *testing.T) {
 	env := newWakeEnv(t, "")
 	c := env.subscribe("flow")
-	// "flow" is no caller by policy, but a login-token group can make it one.
+	// "flow" is no caller by policy, and a login-token group can't make it one.
 	env.send("flow", "lobby", "@offline asserted human", "human")
-	env.expectNext(c, "offline")
+	env.expectNext(c)
 }
 
 func TestWakeStreamLivePolicyReload(t *testing.T) {
@@ -589,14 +588,14 @@ func TestHubBroadcastCarriesWakeSenderFields(t *testing.T) {
 	require.NoError(t, err)
 	env.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{
 		ID: 1, Seq: 1, From: "kazw", Body: "x", CreatedAt: time.Now(),
-		MentionsExplicit: true, FromSubject: "sub-kazw", FromGroups: []string{"human"},
+		MentionsExplicit: true, FromSubject: "sub-kazw", FromGranted: []string{"human"},
 	}, []string{"offline"}, nil, env.store)
 	select {
 	case ev := <-sub.Events():
 		msg := ev.Payload.(domain.MessageEvent)
 		require.True(t, msg.MentionsExplicit)
 		require.Equal(t, "sub-kazw", msg.FromSubject)
-		require.Equal(t, []string{"human"}, msg.FromGroups)
+		require.Equal(t, []string{"human"}, msg.FromGranted)
 	case <-time.After(5 * time.Second):
 		t.Fatal("no event")
 	}

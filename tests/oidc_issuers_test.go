@@ -124,7 +124,7 @@ type twoIssuerServer struct {
 }
 
 const twoIssuerPolicy = `{
-	"groups": {"admin": ["kazw"], "human": ["kazw"]},
+	"groups": {"super_admin": ["sub-1"], "admin": ["kazw"], "human": ["kazw"]},
 	"channels": [{"channel": "secret", "read": ["group:admin"], "write": ["group:admin"], "manage": ["group:admin"]}],
 }`
 
@@ -250,7 +250,7 @@ func TestTesterIssuerIsKeptApart(t *testing.T) {
 		}
 		tester := s.testers.sign(claims)
 
-		// The primary issuer keeps deciding name, type and groups.
+		// The primary issuer decides name and type, the policy the role.
 		internal := s.session(http.MethodGet, s.internal.sign(claims), http.StatusOK)
 		require.Equal(t, "kazw", internal.Identity.Username)
 		require.Equal(t, "agent", internal.Identity.Type)

@@ -125,7 +125,7 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	polRel := srv.PolicyReloader()
 	require.NotNil(t, polRel)
 	require.Equal(t, "db", polRel.Source())
-	require.False(t, polRel.Current().CanChannel("", "bob", nil, "secret", "read"))
+	require.False(t, polRel.Current().CanChannel(policy.Person{Username: "bob"}, "secret", "read"))
 
 	hub := NewHub(nil)
 	hub.SetPolicy(polRel)
@@ -196,7 +196,7 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	require.Equal(t, http.StatusOK, putOK.Code)
 	require.Contains(t, putOK.Body.String(), `"version":2`)
 	// Live active policy swaps atomically without restart.
-	require.True(t, polRel.Current().CanChannel("", "bob", nil, "secret", "read"))
+	require.True(t, polRel.Current().CanChannel(policy.Person{Username: "bob"}, "secret", "read"))
 
 	// super_admin CAN modify groups.super_admin.
 	v3Raw, _ := json.Marshal(map[string]string{
@@ -206,5 +206,5 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	putSuper := doReq(http.MethodPut, "/api/v1/admin/policy", string(v3Raw), ownerAuth)
 	require.Equal(t, http.StatusOK, putSuper.Code)
 	require.Contains(t, putSuper.Body.String(), `"version":3`)
-	require.Equal(t, domain.RoleSuperAdmin, polRel.Current().ResolvedRole("", "coowner", nil, "user"))
+	require.Equal(t, domain.RoleSuperAdmin, polRel.Current().ResolvedRole(policy.Person{Username: "coowner"}, "user"))
 }

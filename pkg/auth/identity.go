@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // Identity types.
@@ -35,11 +36,17 @@ type Identity struct {
 	Username    string
 	Name        string
 	DisplayName string
-	Type        string   // TypeUser, TypeAgent, or TypeService
-	Groups      []string // Groups from token claims (e.g. OIDC groups)
-	AuthMethod  string   // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
-	Issuer      string   // OIDC issuer that vouched for the caller, if any
-	External    bool     // from an additional OIDC issuer: never the first admin, no webhooks
+	Type        string // TypeUser, TypeAgent, or TypeService
+	// Groups are all groups known for the caller, for display and ordinary
+	// access. They include login-token claims, so no protected right may
+	// depend on them.
+	Groups []string
+	// Granted are the groups Sharkfin itself vouches for: API key scopes and
+	// the super_admin group of a stored super admin.
+	Granted    []string
+	AuthMethod string // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
+	Issuer     string // OIDC issuer that vouched for the caller, if any
+	External   bool   // from an additional OIDC issuer: never the first admin, no webhooks
 
 	// Person means the sign-in itself showed a person: a token with an explicit
 	// "user" type, or a browser sign-in. Type alone doesn't, because it
@@ -48,6 +55,11 @@ type Identity struct {
 	// SessionMethod is the AuthMethod a session was made with, when AuthMethod
 	// is "session".
 	SessionMethod string
+}
+
+// Principal returns the caller as policy checks see it.
+func (i Identity) Principal() policy.Person {
+	return policy.Person{Subject: i.ID, Username: i.Username, TokenGroups: i.Groups, Granted: i.Granted}
 }
 
 // Validator validates a raw credential token and returns the authenticated Identity.

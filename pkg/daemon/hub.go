@@ -422,7 +422,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		MentionIdentityIDs: resolvedMentionIDs,
 		MentionsExplicit:   msg.MentionsExplicit,
 		FromSubject:        msg.FromSubject,
-		FromGroups:         msg.FromGroups,
+		FromGranted:        msg.FromGranted,
 		ThreadID:           threadID,
 		Metadata:           msg.Metadata,
 		Attachments:        msg.Attachments,

@@ -607,7 +607,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 		From:        usernameFromCtx(ctx),
 		FromType:    sender.Type,
 		FromSubject: callerFromCtx(ctx).ID,
-		FromGroups:  callerFromCtx(ctx).Groups,
+		FromGranted: callerFromCtx(ctx).Granted,
 		Metadata:    metadata,
 		Attachments: attachments,
 	}
