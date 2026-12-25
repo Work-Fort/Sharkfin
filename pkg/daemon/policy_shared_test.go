@@ -551,6 +551,14 @@ func TestPolicyActivation(t *testing.T) {
 	require.True(t, has("owner", policy.CapPolicyAdmin))
 }
 
+// The admin role's rule names groups.admin, which must then list its members.
+func TestPolicyPreviewRefusesAdminPrefix(t *testing.T) {
+	e := newPolicyEnv(t, `{"groups": {"super_admin": ["owner"], "admin": ["infra", "ops-*"]}}`)
+	rec := e.do("owner", "GET", "/api/v1/admin/policy/activation", "")
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "ops-*")
+}
+
 // A role permission changed in the database shows up for each one it concerns.
 func TestPolicyPreviewComparesEveryPermission(t *testing.T) {
 	raw := strings.Replace(sharedTestPolicy, `"sharkfin_tests"`, `"sharkfin": [

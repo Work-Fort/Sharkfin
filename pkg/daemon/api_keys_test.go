@@ -250,6 +250,52 @@ func TestAPIKeyDelegatedOnlyFirstKey(t *testing.T) {
 	require.Equal(t, 1, created)
 }
 
+// A policy may name a principal before it exists. Its first key then carries
+// that right, so a delegated admin can't make it.
+func TestAPIKeyFirstKeyOfProtectedPrincipal(t *testing.T) {
+	rule := func(principal, capability string) string {
+		return `{"sharkfin": [{"id": "x", "principals": ["` + principal + `"], "capabilities": ["` + capability + `"]}]}`
+	}
+	for name, doc := range map[string]string{
+		"key admin":              rule("infra-bot", "sharkfin:key:admin"),
+		"key admin by subject":   rule("key:infra-bot", "sharkfin:key:admin"),
+		"settings admin":         rule("infra-bot", "sharkfin:settings:admin"),
+		"hold agents":            rule("infra-bot", "sharkfin:agent_control:hold"),
+		"share":                  `{"channels": [{"channel": "ops", "share": ["infra-bot"]}]}`,
+		"manage":                 `{"channels": [{"channel": "ops", "manage": ["infra-bot"]}]}`,
+		"wake subscriber":        `{"wake": {"subscribers": ["infra-bot"]}}`,
+		"wake caller":            `{"wake": {"callers": ["infra-bot"]}}`,
+		"prompt resolver":        `{"prompts": {"resolvers": ["infra-bot"]}}`,
+		"group":                  `{"groups": {"g": ["infra-bot"]}, "sharkfin": [{"id": "x", "principals": ["group:g"], "capabilities": ["sharkfin:key:admin"]}]}`,
+		"prefix share":           `{"channels": [{"channel": "ops", "share": ["infra-*"]}]}`,
+		"prefix wake":            `{"wake": {"callers": ["infra-*"]}}`,
+		"prefix prompt resolver": `{"prompts": {"resolvers": ["infra-*"]}}`,
+		"prefix in group":        `{"groups": {"g": ["infra-*"]}, "wake": {"subscribers": ["group:g"]}}`,
+		"scope key admin":        rule("group:agent-build", "sharkfin:key:admin"),
+		"scope share":            `{"channels": [{"channel": "ops", "share": ["group:agent-build"]}]}`,
+		"scope wake":             `{"wake": {"callers": ["group:agent-build"]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newKeyFixture(t)
+			pol, err := policy.Parse([]byte(doc))
+			require.NoError(t, err)
+			f.policy.SetPolicy(pol, []byte(doc))
+
+			code, _ := f.create(t, f.flow, "infra-bot", "agent-build")
+			require.Equal(t, http.StatusForbidden, code)
+			_, err = f.store.GetIdentityByUsername("infra-bot")
+			require.Error(t, err, "a refused request must not create the identity")
+
+			if !strings.HasPrefix(name, "scope ") {
+				code, _ = f.create(t, f.flow, "worker", "agent-build")
+				require.Equal(t, http.StatusCreated, code, "an ordinary principal")
+			}
+			code, _ = f.create(t, f.root, "infra-bot", "agent-build")
+			require.Equal(t, http.StatusCreated, code, "a super admin")
+		})
+	}
+}
+
 func TestAPIKeyLocalWorkerRetry(t *testing.T) {
 	const worker = "local-worker-wi-1"
 	// retry has the worker's first key made and revoked, as Flow does.
