@@ -490,7 +490,7 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 		ID:         tok.Subject,
 		Username:   firstNonEmpty(claims.PreferredUsername, claims.Username, claims.Email, tok.Subject),
 		Name:       claims.Name,
-		Type:       normalizeOIDCIdentityType(claims.Type),
+		Type:       normalizeIdentityType(claims.Type),
 		Groups:     claims.Groups,
 		AuthMethod: "oidc",
 		Issuer:     p.cfg.Issuer,
@@ -507,16 +507,14 @@ func isUserClaim(raw string) bool {
 	return strings.EqualFold(strings.TrimSpace(raw), TypeUser)
 }
 
-func normalizeOIDCIdentityType(raw string) string {
+// normalizeIdentityType maps a type asserted by a sign-in provider to
+// TypeUser, TypeAgent, or TypeService. Anything unknown is a user.
+func normalizeIdentityType(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case TypeUser:
-		return TypeUser
 	case TypeAgent:
 		return TypeAgent
-	case TypeService:
+	case TypeService, "bot":
 		return TypeService
-	case "bot":
-		return "bot"
 	default:
 		return TypeUser
 	}
@@ -697,10 +695,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			return
 		}
 
-		role := ident.Type
-		if role == "" {
-			role = domain.RoleUser
-		}
+		role := domain.RoleForIdentityType(ident.Type)
 		if isBootstrapSuper {
 			role = domain.RoleSuperAdmin
 		} else if activePol != nil {

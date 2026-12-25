@@ -72,6 +72,35 @@ func TestProvisionCallerIdentityType(t *testing.T) {
 	}
 }
 
+func TestProvisionCallerTypeNeverGrantsAdmin(t *testing.T) {
+	polPath := filepath.Join(t.TempDir(), "policy.hujson")
+	require.NoError(t, os.WriteFile(polPath, []byte(`{"channels": [{"channel": "*", "read": ["*"], "write": ["*"]}]}`), 0600))
+	polRel, err := policy.NewReloader(t.Context(), polPath, 0)
+	require.NoError(t, err)
+	defer polRel.Close()
+
+	for polName, pol := range map[string]*policy.Reloader{"no policy": nil, "policy": polRel} {
+		for _, method := range []string{"oidc", "session", auth.AuthMethodMTLS, auth.AuthMethodPassportJWT, auth.AuthMethodPassportAPIKey} {
+			for _, typ := range []string{"admin", "super_admin"} {
+				t.Run(polName+"/"+method+"/"+typ, func(t *testing.T) {
+					store, _, _ := notifTestSetup(t)
+					_, err := store.UpsertIdentity("first", "first", "First", "user", "admin") // first identity becomes admin
+					require.NoError(t, err)
+					ctx := auth.ContextWithIdentity(t.Context(), auth.Identity{
+						ID: "id:mallory", Username: "mallory", Type: typ, AuthMethod: method,
+					})
+					for range 2 {
+						caller, ident, err := provisionCaller(ctx, store, pol)
+						require.NoError(t, err)
+						require.Equal(t, domain.RoleUser, ident.Role)
+						require.Empty(t, caller.Groups)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestAdminSetUserTypeValidatesAndBroadcasts(t *testing.T) {
 	store, hub, _ := notifTestSetup(t)
 	_, err := store.UpsertIdentity("id-admin", "admin", "Admin", "user", "admin")

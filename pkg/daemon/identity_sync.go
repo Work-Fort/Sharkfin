@@ -57,10 +57,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		}
 	}
 
-	role := caller.Type
-	if role == "" {
-		role = domain.RoleUser
-	}
+	role := domain.RoleForIdentityType(caller.Type)
 	if isBootstrapSuper {
 		role = domain.RoleSuperAdmin
 	} else if pol != nil {

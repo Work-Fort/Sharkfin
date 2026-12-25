@@ -268,6 +268,19 @@ const (
 	RoleBot        = "bot"
 )
 
+// RoleForIdentityType returns the default role of a signed-in identity type.
+// Sign-in providers assert the type, so it never yields an admin role.
+func RoleForIdentityType(t string) string {
+	switch t {
+	case IdentityTypeAgent:
+		return RoleAgent
+	case IdentityTypeService:
+		return RoleBot
+	default:
+		return RoleUser
+	}
+}
+
 // Channel notification watch levels stored per channel member.
 const (
 	NotifyAll      = "all"
