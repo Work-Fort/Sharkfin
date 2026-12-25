@@ -1,4 +1,4 @@
-// Settings → Preferences → Notifications: each user's desktop and mobile modes, saved at once on the server.
+// Settings → Notifications → Devices: each user's desktop and mobile modes, saved at once on the server.
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
 import { chimes, installChimeCounter } from './chime-counter';
@@ -6,13 +6,15 @@ import { archiveChannel, channelWith, request } from './image-viewer';
 
 const token = () => getConfig().notifTokens[test.info().project.name]!;
 
-async function openPreferences(page: Page) {
+async function openNotifications(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   // The parts are slotted into the dialog, so they are found from its host.
   const host = page.locator('void-dialog[aria-label="Settings"]');
-  await expect(host.getByRole('tab', { name: 'Preferences' })).toHaveAttribute('aria-selected', 'true');
+  const tab = host.getByRole('tab', { name: 'Notifications' });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
   return dialog;
 }
 
@@ -22,10 +24,10 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/`);
 
-  let dialog = await openPreferences(page);
+  let dialog = await openNotifications(page);
   const desktop = () => page.getByRole('combobox', { name: 'Desktop notifications' });
   const mobile = () => page.getByRole('combobox', { name: 'Mobile notifications' });
-  await expect(page.locator('void-dialog[aria-label="Settings"]').getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await expect(page.locator('void-dialog[aria-label="Settings"]').getByRole('heading', { name: 'Devices' })).toBeVisible();
   // Defaults for a user who never chose.
   await expect(desktop()).toHaveValue('all');
   await expect(mobile()).toHaveValue('starred_mentions');
@@ -46,13 +48,13 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
   // Reopening the dialog reloads them from the server.
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  dialog = await openPreferences(page);
+  dialog = await openNotifications(page);
   await expect(desktop()).toHaveValue('mentions');
   await expect(mobile()).toHaveValue('none');
 
   // So does reloading the page.
   await page.reload();
-  dialog = await openPreferences(page);
+  dialog = await openNotifications(page);
   await expect(desktop()).toHaveValue('mentions');
   await expect(mobile()).toHaveValue('none');
   const prefs = await page.request.get(`http://${getConfig().daemonAddr}/api/v1/me/notification-preferences`, {
@@ -71,7 +73,7 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
 });
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`Notifications next to Image size in the ${theme} theme`, async ({ page, browserName }) => {
+  test(`Notifications tab in the ${theme} theme`, async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'screenshots once');
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
     await page.goto(`http://${getConfig().daemonAddr}/ui/`);
@@ -79,7 +81,7 @@ for (const theme of ['dark', 'light'] as const) {
       document.documentElement.dataset.theme = t;
       document.documentElement.dataset.voidTheme = 'aurora';
     }, theme);
-    const dialog = await openPreferences(page);
+    const dialog = await openNotifications(page);
     const mobile = page.getByRole('combobox', { name: 'Mobile notifications' });
     await expect(mobile).toHaveValue('starred_mentions');
     // The longest label has to show in full: the select is at least as wide as its text.
@@ -198,7 +200,7 @@ test('a new desktop mode applies to the next message without a reload', async ({
     await post(channel, 'while all');
     await expect.poll(() => chimes(page)).toBe(1);
 
-    await openPreferences(page);
+    await openNotifications(page);
     const desktop = page.getByRole('combobox', { name: 'Desktop notifications' });
     const choose = async (mode: string) => {
       const saved = page.waitForResponse((r) => r.url().endsWith('/me/notification-preferences') && r.request().method() === 'PUT');

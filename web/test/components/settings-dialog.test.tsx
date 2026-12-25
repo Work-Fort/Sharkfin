@@ -112,15 +112,15 @@ describe('SettingsDialog', () => {
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
   });
 
-  it('shows only the preferences without admin rights, and loads nothing', async () => {
+  it('shows only the personal tabs without admin rights, and loads nothing', async () => {
     const [canAdminister, setCanAdminister] = createSignal(false);
     const el = renderInto(() => (
       <SettingsDialog open={true} canAdminister={canAdminister()} channels={[]} onClose={() => {}} />
     ));
     await flushPromises();
     const tabs = () => Array.from(el.querySelectorAll('void-tabs-trigger'), (t) => t.textContent);
-    expect(tabs()).toEqual(['Preferences']);
-    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(1);
+    expect(tabs()).toEqual(['Preferences', 'Notifications']);
+    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(2);
     expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
     expect((mockClient as any).getSettings).not.toHaveBeenCalled();
     // Only the caller's own notification preferences are loaded.
@@ -130,7 +130,7 @@ describe('SettingsDialog', () => {
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);
     await flushPromises();
-    expect(tabs()).toEqual(['Preferences', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
     expect((mockClient as any).getSettings).toHaveBeenCalledOnce();
   });
 
@@ -581,7 +581,7 @@ describe('SettingsDialog notification preferences', () => {
         ['mentions', 'DMs & @mentions only'],
         ['none', 'Nothing (paused)'],
       ]);
-      expect(el.querySelector('void-tabs-content[value="preferences"]')!.textContent).toContain('Notifications');
+      expect(el.querySelector('void-tabs-content[value="notifications"]')!.contains(desktop)).toBe(true);
     });
   }
 
@@ -635,7 +635,7 @@ describe('SettingsDialog notification preferences', () => {
     await flushPromises();
     expect(valueOf(desktop)).toBe('all');
     expect(isDisabled(desktop)).toBe(false);
-    const alert = el.querySelector('void-tabs-content[value="preferences"] void-alert[color="error"]');
+    const alert = el.querySelector('void-tabs-content[value="notifications"] void-alert[color="error"]');
     expect(alert?.textContent).toContain('boom');
   });
 });

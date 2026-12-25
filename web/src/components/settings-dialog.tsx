@@ -4,8 +4,10 @@ import type { Channel } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
+import { ChannelNotifySettings } from './channel-notify-settings';
 import { IdentityBadge } from './identity-badge';
 import { voidEvents } from '../lib/void-events';
+import type { NotifyChange } from '../stores/channels';
 
 export type NotifyLevel = 'all' | 'mentions' | 'none';
 
@@ -38,6 +40,9 @@ interface AdminIdentityInfo {
   deactivated: boolean;
   deactivated_at?: string;
 }
+
+/** The tabs with the caller's own settings, saved at once; the others are for administrators. */
+const PERSONAL_TABS = new Set<string>(['preferences', 'notifications']);
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -108,6 +113,8 @@ interface SettingsDialogProps {
   canAdminister?: boolean;
   channels: Channel[];
   onViewArchivedChannel?: (channel: Channel) => void;
+  /** Saves a change of one channel's notification settings. Without it there is no list of channels. */
+  onChannelNotify?: (channel: Channel, change: NotifyChange) => Promise<void>;
   onUsersChanged?: () => void;
   onChannelsChanged?: () => void;
   onClose: () => void;
@@ -116,7 +123,9 @@ interface SettingsDialogProps {
 export function SettingsDialog(props: SettingsDialogProps) {
   const [chosenTab, setActiveTab] = createSignal('preferences');
   const canAdminister = createMemo(() => Boolean(props.canAdminister));
-  const activeTab = () => (canAdminister() ? chosenTab() : 'preferences');
+  const activeTab = () => (canAdminister() || PERSONAL_TABS.has(chosenTab()) ? chosenTab() : 'preferences');
+  // The list of channels can be long: it is drawn once its tab was opened.
+  const [notificationsOpened, setNotificationsOpened] = createSignal(false);
   const [entries, setEntries] = createSignal<AutoJoinEntry[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
@@ -672,12 +681,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
           ref={voidEvents('void-tabs', {
             'void-change': (e) => {
               // void-change bubbles: a select inside a tab panel is not a tab switch.
-              if (e.target === e.currentTarget) setActiveTab(e.detail.value);
+              if (e.target !== e.currentTarget) return;
+              setActiveTab(e.detail.value);
+              if (e.detail.value === 'notifications') setNotificationsOpened(true);
             },
           })}
         >
           <void-tabs-list>
             <void-tabs-trigger value="preferences">Preferences</void-tabs-trigger>
+            <void-tabs-trigger value="notifications">Notifications</void-tabs-trigger>
             <Show when={canAdminister()}>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
@@ -704,8 +716,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </For>
                 </void-segmented-control>
               </void-field>
+            </void-stack>
+          </void-tabs-content>
 
-              <h4 class="sf-settings__section-title">Notifications</h4>
+          <void-tabs-content value="notifications">
+            <void-stack gap="inside">
+              <h4 class="sf-settings__section-title">Devices</h4>
               <div class="sf-settings__desc">
                 What wakes this account on each kind of device. Muted channels stay muted; DMs, @mentions and
                 alerts always notify unless set to Nothing. Changes apply at once, also to devices already connected.
@@ -757,6 +773,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     )}
                   </For>
                 </div>
+              </Show>
+
+              <Show when={props.open && notificationsOpened() && props.onChannelNotify}>
+                {(save) => <ChannelNotifySettings channels={props.channels} onChange={save()} />}
               </Show>
             </void-stack>
           </void-tabs-content>
@@ -1222,7 +1242,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       </void-dialog-body>
       <void-dialog-actions>
         <Show
-          when={activeTab() !== 'preferences'}
+          when={!PERSONAL_TABS.has(activeTab())}
           fallback={
             <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
               Close

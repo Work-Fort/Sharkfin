@@ -243,7 +243,7 @@ test('changes the size in every open window at once', async ({ page, context }) 
 });
 
 for (const [name, open] of MOUNTS.slice(0, 2)) {
-  test(`someone without admin rights gets only the preferences: ${name}`, async ({ page }) => {
+  test(`someone without admin rights gets only the personal tabs: ${name}`, async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (r) => {
       if (/\/admin\/|include_archived/.test(r.url())) asked.push(r.url());
@@ -257,9 +257,9 @@ for (const [name, open] of MOUNTS.slice(0, 2)) {
     await settings(page).click();
     const dialog = page.locator('void-dialog[open]');
     await expect(dialog.getByRole('radiogroup', { name: 'Image size' })).toBeVisible();
-    await expect(dialog.getByRole('tab')).toHaveText(['Preferences']);
+    await expect(dialog.getByRole('tab')).toHaveText(['Preferences', 'Notifications']);
     await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0);
-    await expect(dialog.locator('void-tabs-content')).toHaveCount(1);
+    await expect(dialog.locator('void-tabs-content')).toHaveCount(2);
     await page.waitForTimeout(300);
     expect(asked).toEqual([]);
   });

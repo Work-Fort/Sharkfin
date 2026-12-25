@@ -1835,6 +1835,52 @@ body,
   grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
 }
 
+.sf-channel-notify__bulk,
+.sf-channel-notify__bulk-controls,
+.sf-channel-notify__row,
+.sf-channel-notify__name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-sm);
+}
+
+.sf-channel-notify__count {
+  flex: 1;
+  min-width: 7rem;
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-muted);
+}
+
+.sf-channel-notify__bulk-label {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text);
+}
+
+.sf-channel-notify__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.sf-channel-notify__row {
+  flex-shrink: 0;
+}
+
+.sf-channel-notify__name {
+  flex: 1;
+  min-width: 12rem;
+  font-size: var(--void-text-sm);
+}
+
+.sf-channel-notify__channel {
+  font-weight: 500;
+  color: var(--void-color-text);
+  overflow-wrap: anywhere;
+}
+
 .sf-policy__meta {
   display: flex;
   align-items: center;

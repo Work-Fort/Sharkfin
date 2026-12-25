@@ -31,7 +31,7 @@ func (a passportValidatorAdapter) Validate(ctx context.Context, token string) (I
 		Username:    id.Username,
 		Name:        id.Name,
 		DisplayName: id.DisplayName,
-		Type:        id.Type,
+		Type:        normalizeIdentityType(id.Type),
 		AuthMethod:  a.authMethod,
 		Person:      a.authMethod == AuthMethodPassportJWT && isUserClaim(id.Type),
 	}, nil

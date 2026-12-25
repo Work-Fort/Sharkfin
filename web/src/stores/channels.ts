@@ -10,6 +10,7 @@ import type {
   ChannelStarred,
   ChannelUpdated,
   DM,
+  NotifyLevel,
 } from '@workfort/sharkfin-client';
 
 /**
@@ -23,6 +24,12 @@ function renamedAliases(ch: Channel, ev: ChannelRenamed): string[] {
   const next = (ch.aliases ?? []).filter((a) => a.toLowerCase() !== newKey);
   if (oldKey !== newKey && !next.some((a) => a.toLowerCase() === oldKey)) next.push(oldKey);
   return next.sort();
+}
+
+/** One change of a channel's notification settings; what is left out stays as it is. */
+export interface NotifyChange {
+  level?: NotifyLevel;
+  critical?: boolean;
 }
 
 export function createChannelStore(client: SharkfinClient) {
@@ -148,6 +155,55 @@ export function createChannelStore(client: SharkfinClient) {
     }
   }
 
+  /** Unanswered saves per channel and setting, with the value the server last had. */
+  const notifySaves = new Map<string, { open: number; saved: unknown }>();
+
+  async function saveNotifySetting<K extends 'notifyLevel' | 'notifyCritical'>(
+    ch: Channel,
+    field: K,
+    value: Channel[K],
+    save: () => Promise<unknown>,
+  ): Promise<void> {
+    const matches = (c: Channel) => (ch.uuid ? c.uuid === ch.uuid : c.name === ch.name);
+    const show = (v: Channel[K]) =>
+      setRawChannels((prev) => prev.map((c) => (matches(c) && c[field] !== v ? { ...c, [field]: v } : c)));
+    const key = `${field} ${ch.uuid || ch.name}`;
+    const state = notifySaves.get(key) ?? { open: 0, saved: (channels().find(matches) ?? ch)[field] };
+    notifySaves.set(key, state);
+    state.open++;
+    show(value);
+    try {
+      await save();
+      state.saved = value;
+    } finally {
+      // With a newer change still open, that one decides what is shown.
+      if (--state.open === 0) {
+        notifySaves.delete(key);
+        show(state.saved as Channel[K]);
+      }
+    }
+  }
+
+  /**
+   * Changes a channel's notification settings, updating the UI before the server replies. Rejects,
+   * with the saved settings back in place, when the server refuses.
+   */
+  async function setChannelNotify(ch: Channel, change: NotifyChange): Promise<void> {
+    const { level, critical } = change;
+    const saves: Promise<void>[] = [];
+    if (level !== undefined) {
+      saves.push(saveNotifySetting(ch, 'notifyLevel', level, () => client.setChannelNotify(ch.name, level)));
+    }
+    if (critical !== undefined) {
+      saves.push(
+        saveNotifySetting(ch, 'notifyCritical', critical, () =>
+          client.setChannelNotify(ch.name, undefined, { notifyCritical: critical }),
+        ),
+      );
+    }
+    await Promise.all(saves);
+  }
+
   function refreshMyTeams() {
     client.myTeams?.().then(setMyTeams).catch(() => {});
   }
@@ -244,5 +300,6 @@ export function createChannelStore(client: SharkfinClient) {
     archivedPreview,
     openArchivedChannel,
     setChannelStarred,
+    setChannelNotify,
   };
 }
