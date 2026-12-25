@@ -114,7 +114,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }}
 	h.hub.Register(client)
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 

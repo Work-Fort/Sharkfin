@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/proto"
@@ -21,37 +20,6 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
-
-func sortedGroupMembers(pol *policy.Policy, group string) []string {
-	if pol == nil || len(pol.Groups[group]) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(pol.Groups[group]))
-	out := make([]string, 0, len(pol.Groups[group]))
-	for _, m := range pol.Groups[group] {
-		if _, ok := seen[m]; !ok {
-			seen[m] = struct{}{}
-			out = append(out, m)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// lockedGroups are the policy groups whose members only a super_admin may
-// change, because membership confers an administrative role.
-var lockedGroups = []string{domain.RoleSuperAdmin, domain.RoleAdmin}
-
-// changedLockedGroup returns the first locked group whose members differ
-// between the two policies, or "" when none do.
-func changedLockedGroup(oldPol, newPol *policy.Policy) string {
-	for _, group := range lockedGroups {
-		if !slices.Equal(sortedGroupMembers(oldPol, group), sortedGroupMembers(newPol, group)) {
-			return group
-		}
-	}
-	return ""
-}
 
 // checkSavable refuses rules that a stored policy may still have but a new one
 // may not. bases are the policies whose team references may stay.
@@ -123,7 +91,7 @@ func writeInvalidPolicy(w http.ResponseWriter, reason string) {
 // --- GET /api/v1/admin/policy ---
 
 func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Request) {
-	if h.requireManageRoles(w, r) == nil {
+	if h.requireManageRoles(w, r, policy.CapPolicyAdmin) == nil {
 		return
 	}
 
@@ -164,7 +132,7 @@ func (h *RESTHandler) handleAdminGetPolicy(w http.ResponseWriter, r *http.Reques
 
 func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if h.requireManageRoles(w, r) == nil {
+	if h.requireManageRoles(w, r, policy.CapPolicyAdmin) == nil {
 		return
 	}
 
@@ -227,11 +195,31 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// saveDocument saves a whole document for the older routes, whose errors are
+// plain text. It has written the answer when it returns false.
+func (h *RESTHandler) saveDocument(w http.ResponseWriter, actor *domain.Identity, raw, note string, importing bool) (*domain.PolicyRevision, bool) {
+	rev, report, err := h.savePolicy(actor, policySave{
+		note: note, importing: importing,
+		build: func(*storedPolicy) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+			return []byte(raw), 0, nil, nil
+		},
+	})
+	if err != nil {
+		policyFailed(w, "save policy", err)
+		return nil, false
+	}
+	if rev == nil {
+		http.Error(w, firstIssue(report), http.StatusBadRequest)
+		return nil, false
+	}
+	return rev, true
+}
+
 // --- PUT /api/v1/admin/policy ---
 
 func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	actor := h.requireManageRoles(w, r)
+	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
 	if actor == nil {
 		return
 	}
@@ -250,38 +238,10 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	newPol, err := policy.Parse([]byte(req.Policy))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	rev, ok := h.saveDocument(w, actor, req.Policy, req.Note, false)
+	if !ok {
 		return
 	}
-	if err := h.checkSavable(newPol, h.policy.Current()); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if actor.Role != domain.RoleSuperAdmin {
-		var currentPol *policy.Policy
-		if h.policy != nil {
-			currentPol = h.policy.Current()
-		}
-		if group := changedLockedGroup(currentPol, newPol); group != "" {
-			http.Error(w, "forbidden: only super_admin can modify groups."+group, http.StatusForbidden)
-			return
-		}
-	}
-
-	rev, err := h.store.SavePolicyRevision(req.Policy, actor.Username, strings.TrimSpace(req.Note))
-	if err != nil {
-		log.Error("rest: save policy revision", "err", err)
-		http.Error(w, "save policy failed", http.StatusInternalServerError)
-		return
-	}
-
-	if h.policy != nil {
-		h.policy.SetPolicy(newPol, []byte(req.Policy))
-	}
-
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetSharkfinPolicyResponse{
 		Source: "db", Version: rev.Version, UpdatedBy: rev.UpdatedBy, Note: rev.Note, CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
 	})
@@ -291,7 +251,7 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 
 func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	actor := h.requireManageRoles(w, r)
+	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
 	if actor == nil {
 		return
 	}
@@ -313,56 +273,18 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	newPol, err := policy.Parse([]byte(rawPolicy))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	bases := []*policy.Policy{h.policy.Current()}
-	if saved, savedErr := h.store.GetLatestPolicyRevision(); savedErr == nil && saved != nil {
-		if savedPol, parseErr := policy.Parse([]byte(saved.PolicyJSON)); parseErr == nil {
-			bases = append(bases, savedPol)
-		}
-	}
-	if err := h.checkSavable(newPol, bases...); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if actor.Role != domain.RoleSuperAdmin {
-		var basePol *policy.Policy
-		if prevRev, revErr := h.store.GetLatestPolicyRevision(); revErr == nil && prevRev != nil {
-			basePol, _ = policy.Parse([]byte(prevRev.PolicyJSON))
-		} else if h.policy != nil {
-			basePol = h.policy.Current()
-		}
-		if group := changedLockedGroup(basePol, newPol); group != "" {
-			http.Error(w, "forbidden: only super_admin can modify groups."+group, http.StatusForbidden)
-			return
-		}
-	}
-
 	note := strings.TrimSpace(req.Note)
 	if note == "" && h.policy != nil && h.policy.Path() != "" && req.Policy == "" {
 		note = "imported from --policy-file"
 	}
-	rev, err := h.store.SavePolicyRevision(rawPolicy, actor.Username, note)
-	if err != nil {
-		log.Error("rest: import policy revision", "err", err)
-		http.Error(w, "import policy failed", http.StatusInternalServerError)
+	rev, ok := h.saveDocument(w, actor, rawPolicy, note, true)
+	if !ok {
 		return
 	}
-
-	activeInMemory := false
-	source := h.policy.Source()
-	if h.policy != nil && h.policy.Path() == "" {
-		h.policy.SetPolicy(newPol, []byte(rawPolicy))
-		activeInMemory = true
-		source = "db"
-	}
+	activeInMemory := h.policy != nil && h.policy.Path() == ""
 
 	writeJSON(w, http.StatusCreated, &sharkfinv1.ImportSharkfinPolicyResponse{
-		Source: source, ActiveInMemory: activeInMemory, Version: rev.Version,
+		Source: h.policy.Source(), ActiveInMemory: activeInMemory, Version: rev.Version,
 		UpdatedBy: rev.UpdatedBy, Note: rev.Note, CreatedAt: rev.CreatedAt.UTC().Format(time.RFC3339),
 	})
 }
@@ -370,7 +292,7 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 // --- GET /api/v1/admin/policy/revisions ---
 
 func (h *RESTHandler) handleAdminListPolicyRevisions(w http.ResponseWriter, r *http.Request) {
-	if h.requireManageRoles(w, r) == nil {
+	if h.requireManageRoles(w, r, policy.CapPolicyAdmin) == nil {
 		return
 	}
 

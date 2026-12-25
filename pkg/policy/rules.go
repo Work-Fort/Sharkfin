@@ -394,3 +394,28 @@ func LegacyPermission(capability string) string {
 	}
 	return c.Aliases[0]
 }
+
+// InOtherSection reports whether a capability is granted by a section of the
+// document other than "sharkfin".
+func InOtherSection(capability string) bool {
+	c := FindCapability(capability)
+	return c != nil && c.section != ""
+}
+
+// GrantedChannels returns the channel patterns that a capability from the
+// "sharkfin" section is limited to for the subject, or nil when it isn't.
+func (p *Policy) GrantedChannels(s Subject, capability string) []string {
+	c := FindCapability(capability)
+	if p == nil || c == nil || (p.IsSuperAdmin(s.Person) && !c.ExplicitOnly) {
+		return nil
+	}
+	var out []string
+	for _, src := range p.ruleSources(s, c, nil, true) {
+		pattern := src.GetGrant().GetScope()[ScopeChannel]
+		if pattern == "" || pattern == "*" {
+			return nil
+		}
+		out = append(out, pattern)
+	}
+	return out
+}

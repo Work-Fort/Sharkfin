@@ -186,12 +186,12 @@ func activeKeyScopes(store domain.Store, now func() int64) (map[string][]string,
 }
 
 // projectRoles writes the administrative roles the policy gives into the
-// identities, so that nobody keeps one that only the database had. It does
-// nothing while the database roles decide.
-func projectRoles(store domain.Store, pol *policy.Policy, boot *auth.BootstrapSuperAdmins, scopes map[string][]string) error {
+// identities, so that nobody keeps one that only the database had. It
+// only makes sense once the policy decides. It returns whose role changed.
+func projectRoles(store domain.Store, pol *policy.Policy, boot *auth.BootstrapSuperAdmins, scopes map[string][]string) (changed []string, err error) {
 	idents, err := store.ListIdentities()
 	if err != nil {
-		return fmt.Errorf("list identities: %w", err)
+		return nil, fmt.Errorf("list identities: %w", err)
 	}
 	for i := range idents {
 		ident := &idents[i]
@@ -200,10 +200,11 @@ func projectRoles(store domain.Store, pol *policy.Policy, boot *auth.BootstrapSu
 		}
 		if role := policyRole(pol, boot, ident, scopes[ident.Username]); role != ident.Role {
 			if err := store.SetUserRole(ident.Username, role); err != nil {
-				return fmt.Errorf("set role of %s: %w", ident.Username, err)
+				return changed, fmt.Errorf("set role of %s: %w", ident.Username, err)
 			}
+			changed = append(changed, ident.Username)
 			log.Info("policy: role now follows the policy", "user", ident.Username, "was", ident.Role, "role", role)
 		}
 	}
-	return nil
+	return changed, nil
 }

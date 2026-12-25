@@ -71,6 +71,7 @@ type RESTHandler struct {
 	flow      *flowClient // nil: holding agents is off
 	localMode bool        // see SetLocalMode
 
+	policyMu     sync.Mutex // serializes policy saves and activation
 	metadataMu   sync.Mutex // serializes identity metadata updates
 	notifPrefsMu sync.Mutex // serializes notification preference updates
 }

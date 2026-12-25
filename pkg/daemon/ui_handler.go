@@ -69,6 +69,8 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 			domain.SoundUrgent:   "/ui/sounds/urgent.wav",
 			domain.SoundCritical: "/ui/sounds/critical.wav",
 		},
+		Capabilities:        []string{sharedPolicyContract},
+		CapabilityBasePaths: map[string]string{sharedPolicyContract: sharedPolicyBase},
 	}
 	if version != "" {
 		m.Version = proto.String(version)

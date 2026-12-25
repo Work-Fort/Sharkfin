@@ -200,6 +200,19 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 	}
 
+	switch v, err := cfg.Store.GetSetting(domain.SettingPolicyUnified); {
+	case err != nil && !errors.Is(err, domain.ErrSettingNotFound):
+		cleanupOnErr()
+		return nil, fmt.Errorf("read setting %s: %w", domain.SettingPolicyUnified, err)
+	case v == "true":
+		// Never fall back to the database roles: they no longer say who may do what.
+		if pol := polReloader.Current(); pol == nil || len(pol.Rules) == 0 {
+			cleanupOnErr()
+			return nil, policy.ErrNoRules
+		}
+		polReloader.SetUnified(true)
+	}
+
 	if cfg.RequirePolicy && polReloader.Current() == nil {
 		cleanupOnErr()
 		return nil, errors.New("no policy is loaded: refusing to start without one")
@@ -376,6 +389,17 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("PUT /api/v1/admin/policy", mw(http.HandlerFunc(rest.handleAdminSetPolicy)))
 		mux.Handle("POST /api/v1/admin/policy/import", mw(http.HandlerFunc(rest.handleAdminImportPolicy)))
 		mux.Handle("GET /api/v1/admin/policy/revisions", mw(http.HandlerFunc(rest.handleAdminListPolicyRevisions)))
+		mux.Handle("GET /api/v1/admin/policy/activation", mw(http.HandlerFunc(rest.handleGetPolicyActivation)))
+		mux.Handle("POST /api/v1/admin/policy/activation", mw(http.HandlerFunc(rest.handleActivatePolicy)))
+		mux.Handle("DELETE /api/v1/admin/policy/activation", mw(http.HandlerFunc(rest.handleDeactivatePolicy)))
+		mux.Handle("GET /api/v1/policy/shared", mw(http.HandlerFunc(rest.handleSharedGetPolicy)))
+		mux.Handle("PUT /api/v1/policy/shared", mw(http.HandlerFunc(rest.handleSharedReplacePolicy)))
+		mux.Handle("POST /api/v1/policy/shared/validate", mw(http.HandlerFunc(rest.handleSharedValidatePolicy)))
+		mux.Handle("POST /api/v1/policy/shared/eval", mw(http.HandlerFunc(rest.handleSharedEvalPolicy)))
+		mux.Handle("GET /api/v1/policy/shared/capabilities", mw(http.HandlerFunc(rest.handleSharedCapabilities)))
+		mux.Handle("GET /api/v1/policy/shared/revisions", mw(http.HandlerFunc(rest.handleSharedListRevisions)))
+		mux.Handle("GET /api/v1/policy/shared/revisions/{revision}", mw(http.HandlerFunc(rest.handleSharedGetRevision)))
+		mux.Handle("POST /api/v1/policy/shared/rollback", mw(http.HandlerFunc(rest.handleSharedRollbackPolicy)))
 		mux.Handle("POST /api/v1/api-keys", mw(http.HandlerFunc(rest.handleCreateAPIKey)))
 		mux.Handle("GET /api/v1/api-keys", mw(http.HandlerFunc(rest.handleListAPIKeys)))
 		mux.Handle("DELETE /api/v1/api-keys/{id}", mw(http.HandlerFunc(rest.handleRevokeAPIKey)))

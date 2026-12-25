@@ -2,6 +2,7 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +26,33 @@ func openStore(cmd *cobra.Command) (domain.Store, error) {
 }
 
 // NewAdminCmd creates the admin subcommand for direct DB role management.
+// policyDecides reports whether the policy's rules replaced the database roles.
+func policyDecides(s domain.Store) (bool, error) {
+	v, err := s.GetSetting(domain.SettingPolicyUnified)
+	if err != nil && !errors.Is(err, domain.ErrSettingNotFound) {
+		return false, err
+	}
+	return v == "true", nil
+}
+
+// openRoleStore is openStore for commands that change database roles, which no
+// longer have an effect once the policy decides.
+func openRoleStore(cmd *cobra.Command) (domain.Store, error) {
+	s, err := openStore(cmd)
+	if err != nil {
+		return nil, err
+	}
+	active, err := policyDecides(s)
+	if err == nil && active {
+		err = errors.New("roles are managed by the policy: change its groups and rules with \"sharkfin policy\"")
+	}
+	if err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
 func NewAdminCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "admin",
@@ -174,7 +202,7 @@ func newSetRoleCmd() *cobra.Command {
 		Short: "Set a user's role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore(cmd)
+			s, err := openRoleStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -195,7 +223,7 @@ func newCreateRoleCmd() *cobra.Command {
 		Short: "Create a custom role",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore(cmd)
+			s, err := openRoleStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -216,7 +244,7 @@ func newDeleteRoleCmd() *cobra.Command {
 		Short: "Delete a custom role",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore(cmd)
+			s, err := openRoleStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -237,7 +265,7 @@ func newGrantCmd() *cobra.Command {
 		Short: "Grant a permission to a role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore(cmd)
+			s, err := openRoleStore(cmd)
 			if err != nil {
 				return err
 			}
@@ -258,7 +286,7 @@ func newRevokeCmd() *cobra.Command {
 		Short: "Revoke a permission from a role",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := openStore(cmd)
+			s, err := openRoleStore(cmd)
 			if err != nil {
 				return err
 			}
