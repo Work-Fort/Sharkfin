@@ -183,31 +183,33 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
             ? `${joined().length} ${joined().length === 1 ? 'channel' : 'channels'}`
             : `${visible().length} of ${joined().length} channels`}
         </span>
-        <span class="sf-channel-notify__bulk-label">Set all listed to</span>
-        <void-select
-          size="sm"
-          aria-label="Level for all listed channels"
-          value={bulkLevel()}
-          ref={voidEvents('void-select', {
-            'void-change': (e) => {
-              const next = levelFrom(e.detail.value);
-              if (next) setBulkLevel(next);
-            },
-          })}
-        >
-          <select value={bulkLevel()} disabled={Boolean(bulk())}>
-            <For each={LEVELS}>{(l) => <option value={l.value}>{l.label}</option>}</For>
-          </select>
-        </void-select>
-        <void-button
-          class="sf-channel-notify__apply"
-          size="sm"
-          variant="outline"
-          disabled={Boolean(bulk()) || bulkTargets().length === 0 || undefined}
-          ref={voidEvents('void-button', { 'void-click': () => void applyBulk() })}
-        >
-          {bulk() ? `Saving ${bulk()!.done} of ${bulk()!.total}…` : `Change ${bulkTargets().length}`}
-        </void-button>
+        <div class="sf-channel-notify__bulk-controls">
+          <span class="sf-channel-notify__bulk-label">Set listed to</span>
+          <void-select
+            size="sm"
+            aria-label="Level for all listed channels"
+            value={bulkLevel()}
+            ref={voidEvents('void-select', {
+              'void-change': (e) => {
+                const next = levelFrom(e.detail.value);
+                if (next) setBulkLevel(next);
+              },
+            })}
+          >
+            <select value={bulkLevel()} disabled={Boolean(bulk())}>
+              <For each={LEVELS}>{(l) => <option value={l.value}>{l.label}</option>}</For>
+            </select>
+          </void-select>
+          <void-button
+            class="sf-channel-notify__apply"
+            size="sm"
+            variant="outline"
+            disabled={Boolean(bulk()) || bulkTargets().length === 0 || undefined}
+            ref={voidEvents('void-button', { 'void-click': () => void applyBulk() })}
+          >
+            {bulk() ? `Saving ${bulk()!.done} of ${bulk()!.total}…` : `Change ${bulkTargets().length}`}
+          </void-button>
+        </div>
       </div>
 
       <Show when={error()}>

@@ -1,6 +1,6 @@
 // Settings → Notifications → Channels: every joined channel's notification settings in one list.
 import { test, expect, type Page } from '@playwright/test';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost } from './scope-host';
 import { archiveChannel, request } from './image-viewer';
 
 const SHOTS = process.env.NOTIFY_SHOTS_DIR;
@@ -94,6 +94,35 @@ test('changes one channel and a filtered set, also in the channel headers and af
     await headerSays(other!, 'Critical');
   });
   expect(errors).toEqual([]);
+});
+
+test('in Scope, the chat header follows a change made from the sidebar', async ({ page }) => {
+  await withChannels(['scope'], async ([name]) => {
+    await openScopeHost(page, { token: token(), channel: name! });
+    const header = page.locator('.sf-main__notify');
+    await expect(header).toHaveText('All messages');
+    await openNotifications(page);
+    await filter(page).fill(name!);
+    await expect(rows(page)).toHaveCount(1);
+    await level(page, name!).getByRole('radio', { name: 'Muted' }).click();
+    await expect(header).toHaveText('Muted');
+  });
+});
+
+test('on a phone, an administrator reaches every tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/`);
+  await page.getByRole('button', { name: 'Toggle conversations' }).click();
+  await openNotifications(page);
+  const host = page.locator('void-dialog[aria-label="Settings"]');
+  for (const name of ['Roles', 'Server', 'Notifications']) {
+    const tab = host.getByRole('tab', { name, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toBeInViewport({ ratio: 0.9 });
+  }
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-admin-phone.png` });
 });
 
 for (const theme of ['dark', 'light'] as const) {
