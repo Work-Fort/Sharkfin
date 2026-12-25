@@ -15,23 +15,10 @@ import (
 // seqRefsRewrittenSetting is the rewrite-refs idempotency guard.
 const seqRefsRewrittenSetting = seqrewrite.GuardSetting
 
-func (h *RESTHandler) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	_, identity := h.callerIdentity(w, r)
-	if identity == nil {
-		return false
-	}
-	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
-	if err != nil || !ok {
-		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
-		return false
-	}
-	return true
-}
-
 // --- GET /api/v1/admin/seq-map[?max_id=N] ---
 
 func (h *RESTHandler) handleAdminSeqMap(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+	if h.requireManageRoles(w, r) == nil {
 		return
 	}
 	var cutoff int64
@@ -59,7 +46,12 @@ func (h *RESTHandler) handleAdminSeqMap(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleAdminRewriteRefs(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	if !h.requireAdmin(w, r) {
+	actor := h.requireManageRoles(w, r)
+	if actor == nil {
+		return
+	}
+	if status, err := requireSuperAdmin(h.store, actor.Username, "rewrite message references"); err != nil {
+		http.Error(w, err.Error(), status)
 		return
 	}
 	var req sharkfinv1.RewriteMessageRefsRequest

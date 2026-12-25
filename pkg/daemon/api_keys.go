@@ -14,12 +14,16 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // delegableScope is the only scope a caller below super_admin may put on a key.
 // Scopes add policy groups to a key rather than limiting it, so any other value
 // could grant whatever rules name that group.
 const delegableScope = "agent-build"
+
+// localWorkerPrefix starts the names of Flow's workers in local mode.
+const localWorkerPrefix = "local-worker-"
 
 const maxKeyNameLen = 128
 
@@ -55,37 +59,6 @@ func apiKeyJSON(k *sharkfinv1.SharkfinApiKey) clientJSON {
 	return c
 }
 
-// isPrivilegedPrincipal reports whether a key for this principal would carry
-// administrative rights: from the stored role, from policy membership (which
-// matches username or subject, so it applies before any identity row exists),
-// or from the bootstrap allowlist.
-func (h *RESTHandler) isPrivilegedPrincipal(subject, username, storedRole string) (bool, error) {
-	if h.bootstrap.Matches(subject, username) {
-		return true, nil
-	}
-	if h.policy != nil {
-		groups := h.policy.Current()
-		if groups != nil {
-			for _, g := range groups.EffectiveGroups(subject, username, nil) {
-				if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
-					return true, nil
-				}
-			}
-		}
-	}
-	switch storedRole {
-	case "":
-		return false, nil
-	case domain.RoleSuperAdmin, domain.RoleAdmin:
-		return true, nil
-	}
-	perms, err := h.store.GetRolePermissions(storedRole)
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(perms, "manage_roles"), nil
-}
-
 // --- POST /api/v1/api-keys ---
 
 func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +81,14 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "principal must be 1-64 characters of [a-zA-Z0-9_-]", http.StatusBadRequest)
 		return
 	}
+	super := actor.Role == domain.RoleSuperAdmin
+	localWorker := h.localMode && !super && len(req.Principal) > len(localWorkerPrefix) &&
+		strings.HasPrefix(req.Principal, localWorkerPrefix)
 	if len(req.Scopes) == 0 || slices.ContainsFunc(req.Scopes, func(s string) bool { return strings.TrimSpace(s) == "" }) {
+		if localWorker {
+			http.Error(w, "forbidden: a local worker's key needs the scope "+delegableScope, http.StatusForbidden)
+			return
+		}
 		http.Error(w, "scopes must be a non-empty list of names", http.StatusBadRequest)
 		return
 	}
@@ -121,7 +101,6 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	super := actor.Role == domain.RoleSuperAdmin
 	if !super {
 		for _, s := range req.Scopes {
 			if s != delegableScope {
@@ -131,48 +110,56 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// guard refuses a principal with administrative rights to anyone but a
-	// super_admin or the principal itself. super_admin targets are never
-	// available below super_admin.
-	guard := func(subject, storedRole string) bool {
-		if super || req.Principal == actor.Username {
-			return true
-		}
-		privileged, err := h.isPrivilegedPrincipal(subject, req.Principal, storedRole)
-		if err != nil {
-			log.Error("rest: check key principal", "principal", req.Principal, "err", err)
-			http.Error(w, "create api key failed", http.StatusInternalServerError)
-			return false
-		}
-		if privileged {
-			http.Error(w, "forbidden: only super_admin can create keys for an administrator", http.StatusForbidden)
-			return false
-		}
-		return true
-	}
-
-	// Check by name before creating anything, then again against the stored row.
-	authID := "key:" + req.Principal
-	if !guard(authID, "") {
-		return
-	}
-	target, err := h.store.CreateIdentityIfAbsent(authID, req.Principal, req.Principal, "agent", domain.RoleAgent)
+	raw, key, err := auth.NewAPIKey("", req.Name, req.Scopes, expiresAt)
 	if err != nil {
-		log.Error("rest: ensure key principal", "principal", req.Principal, "err", err)
+		log.Error("rest: create api key", "principal", req.Principal, "err", err)
 		http.Error(w, "create api key failed", http.StatusInternalServerError)
 		return
 	}
-	if !guard(target.AuthID, target.Role) {
-		return
-	}
-	if target.IsDeactivated() {
-		http.Error(w, "forbidden: principal is deactivated", http.StatusForbidden)
-		return
-	}
-
-	raw, key, err := auth.NewAPIKey(target.ID, req.Name, req.Scopes, expiresAt)
-	if err == nil {
-		err = h.store.CreateAPIKey(key)
+	authID := "key:" + req.Principal
+	var target *domain.Identity
+	if super || req.Principal == actor.Username {
+		target, err = h.store.CreateIdentityIfAbsent(authID, req.Principal, req.Principal, "agent", domain.RoleAgent)
+		if err == nil && target.IsDeactivated() {
+			http.Error(w, "forbidden: principal is deactivated", http.StatusForbidden)
+			return
+		}
+		if err == nil {
+			key.IdentityID = target.ID
+			err = h.store.CreateAPIKey(key)
+		}
+	} else {
+		// A key signs in as its principal, so a delegated admin may only make
+		// the first key of an identity that this request creates. In local mode
+		// Flow, a delegated admin, also makes new keys for workers it retries.
+		privileged, perr := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, req.Principal, "")
+		if perr == nil && privileged {
+			http.Error(w, "forbidden: only super_admin can create keys for an administrator", http.StatusForbidden)
+			return
+		}
+		err = perr
+		if err == nil {
+			target, err = h.store.CreateIdentityWithKey(authID, req.Principal, req.Principal, "agent", domain.RoleAgent, key)
+		}
+		if localWorker && errors.Is(err, domain.ErrIdentityExists) {
+			target, err = h.store.GetIdentityByUsername(req.Principal)
+			allowed := false
+			if err == nil {
+				allowed, err = h.canRekeyLocalWorker(target, req.Scopes)
+			}
+			if err == nil && !allowed {
+				http.Error(w, "forbidden: only super_admin can create keys for a deactivated or privileged local worker", http.StatusForbidden)
+				return
+			}
+			if err == nil {
+				key.IdentityID = target.ID
+				err = h.store.CreateAPIKey(key)
+			}
+		}
+		if errors.Is(err, domain.ErrIdentityExists) {
+			http.Error(w, "forbidden: only super_admin can create keys for an existing identity", http.StatusForbidden)
+			return
+		}
 	}
 	if err != nil {
 		log.Error("rest: create api key", "principal", req.Principal, "err", err)
@@ -184,6 +171,24 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	resp.Key = raw
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, apiKeyJSON(resp))
+}
+
+// canRekeyLocalWorker reports whether a delegated admin may make a further key
+// with these scopes for an existing local worker: it must be active and hold no
+// administrative or protected right, also not through the scopes.
+func (h *RESTHandler) canRekeyLocalWorker(target *domain.Identity, scopes []string) (bool, error) {
+	if target.IsDeactivated() {
+		return false, nil
+	}
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, target.AuthID, target.Username, target.Role)
+	if err != nil || privileged {
+		return false, err
+	}
+	pol := h.policy.Current()
+	if pol == nil {
+		return false, nil // local mode always has a policy
+	}
+	return !pol.HasProtectedRight(policy.Person{Subject: target.AuthID, Username: target.Username, Granted: scopes}), nil
 }
 
 // --- GET /api/v1/api-keys ---
@@ -230,7 +235,7 @@ func (h *RESTHandler) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request)
 			http.Error(w, "revoke api key failed", http.StatusInternalServerError)
 			return
 		}
-		privileged, err := h.isPrivilegedPrincipal(owner.AuthID, owner.Username, owner.Role)
+		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, owner.AuthID, owner.Username, owner.Role)
 		if err != nil {
 			log.Error("rest: check api key owner", "err", err)
 			http.Error(w, "revoke api key failed", http.StatusInternalServerError)

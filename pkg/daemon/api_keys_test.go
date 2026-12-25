@@ -19,6 +19,8 @@ import (
 
 type keyFixture struct {
 	store    domain.Store
+	rest     *RESTHandler
+	policy   *policy.Reloader
 	sessions *auth.SessionManager
 	do       func(token, method, path, body string) (int, []byte)
 	root     string // super_admin key
@@ -38,7 +40,8 @@ func newKeyFixture(t *testing.T) keyFixture {
 	require.NoError(t, err)
 
 	rest := NewRESTHandler(store, hub, nil)
-	rest.SetPolicy(policy.NewDynamicReloader(pol, []byte(`{}`)))
+	polRel := policy.NewDynamicReloader(pol, []byte(`{}`))
+	rest.SetPolicy(polRel)
 	rest.SetSessions(sessions)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/session", rest.handleGetSession)
@@ -47,7 +50,7 @@ func newKeyFixture(t *testing.T) keyFixture {
 	mux.HandleFunc("DELETE /api/v1/api-keys/{id}", rest.handleRevokeAPIKey)
 	handler := auth.NewMiddleware(auth.MiddlewareOptions{Sessions: sessions})(mux)
 
-	f := keyFixture{store: store, sessions: sessions}
+	f := keyFixture{store: store, rest: rest, policy: polRel, sessions: sessions}
 	f.do = func(token, method, path, body string) (int, []byte) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -191,7 +194,11 @@ func TestAPIKeyExistingIdentityUnchanged(t *testing.T) {
 	before, err := f.store.UpsertIdentity("oidc-sub", "carol", "Carol C", "user", domain.RoleUser)
 	require.NoError(t, err)
 
+	// A key signs in as its principal, so a delegated admin gets none for carol.
 	code, _ := f.create(t, f.flow, "carol", "agent-build")
+	require.Equal(t, http.StatusForbidden, code)
+	require.Empty(t, f.list(t, "carol"))
+	code, _ = f.create(t, f.root, "carol", "agent-build")
 	require.Equal(t, http.StatusCreated, code)
 	after, err := f.store.GetIdentityByUsername("carol")
 	require.NoError(t, err)
@@ -199,8 +206,129 @@ func TestAPIKeyExistingIdentityUnchanged(t *testing.T) {
 
 	_, err = f.store.SetIdentityDeactivated("carol", true)
 	require.NoError(t, err)
-	code, _ = f.create(t, f.flow, "carol", "agent-build")
+	code, _ = f.create(t, f.root, "carol", "agent-build")
 	require.Equal(t, http.StatusForbidden, code)
+}
+
+func TestAPIKeyDelegatedOnlyFirstKey(t *testing.T) {
+	f := newKeyFixture(t)
+	code, first := f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusCreated, code)
+	code, _ = f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusForbidden, code, "a second key for the same identity")
+
+	// Revoking the key does not make the identity new again.
+	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+first.Id, "")
+	require.Equal(t, http.StatusNoContent, code)
+	code, _ = f.create(t, f.flow, "worker", "agent-build")
+	require.Equal(t, http.StatusForbidden, code)
+	require.Len(t, f.list(t, "worker"), 1)
+
+	code, _ = f.create(t, f.root, "worker", "agent-build")
+	require.Equal(t, http.StatusCreated, code)
+	for range 2 {
+		code, _ = f.create(t, f.flow, "flow", "agent-build")
+		require.Equal(t, http.StatusCreated, code, "own keys")
+	}
+
+	// Of concurrent requests for one new name, one wins.
+	codes := make(chan int, 8)
+	for range cap(codes) {
+		go func() {
+			code, _ := f.do(f.flow, http.MethodPost, "/api/v1/api-keys", `{"name":"r","principal":"raced","scopes":["agent-build"]}`)
+			codes <- code
+		}()
+	}
+	created := 0
+	for range cap(codes) {
+		if code := <-codes; code == http.StatusCreated {
+			created++
+		} else {
+			require.Equal(t, http.StatusForbidden, code)
+		}
+	}
+	require.Equal(t, 1, created)
+}
+
+func TestAPIKeyLocalWorkerRetry(t *testing.T) {
+	const worker = "local-worker-wi-1"
+	// retry has the worker's first key made and revoked, as Flow does.
+	retry := func(t *testing.T, localMode bool) keyFixture {
+		t.Helper()
+		f := newKeyFixture(t)
+		f.rest.SetLocalMode(localMode)
+		code, first := f.create(t, f.flow, worker, "agent-build")
+		require.Equal(t, http.StatusCreated, code)
+		code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+first.Id, "")
+		require.Equal(t, http.StatusNoContent, code)
+		return f
+	}
+	refused := func(t *testing.T, f keyFixture, principal string, scopes ...string) {
+		t.Helper()
+		before := len(f.list(t, principal))
+		code, _ := f.create(t, f.flow, principal, scopes...)
+		require.Equal(t, http.StatusForbidden, code)
+		require.Len(t, f.list(t, principal), before)
+	}
+
+	t.Run("local mode", func(t *testing.T) {
+		f := retry(t, true)
+		code, second := f.create(t, f.flow, worker, "agent-build")
+		require.Equal(t, http.StatusCreated, code)
+		require.Equal(t, worker, second.Principal)
+		code, _ = f.do(second.Key, http.MethodGet, "/api/v1/auth/session", "")
+		require.Equal(t, http.StatusOK, code)
+	})
+	t.Run("outside local mode", func(t *testing.T) {
+		refused(t, retry(t, false), worker, "agent-build")
+	})
+	t.Run("scopes", func(t *testing.T) {
+		f := retry(t, true)
+		for _, scopes := range [][]string{nil, {}, {" "}, {"admin"}, {"super_admin"}, {"agent-build", "admin"}, {"other"}} {
+			refused(t, f, worker, scopes...)
+		}
+	})
+	t.Run("other names", func(t *testing.T) {
+		f := retry(t, true)
+		for _, name := range []string{"local-worker-", "local-worker", "worker", "my-local-worker-1"} {
+			code, _ := f.create(t, f.flow, name, "agent-build")
+			require.Equal(t, http.StatusCreated, code, name)
+			refused(t, f, name, "agent-build")
+		}
+	})
+	t.Run("deactivated", func(t *testing.T) {
+		f := retry(t, true)
+		_, err := f.store.SetIdentityDeactivated(worker, true)
+		require.NoError(t, err)
+		refused(t, f, worker, "agent-build")
+	})
+	t.Run("protected role", func(t *testing.T) {
+		f := retry(t, true)
+		require.NoError(t, f.store.CreateRole("keeper"))
+		require.NoError(t, f.store.GrantPermission("keeper", "manage_roles"))
+		for _, role := range []string{domain.RoleAdmin, domain.RoleSuperAdmin, "keeper"} {
+			require.NoError(t, f.store.SetUserRole(worker, role))
+			refused(t, f, worker, "agent-build")
+		}
+	})
+	for name, doc := range map[string]string{
+		"admin group":       `{"groups": {"admin": ["local-worker-*"]}}`,
+		"super_admin group": `{"groups": {"super_admin": ["key:local-worker-wi-1"]}}`,
+		"manage":            `{"groups": {"g": ["local-worker-*"]}, "channels": [{"channel": "ops-*", "manage": ["group:g"]}]}`,
+		"share":             `{"groups": {"g": ["local-worker-*"]}, "channels": [{"channel": "ops", "share": ["group:g"]}]}`,
+		"manage by scope":   `{"channels": [{"channel": "*", "manage": ["group:agent-build"]}]}`,
+		"wake subscriber":   `{"groups": {"g": ["local-worker-*"]}, "wake": {"subscribers": ["group:g"]}}`,
+		"wake caller":       `{"wake": {"callers": ["local-worker-wi-1"]}}`,
+		"prompt resolver":   `{"prompts": {"resolvers": ["local-worker-*"]}}`,
+	} {
+		t.Run("policy "+name, func(t *testing.T) {
+			f := retry(t, true)
+			pol, err := policy.Parse([]byte(doc))
+			require.NoError(t, err)
+			f.policy.SetPolicy(pol, []byte(doc))
+			refused(t, f, worker, "agent-build")
+		})
+	}
 }
 
 func TestSettingsReserveLocalOIDC(t *testing.T) {

@@ -574,6 +574,25 @@ func (p *Policy) IsSuperAdmin(caller Person) bool {
 	return ok
 }
 
+// HasProtectedRight reports whether the caller holds any right that login-token
+// groups can't give: the super_admin or admin group, share or manage on any
+// channel, wake subscribing or calling, or resolving prompts.
+func (p *Policy) HasProtectedRight(caller Person) bool {
+	if p == nil {
+		return false
+	}
+	groups := p.protectedGroups(caller)
+	if _, ok := groups["admin"]; ok || p.IsSuperAdmin(caller) {
+		return true
+	}
+	for _, r := range p.Channels {
+		if p.matchesPrincipal(slices.Concat(r.Share, r.Manage), caller.Subject, caller.Username, groups) {
+			return true
+		}
+	}
+	return p.CanSubscribeWake(caller) || p.CanTriggerWake(caller) || p.CanResolvePrompt(caller)
+}
+
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
 // built-in RBAC role name ("super_admin", "admin", "agent", "bot", or "user").
 // Login-token groups and the identityType choose between the last three only.

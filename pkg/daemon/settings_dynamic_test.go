@@ -111,6 +111,7 @@ func TestRESTAndWSSetSettingValidation(t *testing.T) {
 	store, hub, _ := notifTestSetup(t)
 	_, err := store.UpsertIdentity("sub-admin", "adminuser", "Admin", "user", domain.RoleAdmin)
 	require.NoError(t, err)
+	require.NoError(t, store.SetUserRole("adminuser", domain.RoleSuperAdmin))
 
 	rest := NewRESTHandler(store, hub, nil)
 	mux := http.NewServeMux()
@@ -142,7 +143,7 @@ func TestRESTAndWSSetSettingValidation(t *testing.T) {
 	ws := NewWSHandler(store, hub, ph, 20*time.Second, "test")
 	sendCh := make(chan []byte, 4)
 
-	ws.handleWSSetSetting(sendCh, "r1", json.RawMessage(`{"key":"presence_timeout","value":"2s"}`), auth.Identity{}, "adminuser")
+	ws.handleWSSetSetting(sendCh, "r1", json.RawMessage(`{"key":"presence_timeout","value":"2s"}`), "adminuser")
 	var reply struct {
 		OK bool `json:"ok"`
 		D  struct {
@@ -153,7 +154,7 @@ func TestRESTAndWSSetSettingValidation(t *testing.T) {
 	require.False(t, reply.OK)
 	require.Contains(t, reply.D.Message, "presence_timeout")
 
-	ws.handleWSSetSetting(sendCh, "r2", json.RawMessage(`{"key":"presence_timeout","value":"35s"}`), auth.Identity{}, "adminuser")
+	ws.handleWSSetSetting(sendCh, "r2", json.RawMessage(`{"key":"presence_timeout","value":"35s"}`), "adminuser")
 	require.NoError(t, json.Unmarshal(<-sendCh, &reply))
 	require.True(t, reply.OK)
 	gotPT, err := store.GetSetting(domain.SettingPresenceTimeout)

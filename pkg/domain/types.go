@@ -25,6 +25,9 @@ var (
 	// ErrIdentityConflict is returned when a sign-in names a username that
 	// belongs to an identity it may not use.
 	ErrIdentityConflict = errors.New("username is already in use by another account")
+	// ErrIdentityExists is returned when creating an identity whose username
+	// is taken.
+	ErrIdentityExists = errors.New("identity already exists")
 	// ErrChannelExists is returned when a target channel name is already taken.
 	ErrChannelExists = errors.New("channel name already exists")
 

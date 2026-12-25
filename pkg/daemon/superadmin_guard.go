@@ -10,7 +10,57 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
+
+// requireSuperAdmin refuses a caller whose stored role is not super_admin.
+// manage_roles alone makes a delegated admin, who may not do these actions.
+func requireSuperAdmin(store domain.Store, username, action string) (int, error) {
+	actor, err := store.GetIdentityByUsername(username)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("get actor identity: %w", err)
+	}
+	if actor.Role != domain.RoleSuperAdmin {
+		return http.StatusForbidden, errors.New("forbidden: only super_admin can " + action)
+	}
+	return 0, nil
+}
+
+// isProtectedRole reports whether a role is one that only a super_admin may
+// assign or take away: super_admin, admin, or any role with manage_roles.
+func isProtectedRole(store domain.Store, role string) (bool, error) {
+	switch role {
+	case "":
+		return false, nil
+	case domain.RoleSuperAdmin, domain.RoleAdmin:
+		return true, nil
+	}
+	perms, err := store.GetRolePermissions(role)
+	if err != nil {
+		return false, fmt.Errorf("get role permissions: %w", err)
+	}
+	return slices.Contains(perms, "manage_roles"), nil
+}
+
+// isPrivilegedIdentity reports whether an identity has administrative rights:
+// from the bootstrap allowlist, from policy membership (which matches username
+// or subject, so it applies before any identity row exists), or from its
+// stored role.
+func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, subject, username, storedRole string) (bool, error) {
+	if boot.Matches(subject, username) {
+		return true, nil
+	}
+	if polRel != nil {
+		if pol := polRel.Current(); pol != nil {
+			for _, g := range pol.EffectiveGroups(subject, username, nil) {
+				if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
+					return true, nil
+				}
+			}
+		}
+	}
+	return isProtectedRole(store, storedRole)
+}
 
 // ensureSuperAdminGroups gives a stored super admin the super_admin group.
 // The groups of its login token wouldn't count for that.
@@ -25,7 +75,7 @@ func ensureSuperAdminGroups(caller auth.Identity) auth.Identity {
 	return caller
 }
 
-func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins, actorRole, targetUsername, newRole string) (int, error) {
+func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, actorRole, targetUsername, newRole string) (int, error) {
 	if targetUsername == "" || strings.TrimSpace(newRole) == "" {
 		return http.StatusBadRequest, errors.New("username and role are required")
 	}
@@ -50,43 +100,56 @@ func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins,
 		return http.StatusBadRequest, fmt.Errorf("unknown role: %s", newRole)
 	}
 
-	if target.Role == domain.RoleSuperAdmin {
-		if actorRole != domain.RoleSuperAdmin {
-			return http.StatusForbidden, errors.New("forbidden: admin cannot modify super_admin")
+	if status, err := validateTargetIdentityMutation(store, boot, polRel, actorRole, target); err != nil {
+		return status, err
+	}
+	if actorRole != domain.RoleSuperAdmin {
+		protected, err := isProtectedRole(store, newRole)
+		if err != nil {
+			return http.StatusInternalServerError, err
 		}
-		if newRole != domain.RoleSuperAdmin {
-			if boot.Matches(target.AuthID, target.Username) {
-				return http.StatusForbidden, errors.New("forbidden: cannot demote bootstrap super_admin")
-			}
-			count, err := store.CountIdentitiesByRole(domain.RoleSuperAdmin)
-			if err != nil {
-				return http.StatusInternalServerError, fmt.Errorf("count super_admin identities: %w", err)
-			}
-			if count <= 1 {
-				return http.StatusBadRequest, errors.New("cannot demote the last super_admin")
-			}
+		if protected {
+			return http.StatusForbidden, fmt.Errorf("forbidden: only super_admin can assign the %s role", newRole)
 		}
 	}
 
-	if newRole == domain.RoleSuperAdmin && actorRole != domain.RoleSuperAdmin {
-		return http.StatusForbidden, errors.New("forbidden: only super_admin can assign super_admin role")
+	if target.Role == domain.RoleSuperAdmin && newRole != domain.RoleSuperAdmin {
+		if boot.Matches(target.AuthID, target.Username) {
+			return http.StatusForbidden, errors.New("forbidden: cannot demote bootstrap super_admin")
+		}
+		count, err := store.CountIdentitiesByRole(domain.RoleSuperAdmin)
+		if err != nil {
+			return http.StatusInternalServerError, fmt.Errorf("count super_admin identities: %w", err)
+		}
+		if count <= 1 {
+			return http.StatusBadRequest, errors.New("cannot demote the last super_admin")
+		}
 	}
 
 	return 0, nil
 }
 
-func validateTargetIdentityMutation(actorRole string, target *domain.Identity) (int, error) {
+// validateTargetIdentityMutation lets only a super_admin change an identity
+// with administrative rights.
+func validateTargetIdentityMutation(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, actorRole string, target *domain.Identity) (int, error) {
 	if target == nil {
 		return http.StatusNotFound, errors.New("user not found")
 	}
-	if target.Role == domain.RoleSuperAdmin && actorRole != domain.RoleSuperAdmin {
-		return http.StatusForbidden, errors.New("forbidden: admin cannot modify super_admin")
+	if actorRole == domain.RoleSuperAdmin {
+		return 0, nil
+	}
+	privileged, err := isPrivilegedIdentity(store, boot, polRel, target.AuthID, target.Username, target.Role)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	if privileged {
+		return http.StatusForbidden, errors.New("forbidden: only super_admin can modify an administrator")
 	}
 	return 0, nil
 }
 
-func validateIdentityDeactivation(store domain.Store, boot *auth.BootstrapSuperAdmins, actorRole string, target *domain.Identity, deactivate bool) (int, error) {
-	if status, err := validateTargetIdentityMutation(actorRole, target); err != nil {
+func validateIdentityDeactivation(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, actorRole string, target *domain.Identity, deactivate bool) (int, error) {
+	if status, err := validateTargetIdentityMutation(store, boot, polRel, actorRole, target); err != nil {
 		return status, err
 	}
 	if deactivate && target.Role == domain.RoleSuperAdmin {

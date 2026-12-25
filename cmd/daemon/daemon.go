@@ -245,6 +245,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				SeedChannels:              seedChannels,
 				BootstrapSuperAdmins:      bootSuper,
 				RequirePolicy:             localMode,
+				LocalMode:                 localMode,
 				DenyWithoutPolicy:         viper.GetBool("require-policy"),
 				AuthRateLimit:             authRateLimit,
 				TrustedProxies:            trustedProxies,

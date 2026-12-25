@@ -289,6 +289,13 @@ func TestE2E_LocalMode(t *testing.T) {
 		t.Fatalf("revoked key status = %d", code)
 	}
 
+	// Flow retries a work item with a new key for the same worker.
+	code, raw = d.request(t, flowKey, http.MethodPost, "/api/v1/api-keys",
+		`{"name":"`+worker+`","principal":"`+worker+`","scopes":["agent-build"]}`)
+	if code != http.StatusCreated {
+		t.Fatalf("mint second worker key: %d %s", code, raw)
+	}
+
 	// Restart after the seed volume is gone.
 	d.stop()
 	if err := os.Remove(seedPath); err != nil {

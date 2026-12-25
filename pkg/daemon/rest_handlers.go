@@ -69,6 +69,7 @@ type RESTHandler struct {
 	wake      *wakeStreams
 	stats     *messageStats
 	flow      *flowClient // nil: holding agents is off
+	localMode bool        // see SetLocalMode
 
 	metadataMu   sync.Mutex // serializes identity metadata updates
 	notifPrefsMu sync.Mutex // serializes notification preference updates
@@ -96,6 +97,10 @@ func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHand
 func (h *RESTHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
+
+// SetLocalMode tells the handler that the daemon runs with --local-mode, where
+// delegated admins may make further keys for local workers.
+func (h *RESTHandler) SetLocalMode(on bool) { h.localMode = on }
 
 // SetTeams enables Hive teams.
 func (h *RESTHandler) SetTeams(dir *teams.Directory) {
@@ -1341,13 +1346,8 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	caller, identity := h.callerIdentity(w, r)
+	identity := h.requireManageRoles(w, r)
 	if identity == nil {
-		return
-	}
-	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
-	if err != nil || !ok {
-		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
 		return
 	}
 	var req sharkfinv1.SetServerSettingRequest
@@ -1360,7 +1360,8 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "key is required", http.StatusBadRequest)
 		return
 	}
-	req.Value, err = executeSetSetting(h.store, h.hub, h.policy, caller, identity.Username, req.Key, req.Value)
+	var err error
+	req.Value, err = executeSetSetting(h.store, h.hub, identity.Username, req.Key, req.Value)
 	if errors.Is(err, errSettingStore) {
 		log.Error("rest: set setting", "key", req.Key, "err", err)
 		http.Error(w, "set setting failed", http.StatusInternalServerError)
@@ -1440,7 +1441,7 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	req.Role = strings.TrimSpace(req.Role)
-	if status, err := validateRoleAssignment(h.store, h.bootstrap, actor.Role, targetUsername, req.Role); err != nil {
+	if status, err := validateRoleAssignment(h.store, h.bootstrap, h.policy, actor.Role, targetUsername, req.Role); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -1467,7 +1468,7 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateTargetIdentityMutation(actor.Role, target); err != nil {
+	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, actor.Role, target); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -1506,7 +1507,7 @@ func (h *RESTHandler) handleAdminRevokeUserSessions(w http.ResponseWriter, r *ht
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateTargetIdentityMutation(actor.Role, target); err != nil {
+	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, actor.Role, target); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -1559,7 +1560,7 @@ func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateIdentityDeactivation(h.store, h.bootstrap, actor.Role, target, deactivate); err != nil {
+	if status, err := validateIdentityDeactivation(h.store, h.bootstrap, h.policy, actor.Role, target, deactivate); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}

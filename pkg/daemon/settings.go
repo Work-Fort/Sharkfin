@@ -7,9 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
-	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // errSettingStore marks a failure of the database, not of the request.
@@ -50,35 +48,22 @@ func ServerSettings(store domain.Store) (map[string]string, error) {
 // value. Setting auto_join_channels replaces the default channel flags. It
 // checks no rights: requests go through executeSetSetting.
 func SetServerSetting(store domain.Store, key, value string) (string, error) {
-	normalized, _, err := setServerSetting(store, key, value, nil)
+	normalized, _, err := setServerSetting(store, key, value)
 	return normalized, err
 }
 
-// executeSetSetting is SetServerSetting for a caller who has manage_roles.
-// auto_join_channels sets the same flags as channel_set_default, so it needs
-// the same rights on every channel it changes and sends the same events.
-func executeSetSetting(
-	store domain.Store,
-	hub *Hub,
-	polRel *policy.Reloader,
-	caller auth.Identity,
-	username, key, value string,
-) (string, error) {
-	if key == domain.SettingAutoJoinChannels {
-		ok, err := store.HasPermission(username, permSetDefaultChannel)
-		if err != nil {
-			return "", fmt.Errorf("%w: check permission: %w", errSettingStore, err)
+// executeSetSetting is SetServerSetting for a request: REST, MCP and WS all
+// come through here. Only a super_admin may change settings, which covers the
+// rights on every channel that auto_join_channels changes. That setting sends
+// the same events as channel_set_default.
+func executeSetSetting(store domain.Store, hub *Hub, username, key, value string) (string, error) {
+	if status, err := requireSuperAdmin(store, username, "change server settings"); err != nil {
+		if status >= http.StatusInternalServerError {
+			return "", fmt.Errorf("%w: %w", errSettingStore, err)
 		}
-		if !ok {
-			return "", &channelRenameError{status: http.StatusForbidden, message: "permission denied: " + permSetDefaultChannel}
-		}
+		return "", &channelRenameError{status: status, message: err.Error()}
 	}
-	normalized, flagged, err := setServerSetting(store, key, value, func(ch *domain.Channel) error {
-		if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
-			return &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}
-		}
-		return nil
-	})
+	normalized, flagged, err := setServerSetting(store, key, value)
 	if err != nil {
 		return "", err
 	}
@@ -90,10 +75,9 @@ func executeSetSetting(
 	return normalized, nil
 }
 
-// setServerSetting stores a setting. For auto_join_channels it asks mayChange
-// (when set) about every channel whose flag or level would change before it
-// changes any, and returns the channels that became or stopped being default.
-func setServerSetting(store domain.Store, key, value string, mayChange func(*domain.Channel) error) (string, []*domain.Channel, error) {
+// setServerSetting stores a setting. For auto_join_channels it returns the
+// channels that became or stopped being default.
+func setServerSetting(store domain.Store, key, value string) (string, []*domain.Channel, error) {
 	normalized, err := validateAndNormalizeSetting(key, value)
 	if err != nil {
 		return "", nil, err
@@ -133,11 +117,6 @@ func setServerSetting(store domain.Store, key, value string, mayChange func(*dom
 		level := levels[ch.ID]
 		if level == ch.DefaultLevel {
 			continue
-		}
-		if mayChange != nil {
-			if err := mayChange(ch); err != nil {
-				return "", nil, err
-			}
 		}
 		if (level == "") != (ch.DefaultLevel == "") {
 			flagged = append(flagged, ch)

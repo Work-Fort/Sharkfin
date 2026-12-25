@@ -33,20 +33,25 @@ test('changes a role, keeps the tab open, and reverts a rejected change', async 
   const select = page.getByRole('combobox', { name: 'Role for alice' });
   await expect(select).toHaveValue('user');
 
-  await select.selectOption('admin');
-  await expect(page.getByText('Changed the role of alice to admin.')).toBeVisible();
+  await select.selectOption('agent');
+  await expect(page.getByText('Changed the role of alice to agent.')).toBeVisible();
   await expect(select).toBeVisible();
-  await expect(select).toHaveValue('admin');
+  await expect(select).toHaveValue('agent');
 
-  // Only a super_admin may grant super_admin: the server answers 403.
-  await select.selectOption('super_admin');
-  await expect(page.getByText('Could not change the role of alice')).toBeVisible();
-  await expect(select).toHaveValue('admin');
+  // This admin is a delegated one, and only a super_admin may grant admin or super_admin.
+  for (const role of ['admin', 'super_admin']) {
+    const answered = page.waitForResponse((res) => res.url().endsWith('/admin/identities/alice/role'));
+    await select.selectOption(role);
+    expect((await answered).status()).toBe(403);
+    await expect(page.getByText('Could not change the role of alice')).toBeVisible();
+    await expect(select).toHaveValue('agent');
+    await expect(select).toBeEnabled();
+  }
 
   // The change persisted, and alice goes back to their seeded role.
   await page.reload();
   await openUsersTab(page);
-  await expect(select).toHaveValue('admin');
+  await expect(select).toHaveValue('agent');
   await select.selectOption('user');
   await expect(page.getByText('Changed the role of alice to user.')).toBeVisible();
 

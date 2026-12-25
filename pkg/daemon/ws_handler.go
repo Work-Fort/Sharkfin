@@ -350,7 +350,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if notificationsOnly {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else if h.checkPermission(sendCh, req.Ref, username, "manage_roles") {
-				h.handleWSSetSetting(sendCh, req.Ref, req.D, caller, username)
+				h.handleWSSetSetting(sendCh, req.Ref, req.D, username)
 			}
 		case "get_settings":
 			if notificationsOnly {
@@ -1299,7 +1299,7 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 	sendReply(sendCh, ref, true, resp)
 }
 
-func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, username string) {
+func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD json.RawMessage, username string) {
 	var d sharkfinv1.SetServerSettingRequest
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -1310,7 +1310,7 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, "key is required")
 		return
 	}
-	if _, err := executeSetSetting(h.store, h.hub, h.policy, caller, username, d.Key, d.Value); err != nil {
+	if _, err := executeSetSetting(h.store, h.hub, username, d.Key, d.Value); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

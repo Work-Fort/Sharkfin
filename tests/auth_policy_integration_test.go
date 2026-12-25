@@ -549,7 +549,7 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	tmp := t.TempDir()
 	polFile := filepath.Join(tmp, "policy.hujson")
 	require.NoError(t, os.WriteFile(polFile, []byte(`{
-		"groups": {"admin": ["alice"], "human": ["bob"]},
+		"groups": {"super_admin": ["alice"], "admin": ["ann"], "human": ["bob"]},
 		"channels": [{"channel": "*", "read": ["*"], "write": ["*"], "manage": ["group:admin"]}]
 	}`), 0600))
 
@@ -602,12 +602,21 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	r.Body.Close()
 	require.Equal(t, http.StatusForbidden, r.StatusCode)
 
+	// Delegated admin Ann may read the settings, not change them
+	annJWT := oidcIssuer.sign(t, "sub-ann", "ann", "sharkfin-client", nil)
+	r = doReq(annJWT, http.MethodGet, "/api/v1/admin/settings", "")
+	r.Body.Close()
+	require.Equal(t, http.StatusOK, r.StatusCode)
+	r = doReq(annJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:all"}`)
+	r.Body.Close()
+	require.Equal(t, http.StatusForbidden, r.StatusCode)
+
 	// Invalid auto_join_channels -> 400
 	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:badlevel"}`)
 	r.Body.Close()
 	require.Equal(t, http.StatusBadRequest, r.StatusCode)
 
-	// Admin Alice updates and reads auto_join_channels cleanly
+	// Super admin Alice updates and reads auto_join_channels cleanly
 	_, err = store.CreateChannel("alerts", true, nil, "channel")
 	require.NoError(t, err)
 	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general,alerts:mentions"}`)

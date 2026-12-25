@@ -28,26 +28,31 @@ func newIdentityID() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-func insertIdentityIfAbsent(q execQuerier, authID, username, displayName, identityType, role string) error {
+// insertIdentityIfAbsent reports whether it inserted the identity.
+func insertIdentityIfAbsent(q execQuerier, authID, username, displayName, identityType, role string) (bool, error) {
 	id, err := newIdentityID()
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = q.Exec(
+	res, err := q.Exec(
 		`INSERT INTO identities (id, auth_id, username, display_name, type, role)
 		 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (username) DO NOTHING`,
 		id, authID, username, displayName, identityType, role,
 	)
 	if err != nil {
-		return fmt.Errorf("insert identity %s: %w", username, err)
+		return false, fmt.Errorf("insert identity %s: %w", username, err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("insert identity %s: %w", username, err)
+	}
+	return n > 0, nil
 }
 
 // CreateIdentityIfAbsent inserts an identity with exactly the given role, or
 // returns the existing identity with that username unchanged.
 func (s *Store) CreateIdentityIfAbsent(authID, username, displayName, identityType, role string) (*domain.Identity, error) {
-	if err := insertIdentityIfAbsent(s.db, authID, username, displayName, identityType, role); err != nil {
+	if _, err := insertIdentityIfAbsent(s.db, authID, username, displayName, identityType, role); err != nil {
 		return nil, err
 	}
 	return s.GetIdentityByUsername(username)
@@ -70,6 +75,34 @@ func insertAPIKey(q execQuerier, k domain.APIKey) error {
 		return fmt.Errorf("create api key: %w", err)
 	}
 	return nil
+}
+
+// CreateIdentityWithKey inserts a new identity and its first API key in one
+// transaction. If the username is taken it returns domain.ErrIdentityExists.
+func (s *Store) CreateIdentityWithKey(authID, username, displayName, identityType, role string, k domain.APIKey) (*domain.Identity, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin create identity with key: %w", err)
+	}
+	defer tx.Rollback()
+
+	created, err := insertIdentityIfAbsent(tx, authID, username, displayName, identityType, role)
+	if err != nil {
+		return nil, err
+	}
+	if !created {
+		return nil, domain.ErrIdentityExists
+	}
+	if err := tx.QueryRow("SELECT id FROM identities WHERE username = $1", username).Scan(&k.IdentityID); err != nil {
+		return nil, fmt.Errorf("get new identity %s: %w", username, err)
+	}
+	if err := insertAPIKey(tx, k); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit create identity with key: %w", err)
+	}
+	return s.GetIdentityByUsername(username)
 }
 
 // CreateAPIKey stores a new hashed, addressable key.
@@ -171,7 +204,7 @@ func (s *Store) ImportSeed(seed domain.SeedImport) error {
 		var id string
 		err := tx.QueryRow("SELECT id FROM identities WHERE auth_id = $1", ident.AuthID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			if err := insertIdentityIfAbsent(tx, ident.AuthID, ident.Username, ident.DisplayName, ident.Type, ident.Role); err != nil {
+			if _, err := insertIdentityIfAbsent(tx, ident.AuthID, ident.Username, ident.DisplayName, ident.Type, ident.Role); err != nil {
 				return err
 			}
 			err = tx.QueryRow("SELECT id FROM identities WHERE username = $1", ident.Username).Scan(&id)
