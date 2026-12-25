@@ -54,7 +54,7 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 	if pol == nil {
 		return nil, fmt.Errorf("policy is nil")
 	}
-	std, err := hujson.Standardize(testData)
+	std, err := hujson.Standardize(bytes.Clone(testData))
 	if err != nil {
 		return nil, fmt.Errorf("standardize test suite hujson: %w", err)
 	}

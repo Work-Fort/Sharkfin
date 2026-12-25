@@ -165,7 +165,7 @@ func ParseDraft(data []byte) (*Policy, []*policyv1.ValidationIssue, error) {
 }
 
 func parseDocument(data []byte) (*Policy, error) {
-	std, err := hujson.Standardize(data)
+	std, err := hujson.Standardize(slices.Clone(data)) // it blanks comments in place
 	if err != nil {
 		return nil, fmt.Errorf("standardize hujson: %w", err)
 	}

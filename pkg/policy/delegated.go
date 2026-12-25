@@ -188,6 +188,13 @@ func (c *delegatedCheck) rules() error {
 	if sameJSON(nonNilRules(c.before.Rules), nonNilRules(c.after.Rules)) {
 		return nil
 	}
+	if err := c.protectedGrants(); err != nil {
+		return err
+	}
+	return fmt.Errorf("only super_admin can change the %q rules", keyRules)
+}
+
+func (c *delegatedCheck) protectedGrants() error {
 	old := map[string]bool{}
 	for _, r := range c.before.Rules {
 		b, _ := json.Marshal(r)
@@ -203,7 +210,7 @@ func (c *delegatedCheck) rules() error {
 			}
 		}
 	}
-	return fmt.Errorf("only super_admin can change the %q rules", keyRules)
+	return nil
 }
 
 func nonNilRules(r []Rule) []Rule {
@@ -416,4 +423,11 @@ func checkOtherKeys(beforeRaw, afterRaw []byte) error {
 		}
 	}
 	return nil
+}
+
+// CheckProtectedGrants reports the protected capability that a rule of after,
+// but none of before, gives. Unlike CheckDelegated it also reads documents that
+// aren't valid, so that no spelling of such a grant looks like a mere mistake.
+func CheckProtectedGrants(before, after *Policy) error {
+	return (&delegatedCheck{before: before, after: after}).protectedGrants()
 }

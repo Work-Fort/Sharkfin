@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+package policy
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const delegatedBase = `{
+	"groups": {"super_admin": ["owner"], "admin": ["infra"], "devs": ["ann"], "mixed": ["infra", "ann"]},
+	"channels": [
+		{"channel": "*", "manage": ["group:admin"]},
+		{"channel": "general", "read": ["group:devs"], "write": ["group:devs"]},
+		{"channel": "secret", "read": ["ann"]}
+	],
+	"handles": [{"handle": "triage", "claim": ["ann"]}],
+	"dms": [{"from": ["ann"], "to": ["bob"]}],
+	"wake": {"subscribers": ["ann"]},
+	"sharkfin": [
+		{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]},
+		{"id": "users", "principals": ["type:user"], "capabilities": ["sharkfin:message:send"]}
+	],
+	"sharkfin_tests": [{"name": "ann writes", "principal": "ann", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:write"]}],
+	"other": {"x": 1}
+}`
+
+func delegatedCtx() DelegatedContext {
+	channels := map[string]ChannelInfo{"general": {Name: "general", Public: true}, "random": {Name: "random", Public: true}, "secret": {Name: "secret"}, "vault": {Name: "vault"}}
+	return DelegatedContext{
+		Admins:      []Person{{Subject: "owner", Username: "owner"}, {Subject: "infra", Username: "infra", TokenGroups: []string{"sso-ops"}}},
+		IsAdmin:     func(e string) bool { return e == "owner" || e == "infra" },
+		Channel:     func(ref string) (ChannelInfo, bool) { ch, ok := channels[ref]; return ch, ok },
+		HandleTaken: func(h string) bool { return h == "held" },
+	}
+}
+
+func TestCheckDelegated(t *testing.T) {
+	tests := []struct {
+		name, old, new string // replaced in the base; empty old means no change
+		refused        string // part of the reason, "" when it may be saved
+	}{
+		{"unchanged", "", "", ""},
+		// Routine changes.
+		{"add an ordinary member", `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, ""},
+		{"new group", `"devs": ["ann"]`, `"devs": ["ann"], "ops": ["bob"]`, ""},
+		{"public channel rule", `{"channel": "secret"`, `{"channel": "random", "read": ["bob"], "write": ["bob"], "manage": ["bob"]}, {"channel": "secret"`, ""},
+		{"change a public channel rule", `"write": ["group:devs"]`, `"write": ["group:devs", "bob"]`, ""},
+		{"named dm rule", `"to": ["bob"]}`, `"to": ["bob"]}, {"from": ["cat"], "to": ["bob"]}`, ""},
+		{"free handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "newone", "claim": ["bob"]}`, ""},
+		{"hide from autocomplete", `"other"`, `"autocomplete": {"hide": ["bot-x"]}, "other"`, ""},
+		{"add a test", `"sharkfin_tests": [`, `"sharkfin_tests": [{"name": "new", "principal": "bob", "deny": ["policy_x"]}, `, ""},
+
+		// Rule 1: protected capabilities.
+		{"grant by legacy name", `["sharkfin:message:send"]`, `["sharkfin:message:send", "manage_roles"]`, "super_admin"},
+		{"grant *", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["*"]},`, "protected capability *"},
+		{"grant sharkfin:*", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["sharkfin:*:admin"]},`, "protected capability"},
+		{"grant by alias", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["manage_roles"]},`, "protected capability manage_roles"},
+		{"share", `{"channel": "secret"`, `{"channel": "random", "share": ["bob"]}, {"channel": "secret"`, "protected capability"},
+		{"wake", `"subscribers": ["ann"]`, `"subscribers": ["ann", "bob"]`, "super_admin"},
+		{"take wake away", `"subscribers": ["ann"]`, `"subscribers": []`, "super_admin"},
+		{"join a protected group", `"wake": {"subscribers": ["ann"]}`, `"wake": {"subscribers": ["ann", "group:devs"]}`, "super_admin"},
+
+		// Rule 2: anything that applies to an administrator.
+		{"add an admin to a group", `"devs": ["ann"]`, `"devs": ["ann", "infra"]`, "devs"},
+		{"add the super admin to a group", `"devs": ["ann"]`, `"devs": ["ann", "owner"]`, "devs"},
+		{"remove an admin from a group", `"mixed": ["infra", "ann"]`, `"mixed": ["ann"]`, "mixed"},
+		{"change a group that has an admin", `"mixed": ["infra", "ann"]`, `"mixed": ["infra", "ann", "bob"]`, "mixed"},
+		{"name an admin in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["infra"]}, {"channel": "secret"`, "administrator"},
+		{"name an admin's group in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["group:mixed"]}, {"channel": "secret"`, "administrator"},
+		{"name an admin's sign-in group", `{"channel": "secret"`, `{"channel": "random", "read": ["group:sso-ops"]}, {"channel": "secret"`, "administrator"},
+		{"everyone in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["*"]}, {"channel": "secret"`, "everyone"},
+		{"dm to an admin", `"to": ["bob"]`, `"to": ["bob", "infra"]`, "administrator"},
+
+		// Rule 3: who is an administrator.
+		{"new admin", `"admin": ["infra"]`, `"admin": ["infra", "bob"]`, "only super_admin can modify groups.admin"},
+		{"new super admin", `"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`, "only super_admin can modify groups.super_admin"},
+		{"remove the admins' rule", `{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]},`, ``, "super_admin"},
+
+		// Outside the routine boundary.
+		{"wildcard channel", `"manage": ["group:admin"]}`, `"manage": ["group:admin"]}, {"channel": "gen*", "read": ["bob"]}`, "pattern"},
+		{"private channel", `{"channel": "secret", "read": ["ann"]}`, `{"channel": "secret", "read": ["ann", "bob"]}`, "private"},
+		{"new private channel rule", `{"channel": "secret"`, `{"channel": "vault", "read": ["bob"]}, {"channel": "secret"`, "private"},
+		{"unknown channel", `{"channel": "secret"`, `{"channel": "nope", "read": ["bob"]}, {"channel": "secret"`, "no such public channel"},
+		{"held handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "held", "claim": ["bob"]}`, "held or reserved"},
+		{"reserved handle", `"claim": ["ann"]}`, `"claim": ["ann", "bob"]}`, "reserved"},
+		{"wildcard handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "new-*", "claim": ["bob"]}`, "pattern"},
+		{"wildcard dm", `"to": ["bob"]`, `"to": ["*"]`, "everyone"},
+		{"public_channels", `"other"`, `"public_channels": {"read": ["*"], "write": []}, "other"`, "public_channels"},
+		{"directory", `"other"`, `"directory": {"read": ["*"]}, "other"`, "directory"},
+		{"prompts", `"other"`, `"prompts": {"resolvers": ["bob"]}, "other"`, "prompts"},
+		{"another service's key", `{"x": 1}`, `{"x": 2}`, "other"},
+		{"ordinary rule", `"principals": ["type:user"]`, `"principals": ["type:user", "bob"]`, "super_admin"},
+		{"change a test", `"allow": ["sharkfin:channel:write"]`, `"allow": ["sharkfin:channel:read"]`, "test"},
+		{"remove a test", `{"name": "ann writes", "principal": "ann", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:write"]}`, ``, "test"},
+	}
+	before, err := Parse([]byte(delegatedBase))
+	require.NoError(t, err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := delegatedBase
+			if tc.old != "" {
+				require.Contains(t, raw, tc.old)
+				raw = strings.Replace(raw, tc.old, tc.new, 1)
+			}
+			after, _, err := ParseDraft([]byte(raw))
+			require.NoError(t, err)
+			err = CheckDelegated(before, []byte(delegatedBase), after, []byte(raw), delegatedCtx())
+			if tc.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.refused)
+		})
+	}
+	require.Error(t, CheckDelegated(nil, nil, before, []byte(delegatedBase), delegatedCtx()), "only a super admin saves the first policy")
+}
+
+// Every way to write a protected grant is recognized, whatever the name.
+func TestMayGrantProtected(t *testing.T) {
+	for _, p := range []string{"*", "sharkfin:*:admin", "sharkfin:policy:admin", "manage_roles", "sharkfin:policy:delegate", "sharkfin:policy:*", "sharkfin:*", "*:key:admin", "share_media", "agent_control:hold"} {
+		require.True(t, mayGrantProtected(p), p)
+	}
+	for _, p := range []string{"sharkfin:message:send", "send_message", "history"} {
+		require.False(t, mayGrantProtected(p), p)
+	}
+}
+
+func TestRulesNeverGivePrivilegedToEveryone(t *testing.T) {
+	for _, who := range []string{"*", "type:user"} {
+		for _, perm := range []string{"*", "manage_roles", "sharkfin:policy:admin", "sharkfin:*:admin"} {
+			_, err := Parse([]byte(`{"sharkfin": [{"id": "x", "principals": ["` + who + `"], "capabilities": ["` + perm + `"]}]}`))
+			require.Error(t, err, who+" "+perm)
+		}
+	}
+	for _, perm := range []string{"sharkfin:*", "sharkfin:policy:*"} {
+		_, err := Parse([]byte(`{"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["` + perm + `"]}]}`))
+		require.ErrorContains(t, err, "wildcard", perm)
+	}
+}
+
+func TestLoginGroupsNeverGivePrivileged(t *testing.T) {
+	p, err := Parse([]byte(`{"sharkfin": [{"id": "x", "principals": ["group:ops"], "capabilities": ["sharkfin:policy:admin", "sharkfin:message:send"]}]}`))
+	require.NoError(t, err)
+	s := Subject{Person: Person{Username: "bob", TokenGroups: []string{"ops"}}}
+	require.False(t, p.Holds(s, CapPolicyAdmin, nil))
+	require.True(t, p.Holds(s, CapMessageSend, nil))
+}
+
+func TestApplySharedKeepsCommentsAndOtherKeys(t *testing.T) {
+	raw := `{
+	// who builds
+	"groups": {"devs": ["ann"] /* the team */},
+	"channels": [
+		// everybody's
+		{"channel": "general", "read": ["group:devs"]},
+	],
+	"public_channels": {"read": ["group:human"], "write": []},
+	"nexus": {"limits": 3}, // not ours
+}`
+	p, err := Parse([]byte(raw))
+	require.NoError(t, err)
+	draft, err := p.Shared()
+	require.NoError(t, err)
+
+	same, dropped, issues, err := p.ApplyShared([]byte(raw), draft)
+	require.NoError(t, err)
+	require.False(t, HasErrors(issues))
+	require.Zero(t, dropped)
+	again, err := Parse(same)
+	require.NoError(t, err)
+	require.True(t, sameJSON(p, again), "%s", same)
+
+	draft.Groups[0].Members = append(draft.Groups[0].Members, "bob")
+	draft.ServiceSettings = nil // ignored in a structured draft
+	out, dropped, _, err := p.ApplyShared([]byte(raw), draft)
+	require.NoError(t, err)
+	require.Zero(t, dropped)
+	for _, want := range []string{"// who builds", "/* the team */", "// everybody's", "// not ours", `"limits": 3`, `"bob"`, `"public_channels"`} {
+		require.Contains(t, string(out), want)
+	}
+
+	draft.Rules = nil
+	out, dropped, _, err = p.ApplyShared([]byte(raw), draft)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, dropped)
+	require.NotContains(t, string(out), "general")
+}

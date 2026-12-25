@@ -25,7 +25,6 @@ func openStore(cmd *cobra.Command) (domain.Store, error) {
 	return infra.Open(config.DatabaseDSN(cmd.Flags()))
 }
 
-// NewAdminCmd creates the admin subcommand for direct DB role management.
 // policyDecides reports whether the policy's rules replaced the database roles.
 func policyDecides(s domain.Store) (bool, error) {
 	v, err := s.GetSetting(domain.SettingPolicyUnified)
@@ -53,6 +52,7 @@ func openRoleStore(cmd *cobra.Command) (domain.Store, error) {
 	return s, nil
 }
 
+// NewAdminCmd creates the admin subcommand for direct DB role management.
 func NewAdminCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "admin",

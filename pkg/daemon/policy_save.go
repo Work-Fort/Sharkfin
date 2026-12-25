@@ -271,6 +271,11 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 	d.report.Issues = issues
 	d.report.Valid = !policy.HasErrors(issues)
 	if !d.report.Valid {
+		if !super {
+			if d.refused = policy.CheckProtectedGrants(base.pol, pol); d.refused != nil {
+				d.fail("policy_admin_required", "", d.refused)
+			}
+		}
 		return d, nil
 	}
 	d.pol = pol
