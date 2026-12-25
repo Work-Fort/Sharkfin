@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -160,6 +161,12 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 			log.Warn("session: record last use failed", "err", err)
 		}
 	}
+	// A session's groups were copied from a sign-in, so they may be token
+	// claims. A key's are the scopes an administrator gave it.
+	var granted []string
+	if strings.HasPrefix(rawToken, KeyTokenPrefix) {
+		granted = slices.Clone(sess.Groups)
+	}
 	groups := make([]string, 0, len(sess.Groups)+1)
 	hasSuper := false
 	for _, g := range sess.Groups {
@@ -168,8 +175,11 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 			hasSuper = true
 		}
 	}
-	if ident.Role == domain.RoleSuperAdmin && !hasSuper {
-		groups = append(groups, domain.RoleSuperAdmin)
+	if ident.Role == domain.RoleSuperAdmin {
+		granted = append(granted, domain.RoleSuperAdmin)
+		if !hasSuper {
+			groups = append(groups, domain.RoleSuperAdmin)
+		}
 	}
 	return Identity{
 		ID:          ident.AuthID,
@@ -177,6 +187,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		DisplayName: ident.DisplayName,
 		Type:        ident.Type,
 		Groups:      groups,
+		Granted:     granted,
 		AuthMethod:  "session",
 		Issuer:      sess.Issuer,
 		External:    m.external.Has(ident.AuthID),

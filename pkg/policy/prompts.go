@@ -57,16 +57,16 @@ func (r *PromptRule) validate() error {
 
 // CanResolvePrompt reports whether the caller may resolve questions asked by
 // other identities: super_admin or a prompts.resolvers principal. It fails
-// closed on a nil policy.
-func (p *Policy) CanResolvePrompt(subject, username string, tokenGroups []string) bool {
+// closed on a nil policy, and login-token groups don't count.
+func (p *Policy) CanResolvePrompt(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(subject, username, tokenGroups) {
+	if p.IsSuperAdmin(caller) {
 		return true
 	}
 	if p.Prompts == nil || len(p.Prompts.Resolvers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Prompts.Resolvers, subject, username, p.groupSet(subject, username, tokenGroups))
+	return p.matchesPrincipal(p.Prompts.Resolvers, caller.Subject, caller.Username, p.protectedGroups(caller))
 }

@@ -29,8 +29,14 @@ type DirectoryRule struct {
 type Person struct {
 	Subject  string
 	Username string
-	// Groups are the caller's login-token groups; leave empty for targets.
-	Groups []string
+	// TokenGroups are the groups the caller's login token asserts. They never
+	// give a protected right: a super_admin or admin role, share or manage on
+	// a channel, wake or prompts.resolvers. Leave empty for targets.
+	TokenGroups []string
+	// Granted are groups Sharkfin itself vouches for: the scopes of an API key
+	// and the super_admin group of a stored super admin. They count like
+	// membership in the policy's groups. Never put token claims here.
+	Granted []string
 }
 
 // DenyAll returns a policy that grants nothing to anyone, not even to callers
@@ -52,14 +58,14 @@ func (p *Policy) CanMessage(from, to Person) bool {
 	if p == nil {
 		return true
 	}
-	if p.IsSuperAdmin(from.Subject, from.Username, from.Groups) || p.ShareTeam(from, to) {
+	if p.IsSuperAdmin(from) || p.ShareTeam(from, to) {
 		return true
 	}
 	if p.DMs == nil {
 		return p.hasOwnGrant(from)
 	}
-	fromGroups := p.groupSet(from.Subject, from.Username, from.Groups)
-	toGroups := p.groupSet(to.Subject, to.Username, nil)
+	fromGroups := p.ordinaryGroups(from)
+	toGroups := p.ordinaryGroups(Person{Subject: to.Subject, Username: to.Username})
 	return slices.ContainsFunc(p.DMs, func(r DMRule) bool {
 		return p.matchesPrincipal(r.From, from.Subject, from.Username, fromGroups) &&
 			p.matchesPrincipal(r.To, to.Subject, to.Username, toGroups)
@@ -70,14 +76,14 @@ func (p *Policy) CanMessage(from, to Person) bool {
 // directory section, everyone may except callers whose access comes only from a
 // team or "*", unless the policy lets "*" read every channel (see hasOwnGrant).
 func (p *Policy) CanReadDirectory(caller Person) bool {
-	if p == nil || p.IsSuperAdmin(caller.Subject, caller.Username, caller.Groups) {
+	if p == nil || p.IsSuperAdmin(caller) {
 		return true
 	}
 	if p.Directory == nil {
 		return p.hasOwnGrant(caller)
 	}
 	return p.matchesPrincipal(p.Directory.Read, caller.Subject, caller.Username,
-		p.groupSet(caller.Subject, caller.Username, caller.Groups))
+		p.ordinaryGroups(caller))
 }
 
 // ShareTeam reports whether both people are in the same Hive team.
@@ -89,7 +95,7 @@ func (p *Policy) ShareTeam(a, b Person) bool {
 // policy: a super admin, or someone with access of its own (see hasOwnGrant).
 // Without a policy everyone is.
 func (p *Policy) HasOwnGrant(caller Person) bool {
-	return p == nil || p.IsSuperAdmin(caller.Subject, caller.Username, caller.Groups) || p.hasOwnGrant(caller)
+	return p == nil || p.IsSuperAdmin(caller) || p.hasOwnGrant(caller)
 }
 
 // hasOwnGrant reports whether the caller has access of its own: a group the
@@ -119,7 +125,7 @@ func (p *Policy) hasOwnGrant(caller Person) bool {
 		principals = append(principals, groupPrefix+name)
 	}
 	return p.matchesPrincipal(principals, caller.Subject, caller.Username,
-		p.groupSet(caller.Subject, caller.Username, caller.Groups))
+		p.ordinaryGroups(caller))
 }
 
 func validatePeople(p *Policy, check func(where string, principals []string) error) error {

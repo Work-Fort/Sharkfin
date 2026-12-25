@@ -884,7 +884,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 
 			MentionsExplicit: explicitMentions,
 			FromSubject:      caller.ID,
-			FromGroups:       caller.Groups,
+			FromGranted:      caller.Granted,
 		}
 		h.hub.recordMessage(transportREST)
 		h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, req.ThreadId, h.store, mentionIDs)
@@ -907,7 +907,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				MentionIdentityIDs: mentionIDs,
 				MentionsExplicit:   explicitMentions,
 				FromSubject:        caller.ID,
-				FromGroups:         caller.Groups,
+				FromGranted:        caller.Granted,
 				ThreadID:           req.ThreadId,
 				Metadata:           metadataStr,
 				Attachments:        attachments,

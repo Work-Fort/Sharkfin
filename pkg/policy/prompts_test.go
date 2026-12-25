@@ -56,25 +56,26 @@ func TestCanResolvePrompt(t *testing.T) {
 	require.NoError(t, err)
 	p = p.WithTeams(fakeTeams{"ops": "opsie"})
 
-	require.True(t, p.CanResolvePrompt("root-sub", "root", nil), "super_admin")
-	require.True(t, p.CanResolvePrompt("", "flow-bot", nil), "policy group")
-	require.True(t, p.CanResolvePrompt("", "x", []string{"orchestrators"}), "token group")
-	require.True(t, p.CanResolvePrompt("", "svc-flow", nil), "prefix")
-	require.True(t, p.CanResolvePrompt("sub-123", "y", nil), "subject")
-	require.True(t, p.CanResolvePrompt("", "opsie", nil), "team")
-	require.False(t, p.CanResolvePrompt("", "worker", []string{"agent-build"}))
+	require.True(t, p.CanResolvePrompt(Person{Subject: "root-sub", Username: "root"}), "super_admin")
+	require.True(t, p.CanResolvePrompt(Person{Username: "flow-bot"}), "policy group")
+	require.True(t, p.CanResolvePrompt(Person{Username: "x", Granted: []string{"orchestrators"}}), "key scope")
+	require.False(t, p.CanResolvePrompt(Person{Username: "x", TokenGroups: []string{"orchestrators"}}), "token group")
+	require.True(t, p.CanResolvePrompt(Person{Username: "svc-flow"}), "prefix")
+	require.True(t, p.CanResolvePrompt(Person{Subject: "sub-123", Username: "y"}), "subject")
+	require.True(t, p.CanResolvePrompt(Person{Username: "opsie"}), "team")
+	require.False(t, p.CanResolvePrompt(Person{Username: "worker", TokenGroups: []string{"agent-build"}}))
 
 	var nilPol *Policy
-	require.False(t, nilPol.CanResolvePrompt("root-sub", "root", []string{"super_admin"}))
+	require.False(t, nilPol.CanResolvePrompt(Person{Subject: "root-sub", Username: "root", TokenGroups: []string{"super_admin"}}))
 
 	none, err := Parse([]byte(`{"groups": {"super_admin": ["root-sub"]}}`))
 	require.NoError(t, err)
-	require.True(t, none.CanResolvePrompt("root-sub", "root", nil))
-	require.False(t, none.CanResolvePrompt("", "flow-bot", nil))
+	require.True(t, none.CanResolvePrompt(Person{Subject: "root-sub", Username: "root"}))
+	require.False(t, none.CanResolvePrompt(Person{Username: "flow-bot"}))
 
 	empty, err := Parse([]byte(`{"prompts": {"resolvers": []}}`))
 	require.NoError(t, err)
-	require.False(t, empty.CanResolvePrompt("", "flow-bot", nil))
+	require.False(t, empty.CanResolvePrompt(Person{Username: "flow-bot"}))
 }
 
 func TestRunTestsResolvePrompt(t *testing.T) {

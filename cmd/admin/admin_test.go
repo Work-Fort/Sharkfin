@@ -69,7 +69,7 @@ func TestAdminKeyCreateAndRevoke(t *testing.T) {
 		"channels": [{"channel": "agent-infra-*", "read": ["group:ops"], "write": ["group:ops"]}]
 	}`))
 	require.NoError(t, err)
-	require.True(t, pol.CanChannel(ident.ID, ident.Username, ident.Groups, "agent-infra-claude", "write"))
+	require.True(t, pol.CanChannel(policy.Person{Subject: ident.ID, Username: ident.Username, TokenGroups: ident.Groups}, "agent-infra-claude", "write"))
 
 	genCh, err := s.GetChannelByName("general")
 	require.NoError(t, err)

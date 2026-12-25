@@ -63,21 +63,22 @@ func TestCanSubscribeWake(t *testing.T) {
 	require.NoError(t, err)
 	p = p.WithTeams(fakeTeams{"ops": "opsie"})
 
-	require.True(t, p.CanSubscribeWake("root-sub", "root", nil), "super_admin")
-	require.True(t, p.CanSubscribeWake("", "flow-bot", nil), "policy group")
-	require.True(t, p.CanSubscribeWake("", "x", []string{"flow"}), "token group")
-	require.True(t, p.CanSubscribeWake("", "watch-1", nil), "prefix")
-	require.True(t, p.CanSubscribeWake("sub-123", "y", nil), "subject")
-	require.True(t, p.CanSubscribeWake("", "opsie", nil), "team")
-	require.False(t, p.CanSubscribeWake("", "worker", []string{"agent-build"}))
+	require.True(t, p.CanSubscribeWake(Person{Subject: "root-sub", Username: "root"}), "super_admin")
+	require.True(t, p.CanSubscribeWake(Person{Username: "flow-bot"}), "policy group")
+	require.True(t, p.CanSubscribeWake(Person{Username: "x", Granted: []string{"flow"}}), "key scope")
+	require.False(t, p.CanSubscribeWake(Person{Username: "x", TokenGroups: []string{"flow"}}), "token group")
+	require.True(t, p.CanSubscribeWake(Person{Username: "watch-1"}), "prefix")
+	require.True(t, p.CanSubscribeWake(Person{Subject: "sub-123", Username: "y"}), "subject")
+	require.True(t, p.CanSubscribeWake(Person{Username: "opsie"}), "team")
+	require.False(t, p.CanSubscribeWake(Person{Username: "worker", TokenGroups: []string{"agent-build"}}))
 
 	var nilPol *Policy
-	require.False(t, nilPol.CanSubscribeWake("root-sub", "root", []string{"super_admin"}))
+	require.False(t, nilPol.CanSubscribeWake(Person{Subject: "root-sub", Username: "root", TokenGroups: []string{"super_admin"}}))
 
 	noWake, err := Parse([]byte(`{"groups": {"super_admin": ["root-sub"]}}`))
 	require.NoError(t, err)
-	require.True(t, noWake.CanSubscribeWake("root-sub", "root", nil))
-	require.False(t, noWake.CanSubscribeWake("", "flow-bot", []string{"flow"}))
+	require.True(t, noWake.CanSubscribeWake(Person{Subject: "root-sub", Username: "root"}))
+	require.False(t, noWake.CanSubscribeWake(Person{Username: "flow-bot", TokenGroups: []string{"flow"}}))
 }
 
 func TestCanTriggerWakeFailsClosed(t *testing.T) {
@@ -86,11 +87,12 @@ func TestCanTriggerWakeFailsClosed(t *testing.T) {
 		"wake": {"callers": ["group:human", "group:admin", "lead-*"]}
 	}`))
 	require.NoError(t, err)
-	require.True(t, p.CanTriggerWake("kaz-sub", "kazw", nil))
-	require.True(t, p.CanTriggerWake("", "flow", []string{"admin"}))
-	require.True(t, p.CanTriggerWake("", "lead-sharkfin", nil))
-	require.False(t, p.CanTriggerWake("", "worker", []string{"agent-build"}))
-	require.False(t, p.CanTriggerWake("root-sub", "root", nil), "super_admin is not an implicit caller")
+	require.True(t, p.CanTriggerWake(Person{Subject: "kaz-sub", Username: "kazw"}))
+	require.True(t, p.CanTriggerWake(Person{Username: "flow", Granted: []string{"admin"}}))
+	require.False(t, p.CanTriggerWake(Person{Username: "flow", TokenGroups: []string{"admin"}}))
+	require.True(t, p.CanTriggerWake(Person{Username: "lead-sharkfin"}))
+	require.False(t, p.CanTriggerWake(Person{Username: "worker", TokenGroups: []string{"agent-build"}}))
+	require.False(t, p.CanTriggerWake(Person{Subject: "root-sub", Username: "root"}), "super_admin is not an implicit caller")
 
 	for _, doc := range []string{
 		`{"groups": {"super_admin": ["root-sub"]}}`,
@@ -99,10 +101,10 @@ func TestCanTriggerWakeFailsClosed(t *testing.T) {
 	} {
 		q, err := Parse([]byte(doc))
 		require.NoError(t, err)
-		require.False(t, q.CanTriggerWake("root-sub", "root", []string{"super_admin"}), doc)
+		require.False(t, q.CanTriggerWake(Person{Subject: "root-sub", Username: "root", TokenGroups: []string{"super_admin"}}), doc)
 	}
 	var nilPol *Policy
-	require.False(t, nilPol.CanTriggerWake("a", "b", nil))
+	require.False(t, nilPol.CanTriggerWake(Person{Subject: "a", Username: "b"}))
 }
 
 func TestCanWakeTarget(t *testing.T) {

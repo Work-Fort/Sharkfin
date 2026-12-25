@@ -188,7 +188,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 		From:        identity.Username,
 		FromType:    identity.Type,
 		FromSubject: caller.ID,
-		FromGroups:  caller.Groups,
+		FromGranted: caller.Granted,
 		Metadata:    metadata,
 		Attachments: orderedAttachments(p.store, req.AttachmentIDs),
 	}, mentionUsernames, mentionIDs)
@@ -279,7 +279,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		From:        identity.Username,
 		FromType:    identity.Type,
 		FromSubject: caller.ID,
-		FromGroups:  caller.Groups,
+		FromGranted: caller.Granted,
 		Metadata:    metadata,
 	}, mentionUsernames, mentionIDs)
 	ev := domain.PromptRespondedEvent{
@@ -373,7 +373,7 @@ func (p *promptService) broadcastMessage(ch *domain.Channel, identity *domain.Id
 				MentionIdentityIDs: mentionIDs,
 				MentionsExplicit:   msg.MentionsExplicit,
 				FromSubject:        msg.FromSubject,
-				FromGroups:         msg.FromGroups,
+				FromGranted:        msg.FromGranted,
 				Metadata:           msg.Metadata,
 				Attachments:        msg.Attachments,
 			},
@@ -413,7 +413,9 @@ func (p *promptService) canResolvePrompt(caller auth.Identity, identity *domain.
 		return true
 	}
 	if pol := p.policy.Current(); pol != nil {
-		return pol.CanResolvePrompt(caller.ID, identity.Username, caller.Groups)
+		who := caller.Principal()
+		who.Username = identity.Username
+		return pol.CanResolvePrompt(who)
 	}
 	ok, err := p.store.HasPermission(identity.Username, "manage_roles")
 	return err == nil && ok
@@ -565,7 +567,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 			From:        identity.Username,
 			FromType:    identity.Type,
 			FromSubject: caller.ID,
-			FromGroups:  caller.Groups,
+			FromGranted: caller.Granted,
 			Metadata:    reply.Metadata,
 		}, mentionUsernames, mentionIDs)
 	}

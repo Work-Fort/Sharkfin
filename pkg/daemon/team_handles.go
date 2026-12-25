@@ -190,7 +190,9 @@ func (s *handleService) connected(username string) bool {
 func (s *handleService) checkClaim(caller auth.Identity, ident *domain.Identity, slug string, g *domain.MentionGroup) error {
 	team := s.teams.HandleTeam(slug)
 	if team == nil {
-		if s.currentPolicy().CanClaimHandle(caller.ID, ident.Username, caller.Groups, slug) || s.isAdmin(caller, ident.Username) {
+		who := caller.Principal()
+		who.Username = ident.Username
+		if s.currentPolicy().CanClaimHandle(who, slug) || s.isAdmin(caller, ident.Username) {
 			return nil
 		}
 		return errHandleClaimDenied

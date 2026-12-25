@@ -72,7 +72,9 @@ func (h *RESTHandler) canSubscribeWake(caller auth.Identity, identity *domain.Id
 		return true
 	}
 	if pol := h.policy.Current(); pol != nil {
-		return pol.CanSubscribeWake(caller.ID, identity.Username, caller.Groups)
+		who := caller.Principal()
+		who.Username = identity.Username
+		return pol.CanSubscribeWake(who)
 	}
 	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
 	return err == nil && ok
@@ -188,7 +190,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 	if fromSubject == "" && sender != nil {
 		fromSubject = sender.AuthID
 	}
-	if !pol.CanTriggerWake(fromSubject, msg.From, msg.FromGroups) {
+	if !pol.CanTriggerWake(policy.Person{Subject: fromSubject, Username: msg.From, Granted: msg.FromGranted}) {
 		return nil
 	}
 
@@ -294,7 +296,7 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 		return err == nil && ok
 	}
 	if pol.HasExplicitChannelRule(ch.UUID, ch.Name) {
-		if pol.CanChannelRef(target.AuthID, target.Username, nil, ch.UUID, ch.Name, "read") {
+		if pol.CanChannelRef(policy.Person{Subject: target.AuthID, Username: target.Username}, ch.UUID, ch.Name, "read") {
 			return true
 		}
 		ok, err := h.store.IsChannelMember(ch.ID, target.ID)
