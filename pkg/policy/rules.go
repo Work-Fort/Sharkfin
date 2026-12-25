@@ -158,7 +158,7 @@ func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
 			found := grantIssues(at, g)
 			out = append(out, found...)
 			if !HasErrors(found) && broad != "" && mayGrantProtected(g.Permission) {
-				out = append(out, issue("privileged_principal", at, "%s is privileged: name who gets it, not %s", g.Permission, broad))
+				out = append(out, issue("privileged_principal", at, "rule %q: %s is privileged: name who gets it, not %s", r.ID, g.Permission, broad))
 			}
 		}
 	}

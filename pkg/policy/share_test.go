@@ -26,6 +26,8 @@ func TestShareAction(t *testing.T) {
 	require.False(t, pol.CanChannel(Person{Username: "sam"}, "dev", "manage"), "share doesn't give manage")
 	require.True(t, pol.CanChannel(Person{Username: "mia"}, "dev", "manage"))
 	require.True(t, pol.HasProtectedRight(Person{Username: "mia"}), "manage is still a protected right")
+	require.False(t, pol.HasPrivilegedRight(Person{Username: "mia"}), "but not a privileged one")
+	require.True(t, pol.HasPrivilegedRight(Person{Username: "sam"}), "share is privileged")
 	require.False(t, pol.CanChannel(Person{Username: "sam"}, "other", "share"))
 
 	_, err = Parse([]byte(`{"channels": [{"channel": "dev", "share": ["*x"]}]}`))

@@ -138,7 +138,7 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		// the first key of an identity that this request creates. In local mode
 		// Flow, a delegated admin, also makes new keys for workers it retries.
 		// The policy may name the principal, or a scope of the key, already.
-		protected, perr := h.keyHoldsProtectedRight(authID, req.Principal, "", req.Scopes)
+		protected, perr := h.firstKeyHoldsProtectedRight(authID, req.Principal, req.Scopes)
 		if perr == nil && protected {
 			http.Error(w, "forbidden: only super_admin can create keys for an administrator or a principal with a protected right", http.StatusForbidden)
 			return
@@ -179,26 +179,39 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, apiKeyJSON(resp))
 }
 
-// keyHoldsProtectedRight reports whether a key with these scopes would give
-// its principal an administrative or protected right.
-func (h *RESTHandler) keyHoldsProtectedRight(authID, username, storedRole string, scopes []string) (bool, error) {
-	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, username, storedRole)
+// firstKeyHoldsProtectedRight reports whether the policy already gives a new
+// principal an administrative or protected right by its name, or whether its
+// first key would have a privileged one through the scopes. Channel manage
+// counts for the name only: the policy may give it to every agent-build key.
+func (h *RESTHandler) firstKeyHoldsProtectedRight(authID, username string, scopes []string) (bool, error) {
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, username, "")
 	if err != nil || privileged {
 		return privileged, err
 	}
 	pol := h.policy.Current()
-	return pol != nil && pol.HasProtectedRight(policy.Person{Subject: authID, Username: username, Granted: scopes}), nil
+	if pol == nil {
+		return false, nil
+	}
+	return pol.HasProtectedRight(policy.Person{Subject: authID, Username: username}) ||
+		pol.HasPrivilegedRight(policy.Person{Subject: authID, Username: username, Granted: scopes}), nil
 }
 
 // canRekeyLocalWorker reports whether a delegated admin may make a further key
 // with these scopes for an existing local worker: it must be active and hold no
 // administrative or protected right, also not through the scopes.
 func (h *RESTHandler) canRekeyLocalWorker(target *domain.Identity, scopes []string) (bool, error) {
-	if target.IsDeactivated() || h.policy.Current() == nil { // local mode always has a policy
+	if target.IsDeactivated() {
 		return false, nil
 	}
-	protected, err := h.keyHoldsProtectedRight(target.AuthID, target.Username, target.Role, scopes)
-	return err == nil && !protected, err
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, target.AuthID, target.Username, target.Role)
+	if err != nil || privileged {
+		return false, err
+	}
+	pol := h.policy.Current()
+	if pol == nil {
+		return false, nil // local mode always has a policy
+	}
+	return !pol.HasProtectedRight(policy.Person{Subject: target.AuthID, Username: target.Username, Granted: scopes}), nil
 }
 
 // --- GET /api/v1/api-keys ---

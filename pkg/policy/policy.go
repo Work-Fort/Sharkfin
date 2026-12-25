@@ -614,10 +614,25 @@ func (p *Policy) IsSuperAdmin(caller Person) bool {
 }
 
 // HasProtectedRight reports whether the caller holds any right that login-token
-// groups can't give: the super_admin or admin group, share or manage on any
-// channel, wake subscribing or calling, resolving prompts, or a privileged
-// capability from a rule.
+// groups can't give: those of HasPrivilegedRight, or manage on any channel.
 func (p *Policy) HasProtectedRight(caller Person) bool {
+	if p == nil {
+		return false
+	}
+	if p.HasPrivilegedRight(caller) {
+		return true
+	}
+	groups := p.protectedGroups(caller)
+	return slices.ContainsFunc(p.Channels, func(r ChannelRule) bool {
+		return p.matchesPrincipal(r.Manage, caller.Subject, caller.Username, groups)
+	})
+}
+
+// HasPrivilegedRight reports whether the caller holds the super_admin or admin
+// group, share on any channel, wake subscribing or calling, resolving prompts,
+// or a privileged capability from a rule. Unlike HasProtectedRight it leaves
+// out channel manage, which a policy may give to every agent.
+func (p *Policy) HasPrivilegedRight(caller Person) bool {
 	if p == nil {
 		return false
 	}
@@ -626,7 +641,7 @@ func (p *Policy) HasProtectedRight(caller Person) bool {
 		return true
 	}
 	for _, r := range p.Channels {
-		if p.matchesPrincipal(slices.Concat(r.Share, r.Manage), caller.Subject, caller.Username, groups) {
+		if p.matchesPrincipal(r.Share, caller.Subject, caller.Username, groups) {
 			return true
 		}
 	}

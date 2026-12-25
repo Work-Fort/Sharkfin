@@ -268,12 +268,15 @@ func TestAPIKeyFirstKeyOfProtectedPrincipal(t *testing.T) {
 		"prompt resolver":        `{"prompts": {"resolvers": ["infra-bot"]}}`,
 		"group":                  `{"groups": {"g": ["infra-bot"]}, "sharkfin": [{"id": "x", "principals": ["group:g"], "capabilities": ["sharkfin:key:admin"]}]}`,
 		"prefix share":           `{"channels": [{"channel": "ops", "share": ["infra-*"]}]}`,
+		"prefix manage":          `{"channels": [{"channel": "ops", "manage": ["infra-*"]}]}`,
 		"prefix wake":            `{"wake": {"callers": ["infra-*"]}}`,
 		"prefix prompt resolver": `{"prompts": {"resolvers": ["infra-*"]}}`,
 		"prefix in group":        `{"groups": {"g": ["infra-*"]}, "wake": {"subscribers": ["group:g"]}}`,
 		"scope key admin":        rule("group:agent-build", "sharkfin:key:admin"),
 		"scope share":            `{"channels": [{"channel": "ops", "share": ["group:agent-build"]}]}`,
 		"scope wake":             `{"wake": {"callers": ["group:agent-build"]}}`,
+		"scope wake subscriber":  `{"wake": {"subscribers": ["group:agent-build"]}}`,
+		"scope prompt resolver":  `{"prompts": {"resolvers": ["group:agent-build"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newKeyFixture(t)
@@ -293,6 +296,26 @@ func TestAPIKeyFirstKeyOfProtectedPrincipal(t *testing.T) {
 			code, _ = f.create(t, f.root, "infra-bot", "agent-build")
 			require.Equal(t, http.StatusCreated, code, "a super admin")
 		})
+	}
+}
+
+// A policy may give every agent-build key manage on channels. That must not
+// stop new agents from getting their first key, but a name that is listed in
+// the group already holds the right.
+func TestAPIKeyFirstKeyWithScopeManage(t *testing.T) {
+	const doc = `{"groups": {"agent-build": ["listed", "infra-*"]}, "channels": [{"channel": "ops", "manage": ["group:agent-build"]}]}`
+	f := newKeyFixture(t)
+	pol, err := policy.Parse([]byte(doc))
+	require.NoError(t, err)
+	f.policy.SetPolicy(pol, []byte(doc))
+
+	code, _ := f.create(t, f.flow, "newcomer", "agent-build")
+	require.Equal(t, http.StatusCreated, code, "a name the policy doesn't list")
+	for _, name := range []string{"listed", "infra-bot"} {
+		code, _ = f.create(t, f.flow, name, "agent-build")
+		require.Equal(t, http.StatusForbidden, code, name)
+		_, err = f.store.GetIdentityByUsername(name)
+		require.Error(t, err, "a refused request must not create the identity")
 	}
 }
 

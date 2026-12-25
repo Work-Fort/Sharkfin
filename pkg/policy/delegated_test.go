@@ -155,9 +155,10 @@ func TestRulesNeverGivePrivilegedToPrefixes(t *testing.T) {
 			i := slices.IndexFunc(issues, func(i *policyv1.ValidationIssue) bool { return i.GetCode() == "privileged_principal" })
 			require.GreaterOrEqual(t, i, 0, "%s %s", name, perm)
 			require.Equal(t, "sharkfin[0].capabilities[1]", issues[i].GetPath())
+			require.Contains(t, issues[i].GetMessage(), `rule "x"`)
 			require.Contains(t, issues[i].GetMessage(), "infra-*")
 			_, err = Parse([]byte(raw))
-			require.Error(t, err)
+			require.ErrorContains(t, err, `rule "x"`, "a refused start must name the rule")
 		}
 		_, err := Parse([]byte(doc("group:g", "carl", perm)))
 		require.NoError(t, err, "exact members: %s", perm)
