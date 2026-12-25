@@ -56,8 +56,8 @@ func (s *Store) ListPolicyRevisions(limit int) ([]domain.PolicyRevision, error) 
 // ListPolicyRevisionsBefore lists versions below before, newest first; 0
 // starts at the latest.
 func (s *Store) ListPolicyRevisionsBefore(before int64, limit int) ([]domain.PolicyRevision, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	if limit <= 0 || limit > 201 {
+		limit = 50 // callers ask for one more than their page of at most 200
 	}
 	if before <= 0 {
 		before = math.MaxInt64

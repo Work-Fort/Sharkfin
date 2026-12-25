@@ -232,10 +232,18 @@ func TestSharedPolicyReadEditRollback(t *testing.T) {
 	require.Len(t, rest.GetRevisions(), 3)
 	require.Nil(t, rest.NextBefore)
 	require.NotEmpty(t, rest.GetRevisions()[0].GetSha256())
+	for i := 0; i < 200; i++ {
+		_, err = e.store.SavePolicyRevision(sharedTestPolicy, "x", "")
+		require.NoError(t, err)
+	}
+	var full policyv1.ListPolicyRevisionsResponse
+	e.call("infra", "GET", "/api/v1/policy/shared/revisions?limit=500", nil, &full, 200)
+	require.Len(t, full.GetRevisions(), 200)
+	require.EqualValues(t, 6, full.GetNextBefore())
 	var one policyv1.GetPolicyRevisionResponse
 	e.call("infra", "GET", "/api/v1/policy/shared/revisions/1", nil, &one, 200)
 	require.Equal(t, sharedTestPolicy, one.GetSnapshot().GetHujson())
-	require.Equal(t, 404, e.do("infra", "GET", "/api/v1/policy/shared/revisions/99", "").Code)
+	require.Equal(t, 404, e.do("infra", "GET", "/api/v1/policy/shared/revisions/999", "").Code)
 }
 
 // The delegated tier's whole draft is refused, on every route that saves, and

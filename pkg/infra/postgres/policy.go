@@ -49,14 +49,14 @@ func (s *Store) ListPolicyRevisions(limit int) ([]domain.PolicyRevision, error) 
 // ListPolicyRevisionsBefore lists versions below before, newest first; 0
 // starts at the latest.
 func (s *Store) ListPolicyRevisionsBefore(before int64, limit int) ([]domain.PolicyRevision, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	if limit <= 0 || limit > 201 {
+		limit = 50 // callers ask for one more than their page of at most 200
 	}
 	if before <= 0 {
 		before = math.MaxInt64
 	}
 	rows, err := s.db.Query(
-		"SELECT version, policy_json, updated_by, note, created_at, rolled_back_from FROM policy_revisions WHERE version < $1 ORDER BY version DESC LIMIT $2",
+		"SELECT version, policy_json, updated_by, note, created_at, rolled_back_from FROM policy_revisions WHERE version < $1::bigint ORDER BY version DESC LIMIT $2",
 		before, limit,
 	)
 	if err != nil {
@@ -79,7 +79,7 @@ func (s *Store) ListPolicyRevisionsBefore(before int64, limit int) ([]domain.Pol
 func (s *Store) GetPolicyRevision(version int64) (*domain.PolicyRevision, error) {
 	var rev domain.PolicyRevision
 	err := s.db.QueryRow(
-		"SELECT version, policy_json, updated_by, note, created_at, rolled_back_from FROM policy_revisions WHERE version = $1", version,
+		"SELECT version, policy_json, updated_by, note, created_at, rolled_back_from FROM policy_revisions WHERE version = $1::bigint", version,
 	).Scan(&rev.Version, &rev.PolicyJSON, &rev.UpdatedBy, &rev.Note, &rev.CreatedAt, &rev.RolledBackFrom)
 	if err == sql.ErrNoRows {
 		return nil, nil
