@@ -69,6 +69,7 @@ type RESTHandler struct {
 	wake      *wakeStreams
 	stats     *messageStats
 	flow      *flowClient // nil: holding agents is off
+	localMode bool        // see SetLocalMode
 
 	metadataMu   sync.Mutex // serializes identity metadata updates
 	notifPrefsMu sync.Mutex // serializes notification preference updates
@@ -96,6 +97,10 @@ func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHand
 func (h *RESTHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
+
+// SetLocalMode tells the handler that the daemon runs with --local-mode, where
+// delegated admins may make further keys for local workers.
+func (h *RESTHandler) SetLocalMode(on bool) { h.localMode = on }
 
 // SetTeams enables Hive teams.
 func (h *RESTHandler) SetTeams(dir *teams.Directory) {
