@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,4 +208,79 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	require.Equal(t, http.StatusOK, putSuper.Code)
 	require.Contains(t, putSuper.Body.String(), `"version":3`)
 	require.Equal(t, domain.RoleSuperAdmin, polRel.Current().ResolvedRole("", "coowner", nil, "user"))
+}
+
+// A delegated admin (manage_roles) may edit the policy, but not the members of
+// the groups that confer an administrative role. Only a super_admin may.
+func TestAdminPolicyLockedGroupsNeedSuperAdmin(t *testing.T) {
+	const base = `{"groups":{"super_admin":["owner","coowner"],"admin":["infra","ops"],"human":["bob"]},"channels":[]}`
+	routes := []struct {
+		method, path string
+		okCode       int
+	}{
+		{http.MethodPut, "/api/v1/admin/policy", http.StatusOK},
+		{http.MethodPost, "/api/v1/admin/policy/import", http.StatusCreated},
+	}
+	tests := []struct {
+		name, groups string
+		locked       string // group named in the refusal, "" when an admin may save
+	}{
+		{"add to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","bob"],"human":["bob"]}`, "admin"},
+		{"add wildcard to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","b*"],"human":["bob"]}`, "admin"},
+		{"remove from admin", `{"super_admin":["owner","coowner"],"admin":["infra"],"human":["bob"]}`, "admin"},
+		{"swap admin member", `{"super_admin":["owner","coowner"],"admin":["infra","bob"],"human":["bob"]}`, "admin"},
+		{"drop admin group", `{"super_admin":["owner","coowner"],"human":["bob"]}`, "admin"},
+		{"add to super_admin", `{"super_admin":["owner","coowner","infra"],"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},
+		{"remove from super_admin", `{"super_admin":["owner"],"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},
+		{"drop super_admin group", `{"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},
+		{"reorder and repeat locked members", `{"super_admin":["coowner","owner"],"admin":["ops","infra","ops"],"human":["bob"]}`, ""},
+		{"edit other group", `{"super_admin":["owner","coowner"],"admin":["infra","ops"],"human":["bob","carol"]}`, ""},
+	}
+
+	for _, route := range routes {
+		for _, tc := range tests {
+			t.Run(route.method+" "+tc.name, func(t *testing.T) {
+				store, hub, _ := notifTestSetup(t)
+				_, err := store.UpsertIdentity("uuid-owner", "owner", "Owner", "user", domain.RoleSuperAdmin)
+				require.NoError(t, err)
+				_, err = store.UpsertIdentity("uuid-infra", "infra", "Infra", "user", domain.RoleAdmin)
+				require.NoError(t, err)
+				_, err = store.SavePolicyRevision(base, "owner", "base")
+				require.NoError(t, err)
+				basePol, err := policy.Parse([]byte(base))
+				require.NoError(t, err)
+				rel := policy.NewDynamicReloader(basePol, []byte(base))
+				rest := NewRESTHandler(store, hub, nil)
+				rest.SetPolicy(rel)
+
+				mux := http.NewServeMux()
+				mux.HandleFunc("PUT /api/v1/admin/policy", rest.handleAdminSetPolicy)
+				mux.HandleFunc("POST /api/v1/admin/policy/import", rest.handleAdminImportPolicy)
+				body, err := json.Marshal(map[string]string{"policy": `{"groups":` + tc.groups + `,"channels":[]}`})
+				require.NoError(t, err)
+				save := func(sub, username string) *httptest.ResponseRecorder {
+					req := httptest.NewRequest(route.method, route.path, bytes.NewReader(body))
+					req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: sub, Username: username, Type: "user"}))
+					rec := httptest.NewRecorder()
+					mux.ServeHTTP(rec, req)
+					return rec
+				}
+
+				rec := save("uuid-infra", "infra")
+				if tc.locked == "" {
+					require.Equal(t, route.okCode, rec.Code, rec.Body.String())
+				} else {
+					require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+					require.Equal(t, "forbidden: only super_admin can modify groups."+tc.locked, strings.TrimSpace(rec.Body.String()))
+					latest, err := store.GetLatestPolicyRevision()
+					require.NoError(t, err)
+					require.Equal(t, base, latest.PolicyJSON, "a refused save must not store a revision")
+					require.Equal(t, base, string(rel.Raw()), "a refused save must not change the live policy")
+				}
+
+				rec = save("uuid-owner", "owner")
+				require.Equal(t, route.okCode, rec.Code, rec.Body.String())
+			})
+		}
+	}
 }
