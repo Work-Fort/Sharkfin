@@ -79,7 +79,7 @@ Enforced consistently across REST, WebSocket, MCP, and `sharkfin admin` where ap
 3. **Last-Owner & Bootstrap Protection:**
    - Even a `super_admin` cannot demote an identity listed in `--bootstrap-super-admin` via runtime APIs, nor demote the final remaining `super_admin` identity in the database.
 4. **Policy Mutation Guard:**
-   - In DB-managed policy updates (`PUT /api/v1/admin/policy`), an `admin` cannot edit `groups.super_admin`.
+   - In DB-managed policy updates (`PUT /api/v1/admin/policy`), an `admin` cannot edit `groups.super_admin` or `groups.admin`.
 5. **Provisioning Lock:**
    - `provisionCaller` only syncs `admin`/`agent`/`user` roles downward when the caller's current stored role is NOT `super_admin`.
 
@@ -117,7 +117,7 @@ All policy-management routes require `manage_roles` (or a dedicated `manage_poli
 
 - `GET /api/v1/admin/policy` — returns `{ source: "db" | "file" | "none", version, policy_raw, policy, updated_by, created_at }`.
 - `POST /api/v1/admin/policy/validate` — parses HuJSON and runs optional `tests` suite (`policy.RunTests`) without persisting.
-- `PUT /api/v1/admin/policy` — validates, enforces `groups.super_admin` immutability for non-`super_admin` callers, stores a new revision row, and atomically swaps `PolicyProvider.Current()`.
+- `PUT /api/v1/admin/policy` — validates, enforces `groups.super_admin` and `groups.admin` immutability for non-`super_admin` callers, stores a new revision row, and atomically swaps `PolicyProvider.Current()`.
 - `POST /api/v1/admin/policy/import` — imports the active `--policy-file` (or supplied HuJSON payload) into `policy_revisions` as the initial/next DB revision.
 - `GET /api/v1/admin/policy/revisions` — lists historical revisions (`version`, `updated_by`, `note`, `created_at`).
 - `sharkfin admin policy show|validate|set|import` CLI subcommands mirroring the REST endpoints.

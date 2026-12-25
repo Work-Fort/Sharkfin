@@ -90,12 +90,13 @@ func TestOutsideUsersInChannelRules(t *testing.T) {
 // patterns broad enough to match them.
 func TestOutsideUsersInGroupsAndPatterns(t *testing.T) {
 	const stored = `{
-		"groups": {"admin": ["kazw", "t-ann"], "staff": ["agent-*", "nia", "t*"]},
+		"groups": {"super_admin": ["kazw"], "admin": ["kazw", "t-ann"], "staff": ["agent-*", "nia", "t*"]},
 		"channels": [
 			{"channel": "beta", "read": ["t*", "group:staff"]},
 			{"channel": "*", "manage": ["group:admin"]}
 		]
 	}`
+	// Only a super_admin may drop t-ann from groups.admin.
 	forEachDSN(t, func(t *testing.T, dsn string) {
 		s := startTwoIssuerServer(t, dsn, stored)
 		admin := s.as(s.internal.sign(claimsOf("sub-1", "kazw")))
@@ -120,7 +121,7 @@ func TestOutsideUsersInGroupsAndPatterns(t *testing.T) {
 			return code, body
 		}
 		policyWith := func(member, reader string) string {
-			return `{"groups": {"admin": ["kazw"], "staff": ["nia", "` + member + `"]},
+			return `{"groups": {"super_admin": ["kazw"], "admin": ["kazw"], "staff": ["nia", "` + member + `"]},
 				"channels": [{"channel": "beta", "read": ["group:staff", "` + reader + `"]}]}`
 		}
 		endpoints := map[string]string{
