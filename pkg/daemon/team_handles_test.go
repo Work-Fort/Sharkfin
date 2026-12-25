@@ -390,7 +390,11 @@ func TestTeamHandles_OtherHandlesUntouched(t *testing.T) {
 func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 	e := newTeamEnv(t, coreTeam(agentMember("a", true)))
 	rest := NewRESTHandler(e.store, e.svc.hub, nil)
-	rel := policy.NewDynamicReloader(nil, nil)
+	// An admin may save rules, but not change who is in groups.admin.
+	const base = `{"groups": {"admin": ["root"]}, "channels": []}`
+	basePol, err := policy.Parse([]byte(base))
+	require.NoError(t, err)
+	rel := policy.NewDynamicReloader(basePol, []byte(base))
 	rel.SetTeams(e.dir)
 	rest.SetPolicy(rel)
 	rest.SetTeams(e.dir)
@@ -442,7 +446,7 @@ func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 	require.Contains(t, do("PUT", "/policy", withTeam("fresh")).Body.String(), "not configured")
 
 	// A saved policy whose team is gone still loads.
-	_, err := e.store.SavePolicyRevision(withTeam("deleted"), "test", "")
+	_, err = e.store.SavePolicyRevision(withTeam("deleted"), "test", "")
 	require.NoError(t, err)
 	srv, err := NewServerWithConfig(t.Context(), ServerConfig{
 		Store: e.store, PongTimeout: time.Second, Hive: &e.hive.Config,
