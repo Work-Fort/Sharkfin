@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,18 +38,19 @@ func sortedGroupMembers(pol *policy.Policy, group string) []string {
 	return out
 }
 
-func superAdminGroupChanged(oldPol, newPol *policy.Policy) bool {
-	a := sortedGroupMembers(oldPol, domain.RoleSuperAdmin)
-	b := sortedGroupMembers(newPol, domain.RoleSuperAdmin)
-	if len(a) != len(b) {
-		return true
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return true
+// lockedGroups are the policy groups whose members only a super_admin may
+// change, because membership confers an administrative role.
+var lockedGroups = []string{domain.RoleSuperAdmin, domain.RoleAdmin}
+
+// changedLockedGroup returns the first locked group whose members differ
+// between the two policies, or "" when none do.
+func changedLockedGroup(oldPol, newPol *policy.Policy) string {
+	for _, group := range lockedGroups {
+		if !slices.Equal(sortedGroupMembers(oldPol, group), sortedGroupMembers(newPol, group)) {
+			return group
 		}
 	}
-	return false
+	return ""
 }
 
 // checkSavable refuses rules that a stored policy may still have but a new one
@@ -263,8 +265,8 @@ func (h *RESTHandler) handleAdminSetPolicy(w http.ResponseWriter, r *http.Reques
 		if h.policy != nil {
 			currentPol = h.policy.Current()
 		}
-		if superAdminGroupChanged(currentPol, newPol) {
-			http.Error(w, "forbidden: only super_admin can modify groups.super_admin", http.StatusForbidden)
+		if group := changedLockedGroup(currentPol, newPol); group != "" {
+			http.Error(w, "forbidden: only super_admin can modify groups."+group, http.StatusForbidden)
 			return
 		}
 	}
@@ -334,8 +336,8 @@ func (h *RESTHandler) handleAdminImportPolicy(w http.ResponseWriter, r *http.Req
 		} else if h.policy != nil {
 			basePol = h.policy.Current()
 		}
-		if superAdminGroupChanged(basePol, newPol) {
-			http.Error(w, "forbidden: only super_admin can modify groups.super_admin", http.StatusForbidden)
+		if group := changedLockedGroup(basePol, newPol); group != "" {
+			http.Error(w, "forbidden: only super_admin can modify groups."+group, http.StatusForbidden)
 			return
 		}
 	}
