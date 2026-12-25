@@ -24,7 +24,8 @@ const (
 // Rule gives principals capabilities that no other section of the document
 // grants. Principals are those of channel rules, or "type:user|agent|service":
 // callers whose groups or, without such a group, identity type make them one.
-// Login-token groups and types never give a privileged capability.
+// Login-token groups and types never give a privileged capability, and a rule
+// with one may not name a prefix, directly or as a member of a group.
 type Rule struct {
 	ID           string   `json:"id"`
 	Description  string   `json:"description,omitempty"`
@@ -135,7 +136,7 @@ func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
 		if len(r.Principals) == 0 {
 			out = append(out, issue("empty_principals", where+".principals", "a rule needs principals"))
 		}
-		broad := false
+		broad := "" // the first entry that doesn't name who it is for
 		for _, entry := range r.Principals {
 			if err := checkRulePrincipal(where, entry); err != nil {
 				out = append(out, issue("invalid_pattern", where+".principals", "%s", err))
@@ -145,7 +146,9 @@ func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
 					out = append(out, warning("unknown_group", where+".principals", "group %q has no members here; it matches sign-in groups only", name))
 				}
 			}
-			broad = broad || entry == "*" || strings.HasPrefix(entry, typePrefix)
+			if broad == "" {
+				broad = p.broadEntry(entry)
+			}
 		}
 		if len(r.Capabilities) == 0 {
 			out = append(out, issue("unknown_permission", where+".capabilities", "a rule needs capabilities"))
@@ -154,8 +157,8 @@ func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
 			at := fmt.Sprintf("%s.capabilities[%d]", where, j)
 			found := grantIssues(at, g)
 			out = append(out, found...)
-			if !HasErrors(found) && broad && mayGrantProtected(g.Permission) {
-				out = append(out, issue("privileged_principal", at, "%s is privileged: name who gets it, not \"*\" or a type", g.Permission))
+			if !HasErrors(found) && broad != "" && mayGrantProtected(g.Permission) {
+				out = append(out, issue("privileged_principal", at, "rule %q: %s is privileged: name who gets it, not %s", r.ID, g.Permission, broad))
 			}
 		}
 	}
@@ -184,6 +187,25 @@ func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
 		}
 	}
 	return out
+}
+
+// broadEntry describes an entry that leaves open who it is for: "*", a type, a
+// prefix, or a group with a prefix among its members. Whoever may create
+// accounts could choose a name that a prefix matches, so rules with a
+// privileged capability refuse all of them. It returns "" for other entries.
+func (p *Policy) broadEntry(entry string) string {
+	if name, ok := strings.CutPrefix(entry, groupPrefix); ok {
+		for _, m := range p.Groups[name] {
+			if strings.Contains(m, "*") {
+				return fmt.Sprintf("%q, which has the member %q", entry, m)
+			}
+		}
+		return ""
+	}
+	if strings.Contains(entry, "*") || strings.HasPrefix(entry, typePrefix) {
+		return fmt.Sprintf("%q", entry)
+	}
+	return ""
 }
 
 func checkRulePrincipal(where, entry string) error {

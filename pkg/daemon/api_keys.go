@@ -137,9 +137,10 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		// A key signs in as its principal, so a delegated admin may only make
 		// the first key of an identity that this request creates. In local mode
 		// Flow, a delegated admin, also makes new keys for workers it retries.
-		privileged, perr := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, req.Principal, "")
-		if perr == nil && privileged {
-			http.Error(w, "forbidden: only super_admin can create keys for an administrator", http.StatusForbidden)
+		// The policy may name the principal, or a scope of the key, already.
+		protected, perr := h.firstKeyHoldsProtectedRight(authID, req.Principal, req.Scopes)
+		if perr == nil && protected {
+			http.Error(w, "forbidden: only super_admin can create keys for an administrator or a principal with a protected right", http.StatusForbidden)
 			return
 		}
 		err = perr
@@ -176,6 +177,23 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 	resp.Key = raw
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, apiKeyJSON(resp))
+}
+
+// firstKeyHoldsProtectedRight reports whether the policy already gives a new
+// principal an administrative or protected right by its name, or whether its
+// first key would have a privileged one through the scopes. Channel manage
+// counts for the name only: the policy may give it to every agent-build key.
+func (h *RESTHandler) firstKeyHoldsProtectedRight(authID, username string, scopes []string) (bool, error) {
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, username, "")
+	if err != nil || privileged {
+		return privileged, err
+	}
+	pol := h.policy.Current()
+	if pol == nil {
+		return false, nil
+	}
+	return pol.HasProtectedRight(policy.Person{Subject: authID, Username: username}) ||
+		pol.HasPrivilegedRight(policy.Person{Subject: authID, Username: username, Granted: scopes}), nil
 }
 
 // canRekeyLocalWorker reports whether a delegated admin may make a further key

@@ -101,7 +101,8 @@ func (h *RESTHandler) planActivation() (*activationPlan, error) {
 		}
 		pol, err := policy.Parse(raw)
 		if err != nil {
-			return nil, fmt.Errorf("proposed rules: %w", err)
+			// The saved policy has to change first, for example a prefix in groups.admin.
+			return nil, &policySaveError{http.StatusConflict, "the policy can't be activated with the rules for the database roles: " + err.Error()}
 		}
 		plan.raw, plan.pol, report.ProposedRules = raw, h.bind(pol), rules
 	}

@@ -2,9 +2,11 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	"github.com/stretchr/testify/require"
 )
 
@@ -138,6 +140,34 @@ func TestRulesNeverGivePrivilegedToEveryone(t *testing.T) {
 	for _, perm := range []string{"sharkfin:*", "sharkfin:policy:*"} {
 		_, err := Parse([]byte(`{"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["` + perm + `"]}]}`))
 		require.ErrorContains(t, err, "wildcard", perm)
+	}
+}
+
+// Whoever may create accounts could pick a name that a prefix matches.
+func TestRulesNeverGivePrivilegedToPrefixes(t *testing.T) {
+	doc := func(principal, member, perm string) string {
+		return `{"groups": {"g": ["ann", "` + member + `"]}, "sharkfin": [{"id": "x", "principals": ["bob", "` + principal + `"], "capabilities": ["sharkfin:message:send", "` + perm + `"]}]}`
+	}
+	for _, perm := range []string{"*", "manage_roles", "sharkfin:key:admin", "sharkfin:settings:admin", "*:key:admin", "agent_control:hold"} {
+		for name, raw := range map[string]string{"direct": doc("infra-*", "carl", perm), "group": doc("group:g", "infra-*", perm)} {
+			_, issues, err := ParseDraft([]byte(raw))
+			require.NoError(t, err)
+			i := slices.IndexFunc(issues, func(i *policyv1.ValidationIssue) bool { return i.GetCode() == "privileged_principal" })
+			require.GreaterOrEqual(t, i, 0, "%s %s", name, perm)
+			require.Equal(t, "sharkfin[0].capabilities[1]", issues[i].GetPath())
+			require.Contains(t, issues[i].GetMessage(), `rule "x"`)
+			require.Contains(t, issues[i].GetMessage(), "infra-*")
+			_, err = Parse([]byte(raw))
+			require.ErrorContains(t, err, `rule "x"`, "a refused start must name the rule")
+		}
+		_, err := Parse([]byte(doc("group:g", "carl", perm)))
+		require.NoError(t, err, "exact members: %s", perm)
+		_, err = Parse([]byte(doc("dave", "infra-*", perm)))
+		require.NoError(t, err, "a group the rule doesn't name: %s", perm)
+	}
+	for _, raw := range []string{doc("local-worker-*", "carl", "sharkfin:channel:join"), doc("group:g", "local-worker-*", "sharkfin:channel:join")} {
+		_, err := Parse([]byte(raw))
+		require.NoError(t, err, "ordinary rules")
 	}
 }
 
