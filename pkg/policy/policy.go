@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	"github.com/google/uuid"
 	"github.com/tailscale/hujson"
 
@@ -29,6 +30,10 @@ type Policy struct {
 	Prompts        *PromptRule         `json:"prompts,omitempty"`
 	DMs            []DMRule            `json:"dms,omitempty"`
 	Directory      *DirectoryRule      `json:"directory,omitempty"`
+	// Rules and Tests are those of the shared contract (workfort.policy.v1).
+	// Rules decide only once a super admin activated them.
+	Rules []Rule          `json:"sharkfin,omitempty"`
+	Tests []AssertionTest `json:"sharkfin_tests,omitempty"`
 
 	teams   TeamMatcher
 	denyAll bool
@@ -80,6 +85,9 @@ func (p *Policy) TeamRefs() []string {
 	}
 	if p.Directory != nil {
 		lists = append(lists, p.Directory.Read)
+	}
+	for _, r := range p.Rules {
+		lists = append(lists, r.Principals)
 	}
 	var out []string
 	for _, list := range lists {
@@ -136,6 +144,27 @@ type ChannelRule struct {
 // Unknown top-level keys (such as configuration sections for other services)
 // are ignored, while groups and channels are decoded strictly.
 func Parse(data []byte) (*Policy, error) {
+	p, issues, err := ParseDraft(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := firstError(issues); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// ParseDraft is Parse that returns what is wrong with the rules and tests of
+// the shared contract as issues, so that a caller can still inspect them.
+func ParseDraft(data []byte) (*Policy, []*policyv1.ValidationIssue, error) {
+	p, err := parseDocument(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, p.ruleIssues(), nil
+}
+
+func parseDocument(data []byte) (*Policy, error) {
 	std, err := hujson.Standardize(data)
 	if err != nil {
 		return nil, fmt.Errorf("standardize hujson: %w", err)
@@ -243,6 +272,15 @@ func Parse(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("decode policy directory: %w", err)
 		}
 		p.Directory = &rule
+	}
+	for key, dst := range map[string]any{keyRules: &p.Rules, keyTests: &p.Tests} {
+		if raw, ok := top[key]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			sDec := json.NewDecoder(bytes.NewReader(raw))
+			sDec.DisallowUnknownFields()
+			if err := sDec.Decode(dst); err != nil {
+				return nil, fmt.Errorf("decode policy %s: %w", key, err)
+			}
+		}
 	}
 	if err := p.validatePrincipals(); err != nil {
 		return nil, err
@@ -576,7 +614,8 @@ func (p *Policy) IsSuperAdmin(caller Person) bool {
 
 // HasProtectedRight reports whether the caller holds any right that login-token
 // groups can't give: the super_admin or admin group, share or manage on any
-// channel, wake subscribing or calling, or resolving prompts.
+// channel, wake subscribing or calling, resolving prompts, or a privileged
+// capability from a rule.
 func (p *Policy) HasProtectedRight(caller Person) bool {
 	if p == nil {
 		return false
@@ -587,6 +626,11 @@ func (p *Policy) HasProtectedRight(caller Person) bool {
 	}
 	for _, r := range p.Channels {
 		if p.matchesPrincipal(slices.Concat(r.Share, r.Manage), caller.Subject, caller.Username, groups) {
+			return true
+		}
+	}
+	for i := range Capabilities {
+		if c := &Capabilities[i]; c.Privileged && len(p.ruleSources(Subject{Person: caller}, c, nil, true)) > 0 {
 			return true
 		}
 	}

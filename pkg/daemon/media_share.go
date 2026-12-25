@@ -69,7 +69,7 @@ func canShareMedia(store domain.Store, polRel *policy.Reloader, caller auth.Iden
 	if polRel != nil && polRel.Current() != nil {
 		return checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "share"), nil
 	}
-	return store.HasPermission(username, permShareMedia)
+	return authorizer{store, polRel}.Has(username, permShareMedia)
 }
 
 func (m *MediaService) shareView(r *http.Request, l *domain.MediaShareLink) *sharkfinv1.AttachmentShareLink {

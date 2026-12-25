@@ -76,7 +76,7 @@ func executeChannelCreate(
 		}
 		var team *domain.Team
 		if teamSlug = strings.TrimSpace(teamSlug); teamSlug != "" {
-			if err := requireSetChannelTeam(store, creator.Username); err != nil {
+			if err := requireSetChannelTeam(store, polRel, creator.Username); err != nil {
 				return nil, err
 			}
 			var err error
@@ -169,7 +169,7 @@ func executeChannelCreate(
 			return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check parent membership: %v", mErr)}
 		}
 		if !isMember {
-			hasAdmin, _ := store.HasPermission(creator.Username, "manage_roles")
+			hasAdmin, _ := authorizer{store, polRel}.Has(creator.Username, "manage_roles")
 			if !hasAdmin {
 				return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied: not a member of parent channel"}
 			}

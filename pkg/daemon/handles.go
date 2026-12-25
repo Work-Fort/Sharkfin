@@ -85,7 +85,7 @@ func (s *handleService) isAdmin(caller auth.Identity, username string) bool {
 	if auth.IsStoredSuperAdmin(s.store, caller.ID, username) {
 		return true
 	}
-	ok, err := s.store.HasPermission(username, "manage_roles")
+	ok, err := authorizer{s.store, s.policy}.Has(username, "manage_roles")
 	return err == nil && ok
 }
 

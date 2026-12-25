@@ -9,6 +9,7 @@ import (
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 	"github.com/Work-Fort/sharkfin/pkg/seqrewrite"
 )
 
@@ -46,11 +47,11 @@ func (h *RESTHandler) handleAdminSeqMap(w http.ResponseWriter, r *http.Request) 
 
 func (h *RESTHandler) handleAdminRewriteRefs(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	actor := h.requireManageRoles(w, r)
+	actor := h.requireManageRoles(w, r, policy.CapSeqRewrite)
 	if actor == nil {
 		return
 	}
-	if status, err := requireSuperAdmin(h.store, actor.Username, "rewrite message references"); err != nil {
+	if status, err := requireSuperAdmin(authorizer{h.store, h.policy}, actor.Username, policy.CapSeqRewrite, "rewrite message references"); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}

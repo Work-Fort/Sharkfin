@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+package policy
+
+import (
+	"path"
+	"slices"
+	"strings"
+)
+
+// Canonical capability names (workfort.policy.v1).
+const (
+	CapMessageSend       = "sharkfin:message:send"
+	CapChannelCreate     = "sharkfin:channel:create"
+	CapChannelJoin       = "sharkfin:channel:join"
+	CapChannelInvite     = "sharkfin:channel:invite"
+	CapChannelRead       = "sharkfin:channel:read"
+	CapChannelWrite      = "sharkfin:channel:write"
+	CapChannelList       = "sharkfin:channel:list"
+	CapChannelManage     = "sharkfin:channel:manage"
+	CapChannelShare      = "sharkfin:channel:share"
+	CapChannelRename     = "sharkfin:channel:rename"
+	CapChannelArchive    = "sharkfin:channel:archive"
+	CapChannelMove       = "sharkfin:channel:move"
+	CapChannelVisibility = "sharkfin:channel:visibility"
+	CapChannelTeam       = "sharkfin:channel:team"
+	CapChannelDefault    = "sharkfin:channel:default"
+	CapDMOpen            = "sharkfin:dm:open"
+	CapDMList            = "sharkfin:dm:list"
+	CapDMSend            = "sharkfin:dm:send"
+	CapDirectoryRead     = "sharkfin:directory:read"
+	CapPresenceRead      = "sharkfin:presence:read"
+	CapMediaUpload       = "sharkfin:media:upload"
+	CapHandleClaim       = "sharkfin:handle:claim"
+	CapPolicyDelegate    = "sharkfin:policy:delegate"
+	CapPolicyAdmin       = "sharkfin:policy:admin"
+	CapRoleManage        = "sharkfin:role:manage"
+	CapKeyAdmin          = "sharkfin:key:admin"
+	CapSettingsAdmin     = "sharkfin:settings:admin"
+	CapSeqRewrite        = "sharkfin:seq:rewrite"
+	CapPromptResolve     = "sharkfin:prompt:resolve"
+	CapWakeSubscribe     = "sharkfin:wake:subscribe"
+	CapWakeTrigger       = "sharkfin:wake:trigger"
+	CapAgentHold         = "sharkfin:agent_control:hold"
+	CapAgentRelease      = "sharkfin:agent_control:release"
+)
+
+// Scope keys.
+const (
+	ScopeChannel = "channel"
+	ScopeHandle  = "handle"
+	ScopeTo      = "to"
+)
+
+// Sections of the document other than "sharkfin" that grant a capability.
+const (
+	sectionChannels = "channels"
+	sectionHandles  = "handles"
+	sectionDMs      = "dms"
+	sectionWake     = "wake"
+	sectionPrompts  = "prompts"
+)
+
+// Capability describes one permission.
+type Capability struct {
+	Name, Label, Description, Category string
+	// Aliases are the names of the database role permissions it replaces.
+	Aliases []string
+	// Privileged: only a super admin may change who holds it.
+	Privileged bool
+	// ExplicitOnly: no wildcard and no super-admin group grants it.
+	ExplicitOnly bool
+	ScopeKey     string
+	// section is the document section that grants it; "" is "sharkfin".
+	section string
+}
+
+// Capabilities lists every permission of Sharkfin.
+var Capabilities = []Capability{
+	{Name: CapMessageSend, Label: "Send messages", Description: "Send messages and reactions, ask and answer questions. The channel must also be writable.", Category: "Chat", Aliases: []string{"send_message"}},
+	{Name: CapChannelRead, Label: "Read channels", Description: "Read messages. The channel must allow it too, and private channels are always for members only.", Category: "Chat", Aliases: []string{"history", "unread_messages", "unread_counts", "mark_read"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelWrite, Label: "Write in channels", Description: "Post in the channel. Private channels are always for members only.", Category: "Chat", ScopeKey: ScopeChannel, section: sectionChannels},
+	{Name: CapChannelList, Label: "List channels", Description: "See the channels one may read. Private channels are shown to members only.", Category: "Chat", Aliases: []string{"channel_list"}},
+	{Name: CapChannelCreate, Label: "Create channels", Description: "Create channels and sub-channels whose names one may manage.", Category: "Chat", Aliases: []string{"create_channel"}},
+	{Name: CapChannelJoin, Label: "Join channels", Description: "Join public channels.", Category: "Chat", Aliases: []string{"join_channel"}},
+	{Name: CapChannelInvite, Label: "Invite to channels", Description: "Add others to a channel.", Category: "Chat", Aliases: []string{"invite_channel"}},
+	{Name: CapDMOpen, Label: "Open direct messages", Description: "Open direct messages. The direct message rules decide with whom.", Category: "Chat", Aliases: []string{"dm_open"}},
+	{Name: CapDMList, Label: "List direct messages", Description: "List one's own direct messages.", Category: "Chat", Aliases: []string{"dm_list"}},
+	{Name: CapDMSend, Label: "Message a person", Description: "Send direct messages to the named people. Teammates always may.", Category: "Chat", ScopeKey: ScopeTo, section: sectionDMs},
+	{Name: CapDirectoryRead, Label: "See people", Description: "List users and agents. The directory setting decides who sees everyone.", Category: "Chat", Aliases: []string{"user_list"}},
+	{Name: CapPresenceRead, Label: "See presence", Description: "See who is online.", Category: "Chat"},
+	{Name: CapMediaUpload, Label: "Upload files", Description: "Attach files to messages.", Category: "Chat", Aliases: []string{"upload_media"}},
+	{Name: CapHandleClaim, Label: "Claim a handle", Description: "Become the holder of a role handle such as @sharkfin.", Category: "Chat", ScopeKey: ScopeHandle, section: sectionHandles},
+
+	{Name: CapChannelManage, Label: "Manage a channel", Description: "Needed on the channel for every channel management permission. Also allows public links to its files.", Category: "Channels", ScopeKey: ScopeChannel, section: sectionChannels},
+	{Name: CapChannelRename, Label: "Rename channels", Description: "Rename a channel one manages, and change its aliases and display name.", Category: "Channels", Aliases: []string{"rename_channel"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelArchive, Label: "Archive channels", Description: "Archive and unarchive a channel one manages.", Category: "Channels", Aliases: []string{"archive_channel"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelMove, Label: "Move channels", Description: "Put a channel one manages under another, or at the top level.", Category: "Channels", Aliases: []string{"move_channel"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelVisibility, Label: "Change channel visibility", Description: "Make a public channel private. Making a private channel public needs policy administration.", Category: "Channels", Aliases: []string{"change_channel_visibility"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelTeam, Label: "Set a channel's team", Description: "Group a public channel under a team. A private channel needs policy administration.", Category: "Channels", Aliases: []string{"set_channel_team"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelDefault, Label: "Set default channels", Description: "Choose the public channels new users join. A private channel needs policy administration.", Category: "Channels", Aliases: []string{"set_default_channel"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelShare, Label: "Share files publicly", Description: "Make links to a channel's files that work without signing in.", Category: "Channels", Aliases: []string{"share_media"}, Privileged: true, ScopeKey: ScopeChannel, section: sectionChannels},
+
+	{Name: CapPolicyDelegate, Label: "Make routine policy changes", Description: "Delegated administration: routine changes to groups and rules, and administration of ordinary accounts.", Category: "Administration", Aliases: []string{"manage_roles"}, Privileged: true},
+	{Name: CapPolicyAdmin, Label: "Administer the policy", Description: "Make any policy change, roll back, and activate the policy.", Category: "Administration", Privileged: true},
+	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Privileged: true},
+	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys for anyone, with any scope.", Category: "Administration", Privileged: true},
+	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Privileged: true},
+	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Privileged: true},
+	{Name: CapPromptResolve, Label: "Resolve questions of others", Description: "Close questions that someone else asked.", Category: "Automation", Privileged: true, section: sectionPrompts},
+	{Name: CapWakeSubscribe, Label: "Read the wake stream", Description: "Receive the events that wake offline agents.", Category: "Automation", Privileged: true, section: sectionWake},
+	{Name: CapWakeTrigger, Label: "Wake agents", Description: "Wake offline agents by mentioning or messaging them. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, section: sectionWake},
+	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Privileged: true},
+	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Privileged: true},
+}
+
+var capabilityByName = func() map[string]*Capability {
+	m := map[string]*Capability{}
+	for i := range Capabilities {
+		c := &Capabilities[i]
+		m[c.Name] = c
+		for _, a := range c.Aliases {
+			m[a] = c
+		}
+	}
+	return m
+}()
+
+// FindCapability looks a capability up by its canonical name or an alias.
+func FindCapability(name string) *Capability { return capabilityByName[name] }
+
+func splitPermission(p string) (service, resource, action string, ok bool) {
+	parts := strings.Split(p, ":")
+	if len(parts) != 3 || slices.Contains(parts, "") {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], parts[2], true
+}
+
+// grantMatches reports whether a granted permission, which may be an alias or
+// a wildcard, gives the capability.
+func grantMatches(granted string, c *Capability) bool {
+	if g := FindCapability(granted); g != nil {
+		return g == c
+	}
+	if c.ExplicitOnly {
+		return false
+	}
+	if granted == "*" {
+		return true
+	}
+	gs, gr, ga, ok := splitPermission(granted)
+	s, r, a, _ := splitPermission(c.Name)
+	if !ok || ga != a || (gs != "*" && gs != s) {
+		return false
+	}
+	if gr == "*" {
+		return !c.Privileged
+	}
+	return gr == r
+}
+
+// mayGrantProtected reports whether a granted permission is or could be read as
+// a privileged one. It is wider than grantMatches: it also holds for wildcards
+// that the contract refuses, such as "sharkfin:*", and for unknown names.
+func mayGrantProtected(granted string) bool {
+	if c := FindCapability(granted); c != nil {
+		return c.Privileged
+	}
+	if !strings.Contains(granted, "*") {
+		return true
+	}
+	parts := strings.Split(granted, ":")
+	for i := range Capabilities {
+		c := &Capabilities[i]
+		if !c.Privileged {
+			continue
+		}
+		want := strings.Split(c.Name, ":")
+		match := len(parts) <= len(want)
+		for j := 0; match && j < len(parts); j++ {
+			ok, err := path.Match(parts[j], want[j])
+			match = err != nil || ok
+		}
+		if match && (len(parts) == len(want) || parts[len(parts)-1] == "*") {
+			return true
+		}
+	}
+	return false
+}

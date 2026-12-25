@@ -36,7 +36,7 @@ func executeChannelVisibility(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "public is required (true or false)"}
 	}
 
-	ok, err := store.HasPermission(username, permChangeChannelVisibility)
+	ok, err := authorizer{store, polRel}.Has(username, permChangeChannelVisibility)
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -53,6 +53,9 @@ func executeChannelVisibility(
 	}
 	if ch.Type != "channel" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "cannot change the visibility of a direct message"}
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, permChangeChannelVisibility, ch); err != nil {
+		return nil, err
 	}
 	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
 		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}

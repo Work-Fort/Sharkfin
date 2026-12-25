@@ -13,14 +13,15 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// requireSuperAdmin refuses a caller whose stored role is not super_admin.
-// manage_roles alone makes a delegated admin, who may not do these actions.
-func requireSuperAdmin(store domain.Store, username, action string) (int, error) {
-	actor, err := store.GetIdentityByUsername(username)
+// requireSuperAdmin refuses a caller without a protected capability: until the
+// policy's rules decide, everyone but a stored super_admin. manage_roles alone
+// makes a delegated admin, who may not do these actions.
+func requireSuperAdmin(az authorizer, username, capability, action string) (int, error) {
+	ok, err := az.Has(username, capability)
 	if err != nil {
-		return http.StatusInternalServerError, fmt.Errorf("get actor identity: %w", err)
+		return http.StatusInternalServerError, fmt.Errorf("check permission: %w", err)
 	}
-	if actor.Role != domain.RoleSuperAdmin {
+	if !ok {
 		return http.StatusForbidden, errors.New("forbidden: only super_admin can " + action)
 	}
 	return 0, nil
@@ -56,6 +57,9 @@ func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, p
 				if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
 					return true, nil
 				}
+			}
+			if pol.IsAdmin(policy.Person{Subject: subject, Username: username}) {
+				return true, nil
 			}
 		}
 	}

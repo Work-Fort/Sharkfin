@@ -125,7 +125,7 @@ func (h *RESTHandler) callerIdentity(w http.ResponseWriter, r *http.Request) (au
 // permissions. Otherwise it writes the error response, naming the first one.
 func (h *RESTHandler) requirePermission(w http.ResponseWriter, identity *domain.Identity, permissions ...string) bool {
 	for _, perm := range permissions {
-		ok, err := h.store.HasPermission(identity.Username, perm)
+		ok, err := authorizer{h.store, h.policy}.Has(identity.Username, perm)
 		if err != nil {
 			log.Error("rest: check permission", "permission", perm, "err", err)
 			http.Error(w, "permission check failed", http.StatusInternalServerError)
@@ -432,7 +432,7 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		allowed = ch.Public || notify.Member
 		if !allowed {
-			ok, err := h.store.HasPermission(identity.Username, "rename_channel")
+			ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "rename_channel")
 			if err != nil {
 				log.Error("rest: get channel permission", "err", err)
 				http.Error(w, "get channel failed", http.StatusInternalServerError)
@@ -1148,7 +1148,7 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	if identity == nil {
 		return
 	}
-	ok, err := h.store.HasPermission(identity.Username, "mark_read")
+	ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "mark_read")
 	if err != nil || !ok {
 		http.Error(w, "permission denied: mark_read", http.StatusForbidden)
 		return
@@ -1328,7 +1328,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 	if identity == nil {
 		return
 	}
-	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "manage_roles")
 	if err != nil || !ok {
 		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
 		return
@@ -1346,7 +1346,7 @@ func (h *RESTHandler) handleAdminGetSettings(w http.ResponseWriter, r *http.Requ
 
 func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
-	identity := h.requireManageRoles(w, r)
+	identity := h.requireManageRoles(w, r, policy.CapSettingsAdmin)
 	if identity == nil {
 		return
 	}
@@ -1361,7 +1361,7 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var err error
-	req.Value, err = executeSetSetting(h.store, h.hub, identity.Username, req.Key, req.Value)
+	req.Value, err = executeSetSetting(h.store, h.hub, h.policy, identity.Username, req.Key, req.Value)
 	if errors.Is(err, errSettingStore) {
 		log.Error("rest: set setting", "key", req.Key, "err", err)
 		http.Error(w, "set setting failed", http.StatusInternalServerError)
@@ -1378,12 +1378,17 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetServerSettingResponse{Key: req.Key, Value: req.Value})
 }
 
-func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request) *domain.Identity {
+// requireManageRoles returns the caller if it is an administrator: a delegated
+// one, or one that holds any of the given protected capabilities.
+func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request, or ...string) *domain.Identity {
 	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return nil
 	}
-	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "manage_roles")
+	for i := 0; err == nil && !ok && i < len(or); i++ {
+		ok, err = authorizer{h.store, h.policy}.Has(identity.Username, or[i])
+	}
 	if err != nil || !ok {
 		http.Error(w, "permission denied: manage_roles", http.StatusForbidden)
 		return nil
@@ -1432,6 +1437,10 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	actor := h.requireManageRoles(w, r)
 	if actor == nil {
+		return
+	}
+	if err := (authorizer{h.store, h.policy}).rolesWritable(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	targetUsername := strings.TrimSpace(r.PathValue("username"))

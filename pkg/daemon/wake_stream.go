@@ -76,7 +76,7 @@ func (h *RESTHandler) canSubscribeWake(caller auth.Identity, identity *domain.Id
 		who.Username = identity.Username
 		return pol.CanSubscribeWake(who)
 	}
-	ok, err := h.store.HasPermission(identity.Username, "manage_roles")
+	ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "manage_roles")
 	return err == nil && ok
 }
 

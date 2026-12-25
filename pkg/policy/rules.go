@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+package policy
+
+import (
+	"encoding/json"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
+)
+
+// Keys of the document that hold the rules and the assertion tests of the
+// shared contract. Files shared between services may have a "tests" of their
+// own, so Sharkfin's have its name.
+const (
+	keyRules = "sharkfin"
+	keyTests = "sharkfin_tests"
+)
+
+// Rule gives principals capabilities that no other section of the document
+// grants. Principals are those of channel rules, or "type:user|agent|service":
+// callers whose groups or, without such a group, identity type make them one.
+// Login-token groups and types never give a privileged capability.
+type Rule struct {
+	ID           string   `json:"id"`
+	Description  string   `json:"description,omitempty"`
+	Principals   []string `json:"principals"`
+	Capabilities []Grant  `json:"capabilities"`
+}
+
+// Grant is a permission, limited to channels when it has a scope. In the
+// document an unscoped one is just its name.
+type Grant struct {
+	Permission string
+	Scope      map[string]string
+}
+
+type grantJSON struct {
+	Permission string            `json:"permission"`
+	Scope      map[string]string `json:"scope,omitempty"`
+}
+
+func (g Grant) MarshalJSON() ([]byte, error) {
+	if len(g.Scope) == 0 {
+		return json.Marshal(g.Permission)
+	}
+	return json.Marshal(grantJSON(g))
+}
+
+func (g *Grant) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		g.Scope = nil
+		return json.Unmarshal(b, &g.Permission)
+	}
+	var v grantJSON
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*g = Grant(v)
+	return nil
+}
+
+func (g Grant) proto() *policyv1.Grant {
+	return &policyv1.Grant{Permission: g.Permission, Scope: g.Scope}
+}
+
+// AssertionTest says what a principal must and must not be allowed to do.
+type AssertionTest struct {
+	Name      string            `json:"name"`
+	Principal string            `json:"principal"`
+	Resource  map[string]string `json:"resource,omitempty"`
+	Allow     []string          `json:"allow,omitempty"`
+	Deny      []string          `json:"deny,omitempty"`
+}
+
+// Subject is a caller together with its kind (user, agent or service).
+type Subject struct {
+	Person
+	Kind string
+}
+
+// ChannelInfo is what decisions need to know of a channel.
+type ChannelInfo struct {
+	UUID, Name string
+	Public     bool
+}
+
+func issue(code, where, format string, args ...any) *policyv1.ValidationIssue {
+	return &policyv1.ValidationIssue{Severity: "error", Code: code, Path: where, Message: fmt.Sprintf(format, args...)}
+}
+
+func warning(code, where, format string, args ...any) *policyv1.ValidationIssue {
+	i := issue(code, where, format, args...)
+	i.Severity = "warning"
+	return i
+}
+
+// HasErrors reports whether any issue is more than a warning.
+func HasErrors(issues []*policyv1.ValidationIssue) bool {
+	return slices.ContainsFunc(issues, func(i *policyv1.ValidationIssue) bool { return i.GetSeverity() == "error" })
+}
+
+func firstError(issues []*policyv1.ValidationIssue) error {
+	for _, i := range issues {
+		if i.GetSeverity() == "error" {
+			return fmt.Errorf("%s: %s", i.GetPath(), i.GetMessage())
+		}
+	}
+	return nil
+}
+
+var reservedRulePrefixes = []string{sectionChannels + "/", sectionHandles + "/", sectionDMs + "/", sectionWake + "/", sectionPrompts + "/", "public_channels"}
+
+// ruleIssues checks the rules and tests of the shared contract.
+func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
+	var out []*policyv1.ValidationIssue
+	seen := map[string]bool{}
+	for i, r := range p.Rules {
+		where := fmt.Sprintf("%s[%d]", keyRules, i)
+		switch {
+		case strings.TrimSpace(r.ID) == "":
+			out = append(out, issue("invalid_id", where+".id", "a rule needs an id"))
+		case seen[r.ID]:
+			out = append(out, issue("invalid_id", where+".id", "the id %q is used twice", r.ID))
+		case slices.ContainsFunc(reservedRulePrefixes, func(s string) bool { return strings.HasPrefix(r.ID, s) }):
+			out = append(out, issue("invalid_id", where+".id", "the id %q is reserved for another section", r.ID))
+		}
+		seen[r.ID] = true
+		if len(r.Principals) == 0 {
+			out = append(out, issue("empty_principals", where+".principals", "a rule needs principals"))
+		}
+		broad := false
+		for _, entry := range r.Principals {
+			if err := checkRulePrincipal(where, entry); err != nil {
+				out = append(out, issue("invalid_pattern", where+".principals", "%s", err))
+			}
+			if name, ok := strings.CutPrefix(entry, groupPrefix); ok {
+				if _, defined := p.Groups[name]; !defined {
+					out = append(out, warning("unknown_group", where+".principals", "group %q has no members here; it matches sign-in groups only", name))
+				}
+			}
+			broad = broad || entry == "*" || strings.HasPrefix(entry, typePrefix)
+		}
+		if len(r.Capabilities) == 0 {
+			out = append(out, issue("unknown_permission", where+".capabilities", "a rule needs capabilities"))
+		}
+		for j, g := range r.Capabilities {
+			at := fmt.Sprintf("%s.capabilities[%d]", where, j)
+			found := grantIssues(at, g)
+			out = append(out, found...)
+			if !HasErrors(found) && broad && mayGrantProtected(g.Permission) {
+				out = append(out, issue("privileged_principal", at, "%s is privileged: name who gets it, not \"*\" or a type", g.Permission))
+			}
+		}
+	}
+	names := map[string]bool{}
+	for i, t := range p.Tests {
+		where := fmt.Sprintf("%s[%d]", keyTests, i)
+		if strings.TrimSpace(t.Name) == "" || names[t.Name] {
+			out = append(out, issue("invalid_test", where+".name", "a test needs a name of its own"))
+		}
+		names[t.Name] = true
+		if t.Principal == "" || strings.ContainsAny(t.Principal, "*:") && !strings.HasPrefix(t.Principal, "mtls:") {
+			out = append(out, issue("invalid_test", where+".principal", "a test needs one user or agent name"))
+		}
+		if len(t.Allow)+len(t.Deny) == 0 {
+			out = append(out, issue("invalid_test", where, "a test needs allow or deny"))
+		}
+		for _, perm := range slices.Concat(t.Allow, t.Deny) {
+			if FindCapability(perm) == nil {
+				out = append(out, issue("unknown_permission", where, "unknown permission %q", perm))
+			}
+		}
+		for key := range t.Resource {
+			if !slices.Contains([]string{ScopeChannel, ScopeHandle, ScopeTo}, key) {
+				out = append(out, issue("unknown_scope_key", where+".resource", "unknown scope key %q", key))
+			}
+		}
+	}
+	return out
+}
+
+func checkRulePrincipal(where, entry string) error {
+	if strings.TrimSpace(entry) == "" || strings.ContainsAny(entry, " \t\r\n") {
+		return fmt.Errorf("%s: invalid principal %q", where, entry)
+	}
+	if kind, ok := strings.CutPrefix(entry, typePrefix); ok {
+		if domain.ValidateIdentityType(kind) != nil {
+			return fmt.Errorf("%s: invalid principal %q: want type:user, type:agent or type:service", where, entry)
+		}
+		return nil
+	}
+	if err := checkTeamEntry(where, entry); err != nil {
+		return err
+	}
+	if entry == "*" || !strings.Contains(entry, "*") {
+		return nil
+	}
+	if _, ok := principalPrefix(entry); !ok || strings.HasPrefix(entry, groupPrefix) {
+		return fmt.Errorf("%s: invalid principal %q: only \"*\" or a single trailing \"*\" is allowed", where, entry)
+	}
+	return nil
+}
+
+func grantIssues(at string, g Grant) []*policyv1.ValidationIssue {
+	c := FindCapability(g.Permission)
+	if c == nil {
+		if g.Permission == "*" {
+			if len(g.Scope) > 0 {
+				return []*policyv1.ValidationIssue{issue("privileged_scoped", at, "\"*\" can't have a scope")}
+			}
+			return nil
+		}
+		if _, _, action, ok := splitPermission(g.Permission); ok && strings.Contains(g.Permission, "*") && !strings.Contains(action, "*") {
+			if !slices.ContainsFunc(Capabilities, func(c Capability) bool { return grantMatches(g.Permission, &c) }) {
+				return []*policyv1.ValidationIssue{issue("unknown_permission", at, "%q matches no permission", g.Permission)}
+			}
+			if len(g.Scope) > 0 {
+				return []*policyv1.ValidationIssue{issue("unknown_scope_key", at, "a wildcard can't have a scope here")}
+			}
+			return nil
+		}
+		if strings.Contains(g.Permission, "*") {
+			return []*policyv1.ValidationIssue{issue("invalid_pattern", at, "%q: a wildcard may stand for the service or the resource, not the action", g.Permission)}
+		}
+		return []*policyv1.ValidationIssue{issue("unknown_permission", at, "unknown permission %q", g.Permission)}
+	}
+	var out []*policyv1.ValidationIssue
+	if c.Name != g.Permission {
+		out = append(out, warning("alias", at, "%s is an alias of %s", g.Permission, c.Name))
+	}
+	if c.section != "" {
+		return append(out, issue("wrong_section", at, "%s is granted in the %q section", c.Name, c.section))
+	}
+	for key, value := range g.Scope {
+		switch {
+		case c.ScopeKey == "" && c.Privileged:
+			out = append(out, issue("privileged_scoped", at, "%s is privileged and can't have a scope", c.Name))
+		case key != c.ScopeKey:
+			out = append(out, issue("unknown_scope_key", at, "%s has no scope key %q", c.Name, key))
+		case c.Name == CapChannelRead:
+			out = append(out, issue("wrong_section", at, "which channels one may read is set in the %q section", sectionChannels))
+		default:
+			if _, err := path.Match(value, "probe"); err != nil || value == "" {
+				out = append(out, issue("invalid_pattern", at, "invalid channel pattern %q", value))
+			}
+		}
+	}
+	return out
+}
+
+// WithRules returns a copy of p with other rules.
+func (p *Policy) WithRules(rules []Rule) *Policy {
+	cp := *p
+	cp.Rules = rules
+	return &cp
+}
+
+// matchedPrincipal returns the first entry that names the subject, or "".
+// kinds says whether "type:" entries count.
+func (p *Policy) matchedPrincipal(entries []string, s Subject, groups map[string]struct{}, kinds bool) string {
+	for _, entry := range entries {
+		if kind, ok := strings.CutPrefix(entry, typePrefix); ok {
+			if kinds && s.Kind != "" && kind == s.Kind {
+				return entry
+			}
+			continue
+		}
+		if p.matchesPrincipal([]string{entry}, s.Subject, s.Username, groups) {
+			return entry
+		}
+	}
+	return ""
+}
+
+// ruleSources returns the rules that give the subject a capability: on a
+// channel, or on any when anywhere is set. With neither, scoped grants don't
+// count.
+func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere bool) []*policyv1.GrantSource {
+	if p == nil {
+		return nil
+	}
+	groups := p.ordinaryGroups(s.Person)
+	if c.Privileged {
+		groups = p.protectedGroups(s.Person)
+	}
+	var out []*policyv1.GrantSource
+	for _, r := range p.Rules {
+		who := p.matchedPrincipal(r.Principals, s, groups, !c.Privileged)
+		if who == "" || (who == "*" && c.Privileged) {
+			continue
+		}
+		for _, g := range r.Capabilities {
+			if !grantMatches(g.Permission, c) {
+				continue
+			}
+			if pattern, scoped := g.Scope[ScopeChannel]; scoped && !anywhere && pattern != "*" &&
+				(ch == nil || !ruleMatchesChannel(pattern, ch.UUID, ch.Name)) {
+				continue
+			}
+			out = append(out, &policyv1.GrantSource{Kind: "rule", Rule: r.ID, MatchedPrincipal: who, Grant: g.proto()})
+		}
+	}
+	return out
+}
+
+// Holds reports whether the subject has a capability that the "sharkfin"
+// section grants: on ch, or anywhere when ch is nil. It does not look at the
+// other sections, so channel:read here still needs a readable channel.
+func (p *Policy) Holds(s Subject, capability string, ch *ChannelInfo) bool {
+	c := FindCapability(capability)
+	if p == nil || c == nil {
+		return false
+	}
+	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
+		return true
+	}
+	return len(p.ruleSources(s, c, ch, ch == nil)) > 0
+}
+
+// IsAdmin reports whether the subject is an administrator of either tier.
+func (p *Policy) IsAdmin(who Person) bool {
+	if p == nil {
+		return false
+	}
+	if _, ok := p.protectedGroups(who)[domain.RoleAdmin]; ok {
+		return true
+	}
+	s := Subject{Person: who}
+	return p.Holds(s, CapPolicyAdmin, nil) || p.Holds(s, CapPolicyDelegate, nil)
+}
+
+// RolePermissions are the database permissions of one role, and who holds a
+// custom one.
+type RolePermissions struct {
+	Role        string
+	Permissions []string
+	Holders     []string
+}
+
+// RulesFromRoles returns the rules that give everyone what the database roles
+// give them. The admin role becomes a rule for the policy's admin group.
+// Privileged permissions of other roles are left out, because only a named
+// principal may hold those; the activation report lists who has them.
+func RulesFromRoles(roles []RolePermissions) []Rule {
+	principals := map[string][]string{
+		domain.RoleAdmin: {groupPrefix + domain.RoleAdmin},
+		domain.RoleUser:  {typePrefix + domain.IdentityTypeUser},
+		domain.RoleAgent: {typePrefix + domain.IdentityTypeAgent},
+		domain.RoleBot:   {typePrefix + domain.IdentityTypeService},
+	}
+	var out []Rule
+	for _, role := range roles {
+		if role.Role == domain.RoleSuperAdmin {
+			continue // the group holds everything
+		}
+		who, builtIn := principals[role.Role]
+		if !builtIn {
+			who = slices.Clone(role.Holders)
+		}
+		r := Rule{ID: "role-" + role.Role, Description: "From the database role " + role.Role, Principals: who}
+		for i := range Capabilities {
+			c := &Capabilities[i]
+			if c.section != "" || (c.Privileged && role.Role != domain.RoleAdmin) || !slices.Contains(role.Permissions, LegacyPermission(c.Name)) {
+				continue
+			}
+			r.Capabilities = append(r.Capabilities, Grant{Permission: c.Name})
+		}
+		if len(who) > 0 && len(r.Capabilities) > 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// LegacyPermission returns the database permission that decides about a
+// capability until the policy is activated, or "" when the super_admin role or
+// another section does.
+func LegacyPermission(capability string) string {
+	c := FindCapability(capability)
+	switch {
+	case c == nil:
+		return ""
+	case c.Name == CapPresenceRead:
+		return "user_list"
+	case len(c.Aliases) == 0:
+		return ""
+	}
+	return c.Aliases[0]
+}
