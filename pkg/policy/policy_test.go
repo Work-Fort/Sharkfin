@@ -43,27 +43,27 @@ func TestParseHuJSONAndACLs(t *testing.T) {
 	require.NoError(t, err)
 
 	// Admin by username or subject
-	require.True(t, pol.CanChannel("", "alice", nil, "secret-room", "manage"))
-	require.True(t, pol.CanChannel("sub-admin", "", nil, "secret-room", "write"))
-	require.Equal(t, "admin", pol.ResolvedRole("", "alice", nil, "user"))
+	require.True(t, pol.CanChannel(Person{Username: "alice"}, "secret-room", "manage"))
+	require.True(t, pol.CanChannel(Person{Subject: "sub-admin"}, "secret-room", "write"))
+	require.Equal(t, "admin", pol.ResolvedRole(Person{Username: "alice"}, "user"))
 
 	// Agent operations by policy group
-	require.True(t, pol.CanChannel("", "agent-example", nil, "agent-foo", "read"))
-	require.True(t, pol.CanChannel("", "agent-example", nil, "agent-foo", "write"))
-	require.False(t, pol.CanChannel("", "agent-example", nil, "agent-foo", "manage"))
-	require.Equal(t, "agent", pol.ResolvedRole("", "agent-example", nil, "agent"))
+	require.True(t, pol.CanChannel(Person{Username: "agent-example"}, "agent-foo", "read"))
+	require.True(t, pol.CanChannel(Person{Username: "agent-example"}, "agent-foo", "write"))
+	require.False(t, pol.CanChannel(Person{Username: "agent-example"}, "agent-foo", "manage"))
+	require.Equal(t, "agent", pol.ResolvedRole(Person{Username: "agent-example"}, "agent"))
 
 	// Untrusted build agent can write to agent-* but cannot read or manage
-	require.False(t, pol.CanChannel("", "agent-builder", nil, "agent-foo", "read"))
-	require.True(t, pol.CanChannel("", "agent-builder", nil, "agent-foo", "write"))
+	require.False(t, pol.CanChannel(Person{Username: "agent-builder"}, "agent-foo", "read"))
+	require.True(t, pol.CanChannel(Person{Username: "agent-builder"}, "agent-foo", "write"))
 
 	// Token-supplied group (e.g. from IdP) works too
-	require.True(t, pol.CanChannel("sub-bob", "bob", []string{"human"}, "general", "write"))
-	require.True(t, pol.CanChannel("sub-carol", "carol", nil, "general", "read"))
-	require.False(t, pol.CanChannel("sub-carol", "carol", nil, "general", "write"))
+	require.True(t, pol.CanChannel(Person{Subject: "sub-bob", Username: "bob", TokenGroups: []string{"human"}}, "general", "write"))
+	require.True(t, pol.CanChannel(Person{Subject: "sub-carol", Username: "carol"}, "general", "read"))
+	require.False(t, pol.CanChannel(Person{Subject: "sub-carol", Username: "carol"}, "general", "write"))
 
 	// Default deny on unmatched channel
-	require.False(t, pol.CanChannel("sub-bob", "bob", []string{"human"}, "private-ops", "read"))
+	require.False(t, pol.CanChannel(Person{Subject: "sub-bob", Username: "bob", TokenGroups: []string{"human"}}, "private-ops", "read"))
 }
 
 func TestParseIgnoresUnknownTopLevelKeys(t *testing.T) {
@@ -89,8 +89,8 @@ func TestParseIgnoresUnknownTopLevelKeys(t *testing.T) {
 
 	pol, err := Parse(raw)
 	require.NoError(t, err)
-	require.True(t, pol.CanChannel("", "alice", nil, "general", "write"))
-	require.False(t, pol.CanChannel("", "bob", nil, "general", "read"))
+	require.True(t, pol.CanChannel(Person{Username: "alice"}, "general", "write"))
+	require.False(t, pol.CanChannel(Person{Username: "bob"}, "general", "read"))
 }
 
 func TestParseValidationErrors(t *testing.T) {
@@ -132,13 +132,13 @@ func TestReloaderHotSwapAndInvalidRetention(t *testing.T) {
 	require.NoError(t, err)
 	defer rel.Close()
 
-	require.True(t, rel.Current().CanChannel("", "alice", nil, "general", "write"))
-	require.False(t, rel.Current().CanChannel("", "bob", nil, "general", "read"))
+	require.True(t, rel.Current().CanChannel(Person{Username: "alice"}, "general", "write"))
+	require.False(t, rel.Current().CanChannel(Person{Username: "bob"}, "general", "read"))
 
 	// Write invalid update — previous valid policy must remain active
 	require.NoError(t, os.WriteFile(pPath, []byte(`{not valid`), 0600))
 	require.Error(t, rel.Reload())
-	require.True(t, rel.Current().CanChannel("", "alice", nil, "general", "write"))
+	require.True(t, rel.Current().CanChannel(Person{Username: "alice"}, "general", "write"))
 
 	// Write valid v2 and verify automatic hot-reload
 	v2 := []byte(`{
@@ -147,7 +147,7 @@ func TestReloaderHotSwapAndInvalidRetention(t *testing.T) {
 	}`)
 	require.NoError(t, os.WriteFile(pPath, v2, 0600))
 	require.Eventually(t, func() bool {
-		return rel.Current().CanChannel("", "bob", nil, "general", "read")
+		return rel.Current().CanChannel(Person{Username: "bob"}, "general", "read")
 	}, 2*time.Second, 25*time.Millisecond)
 }
 
@@ -195,17 +195,17 @@ func TestUUIDPolicyRulesAndSurvivingRename(t *testing.T) {
 	require.NoError(t, err)
 
 	// Matches by UUID regardless of channel name before or after rename.
-	require.True(t, pol.CanChannelRef("", "alice", nil, chUUID, "agent-sharkfin-antigravity", "manage"))
-	require.True(t, pol.CanChannelRef("", "alice", nil, chUUID, "sharkfin", "manage"))
-	require.True(t, pol.CanChannelRef("", "agent-sharkfin-claude", nil, chUUID, "sharkfin", "write"))
-	require.False(t, pol.CanChannelRef("", "agent-sharkfin-claude", nil, chUUID, "sharkfin", "manage"))
+	require.True(t, pol.CanChannelRef(Person{Username: "alice"}, chUUID, "agent-sharkfin-antigravity", "manage"))
+	require.True(t, pol.CanChannelRef(Person{Username: "alice"}, chUUID, "sharkfin", "manage"))
+	require.True(t, pol.CanChannelRef(Person{Username: "agent-sharkfin-claude"}, chUUID, "sharkfin", "write"))
+	require.False(t, pol.CanChannelRef(Person{Username: "agent-sharkfin-claude"}, chUUID, "sharkfin", "manage"))
 
 	// UUID rule never grants access when channel UUID differs, even if name matches legacy string.
-	require.False(t, pol.CanChannelRef("", "alice", nil, otherUUID, chUUID, "read"))
+	require.False(t, pol.CanChannelRef(Person{Username: "alice"}, otherUUID, chUUID, "read"))
 
 	// Legacy glob rules still match non-UUID channel names during migration.
-	require.True(t, pol.CanChannelRef("", "bob", nil, otherUUID, "legacy-ops", "read"))
-	require.False(t, pol.CanChannelRef("", "bob", nil, otherUUID, "sharkfin", "read"))
+	require.True(t, pol.CanChannelRef(Person{Username: "bob"}, otherUUID, "legacy-ops", "read"))
+	require.False(t, pol.CanChannelRef(Person{Username: "bob"}, otherUUID, "sharkfin", "read"))
 
 	// RunTests honors channel_uuid.
 	results, err := RunTests(pol, []byte(`{
@@ -267,27 +267,27 @@ func TestCanChannelAccess_PublicFallbackAndRestrictedGroups(t *testing.T) {
 	// Un-ruled public channel ("human-needed", isPublic=true):
 	// standard workspace groups get read & write, never manage.
 	for _, user := range []string{"kazw", "agent-ops", "agent-builder", "alice"} {
-		require.True(t, pol.CanChannelAccess("", user, nil, "uuid-hn", "human-needed", true, "read"), user)
-		require.True(t, pol.CanChannelAccess("", user, nil, "uuid-hn", "human-needed", true, "write"), user)
+		require.True(t, pol.CanChannelAccess(Person{Username: user}, "uuid-hn", "human-needed", true, "read"), user)
+		require.True(t, pol.CanChannelAccess(Person{Username: user}, "uuid-hn", "human-needed", true, "write"), user)
 	}
-	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "manage"))
-	require.True(t, pol.CanChannelAccess("", "alice", nil, "uuid-hn", "human-needed", true, "manage"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-hn", "human-needed", true, "manage"))
+	require.True(t, pol.CanChannelAccess(Person{Username: "alice"}, "uuid-hn", "human-needed", true, "manage"))
 
 	// Restricted identities ("test-devices", "agent-sandbox", unknown) stay strictly DENIED on un-ruled public channels.
 	for _, restricted := range []string{"phone-tester", "sandbox-1", "stranger"} {
-		require.False(t, pol.CanChannelAccess("", restricted, nil, "uuid-hn", "human-needed", true, "read"), restricted)
-		require.False(t, pol.CanChannelAccess("", restricted, nil, "uuid-hn", "human-needed", true, "write"), restricted)
+		require.False(t, pol.CanChannelAccess(Person{Username: restricted}, "uuid-hn", "human-needed", true, "read"), restricted)
+		require.False(t, pol.CanChannelAccess(Person{Username: restricted}, "uuid-hn", "human-needed", true, "write"), restricted)
 	}
-	require.True(t, pol.CanChannelAccess("", "phone-tester", nil, "uuid-gen", "general", true, "read"))
+	require.True(t, pol.CanChannelAccess(Person{Username: "phone-tester"}, "uuid-gen", "general", true, "read"))
 
 	// Private channel (isPublic=false) remains default-deny for non-admins.
-	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-priv", "secret", false, "read"))
-	require.False(t, pol.CanChannelAccess("", "kazw", nil, "uuid-priv", "secret", false, "write"))
-	require.True(t, pol.CanChannelAccess("", "alice", nil, "uuid-priv", "secret", false, "read"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-priv", "secret", false, "read"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "kazw"}, "uuid-priv", "secret", false, "write"))
+	require.True(t, pol.CanChannelAccess(Person{Username: "alice"}, "uuid-priv", "secret", false, "read"))
 
 	// Explicitly ruled public channels stay strictly bound by their rule.
-	require.False(t, pol.CanChannelAccess("", "kazw", nil, "uuid-ops", "ops-restricted", true, "read"))
-	require.False(t, pol.CanChannelAccess("", "agent-builder", nil, "uuid-gen", "general", true, "write"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "kazw"}, "uuid-ops", "ops-restricted", true, "read"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-gen", "general", true, "write"))
 
 	// Offline sharkfin policy check RunTests honors optional public flag consistently.
 	results, err := RunTests(pol, []byte(`{
@@ -309,15 +309,15 @@ func TestCanChannelAccess_PublicFallbackAndRestrictedGroups(t *testing.T) {
 		"public_channels": {"read": [], "write": []}
 	}`))
 	require.NoError(t, err)
-	require.False(t, disabledPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "read"))
+	require.False(t, disabledPol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-hn", "human-needed", true, "read"))
 
 	customPol, err := Parse([]byte(`{
 		"groups": {"agent-build": ["agent-builder"]},
 		"public_channels": {"read": ["group:agent-build"], "write": []}
 	}`))
 	require.NoError(t, err)
-	require.True(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "read"))
-	require.False(t, customPol.CanChannelAccess("", "agent-builder", nil, "uuid-hn", "human-needed", true, "write"))
+	require.True(t, customPol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-hn", "human-needed", true, "read"))
+	require.False(t, customPol.CanChannelAccess(Person{Username: "agent-builder"}, "uuid-hn", "human-needed", true, "write"))
 }
 
 func TestSuperAdminPolicyAccess(t *testing.T) {
@@ -332,20 +332,21 @@ func TestSuperAdminPolicyAccess(t *testing.T) {
 	}`))
 	require.NoError(t, err)
 
-	require.True(t, pol.IsSuperAdmin("", "owner", nil))
-	require.False(t, pol.IsSuperAdmin("", "infra", nil))
-	require.Equal(t, "super_admin", pol.ResolvedRole("", "owner", nil, "user"))
-	require.Equal(t, "admin", pol.ResolvedRole("", "infra", nil, "user"))
+	require.True(t, pol.IsSuperAdmin(Person{Username: "owner"}))
+	require.False(t, pol.IsSuperAdmin(Person{Username: "infra"}))
+	require.Equal(t, "super_admin", pol.ResolvedRole(Person{Username: "owner"}, "user"))
+	require.Equal(t, "admin", pol.ResolvedRole(Person{Username: "infra"}, "user"))
 
 	// super_admin cannot be locked out of any channel even when channels has no rule or restrictive rule.
 	for _, act := range []string{"read", "write", "manage"} {
-		require.True(t, pol.CanChannelRef("", "owner", nil, "u1", "ops-restricted", act))
-		require.True(t, pol.CanChannelAccess("", "owner", nil, "u2", "secret", false, act))
-		require.False(t, pol.CanChannelRef("", "infra", nil, "u1", "ops-restricted", act))
+		require.True(t, pol.CanChannelRef(Person{Username: "owner"}, "u1", "ops-restricted", act))
+		require.True(t, pol.CanChannelAccess(Person{Username: "owner"}, "u2", "secret", false, act))
+		require.False(t, pol.CanChannelRef(Person{Username: "infra"}, "u1", "ops-restricted", act))
 	}
 
 	// Token-supplied super_admin group (e.g. from DB role hydration on sessions) grants full access.
-	require.True(t, pol.CanChannelAccess("sub-other", "owner-session", []string{"super_admin"}, "u2", "secret", false, "manage"))
+	require.True(t, pol.CanChannelAccess(Person{Subject: "sub-other", Username: "owner-session", Granted: []string{"super_admin"}}, "u2", "secret", false, "manage"))
+	require.False(t, pol.CanChannelAccess(Person{Subject: "sub-other", Username: "owner-session", TokenGroups: []string{"super_admin"}}, "u2", "secret", false, "manage"))
 }
 
 func TestDynamicReloaderSetPolicyAndSources(t *testing.T) {
@@ -361,15 +362,15 @@ func TestDynamicReloaderSetPolicyAndSources(t *testing.T) {
 	require.NoError(t, err)
 	rel.SetPolicy(pol1, raw1)
 	require.Equal(t, "db", rel.Source())
-	require.True(t, rel.Current().CanChannel("", "bob", nil, "general", "read"))
+	require.True(t, rel.Current().CanChannel(Person{Username: "bob"}, "general", "read"))
 	require.Equal(t, raw1, rel.Raw())
 
 	raw2 := []byte(`{"channels":[{"channel":"general","read":["alice"]}]}`)
 	pol2, err := Parse(raw2)
 	require.NoError(t, err)
 	rel.SetPolicy(pol2, raw2)
-	require.False(t, rel.Current().CanChannel("", "bob", nil, "general", "read"))
-	require.True(t, rel.Current().CanChannel("", "alice", nil, "general", "read"))
+	require.False(t, rel.Current().CanChannel(Person{Username: "bob"}, "general", "read"))
+	require.True(t, rel.Current().CanChannel(Person{Username: "alice"}, "general", "read"))
 	rel.Close()
 }
 
@@ -394,15 +395,15 @@ func TestPrefixPrincipals(t *testing.T) {
 		{"local-worker-wi-1", "mallory", false},
 		{"", "", false},
 	} {
-		got := p.CanChannel(tc.subject, tc.username, nil, "ops", "write")
+		got := p.CanChannel(Person{Subject: tc.subject, Username: tc.username}, "ops", "write")
 		if got != tc.want {
 			t.Errorf("write subject=%q username=%q = %v, want %v", tc.subject, tc.username, got, tc.want)
 		}
 	}
-	if !p.CanChannel("", "ci-runner", nil, "ops", "read") {
+	if !p.CanChannel(Person{Username: "ci-runner"}, "ops", "read") {
 		t.Error("prefix principal in a channel rule did not match")
 	}
-	if p.CanChannel("", "cd-runner", nil, "ops", "read") {
+	if p.CanChannel(Person{Username: "cd-runner"}, "ops", "read") {
 		t.Error("prefix principal matched an unrelated username")
 	}
 }
@@ -461,25 +462,25 @@ func TestTeamPrincipals(t *testing.T) {
 	pol, err := Parse([]byte(raw))
 	require.NoError(t, err)
 	require.Equal(t, []string{"core", "guests", "leads"}, pol.TeamRefs())
-	require.False(t, pol.CanChannel("", "ann", nil, "dev", "read"), "no matcher: grants nothing")
+	require.False(t, pol.CanChannel(Person{Username: "ann"}, "dev", "read"), "no matcher: grants nothing")
 
 	pol = pol.WithTeams(fakeTeams{"core": "ann", "guests": "gus"})
-	require.True(t, pol.CanChannel("", "ann", nil, "dev", "read"))
-	require.True(t, pol.CanChannel("", "ann", nil, "dev", "write"))
-	require.False(t, pol.CanChannel("", "ann", nil, "dev", "manage"), "unknown team grants nothing")
-	require.True(t, pol.CanClaimHandle("", "ann", nil, "ops"))
-	require.True(t, pol.HasAnyAccess("", "ann", nil))
-	require.True(t, pol.HasAnyAccess("", "gus", nil))
-	require.True(t, pol.CanChannelAccess("", "gus", nil, "", "lobby", true, "read"))
-	require.False(t, pol.CanChannelAccess("", "gus", nil, "", "lobby", true, "write"))
-	require.False(t, pol.HasAnyAccess("", "bob", nil))
+	require.True(t, pol.CanChannel(Person{Username: "ann"}, "dev", "read"))
+	require.True(t, pol.CanChannel(Person{Username: "ann"}, "dev", "write"))
+	require.False(t, pol.CanChannel(Person{Username: "ann"}, "dev", "manage"), "unknown team grants nothing")
+	require.True(t, pol.CanClaimHandle(Person{Username: "ann"}, "ops"))
+	require.True(t, pol.HasAnyAccess(Person{Username: "ann"}))
+	require.True(t, pol.HasAnyAccess(Person{Username: "gus"}))
+	require.True(t, pol.CanChannelAccess(Person{Username: "gus"}, "", "lobby", true, "read"))
+	require.False(t, pol.CanChannelAccess(Person{Username: "gus"}, "", "lobby", true, "write"))
+	require.False(t, pol.HasAnyAccess(Person{Username: "bob"}))
 
 	// Groups asserted by a login token never count as teams, and a name that
 	// looks like a team principal does not either.
 	tokenGroups := []string{"core", "team:core"}
-	require.False(t, pol.CanChannel("", "bob", tokenGroups, "dev", "read"))
-	require.False(t, pol.CanClaimHandle("", "bob", tokenGroups, "ops"))
-	require.False(t, pol.CanChannel("team:core", "team:core", nil, "dev", "read"))
+	require.False(t, pol.CanChannel(Person{Username: "bob", TokenGroups: tokenGroups}, "dev", "read"))
+	require.False(t, pol.CanClaimHandle(Person{Username: "bob", TokenGroups: tokenGroups}, "ops"))
+	require.False(t, pol.CanChannel(Person{Subject: "team:core", Username: "team:core"}, "dev", "read"))
 
 	for _, bad := range []string{
 		`{"groups": {"super_admin": ["team:core"]}}`,
@@ -500,9 +501,9 @@ func TestReloader_BindsTeams(t *testing.T) {
 	require.NoError(t, err)
 	rel := NewDynamicReloader(pol, raw)
 	rel.SetTeams(fakeTeams{"core": "ann"})
-	require.True(t, rel.Current().CanChannel("", "ann", nil, "dev", "read"), "already active policy")
+	require.True(t, rel.Current().CanChannel(Person{Username: "ann"}, "dev", "read"), "already active policy")
 	rel.SetPolicy(pol, raw)
-	require.True(t, rel.Current().CanChannel("", "ann", nil, "dev", "read"), "later policy")
+	require.True(t, rel.Current().CanChannel(Person{Username: "ann"}, "dev", "read"), "later policy")
 }
 
 func TestResolvedRoleIdentityTypeNeverGrantsAdmin(t *testing.T) {
@@ -517,10 +518,10 @@ func TestResolvedRoleIdentityTypeNeverGrantsAdmin(t *testing.T) {
 		"agent":       "agent",
 		"service":     "bot",
 	} {
-		require.Equal(t, want, pol.ResolvedRole("sub-m", "mallory", nil, typ), "%q", typ)
+		require.Equal(t, want, pol.ResolvedRole(Person{Subject: "sub-m", Username: "mallory"}, typ), "%q", typ)
 	}
 
 	// Saved policy groups still decide.
-	require.Equal(t, "admin", pol.ResolvedRole("", "alice", nil, "user"))
-	require.Equal(t, "super_admin", pol.ResolvedRole("", "owner", nil, "admin"))
+	require.Equal(t, "admin", pol.ResolvedRole(Person{Username: "alice"}, "user"))
+	require.Equal(t, "super_admin", pol.ResolvedRole(Person{Username: "owner"}, "admin"))
 }

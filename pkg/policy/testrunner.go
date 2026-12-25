@@ -25,10 +25,13 @@ type TestSuite struct {
 
 // TestCase defines a single authorization check against a Policy.
 type TestCase struct {
-	Name        string   `json:"name"`
-	Subject     string   `json:"subject,omitempty"`
-	Username    string   `json:"username,omitempty"`
-	Groups      []string `json:"groups,omitempty"`
+	Name     string `json:"name"`
+	Subject  string `json:"subject,omitempty"`
+	Username string `json:"username,omitempty"`
+	// Groups are login-token groups, which never give a protected right.
+	Groups []string `json:"groups,omitempty"`
+	// Scopes are the scopes of the caller's API key.
+	Scopes      []string `json:"scopes,omitempty"`
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
 	Public      bool     `json:"public,omitempty"`
@@ -81,20 +84,21 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 		if channelUUID == "" {
 			channelUUID = tc.Channel
 		}
+		caller := Person{Subject: tc.Subject, Username: tc.Username, TokenGroups: tc.Groups, Granted: tc.Scopes}
 		var allowed bool
 		switch tc.Action {
 		case actionWakeSubscribe:
-			allowed = pol.CanSubscribeWake(tc.Subject, tc.Username, tc.Groups)
+			allowed = pol.CanSubscribeWake(caller)
 		case actionWakeTrigger:
-			allowed = pol.CanTriggerWake(tc.Subject, tc.Username, tc.Groups)
+			allowed = pol.CanTriggerWake(caller)
 		case actionResolvePrompt:
-			allowed = pol.CanResolvePrompt(tc.Subject, tc.Username, tc.Groups)
+			allowed = pol.CanResolvePrompt(caller)
 		case actionDM:
-			allowed = pol.CanMessage(Person{tc.Subject, tc.Username, tc.Groups}, Person{Username: tc.Target})
+			allowed = pol.CanMessage(caller, Person{Username: tc.Target})
 		case actionDirectory:
-			allowed = pol.CanReadDirectory(Person{tc.Subject, tc.Username, tc.Groups})
+			allowed = pol.CanReadDirectory(caller)
 		default:
-			allowed = pol.CanChannelAccess(tc.Subject, tc.Username, tc.Groups, channelUUID, tc.Channel, tc.Public, tc.Action)
+			allowed = pol.CanChannelAccess(caller, channelUUID, tc.Channel, tc.Public, tc.Action)
 		}
 		got := "deny"
 		if allowed {

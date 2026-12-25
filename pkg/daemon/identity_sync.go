@@ -43,7 +43,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	isBootstrapSuper := boot.Matches(caller.ID, caller.Username)
 
 	pol := polRel.Current()
-	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.ID, caller.Username, caller.Groups) && !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username) {
+	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.Principal()) && !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username) {
 		return auth.Identity{}, nil, errForbidden
 	}
 
@@ -61,7 +61,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	if isBootstrapSuper {
 		role = domain.RoleSuperAdmin
 	} else if pol != nil {
-		role = pol.ResolvedRole(caller.ID, caller.Username, caller.Groups, caller.Type)
+		role = pol.ResolvedRole(caller.Principal(), caller.Type)
 	}
 
 	localIdent, err := auth.UpsertCaller(store, caller, role)
@@ -233,7 +233,7 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 	if pol == nil {
 		return true
 	}
-	return pol.CanChannelRef(caller.ID, caller.Username, caller.Groups, channelUUID, channelName, action)
+	return pol.CanChannelRef(caller.Principal(), channelUUID, channelName, action)
 }
 
 // checkPolicyChannelAccess verifies whether caller is allowed to perform action
@@ -258,5 +258,5 @@ func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, cha
 	if pol == nil {
 		return true
 	}
-	return pol.CanChannelAccess(caller.ID, caller.Username, caller.Groups, channelUUID, channelName, isPublic, action)
+	return pol.CanChannelAccess(caller.Principal(), channelUUID, channelName, isPublic, action)
 }

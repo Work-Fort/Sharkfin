@@ -79,7 +79,7 @@ func (s *handleService) currentPolicy() *policy.Policy {
 }
 
 func (s *handleService) isAdmin(caller auth.Identity, username string) bool {
-	if pol := s.currentPolicy(); pol != nil && pol.IsSuperAdmin(caller.ID, caller.Username, caller.Groups) {
+	if pol := s.currentPolicy(); pol != nil && pol.IsSuperAdmin(caller.Principal()) {
 		return true
 	}
 	if auth.IsStoredSuperAdmin(s.store, caller.ID, username) {

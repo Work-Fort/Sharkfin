@@ -23,7 +23,7 @@ func (r rosterTeams) ShareTeam(_, a, _, b string) bool {
 	return false
 }
 
-func user(name string, groups ...string) Person { return Person{Username: name, Groups: groups} }
+func user(name string, groups ...string) Person { return Person{Username: name, TokenGroups: groups} }
 
 func parsePeople(t *testing.T, doc string) *Policy {
 	t.Helper()
@@ -146,12 +146,12 @@ func TestReloader_Require(t *testing.T) {
 	r.Require()
 	pol := r.Current()
 	require.True(t, pol.DeniesAll())
-	require.False(t, pol.HasAnyAccess("s", "pat", []string{"human", "super_admin"}))
+	require.False(t, pol.HasAnyAccess(Person{Subject: "s", Username: "pat", TokenGroups: []string{"human", "super_admin"}}))
 	require.Equal(t, "none", r.Source())
 
 	real, err := Parse([]byte(`{"groups": {"human": ["pat"]}}`))
 	require.NoError(t, err)
 	r.SetPolicy(real, nil)
 	require.False(t, r.Current().DeniesAll())
-	require.True(t, r.Current().HasAnyAccess("s", "pat", nil))
+	require.True(t, r.Current().HasAnyAccess(Person{Subject: "s", Username: "pat"}))
 }

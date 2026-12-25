@@ -344,7 +344,7 @@ func (p *promptService) ActOnCard(caller auth.Identity, identity *domain.Identit
 	p.broadcastMessage(ch, identity, domain.Message{
 		ID: res.Sent.ID, Seq: res.Sent.Seq, ChannelID: ch.ID, IdentityID: identity.ID, Body: res.Reply.Body,
 		CreatedAt: time.Now(), From: identity.Username, FromType: identity.Type,
-		FromSubject: caller.ID, FromGroups: caller.Groups, Metadata: res.Reply.Metadata,
+		FromSubject: caller.ID, FromGranted: caller.Granted, Metadata: res.Reply.Metadata,
 		MentionsExplicit: true,
 	}, mentionUsernames, mentionIDs)
 	return result(res.Action, false), nil

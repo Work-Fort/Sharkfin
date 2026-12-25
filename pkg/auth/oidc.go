@@ -690,7 +690,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 
 		isBootstrapSuper := boot.Matches(ident.ID, ident.Username)
 		activePol := pol.Current()
-		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.ID, ident.Username, ident.Groups) && !IsStoredSuperAdmin(store, ident.ID, ident.Username) {
+		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.Principal()) && !IsStoredSuperAdmin(store, ident.ID, ident.Username) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
 			return
 		}
@@ -699,7 +699,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 		if isBootstrapSuper {
 			role = domain.RoleSuperAdmin
 		} else if activePol != nil {
-			role = activePol.ResolvedRole(ident.ID, ident.Username, ident.Groups, ident.Type)
+			role = activePol.ResolvedRole(ident.Principal(), ident.Type)
 		}
 		if existing, lookupErr := store.GetIdentityByUsername(ident.Username); lookupErr == nil && existing.IsDeactivated() {
 			http.Error(w, "account deactivated", http.StatusForbidden)

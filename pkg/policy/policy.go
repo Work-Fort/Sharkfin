@@ -389,7 +389,8 @@ func LoadFile(filePath string) (*Policy, error) {
 }
 
 // EffectiveGroups returns the deduplicated, sorted union of tokenGroups and any
-// policy groups that list subject or username as a member.
+// policy groups that list subject or username as a member. It describes the
+// caller; rights are decided by ordinaryGroups and protectedGroups.
 func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string) []string {
 	set := make(map[string]struct{}, len(tokenGroups))
 	for _, g := range tokenGroups {
@@ -427,8 +428,8 @@ func IsUUID(s string) bool {
 // CanChannel reports whether the caller is allowed to perform action ("read",
 // "write", "share", or "manage") on channelRef (either a channel UUID or name).
 // Default is deny if no rule matches.
-func (p *Policy) CanChannel(subject, username string, tokenGroups []string, channelRef, action string) bool {
-	return p.CanChannelRef(subject, username, tokenGroups, channelRef, channelRef, action)
+func (p *Policy) CanChannel(caller Person, channelRef, action string) bool {
+	return p.CanChannelRef(caller, channelRef, channelRef, action)
 }
 
 // CanChannelRef reports whether the caller is allowed to perform action ("read",
@@ -439,18 +440,20 @@ func (p *Policy) CanChannel(subject, username string, tokenGroups []string, chan
 //   - "*" matches every channel.
 //   - A UUID rule matches only when channelUUID matches case-insensitively.
 //   - A non-UUID rule matches channelName via path.Match globbing (legacy compatibility).
-func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, channelUUID, channelName, action string) bool {
+//
+// Login-token groups count for read and write only. Share and manage are
+// protected rights, which need a group the policy defines or Sharkfin granted.
+func (p *Policy) CanChannelRef(caller Person, channelUUID, channelName, action string) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(subject, username, tokenGroups) {
+	if p.IsSuperAdmin(caller) {
 		return true
 	}
 
-	groups := p.EffectiveGroups(subject, username, tokenGroups)
-	groupSet := make(map[string]struct{}, len(groups))
-	for _, g := range groups {
-		groupSet[g] = struct{}{}
+	groups := p.protectedGroups(caller)
+	if action == "read" || action == "write" {
+		groups = p.ordinaryGroups(caller)
 	}
 
 	for _, rule := range p.Channels {
@@ -470,7 +473,7 @@ func (p *Policy) CanChannelRef(subject, username string, tokenGroups []string, c
 		default:
 			return false
 		}
-		if p.matchesPrincipal(principals, subject, username, groupSet) {
+		if p.matchesPrincipal(principals, caller.Subject, caller.Username, groups) {
 			return true
 		}
 	}
@@ -498,21 +501,15 @@ func (p *Policy) HasExplicitChannelRule(channelUUID, channelName string) bool {
 // CanChannelAccess reports whether the caller is allowed to perform action ("read",
 // "write", "share", or "manage") on a channel, factoring in public-channel fallback for
 // channels not governed by an explicit channel-specific (non-"*") policy rule.
-func (p *Policy) CanChannelAccess(subject, username string, tokenGroups []string, channelUUID, channelName string, isPublic bool, action string) bool {
+func (p *Policy) CanChannelAccess(caller Person, channelUUID, channelName string, isPublic bool, action string) bool {
 	if p == nil {
 		return false
 	}
-	if p.CanChannelRef(subject, username, tokenGroups, channelUUID, channelName, action) {
+	if p.CanChannelRef(caller, channelUUID, channelName, action) {
 		return true
 	}
 	if !isPublic || (action != "read" && action != "write") || p.HasExplicitChannelRule(channelUUID, channelName) {
 		return false
-	}
-
-	groups := p.EffectiveGroups(subject, username, tokenGroups)
-	groupSet := make(map[string]struct{}, len(groups))
-	for _, g := range groups {
-		groupSet[g] = struct{}{}
 	}
 
 	principals := defaultPublicChannelGroups
@@ -523,7 +520,7 @@ func (p *Policy) CanChannelAccess(subject, username string, tokenGroups []string
 			principals = p.PublicChannels.Write
 		}
 	}
-	return p.matchesPrincipal(principals, subject, username, groupSet)
+	return p.matchesPrincipal(principals, caller.Subject, caller.Username, p.ordinaryGroups(caller))
 }
 
 func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
@@ -567,36 +564,28 @@ func (p *Policy) matchesPrincipal(principals []string, subject, username string,
 	return false
 }
 
-// IsSuperAdmin reports whether the caller holds the super_admin group via
-// token groups or policy group membership.
-func (p *Policy) IsSuperAdmin(subject, username string, tokenGroups []string) bool {
+// IsSuperAdmin reports whether the caller holds the super_admin group through
+// the policy or a grant of Sharkfin's own, never through a login token.
+func (p *Policy) IsSuperAdmin(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	for _, g := range p.EffectiveGroups(subject, username, tokenGroups) {
-		if g == "super_admin" {
-			return true
-		}
-	}
-	return false
+	_, ok := p.protectedGroups(caller)["super_admin"]
+	return ok
 }
 
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
 // built-in RBAC role name ("super_admin", "admin", "agent", "bot", or "user").
-// Only groups can yield an admin role, never the identityType.
-func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, identityType string) string {
-	groups := p.EffectiveGroups(subject, username, tokenGroups)
-	groupSet := make(map[string]struct{}, len(groups))
-	for _, g := range groups {
-		groupSet[g] = struct{}{}
-	}
-
-	if _, ok := groupSet["super_admin"]; ok {
+// Login-token groups and the identityType choose between the last three only.
+func (p *Policy) ResolvedRole(caller Person, identityType string) string {
+	protected := p.protectedGroups(caller)
+	if _, ok := protected["super_admin"]; ok {
 		return "super_admin"
 	}
-	if _, ok := groupSet["admin"]; ok {
+	if _, ok := protected["admin"]; ok {
 		return "admin"
 	}
+	groupSet := p.ordinaryGroups(caller)
 	if _, ok := groupSet["agent-operations"]; ok {
 		return "agent"
 	}
@@ -613,12 +602,12 @@ func (p *Policy) ResolvedRole(subject, username string, tokenGroups []string, id
 // HasAnyAccess reports whether the caller has at least one group membership or
 // is directly named (or wildcarded, or named through a team) in any channel
 // rule, or belongs to a team listed in public_channels.
-func (p *Policy) HasAnyAccess(subject, username string, tokenGroups []string) bool {
+func (p *Policy) HasAnyAccess(caller Person) bool {
 	if p == nil || p.denyAll {
 		return false
 	}
-	groups := p.EffectiveGroups(subject, username, tokenGroups)
-	if len(groups) > 0 {
+	subject, username := caller.Subject, caller.Username
+	if len(p.ordinaryGroups(caller)) > 0 {
 		return true
 	}
 	emptyGroups := map[string]struct{}{}
@@ -651,30 +640,26 @@ func DefaultHandleClaimPattern(handle string) string {
 // The first rule whose Handle glob matches decides. With no matching rule (or
 // a nil policy) only usernames matching DefaultHandleClaimPattern may claim.
 // Super-admin/admin overrides are applied by the caller.
-func (p *Policy) CanClaimHandle(subject, username string, tokenGroups []string, handle string) bool {
+func (p *Policy) CanClaimHandle(caller Person, handle string) bool {
 	if p != nil {
 		for _, rule := range p.Handles {
 			if ok, err := path.Match(rule.Handle, handle); err != nil || !ok {
 				continue
 			}
-			groupSet := make(map[string]struct{})
-			for _, g := range p.EffectiveGroups(subject, username, tokenGroups) {
-				groupSet[g] = struct{}{}
-			}
-			if p.matchesPrincipal(rule.Claim, subject, username, groupSet) {
+			if p.matchesPrincipal(rule.Claim, caller.Subject, caller.Username, p.ordinaryGroups(caller)) {
 				return true
 			}
 			for _, entry := range rule.Claim {
 				if strings.HasPrefix(entry, "group:") || strings.HasPrefix(entry, teamPrefix) || !strings.ContainsAny(entry, "*?[") {
 					continue
 				}
-				if ok, err := path.Match(entry, username); err == nil && ok {
+				if ok, err := path.Match(entry, caller.Username); err == nil && ok {
 					return true
 				}
 			}
 			return false
 		}
 	}
-	ok, err := path.Match(DefaultHandleClaimPattern(handle), username)
+	ok, err := path.Match(DefaultHandleClaimPattern(handle), caller.Username)
 	return err == nil && ok
 }

@@ -78,16 +78,16 @@ func TestReloader_IgnoresOutsiders(t *testing.T) {
 	pol, err := Parse(raw)
 	require.NoError(t, err)
 
-	ann := Person{Subject: "tester:1", Username: "t-ann", Groups: []string{"tester:beta"}}
+	ann := Person{Subject: "tester:1", Username: "t-ann", TokenGroups: []string{"tester:beta"}}
 	for name, rel := range map[string]*Reloader{"file": file, "db": NewDynamicReloader(pol, raw)} {
 		t.Run(name, func(t *testing.T) {
 			rel.SetTeams(rosterTeams{})
 			got := rel.Current()
 			for _, action := range []string{"read", "manage"} {
-				require.False(t, got.CanChannelAccess(ann.Subject, ann.Username, ann.Groups, "", "x", true, action))
+				require.False(t, got.CanChannelAccess(ann, "", "x", true, action))
 			}
-			require.False(t, got.CanChannelAccess(ann.Subject, ann.Username, ann.Groups, "", "open", true, "read"))
-			require.True(t, got.CanChannel("", "tim", nil, "x", "read"))
+			require.False(t, got.CanChannelAccess(ann, "", "open", true, "read"))
+			require.True(t, got.CanChannel(Person{Username: "tim"}, "x", "read"))
 			require.False(t, got.CanMessage(ann, user("tim")))
 			require.False(t, got.CanReadDirectory(ann))
 			require.True(t, got.CanMessage(user("tim"), ann))
@@ -115,12 +115,12 @@ func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
 				pol := parsePeople(t, doc)
 				got := NewDynamicReloader(pol, []byte(doc)).Current()
 				require.Empty(t, got.EffectiveGroups(ann.Subject, ann.Username, nil))
-				require.Equal(t, "user", got.ResolvedRole(ann.Subject, ann.Username, nil, "user"))
-				require.False(t, got.CanChannel(ann.Subject, ann.Username, nil, "x", "read"))
+				require.Equal(t, "user", got.ResolvedRole(Person{Subject: ann.Subject, Username: ann.Username}, "user"))
+				require.False(t, got.CanChannel(Person{Subject: ann.Subject, Username: ann.Username}, "x", "read"))
 				require.False(t, got.CanMessage(ann, user("tim")))
 				require.False(t, got.CanReadDirectory(ann))
 				for _, name := range []string{"tim", "agent-1"} {
-					require.True(t, got.CanChannel("", name, nil, "x", "read"), name)
+					require.True(t, got.CanChannel(Person{Username: name}, "x", "read"), name)
 					require.True(t, got.CanReadDirectory(user(name)), name)
 				}
 				require.Equal(t, parsePeople(t, doc), pol, "the caller's policy is untouched")
@@ -167,7 +167,7 @@ func TestReloader_DropsGroupsNamedForOutsiders(t *testing.T) {
 	pol := parsePeople(t, doc)
 	got := NewDynamicReloader(pol, []byte(doc)).Current()
 
-	ann := Person{Subject: "tester:1", Username: "t-ann", Groups: []string{"tester:beta"}}
+	ann := Person{Subject: "tester:1", Username: "t-ann", TokenGroups: []string{"tester:beta"}}
 	require.False(t, got.CanMessage(ann, user("tim")))
 	require.False(t, got.CanReadDirectory(ann))
 	require.Equal(t, map[string][]string{"staff": {"nia"}}, got.Groups)

@@ -3,6 +3,7 @@ package policy
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -82,8 +83,22 @@ func (r *WakeRule) validate() error {
 	return check("targets", r.Targets, true)
 }
 
-func (p *Policy) groupSet(subject, username string, tokenGroups []string) map[string]struct{} {
-	groups := p.EffectiveGroups(subject, username, tokenGroups)
+// ordinaryGroups returns every group of the caller, including those its login
+// token asserts. Use it only for rights that aren't protected.
+func (p *Policy) ordinaryGroups(caller Person) map[string]struct{} {
+	return p.groupSet(caller, slices.Concat(caller.TokenGroups, caller.Granted))
+}
+
+// protectedGroups returns the caller's groups that count for protected rights:
+// those the policy puts the caller in and those Sharkfin granted. Whoever runs
+// the identity provider must not be able to hand out these rights, so
+// login-token groups are left out.
+func (p *Policy) protectedGroups(caller Person) map[string]struct{} {
+	return p.groupSet(caller, caller.Granted)
+}
+
+func (p *Policy) groupSet(caller Person, extra []string) map[string]struct{} {
+	groups := p.EffectiveGroups(caller.Subject, caller.Username, extra)
 	set := make(map[string]struct{}, len(groups))
 	for _, g := range groups {
 		set[g] = struct{}{}
@@ -92,28 +107,29 @@ func (p *Policy) groupSet(subject, username string, tokenGroups []string) map[st
 }
 
 // CanSubscribeWake reports whether the caller may connect to the wake event
-// stream: super_admin or a wake.subscribers principal.
-func (p *Policy) CanSubscribeWake(subject, username string, tokenGroups []string) bool {
+// stream: super_admin or a wake.subscribers principal. Login-token groups don't
+// count.
+func (p *Policy) CanSubscribeWake(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(subject, username, tokenGroups) {
+	if p.IsSuperAdmin(caller) {
 		return true
 	}
 	if p.Wake == nil || len(p.Wake.Subscribers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Wake.Subscribers, subject, username, p.groupSet(subject, username, tokenGroups))
+	return p.matchesPrincipal(p.Wake.Subscribers, caller.Subject, caller.Username, p.protectedGroups(caller))
 }
 
 // CanTriggerWake reports whether a message from the sender may emit wake
 // events. It fails closed: without wake.callers nobody (not even super_admin)
-// triggers wake events.
-func (p *Policy) CanTriggerWake(subject, username string, tokenGroups []string) bool {
+// triggers wake events. Login-token groups don't count.
+func (p *Policy) CanTriggerWake(caller Person) bool {
 	if p == nil || p.Wake == nil || len(p.Wake.Callers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Wake.Callers, subject, username, p.groupSet(subject, username, tokenGroups))
+	return p.matchesPrincipal(p.Wake.Callers, caller.Subject, caller.Username, p.protectedGroups(caller))
 }
 
 // CanWakeTarget reports whether an offline identity may be woken. Without a
@@ -137,5 +153,5 @@ func (p *Policy) CanWakeTarget(subject, username, identityType string) bool {
 		}
 		principals = append(principals, entry)
 	}
-	return p.matchesPrincipal(principals, subject, username, p.groupSet(subject, username, nil))
+	return p.matchesPrincipal(principals, subject, username, p.protectedGroups(Person{Subject: subject, Username: username}))
 }
