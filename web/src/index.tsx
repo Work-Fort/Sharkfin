@@ -205,6 +205,7 @@ function SidebarLoaded() {
           channels.openArchivedChannel?.(ch);
           setSettingsOpen(false);
         }}
+        onChannelNotify={(ch, change) => channels.setChannelNotify(ch, change)}
         onUsersChanged={() => {
           getClient().users().then((u) => users.setUsers?.(u)).catch(() => {});
         }}
