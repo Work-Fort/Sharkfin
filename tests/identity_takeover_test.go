@@ -333,8 +333,12 @@ func TestSignIn_AgentKeyAndCertificate(t *testing.T) {
 		// A key made over the API for a principal that signed in by certificate.
 		owner := s.byToken(s.issuer.sign(t, "sub-owner", "owner", "web-client", nil))
 		id = s.identity("cert-only").ID
-		code, body, err := owner.do(http.MethodPost, "/api/v1/api-keys",
-			`{"name":"ci","principal":"cert-only","scopes":["agent-build"]}`)
+		mint := `{"name":"ci","principal":"cert-only","scopes":["agent-build"]}`
+		code, body, err := owner.do(http.MethodPost, "/api/v1/api-keys", mint)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusForbidden, code, "an admin makes no key for an existing identity: %s", body)
+		require.NoError(t, s.store.SetUserRole("owner", domain.RoleSuperAdmin))
+		code, body, err = owner.do(http.MethodPost, "/api/v1/api-keys", mint)
 		require.NoError(t, err)
 		require.Equal(t, http.StatusCreated, code, body)
 		var made struct {
