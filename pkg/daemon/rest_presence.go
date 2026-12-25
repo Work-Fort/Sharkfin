@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // userListEntry is the user_list (WS and MCP) shape.
@@ -82,7 +83,7 @@ func (h *RESTHandler) requireUserList(w http.ResponseWriter, r *http.Request) *d
 	if identity == nil {
 		return nil
 	}
-	ok, err := h.store.HasPermission(identity.Username, "user_list")
+	ok, err := authorizer{h.store, h.policy}.Has(identity.Username, policy.CapPresenceRead)
 	if err != nil || !ok {
 		http.Error(w, "permission denied: user_list", http.StatusForbidden)
 		return nil

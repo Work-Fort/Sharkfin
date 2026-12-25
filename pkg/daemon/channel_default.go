@@ -39,7 +39,7 @@ func executeChannelDefault(
 	if isDefault == nil {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "default is required (true or false)"}
 	}
-	ok, err := store.HasPermission(username, permSetDefaultChannel)
+	ok, err := authorizer{store, polRel}.Has(username, permSetDefaultChannel)
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -55,6 +55,9 @@ func executeChannelDefault(
 	}
 	if ch.Type != "channel" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "a direct message cannot be a default channel"}
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, permSetDefaultChannel, ch); err != nil {
+		return nil, err
 	}
 	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
 		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}

@@ -63,8 +63,14 @@ func apiKeyJSON(k *sharkfinv1.SharkfinApiKey) clientJSON {
 
 func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	actor := h.requireManageRoles(w, r)
+	actor := h.requireManageRoles(w, r, policy.CapKeyAdmin)
 	if actor == nil {
+		return
+	}
+	super, err := authorizer{h.store, h.policy}.Has(actor.Username, policy.CapKeyAdmin)
+	if err != nil {
+		log.Error("rest: check api key permission", "err", err)
+		http.Error(w, "permission check failed", http.StatusInternalServerError)
 		return
 	}
 	var req sharkfinv1.CreateSharkfinApiKeyRequest
@@ -81,7 +87,6 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "principal must be 1-64 characters of [a-zA-Z0-9_-]", http.StatusBadRequest)
 		return
 	}
-	super := actor.Role == domain.RoleSuperAdmin
 	localWorker := h.localMode && !super && len(req.Principal) > len(localWorkerPrefix) &&
 		strings.HasPrefix(req.Principal, localWorkerPrefix)
 	if len(req.Scopes) == 0 || slices.ContainsFunc(req.Scopes, func(s string) bool { return strings.TrimSpace(s) == "" }) {
@@ -213,8 +218,14 @@ func (h *RESTHandler) handleListAPIKeys(w http.ResponseWriter, r *http.Request) 
 // --- DELETE /api/v1/api-keys/{id} ---
 
 func (h *RESTHandler) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
-	actor := h.requireManageRoles(w, r)
+	actor := h.requireManageRoles(w, r, policy.CapKeyAdmin)
 	if actor == nil {
+		return
+	}
+	super, err := authorizer{h.store, h.policy}.Has(actor.Username, policy.CapKeyAdmin)
+	if err != nil {
+		log.Error("rest: check api key permission", "err", err)
+		http.Error(w, "permission check failed", http.StatusInternalServerError)
 		return
 	}
 	key, err := h.store.GetAPIKey(r.PathValue("id"))
@@ -228,7 +239,7 @@ func (h *RESTHandler) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if actor.Role != domain.RoleSuperAdmin && key.IdentityID != actor.ID {
+	if !super && key.IdentityID != actor.ID {
 		owner, err := h.store.GetIdentityByID(key.IdentityID)
 		if err != nil {
 			log.Error("rest: get api key owner", "err", err)

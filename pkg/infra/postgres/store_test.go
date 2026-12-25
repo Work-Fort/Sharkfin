@@ -1950,3 +1950,32 @@ func TestListHeldHandles(t *testing.T) {
 	got, _ = s.ListHeldHandles(aID)
 	require.Empty(t, got)
 }
+
+func TestPostgresPolicyRevisionsSaveAt(t *testing.T) {
+	s := newTestStore(t)
+	r1, err := s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{}", UpdatedBy: "owner", Note: "first"})
+	require.NoError(t, err)
+	_, err = s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{}", UpdatedBy: "late"})
+	require.ErrorIs(t, err, domain.ErrPolicyRevisionStale)
+	r2, err := s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{ }", UpdatedBy: "owner", Latest: r1.Version, RolledBackFrom: &r1.Version})
+	require.NoError(t, err)
+	require.Greater(t, r2.Version, r1.Version)
+	latest, err := s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.Equal(t, r1.Version, *latest.RolledBackFrom)
+	require.Equal(t, "{ }", latest.PolicyJSON)
+
+	revs, err := s.ListPolicyRevisionsBefore(r2.Version, 10)
+	require.NoError(t, err)
+	require.Len(t, revs, 1)
+	require.Nil(t, revs[0].RolledBackFrom)
+	revs, err = s.ListPolicyRevisionsBefore(0, 1)
+	require.NoError(t, err)
+	require.Equal(t, r2.Version, revs[0].Version)
+	one, err := s.GetPolicyRevision(r1.Version)
+	require.NoError(t, err)
+	require.Equal(t, "first", one.Note)
+	one, err = s.GetPolicyRevision(r2.Version + 9)
+	require.NoError(t, err)
+	require.Nil(t, one)
+}

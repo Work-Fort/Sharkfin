@@ -699,7 +699,24 @@ type PolicyRevision struct {
 	UpdatedBy  string    `json:"updated_by"`
 	Note       string    `json:"note,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
+	// RolledBackFrom is the revision whose content this one brought back.
+	RolledBackFrom *int64 `json:"rolled_back_from,omitempty"`
 }
+
+// NewPolicyRevision is a revision to save.
+type NewPolicyRevision struct {
+	PolicyJSON, UpdatedBy, Note string
+	// Latest is the version that must still be the latest, 0 for none.
+	Latest         int64
+	RolledBackFrom *int64
+}
+
+// ErrPolicyRevisionStale means that another revision was saved meanwhile.
+var ErrPolicyRevisionStale = errors.New("the policy has changed since")
+
+// SettingPolicyUnified is "true" once a super admin activated the policy's
+// rules instead of the database roles. Only activation writes it.
+const SettingPolicyUnified = "policy_unified"
 
 // Mention group modes.
 const (

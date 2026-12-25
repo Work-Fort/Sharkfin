@@ -79,8 +79,8 @@ func (v teamView) team(id string) *sharkfinv1.ChannelTeam {
 
 var errSubChannelTeam = &channelRenameError{status: http.StatusBadRequest, message: "a sub-channel always has its parent's team"}
 
-func requireSetChannelTeam(store domain.Store, username string) error {
-	ok, err := store.HasPermission(username, permSetChannelTeam)
+func requireSetChannelTeam(store domain.Store, polRel *policy.Reloader, username string) error {
+	ok, err := authorizer{store, polRel}.Has(username, permSetChannelTeam)
 	if err != nil {
 		return &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -123,7 +123,7 @@ func executeChannelTeam(
 	if slug == nil {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: `team is required (a team slug, or "" for none)`}
 	}
-	if err := requireSetChannelTeam(store, username); err != nil {
+	if err := requireSetChannelTeam(store, polRel, username); err != nil {
 		return nil, err
 	}
 
@@ -136,6 +136,9 @@ func executeChannelTeam(
 	}
 	if ch.Type != "channel" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "a direct message cannot have a team"}
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, permSetChannelTeam, ch); err != nil {
+		return nil, err
 	}
 	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
 		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}

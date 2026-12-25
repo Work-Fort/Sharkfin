@@ -19,21 +19,25 @@ func TestShareAction(t *testing.T) {
 	require.Equal(t, []string{"core"}, pol.TeamRefs())
 	pol = pol.WithTeams(fakeTeams{"core": "ann"})
 
-	for user, want := range map[string]bool{"ann": true, "sam": true, "mia": true, "root": true, "bob": false, "t-ann": false} {
+	for user, want := range map[string]bool{"ann": true, "sam": true, "mia": false, "root": false, "bob": false, "t-ann": false} {
 		require.Equal(t, want, pol.CanChannel(Person{Username: user}, "dev", "share"), user)
 		require.Equal(t, want, pol.CanChannelAccess(Person{Username: user}, "", "dev", true, "share"), user)
 	}
 	require.False(t, pol.CanChannel(Person{Username: "sam"}, "dev", "manage"), "share doesn't give manage")
+	require.True(t, pol.CanChannel(Person{Username: "mia"}, "dev", "manage"))
+	require.True(t, pol.HasProtectedRight(Person{Username: "mia"}), "manage is still a protected right")
 	require.False(t, pol.CanChannel(Person{Username: "sam"}, "other", "share"))
 
 	_, err = Parse([]byte(`{"channels": [{"channel": "dev", "share": ["*x"]}]}`))
 	require.Error(t, err)
 
 	results, err := RunTests(pol, []byte(`{"tests": [
-		{"name": "sam", "username": "sam", "channel": "dev", "action": "share", "expect": "allow"}
+		{"name": "sam", "username": "sam", "channel": "dev", "action": "share", "expect": "allow"},
+		{"name": "mia", "username": "mia", "channel": "dev", "action": "share", "expect": "deny"}
 	]}`))
 	require.NoError(t, err)
 	require.True(t, results[0].Passed)
+	require.True(t, results[1].Passed)
 }
 
 func TestShareRefusesOutsiders(t *testing.T) {

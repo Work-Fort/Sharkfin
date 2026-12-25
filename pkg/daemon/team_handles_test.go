@@ -390,8 +390,8 @@ func TestTeamHandles_OtherHandlesUntouched(t *testing.T) {
 func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 	e := newTeamEnv(t, coreTeam(agentMember("a", true)))
 	rest := NewRESTHandler(e.store, e.svc.hub, nil)
-	// An admin may save rules, but not change who is in groups.admin.
-	const base = `{"groups": {"admin": ["root"]}, "channels": []}`
+	// Delegated admins may only name existing public channels, so root is a super admin.
+	const base = `{"groups": {"super_admin": ["root"]}, "channels": []}`
 	basePol, err := policy.Parse([]byte(base))
 	require.NoError(t, err)
 	rel := policy.NewDynamicReloader(basePol, []byte(base))
@@ -413,7 +413,7 @@ func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 		return rec
 	}
 	withTeam := func(slug string) string {
-		return `{"groups": {"admin": ["root"]}, "channels": [{"channel": "core", "read": ["team:` + slug + `"]}]}`
+		return `{"groups": {"super_admin": ["root"]}, "channels": [{"channel": "core", "read": ["team:` + slug + `"]}]}`
 	}
 	endpoints := [][2]string{{"POST", "/validate"}, {"PUT", "/policy"}, {"POST", "/import"}}
 
@@ -421,7 +421,7 @@ func TestTeamPolicy_SaveAndLoad(t *testing.T) {
 		rec := do(ep[0], ep[1], withTeam("nope"))
 		require.Equal(t, http.StatusBadRequest, rec.Code, ep)
 		require.Contains(t, rec.Body.String(), "unknown teams: team:nope")
-		require.Equal(t, http.StatusBadRequest, do(ep[0], ep[1], `{"groups": {"admin": ["root", "team:core"]}}`).Code, ep)
+		require.Equal(t, http.StatusBadRequest, do(ep[0], ep[1], `{"groups": {"super_admin": ["root", "team:core"]}}`).Code, ep)
 	}
 	rec := do("POST", "/validate", withTeam("core"), `,"tests":[
 		{"name":"member","username":"a","channel":"core","action":"read","expect":"allow"},

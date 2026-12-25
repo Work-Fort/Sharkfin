@@ -27,7 +27,7 @@ func newChannelAlias(a domain.ChannelAlias) *sharkfinv1.ChannelAlias {
 
 // requireRenamePermission writes 403 unless username holds rename_channel.
 func (h *RESTHandler) requireRenamePermission(w http.ResponseWriter, username string) bool {
-	ok, err := h.store.HasPermission(username, "rename_channel")
+	ok, err := authorizer{h.store, h.policy}.Has(username, "rename_channel")
 	if err != nil {
 		http.Error(w, fmt.Sprintf("check permission: %v", err), http.StatusInternalServerError)
 		return false

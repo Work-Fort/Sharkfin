@@ -43,7 +43,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 	isBootstrapSuper := boot.Matches(caller.ID, caller.Username)
 
 	pol := polRel.Current()
-	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.Principal()) && !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username) {
+	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.Principal()) && (polRel.Unified() || !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username)) {
 		return auth.Identity{}, nil, errForbidden
 	}
 
@@ -78,7 +78,7 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		} else {
 			localIdent.Role = domain.RoleSuperAdmin
 		}
-	} else if pol != nil && localIdent.Role != domain.RoleSuperAdmin && localIdent.Role != role {
+	} else if pol != nil && (localIdent.Role != domain.RoleSuperAdmin || polRel.Unified()) && localIdent.Role != role {
 		if err := store.SetUserRole(localIdent.Username, role); err != nil {
 			log.Warn("policy: failed to sync role", "user", localIdent.Username, "role", role, "err", err)
 		} else {
@@ -156,7 +156,7 @@ func validateAndNormalizeSetting(key, raw string) (string, error) {
 		return trimmed, nil
 	case domain.SettingPublicShareURL:
 		return NormalizePublicShareURL(raw)
-	case domain.SettingDefaultChannelsMigrated:
+	case domain.SettingDefaultChannelsMigrated, domain.SettingPolicyUnified:
 		return "", fmt.Errorf("setting %q is reserved", key)
 	default:
 		return strings.TrimSpace(raw), nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 // errSettingStore marks a failure of the database, not of the request.
@@ -29,6 +30,7 @@ func ServerSettings(store domain.Store) (map[string]string, error) {
 		}
 	}
 	delete(settings, domain.SettingDefaultChannelsMigrated)
+	delete(settings, domain.SettingPolicyUnified)
 
 	channels, err := store.ListAllChannelsWithMembership("")
 	if err != nil {
@@ -56,8 +58,8 @@ func SetServerSetting(store domain.Store, key, value string) (string, error) {
 // come through here. Only a super_admin may change settings, which covers the
 // rights on every channel that auto_join_channels changes. That setting sends
 // the same events as channel_set_default.
-func executeSetSetting(store domain.Store, hub *Hub, username, key, value string) (string, error) {
-	if status, err := requireSuperAdmin(store, username, "change server settings"); err != nil {
+func executeSetSetting(store domain.Store, hub *Hub, polRel *policy.Reloader, username, key, value string) (string, error) {
+	if status, err := requireSuperAdmin(authorizer{store, polRel}, username, policy.CapSettingsAdmin, "change server settings"); err != nil {
 		if status >= http.StatusInternalServerError {
 			return "", fmt.Errorf("%w: %w", errSettingStore, err)
 		}

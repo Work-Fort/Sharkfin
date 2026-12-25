@@ -4,6 +4,7 @@ package policy
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,7 +36,18 @@ type Reloader struct {
 	doneCh   chan struct{}
 	closed   atomic.Bool
 	required atomic.Bool
+	unified  atomic.Bool
 }
+
+// ErrNoRules refuses a document that would leave everyone without permissions.
+var ErrNoRules = errors.New("the policy's rules are active, so it needs a \"sharkfin\" section with rules")
+
+// SetUnified switches between the database roles (off) and the policy's rules
+// (on) as what decides about role permissions.
+func (r *Reloader) SetUnified(on bool) { r.unified.Store(on) }
+
+// Unified reports whether a super admin activated the policy's rules.
+func (r *Reloader) Unified() bool { return r != nil && r.unified.Load() }
 
 // NewDynamicReloader creates an in-memory Reloader (without an fsnotify file
 // watcher) whose active policy can be atomically swapped via SetPolicy. outside
@@ -216,6 +228,9 @@ func (r *Reloader) Reload() error {
 	pol, err := Parse(data)
 	if err != nil {
 		return fmt.Errorf("parse policy %s: %w", r.path, err)
+	}
+	if r.Unified() && len(pol.Rules) == 0 {
+		return fmt.Errorf("policy %s: %w", r.path, ErrNoRules)
 	}
 	copied := make([]byte, len(data))
 	copy(copied, data)

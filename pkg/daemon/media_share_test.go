@@ -196,8 +196,8 @@ func TestShareWithPolicy(t *testing.T) {
 	f.rest.SetPolicy(rel)
 
 	// The policy decides, not the role: eve's admin role gives no share here.
-	// zed may share but not read.
-	for user, want := range map[string]int{"alice": 201, "bob": 201, "eve": 403, "zed": 403} {
+	// alice's manage doesn't include share. zed may share but not read.
+	for user, want := range map[string]int{"alice": 403, "bob": 201, "eve": 403, "zed": 403} {
 		code, _ := f.share(t, user, http.MethodPost, id, `{"ttl_seconds":3600,"replace":true}`)
 		require.Equal(t, want, code, user)
 	}

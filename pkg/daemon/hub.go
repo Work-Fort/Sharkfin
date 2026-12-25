@@ -58,6 +58,7 @@ type WSClient struct {
 	person       bool   // signed in as a person (see isPerson)
 	send         chan []byte
 	hub          *Hub
+	disconnect   func() // closes the connection; nil in tests
 
 	// mates caches channelMates for clients with a limited directory.
 	matesMu sync.Mutex

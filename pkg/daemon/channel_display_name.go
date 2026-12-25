@@ -57,7 +57,7 @@ func executeChannelDisplayName(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: err.Error()}
 	}
 
-	ok, err := store.HasPermission(username, "rename_channel")
+	ok, err := authorizer{store, polRel}.Has(username, "rename_channel")
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -70,6 +70,9 @@ func executeChannelDisplayName(
 	}
 	if ch.Type != "channel" {
 		return nil, displayNameError(domain.ErrCannotRenameDM)
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, "rename_channel", ch); err != nil {
+		return nil, err
 	}
 	if err := requireManage(polRel, caller, ch.UUID, ch.Name); err != nil {
 		return nil, err

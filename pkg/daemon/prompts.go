@@ -71,7 +71,7 @@ type answerRequest struct {
 const permSendMessage = "send_message"
 
 func (p *promptService) canSend(identity *domain.Identity) (int, error) {
-	ok, err := p.store.HasPermission(identity.Username, permSendMessage)
+	ok, err := authorizer{p.store, p.policy}.Has(identity.Username, permSendMessage)
 	if err != nil {
 		return http.StatusInternalServerError, fmt.Errorf("check permission: %w", err)
 	}
@@ -417,7 +417,7 @@ func (p *promptService) canResolvePrompt(caller auth.Identity, identity *domain.
 		who.Username = identity.Username
 		return pol.CanResolvePrompt(who)
 	}
-	ok, err := p.store.HasPermission(identity.Username, "manage_roles")
+	ok, err := authorizer{p.store, p.policy}.Has(identity.Username, "manage_roles")
 	return err == nil && ok
 }
 

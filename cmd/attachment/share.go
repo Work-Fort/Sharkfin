@@ -23,7 +23,7 @@ import (
 
 func shareCmds(opts *options, prep func(*cobra.Command)) []*cobra.Command {
 	const access = `Needs the share_media permission (admins have it) or, when a policy is active,
-"share" or "manage" on the attachment's channel.`
+"share" on the attachment's channel ("manage" does not include it).`
 	share := &cobra.Command{
 		Use:   "share <att_id>",
 		Short: "Make a public link to an attachment that expires",

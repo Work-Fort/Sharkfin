@@ -286,7 +286,7 @@ export default async function globalSetup() {
   const policyPath = join(xdgDir, 'permissions.hujson');
   writeFileSync(policyPath, JSON.stringify({
     groups: { admin: ['admin'] },
-    channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'] }],
+    channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'], share: ['*'] }],
     handles: [
       { handle: 'zebra-desk', claim: ['zebra-desk-lead'] },
       { handle: 'rtoh-chromium', claim: ['reply-holder-chromium'] },

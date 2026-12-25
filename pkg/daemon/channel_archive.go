@@ -29,7 +29,7 @@ func executeChannelArchive(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: "channel is required"}
 	}
 
-	ok, err := store.HasPermission(username, "archive_channel")
+	ok, err := authorizer{store, polRel}.Has(username, "archive_channel")
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -51,6 +51,9 @@ func executeChannelArchive(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: domain.ErrCannotArchiveGeneral.Error()}
 	}
 
+	if err := (authorizer{store, polRel}).requireOn(username, "archive_channel", ch); err != nil {
+		return nil, err
+	}
 	if !checkPolicyChannel(polRel, caller, ch.UUID, ch.Name, "manage") {
 		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + ch.Name}
 	}

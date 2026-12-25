@@ -17,7 +17,7 @@ import (
 // loads, but gives them nothing; the API refuses to save it again.
 func TestOutsideUsersInChannelRules(t *testing.T) {
 	const stored = `{
-		"groups": {"admin": ["kazw"], "human": ["kazw"]},
+		"groups": {"super_admin": ["kazw"], "human": ["kazw"]},
 		"channels": [
 			{"channel": "beta", "read": ["ext-ann", "nia"], "write": ["ext:sub-ann", "group:extg:beta"]},
 			{"channel": "*", "manage": ["group:admin"]}
@@ -57,7 +57,7 @@ func TestOutsideUsersInChannelRules(t *testing.T) {
 			"/api/v1/admin/policy/import":   http.MethodPost,
 			"/api/v1/admin/policy":          http.MethodPut,
 		}
-		const base = `{"groups": {"admin": ["kazw"], "human": ["kazw"]}, `
+		const base = `{"groups": {"super_admin": ["kazw"], "human": ["kazw"]}, `
 		for path, method := range endpoints {
 			for _, entry := range []string{"ext-ann", "ext:sub-ann", "group:extg:beta"} {
 				for _, section := range []string{
@@ -151,8 +151,8 @@ func TestOutsideUsersInGroupsAndPatterns(t *testing.T) {
 // The same for a policy group named like the groups in outside users' tokens.
 func TestOutsideUsersInGroupNames(t *testing.T) {
 	const stored = `{
-		"groups": {"admin": ["kazw"], "staff": ["nia"], "tester:beta": ["kazw"]},
-		"channels": [{"channel": "*", "manage": ["group:admin"]}]
+		"groups": {"super_admin": ["kazw"], "staff": ["nia"], "tester:beta": ["kazw"]},
+		"channels": [{"channel": "*", "manage": ["group:super_admin"]}]
 	}`
 	forEachDSN(t, func(t *testing.T, dsn string) {
 		s := startTwoIssuerServer(t, dsn, stored)
@@ -177,7 +177,7 @@ func TestOutsideUsersInGroupNames(t *testing.T) {
 			"/api/v1/admin/policy":          http.MethodPut,
 		} {
 			send := func(group string) (int, string) {
-				req, err := json.Marshal(map[string]string{"policy": `{"groups": {"admin": ["kazw"], "` + group + `": ["nia"]}}`})
+				req, err := json.Marshal(map[string]string{"policy": `{"groups": {"super_admin": ["kazw"], "` + group + `": ["nia"]}}`})
 				require.NoError(t, err)
 				code, body, err := admin.do(method, path, string(req))
 				require.NoError(t, err)

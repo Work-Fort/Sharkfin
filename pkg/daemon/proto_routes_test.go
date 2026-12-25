@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
+	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -49,6 +50,15 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/attachments":                 {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
 	"POST /api/v1/attachments/urls":                               {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
 	"GET /api/v1/wake/events":                                     {nil, &sharkfinv1.WakeEvent{}},
+
+	"GET /api/v1/policy/shared":                      {nil, &policyv1.GetPolicyResponse{}},
+	"PUT /api/v1/policy/shared":                      {&policyv1.ReplacePolicyRequest{}, &policyv1.ReplacePolicyResponse{}},
+	"POST /api/v1/policy/shared/validate":            {&policyv1.ValidatePolicyRequest{}, &policyv1.ValidatePolicyResponse{}},
+	"POST /api/v1/policy/shared/eval":                {&policyv1.EvalPolicyRequest{}, &policyv1.EvalPolicyResponse{}},
+	"GET /api/v1/policy/shared/capabilities":         {nil, &policyv1.ListCapabilitiesResponse{}},
+	"GET /api/v1/policy/shared/revisions":            {nil, &policyv1.ListPolicyRevisionsResponse{}},
+	"GET /api/v1/policy/shared/revisions/{revision}": {nil, &policyv1.GetPolicyRevisionResponse{}},
+	"POST /api/v1/policy/shared/rollback":            {&policyv1.RollbackPolicyRequest{}, &policyv1.RollbackPolicyResponse{}},
 
 	// Called by the web UI, the CLI and agents, and typed too.
 	"GET /api/v1/channels":                                                    {nil, &sharkfinv1.ChannelRecord{}}, // a bare array of them
@@ -152,6 +162,9 @@ var externalCalls = map[string]string{
 var clientCalls = strings.Fields(`
 	GET /api/v1/a2ui/capabilities
 	DELETE /api/v1/webhooks/{id}
+	GET /api/v1/admin/policy/activation
+	POST /api/v1/admin/policy/activation
+	DELETE /api/v1/admin/policy/activation
 	DELETE /api/v1/channels/{channel}/attachments/{id}
 `)
 

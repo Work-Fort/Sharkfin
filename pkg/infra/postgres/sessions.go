@@ -95,3 +95,26 @@ func (s *Store) PruneExpiredSessions(now time.Time) error {
 	}
 	return nil
 }
+
+// ListSessionGroups returns the groups of every session and key active at now,
+// by identity ID.
+func (s *Store) ListSessionGroups(now time.Time) (map[string][]string, error) {
+	rows, err := s.db.Query("SELECT identity_id, groups_json FROM sessions WHERE revoked_at IS NULL AND expires_at > $1", now.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("list session groups: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, fmt.Errorf("scan session groups: %w", err)
+		}
+		var groups []string
+		if err := json.Unmarshal([]byte(raw), &groups); err != nil {
+			return nil, fmt.Errorf("decode session groups: %w", err)
+		}
+		out[id] = append(out[id], groups...)
+	}
+	return out, rows.Err()
+}

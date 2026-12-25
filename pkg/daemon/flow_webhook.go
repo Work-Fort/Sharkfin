@@ -156,7 +156,7 @@ func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 		return
 	}
 	allowed := slices.DeleteFunc(people, func(c *WSClient) bool {
-		return !mayFollowHolds(store, c.username) || !slices.ContainsFunc(channels, func(ch domain.Channel) bool {
+		return !mayFollowHolds(store, pol, c.username) || !slices.ContainsFunc(channels, func(ch domain.Channel) bool {
 			return canReadChannel(store, pol, c.authIdentity, &ch, c.identityID)
 		})
 	})
@@ -177,9 +177,9 @@ func (h *Hub) BroadcastHold(hold *flowv1.Hold, store domain.Store) {
 
 // mayFollowHolds reports whether username may read messages and hold or release
 // agents, as GET /api/v1/agent-holds requires.
-func mayFollowHolds(store domain.Store, username string) bool {
+func mayFollowHolds(store domain.Store, polRel *policy.Reloader, username string) bool {
 	has := func(permission string) bool {
-		ok, err := store.HasPermission(username, permission)
+		ok, err := authorizer{store, polRel}.Has(username, permission)
 		return err == nil && ok
 	}
 	return has("history") && (has(permAgentHold) || has(permAgentRelease))

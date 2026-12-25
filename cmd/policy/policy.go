@@ -11,11 +11,12 @@ import (
 	pkgpolicy "github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// NewPolicyCmd creates the policy subcommand for validating HuJSON policy files.
+// NewPolicyCmd creates the policy subcommand for validating HuJSON policy files
+// and for reading and changing the daemon's policy.
 func NewPolicyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policy",
-		Short: "Validate and test HuJSON permission policy files",
+		Short: "Check policy files, and read and change the daemon's policy",
 	}
 
 	checkCmd := &cobra.Command{
@@ -60,6 +61,6 @@ func NewPolicyCmd() *cobra.Command {
 	}
 
 	config.AddIssuersFileFlag(checkCmd.Flags())
-	cmd.AddCommand(checkCmd)
+	cmd.AddCommand(checkCmd, newShowCmd(), newGroupCmd(), newRuleCmd(), newEvalCmd(), newRevisionsCmd(), newRollbackCmd(), newActivationCmd())
 	return cmd
 }

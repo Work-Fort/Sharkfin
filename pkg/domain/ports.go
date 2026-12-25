@@ -246,6 +246,9 @@ type SessionStore interface {
 	RevokeSession(tokenHash string) error
 	RevokeSessionsForIdentity(identityID string) error
 	PruneExpiredSessions(now time.Time) error
+	// ListSessionGroups returns the groups of every session and key active at
+	// now, by identity ID.
+	ListSessionGroups(now time.Time) (map[string][]string, error)
 	// TouchSession records that a session or key was used at now.
 	TouchSession(tokenHash string, now time.Time) error
 	CreateAPIKey(key APIKey) error
@@ -369,6 +372,14 @@ type PolicyStore interface {
 	SavePolicyRevision(policyJSON, updatedBy, note string) (*PolicyRevision, error)
 	GetLatestPolicyRevision() (*PolicyRevision, error)
 	ListPolicyRevisions(limit int) ([]PolicyRevision, error)
+	// ListPolicyRevisionsBefore lists versions below before, newest first; 0
+	// starts at the latest.
+	ListPolicyRevisionsBefore(before int64, limit int) ([]PolicyRevision, error)
+	// GetPolicyRevision returns nil, nil for an unknown version.
+	GetPolicyRevision(version int64) (*PolicyRevision, error)
+	// SavePolicyRevisionAt saves a revision if r.Latest is still the latest, or
+	// returns ErrPolicyRevisionStale and saves nothing.
+	SavePolicyRevisionAt(r NewPolicyRevision) (*PolicyRevision, error)
 }
 
 // TeamDirectoryStore keeps the latest team snapshot received from Hive.

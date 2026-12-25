@@ -114,7 +114,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }}
 	h.hub.Register(client)
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
@@ -181,7 +181,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		// Allowed in notifications_only mode (no permission check needed)
 		case "capabilities":
-			perms, err := h.store.GetUserPermissions(username)
+			perms, err := authorizer{h.store, h.policy}.Permissions(username)
 			if err != nil {
 				sendError(sendCh, req.Ref, err.Error())
 				break
@@ -477,7 +477,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // checkPermission verifies the user has the given permission, sending an error if not.
 func (h *WSHandler) checkPermission(sendCh chan<- []byte, ref, username, permission string) bool {
-	ok, err := h.store.HasPermission(username, permission)
+	ok, err := authorizer{h.store, h.policy}.Has(username, permission)
 	if err != nil || !ok {
 		sendError(sendCh, ref, fmt.Sprintf("permission denied: %s", permission))
 		return false
@@ -1310,7 +1310,7 @@ func (h *WSHandler) handleWSSetSetting(sendCh chan<- []byte, ref string, rawD js
 		sendError(sendCh, ref, "key is required")
 		return
 	}
-	if _, err := executeSetSetting(h.store, h.hub, username, d.Key, d.Value); err != nil {
+	if _, err := executeSetSetting(h.store, h.hub, h.policy, username, d.Key, d.Value); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

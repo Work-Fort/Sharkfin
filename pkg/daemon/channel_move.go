@@ -51,7 +51,7 @@ func executeChannelMove(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: `parent is required (a channel, or "" for the top level)`}
 	}
 
-	ok, err := store.HasPermission(username, permMoveChannel)
+	ok, err := authorizer{store, polRel}.Has(username, permMoveChannel)
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -65,6 +65,9 @@ func executeChannelMove(
 	}
 	if ch.Type != "channel" {
 		return nil, moveError(domain.ErrCannotMoveDM, "")
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, permMoveChannel, ch); err != nil {
+		return nil, err
 	}
 	if err := requireManage(polRel, caller, ch.UUID, ch.Name); err != nil {
 		return nil, err
@@ -83,7 +86,7 @@ func executeChannelMove(
 			return nil, err
 		}
 		if !parent.Public && parent.Type == "channel" {
-			if err := requireParentMember(store, username, parent.ID); err != nil {
+			if err := requireParentMember(store, polRel, username, parent.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -98,7 +101,7 @@ func executeChannelMove(
 		return newChannelMoveResult(ch), nil
 	}
 
-	maySetTeam, err := store.HasPermission(username, permSetChannelTeam)
+	maySetTeam, err := authorizer{store, polRel}.HasOn(username, permSetChannelTeam, ch)
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -125,7 +128,7 @@ func requireManage(polRel *policy.Reloader, caller auth.Identity, uuid, name str
 
 // requireParentMember lets only members of a private parent, or callers with
 // manage_roles, put channels under it.
-func requireParentMember(store domain.Store, username string, parentID int64) error {
+func requireParentMember(store domain.Store, polRel *policy.Reloader, username string, parentID int64) error {
 	ident, err := store.GetIdentityByUsername(username)
 	if err != nil {
 		return &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("get identity: %v", err)}
@@ -137,7 +140,7 @@ func requireParentMember(store domain.Store, username string, parentID int64) er
 	if isMember {
 		return nil
 	}
-	if admin, _ := store.HasPermission(username, "manage_roles"); admin {
+	if admin, _ := (authorizer{store, polRel}).Has(username, "manage_roles"); admin {
 		return nil
 	}
 	return &channelRenameError{status: http.StatusForbidden, message: "permission denied: not a member of parent channel"}

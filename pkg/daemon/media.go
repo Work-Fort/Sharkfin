@@ -310,7 +310,8 @@ func checkReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.I
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		return false, nil
 	}
-	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil)) {
+	// With the policy's rules activated, no rule replaces being a member.
+	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil || polRel.Unified())) {
 		return store.IsChannelMember(ch.ID, identityID)
 	}
 	return true, nil
@@ -322,7 +323,8 @@ func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Id
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		return http.StatusForbidden, errors.New("forbidden by policy")
 	}
-	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil)) {
+	// With the policy's rules activated, no rule replaces being a member.
+	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil || polRel.Unified())) {
 		ok, err := store.IsChannelMember(ch.ID, identityID)
 		if err != nil {
 			return http.StatusInternalServerError, errors.New("check membership failed")
@@ -413,7 +415,7 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 	if identity == nil {
 		return
 	}
-	if ok, err := h.store.HasPermission(identity.Username, "upload_media"); err != nil || !ok {
+	if ok, err := (authorizer{h.store, h.policy}).Has(identity.Username, "upload_media"); err != nil || !ok {
 		http.Error(w, "permission denied: upload_media", http.StatusForbidden)
 		return
 	}

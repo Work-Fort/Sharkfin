@@ -2090,3 +2090,33 @@ func TestListHeldHandles(t *testing.T) {
 	got, _ = s.ListHeldHandles(aID)
 	require.Empty(t, got)
 }
+
+func TestPolicyRevisionsSaveAt(t *testing.T) {
+	s := newTestStore(t)
+	r1, err := s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{}", UpdatedBy: "owner", Note: "first"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, r1.Version)
+	_, err = s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{}", UpdatedBy: "late"})
+	require.ErrorIs(t, err, domain.ErrPolicyRevisionStale)
+	r2, err := s.SavePolicyRevisionAt(domain.NewPolicyRevision{PolicyJSON: "{ }", UpdatedBy: "owner", Latest: 1, RolledBackFrom: &r1.Version})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, r2.Version)
+	latest, err := s.GetLatestPolicyRevision()
+	require.NoError(t, err)
+	require.Equal(t, int64(1), *latest.RolledBackFrom)
+	require.Equal(t, "{ }", latest.PolicyJSON)
+
+	revs, err := s.ListPolicyRevisionsBefore(2, 10)
+	require.NoError(t, err)
+	require.Len(t, revs, 1)
+	require.Nil(t, revs[0].RolledBackFrom)
+	revs, err = s.ListPolicyRevisionsBefore(0, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, revs[0].Version)
+	one, err := s.GetPolicyRevision(1)
+	require.NoError(t, err)
+	require.Equal(t, "first", one.Note)
+	one, err = s.GetPolicyRevision(9)
+	require.NoError(t, err)
+	require.Nil(t, one)
+}

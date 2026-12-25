@@ -44,7 +44,7 @@ func executeChannelRename(
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: err.Error()}
 	}
 
-	ok, err := store.HasPermission(username, "rename_channel")
+	ok, err := authorizer{store, polRel}.Has(username, "rename_channel")
 	if err != nil {
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check permission: %v", err)}
 	}
@@ -61,6 +61,9 @@ func executeChannelRename(
 	}
 	if ch.Type != "channel" {
 		return nil, &channelRenameError{status: http.StatusBadRequest, message: domain.ErrCannotRenameDM.Error()}
+	}
+	if err := (authorizer{store, polRel}).requireOn(username, "rename_channel", ch); err != nil {
+		return nil, err
 	}
 	if ch.IsArchived() {
 		return nil, &channelRenameError{status: http.StatusConflict, message: domain.ErrChannelArchived.Error()}

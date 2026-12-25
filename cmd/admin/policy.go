@@ -81,6 +81,12 @@ func newPolicyImportCmd() *cobra.Command {
 			}
 			defer s.Close()
 
+			if active, err := policyDecides(s); err != nil {
+				return err
+			} else if active && len(pol.Rules) == 0 {
+				return policy.ErrNoRules
+			}
+
 			if note == "" {
 				note = "imported via sharkfin admin policy import"
 			}

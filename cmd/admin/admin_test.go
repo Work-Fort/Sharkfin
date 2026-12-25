@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
@@ -355,4 +356,30 @@ func TestAdminPolicyImportRefusesOutsideUsers(t *testing.T) {
 	require.Nil(t, rev)
 	require.NoError(t, s.Close())
 	require.NoError(t, importPolicy("team:testers"))
+}
+
+// Once the policy decides, the database roles are read-only here too.
+func TestAdminRoleCommandsRefusedWhenPolicyActive(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "sharkfin.db")
+	run := func(args ...string) error {
+		cmd := NewAdminCmd()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append(args, "--db", db))
+		return cmd.Execute()
+	}
+	require.NoError(t, run("create-role", "helper"))
+	s, err := sqlite.Open(db)
+	require.NoError(t, err)
+	require.NoError(t, s.SetSetting(domain.SettingPolicyUnified, "true"))
+	require.NoError(t, s.Close())
+	for _, args := range [][]string{{"set-role", "bob", "admin"}, {"create-role", "x"}, {"delete-role", "helper"}, {"grant", "user", "manage_roles"}, {"revoke", "user", "history"}} {
+		require.ErrorContains(t, run(args...), "managed by the policy", args)
+	}
+	require.NoError(t, run("list-roles"))
+	file := filepath.Join(dir, "policy.hujson")
+	require.NoError(t, os.WriteFile(file, []byte(`{"groups": {}}`), 0o600))
+	require.ErrorIs(t, run("policy", "import", file), policy.ErrNoRules)
 }
