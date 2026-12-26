@@ -59,8 +59,10 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		}
 		ch = &found
 	}
-	// Membership comes on top of every grant, also a super admin's.
-	if ch != nil && !ch.Public && (c.Name == CapChannelRead || c.Name == CapChannelWrite) && !res.IsMember(*ch, s.Username) {
+	// Membership comes on top of every grant. Only a super admin reads private
+	// channels without it, and joins them to write.
+	needsMember := c.Name == CapChannelWrite || (c.Name == CapChannelRead && !p.IsSuperAdmin(s.Person))
+	if ch != nil && !ch.Public && needsMember && !res.IsMember(*ch, s.Username) {
 		d.DeniedReason = deniedNotMember
 		return d
 	}

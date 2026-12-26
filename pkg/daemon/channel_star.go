@@ -23,21 +23,17 @@ var (
 
 // executeChannelStar stars or unstars ch for identityID after checking that the
 // caller may see it, then syncs the identity's other sessions.
-func executeChannelStar(store domain.ChannelStore, hub *Hub, pol *policy.Reloader, caller auth.Identity, identityID string, ch *domain.Channel, starred bool) (*sharkfinv1.ChannelStar, error) {
+func executeChannelStar(store domain.Store, hub *Hub, pol *policy.Reloader, caller auth.Identity, identityID string, ch *domain.Channel, starred bool) (*sharkfinv1.ChannelStar, error) {
 	if ch.Type != "dm" && !checkPolicyChannelAccess(pol, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		return nil, errStarPolicy
 	}
-	if ch.Type == "dm" || (!ch.Public && (pol == nil || pol.Current() == nil)) {
-		isMember, err := store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			return nil, err
+	if ok, err := memberOrOpen(store, pol, caller, ch, identityID); err != nil {
+		return nil, err
+	} else if !ok {
+		if ch.Type == "dm" {
+			return nil, errStarNotParticipant
 		}
-		if !isMember {
-			if ch.Type == "dm" {
-				return nil, errStarNotParticipant
-			}
-			return nil, errStarPrivate
-		}
+		return nil, errStarPrivate
 	}
 	// Unstarring stays allowed so archived channels can be cleaned up.
 	if starred && ch.IsArchived() {

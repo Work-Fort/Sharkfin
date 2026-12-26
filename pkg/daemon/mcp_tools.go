@@ -23,7 +23,7 @@ func newChannelCreateTool() mcp.Tool {
 	return mcp.NewTool("channel_create",
 		mcp.WithDescription("Create a new channel or depth-2 sub-channel. May be disabled by server configuration."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Channel name (or short sub-channel name when parent is set)")),
-		mcp.WithBoolean("public", mcp.Description("Whether the channel is visible to all users (inherits parent visibility when parent is set)")),
+		mcp.WithBoolean("public", mcp.Description("Whether the channel is visible to all users (default true; a sub-channel inherits its parent's visibility)")),
 		mcp.WithString("parent", mcp.Description("Optional parent top-level channel name or UUID to create a sub-channel under")),
 		mcp.WithArray("members", mcp.Description("Usernames of initial members"), mcp.WithStringItems()),
 		mcp.WithString("team", mcp.Description("Optional Hive team slug to group a top-level channel under. Grouping only: it gives nobody access. Needs the set_channel_team permission")),
@@ -44,7 +44,7 @@ func newChannelSetVisibilityTool() mcp.Tool {
 	return mcp.NewTool("channel_set_visibility",
 		mcp.WithDescription("Make a channel public or private. Making it public shows its whole history to everyone who can read public channels. Sub-channels keep their own visibility, and a sub-channel of a private channel cannot be made public. Explicit channel rules in the server's policy file still win over this setting. Needs the change_channel_visibility permission."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name or UUID")),
-		mcp.WithBoolean("public", mcp.Required(), mcp.Description("true for public, false for private (members only)")),
+		mcp.WithBoolean("public", mcp.Required(), mcp.Description("true for public, false for private (members and super admins only)")),
 	)
 }
 

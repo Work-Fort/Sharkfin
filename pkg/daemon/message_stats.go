@@ -224,15 +224,9 @@ func (h *RESTHandler) handleMessageStats(w http.ResponseWriter, r *http.Request)
 	}
 	// The same rules as handleListChannels: only channels the caller may read.
 	listed := []*sharkfinv1.MessageStatsChannel{}
-	for _, ch := range channels {
+	for _, ch := range readableChannels(h.store, h.policy, caller, identity.ID, channels) {
 		n := stats.perChannel[ch.ID]
 		if n == 0 || ch.Type == "dm" || ch.IsArchived() {
-			continue
-		}
-		if !ch.Public && !ch.Member && (h.policy == nil || h.policy.Current() == nil) {
-			continue
-		}
-		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		listed = append(listed, &sharkfinv1.MessageStatsChannel{Uuid: ch.UUID, Name: ch.Name, Count: n})

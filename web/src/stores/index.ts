@@ -80,10 +80,7 @@ function createStores() {
   const unread = createUnreadStore(
     client,
     channels.readableChannel,
-    (ch) => {
-      const found = channels.channels().find((c) => c.name === ch);
-      return found ? found.member || found.public : true;
-    },
+    undefined, // the server only lists channels this user may read
     currentUsername,
     viewActive,
   );
@@ -141,10 +138,7 @@ function refreshAll(messagesAfter?: Promise<unknown>): void {
   // Only a mounted, visible Chat view reads the active channel; otherwise a
   // tab focus or reconnect would mark a stale channel read while Chat is closed.
   if (activeCh && viewActive() && isDocumentVisible()) {
-    const chObj = stores.channels.channels().find((c) => c.name === activeCh);
-    if (!chObj || chObj.member || chObj.public) {
-      client.markRead(activeCh).catch(() => {});
-    }
+    client.markRead(activeCh).catch(() => {});
   }
 }
 

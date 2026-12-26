@@ -199,9 +199,14 @@ func TestRESTGetChannelPolicy(t *testing.T) {
 		require.Equal(t, ch, out.Name)
 		require.False(t, out.Member)
 
-		// read only -> metadata.
+		// read only -> metadata of public channels: no rule replaces being a
+		// member of a private one.
+		want := http.StatusOK
+		if ch == "secret" {
+			want = http.StatusForbidden
+		}
 		rec = doGetChannelReq(mux, http.MethodGet, "/api/v1/channels/"+ch, "", ident("reader"))
-		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", ch, rec.Body.String())
+		require.Equal(t, want, rec.Code, "%s: %s", ch, rec.Body.String())
 
 		// neither -> forbidden.
 		rec = doGetChannelReq(mux, http.MethodGet, "/api/v1/channels/"+ch, "", ident("stranger"))

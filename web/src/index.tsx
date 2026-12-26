@@ -138,17 +138,6 @@ function SidebarLoaded() {
     channels.setActiveChannel(created?.name || name);
   }
 
-  async function handleJoinChannel(channel: string) {
-    try {
-      await getClient().joinChannel(channel);
-      const chs = await getClient().channels();
-      channels.setChannels?.(chs);
-      channels.setActiveChannel(channel);
-    } catch {
-      // Non-fatal — user can still preview public channels and join from the banner.
-    }
-  }
-
   return (
     <>
       <ChannelSidebar
@@ -174,7 +163,6 @@ function SidebarLoaded() {
           setCreateChannelOpen(true);
         }}
         onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
-        onJoinChannel={handleJoinChannel}
         onOpenSettings={() => setSettingsOpen(true)}
         onMarkAllRead={() => void unread.markAllRead()}
         soundEnabled={soundEnabled()}

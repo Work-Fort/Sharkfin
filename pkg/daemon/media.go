@@ -310,11 +310,7 @@ func checkReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.I
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
 		return false, nil
 	}
-	// With the policy's rules activated, no rule replaces being a member.
-	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil || polRel.Unified())) {
-		return store.IsChannelMember(ch.ID, identityID)
-	}
-	return true, nil
+	return memberOrOpen(store, polRel, caller, ch, identityID)
 }
 
 // canWriteChannel mirrors the send_message guards (policy write, membership,

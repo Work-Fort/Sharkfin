@@ -71,6 +71,9 @@ func executeChannelCreate(
 
 	pRef := strings.TrimPrefix(strings.TrimSpace(parentRef), "#")
 	if pRef == "" {
+		if !publicSet {
+			public = true
+		}
 		if !checkPolicyChannel(polRel, caller, "", cleanName, "manage") {
 			return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + cleanName}
 		}

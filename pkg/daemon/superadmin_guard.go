@@ -183,3 +183,16 @@ func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 	}
 	hub.BroadcastToRole(role, marshalEvent("capabilities", capabilitiesChanged(perms)), store)
 }
+
+func isStoredSuper(store domain.IdentityStore, username string) bool {
+	ident, err := store.GetIdentityByUsername(username)
+	return err == nil && ident.Role == domain.RoleSuperAdmin
+}
+
+// reconnectDemoted closes the connections of a former super admin: they keep
+// the groups they signed in with, which let them read every channel.
+func reconnectDemoted(hub *Hub, username string, wasSuper bool, newRole string) {
+	if hub != nil && wasSuper && newRole != domain.RoleSuperAdmin {
+		hub.disconnect([]string{username})
+	}
+}

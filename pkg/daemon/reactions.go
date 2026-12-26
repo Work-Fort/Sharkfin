@@ -69,14 +69,16 @@ func resolveReactionTarget(
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, action) {
 		return nil, nil, http.StatusForbidden, errors.New("forbidden by policy")
 	}
-	if !ch.Public {
-		isMember, err := store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			return nil, nil, http.StatusInternalServerError, fmt.Errorf("check membership: %w", err)
-		}
-		if !isMember {
-			return nil, nil, http.StatusForbidden, errors.New("you are not a participant of this channel")
-		}
+	ok, err := memberOrOpen(store, polRel, caller, ch, identity.ID)
+	if action != "read" && !ch.Public {
+		// Reading a private channel without joining doesn't include taking part.
+		ok, err = store.IsChannelMember(ch.ID, identity.ID)
+	}
+	if err != nil {
+		return nil, nil, http.StatusInternalServerError, fmt.Errorf("check membership: %w", err)
+	}
+	if !ok {
+		return nil, nil, http.StatusForbidden, errors.New("you are not a participant of this channel")
 	}
 	return msg, ch, 0, nil
 }

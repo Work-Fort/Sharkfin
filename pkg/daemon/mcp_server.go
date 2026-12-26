@@ -266,7 +266,7 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	channels, err := s.store.ListChannelsForUser(identity.ID)
+	channels, err := s.store.ListAllChannelsWithMembership(identity.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
 	}
@@ -285,11 +285,8 @@ func (s *SharkfinMCP) handleChannelList(ctx context.Context, _ mcp.CallToolReque
 	caller := callerFromCtx(ctx)
 	view := newTeamView(s.teams, s.policy, caller)
 	list := []channelInfo{}
-	for _, ch := range channels {
+	for _, ch := range readableChannels(s.store, s.policy, caller, identity.ID, channels) {
 		if ch.IsArchived() {
-			continue
-		}
-		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		list = append(list, channelInfo{
@@ -314,7 +311,7 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 	parent := req.GetString("parent", "")
 	members := req.GetStringSlice("members", nil)
 	rawArgs := req.GetArguments()
-	_, publicSet := rawArgs["public"]
+	publicSet := rawArgs["public"] != nil
 	public := req.GetBool("public", false)
 
 	creator, err := s.store.GetIdentityByUsername(usernameFromCtx(ctx))
@@ -495,16 +492,15 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
-	if !ch.Public {
-		return mcp.NewToolResultError("channel is private, requires an invite"), nil
-	}
-
 	isMember, err := s.store.IsChannelMember(ch.ID, caller.ID)
 	if err != nil {
 		return nil, fmt.Errorf("check membership: %w", err)
 	}
 	if isMember {
 		return mcp.NewToolResultError("already a member"), nil
+	}
+	if err := selfJoinError(s.store, s.policy, callerFromCtx(ctx), ch, caller.ID); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	if err := s.store.AddChannelMember(ch.ID, caller.ID); err != nil {
@@ -651,7 +647,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
-		ok, err := canReadUnread(s.store, ch, identity.ID)
+		ok, err := memberOrOpen(s.store, s.policy, caller, ch, identity.ID)
 		if err != nil {
 			return nil, fmt.Errorf("check membership: %w", err)
 		}
@@ -741,14 +737,10 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
-	if !ch.Public {
-		isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			return nil, fmt.Errorf("check membership: %w", err)
-		}
-		if !isMember {
-			return mcp.NewToolResultError("you are not a participant of this channel"), nil
-		}
+	if ok, err := memberOrOpen(s.store, s.policy, callerFromCtx(ctx), ch, identity.ID); err != nil {
+		return nil, fmt.Errorf("check membership: %w", err)
+	} else if !ok {
+		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
 	if err := markReadAndBroadcast(s.store, s.hub, ch, identity.ID, identity.Username, identity.Type, messageID); err != nil {
@@ -774,11 +766,11 @@ func (s *SharkfinMCP) handleReadCursors(ctx context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
-	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
+	ok, err := memberOrOpen(s.store, s.policy, callerFromCtx(ctx), ch, identity.ID)
 	if err != nil {
 		return nil, fmt.Errorf("check membership: %w", err)
 	}
-	if !isMember && !ch.Public {
+	if !ok {
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
@@ -816,11 +808,11 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
-	isMember, err := s.store.IsChannelMember(ch.ID, identity.ID)
+	ok, err := memberOrOpen(s.store, s.policy, callerFromCtx(ctx), ch, identity.ID)
 	if err != nil {
 		return nil, fmt.Errorf("check membership: %w", err)
 	}
-	if !isMember && !ch.Public {
+	if !ok {
 		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
@@ -932,11 +924,13 @@ func (s *SharkfinMCP) handleSetRole(ctx context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
+	wasSuper := isStoredSuper(s.store, username)
 	if err := s.store.SetUserRole(username, role); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	s.broadcastCapabilities(role)
+	reconnectDemoted(s.hub, username, wasSuper, role)
 	return mcp.NewToolResultText(fmt.Sprintf("set %s role to %s", username, role)), nil
 }
 

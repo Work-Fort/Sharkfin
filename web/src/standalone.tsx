@@ -228,17 +228,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     channels.setActiveChannel(created?.name || name);
   }
 
-  async function handleJoinChannel(channel: string) {
-    try {
-      await getClient().joinChannel(channel);
-      const chs = await getClient().channels();
-      channels.setChannels?.(chs);
-      channels.setActiveChannel(channel);
-    } catch {
-      // Non-fatal — user can still preview public channels and join from the banner.
-    }
-  }
-
   return (
     <div class="sf-standalone">
       <void-nav-bar>
@@ -357,7 +346,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               setCreateChannelOpen(true);
             }}
             onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
-            onJoinChannel={handleJoinChannel}
             onOpenSettings={() => setSettingsOpen(true)}
             onMarkAllRead={() => void unread.markAllRead()}
             can={(p) => permissions.can(p)}
@@ -428,10 +416,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                 setCreateChannelOpen(true);
               }}
               onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
-              onJoinChannel={(ch) => {
-                setMobileNavOpen(false);
-                void handleJoinChannel(ch);
-              }}
               onOpenSettings={() => {
                 setMobileNavOpen(false);
                 setSettingsOpen(true);

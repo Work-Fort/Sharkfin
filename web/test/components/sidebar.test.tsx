@@ -111,9 +111,8 @@ describe('ChannelSidebar', () => {
     expect(dot?.status ?? dot?.getAttribute('status')).toBe('away');
   });
 
-  it('calls onSelectChannel for public non-member channels and onJoinChannel for private non-member channels', () => {
+  it('calls onSelectChannel for every listed channel, joined or not', () => {
     const onSelect = vi.fn();
-    const onJoin = vi.fn();
     const mixedChannels: Channel[] = [
       { name: 'general', public: true, member: true },
       { name: 'public-preview', public: true, member: false },
@@ -122,17 +121,17 @@ describe('ChannelSidebar', () => {
     const el = renderInto(() => (
       <ChannelSidebar
         channels={mixedChannels} dms={dms} unreads={unreads} users={users}
-        activeChannel="general" onSelectChannel={onSelect} onJoinChannel={onJoin}
+        activeChannel="general" onSelectChannel={onSelect}
         currentUsername="me"
       />
     ));
     const row = (name: string) => el.querySelector(`void-list-item[data-channel="${name}"]`)!;
     row('public-preview').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('public-preview');
-    expect(onJoin).not.toHaveBeenCalled();
 
+    // The server only lists a private channel to those who may read it.
     row('private-room').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(onJoin).toHaveBeenCalledWith('private-room');
+    expect(onSelect).toHaveBeenCalledWith('private-room');
   });
 
   it('marks non-member channels with unjoined class', () => {
@@ -206,23 +205,6 @@ describe('ChannelSidebar', () => {
       />
     ));
     expect(el.textContent).toContain('No channel access');
-  });
-
-  it('does not call onJoinChannel when can returns false for join_channel', () => {
-    const mixedChannels: Channel[] = [
-      { name: 'private', public: false, member: false },
-    ];
-    const onJoin = vi.fn();
-    const el = renderInto(() => (
-      <ChannelSidebar
-        channels={mixedChannels} dms={[]} unreads={[]} users={[]}
-        activeChannel="" onSelectChannel={() => {}} onJoinChannel={onJoin}
-        currentUsername="me" can={(p) => p !== 'join_channel'}
-      />
-    ));
-    const item = el.querySelector('void-list-item');
-    item?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(onJoin).not.toHaveBeenCalled();
   });
 
   it('shows other participant name in DMs (not current user)', () => {

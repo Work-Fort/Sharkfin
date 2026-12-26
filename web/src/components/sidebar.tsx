@@ -42,7 +42,6 @@ interface SidebarProps {
   onNewDM?: () => void;
   onNewChannel?: () => void;
   onNewSubChannel?: (parent: Channel) => void;
-  onJoinChannel?: (channel: string) => void;
   onToggleStar?: (channel: string, starred: boolean) => void;
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
@@ -64,7 +63,6 @@ export function ChannelSidebar(props: SidebarProps) {
   // Direct calls like props.can('x') in JSX aren't tracked by the compiler.
   const canCreateChannel = createMemo(() => !props.can || props.can('create_channel'));
   const canChannelList = createMemo(() => !props.can || props.can('channel_list'));
-  const canJoinChannel = createMemo(() => !props.can || props.can('join_channel'));
   const canDmList = createMemo(() => !props.can || props.can('dm_list'));
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
   const [searchTerm, setSearchTerm] = createSignal('');
@@ -189,14 +187,6 @@ export function ChannelSidebar(props: SidebarProps) {
     });
   }
 
-  function handleSelectOrJoin(ch: Channel) {
-    if (ch.member || ch.public) {
-      pick(ch.name);
-    } else if (canJoinChannel()) {
-      props.onJoinChannel?.(ch.name);
-    }
-  }
-
   const filteredDms = createMemo(() => {
     const term = searchTerm().toLowerCase();
     const matching = term
@@ -241,7 +231,7 @@ export function ChannelSidebar(props: SidebarProps) {
             if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
               return;
             }
-            handleSelectOrJoin(ch);
+            pick(ch.name);
           },
         })}
       >
