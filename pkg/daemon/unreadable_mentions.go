@@ -56,16 +56,13 @@ func (s *handleService) anyCanRead(ch *domain.Channel, sender *domain.Identity, 
 
 // mentionReaches reports whether target can read ch, by the rules
 // Hub.BroadcastMessage delivers by: policy read access, and membership unless
-// ch is public. Groups that only a login token grants are known just while the
+// target may read ch without joining. Groups that only a login token grants are known just while the
 // target is connected, so an offline member is taken to be a reader. Lookup
 // errors count as readable: a missing warning is better than a wrong one.
 func (s *handleService) mentionReaches(ch *domain.Channel, target *domain.Identity) bool {
 	member, err := s.store.IsChannelMember(ch.ID, target.ID)
 	if err != nil {
 		return true
-	}
-	if !ch.Public && !member {
-		return false
 	}
 	ident, connected := s.hub.connectedIdentity(target.Username)
 	if !connected {
@@ -76,6 +73,9 @@ func (s *handleService) mentionReaches(ch *domain.Channel, target *domain.Identi
 		if target.Role == domain.RoleSuperAdmin {
 			ident = ensureSuperAdminGroups(ident)
 		}
+	}
+	if !member && !readableWithoutJoining(s.store, s.policy, ident, ch, target.ID) {
+		return false
 	}
 	return checkPolicyChannelAccess(s.policy, ident, ch.UUID, ch.Name, ch.Public, "read")
 }

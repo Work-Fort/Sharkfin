@@ -265,6 +265,7 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []domain.Channel) error {
 	var lostShare bool
 	policyAdmin := c.new.Holds(c.is, policy.CapPolicyAdmin, nil)
+	wasSuper, isSuper := c.old.IsSuperAdmin(c.was.Person), c.new.IsSuperAdmin(c.is.Person)
 	for i := range channels {
 		ch := &channels[i]
 		for _, action := range []string{"read", "write", "manage", "share"} {
@@ -273,13 +274,21 @@ func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []do
 			right := "sharkfin:channel:" + action + " on " + ch.Name
 			c.add(right, before, after)
 			lostShare = lostShare || action == "share" && before && !after
-			if action == "read" && before && after && !ch.Public {
+			// Of those who don't belong to a private channel, only super admins
+			// read it, whatever the rules give. Uploading to it as a non-member
+			// ends with the activation.
+			reads := action == "read" && wasSuper != isSuper
+			if before && after && !ch.Public && (reads || action == "write") {
 				member, err := c.h.store.IsChannelMember(ch.ID, ident.ID)
 				if err != nil {
 					return fmt.Errorf("check membership: %w", err)
 				}
-				if !member {
-					c.lost = append(c.lost, right+" as a non-member (attachments, reactions, holds)")
+				switch {
+				case member:
+				case reads:
+					c.add(right+" as a non-member", wasSuper, isSuper)
+				default:
+					c.lost = append(c.lost, right+" as a non-member (attachments)")
 				}
 			}
 		}

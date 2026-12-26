@@ -546,16 +546,8 @@ func (h *WSHandler) handleWSChannelList(sendCh chan<- []byte, ref string, rawD j
 	dbElapsed := time.Since(t0)
 	view := newTeamView(h.teams, h.policy, caller)
 	list := []*sharkfinv1.ChannelRecord{}
-	for _, ch := range channels {
+	for _, ch := range readableChannels(h.store, h.policy, caller, identityID, channels) {
 		if ch.IsArchived() && !d.IncludeArchived {
-			continue
-		}
-		// Non-members cannot read or join a private channel over WS, so
-		// listing it would only leak its name.
-		if !ch.Public && !ch.Member {
-			continue
-		}
-		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		item := newChannelRecord(ch, view)
@@ -749,7 +741,7 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, "already a member")
 		return
 	}
-	if err := selfJoinError(ch); err != nil {
+	if err := selfJoinError(h.store, h.policy, caller, ch, identityID); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
@@ -781,20 +773,16 @@ func (h *WSHandler) handleWSChannelNotify(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
-	if ch.Type == "dm" || !ch.Public {
-		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
+	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identityID); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	} else if !ok {
+		if ch.Type == "dm" {
+			sendError(sendCh, ref, "you are not a participant of this channel")
+		} else {
+			sendError(sendCh, ref, "channel is private, requires an invite")
 		}
-		if !isMember {
-			if ch.Type == "dm" {
-				sendError(sendCh, ref, "you are not a participant of this channel")
-			} else {
-				sendError(sendCh, ref, "channel is private, requires an invite")
-			}
-			return
-		}
+		return
 	}
 
 	deadline, err := d.deadline(d.Level, time.Now())
@@ -997,12 +985,12 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 		return
 	}
 
-	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+	ok, err := memberOrOpen(h.store, h.policy, caller, ch, identityID)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !isMember && !ch.Public {
+	if !ok {
 		sendError(sendCh, ref, "you are not a participant of this channel")
 		return
 	}
@@ -1047,7 +1035,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 			sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 			return
 		}
-		ok, err := canReadUnread(h.store, ch, identityID)
+		ok, err := memberOrOpen(h.store, h.policy, caller, ch, identityID)
 		if err != nil {
 			sendError(sendCh, ref, err.Error())
 			return
@@ -1244,16 +1232,12 @@ func (h *WSHandler) handleWSMarkRead(sendCh chan<- []byte, ref string, rawD json
 		return
 	}
 
-	if !ch.Public {
-		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
-		}
-		if !isMember {
-			sendError(sendCh, ref, "you are not a participant of this channel")
-			return
-		}
+	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identityID); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	} else if !ok {
+		sendError(sendCh, ref, "you are not a participant of this channel")
+		return
 	}
 
 	if err := markReadAndBroadcast(h.store, h.hub, ch, identityID, username, senderType, d.MessageId); err != nil {
@@ -1282,12 +1266,12 @@ func (h *WSHandler) handleWSReadCursors(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, "permission denied by policy: read "+ch.Name)
 		return
 	}
-	isMember, err := h.store.IsChannelMember(ch.ID, identityID)
+	ok, err := memberOrOpen(h.store, h.policy, caller, ch, identityID)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if !isMember && !ch.Public {
+	if !ok {
 		sendError(sendCh, ref, "you are not a participant of this channel")
 		return
 	}

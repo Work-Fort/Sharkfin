@@ -548,7 +548,6 @@ function ChatContent(props: { route?: string; username?: string }) {
             { unreads, recent: recentTeams(), active: channels.activeChannel() },
             new Set(channels.myTeams?.().map((t) => t.id)),
           )
-            .filter((c) => c.member || c.public)
             .map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
         ];

@@ -124,13 +124,19 @@ func TestRESTSendAndJoinMembership(t *testing.T) {
 			require.Equal(t, wantPrivate, send("eve", "secret"))
 			require.Equal(t, wantPrivate, send("root", "secret"))
 
-			// Self-join is for public channels only.
+			// Self-join is for public channels only, except for a super admin.
 			for _, user := range []string{"eve", "root"} {
 				for _, ch := range []string{"secret", "dm-alice-bob"} {
-					require.Equal(t, http.StatusForbidden, join(user, ch), "%s joins %s", user, ch)
-					requireMember(t, store, ids[ch], user, false)
+					super := user == "root" && ch == "secret"
+					want := http.StatusForbidden
+					if super {
+						want = http.StatusOK
+					}
+					require.Equal(t, want, join(user, ch), "%s joins %s", user, ch)
+					requireMember(t, store, ids[ch], user, super)
 				}
 			}
+			require.Equal(t, http.StatusCreated, send("root", "secret"), "after joining")
 			require.Equal(t, http.StatusOK, join("eve", "open"))
 			requireMember(t, store, ids["open"], "eve", true)
 		})
@@ -236,6 +242,9 @@ func TestWSUnreadListAndNotifyMembership(t *testing.T) {
 
 		for user, conn := range map[string]*websocket.Conn{"eve": eve, "root": root} {
 			for _, ch := range []string{"secret", "dm-alice-bob"} {
+				if user == "root" && ch == "secret" {
+					continue // a super admin reads it like a public channel
+				}
 				res := wsReq(t, conn, "unread_messages", map[string]any{"channel": ch}, "unread-"+ch)
 				require.False(t, res.OK != nil && *res.OK, "%s reads %s", user, ch)
 				require.NotContains(t, fmt.Sprint(res.D), "hello", "%s reads %s", user, ch)
@@ -252,8 +261,10 @@ func TestWSUnreadListAndNotifyMembership(t *testing.T) {
 		}
 		res := wsReq(t, eve, "unread_messages", map[string]any{"channel": "open"}, "public")
 		require.Contains(t, fmt.Sprint(res.D), "hello open")
+		res = wsReq(t, root, "unread_messages", map[string]any{"channel": "secret"}, "super")
+		require.Contains(t, fmt.Sprint(res.D), "hello secret")
 
-		// Private channels are listed to their members only.
+		// Private channels are listed to their members and super admins only.
 		res = wsReq(t, eve, "channel_list", nil, "list-eve")
 		require.Contains(t, fmt.Sprint(res.D), "open")
 		require.NotContains(t, fmt.Sprint(res.D), "secret")
@@ -314,15 +325,19 @@ func TestRESTListAndNotifyMembership(t *testing.T) {
 
 		for _, user := range []string{"eve", "root"} {
 			for _, ch := range []string{"secret", "dm-alice-bob"} {
+				super := user == "root" && ch == "secret"
+				want := http.StatusForbidden
+				if super {
+					want = http.StatusOK
+				}
 				code, _ := do(user, http.MethodPut, "/api/v1/channels/"+ch+"/notify", `{"level":"all"}`)
-				require.Equal(t, http.StatusForbidden, code, "%s notify %s", user, ch)
-				requireMember(t, store, ids[ch], user, false)
+				require.Equal(t, want, code, "%s notify %s", user, ch)
+				requireMember(t, store, ids[ch], user, super)
 			}
-			// An active policy decides discovery, which keeps break-glass.
 			code, body := do(user, http.MethodGet, "/api/v1/channels", "")
 			require.Equal(t, http.StatusOK, code)
 			require.Contains(t, body, `"open"`)
-			require.Equal(t, withPolicy, strings.Contains(body, `"secret"`), "%s lists secret", user)
+			require.Equal(t, user == "root", strings.Contains(body, `"secret"`), "%s lists secret", user)
 		}
 		_, body := do("alice", http.MethodGet, "/api/v1/channels", "")
 		require.Contains(t, body, `"secret"`)

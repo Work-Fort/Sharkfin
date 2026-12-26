@@ -291,6 +291,9 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 	if ch.Type == "dm" {
 		return true // candidates are channel members
 	}
+	if pol.IsSuperAdmin(subjectOf(target).Person) {
+		return true
+	}
 	if !ch.Public {
 		ok, err := h.store.IsChannelMember(ch.ID, target.ID)
 		return err == nil && ok

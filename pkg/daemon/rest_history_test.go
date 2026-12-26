@@ -71,8 +71,9 @@ func TestRESTListMessagesMembership(t *testing.T) {
 		require.NotContains(t, rec.Body.String(), "hello", ch)
 	}
 
-	// An active policy can grant private-channel reads, but never another pair's DM.
+	// No policy rule replaces being a member, not even one for every channel.
 	rest.SetPolicy(polRel)
-	require.Equal(t, http.StatusOK, get("eve", "secret").Code)
+	require.Equal(t, http.StatusOK, get("eve", "open").Code)
+	require.Equal(t, http.StatusForbidden, get("eve", "secret").Code)
 	require.Equal(t, http.StatusForbidden, get("eve", "dm-alice-bob").Code)
 }

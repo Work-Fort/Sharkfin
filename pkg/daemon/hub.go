@@ -407,6 +407,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 			isPublic = ch.Public
 		}
 	}
+	ch := &domain.Channel{ID: channelID, Type: channelType, Public: isPublic}
 
 	msgEvent := domain.MessageEvent{
 		ChannelUUID:        channelUUID,
@@ -429,7 +430,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		Attachments:        msg.Attachments,
 	}
 
-	// Phase 2: check membership (and public non-member @mentions) outside the
+	// Phase 2: check membership (and @mentions of non-members who may read the channel) outside the
 	// lock, and classify the message for each recipient's desktop.
 	t0 := time.Now()
 	notify := make(map[string]string, len(targets)) // eligible username → notify value
@@ -439,7 +440,8 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
 		if (err == nil && isMember) ||
-			(isPublic && isTargetMentioned(t.username, t.identityID, mentions, resolvedMentionIDs)) {
+			(isTargetMentioned(t.username, t.identityID, mentions, resolvedMentionIDs) &&
+				readableWithoutJoining(store, polRel, t.authIdentity, ch, t.identityID)) {
 			notify[t.username] = desktopNotify(store, msgEvent, t.username, t.identityID)
 		}
 	}
@@ -525,17 +527,15 @@ func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPu
 	}
 	h.mu.RUnlock()
 
+	// These events are only about channels, never direct messages.
+	ch := &domain.Channel{ID: channelID, Type: "channel", Public: isPublic}
 	events := make(map[string][]byte, len(targets))
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, newName, isPublic, "read") &&
 			!checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, oldName, isPublic, "read") {
 			continue
 		}
-		if isPublic {
-			events[t.username] = encode(t.authIdentity)
-			continue
-		}
-		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
+		if ok, err := memberOrOpen(store, polRel, t.authIdentity, ch, t.identityID); err == nil && ok {
 			events[t.username] = encode(t.authIdentity)
 		}
 	}
@@ -829,17 +829,14 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 	if ch, chErr := store.GetChannelByID(ev.ChannelID); chErr == nil && ch.Type == "channel" {
 		isPublic = ch.Public
 	}
+	channel := &domain.Channel{ID: ev.ChannelID, Type: ev.ChannelType, Public: isPublic}
 
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, isPublic, "read") {
 			continue
 		}
-		if isPublic {
-			eligible[t.username] = true
-			continue
-		}
-		if isMember, err := store.IsChannelMember(ev.ChannelID, t.identityID); err == nil && isMember {
+		if ok, err := memberOrOpen(store, polRel, t.authIdentity, channel, t.identityID); err == nil && ok {
 			eligible[t.username] = true
 		}
 	}
@@ -984,16 +981,13 @@ func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, ch
 	h.mu.RUnlock()
 
 	isPublic := channelType == "channel" && channelPublic
+	ch := &domain.Channel{ID: channelID, Type: channelType, Public: isPublic}
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
 			continue
 		}
-		if isPublic {
-			eligible[t.username] = true
-			continue
-		}
-		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
+		if ok, err := memberOrOpen(store, polRel, t.authIdentity, ch, t.identityID); err == nil && ok {
 			eligible[t.username] = true
 		}
 	}

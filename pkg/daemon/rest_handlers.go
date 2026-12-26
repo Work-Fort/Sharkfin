@@ -330,16 +330,8 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 	}
 	var out []*sharkfinv1.ChannelRecord
 	view := newTeamView(h.teams, h.policy, caller)
-	for _, ch := range channels {
+	for _, ch := range readableChannels(h.store, h.policy, caller, identity.ID, channels) {
 		if ch.IsArchived() && !includeArchived {
-			continue
-		}
-		// With no active policy, private channels are members only. An active
-		// policy decides instead, which keeps super_admin discovery.
-		if !ch.Public && !ch.Member && (h.policy == nil || h.policy.Current() == nil) {
-			continue
-		}
-		if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
 			continue
 		}
 		out = append(out, newChannelRecord(ch, view))
@@ -391,8 +383,8 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 // handleGetChannel returns one channel's metadata (never message content),
 // resolved by UUID, name or rename alias. The caller's role must hold
 // channel_list, or rename_channel so that rename tooling can look channels up.
-// Beyond that, an active policy requires channel "read" or "manage"; without
-// one, public channels, members and holders of rename_channel are allowed.
+// Beyond that, the caller must be able to read the channel, hold channel
+// "manage" in an active policy or, without a policy, hold rename_channel.
 func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
@@ -428,10 +420,10 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed := false
 	if h.policy != nil && h.policy.Current() != nil {
-		allowed = checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "read") ||
+		allowed = canReadChannel(h.store, h.policy, caller, ch, identity.ID) ||
 			checkPolicyChannel(h.policy, caller, ch.UUID, ch.Name, "manage")
 	} else {
-		allowed = ch.Public || notify.Member
+		allowed = canReadChannel(h.store, h.policy, caller, ch, identity.ID)
 		if !allowed {
 			ok, err := authorizer{h.store, h.policy}.Has(identity.Username, "rename_channel")
 			if err != nil {
@@ -580,7 +572,7 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if err := selfJoinError(ch); err != nil {
+	if err := selfJoinError(h.store, h.policy, caller, ch, identity.ID); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
@@ -657,17 +649,13 @@ func (h *RESTHandler) handleSetChannelNotify(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-	if ch.Type == "dm" || !ch.Public {
-		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			log.Error("rest: check channel membership", "err", err)
-			http.Error(w, "set notify level failed", http.StatusInternalServerError)
-			return
-		}
-		if !isMember {
-			http.Error(w, "forbidden: not a member of private channel", http.StatusForbidden)
-			return
-		}
+	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identity.ID); err != nil {
+		log.Error("rest: check channel membership", "err", err)
+		http.Error(w, "set notify level failed", http.StatusInternalServerError)
+		return
+	} else if !ok {
+		http.Error(w, "forbidden: not a member of private channel", http.StatusForbidden)
+		return
 	}
 
 	deadline, err := req.deadline(req.Level, time.Now())
@@ -971,7 +959,7 @@ func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m dom
 }
 
 // readableChannel resolves {channel} and applies the message read checks
-// (the history permission, policy, then membership for DMs and policy-less private channels). It
+// (the history permission, policy, then memberOrOpen). It
 // writes the error response and returns nil when access is denied.
 func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) *domain.Channel {
 	caller, identity := h.callerIdentity(w, r)
@@ -990,19 +978,13 @@ func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) *d
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return nil
 	}
-	// DMs always require membership. Private channels do too unless a policy is
-	// active, in which case its rules (checked above) decide.
-	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
-		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			log.Error("rest: check membership", "err", err)
-			http.Error(w, "list messages failed", http.StatusInternalServerError)
-			return nil
-		}
-		if !isMember {
-			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-			return nil
-		}
+	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identity.ID); err != nil {
+		log.Error("rest: check membership", "err", err)
+		http.Error(w, "list messages failed", http.StatusInternalServerError)
+		return nil
+	} else if !ok {
+		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+		return nil
 	}
 	return ch
 }
@@ -1122,13 +1104,13 @@ func (h *RESTHandler) handleGetReadCursors(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-	isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
+	ok, err := memberOrOpen(h.store, h.policy, caller, ch, identity.ID)
 	if err != nil {
 		log.Error("rest: check membership", "err", err)
 		http.Error(w, "get read cursors failed", http.StatusInternalServerError)
 		return
 	}
-	if !isMember && !ch.Public {
+	if !ok {
 		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
 		return
 	}
@@ -1163,17 +1145,13 @@ func (h *RESTHandler) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
 		return
 	}
-	if !ch.Public {
-		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			log.Error("rest: check membership", "err", err)
-			http.Error(w, "mark read failed", http.StatusInternalServerError)
-			return
-		}
-		if !isMember {
-			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-			return
-		}
+	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identity.ID); err != nil {
+		log.Error("rest: check membership", "err", err)
+		http.Error(w, "mark read failed", http.StatusInternalServerError)
+		return
+	} else if !ok {
+		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
+		return
 	}
 
 	var req sharkfinv1.MarkReadRequest
@@ -1455,12 +1433,14 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), status)
 		return
 	}
+	wasSuper := isStoredSuper(h.store, targetUsername)
 	if err := h.store.SetUserRole(targetUsername, req.Role); err != nil {
 		log.Error("rest: set user role", "user", targetUsername, "role", req.Role, "err", err)
 		http.Error(w, "set user role failed", http.StatusInternalServerError)
 		return
 	}
 	broadcastRoleCapabilities(h.store, h.hub, req.Role)
+	reconnectDemoted(h.hub, targetUsername, wasSuper, req.Role)
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetChatIdentityRoleResponse{Username: targetUsername, Role: req.Role})
 }
 

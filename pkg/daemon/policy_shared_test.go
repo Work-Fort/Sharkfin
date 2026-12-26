@@ -416,12 +416,19 @@ func TestSharedPolicyEvalAndCapabilities(t *testing.T) {
 	require.True(t, res.GetDecisions()[0].GetAllowed())
 	require.Equal(t, "channels/general/read", res.GetDecisions()[0].GetSources()[0].GetRule())
 
-	// A rule for a private channel, or being a super admin, doesn't replace membership.
+	// A rule for a private channel doesn't replace membership. Being a super
+	// admin does for reading, not for writing.
 	d := eval(&policyv1.EvalPolicyRequest{Principal: proto.String("bob"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
 	require.False(t, d.GetAllowed())
 	require.Equal(t, "not_channel_member", d.GetDeniedReason())
 	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("dbsuper"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
+	require.True(t, d.GetAllowed())
+	require.Equal(t, "super_admin", d.GetSources()[0].GetKind())
+	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("dbsuper"), Permission: "sharkfin:channel:write", Resource: on("secret")}, 200).GetDecisions()[0]
 	require.False(t, d.GetAllowed())
+	require.Equal(t, "not_channel_member", d.GetDeniedReason())
+	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("infra"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
+	require.False(t, d.GetAllowed(), "an admin with a rule for every channel")
 	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("owner"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
 	require.True(t, d.GetAllowed())
 	require.Equal(t, "super_admin", d.GetSources()[0].GetKind())
@@ -487,7 +494,8 @@ func TestPolicyActivation(t *testing.T) {
 	require.True(t, hasDifference(r, "dbadmin", policy.CapPolicyDelegate+" (manage_roles)"))
 	require.True(t, hasDifference(r, "infra", policy.CapChannelVisibility+" on the private channel secret"))
 	require.False(t, hasDifference(r, "owner", ""), "%+v", r.Differences)
-	require.True(t, hasDifference(r, "bob", "sharkfin:channel:read on secret as a non-member"))
+	require.True(t, hasDifference(r, "bob", "sharkfin:channel:write on secret as a non-member"))
+	require.False(t, hasDifference(r, "bob", "sharkfin:channel:read on secret"), "the rule never let bob read it")
 	require.Len(t, r.Differences, 4)
 
 	// Who may activate, and with what.
