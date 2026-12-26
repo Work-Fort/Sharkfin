@@ -466,6 +466,17 @@ describe('SharkfinChat Shift+Escape mark all read', () => {
     expect(mocks.markRead).toHaveBeenCalledWith('general');
   });
 
+  it('leaves plain Escape to an open dropdown menu', async () => {
+    renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise((r) => setTimeout(r, 0));
+    const menu = document.createElement('void-dropdown-menu');
+    menu.setAttribute('open', '');
+    menu.setAttribute('data-test-overlay', '');
+    document.body.appendChild(menu);
+    press({});
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['key repeat', { repeat: true }],
     ['IME composition', { isComposing: true }],
@@ -482,6 +493,7 @@ describe('SharkfinChat Shift+Escape mark all read', () => {
   it.each([
     ['open popover', 'void-popover'],
     ['open menu', 'void-menu'],
+    ['open dropdown menu', 'void-dropdown-menu'],
     ['open compose suggestions', 'void-compose-input'],
     ['open dialog', 'void-dialog'],
   ])('ignores Shift+Escape with an %s and does not fall through', async (_label, tag) => {

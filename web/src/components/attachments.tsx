@@ -61,62 +61,30 @@ function ShareButton(props: Pick<FileProps, 'attachment' | 'shares'>) {
 
 /** The options menu inside a file's card, for what is not worth a button of its own. Not there without any. */
 function FileOptionsMenu(props: Pick<FileProps, 'attachment' | 'shares'>) {
-  const [open, setOpen] = createSignal(false);
-  const label = () => `More options for ${props.attachment.filename}`;
-  let popover: HTMLElement | undefined;
   return (
     <Show when={props.shares?.offered(props.attachment.id)}>
-      <void-popover
+      <void-dropdown-menu
         class="sf-file-options"
-        side="bottom"
         align="end"
-        close-on-select
-        ref={[
-          (el: HTMLElement) => {
-            popover = el;
+        ref={voidEvents('void-dropdown-menu', {
+          'void-select': (e) => {
+            if (e.detail?.value === 'share') props.shares?.open(props.attachment);
           },
-          voidEvents('void-popover', {
-            'void-open': () => {
-              setOpen(true);
-              // The menu is only rendered while open, so the popover finds nothing to focus by itself.
-              requestAnimationFrame(() => popover?.querySelector<HTMLElement>('void-menu-item')?.focus());
-            },
-            'void-close': () => setOpen(false),
-          }),
-        ]}
+        })}
       >
-        <void-popover-trigger>
-          <void-button size="sm" variant="ghost" aria-label={label()}>
+        <void-dropdown-menu-trigger>
+          <void-button size="sm" variant="ghost" aria-label={`More options for ${props.attachment.filename}`}>
             <svg class="sf-file-options__icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <circle cx="8" cy="3" r="1.5" />
               <circle cx="8" cy="8" r="1.5" />
               <circle cx="8" cy="13" r="1.5" />
             </svg>
           </void-button>
-        </void-popover-trigger>
-        <void-popover-content>
-          <Show when={open()}>
-            <void-menu
-              open
-              size="sm"
-              aria-label={label()}
-              ref={[
-                // Escape is left to the popover, which closes and returns focus to the button.
-                (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
-                voidEvents('void-menu', {
-                  'void-select': (e) => {
-                    if (e.detail?.value === 'share') props.shares?.open(props.attachment);
-                  },
-                }),
-              ]}
-            >
-              <void-menu-content>
-                <void-menu-item value="share">Public link</void-menu-item>
-              </void-menu-content>
-            </void-menu>
-          </Show>
-        </void-popover-content>
-      </void-popover>
+        </void-dropdown-menu-trigger>
+        <void-dropdown-menu-content>
+          <void-dropdown-menu-item value="share">Public link</void-dropdown-menu-item>
+        </void-dropdown-menu-content>
+      </void-dropdown-menu>
     </Show>
   );
 }
@@ -240,6 +208,23 @@ function FileDownload(props: FileProps) {
     if (props.attachment.inline) void refresh();
   });
 
+  // Options are looked up as the pointer comes, so the part joins a chip that is already there: one replaced then would
+  // lose the press that follows. It is added by hand because the chip moves it to a place of its own, where Solid would
+  // not look for it.
+  const actions = (
+    <void-file-chip-actions>
+      <FileOptionsMenu attachment={props.attachment} shares={props.shares} />
+    </void-file-chip-actions>
+  ) as HTMLElement;
+  createEffect(
+    () => !!props.shares?.offered(props.attachment.id),
+    (offered) => {
+      // Every look-up comes through here: moving a part that is there would take the focus out of its open menu.
+      if (!offered) actions.remove();
+      else if (!chip.contains(actions)) chip.append(actions);
+    },
+  );
+
   let following = false;
   async function download(): Promise<void> {
     if (!(await refresh())) {
@@ -255,7 +240,7 @@ function FileDownload(props: FileProps) {
     following = false;
   }
 
-  const card = (
+  return (
     <void-file-chip
       ref={[
         (el: HTMLElement) => {
@@ -280,16 +265,6 @@ function FileDownload(props: FileProps) {
       expires={link().urlExpiresAt ?? ''}
       error={error()}
     />
-  );
-  // The same elements with and without options: they are looked up as the pointer comes, and a chip replaced then
-  // would lose the press that follows. Without options the box draws nothing, and the chip is its own card.
-  return (
-    <Show when={props.shares} fallback={card}>
-      <div class="sf-file-card" data-options={props.shares?.offered(props.attachment.id) ? '' : undefined}>
-        {card}
-        <FileOptionsMenu attachment={props.attachment} shares={props.shares} />
-      </div>
-    </Show>
   );
 }
 
