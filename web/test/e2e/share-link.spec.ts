@@ -224,6 +224,31 @@ for (const theme of ['dark', 'light'] as const) {
       await expectInside(page, card, options(page, name));
     }
 
+    // A file that can't be had: the whole card is marked, with Retry and the options in it.
+    const [plain] = cards;
+    const failing = plain!.card.locator('void-file-chip');
+    const colours = () =>
+      plain!.card.evaluate((el) => {
+        const probe = el.appendChild(document.createElement('i'));
+        probe.style.color = 'var(--void-color-error)';
+        const error = getComputedStyle(probe).color;
+        probe.remove();
+        return { border: getComputedStyle(el).borderInlineEndColor, error };
+      });
+    const before = await colours();
+    expect(before.border).not.toBe(before.error);
+    await failing.evaluate((el: HTMLElement & { error: string }) => {
+      el.error = "Couldn't get this file. Try again.";
+    });
+    await expect(failing.getByRole('button', { name: /sharkfin\.apk/ })).toBeVisible();
+    const after = await colours();
+    expect(after.border).toBe(after.error);
+    await expectInside(page, plain!.card, options(page, plain!.name));
+    await shot(plain!.card, 'file-error');
+    await failing.evaluate((el: HTMLElement & { error: string }) => {
+      el.error = '';
+    });
+
     // Pressing the rest of a file's card still downloads it.
     const downloading = page.waitForEvent('download');
     await page.locator('void-file-chip[name="sharkfin.apk"] a').click();
