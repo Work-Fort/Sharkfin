@@ -1,9 +1,31 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-#MISE description="Run tests with coverage"
+#MISE description="Run tests with coverage (also on Postgres when SHARKFIN_DB is a Postgres DSN)"
 set -euo pipefail
 
 BUILD_DIR=build
 mkdir -p "$BUILD_DIR"
 
-go test -v -race -coverprofile="$BUILD_DIR/coverage.out" ./...
+FLAGS=(-v -race -coverprofile="$BUILD_DIR/coverage.out")
+if [[ "${SHARKFIN_DB:-}" != postgres* ]]; then
+  go test "${FLAGS[@]}" ./...
+  exit
+fi
+
+# Skipped Postgres tests still exit 0, so check that they ran.
+LOG="$BUILD_DIR/test.log"
+go test "${FLAGS[@]}" ./... 2>&1 | tee "$LOG"
+
+if grep -E '^ *--- SKIP: [^ ]*/postgres[/ ]|cannot create scratch database|skipping postgres tests' "$LOG"; then
+  echo "SHARKFIN_DB is set, but the Postgres tests above were skipped" >&2
+  exit 1
+fi
+# pkg/daemon must have run at least one; its "ok" line follows its tests.
+if ! awk '
+  /^ *--- PASS: [^ ]*\/postgres[\/ ]/ { n++ }
+  /^ok[ \t]/ { if ($2 ~ /\/pkg\/daemon$/ && n > 0) found = 1; n = 0 }
+  END { exit !found }
+' "$LOG"; then
+  echo "SHARKFIN_DB is set, but no Postgres tests ran in pkg/daemon" >&2
+  exit 1
+fi

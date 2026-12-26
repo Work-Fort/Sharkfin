@@ -595,6 +595,8 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
 
   Run the e2e tests in shards on PostgreSQL, as CI does: all of them in one run can pass the 240-second limit.
 
+  With `SHARKFIN_DB` set to a PostgreSQL DSN, `mise run test` also runs the PostgreSQL variants of the Go tests, as CI does, and fails if they were skipped.
+
 - **Nexus profile:** `sharkfin-test`, listed in `job_profiles` in the `runtime` config of Sharkfin's Flow instance. Nexus accepts only an image with a digest; the summary of the `Build Image` run on `master` shows the full reference. Flow fills `script1` to `script16` with the commands of `flow jobs run`.
 
   ```json
