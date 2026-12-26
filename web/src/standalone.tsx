@@ -80,7 +80,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       setCurrentUsername(username);
     },
   );
-  const { channels, users, unread, permissions } = getStores();
+  const { channels, users, unread, permissions, attachmentShares } = getStores();
   const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
@@ -458,6 +458,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           onChannelsChanged={() => {
             channels.refreshChannels().catch(() => {});
           }}
+          onShareAddressSaved={() => void attachmentShares.refresh()}
           onClose={() => setSettingsOpen(false)}
         />
 

@@ -56,7 +56,7 @@ type MediaConfig struct {
 	// Public share links ignore it and always redirect to presigned URLs.
 	S3Proxy bool
 	// PublicShareURL is the base of public share links while the
-	// public_share_url setting is empty ("" = the request's own origin).
+	// public_share_url setting is empty ("" = no public links).
 	PublicShareURL string
 	// TempDir holds uploads while they are hashed and sniffed ("" = os.TempDir()).
 	TempDir string

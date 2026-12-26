@@ -117,6 +117,8 @@ interface SettingsDialogProps {
   onChannelNotify?: (channel: Channel, change: NotifyChange) => Promise<void>;
   onUsersChanged?: () => void;
   onChannelsChanged?: () => void;
+  /** The address of public links was saved. */
+  onShareAddressSaved?: () => void;
   onClose: () => void;
 }
 
@@ -568,6 +570,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       if (shareUrl().trim() !== initialShareUrl().trim()) {
         await client.setSetting('public_share_url', shareUrl().trim());
         setInitialShareUrl(shareUrl().trim());
+        props.onShareAddressSaved?.();
       }
       props.onClose();
     } catch (err) {
@@ -926,11 +929,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       />
                     </void-field>
 
-                    <void-field label="Public Link Address" helper="Where public file links point (e.g. https://chat.example.com)">
+                    <void-field label="Public Link Address" helper="Where public file links point. They are off without an address here or in --public-share-url.">
                       <void-input
                         size="sm"
                         name="public_share_url"
-                        placeholder="this server's address (default)"
+                        placeholder="https://chat.example.com"
                         value={shareUrl()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setShareUrl(e.detail.value) })}
                       />
