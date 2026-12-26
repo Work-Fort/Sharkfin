@@ -265,7 +265,9 @@ func (h *RESTHandler) handlePublicShare(w http.ResponseWriter, r *http.Request) 
 		requested = media.DispAttachment
 	}
 	disp := normalizeDisposition(a.ContentType, requested)
-	if p, ok := m.cfg.Store.(media.Presigner); ok && !m.cfg.S3Proxy {
+	// S3Proxy only covers the signed /media route: public downloads always go
+	// straight to a store that can presign.
+	if p, ok := m.cfg.Store.(media.Presigner); ok {
 		target, err := m.presignShared(r.Context(), p, a, disp, remaining)
 		if err != nil {
 			log.Error("media: presign shared file", "attachment", a.ID, "err", err)

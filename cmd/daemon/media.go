@@ -36,7 +36,7 @@ var mediaFlags = []struct {
 	{"media-s3-access-key-file", "", "Path to file containing the S3 access key ID (falls back to $SHARKFIN_MEDIA_S3_ACCESS_KEY)"},
 	{"media-s3-secret-key-file", "", "Path to file containing the S3 secret access key (falls back to $SHARKFIN_MEDIA_S3_SECRET_KEY)"},
 	{"media-s3-path-style", "auto", "S3 addressing: auto (path-style when an endpoint is set), true, or false"},
-	{"media-s3-proxy", "false", "Stream S3 media through sharkfind instead of handing out presigned S3 URLs (use when browsers can't reach the S3 endpoint)"},
+	{"media-s3-proxy", "false", "Stream signed-in users' /media/ files from S3 through sharkfind instead of handing out presigned S3 URLs; public /s/{token} links always redirect to presigned S3 URLs"},
 }
 
 // readSecretFile reads a secret from the file named by --flag. When the flag

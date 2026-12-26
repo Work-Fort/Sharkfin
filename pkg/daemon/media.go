@@ -53,6 +53,7 @@ type MediaConfig struct {
 	PendingTTL time.Duration
 	// S3Proxy streams objects through sharkfind's signed /media route even
 	// when the store can presign direct URLs (e.g. browsers can't reach S3).
+	// Public share links ignore it and always redirect to presigned URLs.
 	S3Proxy bool
 	// PublicShareURL is the base of public share links while the
 	// public_share_url setting is empty ("" = the request's own origin).
