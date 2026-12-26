@@ -9,6 +9,8 @@ import { fileURLToPath } from 'url';
 
 interface Config {
   daemonAddr: string;
+  /** Signs the tokens below in; a spec that starts a daemon of its own passes it on. */
+  passportUrl: string;
   adminToken: string;
   agentToken: string;
   superAdminToken: string;

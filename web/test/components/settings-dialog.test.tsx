@@ -246,12 +246,13 @@ describe('SettingsDialog', () => {
       new CustomEvent('void-input', { bubbles: true, detail: { value: '{"groups":{"admin":["bob"]}}' } }),
     );
 
-    const actionBtns = policyTab.querySelectorAll('void-actions void-button');
-    actionBtns[0].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    const action = (label: string) =>
+      Array.from(policyTab.querySelectorAll('void-actions void-button')).find((b) => b.textContent?.trim() === label)!;
+    action('Validate').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     await flushPromises();
     expect(policyTab.textContent).toContain('Policy syntax and structure are valid.');
 
-    actionBtns[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    action('Save Policy').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     await flushPromises();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/admin/policy',
@@ -637,5 +638,236 @@ describe('SettingsDialog notification preferences', () => {
     expect(isDisabled(desktop)).toBe(false);
     const alert = el.querySelector('void-tabs-content[value="notifications"] void-alert[color="error"]');
     expect(alert?.textContent).toContain('boom');
+  });
+});
+
+describe('Policy activation', () => {
+  const originalFetch = globalThis.fetch;
+  const SHA_A = 'a'.repeat(64);
+  const SHA_B = 'b'.repeat(64);
+
+  const difference = { username: 'dana', type: 'user', role: 'admin', new_role: 'user', gained: ['channel:create'], lost: ['roles:assign'] };
+  const databaseOnly = { username: 'erin', type: 'agent', role: 'admin', rights: ['policy:admin'] };
+
+  /** What the daemon would answer; tests change it between requests. */
+  let report: Record<string, unknown>;
+  let reportStatus: { status: number; text: string } | undefined;
+  let refuse: { status: number; text: string } | undefined;
+  let policyLoads: number;
+  let reportLoads: number;
+  let posted: unknown[];
+  let deleted: number;
+
+  beforeEach(() => {
+    mockClient = createMockClient();
+    (mockClient as any).getSettings = vi.fn().mockResolvedValue({});
+    report = {
+      active: false,
+      can_activate: true,
+      revision: 7,
+      report_sha256: SHA_A,
+      proposed_rules: [],
+      identities_compared: 42,
+      differences: [difference],
+      database_only: [databaseOnly],
+    };
+    reportStatus = undefined;
+    refuse = undefined;
+    policyLoads = 0;
+    reportLoads = 0;
+    posted = [];
+    deleted = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/admin/policy/activation')) {
+        if (method === 'GET') {
+          reportLoads++;
+          if (reportStatus) return new Response(`${reportStatus.text}\n`, { status: reportStatus.status });
+          return new Response(JSON.stringify(report), { status: 200 });
+        }
+        if (method === 'POST') posted.push(JSON.parse(String(init!.body)));
+        else deleted++;
+        if (refuse) return new Response(`${refuse.text}\n`, { status: refuse.status });
+        const active = method === 'POST';
+        report = { ...report, active, can_activate: !active, blocked: active ? 'the policy is already active' : undefined };
+        return new Response(JSON.stringify({ active, revision: 8 }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/policy')) {
+        if (method === 'GET') policyLoads++;
+        return new Response(JSON.stringify({ source: 'db', version: 7, policy_raw: '{}' }), { status: 200 });
+      }
+      if (url.endsWith('/api/v1/admin/roles')) return new Response(JSON.stringify({ roles: [] }), { status: 200 });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    while (disposers.length > 0) disposers.pop()?.();
+  });
+
+  async function open() {
+    const el = renderInto(() => <SettingsDialog open={true} canAdminister channels={[]} onClose={() => {}} />);
+    await flushPromises();
+    await flushPromises();
+    const tab = el.querySelector('void-tabs-content[value="policy"]') as HTMLElement;
+    const section = tab.querySelector('.sf-policy-activation') as HTMLElement;
+    expect(section).toBeTruthy();
+    const button = (label: string) =>
+      Array.from(tab.querySelectorAll<HTMLElement>('void-button')).find((b) => b.textContent?.trim() === label);
+    const click = async (label: string) => {
+      expect(button(label), label).toBeTruthy();
+      button(label)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      await flushPromises();
+      await flushPromises();
+    };
+    const checkbox = () => section.querySelector('void-checkbox') as HTMLElement | null;
+    const accept = async (checked = true) => {
+      checkbox()!.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { checked } }));
+      await flushPromises();
+    };
+    return { tab, section, button, click, checkbox, accept };
+  }
+
+  const isDisabled = (el?: HTMLElement | null) => Boolean((el as any)?.disabled) || el?.hasAttribute('disabled');
+  const isChecked = (el?: HTMLElement | null) => Boolean((el as any)?.checked) || el?.hasAttribute('checked');
+
+  it('shows the report above the policy editor', async () => {
+    const { tab, section } = await open();
+    const badge = section.querySelector('void-badge')!;
+    expect(badge.textContent).toBe('Unified policy inactive');
+    expect(badge.getAttribute('color')).toBe('warning');
+    expect(section.querySelector('.sf-policy-activation__sha')?.textContent).toBe(SHA_A);
+    const facts = Array.from(section.querySelectorAll('.sf-policy-activation__facts > div'), (d) =>
+      Array.from(d.children, (c) => c.textContent).join('='),
+    );
+    expect(facts).toEqual([
+      'Policy revision=v7',
+      'Identities compared=42',
+      'Rights differences=1',
+      'Database-only rights=1',
+      `Report checksum=${SHA_A}`,
+    ]);
+
+    const differences = section.querySelector('[aria-label="Rights differences"]')!;
+    expect(differences.textContent).toContain('dana');
+    expect(differences.textContent).toContain('admin → user');
+    expect(differences.textContent).toContain('channel:create');
+    expect(differences.textContent).toContain('roles:assign');
+    const only = section.querySelector('void-alert[color="warning"] [aria-label="Database-only rights"]')!;
+    expect(only.textContent).toContain('erin');
+    expect(only.textContent).toContain('policy:admin');
+
+    const editor = tab.querySelector('void-textarea')!;
+    expect(section.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says why activation is blocked and keeps it disabled', async () => {
+    report = { ...report, can_activate: false, blocked: 'policy is managed by --policy-file', differences: [], database_only: [] };
+    const { section, button, checkbox } = await open();
+    expect(section.querySelector('void-alert[color="info"]')?.textContent).toContain('policy is managed by --policy-file');
+    expect(checkbox()).toBeNull();
+    expect(isDisabled(button('Activate Policy'))).toBe(true);
+  });
+
+  it('needs no acknowledgment when nobody is affected', async () => {
+    report = { ...report, differences: [], database_only: [] };
+    const { button, checkbox, click } = await open();
+    expect(checkbox()).toBeNull();
+    expect(isDisabled(button('Activate Policy'))).toBe(false);
+    await click('Activate Policy');
+    expect(posted).toEqual([{ base_revision: 7, report_sha256: SHA_A, accept_differences: false }]);
+  });
+
+  it('needs the acknowledgment when only database-only rights exist', async () => {
+    report = { ...report, differences: [] };
+    const { button, accept } = await open();
+    expect(isDisabled(button('Activate Policy'))).toBe(true);
+    await accept();
+    expect(isDisabled(button('Activate Policy'))).toBe(false);
+  });
+
+  it('enables activation once the differences are accepted, and asks again when the report changes', async () => {
+    const { section, button, click, checkbox, accept } = await open();
+    expect(checkbox()!.textContent).toContain('Accept rights differences and activate');
+    expect(isDisabled(button('Activate Policy'))).toBe(true);
+    await accept();
+    expect(isDisabled(button('Activate Policy'))).toBe(false);
+
+    // The same report again: still accepted.
+    await click('Refresh preview');
+    expect(isChecked(checkbox())).toBe(true);
+
+    report = { ...report, report_sha256: SHA_B };
+    await click('Refresh preview');
+    expect(section.textContent).toContain(SHA_B);
+    expect(isChecked(checkbox())).toBe(false);
+    expect(isDisabled(button('Activate Policy'))).toBe(true);
+    // Refreshing the preview leaves the policy editor, and what is typed there, alone.
+    expect(policyLoads).toBe(1);
+  });
+
+  it('posts the shown report and shows the policy as active', async () => {
+    const { section, button, click, checkbox, accept } = await open();
+    await accept();
+    await click('Activate Policy');
+    expect(posted).toEqual([{ base_revision: 7, report_sha256: SHA_A, accept_differences: true }]);
+    expect(section.querySelector('void-badge')?.textContent).toBe('Unified policy active');
+    expect(section.querySelector('void-badge')?.getAttribute('color')).toBe('success');
+    expect(section.querySelector('void-alert[color="success"]')?.textContent).toContain('v8');
+    expect(section.querySelector('void-alert[color="info"]')).toBeNull();
+    expect(checkbox()).toBeNull();
+    expect(button('Activate Policy')).toBeUndefined();
+    expect(policyLoads).toBe(2);
+    expect(reportLoads).toBe(2);
+  });
+
+  it.each([
+    { status: 403, text: 'only a super admin can activate the policy' },
+    { status: 409, text: 'the report has changed since: review it again' },
+  ])('shows why activation was refused ($status) and loads the report again', async (refusal) => {
+    const { section, click, checkbox, accept } = await open();
+    await accept();
+    refuse = refusal;
+    report = { ...report, report_sha256: SHA_B };
+    await click('Activate Policy');
+    const alerts = section.querySelectorAll('void-alert[color="error"]');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent?.trim()).toBe(refusal.text);
+    expect(section.querySelector('void-badge')?.textContent).toBe('Unified policy inactive');
+    expect(section.textContent).toContain(SHA_B);
+    expect(isChecked(checkbox())).toBe(false);
+    expect(policyLoads).toBe(1);
+  });
+
+  it('offers no activation without a report', async () => {
+    reportStatus = { status: 409, text: 'no policy is saved yet: save one before activating it' };
+    const { section, button, click } = await open();
+    expect(section.querySelector('void-alert')?.textContent).toContain('no policy is saved yet');
+    expect(button('Activate Policy')).toBeUndefined();
+
+    reportStatus = undefined;
+    await click('Save Policy');
+    expect(section.textContent).not.toContain('no policy is saved yet');
+    expect(button('Activate Policy')).toBeTruthy();
+  });
+
+  it('deactivates only after a second click', async () => {
+    report = { ...report, active: true, can_activate: false, blocked: 'the policy is already active' };
+    const { section, button, click } = await open();
+    await click('Deactivate Policy');
+    expect(deleted).toBe(0);
+    await click('Cancel');
+    expect(deleted).toBe(0);
+    expect(button('Confirm Deactivate')).toBeUndefined();
+
+    await click('Deactivate Policy');
+    await click('Confirm Deactivate');
+    expect(deleted).toBe(1);
+    expect(section.querySelector('void-badge')?.textContent).toBe('Unified policy inactive');
+    expect(button('Confirm Deactivate')).toBeUndefined();
+    expect(button('Activate Policy')).toBeTruthy();
+    expect(policyLoads).toBe(2);
   });
 });
