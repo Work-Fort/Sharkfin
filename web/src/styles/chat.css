@@ -1899,6 +1899,66 @@ body,
   font-family: var(--void-font-mono, monospace);
 }
 
+.sf-policy-activation__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--void-space-sm);
+  margin: 0;
+  font-size: var(--void-text-sm);
+}
+
+.sf-policy-activation__facts dt {
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+
+.sf-policy-activation__facts dd {
+  margin: 0;
+  color: var(--void-color-text);
+}
+
+.sf-policy-activation__checksum {
+  grid-column: 1 / -1;
+}
+
+.sf-policy-activation__sha {
+  font-family: var(--void-font-mono, monospace);
+  font-size: var(--void-text-xs);
+  word-break: break-all;
+  user-select: text;
+}
+
+.sf-policy-activation__lead {
+  margin: 0 0 var(--void-space-xs);
+}
+
+/* Bounded: a server can have thousands of identities. */
+.sf-policy-activation__list {
+  max-height: 12rem;
+  overflow-y: auto;
+  font-size: var(--void-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.sf-policy-activation__list--framed {
+  padding: var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-sm, 6px);
+}
+
+.sf-policy-activation__list ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sf-policy-activation__role {
+  color: var(--void-color-text-muted);
+}
+
 .sf-roles__item {
   display: flex;
   flex-direction: column;

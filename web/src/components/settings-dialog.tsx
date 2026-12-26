@@ -6,6 +6,7 @@ import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
 import { ChannelNotifySettings } from './channel-notify-settings';
 import { IdentityBadge } from './identity-badge';
+import { PolicyActivation } from './policy-activation';
 import { voidEvents } from '../lib/void-events';
 import type { NotifyChange } from '../stores/channels';
 
@@ -164,6 +165,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [policyNote, setPolicyNote] = createSignal('');
   const [policyError, setPolicyError] = createSignal('');
   const [policyStatus, setPolicyStatus] = createSignal('');
+  // The activation report follows the policy: it is loaded with it each time.
+  const [policyLoads, setPolicyLoads] = createSignal(0);
 
   // Roles tab state.
   const [rolesLoading, setRolesLoading] = createSignal(false);
@@ -219,6 +222,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   async function loadPolicyState() {
     if (typeof fetch !== 'function') return;
+    setPolicyLoads((n) => n + 1);
     setPolicyLoading(true);
     setPolicyError('');
     try {
@@ -945,6 +949,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
             <void-tabs-content value="policy">
               <void-stack gap="inside">
+                <PolicyActivation open={props.open} policyLoads={policyLoads()} onChanged={() => void loadPolicyState()} />
+
+                <void-divider />
+
                 <div class="sf-policy__meta">
                   <void-badge
                     size="sm"

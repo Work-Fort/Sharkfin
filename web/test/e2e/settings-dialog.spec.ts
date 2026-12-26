@@ -1,10 +1,18 @@
 // The settings dialog starts with its tabs: no title row, but still named "Settings".
+import { execFileSync, spawn, type ChildProcess } from 'child_process';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { test, expect, type Page } from '@playwright/test';
-import { getConfig } from './scope-host';
+import WebSocket from 'ws';
+import { getConfig, WEB_ROOT } from './scope-host';
+import { findFreePort } from './setup';
 
-async function openSettings(page: Page, token: string) {
+const SHOTS = process.env.POLICY_ACTIVATION_SHOTS_DIR;
+
+async function openSettings(page: Page, token: string, daemonAddr = getConfig().daemonAddr) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+  await page.goto(`http://${daemonAddr}/ui/?channel=lounge`);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
@@ -45,3 +53,167 @@ for (const who of ['admin', 'alice'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test.describe('policy activation', () => {
+  /** A daemon whose policy is in its database: the shared one has --policy-file, so its policy can't be activated. */
+  async function startDaemon() {
+    const { passportUrl, superAdminToken, aliceToken } = getConfig();
+    const dir = mkdtempSync(join(tmpdir(), 'sharkfin-e2e-policy-'));
+    const env = { ...process.env, XDG_CONFIG_HOME: join(dir, 'config'), XDG_STATE_HOME: join(dir, 'state') };
+    const addr = `127.0.0.1:${await findFreePort()}`;
+    const daemon: ChildProcess = spawn('/tmp/sharkfin-e2e', [
+      'daemon', '--daemon', addr, '--passport-url', passportUrl, '--log-level', 'disabled',
+      '--bootstrap-super-admin', 'overseer', '--ui-dir', join(WEB_ROOT, 'dist'),
+    ], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+    const stop = async () => {
+      const exited = new Promise((resolve) => daemon.once('exit', resolve));
+      if (daemon.exitCode === null && daemon.kill()) await exited;
+      rmSync(dir, { recursive: true, force: true });
+    };
+    try {
+      await expect.poll(() => fetch(`http://${addr}/ui/health`).then((r) => r.ok, () => false)).toBe(true);
+      // The first connection creates the identity.
+      for (const token of [superAdminToken, aliceToken]) {
+        await new Promise<void>((resolve, reject) => {
+          const ws = new WebSocket(`ws://${addr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
+          ws.on('open', () => ws.close());
+          ws.on('close', () => resolve());
+          ws.on('error', reject);
+        });
+      }
+      // An administrator by database role only.
+      execFileSync('/tmp/sharkfin-e2e', ['admin', 'set-role', 'alice', 'admin'], { env, stdio: 'inherit' });
+      const saved = await fetch(`http://${addr}/api/v1/admin/policy`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${superAdminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          policy: JSON.stringify({
+            groups: { super_admin: ['overseer'] },
+            channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'], share: ['*'] }],
+          }),
+        }),
+      });
+      if (!saved.ok) throw new Error(`save policy: ${saved.status} ${await saved.text()}`);
+    } catch (err) {
+      await stop();
+      throw err;
+    }
+    return { addr, stop };
+  }
+
+  async function openPolicyTab(page: Page, token: string, theme: 'dark' | 'light', addr?: string) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript((t) => {
+      const apply = () => document.documentElement?.setAttribute('data-theme', t);
+      apply();
+      document.addEventListener('DOMContentLoaded', apply);
+    }, theme);
+    await openSettings(page, token, addr);
+    await page.getByRole('tab', { name: 'Policy', exact: true }).click();
+    const section = page.locator('.sf-policy-activation');
+    await expect(section).toBeVisible();
+    return section;
+  }
+
+  const shot = async (page: Page, name: string) => {
+    if (!SHOTS) return;
+    await page.waitForTimeout(400); // let the dialog finish opening
+    await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png` });
+  };
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`a super admin reviews, activates and deactivates the policy (${theme})`, async ({ page }) => {
+      const { addr, stop } = await startDaemon();
+      try {
+        const section = await openPolicyTab(page, getConfig().superAdminToken, theme, addr);
+        const button = (name: string) => section.getByRole('button', { name, exact: true });
+        await expect(section.getByText('Unified policy inactive')).toBeVisible();
+        await expect(section.locator('.sf-policy-activation__sha')).toHaveText(/^[0-9a-f]{64}$/);
+        await expect(section.getByRole('region', { name: 'Database-only rights' })).toContainText('alice');
+        await expect(section.getByRole('region', { name: 'Rights differences' })).toContainText('alice');
+
+        const accept = section.getByRole('checkbox', { name: 'Accept rights differences and activate' });
+        await expect(accept).not.toBeChecked();
+        await expect(button('Activate Policy')).toBeDisabled();
+        await button('Activate Policy').scrollIntoViewIfNeeded();
+        await shot(page, `preview-${theme}`);
+        await accept.click();
+        await expect(accept).toBeChecked();
+        await expect(button('Activate Policy')).toBeEnabled();
+        await shot(page, `accepted-${theme}`);
+
+        const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/policy/activation'));
+        const sha = await section.locator('.sf-policy-activation__sha').textContent();
+        await button('Activate Policy').click();
+        expect((await sent).postDataJSON()).toEqual({ base_revision: 1, report_sha256: sha, accept_differences: true });
+        await expect(section.getByText('Unified policy active', { exact: true })).toBeVisible();
+        await expect(button('Activate Policy')).toHaveCount(0);
+        await shot(page, `active-${theme}`);
+
+        await button('Deactivate Policy').click();
+        await expect(button('Cancel')).toBeFocused();
+        await shot(page, `confirm-${theme}`);
+        await button('Cancel').click();
+        await expect(button('Deactivate Policy')).toBeFocused();
+        await expect(section.getByText('Unified policy active', { exact: true })).toBeVisible();
+        await button('Deactivate Policy').click();
+        await button('Confirm Deactivate').click();
+        await expect(section.getByText('Unified policy inactive')).toBeVisible();
+        await expect(button('Activate Policy')).toBeVisible();
+      } finally {
+        await stop();
+      }
+    });
+  }
+
+  test('says why a policy from a file cannot be activated', async ({ page }) => {
+    const section = await openPolicyTab(page, getConfig().superAdminToken, 'dark');
+    await expect(section.locator('void-alert').first()).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Activate Policy', exact: true, disabled: false })).toHaveCount(0);
+  });
+
+  test('stays usable on a phone with 1,000 affected identities, and asks again for a new report', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let sha = 'a'.repeat(64);
+    const people = Array.from({ length: 1000 }, (_, i) => ({ username: `agent-${i}`, type: 'agent', role: 'admin' }));
+    await page.route('**/api/v1/admin/policy/activation', (route) => {
+      if (route.request().method() === 'POST') {
+        sha = 'b'.repeat(64);
+        return route.fulfill({ status: 409, body: 'the report has changed since: review it again\n' });
+      }
+      return route.fulfill({
+        json: {
+          active: false, can_activate: true, revision: 7, report_sha256: sha, proposed_rules: [], identities_compared: 1200,
+          differences: people.map((p) => ({ ...p, new_role: 'agent', gained: ['channel:create'], lost: ['roles:assign'] })),
+          database_only: people.map((p) => ({ ...p, rights: ['admin', 'policy:admin'] })),
+        },
+      });
+    });
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().superAdminToken}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/`);
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    if (!(await settings.isVisible())) await page.getByRole('button', { name: /sidebar|menu|channels/i }).first().click();
+    await settings.click();
+    await page.getByRole('tab', { name: 'Policy', exact: true }).click();
+
+    const section = page.locator('.sf-policy-activation');
+    for (const name of ['Database-only rights', 'Rights differences']) {
+      const list = section.getByRole('region', { name });
+      await expect(list).toContainText('agent-999');
+      const box = await list.evaluate((el) => ({ height: el.clientHeight, scrolls: el.scrollHeight > el.clientHeight }));
+      expect(box.height).toBeLessThanOrEqual(240);
+      expect(box.scrolls).toBe(true);
+    }
+    // Nothing, the checksum included, is wider than the section.
+    expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    const accept = section.getByRole('checkbox');
+    await accept.click();
+    await section.getByRole('button', { name: 'Activate Policy', exact: true }).click();
+    await expect(section.locator('void-alert[color="error"]')).toHaveText(/the report has changed since: review it again/);
+    await expect(section.locator('.sf-policy-activation__sha')).toHaveText('b'.repeat(64));
+    await expect(accept).not.toBeChecked();
+    await expect(section.getByRole('button', { name: 'Activate Policy', exact: true })).toBeDisabled();
+    await shot(page, 'phone-refused');
+  });
+});
