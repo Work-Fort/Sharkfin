@@ -7,11 +7,11 @@ const unique = (base: string) => `${base}-${test.info().project.name}-${Date.now
 const item = (page: Page, channel: string) =>
   page.locator(`.sf-sidebar void-list-item[data-channel="${channel}"]`).first();
 
-async function createOverREST(body: object) {
-  const { daemonAddr, adminToken } = getConfig();
+async function createOverREST(body: object, token = getConfig().adminToken) {
+  const { daemonAddr } = getConfig();
   const res = await fetch(`http://${daemonAddr}/api/v1/channels`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   expect(res.ok, await res.text()).toBe(true);
@@ -36,13 +36,11 @@ async function invite(channel: string, username: string) {
   }
 }
 
-test('a channel created elsewhere appears without a reload or focus', async ({ page }) => {
-  const { daemonAddr, aliceToken } = getConfig();
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
-  await page.goto(`http://${daemonAddr}/ui/?channel=lounge`);
-  await expect(page.locator('void-compose-input')).toBeVisible();
-  await expect(item(page, 'lounge')).toBeVisible();
-  // Lost on a reload. Focus and visibility events, which also refresh the list, are counted.
+/** Opens the app and counts the focus and visibility events, which also refresh the list. A reload loses the count. */
+async function openAs(page: Page, token: string) {
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+  await expect(page.locator('.sf-sidebar void-list-item[data-channel="lounge"]').first()).toBeVisible();
   await page.evaluate(() => {
     const w = window as unknown as { wakeups?: number };
     w.wakeups = 0;
@@ -52,6 +50,12 @@ test('a channel created elsewhere appears without a reload or focus', async ({ p
     window.addEventListener('focus', count, true);
     document.addEventListener('visibilitychange', count, true);
   });
+}
+const wakeups = (page: Page) => page.evaluate(() => (window as unknown as { wakeups?: number }).wakeups);
+
+test('a channel created elsewhere appears without a reload or focus', async ({ page }) => {
+  await openAs(page, getConfig().aliceToken);
+  await expect(page.locator('void-compose-input')).toBeVisible();
 
   const open = unique('made');
   await createOverREST({ name: open, public: true });
@@ -67,5 +71,42 @@ test('a channel created elsewhere appears without a reload or focus', async ({ p
   await invite(secret, 'alice');
   await expect(item(page, secret)).toBeVisible();
 
-  expect(await page.evaluate(() => (window as unknown as { wakeups?: number }).wakeups)).toBe(0);
+  expect(await wakeups(page)).toBe(0);
+});
+
+test('a private channel an agent creates shows up in the quick switcher of a connected super admin only', async ({ browser }) => {
+  const { superAdminToken, adminToken, aliceToken, agentToken } = getConfig();
+  const contexts = await Promise.all([superAdminToken, adminToken, aliceToken].map(() => browser.newContext()));
+  try {
+    const [overseer, admin, alice] = await Promise.all(contexts.map((c) => c.newPage()));
+    await openAs(overseer!, superAdminToken);
+    await openAs(admin!, adminToken);
+    await openAs(alice!, aliceToken);
+
+    const secret = unique('agent-secret');
+    await createOverREST({ name: secret, public: false }, agentToken);
+    // A later public channel shows that the private one's event would have arrived by now.
+    const marker = unique('agent-marker');
+    await createOverREST({ name: marker, public: true }, agentToken);
+
+    const row = (page: Page, channel: string) =>
+      page.locator('.sf-quick-switcher__list void-list-item').filter({ hasText: channel });
+    const search = async (page: Page, channel: string) => {
+      const input = page.locator('void-dialog[open] void-input input');
+      if (!(await input.isVisible())) await page.keyboard.press('Control+k');
+      await input.fill(channel);
+    };
+    await search(overseer!, secret);
+    await expect(row(overseer!, secret)).toBeVisible();
+    for (const page of [admin!, alice!]) {
+      await search(page, marker);
+      await expect(row(page, marker)).toBeVisible();
+      await search(page, secret);
+      await expect(row(page, marker)).toHaveCount(0);
+      await expect(row(page, secret)).toHaveCount(0);
+    }
+    for (const page of [overseer!, admin!, alice!]) expect(await wakeups(page)).toBe(0);
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
 });

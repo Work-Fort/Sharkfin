@@ -22,9 +22,10 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/teams/teamstest"
 )
 
-// broadcastEnv has root (admin) and peer on two devices each, and bob, who is
-// in no channel. The policy denies outcast every channel, and lets only root
-// see all teams; peer is in team core.
+// broadcastEnv has root (admin), peer and chief (super_admin) on two devices
+// each. chief, deputy (a delegated admin) and bob are in no channel. builder is
+// an agent. The policy denies outcast every channel; peer is in team core, and
+// of the others only root and chief may see all teams.
 type broadcastEnv struct {
 	t      *testing.T
 	store  domain.Store
@@ -48,9 +49,9 @@ func newBroadcastEnv(t *testing.T) *broadcastEnv {
 	require.NoError(t, dir.Poll(t.Context()))
 
 	raw := []byte(`{
-		"groups": {"admin": ["root"], "staff": ["root", "peer", "bob"]},
-		"directory": {"read": ["root"]},
-		"channels": [{"channel": "*", "read": ["group:staff"], "write": ["group:staff"], "manage": ["root"]}]
+		"groups": {"super_admin": ["chief"], "admin": ["root", "deputy"], "staff": ["root", "peer", "bob", "deputy", "builder"]},
+		"directory": {"read": ["root", "chief"]},
+		"channels": [{"channel": "*", "read": ["group:staff"], "write": ["group:staff"], "manage": ["root", "builder"]}]
 	}`)
 	pol, err := policy.Parse(raw)
 	require.NoError(t, err)
@@ -61,15 +62,20 @@ func newBroadcastEnv(t *testing.T) *broadcastEnv {
 	hub.SetPolicy(rel)
 	hub.SetTeams(dir)
 	e := &broadcastEnv{t: t, store: store, hub: hub, idents: map[string]*domain.Identity{}, conns: map[string][]*WSClient{}}
-	for _, name := range []string{"root", "peer", "bob", "outcast"} {
-		role, devices := "user", 1
-		if name == "root" {
-			role = "admin"
+	for _, name := range []string{"root", "peer", "chief", "deputy", "bob", "builder", "outcast"} {
+		role, devices := domain.RoleUser, 1
+		switch name {
+		case "root", "deputy":
+			role = domain.RoleAdmin
+		case "chief":
+			role = domain.RoleSuperAdmin
+		case "builder":
+			role = domain.RoleAgent
 		}
-		if name == "root" || name == "peer" {
+		if name == "root" || name == "peer" || name == "chief" {
 			devices = 2
 		}
-		ident, err := store.UpsertIdentity("mtls:"+name, name, name, "user", role)
+		ident, err := store.UpsertIdentity("mtls:"+name, name, name, e.auth(name).Type, role)
 		require.NoError(t, err)
 		require.NoError(t, store.SetUserRole(name, role))
 		e.idents[name] = ident
@@ -93,7 +99,11 @@ func newBroadcastEnv(t *testing.T) *broadcastEnv {
 }
 
 func (e *broadcastEnv) auth(name string) auth.Identity {
-	return auth.Identity{ID: "mtls:" + name, Username: name, DisplayName: name, Type: "user"}
+	kind := "user"
+	if name == "builder" {
+		kind = "agent"
+	}
+	return auth.Identity{ID: "mtls:" + name, Username: name, DisplayName: name, Type: kind}
 }
 
 // events empties each device's queue and returns its channel.updated events.
@@ -180,55 +190,77 @@ func (e *broadcastEnv) callMCP(user string, call func(context.Context, mcp.CallT
 	require.False(e.t, res.IsError, "%+v", res.Content)
 }
 
-// creators creates a channel as root over each transport.
-func (e *broadcastEnv) creators() map[string]func(args map[string]any) {
+// creators creates a channel as the user over each transport.
+func (e *broadcastEnv) creators(user string) map[string]func(args map[string]any) {
 	return map[string]func(args map[string]any){
-		"rest": func(args map[string]any) { e.callREST("root", "/api/v1/channels", args) },
+		"rest": func(args map[string]any) { e.callREST(user, "/api/v1/channels", args) },
 		"ws": func(args map[string]any) {
 			e.callWS(func(reply chan<- []byte, raw json.RawMessage) {
-				e.ws.handleWSChannelCreate(reply, "r", raw, e.auth("root"), "root", e.idents["root"].ID)
+				e.ws.handleWSChannelCreate(reply, "r", raw, e.auth(user), user, e.idents[user].ID)
 			}, args)
 		},
-		"mcp": func(args map[string]any) { e.callMCP("root", e.mcp.handleChannelCreate, args) },
+		"mcp": func(args map[string]any) { e.callMCP(user, e.mcp.handleChannelCreate, args) },
 	}
 }
+
+// readers are the users the policy lets read every public channel.
+var readers = []string{"root", "peer", "chief", "deputy", "bob", "builder"}
 
 func TestChannelCreateBroadcast(t *testing.T) {
 	for _, transport := range []string{"rest", "ws", "mcp"} {
 		t.Run(transport, func(t *testing.T) {
 			e := newBroadcastEnv(t)
-			create := e.creators()[transport]
+			create := e.creators("root")[transport]
 			e.events()
 
 			create(map[string]any{"name": "news", "public": true})
-			for _, ev := range e.requireReached("news", "root", "peer", "bob") {
+			for _, ev := range e.requireReached("news", readers...) {
 				require.True(t, ev.GetPublic())
 			}
 
+			// Without "public", a top-level channel is public.
+			create(map[string]any{"name": "plain"})
+			for _, ev := range e.requireReached("plain", readers...) {
+				require.True(t, ev.GetPublic())
+			}
+
+			// A private channel reaches a super admin too, but not other non-members.
 			create(map[string]any{"name": "secret", "public": false})
-			e.requireReached("secret", "root")
+			e.requireReached("secret", "root", "chief")
 			create(map[string]any{"name": "duo", "public": false, "members": []string{"peer"}})
-			for _, ev := range e.requireReached("duo", "root", "peer") {
+			for _, ev := range e.requireReached("duo", "root", "peer", "chief") {
 				require.False(t, ev.GetPublic())
 			}
 
 			parent, err := e.store.GetChannelByName("news")
 			require.NoError(t, err)
 			create(map[string]any{"name": "desk", "public": true, "parent": "news"})
-			for _, ev := range e.requireReached("news-desk", "root", "peer", "bob") {
+			for _, ev := range e.requireReached("news-desk", readers...) {
 				require.Equal(t, parent.ID, ev.GetParentId())
 				require.Equal(t, parent.UUID, ev.GetParentUuid())
 				require.Equal(t, "news", ev.GetParentName())
 			}
 
 			create(map[string]any{"name": "core-room", "public": true, "display_name": "Core Room", "team": "core"})
-			got := e.requireReached("core-room", "root", "peer", "bob")
+			got := e.requireReached("core-room", readers...)
 			for name, ev := range got {
 				require.Equal(t, "Core Room", ev.GetDisplayName(), name)
 			}
 			require.Equal(t, "core", got["root"].GetTeam().GetSlug())
 			require.Equal(t, "core", got["peer"].GetTeam().GetSlug())
 			require.Nil(t, got["bob"].GetTeam(), "bob may not see the team")
+
+			// One an agent makes, and a private sub-channel of it.
+			create = e.creators("builder")[transport]
+			create(map[string]any{"name": "lab", "public": false})
+			for _, ev := range e.requireReached("lab", "builder", "chief") {
+				require.False(t, ev.GetPublic())
+			}
+			create(map[string]any{"name": "bench", "parent": "lab"})
+			for _, ev := range e.requireReached("lab-bench", "builder", "chief") {
+				require.False(t, ev.GetPublic())
+				require.Equal(t, "lab", ev.GetParentName())
+			}
 		})
 	}
 }
@@ -293,7 +325,7 @@ func TestAlertmanagerChannelBroadcast(t *testing.T) {
 	}
 	e.events()
 	post()
-	e.requireReached("alerts", "root", "peer", "bob")
+	e.requireReached("alerts", readers...)
 	post()
 	e.requireReached("alerts")
 }

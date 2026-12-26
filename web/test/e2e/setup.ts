@@ -123,6 +123,9 @@ export default async function globalSetup() {
   const aliceToken = await signJWT('alice-id', 'alice', 'Alice', 'user');
   const agentToken = await signJWT('helper-id', 'helper', 'Helper', 'agent');
 
+  // The only super admin; the admin above is a delegated one.
+  const superAdminToken = await signJWT('overseer-id', 'overseer', 'Overseer', 'user');
+
   // Uploads are limited per user and minute, so each browser's run of the files spec has users of its own.
   const uploaderTokens = {
     chromium: await signJWT('uploader-1-id', 'uploader-chromium', 'Uploader', 'user'),
@@ -281,11 +284,11 @@ export default async function globalSetup() {
   });
   const daemonPort = await findFreePort();
   const daemonAddr = `127.0.0.1:${daemonPort}`;
-  // A policy for one thing: the list of names shows a role handle instead of whoever holds it. Having
+  // A policy for two things: overseer is a super admin, and the list of names shows a role handle instead of whoever holds it. Having
   // a policy also restricts channels, so the rest keeps them as open as they are without one.
   const policyPath = join(xdgDir, 'permissions.hujson');
   writeFileSync(policyPath, JSON.stringify({
-    groups: { admin: ['admin'] },
+    groups: { super_admin: ['overseer'], admin: ['admin'] },
     channels: [{ channel: '*', read: ['*'], write: ['*'], manage: ['*'], share: ['*'] }],
     handles: [
       { handle: 'zebra-desk', claim: ['zebra-desk-lead'] },
@@ -360,7 +363,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
