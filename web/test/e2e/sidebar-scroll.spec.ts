@@ -146,9 +146,10 @@ async function listBottom(page: Page, sidebar: Locator) {
 
 /** Turns the wheel over the list, by what is still missing, until the row is on screen. */
 async function wheelTo(page: Page, over: Locator, target: Locator) {
-  const box = (await over.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, (await listBottom(page, over)) - 60);
   await expect(async () => {
+    // Each time: the phone drawer may still be sliding in, and a mouse left where it was then is off the screen.
+    const box = (await over.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, (await listBottom(page, over)) - 60);
     await page.mouse.wheel(0, (await settled(target)).off);
     await expect(target).toBeInViewport({ ratio: 0.95, timeout: 500 });
   }).toPass({ timeout: 15_000 });
