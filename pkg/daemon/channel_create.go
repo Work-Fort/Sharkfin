@@ -17,6 +17,7 @@ import (
 
 func executeChannelCreate(
 	store domain.Store,
+	hub *Hub,
 	polRel *policy.Reloader,
 	dir *teams.Directory,
 	caller auth.Identity,
@@ -113,6 +114,9 @@ func executeChannelCreate(
 		}
 		if created, err := store.GetChannelByID(chID); err == nil {
 			res.Uuid = created.UUID
+			if hub != nil {
+				hub.BroadcastChannelUpdated(created, created.Public, store)
+			}
 		}
 		return res, nil
 	}
@@ -206,6 +210,9 @@ func executeChannelCreate(
 	}
 	if created, err := store.GetChannelByID(chID); err == nil {
 		res.Uuid = created.UUID
+		if hub != nil {
+			hub.BroadcastChannelUpdated(created, created.Public, store)
+		}
 	}
 	return res, nil
 }

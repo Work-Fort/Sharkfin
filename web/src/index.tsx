@@ -127,14 +127,14 @@ function SidebarLoaded() {
     setDmDialogOpen(false);
     const result = await getClient().dmOpen(username);
     channels.setActiveChannel(result.channel);
-    getClient().dmList().then((dms) => channels.setDms?.(dms)).catch(() => {});
+    channels.refreshDms().catch(() => {});
   }
 
   async function handleCreateChannel(name: string, isPublic: boolean, parent?: string) {
     setCreateChannelOpen(false);
     setCreateChannelParent(null);
     const created = await getClient().createChannel(name, isPublic, parent ? { parent } : undefined);
-    getClient().channels().then((chs) => channels.setChannels?.(chs)).catch(() => {});
+    channels.refreshChannels().catch(() => {});
     channels.setActiveChannel(created?.name || name);
   }
 
@@ -198,7 +198,7 @@ function SidebarLoaded() {
           getClient().users().then((u) => users.setUsers?.(u)).catch(() => {});
         }}
         onChannelsChanged={() => {
-          getClient().channels().then((c) => channels.setChannels?.(c)).catch(() => {});
+          channels.refreshChannels().catch(() => {});
         }}
         onClose={() => setSettingsOpen(false)}
       />

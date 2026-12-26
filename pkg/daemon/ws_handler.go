@@ -574,7 +574,7 @@ func (h *WSHandler) handleWSChannelCreate(sendCh chan<- []byte, ref string, rawD
 	if publicSet {
 		public = *d.Public
 	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, creator, d.Name, public, publicSet, d.Parent, d.Members, d.Team, d.DisplayName)
+	res, err := executeChannelCreate(h.store, h.hub, h.policy, h.teams, caller, creator, d.Name, public, publicSet, d.Parent, d.Members, d.Team, d.DisplayName)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
@@ -712,6 +712,9 @@ func (h *WSHandler) handleWSChannelInvite(sendCh chan<- []byte, ref string, rawD
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	if h.hub != nil {
+		h.hub.BroadcastChannelUpdatedToIdentity(invitee.ID, ch, h.store)
+	}
 	sendReply(sendCh, ref, true, nil)
 }
 
@@ -749,6 +752,9 @@ func (h *WSHandler) handleWSChannelJoin(sendCh chan<- []byte, ref string, rawD j
 	if err := h.store.AddChannelMember(ch.ID, identityID); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
+	}
+	if h.hub != nil {
+		h.hub.BroadcastChannelUpdatedToIdentity(identityID, ch, h.store)
 	}
 	sendReply(sendCh, ref, true, nil)
 }

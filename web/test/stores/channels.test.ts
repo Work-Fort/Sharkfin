@@ -258,6 +258,110 @@ describe('createChannelStore', () => {
     expect(store.archivedPreview()).toBeNull();
     expect(store.channels().map((c) => c.name)).toEqual(['ops-old', 'general']);
   });
+
+  const general = { uuid: 'u-general', name: 'general', public: true, member: true };
+  const news = { uuid: 'u-news', name: 'news', public: true, member: false };
+  const updated = (extra: object = {}) => ({ id: 2, uuid: 'u-news', name: 'news', public: true, ...extra });
+  const mount = (client: ReturnType<typeof createMockClient>) => {
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    return store;
+  };
+  /** Makes a client method answer when the test says so: answers[n] settles its nth call. */
+  const deferred = (method: ReturnType<typeof vi.fn>) => {
+    const answers: ((value: unknown) => void)[] = [];
+    method.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    return answers;
+  };
+
+  it('adds a channel created elsewhere on channel.updated', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([general]);
+    const store = mount(client);
+    await flushPromises();
+    client.channels.mockResolvedValue([general, news]);
+    client._emit('channel.updated', updated());
+    await flushPromises();
+    expect(store.channels()).toEqual([general, news]);
+  });
+
+  it('drops a channel list that arrives after a newer one', async () => {
+    const client = createMockClient();
+    const answers = deferred(client.channels);
+    const store = mount(client);
+    client._emit('channel.updated', updated());
+    const manual = store.refreshChannels();
+    answers[2]([general, news]);
+    await manual;
+    answers[1]([general]);
+    answers[0]([]);
+    await flushPromises();
+    expect(store.channels()).toEqual([general, news]);
+  });
+
+  it('shows an older list when the newer request fails', async () => {
+    const client = createMockClient();
+    const answers = deferred(client.channels);
+    const store = mount(client);
+    client.channels.mockRejectedValueOnce(new Error('offline'));
+    client._emit('channel.updated', updated());
+    await flushPromises();
+    answers[0]([general]);
+    await flushPromises();
+    expect(store.channels()).toEqual([general]);
+  });
+
+  it('keeps an archived channel out when a list from before arrives late', async () => {
+    const client = createMockClient();
+    client.channels.mockResolvedValue([general, news]);
+    const store = mount(client);
+    await flushPromises();
+    const answers = deferred(client.channels);
+    client._emit('channel.updated', updated());
+    client._emit('channel.archived', { id: 2, uuid: 'u-news', name: 'news', archived: true });
+    answers[0]([general, news]);
+    await flushPromises();
+    expect(store.channels()).toEqual([general]);
+    answers[1]([general]);
+    await flushPromises();
+    expect(store.channels()).toEqual([general]);
+  });
+
+  it('fetches my teams again when a channel has a team not known as mine', async () => {
+    const client = createMockClient();
+    const core = { id: 't1', slug: 'core' };
+    const myTeams = vi.fn().mockResolvedValue([]);
+    client.myTeams = myTeams as never;
+    const store = mount(client);
+    await flushPromises();
+    expect(myTeams).toHaveBeenCalledTimes(1);
+
+    client._emit('channel.updated', updated());
+    expect(myTeams).toHaveBeenCalledTimes(1);
+    myTeams.mockResolvedValue([core]);
+    client._emit('channel.updated', updated({ team: core }));
+    await flushPromises();
+    expect(store.myTeams()).toEqual([core]);
+    client._emit('channel.updated', updated({ team: core }));
+    expect(myTeams).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches the DMs again on a message in an unknown one', async () => {
+    const client = createMockClient();
+    const store = mount(client);
+    await flushPromises();
+    const dm = { channel: 'dm-new', participants: ['alice', 'bob'] };
+    client.dmList.mockResolvedValue([dm]);
+    client._emit('message', { id: 1, channel: 'news', channelType: 'channel', from: 'bob', body: 'x' });
+    expect(client.dmList).toHaveBeenCalledTimes(1);
+    client._emit('message', { id: 2, channel: 'dm-new', channelType: 'dm', from: 'bob', body: 'hi' });
+    await flushPromises();
+    expect(store.dms()).toEqual([dm]);
+    client._emit('message', { id: 3, channel: 'dm-new', channelType: 'dm', from: 'bob', body: 'again' });
+    expect(client.dmList).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('channel stars', () => {

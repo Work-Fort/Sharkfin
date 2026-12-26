@@ -104,7 +104,7 @@ func (h *alertmanagerWebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	}
 
 	targetChannel := h.resolveChannel()
-	ch, err := ensurePublicChannelWithMember(h.store, targetChannel, ident.ID)
+	ch, err := ensurePublicChannelWithMember(h.store, h.hub, targetChannel, ident.ID)
 	if err != nil {
 		log.Error("alertmanager webhook: ensure channel", "channel", targetChannel, "err", err)
 		http.Error(w, "channel setup failed", http.StatusInternalServerError)
@@ -171,7 +171,9 @@ func (h *alertmanagerWebhookHandler) authorize(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(presented), []byte(h.secret)) == 1
 }
 
-func ensurePublicChannelWithMember(store domain.Store, channelName, identityID string) (*domain.Channel, error) {
+// ensurePublicChannelWithMember returns the named channel with the identity as a
+// member. A channel it has to create is announced to connected clients.
+func ensurePublicChannelWithMember(store domain.Store, hub *Hub, channelName, identityID string) (*domain.Channel, error) {
 	ch, err := store.GetChannelByRef(channelName)
 	if err != nil {
 		var members []string
@@ -186,7 +188,14 @@ func ensurePublicChannelWithMember(store domain.Store, channelName, identityID s
 			}
 			ch = chRetry
 		} else {
-			return store.GetChannelByName(channelName)
+			created, getErr := store.GetChannelByName(channelName)
+			if getErr != nil {
+				return nil, getErr
+			}
+			if hub != nil {
+				hub.BroadcastChannelUpdated(created, created.Public, store)
+			}
+			return created, nil
 		}
 	}
 
