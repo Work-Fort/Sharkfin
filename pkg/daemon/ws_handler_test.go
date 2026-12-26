@@ -115,6 +115,17 @@ func readWSEnvelope(t *testing.T, conn *websocket.Conn) wsEnvelope {
 	return env
 }
 
+// readNewMessage reads the next message.new, skipping other broadcasts such as
+// channel.updated for a channel the user was just invited to.
+func readNewMessage(t *testing.T, conn *websocket.Conn) wsEnvelope {
+	t.Helper()
+	for {
+		if env := readWSEnvelope(t, conn); env.Type == "message.new" {
+			return env
+		}
+	}
+}
+
 // grantAdmin promotes a user to admin role for tests that need elevated permissions.
 func grantAdmin(t *testing.T, env *wsTestEnv, username string) {
 	t.Helper()
@@ -562,7 +573,7 @@ func TestWSSendMessageWithMentions(t *testing.T) {
 	}
 
 	// Bob should receive broadcast with mentions
-	bcast := readWSEnvelope(t, bobConn)
+	bcast := readNewMessage(t, bobConn)
 	if bcast.Type != "message.new" {
 		t.Fatalf("type = %q, want message.new", bcast.Type)
 	}
@@ -599,7 +610,7 @@ func TestWSSendMessageAutoMention(t *testing.T) {
 	}
 
 	// Bob should receive broadcast with auto-extracted mention
-	bcast := readWSEnvelope(t, bobConn)
+	bcast := readNewMessage(t, bobConn)
 	if bcast.Type != "message.new" {
 		t.Fatalf("type = %q, want message.new", bcast.Type)
 	}
@@ -631,7 +642,7 @@ func TestWSSendMessageWithThread(t *testing.T) {
 		"channel": "dev", "body": "parent msg",
 	}, "m1")
 	// Read bob's broadcast for parent
-	readWSEnvelope(t, bobConn)
+	readNewMessage(t, bobConn)
 
 	d, _ := json.Marshal(parentResp.D)
 	var pr struct {
@@ -650,7 +661,7 @@ func TestWSSendMessageWithThread(t *testing.T) {
 	}
 
 	// Bob should receive broadcast with thread_id
-	bcast := readWSEnvelope(t, bobConn)
+	bcast := readNewMessage(t, bobConn)
 	d, _ = json.Marshal(bcast.D)
 	var msg struct {
 		ThreadID int64 `json:"thread_id"`
@@ -840,7 +851,7 @@ func TestWSSendMessageWithMentionGroup(t *testing.T) {
 	}
 
 	// Bob should receive broadcast with mentions (expanded from group).
-	bcast := readWSEnvelope(t, bobConn)
+	bcast := readNewMessage(t, bobConn)
 	if bcast.Type != "message.new" {
 		t.Fatalf("type = %q, want message.new", bcast.Type)
 	}
