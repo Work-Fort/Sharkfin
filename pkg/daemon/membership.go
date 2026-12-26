@@ -3,6 +3,9 @@ package daemon
 
 import (
 	"errors"
+	"net/http"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -67,6 +70,25 @@ func readableChannels(store domain.IdentityStore, polRel *policy.Reloader, calle
 		}
 	}
 	return out
+}
+
+// requireWriteMembership refuses a post to a DM or private channel by a
+// non-member. A policy's write rule comes on top of membership and never
+// replaces it, also for a super admin, who can join by themselves first. On
+// refusal it returns the HTTP status.
+func requireWriteMembership(store domain.Store, ch *domain.Channel, identityID string) (int, error) {
+	if ch.Type != "dm" && ch.Public {
+		return 0, nil
+	}
+	ok, err := store.IsChannelMember(ch.ID, identityID)
+	if err != nil {
+		log.Error("check membership", "channel", ch.UUID, "err", err)
+		return http.StatusInternalServerError, errors.New("check membership failed")
+	}
+	if !ok {
+		return http.StatusForbidden, errJoinNotParticipant
+	}
+	return 0, nil
 }
 
 // selfJoinError reports why a non-member may not add themselves to ch: only

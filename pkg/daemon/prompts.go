@@ -107,14 +107,8 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if ch.IsArchived() {
 		return nil, http.StatusConflict, domain.ErrChannelArchived
 	}
-	if ch.Type == "dm" || (!ch.Public && (p.policy == nil || p.policy.Current() == nil)) {
-		isMember, err := p.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			return nil, http.StatusInternalServerError, fmt.Errorf("check membership: %w", err)
-		}
-		if !isMember {
-			return nil, http.StatusForbidden, errors.New("you are not a participant of this channel")
-		}
+	if status, err := requireWriteMembership(p.store, ch, identity.ID); err != nil {
+		return nil, status, err
 	}
 
 	if req.Checklist && req.Multi {

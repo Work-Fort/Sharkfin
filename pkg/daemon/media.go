@@ -320,15 +320,8 @@ func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Id
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "write") {
 		return http.StatusForbidden, errors.New("forbidden by policy")
 	}
-	// With the policy's rules activated, no rule replaces being a member.
-	if ch.Type == "dm" || (!ch.Public && (polRel == nil || polRel.Current() == nil || polRel.Unified())) {
-		ok, err := store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			return http.StatusInternalServerError, errors.New("check membership failed")
-		}
-		if !ok {
-			return http.StatusForbidden, errJoinNotParticipant
-		}
+	if status, err := requireWriteMembership(store, ch, identityID); err != nil {
+		return status, err
 	}
 	if ch.IsArchived() {
 		return http.StatusConflict, domain.ErrChannelArchived

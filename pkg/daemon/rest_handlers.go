@@ -706,26 +706,8 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "channel not found", http.StatusNotFound)
 		return
 	}
-	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
-		http.Error(w, "forbidden by policy", http.StatusForbidden)
-		return
-	}
-	// DMs always require membership. Private channels do too unless a policy is
-	// active, in which case its rules (checked above) decide.
-	if ch.Type == "dm" || (!ch.Public && (h.policy == nil || h.policy.Current() == nil)) {
-		isMember, err := h.store.IsChannelMember(ch.ID, identity.ID)
-		if err != nil {
-			log.Error("rest: check membership", "err", err)
-			http.Error(w, "send message failed", http.StatusInternalServerError)
-			return
-		}
-		if !isMember {
-			http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-			return
-		}
-	}
-	if ch.IsArchived() {
-		http.Error(w, domain.ErrChannelArchived.Error(), http.StatusConflict)
+	if status, err := canWriteChannel(h.store, h.policy, caller, ch, identity.ID); err != nil {
+		http.Error(w, err.Error(), status)
 		return
 	}
 

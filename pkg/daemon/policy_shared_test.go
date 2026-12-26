@@ -494,9 +494,8 @@ func TestPolicyActivation(t *testing.T) {
 	require.True(t, hasDifference(r, "dbadmin", policy.CapPolicyDelegate+" (manage_roles)"))
 	require.True(t, hasDifference(r, "infra", policy.CapChannelVisibility+" on the private channel secret"))
 	require.False(t, hasDifference(r, "owner", ""), "%+v", r.Differences)
-	require.True(t, hasDifference(r, "bob", "sharkfin:channel:write on secret as a non-member"))
-	require.False(t, hasDifference(r, "bob", "sharkfin:channel:read on secret"), "the rule never let bob read it")
-	require.Len(t, r.Differences, 4)
+	require.False(t, hasDifference(r, "bob", ""), "the rules never let bob read or post to secret without joining: %+v", r.Differences)
+	require.Len(t, r.Differences, 3)
 
 	// Who may activate, and with what.
 	require.Equal(t, 403, e.activate("infra", r, true).Code)

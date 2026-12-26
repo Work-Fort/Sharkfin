@@ -275,20 +275,14 @@ func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []do
 			c.add(right, before, after)
 			lostShare = lostShare || action == "share" && before && !after
 			// Of those who don't belong to a private channel, only super admins
-			// read it, whatever the rules give. Uploading to it as a non-member
-			// ends with the activation.
-			reads := action == "read" && wasSuper != isSuper
-			if before && after && !ch.Public && (reads || action == "write") {
+			// read it, whatever the rules give.
+			if before && after && !ch.Public && action == "read" && wasSuper != isSuper {
 				member, err := c.h.store.IsChannelMember(ch.ID, ident.ID)
 				if err != nil {
 					return fmt.Errorf("check membership: %w", err)
 				}
-				switch {
-				case member:
-				case reads:
+				if !member {
 					c.add(right+" as a non-member", wasSuper, isSuper)
-				default:
-					c.lost = append(c.lost, right+" as a non-member (attachments)")
 				}
 			}
 		}
