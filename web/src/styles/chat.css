@@ -2787,16 +2787,49 @@ void-compose-input-suggestions > void-option[active] {
   overflow-wrap: anywhere;
 }
 
-/* A plain file: its card, with the action for its public link beside it. */
-.sf-file-row {
+/* A plain file with options: the menu button is inside the card, after the chip's download arrow. As for a document,
+   the card is drawn here with the tokens of the chip's own, and the chip inside it is bare. Without options the chip
+   is the whole card. */
+.sf-file-card:not([data-options]) {
+  display: contents;
+}
+.sf-file-card[data-options] {
   display: flex;
   align-items: center;
-  gap: var(--void-space-xs);
-}
-.sf-file-row > void-file-chip {
-  flex: 0 1 auto;
-  min-inline-size: 0;
+  box-sizing: border-box;
+  inline-size: fit-content;
   max-inline-size: 100%;
+  min-block-size: calc(var(--void-control-height-lg) + var(--void-space-2));
+  padding-inline-end: var(--void-space-1h, 0.375rem);
+  border: var(--void-container-border-width, 1px) solid var(--void-file-chip-border, var(--void-container-border));
+  border-radius: var(--void-file-chip-radius, var(--void-control-radius));
+  background: var(--void-file-chip-surface, var(--void-container-surface));
+}
+.sf-file-card[data-options]:has(> void-file-chip[error]:not([error=""])) {
+  border-color: var(--void-color-error);
+}
+.sf-file-card[data-options] > void-file-chip {
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-inline-size: 0;
+  /* No percentage here, as in a document's card. */
+  max-inline-size: var(--void-file-chip-width, 17rem);
+  min-block-size: 0;
+  border: none;
+  background: none;
+}
+.sf-file-card[data-options]:has(> void-file-chip a.void-file-chip-name:hover) {
+  background: var(--void-color-bg-hover);
+}
+.sf-file-options {
+  flex: none;
+}
+.sf-file-options > void-popover-content {
+  padding: 0;
+}
+.sf-file-options__icon {
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 .sf-share-button {
   flex: none;

@@ -22,7 +22,7 @@ afterEach(() => {
   cleanup = [];
 });
 
-function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null }, perms: string[] = []) {
+function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null }, perms: string[] = [], attachment = file) {
   const client = {
     getAttachmentShare: vi.fn(async () => state),
     createAttachmentShare: vi.fn(async (_id: string, _o: object): Promise<any> => ({ created: true, link: link('new') })),
@@ -39,7 +39,7 @@ function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null 
     render(
       () => (
         <>
-          <MessageAttachments attachments={[file]} group="m" shares={shares} />
+          <MessageAttachments attachments={[attachment]} group="m" shares={shares} />
           <ShareLinkDialog shares={shares} />
         </>
       ),
@@ -54,19 +54,30 @@ function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null 
     await flushPromises();
     flush();
   };
+  const more = () => el.querySelector(`void-button[aria-label="More options for ${attachment.filename}"]`);
+  /** Opens the options menu in the file's card, and picks Public link. */
+  const share = async () => {
+    el.querySelector('.sf-file-options')!.dispatchEvent(new CustomEvent('void-open'));
+    flush();
+    const menu = el.querySelector('.sf-file-options void-menu')!;
+    expect([...menu.querySelectorAll('void-menu-item')].map((i) => i.textContent?.trim())).toEqual(['Public link']);
+    menu.dispatchEvent(new CustomEvent('void-select', { detail: { value: 'share' } }));
+    await flushPromises();
+    flush();
+  };
   const hover = async () => {
     el.querySelector('.sf-msg__files > *')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
     await flushPromises();
     flush();
   };
   const url = () => el.querySelector('.sf-share-dialog void-input')?.getAttribute('value') ?? (el.querySelector('.sf-share-dialog void-input') as any)?.value;
-  return { el, client, button, press, hover, url, shares };
+  return { el, client, button, press, more, share, hover, url, shares };
 }
 
 describe('public links', () => {
   it('offers the action to those who may share, and makes a link with the chosen expiry', async () => {
-    const { el, client, button, press, url } = setup({ canShare: true, link: null }, ['share_media']);
-    await press('Public link');
+    const { el, client, button, press, share, url } = setup({ canShare: true, link: null }, ['share_media']);
+    await share();
     expect(client.getAttachmentShare).toHaveBeenCalledWith('att_1');
     const options = [...el.querySelectorAll('.sf-share-dialog option')].map((o) => o.textContent);
     expect(options).toEqual(['5 minutes', '1 hour', '24 hours', '7 days', '30 days', '90 days']);
@@ -78,13 +89,13 @@ describe('public links', () => {
   });
 
   it('shows a reader an existing link to copy, without the controls to change it', async () => {
-    const { el, button, press, hover, url } = setup({ canShare: false, link: link('old') });
-    expect(button('Public link')).toBeUndefined();
+    const { el, button, press, more, share, hover, url } = setup({ canShare: false, link: link('old') });
+    expect(more()).toBeNull();
     await hover();
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     try {
-      await press('Public link');
+      await share();
       expect(el.querySelector('.sf-share-dialog')!.textContent).toContain('An active public link already exists');
       expect(url()).toBe('https://fort.example/s/old');
       await press('Copy link');
@@ -98,23 +109,23 @@ describe('public links', () => {
   });
 
   it('shows nothing to a reader when there is no link', async () => {
-    const { button, hover, client } = setup({ canShare: false, link: null });
+    const { more, hover, client } = setup({ canShare: false, link: null });
     await hover();
     await hover();
     expect(client.getAttachmentShare).toHaveBeenCalledTimes(1);
-    expect(button('Public link')).toBeUndefined();
+    expect(more()).toBeNull();
   });
 
   it('goes by the channel over the role once it is known', async () => {
-    const { button, hover } = setup({ canShare: false, link: null }, ['share_media']);
-    expect(button('Public link')).toBeTruthy();
+    const { more, hover } = setup({ canShare: false, link: null }, ['share_media']);
+    expect(more()).toBeTruthy();
     await hover();
-    expect(button('Public link')).toBeUndefined();
+    expect(more()).toBeNull();
   });
 
   it('replaces and revokes an existing link', async () => {
-    const { el, client, press, url, button } = setup({ canShare: true, link: link('old') }, ['share_media']);
-    await press('Public link');
+    const { el, client, press, share, url, button } = setup({ canShare: true, link: link('old') }, ['share_media']);
+    await share();
     await press('Replace link');
     expect(client.createAttachmentShare).toHaveBeenCalledWith('att_1', { ttlSeconds: 86400, replace: true });
     expect(url()).toBe('https://fort.example/s/new');
@@ -125,8 +136,8 @@ describe('public links', () => {
   });
 
   it('shows the link someone else made meanwhile, and why the server refused', async () => {
-    const { el, client, press, url } = setup({ canShare: true, link: null }, ['share_media']);
-    await press('Public link');
+    const { el, client, press, share, url } = setup({ canShare: true, link: null }, ['share_media']);
+    await share();
     client.createAttachmentShare.mockRejectedValueOnce(new Error('permission denied: share_media'));
     await press('Create link');
     expect(el.querySelector('.sf-share-dialog void-alert')!.textContent).toContain('permission denied');
@@ -134,5 +145,39 @@ describe('public links', () => {
     await press('Create link');
     expect(url()).toBe('https://fort.example/s/theirs');
     expect(el.textContent).toContain('An active public link already exists');
+  });
+
+  it('has the options inside the card of every kind of file, and no button beside one', async () => {
+    const kinds = [
+      { file, card: '.sf-file-card' },
+      { file: { ...file, filename: 'notes.pdf', contentType: 'application/pdf' }, card: '.sf-doc-file' },
+      { file: { ...file, filename: 'clip.mp4', contentType: 'video/mp4', inline: true }, card: '.sf-media-player' },
+      { file: { ...file, filename: 'song.mp3', contentType: 'audio/mpeg', inline: true }, card: '.sf-media-player' },
+    ];
+    for (const kind of kinds) {
+      const { el, more, share, shares } = setup({ canShare: true, link: null }, ['share_media'], kind.file);
+      const button = more()!;
+      expect(button.closest(kind.card), kind.file.filename).not.toBeNull();
+      expect(button.getAttribute('variant')).toBe('ghost');
+      expect(button.textContent?.trim()).toBe('');
+      const files = el.querySelector('.sf-msg__files')!;
+      expect(files.children).toHaveLength(1);
+      expect(files.firstElementChild!.matches(kind.card)).toBe(true);
+      // Only the bar of the large view has it as a button.
+      for (const b of files.querySelectorAll('.sf-share-button')) expect(b.closest('.sf-viewer-header')).not.toBeNull();
+      await share();
+      expect(shares.target()?.filename).toBe(kind.file.filename);
+    }
+  });
+
+  it('keeps the chip when the options come, so a press on it is not lost', async () => {
+    const { el, more, hover } = setup({ canShare: true, link: null });
+    const chip = el.querySelector('void-file-chip')!;
+    expect(more()).toBeNull();
+    expect(chip.parentElement!.hasAttribute('data-options')).toBe(false);
+    await hover();
+    expect(more()).toBeTruthy();
+    expect(chip.parentElement!.hasAttribute('data-options')).toBe(true);
+    expect(el.querySelector('void-file-chip')).toBe(chip);
   });
 });
