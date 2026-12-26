@@ -1713,7 +1713,7 @@ func TestWSSendAndBroadcast(t *testing.T) {
 	}
 
 	// Bob receives broadcast
-	bcast, err := bob.Read()
+	bcast, err := bob.ReadNewMessage()
 	if err != nil {
 		t.Fatalf("read broadcast: %v", err)
 	}
@@ -1849,7 +1849,7 @@ func TestWSUnreadMessages(t *testing.T) {
 		"channel": "chat", "body": "hey bob",
 	}, "m1")
 	// Drain bob's broadcast
-	bob.Read()
+	bob.ReadNewMessage()
 
 	// Bob reads unread
 	env, err := bob.Req("unread_messages", map[string]any{}, "u1")
@@ -1941,7 +1941,7 @@ func TestWSMentions(t *testing.T) {
 	}
 
 	// Bob receives broadcast with mentions
-	bcast, err := bob.Read()
+	bcast, err := bob.ReadNewMessage()
 	if err != nil {
 		t.Fatalf("read broadcast: %v", err)
 	}
@@ -1957,7 +1957,7 @@ func TestWSMentions(t *testing.T) {
 	alice.Req("send_message", map[string]any{
 		"channel": "test-ws-mentions", "body": "just chatting",
 	}, "m2")
-	bob.Read() // drain broadcast
+	bob.ReadNewMessage() // drain broadcast
 
 	// Bob filters with mentions_only
 	env, err = bob.Req("unread_messages", map[string]any{
@@ -2069,7 +2069,7 @@ func TestWSThreadReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bob.Read() // drain parent broadcast
+	bob.ReadNewMessage() // drain parent broadcast
 
 	var parentResult struct {
 		ID int64 `json:"id"`
@@ -2090,7 +2090,7 @@ func TestWSThreadReply(t *testing.T) {
 	}
 
 	// Bob receives broadcast with thread_id
-	bcast, err := bob.Read()
+	bcast, err := bob.ReadNewMessage()
 	if err != nil {
 		t.Fatalf("read broadcast: %v", err)
 	}
@@ -2233,7 +2233,7 @@ func TestWSAndMCPInterop(t *testing.T) {
 	}
 
 	// Bob receives broadcast on WS
-	bcast, err := bob.Read()
+	bcast, err := bob.ReadNewMessage()
 	if err != nil {
 		t.Fatalf("read broadcast: %v", err)
 	}
@@ -3948,7 +3948,7 @@ func TestWSMentionGroupExpansion(t *testing.T) {
 	}
 
 	// Bob should get broadcast (group expanded to include bob).
-	bcast, err := bob.Read()
+	bcast, err := bob.ReadNewMessage()
 	if err != nil {
 		t.Fatal(err)
 	}

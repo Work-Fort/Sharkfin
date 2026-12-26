@@ -120,7 +120,9 @@ func TestChannelMove(t *testing.T) {
 	}
 
 	call("channel_create", map[string]any{"name": "show", "public": true})
+	expectEvent("channel.updated", map[string]string{"name": "show", "public": "true"})
 	call("channel_create", map[string]any{"name": "show-writers", "public": true})
+	expectEvent("channel.updated", map[string]string{"name": "show-writers", "public": "true"})
 	for i := 1; i <= 5; i++ {
 		call("send_message", map[string]any{"channel": "show-writers", "message": fmt.Sprintf("scene %d", i)})
 	}
