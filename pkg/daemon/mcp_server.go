@@ -319,7 +319,7 @@ func (s *SharkfinMCP) handleChannelCreate(ctx context.Context, req mcp.CallToolR
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	res, err := executeChannelCreate(s.store, s.policy, s.teams, callerFromCtx(ctx), creator, name, public, publicSet, parent, members, req.GetString("team", ""), req.GetString("display_name", ""))
+	res, err := executeChannelCreate(s.store, s.hub, s.policy, s.teams, callerFromCtx(ctx), creator, name, public, publicSet, parent, members, req.GetString("team", ""), req.GetString("display_name", ""))
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -472,6 +472,9 @@ func (s *SharkfinMCP) handleChannelInvite(ctx context.Context, req mcp.CallToolR
 	if err := s.store.AddChannelMember(ch.ID, invitee.ID); err != nil {
 		return nil, fmt.Errorf("add member: %w", err)
 	}
+	if s.hub != nil {
+		s.hub.BroadcastChannelUpdatedToIdentity(invitee.ID, ch, s.store)
+	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("invited %s to %s", username, channel)), nil
 }
@@ -505,6 +508,9 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 
 	if err := s.store.AddChannelMember(ch.ID, caller.ID); err != nil {
 		return nil, fmt.Errorf("add member: %w", err)
+	}
+	if s.hub != nil {
+		s.hub.BroadcastChannelUpdatedToIdentity(caller.ID, ch, s.store)
 	}
 
 	return mcp.NewToolResultText(fmt.Sprintf("joined %s", channel)), nil

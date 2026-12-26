@@ -110,9 +110,9 @@ function refreshAll(messagesAfter?: Promise<unknown>): void {
   const client = getClient();
   const activeCh = stores.channels.readableChannel();
 
-  client.channels().then((chs) => stores.channels.setChannels?.(chs)).catch(() => {});
+  stores.channels.refreshChannels().catch(() => {});
   stores.channels.refreshMyTeams?.();
-  client.dmList().then((dms) => stores.channels.setDms?.(dms)).catch(() => {});
+  stores.channels.refreshDms().catch(() => {});
   client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
   stores.handles.refresh().catch(() => {});
   client

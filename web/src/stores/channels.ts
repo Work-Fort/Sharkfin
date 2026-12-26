@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup } from 'solid-js';
 import type {
+  BroadcastMessage,
   SharkfinClient,
   Channel,
   ChannelTeam,
@@ -204,13 +205,37 @@ export function createChannelStore(client: SharkfinClient) {
     await Promise.all(saves);
   }
 
+  let channelRequests = 0;
+  let channelsShown = 0;
+
+  /** Fetches the channel list. An answer older than the list already shown is dropped. */
+  async function refreshChannels(): Promise<void> {
+    const seq = ++channelRequests;
+    const next = await client.channels();
+    if (seq <= channelsShown) return;
+    channelsShown = seq;
+    setChannels(next);
+  }
+
+  let dmRequests = 0;
+  let dmsShown = 0;
+
+  /** Fetches the DM list, dropping late answers as refreshChannels does. */
+  async function refreshDms(): Promise<void> {
+    const seq = ++dmRequests;
+    const next = await client.dmList();
+    if (seq <= dmsShown) return;
+    dmsShown = seq;
+    setDms(next);
+  }
+
   function refreshMyTeams() {
     client.myTeams?.().then(setMyTeams).catch(() => {});
   }
 
   // Fetch initial data.
-  client.channels().then(setChannels).catch(() => {});
-  client.dmList().then(setDms).catch(() => {});
+  refreshChannels().catch(() => {});
+  refreshDms().catch(() => {});
   refreshMyTeams();
 
   const onRenamed = (raw: unknown) => {
@@ -240,13 +265,18 @@ export function createChannelStore(client: SharkfinClient) {
         (ch) => !((ev.uuid && ch.uuid === ev.uuid) || ch.name === ev.name),
       );
       setChannels(next);
+      // An answer still on its way may have the channel in it: replace it with a new one.
+      if (channelRequests > channelsShown) {
+        channelsShown = channelRequests;
+        refreshChannels().catch(() => {});
+      }
       return;
     }
     const preview = archivedPreview();
     if (preview && ((ev.uuid && preview.uuid === ev.uuid) || preview.name === ev.name)) {
       setArchivedPreview(null);
     }
-    client.channels().then(setChannels).catch(() => {});
+    refreshChannels().catch(() => {});
   };
   const onUpdated = (raw: unknown) => {
     const ev = raw as ChannelUpdated;
@@ -256,7 +286,15 @@ export function createChannelStore(client: SharkfinClient) {
       ),
     );
     // The server knows whether this user can still (or now) see the channel.
-    client.channels().then(setChannels).catch(() => {});
+    refreshChannels().catch(() => {});
+    // A channel of a team we don't know as ours may be the first of a new team.
+    const team = ev.team;
+    if (team && !myTeams().some((t) => t.id === team.id)) refreshMyTeams();
+  };
+  const onMessage = (raw: unknown) => {
+    const msg = raw as BroadcastMessage;
+    if (msg.channelType !== 'dm' || dms().some((d) => d.channel === msg.channel)) return;
+    refreshDms().catch(() => {});
   };
   const onAliases = (raw: unknown) => {
     const ev = raw as ChannelAliasesUpdated;
@@ -276,12 +314,14 @@ export function createChannelStore(client: SharkfinClient) {
   client.on?.('channel.updated', onUpdated);
   client.on?.('channel.aliases', onAliases);
   client.on?.('channel.archived', onArchived);
+  client.on?.('message', onMessage);
   onCleanup(() => {
     client.off?.('channel.starred', onStarred);
     client.off?.('channel.renamed', onRenamed);
     client.off?.('channel.updated', onUpdated);
     client.off?.('channel.aliases', onAliases);
     client.off?.('channel.archived', onArchived);
+    client.off?.('message', onMessage);
   });
 
   return {
@@ -295,6 +335,8 @@ export function createChannelStore(client: SharkfinClient) {
     dms,
     myTeams,
     refreshMyTeams,
+    refreshChannels,
+    refreshDms,
     setChannels,
     setDms,
     archivedPreview,

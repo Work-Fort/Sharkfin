@@ -10,6 +10,8 @@ import { fileURLToPath } from 'url';
 interface Config {
   daemonAddr: string;
   adminToken: string;
+  agentToken: string;
+  superAdminToken: string;
   aliceToken: string;
   uploaderTokens: Record<string, string>;
   typistTokens: Record<string, string>;

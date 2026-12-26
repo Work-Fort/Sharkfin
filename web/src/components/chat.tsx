@@ -927,8 +927,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     try {
       const client = getClient();
       await client.joinChannel(ch);
-      const chs = await client.channels();
-      channels.setChannels?.(chs);
+      await channels.refreshChannels();
       client.markRead(ch).catch(() => {});
     } catch {
       // Non-fatal — banner remains available to retry.
@@ -1010,8 +1009,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     setArchiving(true);
     try {
       await getClient().unarchiveChannel(ref);
-      const chs = await getClient().channels();
-      channels.setChannels?.(chs);
+      await channels.refreshChannels();
       channels.setActiveChannel(cur);
     } catch {
       // Non-fatal.

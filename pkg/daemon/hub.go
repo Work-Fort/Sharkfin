@@ -565,7 +565,7 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPub
 	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
 }
 
-// BroadcastChannelUpdated tells clients a channel's visibility, display name, team, default flag or parent changed.
+// BroadcastChannelUpdated tells clients a channel was created, or its visibility, display name, team, default flag or parent changed.
 // ch is the channel after the change. With toPublic it reaches everyone who can
 // read the channel while it is public, so that non-members also learn when it
 // goes away. Each receiver only gets a team it may see.
@@ -574,19 +574,71 @@ func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store d
 	polRel, dir := h.policy, h.teams
 	h.mu.RUnlock()
 	h.broadcastChannelEventFor(ch.ID, ch.UUID, toPublic, ch.Name, ch.Name, func(to auth.Identity) []byte {
-		return marshalEvent(domain.EventChannelUpdated, &sharkfinv1.ChannelUpdated{
-			Id:          ch.ID,
-			Uuid:        ch.UUID,
-			Name:        ch.Name,
-			Public:      &ch.Public,
-			Team:        newTeamView(dir, polRel, to).team(ch.TeamID),
-			Default:     proto.Bool(ch.DefaultLevel != ""),
-			DisplayName: ch.DisplayName,
-			ParentId:    ch.ParentID,
-			ParentUuid:  ch.ParentUUID,
-			ParentName:  ch.ParentName,
-		})
+		return channelUpdatedEvent(ch, dir, polRel, to)
 	}, store)
+}
+
+// BroadcastChannelUpdatedToIdentity sends channel.updated to the identity's own
+// connections after it became a member of ch, so that each of its devices
+// fetches the channel. Connections whose policy denies reading ch get nothing.
+func (h *Hub) BroadcastChannelUpdatedToIdentity(identityID string, ch *domain.Channel, store domain.Store) {
+	h.mu.RLock()
+	polRel, dir := h.policy, h.teams
+	var targets []*WSClient
+	for _, conns := range h.clients {
+		for client := range conns {
+			if client.identityID == identityID {
+				targets = append(targets, client)
+			}
+		}
+	}
+	h.mu.RUnlock()
+	if len(targets) == 0 {
+		return
+	}
+	// The membership may already be gone again.
+	if !ch.Public {
+		if isMember, err := store.IsChannelMember(ch.ID, identityID); err != nil || !isMember {
+			return
+		}
+	}
+
+	events := make(map[*WSClient][]byte, len(targets))
+	for _, client := range targets {
+		if checkPolicyChannelAccess(polRel, client.authIdentity, ch.UUID, ch.Name, ch.Public, "read") {
+			events[client] = channelUpdatedEvent(ch, dir, polRel, client.authIdentity)
+		}
+	}
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for client, data := range events {
+		// Unregister closes send, so skip clients that left meanwhile.
+		if _, ok := h.clients[client.username][client]; !ok {
+			continue
+		}
+		select {
+		case client.send <- data:
+		default:
+			h.metrics.RecordWSDrop()
+		}
+	}
+}
+
+// channelUpdatedEvent encodes channel.updated for one receiver.
+func channelUpdatedEvent(ch *domain.Channel, dir *teams.Directory, polRel *policy.Reloader, to auth.Identity) []byte {
+	return marshalEvent(domain.EventChannelUpdated, &sharkfinv1.ChannelUpdated{
+		Id:          ch.ID,
+		Uuid:        ch.UUID,
+		Name:        ch.Name,
+		Public:      &ch.Public,
+		Team:        newTeamView(dir, polRel, to).team(ch.TeamID),
+		Default:     proto.Bool(ch.DefaultLevel != ""),
+		DisplayName: ch.DisplayName,
+		ParentId:    ch.ParentID,
+		ParentUuid:  ch.ParentUUID,
+		ParentName:  ch.ParentName,
+	})
 }
 
 // BroadcastChannelAliases tells readers of a channel its alias list changed.

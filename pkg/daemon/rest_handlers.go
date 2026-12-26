@@ -366,7 +366,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	res, err := executeChannelCreate(h.store, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam(), req.GetDisplayName())
+	res, err := executeChannelCreate(h.store, h.hub, h.policy, h.teams, caller, identity, req.GetName(), req.GetPublic(), req.Public != nil, req.GetParent(), req.GetMembers(), req.GetTeam(), req.GetDisplayName())
 	if err != nil {
 		if re, ok := err.(*channelRenameError); ok {
 			http.Error(w, re.message, re.status)
@@ -581,6 +581,9 @@ func (h *RESTHandler) handleJoinChannel(w http.ResponseWriter, r *http.Request) 
 		log.Error("rest: join channel", "err", err)
 		http.Error(w, "join channel failed", http.StatusInternalServerError)
 		return
+	}
+	if h.hub != nil {
+		h.hub.BroadcastChannelUpdatedToIdentity(identity.ID, ch, h.store)
 	}
 	w.WriteHeader(http.StatusOK)
 }

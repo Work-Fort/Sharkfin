@@ -655,6 +655,18 @@ func (w *WSClient) Read() (WSEnvelope, error) {
 	return w.ReadWithTimeout(readTimeout)
 }
 
+// ReadNewMessage reads the next message.new, skipping other broadcasts such as
+// channel.updated for a channel the user was just invited to.
+func (w *WSClient) ReadNewMessage() (WSEnvelope, error) {
+	deadline := time.Now().Add(readTimeout)
+	for {
+		env, err := w.ReadWithTimeout(time.Until(deadline))
+		if err != nil || env.Type == "message.new" {
+			return env, err
+		}
+	}
+}
+
 // Req sends a request and reads the response matching the given ref.
 // Broadcasts (messages with no ref) are discarded.
 func (w *WSClient) Req(typ string, d any, ref string) (WSEnvelope, error) {

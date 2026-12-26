@@ -97,7 +97,10 @@ vi.mock('../../src/stores', async () => {
   return {
     initApp: async () => {},
     getStores: () => ({
-      channels: { channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {} },
+      channels: {
+        channels, activeChannel, setActiveChannel, dms, setChannels, setDms: () => {},
+        refreshChannels: async () => setChannels(await mocks.channelsApi()),
+      },
       messages: { messages, loadAroundMessage: mocks.loadAroundMessage },
       uploads: { send: mocks.send },
       users: { users, setUsers: () => {} },
