@@ -57,10 +57,8 @@ function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null 
   const more = () => el.querySelector(`void-button[aria-label="More options for ${attachment.filename}"]`);
   /** Opens the options menu in the file's card, and picks Public link. */
   const share = async () => {
-    el.querySelector('.sf-file-options')!.dispatchEvent(new CustomEvent('void-open'));
-    flush();
-    const menu = el.querySelector('.sf-file-options void-menu')!;
-    expect([...menu.querySelectorAll('void-menu-item')].map((i) => i.textContent?.trim())).toEqual(['Public link']);
+    const menu = el.querySelector('.sf-file-options')!;
+    expect([...menu.querySelectorAll('void-dropdown-menu-item')].map((i) => i.textContent?.trim())).toEqual(['Public link']);
     menu.dispatchEvent(new CustomEvent('void-select', { detail: { value: 'share' } }));
     await flushPromises();
     flush();
@@ -149,7 +147,7 @@ describe('public links', () => {
 
   it('has the options inside the card of every kind of file, and no button beside one', async () => {
     const kinds = [
-      { file, card: '.sf-file-card' },
+      { file, card: 'void-file-chip' },
       { file: { ...file, filename: 'notes.pdf', contentType: 'application/pdf' }, card: '.sf-doc-file' },
       { file: { ...file, filename: 'clip.mp4', contentType: 'video/mp4', inline: true }, card: '.sf-media-player' },
       { file: { ...file, filename: 'song.mp3', contentType: 'audio/mpeg', inline: true }, card: '.sf-media-player' },
@@ -174,10 +172,24 @@ describe('public links', () => {
     const { el, more, hover } = setup({ canShare: true, link: null });
     const chip = el.querySelector('void-file-chip')!;
     expect(more()).toBeNull();
-    expect(chip.parentElement!.hasAttribute('data-options')).toBe(false);
+    expect(chip.querySelector('void-file-chip-actions')).toBeNull();
     await hover();
     expect(more()).toBeTruthy();
-    expect(chip.parentElement!.hasAttribute('data-options')).toBe(true);
+    expect(more()!.closest('void-file-chip')).toBe(chip);
     expect(el.querySelector('void-file-chip')).toBe(chip);
+  });
+
+  it('leaves the options where they are when the look-up answers, so an open menu keeps the focus', async () => {
+    const { el, more, hover, client } = setup({ canShare: true, link: null }, ['share_media']);
+    const chip = el.querySelector('void-file-chip') as any;
+    await chip.updateComplete;
+    const item = el.querySelector<HTMLElement>('void-dropdown-menu-item')!;
+    item.tabIndex = -1;
+    item.focus();
+    expect(document.activeElement).toBe(item);
+    await hover();
+    expect(client.getAttachmentShare).toHaveBeenCalledTimes(1);
+    expect(more()!.closest('void-file-chip')).toBe(chip);
+    expect(document.activeElement).toBe(item);
   });
 });

@@ -2153,9 +2153,9 @@ void-compose-input-suggestions > void-option[active] {
 
 /* ── Documents ──
    A Markdown, PDF or Word file: one card with the file, View and Download, the buttons in the size and variant of the
-   others by files (Try again). Pressing the name opens it too. void-file-chip has no place for actions, so the card
-   is drawn here, with the tokens of the chip's own, and the chip inside it is bare. A long name is
-   shortened as in other chips; where the name and the buttons don't fit side by side, the buttons go below it. */
+   others by files (Try again). Pressing the name opens it too. Where the name and the buttons don't fit side by side,
+   the buttons go below it, which void-file-chip-actions doesn't do: the card is drawn here, with the tokens of the
+   chip's own, and the chip inside it is bare. A long name is shortened as in other chips. */
 .sf-doc-file {
   display: flex;
   flex-wrap: wrap;
@@ -2787,45 +2787,35 @@ void-compose-input-suggestions > void-option[active] {
   overflow-wrap: anywhere;
 }
 
-/* A plain file with options: the menu button is inside the card, after the chip's download arrow. As for a document,
-   the card is drawn here with the tokens of the chip's own, and the chip inside it is bare. Without options the chip
-   is the whole card. */
-.sf-file-card:not([data-options]) {
-  display: contents;
+/* A plain file with options: the chip draws them itself. A host's older Voidable doesn't know the part: its theme has
+   no rules for it, and its chip leaves it a direct child, ahead of the rest. */
+.sf-msg__files void-file-chip:has(void-file-chip-actions) {
+  isolation: isolate;
+  max-inline-size: min(100%, var(--void-file-chip-width, 17rem));
+  padding-inline-end: var(--void-space-1h, 0.375rem);
 }
-.sf-file-card[data-options] {
+.sf-msg__files void-file-chip-actions {
+  position: relative;
+  z-index: 1; /* Over the chip's link, also ahead of it: a press here never downloads the file. */
+  flex: none;
+  order: 1;
   display: flex;
   align-items: center;
-  box-sizing: border-box;
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  min-block-size: calc(var(--void-control-height-lg) + var(--void-space-2));
-  padding-inline-end: var(--void-space-1h, 0.375rem);
-  border: var(--void-container-border-width, 1px) solid var(--void-file-chip-border, var(--void-container-border));
-  border-radius: var(--void-file-chip-radius, var(--void-control-radius));
-  background: var(--void-file-chip-surface, var(--void-container-surface));
+  margin-inline-start: auto;
 }
-.sf-file-card[data-options]:has(> void-file-chip[error]:not([error=""])) {
-  border-color: var(--void-color-error);
+.sf-msg__files void-file-chip:has(void-file-chip-actions) .void-file-chip-text:has(> a.void-file-chip-name) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--void-space-2);
+  padding-inline-end: 0;
 }
-.sf-file-card[data-options] > void-file-chip {
-  flex: 0 1 auto;
-  align-self: stretch;
-  min-inline-size: 0;
-  /* No percentage here, as in a document's card. */
-  max-inline-size: var(--void-file-chip-width, 17rem);
-  min-block-size: 0;
-  border: none;
-  background: none;
-}
-.sf-file-card[data-options]:has(> void-file-chip a.void-file-chip-name:hover) {
-  background: var(--void-color-bg-hover);
+.sf-msg__files void-file-chip:has(void-file-chip-actions) .void-file-chip-text:has(> a.void-file-chip-name)::after {
+  position: static;
+  grid-area: 1 / 2 / span 2;
+  align-self: center;
+  margin-inline-end: calc(var(--void-space-1h, 0.375rem) * -1);
 }
 .sf-file-options {
   flex: none;
-}
-.sf-file-options > void-popover-content {
-  padding: 0;
 }
 .sf-file-options__icon {
   inline-size: 1rem;

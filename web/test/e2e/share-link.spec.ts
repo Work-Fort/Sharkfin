@@ -2,7 +2,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture } from './files';
 import { archiveChannel, channelWith, drawnPng, postFiles } from './image-viewer';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const SHOTS = process.env.SHARE_LINK_SHOTS_DIR;
 const channels: string[] = [];
@@ -171,8 +171,8 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, adminToken, channel, theme);
 
     const cards = [
-      { kind: 'file', name: 'sharkfin.apk', card: '.sf-file-card' },
-      { kind: 'long', name: long, card: '.sf-file-card' },
+      { kind: 'file', name: 'sharkfin.apk', card: 'void-file-chip' },
+      { kind: 'long', name: long, card: 'void-file-chip' },
       { kind: 'document', name: 'handbook.pdf', card: '.sf-doc-file' },
       { kind: 'media', name: 'tone.mp3', card: '.sf-media-player' },
     ].map((c) => ({ ...c, card: page.locator(c.card).filter({ has: options(page, c.name) }) }));
@@ -188,14 +188,18 @@ for (const theme of ['dark', 'light'] as const) {
         // A file's and a document's card have a border.
         if (kind !== 'media') await expect(card).not.toHaveCSS('border-inline-end-width', '0px');
         await expectInside(page, card, options(page, name));
+        // A long name is shortened at Voidable's width for a chip (17rem), not at the width of the message.
+        if (kind === 'long') expect((await card.boundingBox())!.width).toBeLessThanOrEqual(272.5);
         await shot(card, `${kind}-closed-${width}`);
       }
     }
     // Nothing but cards among the files, and no public link button in one.
-    await expect(page.locator('.sf-msg__files > :not(.sf-file-card, .sf-doc-file, .sf-media-player)')).toHaveCount(0);
+    await expect(page.locator('.sf-msg__files > :not(void-file-chip, .sf-doc-file, .sf-media-player)')).toHaveCount(0);
     await expect(page.locator('.sf-msg__files').getByRole('button', { name: /^Public link/ })).toHaveCount(0);
 
     await page.setViewportSize({ width: 1280, height: 800 });
+    const downloads: string[] = [];
+    page.on('download', (d) => downloads.push(d.suggestedFilename()));
     for (const { kind, name, card } of cards) {
       await options(page, name).click();
       const item = page.getByRole('menuitem', { name: 'Public link', exact: true });
@@ -224,9 +228,12 @@ for (const theme of ['dark', 'light'] as const) {
       await expectInside(page, card, options(page, name));
     }
 
+    // None of those presses, on the button or in its menu, downloaded a file.
+    expect(downloads).toEqual([]);
+
     // A file that can't be had: the whole card is marked, with Retry and the options in it.
     const [plain] = cards;
-    const failing = plain!.card.locator('void-file-chip');
+    const failing = plain!.card;
     const colours = () =>
       plain!.card.evaluate((el) => {
         const probe = el.appendChild(document.createElement('i'));
@@ -240,7 +247,7 @@ for (const theme of ['dark', 'light'] as const) {
     await failing.evaluate((el: HTMLElement & { error: string }) => {
       el.error = "Couldn't get this file. Try again.";
     });
-    await expect(failing.getByRole('button', { name: /sharkfin\.apk/ })).toBeVisible();
+    await expect(failing.locator('.void-file-chip-retry')).toBeVisible();
     const after = await colours();
     expect(after.border).toBe(after.error);
     await expectInside(page, plain!.card, options(page, plain!.name));
@@ -255,3 +262,61 @@ for (const theme of ['dark', 'light'] as const) {
     expect((await downloading).suggestedFilename()).toBe('sharkfin.apk');
   });
 }
+
+// Scope's Voidable may be older than void-file-chip-actions: its chip doesn't place the part, and its theme has no rules
+// for it. One test for all of them, as uploads are limited per minute.
+test("the options are inside a file's card in Scope, on each Voidable it may have", async ({ browser }) => {
+  test.slow();
+  const { adminToken, aliceToken } = getConfig();
+  const channel = await channelWith(getConfig(), 'share', [aliceToken]);
+  channels.push(channel);
+  const long = `${'a-very-long-build-name-'.repeat(6)}arm64.apk`;
+  const names = ['sharkfin.apk', long];
+  for (const name of names) {
+    await postFiles(getConfig(), aliceToken, channel, 'The new build', [
+      { name, mimeType: 'application/vnd.android.package-archive', buffer: Buffer.from('PK\x03\x04 not really an app') },
+    ]);
+  }
+  const hosts: [string, HostOptions][] = [
+    ['this-build', {}],
+    ['0.28', { oldVoidable: true }],
+    ['0.48', { scopeVoidable: true }],
+    ['0.55', { filledGhostVoidable: true }],
+    ['0.58', { quietGhostVoidable: true }],
+  ];
+  for (const [host, hostOptions] of hosts) {
+    await test.step(`Voidable: ${host}`, async () => {
+      const page = await browser.newPage();
+      try {
+        const downloads: string[] = [];
+        page.on('download', (d) => downloads.push(d.suggestedFilename()));
+        await openScopeHost(page, { token: adminToken, channel, ...hostOptions });
+        for (const width of [1280, 360]) {
+          await page.setViewportSize({ width, height: 800 });
+          for (const name of names) {
+            const chip = page.locator('void-file-chip').filter({ has: options(page, name) });
+            await chip.scrollIntoViewIfNeeded();
+            if (SHOTS) {
+              const shot = `${test.info().project.name}-scope-${host}-${name === long ? 'long' : 'file'}-${width}`;
+              await chip.screenshot({ path: `${SHOTS}/${shot}.png`, animations: 'disabled' });
+            }
+            await expectInside(page, chip, options(page, name));
+            // After the name, and not over it.
+            const text = (await chip.locator('.void-file-chip-text').boundingBox())!;
+            expect(text.x + text.width).toBeLessThanOrEqual((await options(page, name).boundingBox())!.x);
+          }
+        }
+        await share(page, long);
+        await expect(page.locator('.sf-share-dialog__file')).toHaveText(long);
+        await page.locator('.sf-share-dialog void-button', { hasText: 'Close' }).click();
+        expect(downloads).toEqual([]);
+
+        const downloading = page.waitForEvent('download');
+        await page.locator('void-file-chip[name="sharkfin.apk"] a').click();
+        expect((await downloading).suggestedFilename()).toBe('sharkfin.apk');
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});

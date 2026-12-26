@@ -565,7 +565,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Slack-style Shift+Escape: mark all channels and DMs read.
         if (e.repeat || e.isComposing) return;
         if (infoMessageId() != null) return;
-        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open]')) {
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open], void-dropdown-menu[open]')) {
           return;
         }
         e.preventDefault();
@@ -579,7 +579,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           setInfoMessageId(null);
           return;
         }
-        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open], void-hover-card[open]')) {
+        if (document.querySelector('void-compose-input[open], void-popover[open], void-menu[open], void-dropdown-menu[open], void-hover-card[open]')) {
           return;
         }
         // The Latest feed and Stats are read-only: Escape there must not mark a hidden channel read.
