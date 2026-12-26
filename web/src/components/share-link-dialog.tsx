@@ -98,6 +98,9 @@ export function ShareLinkDialog(props: { shares: AttachmentShares }) {
     copiedTimer = setTimeout(() => setCopied(false), COPIED_MS);
   }
 
+  /** Links have no public address, or this one was looked up while they had none. */
+  const unconfigured = () => props.shares.unconfigured() || share()?.link?.url === '';
+
   const expiry = (label: string) => (
     <void-field label={label}>
       <void-select
@@ -123,18 +126,40 @@ export function ShareLinkDialog(props: { shares: AttachmentShares }) {
       <void-dialog-body>
         <void-stack gap="inside">
           <div class="sf-share-dialog__file">{props.shares.target()?.filename}</div>
+          <Show when={unconfigured()}>
+            <void-alert color="warning">
+              <void-alert-description>
+                {props.shares.canConfigure()
+                  ? "Public links aren't set up yet: this server has no public address for them. Set one in Settings → Server → Public Link Address."
+                  : 'Public links are not enabled on this server.'}
+              </void-alert-description>
+            </void-alert>
+          </Show>
           <Show when={error()}>
             <void-alert color="error">
               <void-alert-description>{error()}</void-alert-description>
             </void-alert>
           </Show>
           <Show when={share()} fallback={<Show when={busy()}><div class="sf-settings__desc" role="status">Looking for a public link…</div></Show>}>
+            <Show when={unconfigured() && share()?.link}>
+              {(link) => (
+                <div class="sf-settings__desc" role="status">
+                  This file has a public link from before (expires{' '}
+                  <time datetime={link().expiresAt}>{formatLocalizedTimestamp(link().expiresAt)}</time>). It can't be copied
+                  now{share()?.canShare ? ', but you can revoke it' : ''}.
+                </div>
+              )}
+            </Show>
             <Show
-              when={share()?.link}
+              when={!unconfigured() && share()?.link}
               fallback={
                 <Show
-                  when={share()?.canShare}
-                  fallback={<div class="sf-settings__desc">This file has no public link any more.</div>}
+                  when={!unconfigured() && share()?.canShare}
+                  fallback={
+                    <Show when={!unconfigured()}>
+                      <div class="sf-settings__desc">This file has no public link any more.</div>
+                    </Show>
+                  }
                 >
                   <div class="sf-settings__desc">
                     Anyone with the link can open this file without signing in, until the link expires or is revoked.
@@ -189,7 +214,7 @@ export function ShareLinkDialog(props: { shares: AttachmentShares }) {
         <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.shares.close() })}>
           Close
         </void-button>
-        <Show when={share()?.canShare && !share()?.link}>
+        <Show when={!unconfigured() && share()?.canShare && !share()?.link}>
           <void-button
             variant="filled"
             disabled={busy() || undefined}

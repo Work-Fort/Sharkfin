@@ -43,6 +43,7 @@ export function createMockClient() {
     toggleReaction: vi.fn().mockResolvedValue({ messageId: 0, channel: '', emoji: '', added: true, changed: true, reactions: [] }),
     a2uiChecklistToggle: vi.fn().mockResolvedValue({ messageId: 0, seq: 0, channel: '', itemId: '', checked: true, done: 0, total: 0, completed: false, checklistState: [] }),
     listReactions: vi.fn().mockResolvedValue([]),
+    shareConfig: vi.fn().mockResolvedValue({ configured: false, canConfigure: false }),
     mediaConfig: vi.fn().mockResolvedValue({ enabled: false }),
     uploadAttachment: vi.fn(),
     deletePendingAttachment: vi.fn().mockResolvedValue(undefined),

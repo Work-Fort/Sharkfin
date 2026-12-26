@@ -301,11 +301,20 @@ export interface AttachmentUrl {
 /** A public link to an attachment: anyone who has it can fetch the file until it expires or is revoked. */
 export interface AttachmentShareLink {
   token: string;
+  /** Empty while the server has no public address for links (see ShareConfig). */
   url: string;
   /** ISO 8601 UTC. */
   expiresAt: string;
   /** ISO 8601 UTC. */
   createdAt: string;
+}
+
+/** Whether the server can make public links. */
+export interface ShareConfig {
+  /** The server has a public address for links; without one none can be made. */
+  configured: boolean;
+  /** You may set that address (the public_share_url server setting). */
+  canConfigure: boolean;
 }
 
 /** An attachment's public link as the current user sees it. */

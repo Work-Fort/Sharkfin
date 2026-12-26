@@ -29,6 +29,18 @@ describe("attachment share links", () => {
     expect(calls[0]).toEqual({ method: "GET", url: "http://chat.test/api/v1/attachments/att_1/share", body: undefined });
   });
 
+  it("reads whether links can be made", async () => {
+    const { client, calls } = clientWith({ status: 200, body: { configured: false, can_configure: true } });
+    expect(await client.shareConfig()).toEqual({ configured: false, canConfigure: true });
+    expect(calls[0]!.url).toBe("http://chat.test/api/v1/media/share-config");
+  });
+
+  it("reads an active link without an address", async () => {
+    const { url: _, ...noURL } = wire;
+    const { client } = clientWith({ status: 200, body: { active: true, ...noURL, can_share: true } });
+    expect(await client.getAttachmentShare("att_1")).toEqual({ canShare: true, link: { ...link, url: "" } });
+  });
+
   it("creates, replaces and revokes", async () => {
     const { client, calls } = clientWith({ status: 201, body: wire }, { status: 201, body: wire }, { status: 204 });
     expect(await client.createAttachmentShare("att_1", { ttlSeconds: 3600 })).toEqual({ created: true, link });

@@ -22,8 +22,13 @@ afterEach(() => {
   cleanup = [];
 });
 
-function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null }, perms: string[] = [], attachment = file) {
+async function setup(
+  state: { canShare: boolean; link: ReturnType<typeof link> | null },
+  perms: string[] = [],
+  { attachment = file, server = { configured: true, canConfigure: false } } = {},
+) {
   const client = {
+    shareConfig: vi.fn(async () => server),
     getAttachmentShare: vi.fn(async () => state),
     createAttachmentShare: vi.fn(async (_id: string, _o: object): Promise<any> => ({ created: true, link: link('new') })),
     revokeAttachmentShare: vi.fn(async () => {}),
@@ -47,6 +52,8 @@ function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null 
     ),
     () => el.remove(),
   );
+  await flushPromises();
+  flush();
   const button = (text: string) =>
     [...el.querySelectorAll('void-button')].find((b) => b.textContent?.trim() === text) as HTMLElement | undefined;
   const press = async (text: string) => {
@@ -74,7 +81,7 @@ function setup(state: { canShare: boolean; link: ReturnType<typeof link> | null 
 
 describe('public links', () => {
   it('offers the action to those who may share, and makes a link with the chosen expiry', async () => {
-    const { el, client, button, press, share, url } = setup({ canShare: true, link: null }, ['share_media']);
+    const { el, client, button, press, share, url } = await setup({ canShare: true, link: null }, ['share_media']);
     await share();
     expect(client.getAttachmentShare).toHaveBeenCalledWith('att_1');
     const options = [...el.querySelectorAll('.sf-share-dialog option')].map((o) => o.textContent);
@@ -87,7 +94,7 @@ describe('public links', () => {
   });
 
   it('shows a reader an existing link to copy, without the controls to change it', async () => {
-    const { el, button, press, more, share, hover, url } = setup({ canShare: false, link: link('old') });
+    const { el, button, press, more, share, hover, url } = await setup({ canShare: false, link: link('old') });
     expect(more()).toBeNull();
     await hover();
     const writeText = vi.fn(async () => {});
@@ -107,7 +114,7 @@ describe('public links', () => {
   });
 
   it('shows nothing to a reader when there is no link', async () => {
-    const { more, hover, client } = setup({ canShare: false, link: null });
+    const { more, hover, client } = await setup({ canShare: false, link: null });
     await hover();
     await hover();
     expect(client.getAttachmentShare).toHaveBeenCalledTimes(1);
@@ -115,14 +122,14 @@ describe('public links', () => {
   });
 
   it('goes by the channel over the role once it is known', async () => {
-    const { more, hover } = setup({ canShare: false, link: null }, ['share_media']);
+    const { more, hover } = await setup({ canShare: false, link: null }, ['share_media']);
     expect(more()).toBeTruthy();
     await hover();
     expect(more()).toBeNull();
   });
 
   it('replaces and revokes an existing link', async () => {
-    const { el, client, press, share, url, button } = setup({ canShare: true, link: link('old') }, ['share_media']);
+    const { el, client, press, share, url, button } = await setup({ canShare: true, link: link('old') }, ['share_media']);
     await share();
     await press('Replace link');
     expect(client.createAttachmentShare).toHaveBeenCalledWith('att_1', { ttlSeconds: 86400, replace: true });
@@ -134,7 +141,7 @@ describe('public links', () => {
   });
 
   it('shows the link someone else made meanwhile, and why the server refused', async () => {
-    const { el, client, press, share, url } = setup({ canShare: true, link: null }, ['share_media']);
+    const { el, client, press, share, url } = await setup({ canShare: true, link: null }, ['share_media']);
     await share();
     client.createAttachmentShare.mockRejectedValueOnce(new Error('permission denied: share_media'));
     await press('Create link');
@@ -153,7 +160,7 @@ describe('public links', () => {
       { file: { ...file, filename: 'song.mp3', contentType: 'audio/mpeg', inline: true }, card: '.sf-media-player' },
     ];
     for (const kind of kinds) {
-      const { el, more, share, shares } = setup({ canShare: true, link: null }, ['share_media'], kind.file);
+      const { el, more, share, shares } = await setup({ canShare: true, link: null }, ['share_media'], { attachment: kind.file });
       const button = more()!;
       expect(button.closest(kind.card), kind.file.filename).not.toBeNull();
       expect(button.getAttribute('variant')).toBe('ghost');
@@ -169,7 +176,7 @@ describe('public links', () => {
   });
 
   it('keeps the chip when the options come, so a press on it is not lost', async () => {
-    const { el, more, hover } = setup({ canShare: true, link: null });
+    const { el, more, hover } = await setup({ canShare: true, link: null });
     const chip = el.querySelector('void-file-chip')!;
     expect(more()).toBeNull();
     expect(chip.querySelector('void-file-chip-actions')).toBeNull();
@@ -180,7 +187,7 @@ describe('public links', () => {
   });
 
   it('leaves the options where they are when the look-up answers, so an open menu keeps the focus', async () => {
-    const { el, more, hover, client } = setup({ canShare: true, link: null }, ['share_media']);
+    const { el, more, hover, client } = await setup({ canShare: true, link: null }, ['share_media']);
     const chip = el.querySelector('void-file-chip') as any;
     await chip.updateComplete;
     const item = el.querySelector<HTMLElement>('void-dropdown-menu-item')!;
@@ -191,5 +198,78 @@ describe('public links', () => {
     expect(client.getAttachmentShare).toHaveBeenCalledTimes(1);
     expect(more()!.closest('void-file-chip')).toBe(chip);
     expect(document.activeElement).toBe(item);
+  });
+
+  describe('without a public address', () => {
+    const noAddress = { ...link('old'), url: '' };
+
+    it('tells who can set one where, and offers to make links once it is set', async () => {
+      const { el, client, button, press, share, shares } = await setup({ canShare: true, link: null }, ['share_media'], {
+        server: { configured: false, canConfigure: true },
+      });
+      await share();
+      expect(client.shareConfig).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('.sf-share-dialog void-alert')!.textContent).toContain('Settings → Server → Public Link Address');
+      expect(el.querySelector('.sf-share-dialog void-select')).toBeNull();
+      expect(button('Create link')).toBeUndefined();
+      client.shareConfig.mockResolvedValueOnce({ configured: true, canConfigure: true });
+      await shares.refresh();
+      flush();
+      expect(el.querySelector('.sf-share-dialog void-alert')).toBeNull();
+      await press('Create link');
+      expect(client.createAttachmentShare).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the action from everyone else until the address is set', async () => {
+      const { client, more, hover, shares } = await setup({ canShare: true, link: null }, ['share_media'], {
+        server: { configured: false, canConfigure: false },
+      });
+      expect(more()).toBeNull();
+      await hover();
+      expect(more()).toBeNull();
+      client.shareConfig.mockRejectedValueOnce(new Error('HTTP 502'));
+      await shares.refresh();
+      flush();
+      expect(more()).toBeNull();
+      client.shareConfig.mockResolvedValueOnce({ configured: true, canConfigure: false });
+      await shares.refresh();
+      flush();
+      expect(more()).toBeTruthy();
+    });
+
+    it('still lets those who may share revoke an earlier link, without showing an address', async () => {
+      const { el, client, button, press, share, hover, url } = await setup({ canShare: true, link: noAddress }, ['share_media'], {
+        server: { configured: false, canConfigure: false },
+      });
+      await hover();
+      await share();
+      expect(el.querySelector('.sf-share-dialog')!.textContent).toContain('Public links are not enabled on this server.');
+      expect(url()).toBeUndefined();
+      expect(button('Copy link')).toBeUndefined();
+      expect(button('Replace link')).toBeUndefined();
+      await press('Revoke');
+      expect(client.revokeAttachmentShare).toHaveBeenCalledWith('att_1');
+      expect(button('Revoke')).toBeUndefined();
+      expect(button('Create link')).toBeUndefined();
+    });
+
+    it('shows readers nothing of an earlier link', async () => {
+      const { more, hover } = await setup({ canShare: false, link: noAddress }, [], {
+        server: { configured: false, canConfigure: false },
+      });
+      await hover();
+      expect(more()).toBeNull();
+    });
+
+    it('asks again when the server refuses because the address was cleared', async () => {
+      const { el, client, button, press, share } = await setup({ canShare: true, link: null }, ['share_media']);
+      await share();
+      expect(client.shareConfig).toHaveBeenCalledTimes(1);
+      client.shareConfig.mockResolvedValueOnce({ configured: false, canConfigure: false });
+      client.createAttachmentShare.mockRejectedValueOnce(Object.assign(new Error('public links are not configured'), { status: 503 }));
+      await press('Create link');
+      expect(el.querySelector('.sf-share-dialog')!.textContent).toContain('Public links are not enabled on this server.');
+      expect(button('Create link')).toBeUndefined();
+    });
   });
 });

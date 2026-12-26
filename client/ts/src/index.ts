@@ -60,6 +60,7 @@ export type {
   Attachment,
   AttachmentShare,
   AttachmentShareLink,
+  ShareConfig,
   AttachmentUrl,
   AttachmentDisposition,
   AttachmentBody,

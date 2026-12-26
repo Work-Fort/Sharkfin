@@ -261,6 +261,37 @@ for (const theme of ['dark', 'light'] as const) {
     await page.locator('void-file-chip[name="sharkfin.apk"] a').click();
     expect((await downloading).suggestedFilename()).toBe('sharkfin.apk');
   });
+
+  test(`without a public address no link is offered, and a super admin learns where to set one (${theme})`, async ({ page }) => {
+    const { adminToken, aliceToken } = getConfig();
+    const channel = await channelWith(getConfig(), 'share', [aliceToken]);
+    channels.push(channel);
+    await postFiles(getConfig(), aliceToken, channel, 'The notes', [
+      { name: 'notes.bin', mimeType: 'application/octet-stream', buffer: Buffer.from([0, 1, 2]) },
+    ]);
+    // This daemon has an address. Its own tests cover what it answers without one, and to whom.
+    let canConfigure = false;
+    await page.route('**/api/v1/media/share-config', async (route) => {
+      const res = await route.fetch();
+      const json = { ...(await res.json()), configured: false, can_configure: canConfigure };
+      await route.fulfill({ response: res, json });
+    });
+    const action = options(page, 'notes.bin');
+
+    await open(page, adminToken, channel, theme);
+    const looked = page.waitForResponse('**/api/v1/attachments/*/share');
+    await page.getByText('notes.bin').first().hover();
+    await looked;
+    await expect(action).toHaveCount(0);
+
+    canConfigure = true;
+    await page.reload();
+    await share(page, 'notes.bin');
+    const dialog = page.locator('.sf-share-dialog');
+    await expect(dialog.getByText('Settings → Server → Public Link Address')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create link' })).toHaveCount(0);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-unconfigured-${theme}.png`, animations: 'disabled' });
+  });
 }
 
 // Scope's Voidable may be older than void-file-chip-actions: its chip doesn't place the part, and its theme has no rules

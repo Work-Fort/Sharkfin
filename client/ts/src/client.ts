@@ -60,6 +60,7 @@ import type {
   Attachment,
   AttachmentShare,
   AttachmentShareLink,
+  ShareConfig,
   AttachmentUrl,
   AttachmentDisposition,
   AttachmentBody,
@@ -178,7 +179,7 @@ function parseHttpReply(status: number, text: string, retryAfter: string | null)
 }
 
 function toShareLink(raw: unknown): AttachmentShareLink {
-  const { token, url, expiresAt, createdAt } = toCamel<AttachmentShareLink>(raw);
+  const { token, url = "", expiresAt, createdAt } = toCamel<AttachmentShareLink>(raw);
   return { token, url, expiresAt, createdAt };
 }
 
@@ -861,7 +862,11 @@ export class SharkfinClient extends Emitter {
     return out;
   }
 
-  /** Server media settings (HTTP GET /api/v1/media/config). */
+  /** Whether the server can make public links, and whether you may set that up (HTTP GET /api/v1/media/share-config). */
+  async shareConfig(): Promise<ShareConfig> {
+    return toCamel<ShareConfig>(await this.http("/api/v1/media/share-config"));
+  }
+
   /** The attachment's active public link, if any, and whether you may make or revoke one. */
   async getAttachmentShare(id: string): Promise<AttachmentShare> {
     const d = (await this.http(this.sharePath(id))) as { active?: boolean; can_share?: boolean };
@@ -898,6 +903,7 @@ export class SharkfinClient extends Emitter {
     return `/api/v1/attachments/${encodeURIComponent(id)}/share`;
   }
 
+  /** Server media settings (HTTP GET /api/v1/media/config). */
   async mediaConfig(): Promise<MediaConfig> {
     return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
   }

@@ -38,6 +38,7 @@ func (f *mediaFixture) routeShare() {
 	f.mux.HandleFunc("GET /api/v1/attachments/{id}/share", f.rest.handleGetAttachmentShare)
 	f.mux.HandleFunc("POST /api/v1/attachments/{id}/share", f.rest.handleCreateAttachmentShare)
 	f.mux.HandleFunc("DELETE /api/v1/attachments/{id}/share", f.rest.handleRevokeAttachmentShare)
+	f.mux.HandleFunc("GET /api/v1/media/share-config", f.rest.handleShareConfig)
 	f.mux.HandleFunc("GET /s/{token}", f.rest.handlePublicShare)
 }
 
@@ -71,7 +72,7 @@ func path(t *testing.T, raw string) string {
 }
 
 func TestShareLifecycleWithoutPolicy(t *testing.T) {
-	f := newMediaFixture(t, nil, MediaConfig{})
+	f := newMediaFixture(t, nil, MediaConfig{PublicShareURL: "https://chat.example.com"})
 	f.routeShare()
 	data := testPNG(t, 8, 8)
 	id := f.sent(t, "open", "shot.png", "image/png", data)
@@ -93,7 +94,7 @@ func TestShareLifecycleWithoutPolicy(t *testing.T) {
 	code, made := f.share(t, "root", http.MethodPost, id, `{"ttl_seconds":300}`)
 	require.Equal(t, http.StatusCreated, code)
 	require.GreaterOrEqual(t, len(made.Token), 32)
-	require.True(t, strings.HasSuffix(made.URL, "://example.com/s/"+made.Token), made.URL)
+	require.Equal(t, "https://chat.example.com/s/"+made.Token, made.URL)
 	require.Equal(t, 5*time.Minute, made.ExpiresAt.Sub(made.CreatedAt))
 
 	// Any reader sees the link; only those who may share are told so.
@@ -159,7 +160,7 @@ func TestShareLifecycleWithoutPolicy(t *testing.T) {
 }
 
 func TestShareChannelAccess(t *testing.T) {
-	f := newMediaFixture(t, nil, MediaConfig{})
+	f := newMediaFixture(t, nil, MediaConfig{PublicShareURL: "https://chat.example.com"})
 	f.routeShare()
 	require.NoError(t, f.store.SetUserRole("eve", "admin"))
 	id := f.sent(t, "secret", "a.txt", "text/plain", []byte("hello"))
@@ -179,7 +180,7 @@ func TestShareChannelAccess(t *testing.T) {
 }
 
 func TestShareWithPolicy(t *testing.T) {
-	f := newMediaFixture(t, nil, MediaConfig{})
+	f := newMediaFixture(t, nil, MediaConfig{PublicShareURL: "https://chat.example.com"})
 	f.routeShare()
 	id := f.sent(t, "open", "a.txt", "text/plain", []byte("hello"))
 	require.NoError(t, f.store.SetUserRole("eve", "admin"))
@@ -227,6 +228,70 @@ func TestSharePublicURL(t *testing.T) {
 	require.Equal(t, "https://flag.example/base/s/"+made.Token, got.URL)
 }
 
+func TestShareWithoutPublicURL(t *testing.T) {
+	f := newMediaFixture(t, nil, MediaConfig{})
+	f.routeShare()
+	id := f.sent(t, "open", "a.txt", "text/plain", []byte("hello"))
+	configured := func(user string) (configured, canConfigure bool) {
+		var cfg struct {
+			Configured   *bool `json:"configured"`
+			CanConfigure *bool `json:"can_configure"`
+		}
+		rec := f.do(user, http.MethodGet, "/api/v1/media/share-config", nil, nil)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &cfg))
+		require.NotNil(t, cfg.Configured)
+		require.NotNil(t, cfg.CanConfigure)
+		return *cfg.Configured, *cfg.CanConfigure
+	}
+	refused := func() {
+		t.Helper()
+		for _, body := range []string{`{"ttl_seconds":3600}`, `{"ttl_seconds":3600,"replace":true}`} {
+			rec := f.do("root", http.MethodPost, "/api/v1/attachments/"+id+"/share", strings.NewReader(body), nil)
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+			require.Equal(t, errShareNotConfigured, strings.TrimSpace(rec.Body.String()))
+		}
+	}
+	set := func(value string) {
+		t.Helper()
+		_, err := SetServerSetting(f.store, domain.SettingPublicShareURL, value)
+		require.NoError(t, err)
+	}
+
+	refused()
+	links, err := f.store.ListMediaShareLinks()
+	require.NoError(t, err)
+	require.Empty(t, links)
+	code, _ := f.share(t, "bob", http.MethodPost, id, `{"ttl_seconds":3600}`)
+	require.Equal(t, http.StatusForbidden, code, "who may not share learns only that")
+
+	// Only a super admin may set the address; an admin may not.
+	require.NoError(t, f.store.SetUserRole("eve", "admin"))
+	for user, can := range map[string]bool{"root": true, "eve": false, "bob": false} {
+		on, canConfigure := configured(user)
+		require.False(t, on, user)
+		require.Equal(t, can, canConfigure, user)
+	}
+
+	set("https://chat.example.com")
+	on, _ := configured("bob")
+	require.True(t, on)
+	code, made := f.share(t, "root", http.MethodPost, id, `{"ttl_seconds":3600}`)
+	require.Equal(t, http.StatusCreated, code)
+	require.Equal(t, "https://chat.example.com/s/"+made.Token, made.URL)
+
+	// Cleared later: the link stays on show without an address, isn't replaced, and can be revoked.
+	set("")
+	refused()
+	code, got := f.share(t, "root", http.MethodGet, id, "")
+	require.Equal(t, http.StatusOK, code)
+	require.True(t, got.Active)
+	require.Equal(t, made.Token, got.Token)
+	require.Empty(t, got.URL)
+	code, _ = f.share(t, "root", http.MethodDelete, id, "")
+	require.Equal(t, http.StatusNoContent, code)
+	require.Equal(t, http.StatusNotFound, f.do("", http.MethodGet, "/s/"+made.Token, nil, nil).Code)
+}
+
 func TestShareFromS3(t *testing.T) {
 	backend := s3mem.New()
 	require.NoError(t, backend.CreateBucket("media"))
@@ -239,7 +304,7 @@ func TestShareFromS3(t *testing.T) {
 
 	for _, proxy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("proxy=%v", proxy), func(t *testing.T) {
-			f := newMediaFixture(t, s3store, MediaConfig{S3Proxy: proxy})
+			f := newMediaFixture(t, s3store, MediaConfig{S3Proxy: proxy, PublicShareURL: "https://chat.example.com"})
 			f.routeShare()
 			png := f.sent(t, "open", "shot.png", "image/png", testPNG(t, 8, 8))
 			apk := f.sent(t, "open", "app.apk", "application/vnd.android.package-archive", []byte("PK\x03\x04apk"))

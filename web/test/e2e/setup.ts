@@ -309,6 +309,7 @@ export default async function globalSetup() {
     '--passport-url', `http://127.0.0.1:${jwksPort}`,
     '--log-level', 'disabled',
     '--policy-file', policyPath,
+    '--public-share-url', `http://${daemonAddr}`,
     '--ui-dir', join(PROJECT_ROOT, 'web', 'dist'),
     '--hive-url', hiveFiles.url,
     '--hive-ca-cert', hiveFiles.ca,

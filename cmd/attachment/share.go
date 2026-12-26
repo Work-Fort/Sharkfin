@@ -155,12 +155,15 @@ func printShare(opts *options, raw []byte) error {
 	if err := json.Unmarshal(raw, &l); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
-	l.Active = l.URL != ""
+	l.Active = l.Active || l.URL != ""
 	if opts.format == "json" {
 		return json.NewEncoder(opts.out).Encode(l)
 	}
 	if !l.Active {
 		return errors.New("no active public link")
+	}
+	if l.URL == "" {
+		return fmt.Errorf("the active public link (expires %s) has no address: public links are not configured on this server (public_share_url); share-revoke still revokes it", l.ExpiresAt)
 	}
 	_, err := fmt.Fprintf(opts.out, "%s\nexpires %s\n", l.URL, l.ExpiresAt)
 	return err

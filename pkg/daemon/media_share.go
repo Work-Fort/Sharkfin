@@ -27,6 +27,8 @@ const (
 	// shareRedirectTTL bounds the store URL a public link redirects to, and so
 	// how long a download can still start after the link was revoked.
 	shareRedirectTTL = 5 * time.Minute
+
+	errShareNotConfigured = "public links are not configured: set public_share_url in server settings or --public-share-url"
 )
 
 // NormalizePublicShareURL checks the base URL of public share links and returns
@@ -44,21 +46,24 @@ func NormalizePublicShareURL(raw string) (string, error) {
 	return trimmed, nil
 }
 
-// shareURL is the public address of a link: under the public_share_url setting,
-// else the --public-share-url flag, else the address the request came to.
-func (m *MediaService) shareURL(r *http.Request, token string) string {
+// publicShareBaseURL is where public links start: the public_share_url setting,
+// else the --public-share-url flag, else "", which means that there are none.
+// The address of a request is no substitute: it is often a private one.
+func (m *MediaService) publicShareBaseURL() string {
 	base, err := m.store.GetSetting(domain.SettingPublicShareURL)
 	if err != nil || base == "" {
 		base = m.cfg.PublicShareURL
 	}
+	return strings.TrimRight(base, "/")
+}
+
+// shareURL is the public address of a link, "" while none is configured.
+func (m *MediaService) shareURL(token string) string {
+	base := m.publicShareBaseURL()
 	if base == "" {
-		scheme := "http"
-		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
+		return ""
 	}
-	return strings.TrimRight(base, "/") + "/s/" + token
+	return base + "/s/" + token
 }
 
 // canShareMedia reports whether the caller may make and revoke public links to
@@ -72,10 +77,10 @@ func canShareMedia(store domain.Store, polRel *policy.Reloader, caller auth.Iden
 	return authorizer{store, polRel}.Has(username, permShareMedia)
 }
 
-func (m *MediaService) shareView(r *http.Request, l *domain.MediaShareLink) *sharkfinv1.AttachmentShareLink {
+func (m *MediaService) shareView(l *domain.MediaShareLink) *sharkfinv1.AttachmentShareLink {
 	return &sharkfinv1.AttachmentShareLink{
 		Token:     l.Token,
-		Url:       m.shareURL(r, l.Token),
+		Url:       m.shareURL(l.Token),
 		ExpiresAt: l.ExpiresAt.UTC().Format(time.RFC3339),
 		CreatedAt: l.CreatedAt.UTC().Format(time.RFC3339),
 	}
@@ -136,7 +141,32 @@ func (h *RESTHandler) shareTarget(w http.ResponseWriter, r *http.Request) (a *do
 	return a, identity, canShare
 }
 
+// --- GET /api/v1/media/share-config ---
+//
+// Whether public links have an address, so that they can be made, and whether
+// the caller may set it.
+
+func (h *RESTHandler) handleShareConfig(w http.ResponseWriter, r *http.Request) {
+	_, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	canConfigure, err := authorizer{h.store, h.policy}.Has(identity.Username, policy.CapSettingsAdmin)
+	if err != nil {
+		log.Error("rest: share config: check permission", "user", identity.Username, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"configured":    h.media != nil && h.media.publicShareBaseURL() != "",
+		"can_configure": h.media != nil && canConfigure,
+	})
+}
+
 // --- GET /api/v1/attachments/{id}/share ---
+//
+// An active link has no url while no public address is configured.
 
 func (h *RESTHandler) handleGetAttachmentShare(w http.ResponseWriter, r *http.Request) {
 	a, _, canShare := h.shareTarget(w, r)
@@ -147,7 +177,7 @@ func (h *RESTHandler) handleGetAttachmentShare(w http.ResponseWriter, r *http.Re
 	link, err := h.store.ActiveMediaShareLink(a.ID, h.media.now())
 	switch {
 	case err == nil:
-		view := h.media.shareView(r, link)
+		view := h.media.shareView(link)
 		out.Active = true
 		out.Token, out.Url, out.ExpiresAt, out.CreatedAt = view.Token, view.Url, view.ExpiresAt, view.CreatedAt
 	case !errors.Is(err, domain.ErrMediaShareNotFound):
@@ -169,6 +199,10 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 	}
 	if !canShare {
 		http.Error(w, "permission denied: "+permShareMedia, http.StatusForbidden)
+		return
+	}
+	if h.media.publicShareBaseURL() == "" {
+		http.Error(w, errShareNotConfigured, http.StatusServiceUnavailable)
 		return
 	}
 	var req sharkfinv1.CreateAttachmentShareRequest
@@ -198,9 +232,9 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 	existing, err := h.store.CreateMediaShareLink(link, req.GetReplace())
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusCreated, h.media.shareView(r, &link))
+		writeJSON(w, http.StatusCreated, h.media.shareView(&link))
 	case errors.Is(err, domain.ErrMediaShareExists):
-		view := h.media.shareView(r, existing)
+		view := h.media.shareView(existing)
 		writeJSON(w, http.StatusConflict, &sharkfinv1.AttachmentShareExistsError{
 			Error: err.Error(), Active: true,
 			Token: view.Token, Url: view.Url, ExpiresAt: view.ExpiresAt, CreatedAt: view.CreatedAt,

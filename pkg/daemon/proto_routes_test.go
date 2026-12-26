@@ -161,6 +161,7 @@ var externalCalls = map[string]string{
 // Proto type.
 var clientCalls = strings.Fields(`
 	GET /api/v1/a2ui/capabilities
+	GET /api/v1/media/share-config
 	DELETE /api/v1/webhooks/{id}
 	GET /api/v1/admin/policy/activation
 	POST /api/v1/admin/policy/activation

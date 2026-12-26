@@ -70,6 +70,13 @@ func TestShareCommands(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"active":false}`, out)
 
+	const noURL = `{"active":true,"can_share":true,"token":"tok","expires_at":"2027-01-01T00:00:00Z","created_at":"2026-12-24T00:00:00Z"}`
+	_, err = run(200, noURL, "share-get", id)
+	require.ErrorContains(t, err, "public_share_url")
+	out, err = run(200, noURL, "share-get", id, "--format", "json")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"active":true,"token":"tok","expires_at":"2027-01-01T00:00:00Z","created_at":"2026-12-24T00:00:00Z"}`, out)
+
 	out, err = run(204, "", "share-revoke", id)
 	require.NoError(t, err)
 	require.Equal(t, "DELETE "+path+" ", got)
