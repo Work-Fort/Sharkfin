@@ -32,7 +32,7 @@ export const WEB_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..'
 const THEME_DIR = join(WEB_ROOT, 'node_modules', '@voidable', 'theme', 'dist');
 /** An older Scope's Voidable, which Chat runs on until Scope upgrades. */
 const OLD_VOIDABLE = '0.28';
-/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.65.7). */
+/** The @voidable/ui Scope ships today (0.48.0), older than the A2UI package this build needs (0.66.0). */
 const SCOPE_VOIDABLE = '0.48';
 /** The @voidable/ui in the Scope releases v0.79.0 to v0.81.0: its ghost buttons are filled at rest (0.52.0 to 0.56.0). */
 const FILLED_GHOST_VOIDABLE = '0.55';
@@ -146,7 +146,7 @@ export interface HostOptions {
   oldTheme?: boolean;
   /** A host that registers Voidable 0.28's elements and theme first, like a Scope that hasn't upgraded yet. */
   oldVoidable?: boolean;
-  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.65.7 A2UI package. */
+  /** A host that registers Voidable 0.48.0 (what Scope ships now) first, under this build's 0.66.0 A2UI package. */
   scopeVoidable?: boolean;
   /** A host that registers Voidable 0.55.0 (Scope v0.81.0) first. */
   filledGhostVoidable?: boolean;

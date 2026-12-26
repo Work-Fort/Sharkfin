@@ -315,6 +315,8 @@ test("the options are inside a file's card in Scope, on each Voidable it may hav
         await page.locator('void-file-chip[name="sharkfin.apk"] a').click();
         expect((await downloading).suggestedFilename()).toBe('sharkfin.apk');
       } finally {
+        // The host's proxy may still be answering a request of the page.
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
         await page.close();
       }
     });
