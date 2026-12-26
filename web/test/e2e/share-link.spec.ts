@@ -34,14 +34,18 @@ async function share(page: Page, file: string) {
   await page.getByRole('menuitem', { name: 'Public link', exact: true }).click();
 }
 
-/** The button is wholly inside the card, and the card inside the message list. */
+/**
+ * The button is wholly inside the card, and the card inside the message list. A player draws no frame, so its button
+ * may end where the player does; in a card with a border it keeps clear of it.
+ */
 async function expectInside(page: Page, card: Locator, button: Locator) {
+  const edge = await card.evaluate((el) => parseFloat(getComputedStyle(el).borderInlineEndWidth));
   const [outer, inner, list] = [await card.boundingBox(), await button.boundingBox(), await page.locator('.sf-messages').boundingBox()];
   expect(inner!.width).toBeGreaterThan(0);
   expect(inner!.x).toBeGreaterThan(outer!.x);
   expect(inner!.y).toBeGreaterThan(outer!.y);
-  expect(inner!.x + inner!.width).toBeLessThan(outer!.x + outer!.width);
-  expect(inner!.y + inner!.height).toBeLessThan(outer!.y + outer!.height);
+  expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width - edge);
+  expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height - edge);
   expect(outer!.x + outer!.width).toBeLessThanOrEqual(list!.x + list!.width);
 }
 
@@ -181,6 +185,8 @@ for (const theme of ['dark', 'light'] as const) {
       await page.setViewportSize({ width, height: 800 });
       for (const { kind, name, card } of cards) {
         await card.scrollIntoViewIfNeeded();
+        // A file's and a document's card have a border.
+        if (kind !== 'media') await expect(card).not.toHaveCSS('border-inline-end-width', '0px');
         await expectInside(page, card, options(page, name));
         await shot(card, `${kind}-closed-${width}`);
       }
