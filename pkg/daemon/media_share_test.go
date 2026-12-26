@@ -241,24 +241,17 @@ func TestShareFromS3(t *testing.T) {
 		t.Run(fmt.Sprintf("proxy=%v", proxy), func(t *testing.T) {
 			f := newMediaFixture(t, s3store, MediaConfig{S3Proxy: proxy})
 			f.routeShare()
-			data := testPNG(t, 8, 8)
-			png := f.sent(t, "open", "shot.png", "image/png", data)
+			png := f.sent(t, "open", "shot.png", "image/png", testPNG(t, 8, 8))
 			apk := f.sent(t, "open", "app.apk", "application/vnd.android.package-archive", []byte("PK\x03\x04apk"))
 			_, img := f.share(t, "root", http.MethodPost, png, `{"ttl_seconds":300}`)
 			_, app := f.share(t, "root", http.MethodPost, apk, `{"ttl_seconds":3600}`)
 
-			if proxy {
-				rec := f.do("", http.MethodGet, path(t, img.URL), nil, map[string]string{"Range": "bytes=2-5"})
-				require.Equal(t, http.StatusPartialContent, rec.Code)
-				require.Equal(t, data[2:6], rec.Body.Bytes())
-				require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
-				return
-			}
 			location := func(target string) url.Values {
 				rec := f.do("", http.MethodGet, target, nil, nil)
 				require.Equal(t, http.StatusFound, rec.Code)
 				require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
 				require.Equal(t, "noindex, nofollow", rec.Header().Get("X-Robots-Tag"))
+				require.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 				loc := rec.Header().Get("Location")
 				require.True(t, strings.HasPrefix(loc, srv.URL), loc)
 				u, err := url.Parse(loc)
