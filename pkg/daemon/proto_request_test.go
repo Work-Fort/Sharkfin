@@ -54,6 +54,7 @@ func newServiceCallFixture(t *testing.T) (*promptFixture, *RESTHandler) {
 	f.mux.HandleFunc("GET /api/v1/auth/session", rest.handleGetSession)
 	f.mux.HandleFunc("POST /api/v1/auth/register", rest.handleRegisterIdentity)
 	f.mux.HandleFunc("POST /api/v1/channels", rest.handleCreateChannel)
+	f.mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleUpdateChannel)
 	f.mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 	f.mux.HandleFunc("POST /api/v1/channels/{channel}/ask", rest.handleAsk)
 	f.mux.HandleFunc("POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve", rest.handleResolvePrompt)
@@ -161,6 +162,42 @@ func TestServiceCall_CreateChannelAndRegister(t *testing.T) {
 	requireProtoAnswer(t, f.call(t, http.StatusCreated, http.MethodPost, "/api/v1/auth/register", "").Body.Bytes(), &who)
 	require.Equal(t, "bot", who.GetUsername())
 	require.Equal(t, "service", who.GetType())
+}
+
+func TestServiceCall_ChannelUnknownFields(t *testing.T) {
+	f, _ := newServiceCallFixture(t)
+	require.NoError(t, f.store.SetUserRole("bot", "admin"))
+	const channels, design = "/api/v1/channels", "/api/v1/channels/design"
+
+	for _, tc := range []struct{ method, target, body, field string }{
+		{http.MethodPost, channels, `{"name":"ops","description":"x"}`, "description"},
+		{http.MethodPost, channels, `{"name":"ops","team_slug":"x","team_id":"x"}`, "team_id"},
+		{http.MethodPatch, design, `{"public":false,"team_id":"x"}`, "team_id"},
+		{http.MethodPatch, design, `{"team_slug":"x"}`, "team_slug"},
+		{http.MethodPatch, design, `{"name":"renamed","description":null}`, "description"},
+	} {
+		rec := f.call(t, http.StatusBadRequest, tc.method, tc.target, tc.body)
+		require.Equal(t, `unknown field "`+tc.field+`"`, strings.TrimSpace(rec.Body.String()), tc.body)
+	}
+	_, err := f.store.GetChannelByName("ops")
+	require.ErrorIs(t, err, domain.ErrChannelNotFound)
+	ch, err := f.store.GetChannelByID(f.chID)
+	require.NoError(t, err)
+	require.Equal(t, "design", ch.Name)
+	require.True(t, ch.Public)
+
+	for name, key := range map[string]string{"snake": "display_name", "camel": "displayName"} {
+		f.call(t, http.StatusCreated, http.MethodPost, channels, `{"name":"`+name+`","public":true,"`+key+`":"Created"}`)
+		ch, err := f.store.GetChannelByName(name)
+		require.NoError(t, err)
+		require.Equal(t, "Created", ch.DisplayName)
+
+		f.call(t, http.StatusOK, http.MethodPatch, channels+"/"+name, `{"`+key+`":"Changed"}`)
+		ch, err = f.store.GetChannelByName(name)
+		require.NoError(t, err)
+		require.Equal(t, "Changed", ch.DisplayName)
+	}
+	f.call(t, http.StatusOK, http.MethodPatch, design, `{"public":false}`)
 }
 
 func TestServiceCall_Webhooks(t *testing.T) {
@@ -369,6 +406,14 @@ func TestDecodeRequestKeepsRawMembers(t *testing.T) {
 		_, err = decodeRequest(strings.NewReader(body), &sharkfinv1.SendMessageRequest{})
 		require.ErrorContains(t, err, want)
 	}
+}
+
+func TestDecodeKnownRequestNamesUnknownField(t *testing.T) {
+	err := decodeKnownRequest(strings.NewReader(`{"name":"ops","team_slug":"x","team_id":"x"}`), &sharkfinv1.CreateChannelRequest{})
+	require.ErrorIs(t, err, errUnknownField)
+	require.EqualError(t, err, `unknown field "team_id"`)
+	require.NoError(t, decodeKnownRequest(strings.NewReader(`{"name":"ops","displayName":"Ops"}`), &sharkfinv1.CreateChannelRequest{}))
+	require.ErrorIs(t, decodeKnownRequest(strings.NewReader(""), &sharkfinv1.CreateChannelRequest{}), io.EOF)
 }
 
 func addPendingAttachment(t *testing.T, f *promptFixture, contentType string) string {

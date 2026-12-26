@@ -344,7 +344,8 @@ func (h *RESTHandler) handleListChannels(w http.ResponseWriter, r *http.Request)
 // handleCreateChannel creates a channel or sub-channel. Without an active
 // policy the caller's role must hold create_channel. An active policy decides
 // instead: executeChannelCreate requires its channel "manage" grant, so scoped
-// grants work for callers whose role lacks create_channel (ADR 0047).
+// grants work for callers whose role lacks create_channel (ADR 0047). Unknown
+// fields are refused, so a caller never takes an ignored one for applied.
 func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
@@ -357,7 +358,7 @@ func (h *RESTHandler) handleCreateChannel(w http.ResponseWriter, r *http.Request
 		}
 	}
 	var req sharkfinv1.CreateChannelRequest
-	if _, err := decodeRequest(r.Body, &req); err != nil {
+	if err := decodeKnownRequest(r.Body, &req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -460,7 +461,7 @@ func (h *RESTHandler) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 // ({"public": true|false}), groups it under a team ({"team": "<slug>"}, "" for
 // none), sets whether new users join it ({"default": true|false}) or moves it
 // under a parent ({"parent": "<channel>"}, "" for the top level), one change per
-// request. The team never changes who has access.
+// request. The team never changes who has access. Unknown fields are refused.
 func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	caller, identity := h.callerIdentity(w, r)
@@ -468,8 +469,8 @@ func (h *RESTHandler) handleUpdateChannel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req sharkfinv1.UpdateChannelRequest
-	if _, err := decodeRequest(r.Body, &req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	if err := decodeKnownRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	changes := 0
