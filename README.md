@@ -295,7 +295,7 @@ Files can be up to the `media_max_upload` server setting (for example `sharkfin 
 
 A public link lets anyone fetch one attachment without signing in, until it expires (5 minutes to 90 days) or is revoked.
 
-- **Make, copy and revoke:** **Public link** on a file or in the large view, or:
+- **Make, copy and revoke:** **Public link** in the options menu (⋮) of a file's card or in the large view, or:
 
   ```sh
   sharkfin attachment share <att_id> [--ttl 24h] [--replace]

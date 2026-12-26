@@ -1,5 +1,6 @@
 // A public link to a file: made, copied, used without signing in, found again and revoked.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { fixture } from './files';
 import { archiveChannel, channelWith, drawnPng, postFiles } from './image-viewer';
 import { getConfig } from './scope-host';
 
@@ -26,6 +27,24 @@ async function open(page: Page, token: string, channel: string, theme: 'dark' | 
   await expect(page.locator('void-compose-input')).toBeVisible();
 }
 
+const options = (page: Page, file: string) => page.getByRole('button', { name: `More options for ${file}`, exact: true });
+/** Opens the options menu in the file's card, and picks Public link. */
+async function share(page: Page, file: string) {
+  await options(page, file).click();
+  await page.getByRole('menuitem', { name: 'Public link', exact: true }).click();
+}
+
+/** The button is wholly inside the card, and the card inside the message list. */
+async function expectInside(page: Page, card: Locator, button: Locator) {
+  const [outer, inner, list] = [await card.boundingBox(), await button.boundingBox(), await page.locator('.sf-messages').boundingBox()];
+  expect(inner!.width).toBeGreaterThan(0);
+  expect(inner!.x).toBeGreaterThan(outer!.x);
+  expect(inner!.y).toBeGreaterThan(outer!.y);
+  expect(inner!.x + inner!.width).toBeLessThan(outer!.x + outer!.width);
+  expect(inner!.y + inner!.height).toBeLessThan(outer!.y + outer!.height);
+  expect(outer!.x + outer!.width).toBeLessThanOrEqual(list!.x + list!.width);
+}
+
 const copied = (page: Page) => page.evaluate(() => (window as any).__copied as string);
 
 for (const theme of ['dark', 'light'] as const) {
@@ -44,8 +63,7 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, adminToken, channel, theme);
     const dialog = page.locator('.sf-share-dialog');
     const press = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
-    const action = page.getByRole('button', { name: 'Public link for sharkfin.apk' });
-    await action.click();
+    await share(page, 'sharkfin.apk');
     await expect(dialog.getByText('Anyone with the link can open this file')).toBeVisible();
     await expect(dialog.locator('select')).toHaveValue('86400');
     await shot('create');
@@ -67,7 +85,7 @@ for (const theme of ['dark', 'light'] as const) {
       expect(res.headers()['cache-control']).toBe('private, no-store');
 
       await dialog.locator('void-button', { hasText: 'Close' }).click();
-      await action.click();
+      await share(page, 'sharkfin.apk');
       await expect(dialog.getByText('An active public link already exists')).toBeVisible();
       await expect(dialog.locator('void-input input')).toHaveValue(url);
       await shot('existing');
@@ -83,7 +101,7 @@ for (const theme of ['dark', 'light'] as const) {
         });
         await open(alice, aliceToken, channel, theme);
         await alice.getByText('sharkfin.apk').first().hover();
-        await alice.getByRole('button', { name: 'Public link for sharkfin.apk' }).click();
+        await share(alice, 'sharkfin.apk');
         const hers = alice.locator('.sf-share-dialog');
         await hers.getByRole('button', { name: 'Copy link' }).click();
         await expect.poll(() => copied(alice)).toBe(url);
@@ -130,3 +148,79 @@ test('a public link to a picture, from the large view', async ({ page, browser }
     await anonymous.close();
   }
 });
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the options are inside the card of a file, a document and a player (${theme})`, async ({ page }) => {
+    const { adminToken, aliceToken } = getConfig();
+    const channel = await channelWith(getConfig(), 'share', [aliceToken]);
+    channels.push(channel);
+    const long = `${'a-very-long-build-name-'.repeat(6)}arm64.apk`;
+    const apk = { mimeType: 'application/vnd.android.package-archive', buffer: Buffer.from('PK\x03\x04 not really an app') };
+    await postFiles(getConfig(), aliceToken, channel, 'The new build', [{ ...apk, name: 'sharkfin.apk' }]);
+    await postFiles(getConfig(), aliceToken, channel, 'With a long name', [{ ...apk, name: long }]);
+    await postFiles(getConfig(), aliceToken, channel, 'The handbook', [
+      { name: 'handbook.pdf', mimeType: 'application/pdf', buffer: fixture('handbook.pdf') },
+    ]);
+    await postFiles(getConfig(), aliceToken, channel, 'The jingle', [
+      { name: 'tone.mp3', mimeType: 'audio/mpeg', buffer: fixture('tone.mp3') },
+    ]);
+    await open(page, adminToken, channel, theme);
+
+    const cards = [
+      { kind: 'file', name: 'sharkfin.apk', card: '.sf-file-card' },
+      { kind: 'long', name: long, card: '.sf-file-card' },
+      { kind: 'document', name: 'handbook.pdf', card: '.sf-doc-file' },
+      { kind: 'media', name: 'tone.mp3', card: '.sf-media-player' },
+    ].map((c) => ({ ...c, card: page.locator(c.card).filter({ has: options(page, c.name) }) }));
+    const shot = async (target: Locator | Page, name: string) => {
+      if (SHOTS) await target.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}.png`, animations: 'disabled' });
+    };
+    const dialog = page.locator('.sf-share-dialog');
+
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const { kind, name, card } of cards) {
+        await card.scrollIntoViewIfNeeded();
+        await expectInside(page, card, options(page, name));
+        await shot(card, `${kind}-closed-${width}`);
+      }
+    }
+    // Nothing but cards among the files, and no public link button in one.
+    await expect(page.locator('.sf-msg__files > :not(.sf-file-card, .sf-doc-file, .sf-media-player)')).toHaveCount(0);
+    await expect(page.locator('.sf-msg__files').getByRole('button', { name: /^Public link/ })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const { kind, name, card } of cards) {
+      await options(page, name).click();
+      const item = page.getByRole('menuitem', { name: 'Public link', exact: true });
+      await expect(item).toBeFocused();
+      await shot(page, `${kind}-open`);
+      // Escape closes the menu, back to its button.
+      await page.keyboard.press('Escape');
+      await expect(item).toHaveCount(0);
+      await expect(options(page, name)).toBeFocused();
+
+      await share(page, name);
+      await expect(dialog.locator('.sf-share-dialog__file')).toHaveText(name);
+      const press = (label: string) => dialog.getByRole('button', { name: label, exact: true }).click();
+      await press('Create link');
+      await press('Copy link');
+      const url = await copied(page);
+      expect(url).toMatch(/\/s\/[\w-]{43}$/);
+      expect((await page.request.get(url)).status()).toBe(200);
+      await press('Replace link');
+      await expect(dialog.locator('void-input input')).not.toHaveValue(url);
+      expect((await page.request.get(url)).status()).toBe(404);
+      await press('Revoke');
+      await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible();
+      await dialog.locator('void-button', { hasText: 'Close' }).click();
+      await expect(dialog.getByRole('button', { name: 'Create link' })).toBeHidden();
+      await expectInside(page, card, options(page, name));
+    }
+
+    // Pressing the rest of a file's card still downloads it.
+    const downloading = page.waitForEvent('download');
+    await page.locator('void-file-chip[name="sharkfin.apk"] a').click();
+    expect((await downloading).suggestedFilename()).toBe('sharkfin.apk');
+  });
+}

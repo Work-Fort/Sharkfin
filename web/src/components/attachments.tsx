@@ -38,7 +38,10 @@ interface FileProps {
   shares?: AttachmentShares;
 }
 
-/** Opens the dialog of a file's public link, for those who may make one and wherever there is one to copy. */
+/**
+ * In the bar of the large view: opens the dialog of a file's public link, for those who may make one and wherever
+ * there is one to copy. A file's card has it in its options menu.
+ */
 function ShareButton(props: Pick<FileProps, 'attachment' | 'shares'>) {
   return (
     <Show when={props.shares?.offered(props.attachment.id)}>
@@ -52,6 +55,68 @@ function ShareButton(props: Pick<FileProps, 'attachment' | 'shares'>) {
       >
         Public link
       </void-button>
+    </Show>
+  );
+}
+
+/** The options menu inside a file's card, for what is not worth a button of its own. Not there without any. */
+function FileOptionsMenu(props: Pick<FileProps, 'attachment' | 'shares'>) {
+  const [open, setOpen] = createSignal(false);
+  const label = () => `More options for ${props.attachment.filename}`;
+  let popover: HTMLElement | undefined;
+  return (
+    <Show when={props.shares?.offered(props.attachment.id)}>
+      <void-popover
+        class="sf-file-options"
+        side="bottom"
+        align="end"
+        close-on-select
+        ref={[
+          (el: HTMLElement) => {
+            popover = el;
+          },
+          voidEvents('void-popover', {
+            'void-open': () => {
+              setOpen(true);
+              // The menu is only rendered while open, so the popover finds nothing to focus by itself.
+              requestAnimationFrame(() => popover?.querySelector<HTMLElement>('void-menu-item')?.focus());
+            },
+            'void-close': () => setOpen(false),
+          }),
+        ]}
+      >
+        <void-popover-trigger>
+          <void-button size="sm" variant="ghost" aria-label={label()}>
+            <svg class="sf-file-options__icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="8" cy="3" r="1.5" />
+              <circle cx="8" cy="8" r="1.5" />
+              <circle cx="8" cy="13" r="1.5" />
+            </svg>
+          </void-button>
+        </void-popover-trigger>
+        <void-popover-content>
+          <Show when={open()}>
+            <void-menu
+              open
+              size="sm"
+              aria-label={label()}
+              ref={[
+                // Escape is left to the popover, which closes and returns focus to the button.
+                (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
+                voidEvents('void-menu', {
+                  'void-select': (e) => {
+                    if (e.detail?.value === 'share') props.shares?.open(props.attachment);
+                  },
+                }),
+              ]}
+            >
+              <void-menu-content>
+                <void-menu-item value="share">Public link</void-menu-item>
+              </void-menu-content>
+            </void-menu>
+          </Show>
+        </void-popover-content>
+      </void-popover>
     </Show>
   );
 }
@@ -147,7 +212,7 @@ function saveFile(url: string, filename: string, into: Element): void {
   a.remove();
 }
 
-/** A file with its name, size and download link. */
+/** A file with its name, size and download link, and with `shares` its options, all in one card. */
 function FileDownload(props: FileProps) {
   let chip!: HTMLElement & { updateComplete?: Promise<unknown> };
   // Inline files arrive with a link that opens them rather than downloading them.
@@ -190,7 +255,7 @@ function FileDownload(props: FileProps) {
     following = false;
   }
 
-  return (
+  const card = (
     <void-file-chip
       ref={[
         (el: HTMLElement) => {
@@ -215,6 +280,16 @@ function FileDownload(props: FileProps) {
       expires={link().urlExpiresAt ?? ''}
       error={error()}
     />
+  );
+  // The same elements with and without options: they are looked up as the pointer comes, and a chip replaced then
+  // would lose the press that follows. Without options the box draws nothing, and the chip is its own card.
+  return (
+    <Show when={props.shares} fallback={card}>
+      <div class="sf-file-card" data-options={props.shares?.offered(props.attachment.id) ? '' : undefined}>
+        {card}
+        <FileOptionsMenu attachment={props.attachment} shares={props.shares} />
+      </div>
+    </Show>
   );
 }
 
@@ -464,7 +539,7 @@ function DocumentFile(props: DocumentFileProps) {
         >
           Download
         </void-button>
-        <ShareButton attachment={props.attachment} shares={props.shares} />
+        <FileOptionsMenu attachment={props.attachment} shares={props.shares} />
       </div>
       <Show when={open() && viewer()}>
         {(m) => (
@@ -1279,7 +1354,7 @@ export function PlayerAttachment(props: PlayerProps) {
               >
                 Download
               </void-button>
-              <ShareButton attachment={props.attachment} shares={props.shares} />
+              <FileOptionsMenu attachment={props.attachment} shares={props.shares} />
             </span>
             <Show when={error()}>
               <span class="sf-media-player__error" role="status">
@@ -1459,12 +1534,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
             return (
               <Switch
                 fallback={
-                  <Show when={props.shares} fallback={<FileDownload attachment={attachment()} refreshLink={props.refreshLink} />}>
-                    <div class="sf-file-row">
-                      <FileDownload attachment={attachment()} refreshLink={props.refreshLink} />
-                      <ShareButton attachment={attachment()} shares={props.shares} />
-                    </div>
-                  </Show>
+                  <FileDownload attachment={attachment()} refreshLink={props.refreshLink} shares={props.shares} />
                 }
               >
                 <Match when={kind() === 'file' && viewableKind(attachment())}>
