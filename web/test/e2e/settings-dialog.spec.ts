@@ -125,6 +125,7 @@ test.describe('policy activation', () => {
     test(`a super admin reviews, activates and deactivates the policy (${theme})`, async ({ page }) => {
       const { addr, stop } = await startDaemon();
       try {
+        await page.setViewportSize({ width: 1280, height: 1100 }); // the whole section fits
         const section = await openPolicyTab(page, getConfig().superAdminToken, theme, addr);
         const button = (name: string) => section.getByRole('button', { name, exact: true });
         await expect(section.getByText('Unified policy inactive')).toBeVisible();
@@ -168,12 +169,11 @@ test.describe('policy activation', () => {
 
   test('says why a policy from a file cannot be activated', async ({ page }) => {
     const section = await openPolicyTab(page, getConfig().superAdminToken, 'dark');
-    await expect(section.locator('void-alert').first()).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Activate Policy', exact: true, disabled: false })).toHaveCount(0);
+    await expect(section.locator('void-alert[color="info"]')).toContainText('policy is managed by --policy-file');
+    await expect(section.getByRole('button', { name: 'Activate Policy', exact: true })).toBeDisabled();
   });
 
   test('stays usable on a phone with 1,000 affected identities, and asks again for a new report', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
     let sha = 'a'.repeat(64);
     const people = Array.from({ length: 1000 }, (_, i) => ({ username: `agent-${i}`, type: 'agent', role: 'admin' }));
     await page.route('**/api/v1/admin/policy/activation', (route) => {
@@ -189,14 +189,9 @@ test.describe('policy activation', () => {
         },
       });
     });
-    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().superAdminToken}` });
-    await page.goto(`http://${getConfig().daemonAddr}/ui/`);
-    const settings = page.getByRole('button', { name: 'Settings', exact: true });
-    if (!(await settings.isVisible())) await page.getByRole('button', { name: /sidebar|menu|channels/i }).first().click();
-    await settings.click();
-    await page.getByRole('tab', { name: 'Policy', exact: true }).click();
-
-    const section = page.locator('.sf-policy-activation');
+    const section = await openPolicyTab(page, getConfig().superAdminToken, 'dark');
+    // Resized after opening: on a phone, Settings is in the drawer, which is not what this is about.
+    await page.setViewportSize({ width: 390, height: 844 });
     for (const name of ['Database-only rights', 'Rights differences']) {
       const list = section.getByRole('region', { name });
       await expect(list).toContainText('agent-999');
