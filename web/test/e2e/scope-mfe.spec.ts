@@ -401,8 +401,9 @@ test('uses the desktop app\'s media address for uploads, deletes and links only'
       ['DELETE', true],
       ['POST', true],
     ]);
-    expect(toPage.filter((r) => /s3cret|\/attachments|\/media\/(?!config)/i.test(r))).toEqual([]);
+    expect(toPage.filter((r) => /s3cret|\/attachments|\/media\/(?!(?:share-)?config)/i.test(r))).toEqual([]);
     expect(toPage.some((r) => r.includes('/api/v1/media/config'))).toBe(true);
+    expect(toPage.some((r) => r.includes('/api/v1/media/share-config'))).toBe(true);
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('s3cret');
   } finally {
     proxy.close();

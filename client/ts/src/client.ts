@@ -862,7 +862,6 @@ export class SharkfinClient extends Emitter {
     return out;
   }
 
-  /** Server media settings (HTTP GET /api/v1/media/config). */
   /** Whether the server can make public links, and whether you may set that up (HTTP GET /api/v1/media/share-config). */
   async shareConfig(): Promise<ShareConfig> {
     return toCamel<ShareConfig>(await this.http("/api/v1/media/share-config"));
@@ -904,6 +903,7 @@ export class SharkfinClient extends Emitter {
     return `/api/v1/attachments/${encodeURIComponent(id)}/share`;
   }
 
+  /** Server media settings (HTTP GET /api/v1/media/config). */
   async mediaConfig(): Promise<MediaConfig> {
     return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
   }
