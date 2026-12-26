@@ -115,14 +115,10 @@ func TestRESTSendAndJoinMembership(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, send("eve", "dm-alice-bob"))
 			require.Equal(t, http.StatusForbidden, send("root", "dm-alice-bob"))
 
-			// Without a policy private channels are members only. An active
-			// policy decides instead, which keeps super_admin break-glass.
-			wantPrivate := http.StatusForbidden
-			if withPolicy {
-				wantPrivate = http.StatusCreated
-			}
-			require.Equal(t, wantPrivate, send("eve", "secret"))
-			require.Equal(t, wantPrivate, send("root", "secret"))
+			// Posting to a private channel is for members only, whatever the policy
+			// grants. A super admin has to join first, which they can do below.
+			require.Equal(t, http.StatusForbidden, send("eve", "secret"))
+			require.Equal(t, http.StatusForbidden, send("root", "secret"))
 
 			// Self-join is for public channels only, except for a super admin.
 			for _, user := range []string{"eve", "root"} {
@@ -139,6 +135,61 @@ func TestRESTSendAndJoinMembership(t *testing.T) {
 			require.Equal(t, http.StatusCreated, send("root", "secret"), "after joining")
 			require.Equal(t, http.StatusOK, join("eve", "open"))
 			requireMember(t, store, ids["open"], "eve", true)
+		})
+	}
+}
+
+// A write rule never replaces membership of a private channel or DM: sending,
+// uploading and asking over REST need both in every policy mode.
+func TestRESTPrivateWritesNeedMembership(t *testing.T) {
+	for _, mode := range []string{"no policy", "active policy", "activated rules"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newMediaFixture(t, nil, MediaConfig{})
+			f.mux.HandleFunc("POST /api/v1/channels/{channel}/ask", f.rest.handleAsk)
+			switch mode {
+			case "active policy":
+				f.rest.SetPolicy(permissivePolicy(t))
+			case "activated rules":
+				raw := []byte(`{
+					"groups": {"super_admin": ["root"]},
+					"channels": [{"channel": "*", "read": ["*"], "write": ["*"]}],
+					"sharkfin": [{"id": "post", "principals": ["*"], "capabilities": ["sharkfin:message:send", "sharkfin:media:upload"]}]
+				}`)
+				pol, err := policy.Parse(raw)
+				require.NoError(t, err)
+				rel := policy.NewDynamicReloader(pol, raw)
+				rel.SetUnified(true)
+				f.rest.SetPolicy(rel)
+			}
+
+			writes := []struct{ name, path, body string }{
+				{"message", "/messages", `{"body":"hi"}`},
+				{"upload", "/attachments?filename=a.txt", "hello"},
+				{"question", "/ask", `{"question":"Pick","options":[{"label":"A"},{"label":"B"}]}`},
+			}
+			check := func(user, ch string, want int) {
+				t.Helper()
+				for _, w := range writes {
+					rec := f.do(user, http.MethodPost, "/api/v1/channels/"+ch+w.path, strings.NewReader(w.body), nil)
+					require.Equal(t, want, rec.Code, "%s by %s in %s: %s", w.name, user, ch, rec.Body)
+					if want == http.StatusForbidden {
+						require.Contains(t, rec.Body.String(), errJoinNotParticipant.Error(), "%s by %s in %s", w.name, user, ch)
+					}
+				}
+			}
+			for ch := range f.ids {
+				check("alice", ch, http.StatusCreated)
+			}
+			for _, user := range []string{"eve", "root"} {
+				check(user, "open", http.StatusCreated)
+				check(user, "secret", http.StatusForbidden)
+				check(user, "dm-alice-bob", http.StatusForbidden)
+
+				ident, err := f.store.GetIdentityByUsername(user)
+				require.NoError(t, err)
+				require.NoError(t, f.store.AddChannelMember(f.ids["secret"], ident.ID))
+				check(user, "secret", http.StatusCreated)
+			}
 		})
 	}
 }

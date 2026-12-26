@@ -64,6 +64,7 @@ func TestSuperAdminBootstrapAndProtectionInvariants(t *testing.T) {
 	mux.HandleFunc("DELETE /api/v1/admin/identities/{username}/sessions", rest.handleAdminRevokeUserSessions)
 	mux.HandleFunc("GET /api/v1/channels/{channel}/messages", rest.handleListMessages)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
+	mux.HandleFunc("POST /api/v1/channels/{channel}/join", rest.handleJoinChannel)
 	mux.HandleFunc("POST /api/v1/auth/session", rest.handleCreateSession)
 
 	doReq := func(method, target, body string, ident auth.Identity) *httptest.ResponseRecorder {
@@ -93,6 +94,9 @@ func TestSuperAdminBootstrapAndProtectionInvariants(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.RoleSuperAdmin, ownerIdent.Role)
 	require.Equal(t, http.StatusOK, doReq(http.MethodGet, "/api/v1/channels/vault/messages", "", ownerAuth).Code)
+	// Reading breaks glass; to post to a private channel, a super admin joins first.
+	require.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/api/v1/channels/vault/messages", `{"body":"owner note"}`, ownerAuth).Code)
+	require.Equal(t, http.StatusOK, doReq(http.MethodPost, "/api/v1/channels/vault/join", "", ownerAuth).Code)
 	require.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/api/v1/channels/vault/messages", `{"body":"owner note"}`, ownerAuth).Code)
 
 	// Create sf_sess_ / sfk_ style session for owner and confirm session auth retains super_admin group & #vault access.
