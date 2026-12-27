@@ -112,7 +112,7 @@ func newCMFixture(t *testing.T, dsn string) *cmFixture {
 	f := &cmFixture{signInServer: startSignInServer(t, dsn, withMedia), t: t, ids: map[string]string{}, tokens: map[string]string{}, syms: map[string]string{}, ws: map[string]*wsPeer{}}
 	for role, perms := range map[string][]string{
 		"curator":  {"send_message", "history", "emoji:use", "emoji:manage"},
-		"no-emoji": {"send_message", "history"},
+		"no-emoji": {"send_message", "history", "unread_messages"},
 	} {
 		require.NoError(t, f.store.CreateRole(role))
 		have, err := f.store.GetRolePermissions(role)

@@ -59,6 +59,13 @@ func TestCustomMediaIsRedactedWithoutPermission(t *testing.T) {
 		check("sticker", string(f.next(f.ws["eve"], "sticker", isMessage).D), ":sticker:")
 		check("history", string(f.must("eve", http.MethodGet, "/api/v1/channels/design/messages", "", http.StatusOK)), "Hi :emoji: @eve")
 		check("reactions", string(f.must("eve", http.MethodGet, "/api/v1/channels/design/messages/"+first+"/reactions", "", http.StatusOK)), ":emoji:")
+		tool := f.byToken(f.tokens["eve"]).mcp(t)
+		ok, out := tool("unread_messages", map[string]any{})
+		require.True(t, ok, out)
+		check("mcp unread", out, "Hi :emoji: @eve")
+		ok, out = tool("history", map[string]any{"channel": "design"})
+		require.True(t, ok, out)
+		check("mcp history", out, "Hi :emoji: @eve")
 		replay := f.dial("eve", "/notifications/subscribe?since=0")
 		check("notification", string(f.next(replay, "notification", func(fr wsFrame) bool { return strings.Contains(string(fr.D), "Hi ") }).D), "Hi :emoji: @eve")
 		select {
