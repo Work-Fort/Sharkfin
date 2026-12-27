@@ -788,6 +788,29 @@ describe('QuestionCard gallery actions', () => {
     expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
   });
 
+  it("a phone's fold: a video's note has a button that opens and closes it; a short picture caption has none", async () => {
+    const prompt: Prompt = {
+      ...single,
+      other: true,
+      otherLabel: 'Notes',
+      options: [{ id: 'A', label: 'Clip', media: 'v1' }, single.options[1]!],
+    };
+    const el = await mount({ prompt, attachments: [file('v1', 'cut.webm', 'video/webm'), files[1]!], onAnswer: vi.fn() });
+    await vi.waitFor(() => expect(bar(el, 'v1')).not.toBeNull());
+    const row = bar(el, 'v1').querySelector('.sf-viewer-caption__row')!;
+    const fold = button(row, 'Notes')!;
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(row.hasAttribute('data-open')).toBe(false);
+    fold.click();
+    flush();
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(row.getAttribute('data-open')).toBe('true');
+    fold.click();
+    flush();
+    expect(row.hasAttribute('data-open')).toBe(false);
+    expect(bar(el, 'p2').querySelector('.sf-gallery-fold')).toBeNull();
+  });
+
   it("formats the Markdown of a question's and an option's caption, as on the card", async () => {
     const prompt: Prompt = {
       ...single,

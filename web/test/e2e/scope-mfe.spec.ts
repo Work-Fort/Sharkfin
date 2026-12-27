@@ -276,10 +276,10 @@ test.describe('Scope module-federation mount', () => {
 
   test('arrow keys keep the selected quick switcher row in view', async ({ page }) => {
     const { daemonAddr, adminToken } = getConfig();
-    const cleanup = await seedManyChannels(daemonAddr, adminToken);
+    const { prefix, cleanup } = await seedManyChannels(daemonAddr, adminToken);
     try {
       await openScopeHost(page);
-      await checkSwitcherKeepsSelectionInView(page);
+      await checkSwitcherKeepsSelectionInView(page, prefix);
     } finally {
       await cleanup();
     }

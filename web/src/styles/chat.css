@@ -1215,6 +1215,119 @@ void-image > :is(void-image-header, void-image-caption) {
     text-align: center;
   }
 }
+.sf-gallery-fold {
+  display: none;
+}
+.sf-gallery-fold__icon {
+  inline-size: 1em;
+  block-size: 1em;
+  margin-inline-start: var(--void-space-xs);
+  vertical-align: -0.125em;
+}
+.sf-gallery-fold[aria-expanded='true'] > .sf-gallery-fold__icon {
+  rotate: 180deg;
+}
+/* A phone, upright or on its side: the picture gets the window (#voidable#1933). It reaches both edges, and a caption
+   with controls is one line until its button unfolds the whole text and the note. */
+@media (max-width: 40rem), (max-height: 30rem) {
+  .void-lightbox-viewer-bar {
+    padding-block-start: var(--void-space-2);
+  }
+  /* Who sent it on one line, when and which file on the next. */
+  .sf-viewer-header__who:has(> .sf-viewer-header__time) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--void-space-2);
+  }
+  .sf-viewer-header__who > .sf-viewer-header__name {
+    grid-column: 1 / -1;
+  }
+  .sf-viewer-header__who > :is(.sf-viewer-header__time, .sf-viewer-header__file:not(.sf-viewer-header__file--title)) {
+    font-size: var(--void-text-sm);
+    white-space: nowrap;
+  }
+  .void-lightbox-viewer-body,
+  .void-lightbox-viewer-body:has(~ .void-lightbox-viewer-next) {
+    padding: var(--void-space-2) 0;
+  }
+  .void-lightbox-viewer-stage > img {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .void-lightbox-viewer-caption {
+    margin-block-start: var(--void-space-2);
+    padding-inline: var(--void-space-3);
+  }
+  .void-lightbox-viewer-caption:has(.sf-gallery-actions) {
+    inline-size: 100%;
+  }
+  .sf-gallery-fold {
+    display: inline-flex;
+  }
+  .sf-gallery-bar .sf-gallery-fold,
+  .sf-gallery-note + .sf-gallery-bar > * > .sf-gallery-fold {
+    flex: none;
+  }
+  /* Undo and Send now need the line for the few seconds they are there. */
+  .sf-viewer-caption__row:not([data-open]) .sf-gallery-actions[data-question-state='waiting'] .sf-gallery-fold {
+    display: none;
+  }
+  /* Beside the note's own buttons there is room for the arrow only; the name stays for screen readers. */
+  .sf-gallery-note + .sf-gallery-bar .sf-gallery-fold[aria-expanded='true'] > .sf-gallery-fold__label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sf-gallery-note + .sf-gallery-bar .sf-gallery-fold[aria-expanded='true'] > .sf-gallery-fold__icon {
+    margin-inline-start: 0;
+  }
+  .sf-viewer-caption__row:has(.sf-gallery-actions) {
+    inline-size: 100%;
+  }
+  .sf-viewer-caption__row:not([data-open]):has(.sf-gallery-actions) {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--void-space-2);
+  }
+  .sf-viewer-caption__row:not([data-open]) > .sf-viewer-caption__text:has(+ .sf-gallery-actions) {
+    flex: 1 1 6rem;
+    text-align: start;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    word-break: break-all;
+  }
+  .sf-viewer-caption__row:not([data-open]) > .sf-gallery-actions {
+    flex: 0 1 auto;
+  }
+  .sf-viewer-caption__row:not([data-open]) :is(.sf-gallery-note, .sf-gallery-bar__note) {
+    display: none;
+  }
+  .sf-viewer-caption__row[data-open] {
+    flex-flow: column nowrap;
+    align-items: stretch;
+    gap: var(--void-space-3);
+  }
+  /* The text scrolls by itself, so the note and the buttons under it stay in view. */
+  .sf-viewer-caption__row[data-open] > .sf-viewer-caption__text {
+    display: block;
+    flex: none;
+    max-block-size: 25svh;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    font-size: var(--void-text-base);
+    text-align: start;
+  }
+  .sf-viewer-caption__row[data-open] > .sf-viewer-caption__text:has(+ .sf-gallery-actions > .sf-gallery-note) {
+    max-block-size: 15svh;
+  }
+  .void-lightbox-viewer-caption:has(.sf-viewer-caption__row[data-open]) {
+    max-block-size: 55svh;
+  }
+}
 
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
 void-image.sf-media--unsized {
@@ -2321,7 +2434,8 @@ void-compose-input-suggestions > void-option[active] {
 :is(.sf-question__md, .sf-viewer-caption__text) :is(.sf-mention, .sf-channel-ref) {
   display: inline;
 }
-.sf-question__picture img {
+/* The card's own picture only: the viewer's large one is in here too, and has its own shape. */
+.sf-question__picture void-image > img {
   width: 100%;
   aspect-ratio: 3 / 2;
   object-fit: contain;
