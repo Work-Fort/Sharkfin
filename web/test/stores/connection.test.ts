@@ -178,6 +178,67 @@ describe('connection lifecycle', () => {
     }
   });
 
+  describe('coming back to the page', () => {
+    const page = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i, from: 'bob', body: 'x', sentAt: '2026-03-15T09:00:00Z' }));
+    let hidden = false;
+    const setHidden = (value: boolean) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    /** The active channel with 1..100 loaded, whose latest page is now 61..110. */
+    async function openScrolledUp() {
+      hidden = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      mockClient.history.mockResolvedValue(page(51, 100));
+      await initApp();
+      const { channels, messages } = getStores();
+      channels.setActiveChannel('general');
+      await flushPromises();
+      mockClient.history.mockResolvedValue(page(1, 50));
+      await messages.loadOlder();
+      flush();
+      expect(messages.messages()).toHaveLength(100);
+      mockClient.history.mockClear();
+      mockClient.history.mockResolvedValue(page(61, 110));
+      return messages;
+    }
+    afterEach(() => {
+      delete (document as { hidden?: boolean }).hidden;
+    });
+
+    it('resets to the latest page when the page becomes visible, even right after another refresh', async () => {
+      const messages = await openScrolledUp();
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      expect(messages.latestSnapSeq()).toBe(0);
+      setHidden(true);
+      setHidden(false);
+      await flushPromises();
+      expect(messages.messages().map((m) => m.id)).toEqual(page(61, 110).map((m) => m.id));
+      expect(messages.latestSnapSeq()).toBe(1);
+    });
+
+    it('resets to the latest page on reconnect', async () => {
+      const messages = await openScrolledUp();
+      mockClient._emit('disconnect');
+      mockClient._emit('reconnect');
+      await flushPromises();
+      expect(messages.messages()).toHaveLength(50);
+      expect(messages.latestSnapSeq()).toBe(1);
+    });
+
+    it('keeps the older messages and the place on a plain window focus', async () => {
+      const messages = await openScrolledUp();
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      expect(mockClient.history).toHaveBeenCalledOnce();
+      expect(messages.messages()).toHaveLength(110);
+      expect(messages.latestSnapSeq()).toBe(0);
+    });
+  });
+
   it('resetStores clears state back to initial', async () => {
     await initApp();
     expect(loading()).toBe(false);

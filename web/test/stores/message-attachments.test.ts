@@ -29,7 +29,10 @@ describe('attachments in the message store', () => {
     const { client, store } = await messageStore([msg(1, [att('a')])]);
     client._emit('message', { ...msg(2, [att('b')]), channelType: 'channel' });
     client._emit('message', { ...msg(3), channelType: 'channel' });
-    expect(store.messages().map((m) => m.attachments?.map((a) => a.id))).toEqual([['a'], ['b'], undefined]);
+    // The second message of a burst shows in the next frame.
+    await vi.waitFor(() =>
+      expect(store.messages().map((m) => m.attachments?.map((a) => a.id))).toEqual([['a'], ['b'], undefined]),
+    );
   });
 
   it('shows the sender their own message when no broadcast arrives', async () => {

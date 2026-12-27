@@ -5,7 +5,7 @@ import { resetCaretMemory } from '../lib/caret-memory';
 import { getClient } from '../client';
 import { resetTeamSections } from './team-sections';
 import { createChannelStore } from './channels';
-import { createMessageStore } from './messages';
+import { createMessageStore, type RefreshOptions } from './messages';
 import { createUserStore } from './users';
 import { createHandleStore } from './handles';
 import { createHoldStore } from './holds';
@@ -103,7 +103,7 @@ function createStores() {
   return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, attachmentShares, outbox };
 }
 
-function refreshAll(messagesAfter?: Promise<unknown>): void {
+function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'>): void {
   if (!_stores) return;
   _lastRefreshAt = Date.now();
   const stores = _stores;
@@ -129,9 +129,7 @@ function refreshAll(messagesAfter?: Promise<unknown>): void {
     })
     .catch(() => {});
   client.capabilities().then((perms) => stores.permissions.update(perms)).catch(() => {});
-  const refreshMessages = () => stores.messages.refresh({ preserveDetached: true }).catch(() => {});
-  if (messagesAfter) void messagesAfter.then(refreshMessages);
-  else void refreshMessages();
+  stores.messages.refresh({ preserveDetached: true, ...messageOpts }).catch(() => {});
   stores.readCursors.refresh().catch(() => {});
   if (stores.channels.activeView() === 'feed') void stores.feed.refresh();
 
@@ -175,7 +173,10 @@ export async function initApp(): Promise<void> {
       // A queued message the server already has must leave the outbox before history shows it.
       const unconfirmed = outbox.hasUnconfirmed();
       const flushed = outbox.flush();
-      refreshAll(unconfirmed ? Promise.race([flushed, new Promise((r) => setTimeout(r, 2000))]) : undefined);
+      refreshAll({
+        resetToLatest: true,
+        after: unconfirmed ? Promise.race([flushed, new Promise((r) => setTimeout(r, 2000))]) : undefined,
+      });
     };
 
     client.on('disconnect', onDisconnect);
@@ -201,14 +202,20 @@ export async function initApp(): Promise<void> {
       _dispose = dispose;
 
       const onResume = () => {
-        if (typeof document !== 'undefined' && document.hidden) return;
+        if (!isDocumentVisible()) return;
         if (connectionState() !== 'connected') return;
         if (Date.now() - _lastRefreshAt < 500) return;
         refreshAll();
       };
+      // The message list skipped what arrived while the page was hidden, so this always reloads it.
+      // Focus alone keeps the reader's place: they may just be switching between windows.
+      const onVisibility = () => {
+        if (!isDocumentVisible() || connectionState() !== 'connected') return;
+        refreshAll({ resetToLatest: true });
+      };
 
       if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', onResume);
+        document.addEventListener('visibilitychange', onVisibility);
       }
       if (typeof window !== 'undefined') {
         window.addEventListener('focus', onResume);
@@ -216,7 +223,7 @@ export async function initApp(): Promise<void> {
       }
       onCleanup(() => {
         if (typeof document !== 'undefined') {
-          document.removeEventListener('visibilitychange', onResume);
+          document.removeEventListener('visibilitychange', onVisibility);
         }
         if (typeof window !== 'undefined') {
           window.removeEventListener('focus', onResume);
