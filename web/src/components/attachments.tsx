@@ -105,11 +105,14 @@ function createInlineLink(attachment: Accessor<Attachment>, refreshLink: Refresh
     disposed = true;
   });
 
-  // A new link from history is taken once the one in use has expired.
+  // A new link from history is taken once the one in use has expired. Only the attachment is tracked, and only a link
+  // that works is taken: an effect that also follows the link it sets would run again for ever on an expired one.
   createEffect(
-    () => (attachment().url && isLinkExpired(link()) ? pick() : null),
+    pick,
     (next) => {
-      if (next) setLink(next);
+      const cur = untrack(link);
+      if (isLinkExpired(next) || !isLinkExpired(cur)) return;
+      if (next.url !== cur.url || next.urlExpiresAt !== cur.urlExpiresAt) setLink(next);
     },
     { defer: true },
   );
