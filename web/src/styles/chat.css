@@ -1213,6 +1213,11 @@ void-image > :is(void-image-header, void-image-caption) {
   padding-block: var(--void-space-1);
   text-align: center;
 }
+/* Only pictures have zoom buttons: before the count, they leave it where it is while a gallery with documents or videos is
+   browsed. The count is not read out or focused, so the order for the keyboard and screen readers is the same. */
+.void-lightbox-viewer-bar > :is(.void-lightbox-viewer-count, .void-lightbox-viewer-download, .void-lightbox-viewer-close) {
+  order: 1;
+}
 /* The viewer lets a caption take 30% of the window and then scrolls it, which would hide the buttons under a long note. */
 .void-lightbox-viewer-caption:has(.sf-gallery-note) {
   max-block-size: 45svh;
