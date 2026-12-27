@@ -582,7 +582,7 @@ function ModelFile(props: ModelFileProps) {
   /** Whether its slide is on show, and with it the 3D view. */
   const [shown, setShown] = createSignal(false);
   const [content, setContent] = createSignal<ModelContentModule | null>(null);
-  const [poster, setPoster] = createSignal('');
+  const [poster, setPoster] = createSignal<Link | null>(null);
   const [error, setError] = createSignal('');
   let disposed = false;
   onCleanup(() => {
@@ -590,11 +590,17 @@ function ModelFile(props: ModelFileProps) {
   });
 
   // The link in the message may lead to the object store, which knows nothing of the picture: one through the daemon.
-  onSettled(() => {
-    void props.refreshLink?.(props.attachment.id, 'attachment', { proxy: true }).then((link) => {
-      if (!disposed && link?.url) setPoster(posterUrl(link.url));
-    });
-  });
+  async function getPoster(): Promise<void> {
+    const link = (await props.refreshLink?.(props.attachment.id, 'attachment', { proxy: true })) ?? null;
+    if (!disposed) setPoster(link?.url ? { ...link, url: posterUrl(link.url) } : null);
+  }
+  onSettled(() => void getPoster());
+  /** It loads as it comes into view, which can be after its link has expired. Otherwise the model has no picture. */
+  function posterFailed(): void {
+    const link = poster();
+    if (link && isLinkExpired(link)) void getPoster();
+    else setPoster(null);
+  }
 
   const close = () => closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox);
 
@@ -650,7 +656,7 @@ function ModelFile(props: ModelFileProps) {
                 </svg>
               }
             >
-              <img class="sf-model__poster" alt="" width="640" height="480" loading="lazy" onError={() => setPoster('')} src={poster()} />
+              <img class="sf-model__poster" alt="" width="640" height="480" loading="lazy" onError={posterFailed} src={poster()?.url} />
             </Show>
             <span class="sf-model__format" aria-hidden="true">
               {props.format.toUpperCase()}

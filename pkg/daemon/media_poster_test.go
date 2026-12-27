@@ -7,12 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
@@ -142,4 +146,29 @@ func TestPosterGoesWithItsFile(t *testing.T) {
 	f.media.now = func() time.Time { return time.Now().Add(2 * DefaultMediaPendingTTL) }
 	require.Equal(t, 1, f.media.sweepPending(context.Background()))
 	gone(k)
+}
+
+// With object storage the poster still comes from the daemon.
+func TestPosterOnS3(t *testing.T) {
+	backend := s3mem.New()
+	require.NoError(t, backend.CreateBucket("media"))
+	srv := httptest.NewServer(gofakes3.New(backend).Server())
+	t.Cleanup(srv.Close)
+	s3store, err := media.NewS3Store(media.S3Config{Config: s3util.Config{
+		Bucket: "media", Region: "us-east-1", Endpoint: srv.URL, AccessKey: "AKIATEST", SecretKey: "secret",
+	}})
+	require.NoError(t, err)
+	f := newPosterFixture(t, s3store)
+	_, att := f.upload(t, "alice", "open", "part.obj", "", []byte(testOBJ))
+	a, err := f.store.GetAttachment(att.Id)
+	require.NoError(t, err)
+	link, _, err := f.media.url(context.Background(), *a, "attachment", true)
+	require.NoError(t, err)
+
+	require.Equal(t, http.StatusNotFound, f.do("", http.MethodGet, posterURL(link), nil, nil).Code)
+	poster := testPNG(t, 8, 8)
+	require.Equal(t, http.StatusNoContent, f.putPoster("alice", "open", att.Id, poster))
+	rec := f.do("", http.MethodGet, posterURL(link), nil, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, poster, rec.Body.Bytes())
 }

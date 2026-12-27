@@ -86,6 +86,20 @@ describe('3D models', () => {
     expect(el.querySelector('.sf-model__icon')).not.toBeNull();
   });
 
+  it('gets a new link for a picture that comes into view after its link has expired', async () => {
+    let n = 0;
+    const refreshLink = vi.fn<RefreshLink>(async (id) => ({ url: `http://h/media/${id}?n=${++n}`, urlExpiresAt: later(n === 1 ? -1000 : 600_000) }));
+    const { el } = setup([model()], refreshLink);
+    await flushPromises();
+    flush();
+    const src = () => el.querySelector('.sf-model__poster')?.getAttribute('src');
+    expect(src()).toBe('http://h/media/m1/poster?n=1');
+    el.querySelector('.sf-model__poster')!.dispatchEvent(new Event('error'));
+    await flushPromises();
+    flush();
+    expect(src()).toBe('http://h/media/m1/poster?n=2');
+  });
+
   it('has Download in its options menu, and no buttons beside it', () => {
     const { el } = setup([model()]);
     expect([...el.querySelectorAll('.sf-model void-dropdown-menu-item')].map((i) => i.textContent)).toEqual(['Download']);
