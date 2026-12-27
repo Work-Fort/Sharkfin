@@ -102,6 +102,8 @@ type watchOptions struct {
 	initialBackoff      time.Duration
 	maxBackoff          time.Duration
 	healthyResetAfter   time.Duration
+	lastStateErrCause   string
+	lastStateErrAt      time.Time
 }
 
 type watchEntry struct {
@@ -121,6 +123,9 @@ const (
 	defaultReexecCooldown = 30 * time.Second
 	defaultWatchTTL       = 30 * time.Minute
 	healthyResetDuration  = 5 * time.Second
+	// stateWriteErrInterval is how often a repeated state file write failure
+	// is logged.
+	stateWriteErrInterval = 5 * time.Minute
 )
 
 var (
@@ -1156,9 +1161,30 @@ func isTLSAuthorityError(err error) bool {
 }
 
 func persistCursorIfEnabled(opts *watchOptions, statePath string, cur watchCursor) {
-	if !opts.noState && statePath != "" && (cur.hasMessage || cur.hasReaction) {
-		_ = saveCursor(statePath, cur)
+	if opts.noState || statePath == "" || (!cur.hasMessage && !cur.hasReaction) {
+		return
 	}
+	if err := saveCursor(statePath, cur); err != nil {
+		logStateWriteError(opts, statePath, err)
+	}
+}
+
+// logStateWriteError reports a failed cursor save on stderr. It does not end
+// the watch, because the messages are still delivered. The same cause is
+// logged once per stateWriteErrInterval, since every message saves the cursor.
+func logStateWriteError(opts *watchOptions, statePath string, err error) {
+	// Compare the OS error: the full text names a random temporary file.
+	cause := err.Error()
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		cause = errno.Error()
+	}
+	now := opts.now()
+	if cause == opts.lastStateErrCause && now.Sub(opts.lastStateErrAt) < stateWriteErrInterval {
+		return
+	}
+	opts.lastStateErrCause, opts.lastStateErrAt = cause, now
+	fmt.Fprintf(opts.errWriter(), "sharkfin watch: cannot save resume cursor to %s: %v; messages may repeat after a restart\n", statePath, err)
 }
 
 func attemptReexec(opts *watchOptions, exePath string, cur watchCursor, statePath string, reason string) error {
