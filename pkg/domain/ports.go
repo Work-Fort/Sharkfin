@@ -409,6 +409,7 @@ type Store interface {
 	TeamDirectoryStore
 	NotificationPreferenceStore
 	ReactionWakeStore
+	CustomMediaStore
 	// Ping checks that the database answers a trivial query; used by the
 	// readiness check and metrics. Callers bound it with a context deadline.
 	Ping(ctx context.Context) error

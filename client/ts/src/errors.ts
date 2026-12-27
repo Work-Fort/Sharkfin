@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { CustomMediaErrorCode } from "./types.js";
 
 /** Error returned when the server replies with ok:false, or a REST call fails with an HTTP error status. */
 export class SharkfinError extends Error {
@@ -17,4 +18,13 @@ export class SharkfinError extends Error {
     super(`sharkfin: ${serverMessage}`);
     this.name = "SharkfinError";
   }
+}
+
+/** Why the server refused custom media, from a REST or a WebSocket error; undefined for other errors. */
+export function customMediaErrorCode(err: unknown): CustomMediaErrorCode | undefined {
+  if (!(err instanceof SharkfinError)) return undefined;
+  const refusal = (err.body?.custom_media ?? err.body) as { code?: unknown } | undefined;
+  const prefix = "CUSTOM_MEDIA_ERROR_CODE_";
+  if (typeof refusal?.code !== "string" || !refusal.code.startsWith(prefix)) return undefined;
+  return refusal.code.slice(prefix.length) as CustomMediaErrorCode;
 }

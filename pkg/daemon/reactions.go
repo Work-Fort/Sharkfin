@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 
@@ -94,9 +95,62 @@ func executeReactionMutation(
 	rawEmoji string,
 	mode string,
 ) (*sharkfinv1.AddReactionResponse, int, error) {
-	emoji, err := domain.NormalizeReactionEmoji(rawEmoji)
+	return mutateReaction(store, hub, bus, polRel, caller, identity, messageID, reactionSelector{emoji: rawEmoji}, mode)
+}
+
+// reactionSelector names a reaction: a standard emoji or a custom one.
+type reactionSelector struct{ emoji, customID string }
+
+// newReactionSelector refuses anything but exactly one of the two.
+func newReactionSelector(emoji, customID string) (reactionSelector, error) {
+	if (emoji == "") == (customID == "") {
+		return reactionSelector{}, refuse(domain.CustomMediaSelectorConflict, "pass either emoji or custom_emoji_id")
+	}
+	return reactionSelector{emoji: emoji, customID: customID}, nil
+}
+
+// customReaction returns the asset for a reaction and whether to add it. One's
+// own reaction can always be removed.
+func customReaction(auth authorizer, username, id, mode string, existing []domain.ReactionGroup) (*domain.CustomMedia, bool, error) {
+	own := slices.ContainsFunc(existing, func(g domain.ReactionGroup) bool {
+		return g.Custom != nil && g.Custom.ID == id && slices.Contains(g.Users, username)
+	})
+	add := mode == "add" || (mode == "toggle" && !own)
+	if add || !own {
+		if err := auth.requireCustom(username, policy.CapEmojiUse); err != nil {
+			return nil, false, err
+		}
+	}
+	m, err := auth.store.GetCustomMedia(id)
 	if err != nil {
-		return nil, http.StatusBadRequest, err
+		return nil, false, err
+	}
+	if (add || !own) && !auth.viewer(username).sees(m) {
+		return nil, false, domain.ErrCustomMediaNotFound
+	}
+	if m.Kind != domain.CustomMediaEmoji {
+		return nil, false, domain.CheckCustomEmoji(m)
+	}
+	return m, add, nil
+}
+
+func mutateReaction(
+	store domain.Store,
+	hub *Hub,
+	bus domain.EventBus,
+	polRel *policy.Reloader,
+	caller auth.Identity,
+	identity *domain.Identity,
+	messageID int64,
+	sel reactionSelector,
+	mode string,
+) (*sharkfinv1.AddReactionResponse, int, error) {
+	var emoji string
+	var err error
+	if sel.customID == "" {
+		if emoji, err = domain.NormalizeReactionEmoji(sel.emoji); err != nil {
+			return nil, http.StatusBadRequest, err
+		}
 	}
 
 	msg, ch, status, err := resolveReactionTarget(store, polRel, caller, identity, messageID, "write")
@@ -107,8 +161,14 @@ func executeReactionMutation(
 		return nil, http.StatusConflict, domain.ErrChannelArchived
 	}
 
+	var custom *domain.CustomMedia
 	add := mode == "add"
-	if mode == "toggle" {
+	if sel.customID != "" {
+		if custom, add, err = customReaction(authorizer{store, polRel}, identity.Username, sel.customID, mode, msg.Reactions); err != nil {
+			return nil, refusalStatus(err), err
+		}
+		emoji = ":" + custom.Name + ":"
+	} else if mode == "toggle" {
 		existing, err := store.ListReactions(messageID)
 		if err != nil {
 			return nil, http.StatusInternalServerError, fmt.Errorf("list reactions: %w", err)
@@ -117,10 +177,18 @@ func executeReactionMutation(
 	}
 
 	var changed bool
-	if add {
+	switch {
+	case add && custom != nil:
+		changed, err = store.AddCustomReaction(messageID, identity.ID, custom.ID)
+	case add:
 		changed, err = store.AddReaction(messageID, identity.ID, emoji)
-	} else {
+	case custom != nil:
+		changed, err = store.RemoveReaction(messageID, identity.ID, custom.ID)
+	default:
 		changed, err = store.RemoveReaction(messageID, identity.ID, emoji)
+	}
+	if status, _, refused := customMediaRefusal(err); refused {
+		return nil, status, err
 	}
 	if err != nil {
 		return nil, http.StatusInternalServerError, fmt.Errorf("update reaction: %w", err)
@@ -147,6 +215,7 @@ func executeReactionMutation(
 			IdentityID:  identity.ID,
 			Added:       add,
 			Reactions:   reactions,
+			Custom:      custom,
 		}
 		if hub != nil {
 			hub.BroadcastReaction(ev, store)
@@ -159,16 +228,25 @@ func executeReactionMutation(
 		}
 	}
 
-	return &sharkfinv1.AddReactionResponse{
+	viewer := authorizer{store, polRel}.viewer(identity.Username)
+	res := &sharkfinv1.AddReactionResponse{
 		MessageId:   messageID,
 		Seq:         msg.Seq,
 		Channel:     ch.Name,
 		ChannelUuid: ch.UUID,
-		Emoji:       emoji,
 		Added:       add,
 		Changed:     changed,
-		Reactions:   protoReactions(reactions),
-	}, 0, nil
+		Reactions:   protoReactions(reactions, viewer),
+	}
+	res.Emoji, res.CustomEmojiId, res.CustomEmoji = viewer.reaction(emoji, custom)
+	return res, 0, nil
+}
+
+func refusalStatus(err error) int {
+	if status, _, ok := customMediaRefusal(err); ok {
+		return status
+	}
+	return http.StatusInternalServerError
 }
 
 func executeReactionList(
@@ -194,13 +272,13 @@ func executeReactionList(
 		Seq:         msg.Seq,
 		Channel:     ch.Name,
 		ChannelUuid: ch.UUID,
-		Reactions:   protoReactions(reactions),
+		Reactions:   protoReactions(reactions, authorizer{store, polRel}.viewer(identity.Username)),
 	}, 0, nil
 }
 
 func hasUserReacted(groups []domain.ReactionGroup, emoji, username string) bool {
 	for _, g := range groups {
-		if g.Emoji != emoji {
+		if g.Emoji != emoji || g.Custom != nil {
 			continue
 		}
 		for _, u := range g.Users {

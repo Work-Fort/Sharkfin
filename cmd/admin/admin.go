@@ -232,6 +232,10 @@ func newCreateRoleCmd() *cobra.Command {
 			if err := s.CreateRole(args[0]); err != nil {
 				return err
 			}
+			// Custom emojis are for everyone unless someone takes them away.
+			if err := s.GrantPermission(args[0], "emoji:use"); err != nil {
+				return err
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Created role %q\n", args[0])
 			return nil
 		},

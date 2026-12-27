@@ -228,6 +228,9 @@ func loadAttachmentsWithQuerier(q rowQuerier, messages []domain.Message) error {
 	if err := loadPromptResponses(q, messages); err != nil {
 		return err
 	}
+	if err := loadCustomContent(q, messages); err != nil {
+		return err
+	}
 	return loadChecklistState(q, messages)
 }
 

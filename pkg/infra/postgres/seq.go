@@ -65,8 +65,9 @@ func (s *Store) ExportSeqMap(maxID *int64) ([]domain.SeqMapEntry, error) {
 }
 
 // ListMessagesUpToID returns (id, body) for every message with id <= maxID.
+// It leaves out those with custom emojis: a rewrite would shift their spans.
 func (s *Store) ListMessagesUpToID(maxID int64) ([]domain.MessageBody, error) {
-	rows, err := s.db.Query("SELECT id, body FROM messages WHERE id <= $1 ORDER BY id ASC", maxID)
+	rows, err := s.db.Query("SELECT id, body FROM messages WHERE id <= $1 AND id NOT IN (SELECT message_id FROM message_custom_emojis) ORDER BY id ASC", maxID)
 	if err != nil {
 		return nil, fmt.Errorf("list message bodies: %w", err)
 	}

@@ -43,6 +43,8 @@ const (
 	CapAgentHold         = "sharkfin:agent_control:hold"
 	CapAgentRelease      = "sharkfin:agent_control:release"
 	CapProvisionDelegate = "sharkfin:provisioning:delegate"
+	CapEmojiUse          = "sharkfin:emoji:use"
+	CapEmojiManage       = "sharkfin:emoji:manage"
 )
 
 // Scope keys.
@@ -70,7 +72,9 @@ type Capability struct {
 	Privileged bool
 	// ExplicitOnly: no wildcard and no super-admin group grants it.
 	ExplicitOnly bool
-	ScopeKey     string
+	// Default: everyone has it until a rule grants it by name.
+	Default  bool
+	ScopeKey string
 	// section is the document section that grants it; "" is "sharkfin".
 	section string
 }
@@ -90,6 +94,7 @@ var Capabilities = []Capability{
 	{Name: CapDirectoryRead, Label: "See people", Description: "List users and agents. The directory setting decides who sees everyone.", Category: "Chat", Aliases: []string{"user_list"}},
 	{Name: CapPresenceRead, Label: "See presence", Description: "See who is online.", Category: "Chat"},
 	{Name: CapMediaUpload, Label: "Upload files", Description: "Attach files to messages.", Category: "Chat", Aliases: []string{"upload_media"}},
+	{Name: CapEmojiUse, Label: "Use custom emojis", Description: "See and send custom emojis and stickers. Everyone may until a rule names who.", Category: "Chat", Aliases: []string{"emoji:use"}, Default: true},
 	{Name: CapHandleClaim, Label: "Claim a handle", Description: "Become the holder of a role handle such as @sharkfin.", Category: "Chat", ScopeKey: ScopeHandle, section: sectionHandles},
 
 	{Name: CapChannelManage, Label: "Manage a channel", Description: "Needed on the channel for every channel management permission. Also allows public links to its files.", Category: "Channels", ScopeKey: ScopeChannel, section: sectionChannels},
@@ -106,6 +111,7 @@ var Capabilities = []Capability{
 	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Privileged: true},
 	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys for anyone, with any scope.", Category: "Administration", Privileged: true},
 	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Privileged: true},
+	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Privileged: true},
 	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Privileged: true},
 	{Name: CapPromptResolve, Label: "Resolve questions of others", Description: "Close questions that someone else asked.", Category: "Automation", Privileged: true, section: sectionPrompts},
 	{Name: CapWakeSubscribe, Label: "Read the wake stream", Description: "Receive the events that wake offline agents.", Category: "Automation", Privileged: true, section: sectionWake},

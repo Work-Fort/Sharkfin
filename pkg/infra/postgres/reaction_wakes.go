@@ -23,7 +23,7 @@ func (s *Store) LatestReactionID() (int64, error) {
 func (s *Store) ListReactionWakes(identityID string, sinceReactionID int64, withReplyTo bool, limit int) ([]domain.ReactionWake, error) {
 	rows, err := s.db.Query(`
 		SELECT mr.reaction_id, mr.emoji, reactor.username, reactor.type, mr.created_at,
-		       m.channel_id, m.id, m.seq, m.identity_id, m.body, m.metadata
+		       m.channel_id, m.id, m.seq, m.identity_id, m.body, m.metadata, mr.custom_emoji_id IS NOT NULL
 		FROM message_reactions mr
 		JOIN identities reactor ON reactor.id = mr.identity_id
 		JOIN messages m ON m.id = mr.message_id
@@ -39,15 +39,40 @@ func (s *Store) ListReactionWakes(identityID string, sinceReactionID int64, with
 	}
 	defer rows.Close()
 	var out []domain.ReactionWake
+	var msgs []domain.Message
+	custom := map[string]bool{}
 	for rows.Next() {
 		var r domain.ReactionWake
+		var isCustom bool
 		if err := rows.Scan(&r.ReactionID, &r.Emoji, &r.From, &r.FromType, &r.CreatedAt,
-			&r.ChannelID, &r.MessageID, &r.MessageSeq, &r.AuthorID, &r.Body, &r.Metadata); err != nil {
+			&r.ChannelID, &r.MessageID, &r.MessageSeq, &r.AuthorID, &r.Body, &r.Metadata, &isCustom); err != nil {
 			return nil, fmt.Errorf("scan reaction wake: %w", err)
 		}
+		if isCustom {
+			custom[r.Emoji] = true
+		}
 		out = append(out, r)
+		msgs = append(msgs, domain.Message{ID: r.MessageID})
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	known, err := loadCustomMedia(s.db, custom)
+	if err != nil {
+		return nil, err
+	}
+	content, err := loadCustomContents(s.db, msgs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if m := known[out[i].Emoji]; m != nil {
+			out[i].Emoji, out[i].Custom = ":"+m.Name+":", m
+		}
+		out[i].CustomContent = content[out[i].MessageID]
+	}
+	return out, nil
 }
 
 // GetReactionWakePreferences returns mode opted_in when none is stored.

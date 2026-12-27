@@ -825,7 +825,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if d.Body == "" && len(d.AttachmentIds) == 0 {
+	if d.Body == "" && len(d.AttachmentIds) == 0 && d.StickerId == nil {
 		sendError(sendCh, ref, "body or attachment_ids is required")
 		return
 	}
@@ -872,6 +872,11 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		return
 	}
 	senderType = sender.Type
+	spans, stickerID, err := authorizer{h.store, h.policy}.customSend(username, d.Body, d.CustomEmojiSpans, d.StickerId)
+	if err != nil {
+		sendRefusal(sendCh, ref, err)
+		return
+	}
 	view, err := newDirectoryView(h.store, h.policy, caller, identityID)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
@@ -905,9 +910,10 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		ChannelID: ch.ID, IdentityID: identityID, Body: d.Body, ThreadID: d.ThreadId,
 		MentionIdentityIDs: mentionIDs, Metadata: metadata, AttachmentIDs: d.AttachmentIds,
 		Card: newCardFor(h.store, metadata, sender), IdempotencyKey: idempotencyKey,
+		EmojiSpans: spans, StickerID: stickerID,
 	})
 	if err != nil {
-		sendError(sendCh, ref, err.Error())
+		sendRefusal(sendCh, ref, err)
 		return
 	}
 	msgID, msgSeq := sent.ID, sent.Seq
@@ -915,6 +921,9 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 	mentionNames := mentionCandidates(d.Body)
 	reply := &sharkfinv1.SendMessageResponse{Id: msgID, Seq: msgSeq, Channel: ch.Name}
 	reply.UnreadableMentions = h.handles().unreadableMentions(view, sender, ch, mentionNames)
+	content := sentCustomContent(h.store, msgID, spans, stickerID)
+	custom := authorizer{h.store, h.policy}.viewer(username).fields(d.Body, content)
+	reply.CustomEmojiSpans, reply.CustomEmojis, reply.Sticker = custom.spans, custom.emojis, custom.sticker
 	sendReply(sendCh, ref, true, reply)
 	if sent.Duplicate {
 		return // broadcast when it was first sent
@@ -935,6 +944,8 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		FromGranted: caller.Granted,
 		Metadata:    metadata,
 		Attachments: attachments,
+
+		CustomContent: content,
 	}
 	h.hub.recordMessage(transportWS)
 	h.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, msg, mentionUsernames, d.ThreadId, h.store, mentionIDs)
@@ -970,6 +981,7 @@ func (h *WSHandler) handles() *handleService {
 }
 
 func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	viewer := authorizer{h.store, h.policy}.viewer(caller.Username)
 	var d sharkfinv1.ListMessagesRequest
 	if _, err := decodeSocketRequest(rawD, &d); err != nil {
 		sendError(sendCh, ref, "invalid arguments")
@@ -1019,12 +1031,13 @@ func (h *WSHandler) handleWSHistory(sendCh chan<- []byte, ref string, rawD json.
 
 	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range messages {
-		list = append(list, newChannelMessage(context.Background(), h.media, "", m))
+		list = append(list, newChannelMessage(context.Background(), h.media, "", m, viewer))
 	}
 	sendReply(sendCh, ref, true, &sharkfinv1.ListMessagesResponse{Channel: ch.Name, Messages: list})
 }
 
 func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	viewer := authorizer{h.store, h.policy}.viewer(caller.Username)
 	var d sharkfinv1.ListUnreadMessagesRequest
 	if rawD != nil {
 		_, _ = decodeSocketRequest(rawD, &d)
@@ -1077,7 +1090,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 		if cr.name != "" && !checkPolicyChannelAccess(h.policy, caller, cr.uuid, cr.name, cr.access, "read") {
 			continue
 		}
-		list = append(list, newChannelMessage(context.Background(), h.media, cr.name, m))
+		list = append(list, newChannelMessage(context.Background(), h.media, cr.name, m, viewer))
 	}
 	sendReply(sendCh, ref, true, &sharkfinv1.ListUnreadMessagesResponse{Messages: list})
 }
@@ -1086,6 +1099,7 @@ func (h *WSHandler) handleWSUnreadMessages(sendCh chan<- []byte, ref string, raw
 // joined, non-archived channels (no DMs), newest page first, returned in
 // ascending order. It never touches read cursors.
 func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.RawMessage, caller auth.Identity, identityID string) {
+	viewer := authorizer{h.store, h.policy}.viewer(caller.Username)
 	var d sharkfinv1.ListFeedRequest
 	if len(rawD) > 0 {
 		if _, err := decodeSocketRequest(rawD, &d); err != nil {
@@ -1149,7 +1163,7 @@ func (h *WSHandler) handleWSFeed(sendCh chan<- []byte, ref string, rawD json.Raw
 
 	list := []*sharkfinv1.ChannelMessage{}
 	for _, m := range kept {
-		list = append(list, newChannelMessage(context.Background(), h.media, m.ChannelName, m.Message))
+		list = append(list, newChannelMessage(context.Background(), h.media, m.ChannelName, m.Message, viewer))
 	}
 	sendReply(sendCh, ref, true, &sharkfinv1.ListFeedResponse{Messages: list, HasMore: hasMore})
 }
@@ -1506,8 +1520,18 @@ func sendReply(sendCh chan<- []byte, ref string, ok bool, d interface{}) {
 }
 
 func sendError(sendCh chan<- []byte, ref string, message string) {
+	sendSocketError(sendCh, ref, &sharkfinv1.SocketError{Message: message})
+}
+
+// sendRefusal is sendError that also has the code of a custom media refusal.
+func sendRefusal(sendCh chan<- []byte, ref string, err error) {
+	_, custom, _ := customMediaRefusal(err)
+	sendSocketError(sendCh, ref, &sharkfinv1.SocketError{Message: err.Error(), CustomMedia: custom})
+}
+
+func sendSocketError(sendCh chan<- []byte, ref string, d *sharkfinv1.SocketError) {
 	ok := false
-	env := wsEnvelope{Type: "error", Ref: ref, OK: &ok, D: clientJSON{msg: &sharkfinv1.SocketError{Message: message}}}
+	env := wsEnvelope{Type: "error", Ref: ref, OK: &ok, D: clientJSON{msg: d}}
 	data, _ := json.Marshal(env)
 	select {
 	case sendCh <- data:
@@ -1553,9 +1577,14 @@ func (h *WSHandler) handleWSReactionMutate(sendCh chan<- []byte, ref string, raw
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	res, _, err := executeReactionMutation(h.store, h.hub, bus, h.policy, caller, identity, msgID, d.Emoji, mode)
+	sel, err := newReactionSelector(d.Emoji, d.CustomEmojiId)
 	if err != nil {
-		sendError(sendCh, ref, err.Error())
+		sendRefusal(sendCh, ref, err)
+		return
+	}
+	res, _, err := mutateReaction(h.store, h.hub, bus, h.policy, caller, identity, msgID, sel, mode)
+	if err != nil {
+		sendRefusal(sendCh, ref, err)
 		return
 	}
 	sendReply(sendCh, ref, true, res)

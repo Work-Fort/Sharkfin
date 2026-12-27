@@ -315,6 +315,9 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 		groups = p.protectedGroups(s.Person)
 	}
 	var out []*policyv1.GrantSource
+	if c.Default && !p.denyAll && !p.names(c) {
+		out = append(out, ruleSource(ruleIDDefault, "*", c, nil))
+	}
 	for _, r := range p.Rules {
 		who := p.matchedPrincipal(r.Principals, s, groups, !c.Privileged)
 		if who == "" || (who == "*" && c.Privileged) {
@@ -332,6 +335,14 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 		}
 	}
 	return out
+}
+
+// names reports whether a rule grants a capability by its name. A wildcard
+// doesn't count.
+func (p *Policy) names(c *Capability) bool {
+	return slices.ContainsFunc(p.Rules, func(r Rule) bool {
+		return slices.ContainsFunc(r.Capabilities, func(g Grant) bool { return FindCapability(g.Permission) == c })
+	})
 }
 
 // Holds reports whether the subject has a capability that the "sharkfin"
