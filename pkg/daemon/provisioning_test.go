@@ -670,6 +670,90 @@ func TestProvisioningPlannedAgents(t *testing.T) {
 	})
 }
 
+// Hive has the agents and the project that a plan created before Sharkfin polls
+// it again. The first create call must see them, and still notice real drift.
+func TestProvisioningStaleDirectory(t *testing.T) {
+	// planned confirms a channel for a plan with a new agent, which Hive then has,
+	// with whatever else change does. The saved directory stays old.
+	planned := func(e *provisionEnv, key, mode, name, project string, change func(teams []domain.Team)) obj {
+		channel := obj{"name": name, "audience_mode": "CHANNEL_AUDIENCE_MODE_" + mode}
+		more := obj{"planned_agent_ids": []string{name + "-lead"}}
+		if mode == "MEMBERS" {
+			channel["members"] = []string{name + "-lead"}
+			more["members"] = channel["members"]
+		}
+		if project != "" {
+			channel["project_id"] = project
+		}
+		req := obj{
+			"context": executionContext(), "idempotency_key": key, "channel": channel,
+			"expected_audience_digest": e.preview(mode, name, more).Audience.Digest,
+		}
+		list := slices.Clone(e.teams)
+		for i := range list {
+			list[i].Members, list[i].Projects = slices.Clone(list[i].Members), slices.Clone(list[i].Projects)
+		}
+		list[0].Members = append(list[0].Members, agentMember(name+"-lead", true))
+		if change != nil {
+			change(list)
+		}
+		e.teams = list
+		e.hive.SetTeams(list...)
+		return req
+	}
+	addProject := func(list []domain.Team) {
+		list[0].Projects = append(list[0].Projects, domain.Project{ID: "prj-new", Name: "new"})
+	}
+	addPerson := func(list []domain.Team) { list[0].Members = append(list[0].Members, userMember("stranger")) }
+	dropActor := func(list []domain.Team) { list[0].Members = list[0].Members[1:] }
+
+	for name, tc := range map[string]struct {
+		mode, project string
+		change        func([]domain.Team)
+		status        int
+		code          string // of the refusal
+	}{
+		"new project":          {"TEAM", "prj-new", addProject, 201, ""},
+		"known project":        {"TEAM", "prj-1", nil, 201, ""},
+		"no project":           {"TEAM", "", nil, 201, ""},
+		"named agent":          {"MEMBERS", "", nil, 201, ""},
+		"drift, new project":   {"TEAM", "prj-new", func(l []domain.Team) { addProject(l); addPerson(l) }, 409, "CONFIRMATION_REQUIRED"},
+		"drift, known project": {"TEAM", "prj-1", addPerson, 409, "CONFIRMATION_REQUIRED"},
+		"drift, no project":    {"TEAM", "", addPerson, 409, "CONFIRMATION_REQUIRED"},
+		"actor left":           {"TEAM", "", dropActor, 403, "DELEGATION_DENIED"},
+		"actor left, project":  {"TEAM", "prj-new", func(l []domain.Team) { addProject(l); dropActor(l) }, 403, "DELEGATION_DENIED"},
+		"actor left, named":    {"MEMBERS", "", dropActor, 403, "DELEGATION_DENIED"},
+		"project moved":        {"TEAM", "prj-1", func(l []domain.Team) { l[1].Projects, l[0].Projects = l[0].Projects, nil }, 403, "DELEGATION_DENIED"},
+		"team gone":            {"TEAM", "", func(l []domain.Team) { l[0].ID = "team-c" }, 503, "UNAVAILABLE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachProvisionStore(t, func(t *testing.T, e *provisionEnv) {
+				polls := len(e.hive.IfNoneMatch())
+				rec := e.flow(createPath, planned(e, "k", tc.mode, "comet", tc.project, tc.change))
+				require.Len(t, e.hive.IfNoneMatch(), polls+1, "one refresh")
+				if tc.code != "" {
+					refused(t, rec, tc.status, tc.code)
+				} else {
+					require.Equal(t, tc.status, rec.Code, rec.Body.String())
+				}
+				require.Equal(t, tc.code == "", e.exists("comet"))
+			})
+		})
+	}
+
+	t.Run("Hive down", func(t *testing.T) {
+		eachProvisionStore(t, func(t *testing.T, e *provisionEnv) {
+			req := planned(e, "k", "TEAM", "comet", "", nil)
+			e.hive.SetResponse(500, "")
+			refused(t, e.flow(createPath, req), 503, "UNAVAILABLE")
+			require.False(t, e.exists("comet"))
+			// The refusal took no key.
+			e.hive.SetTeams(e.teams...)
+			e.create(req)
+		})
+	})
+}
+
 // may says whether somebody reads and writes in a channel over REST, WebSocket
 // and MCP. All must agree.
 func (e *provisionEnv) may(who, channel string) bool {

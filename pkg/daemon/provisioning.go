@@ -181,7 +181,8 @@ func decodeProvisioning(body io.Reader, req proto.Message) error {
 	return nil
 }
 
-// refresh asks Hive for its directory, once per call.
+// refresh asks Hive for its directory, once per call. When the call was already
+// authorized, it goes on with the team as it is now, if the person is still in it.
 func (c *provisionCall) refresh() error {
 	if c.refreshed {
 		return nil
@@ -191,6 +192,17 @@ func (c *provisionCall) refresh() error {
 		log.Warn("provisioning: cannot refresh the team directory", "err", err)
 		return provisionUnavailable("The team directory can't be read now.")
 	}
+	if c.team == nil {
+		return nil
+	}
+	team, err := c.h.teams.CurrentTeam(c.team.ID)
+	if err != nil || team == nil {
+		return provisionUnavailable("The directory doesn't have the team now.")
+	}
+	if !team.HasMember(c.subject, "") {
+		return errDelegationDenied
+	}
+	c.team = team
 	return nil
 }
 
@@ -395,24 +407,33 @@ func (h *RESTHandler) handleProvisionChannel(w http.ResponseWriter, r *http.Requ
 		if err := c.authorizeExecution(req.GetContext(), req.GetIdempotencyKey()); err != nil {
 			return 0, nil, err
 		}
-		if err := c.authorizeProject(want.GetProjectId()); err != nil {
-			return 0, nil, err
-		}
-		if ok, err := c.mayCreate(want.Name); err != nil {
-			return 0, nil, err
-		} else if !ok {
-			return 0, nil, errDelegationDenied
-		}
+		want.Team = strings.TrimSpace(want.Team)
 		group := ""
-		if want.Team = strings.TrimSpace(want.Team); want.Team != "" {
+		// What the directory and the policy allow the person now.
+		checkRights := func() error {
+			if err := c.authorizeProject(want.GetProjectId()); err != nil {
+				return err
+			}
+			if ok, err := c.mayCreate(want.Name); err != nil {
+				return err
+			} else if !ok {
+				return errDelegationDenied
+			}
+			if want.Team == "" {
+				return nil
+			}
 			ok, err := authorizer{h.store, h.policy}.Has(c.actor.Username, permSetChannelTeam)
 			if err != nil {
-				return 0, nil, err
+				return err
 			}
 			if !ok || (want.Team != c.team.ID && want.Team != c.team.Slug) {
-				return 0, nil, errDelegationDenied
+				return errDelegationDenied
 			}
 			group = c.team.ID
+			return nil
+		}
+		if err := checkRights(); err != nil {
+			return 0, nil, err
 		}
 
 		hash, err := requestHash(&req)
@@ -437,11 +458,31 @@ func (h *RESTHandler) handleProvisionChannel(w http.ResponseWriter, r *http.Requ
 		if !slices.Contains(c.supportedModes(want.Name), mode) {
 			return 0, nil, errAudience
 		}
-		members, err := c.resolveMembers(want.Members, false)
+		var members *provisionMembers
+		confirmed := func() (ok bool, err error) {
+			if members, err = c.resolveMembers(want.Members, false); err != nil || members.unusable {
+				return false, err
+			}
+			return c.audience(mode, want.Name, members, nil).GetDigest() == req.GetExpectedAudienceDigest(), nil
+		}
+		wasFresh := c.refreshed
+		ok, err := confirmed()
+		if err == nil && !ok && !c.refreshed {
+			// The saved directory may be older than the agents that the plan created
+			// after the preview.
+			if err = c.refresh(); err == nil {
+				ok, err = confirmed()
+			}
+		}
 		if err != nil {
 			return 0, nil, err
 		}
-		if members.unusable || c.audience(mode, want.Name, members, nil).GetDigest() != req.GetExpectedAudienceDigest() {
+		if c.refreshed != wasFresh {
+			if err := checkRights(); err != nil {
+				return 0, nil, err
+			}
+		}
+		if !ok {
 			return 0, nil, provisionConflict(commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_CONFIRMATION_REQUIRED, "The audience changed. It must be confirmed again.")
 		}
 

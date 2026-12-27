@@ -88,16 +88,13 @@ func (c *provisionCall) resolveMembers(names []string, preview bool) (*provision
 			continue
 		}
 		if agent == nil && ident == nil && !preview {
+			if c.refreshed {
+				return nil, provisionUnavailable("The directory doesn't have a named member yet.")
+			}
 			if err := c.refresh(); err != nil {
 				return nil, err
 			}
-			team, err := c.h.teams.CurrentTeam(c.team.ID)
-			if err != nil || team == nil {
-				return nil, provisionUnavailable("The directory doesn't have the team now.")
-			}
-			if agent = team.Agent(name); agent == nil {
-				return nil, provisionUnavailable("The directory doesn't have a named member yet.")
-			}
+			return c.resolveMembers(names, preview) // all of them on the fresh team
 		}
 		if agent != nil {
 			ident = c.people.idents[agent.Username]
