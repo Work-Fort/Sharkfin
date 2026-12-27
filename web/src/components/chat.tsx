@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled, untrack } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
-import type { Channel, DM, Handle, NotifyLevel } from '@workfort/sharkfin-client';
+import type { Channel, CustomMediaAsset, DM, Handle, NotifyLevel, ReactionSelector } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
@@ -14,6 +14,7 @@ import { listenNavPopState, navEntryFromState, navEntryFromUrl, sameNavEntry, wr
 import { loadLastChannel, saveLastChannel } from '../lib/last-channel';
 import { acquireSoundListener } from '../lib/sound-listener';
 import { restoreDraft } from '../lib/drafts';
+import { customMediaMessage, type CustomSend } from '../lib/custom-media';
 import { SendBlockedError } from '../stores/uploads';
 import { voidEvents } from '../lib/void-events';
 import { getClient } from '../client';
@@ -1019,7 +1020,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     }
   }
 
-  async function handleSend(body: string) {
+  async function handleSend(body: string, custom?: CustomSend) {
     setSendError('');
     clearHighlight();
     setSendScrollSeq((n) => n + 1);
@@ -1027,21 +1028,40 @@ function ChatContent(props: { route?: string; username?: string }) {
     const channel = channels.activeChannel();
     const hasFiles = (uploads.items?.(channel).length ?? 0) > 0;
     if (outbox && hasFiles && connectionState() !== 'connected') {
-      restoreDraft(channel, body);
+      restoreDraft(channel, body, custom?.customEmojiSpans);
       setSendError("You're offline, and messages with files can't wait to be sent. Your text and files are still here: send them once you're connected.");
       return;
     }
     try {
-      if (outbox && !hasFiles) await outbox.send(channel, body);
-      else await uploads.send(channel, body);
+      const args = [channel, body, ...(custom ? [custom] : [])] as const;
+      if (outbox && !hasFiles) await outbox.send(...args);
+      else await uploads.send(...args);
       setSendScrollSeq((n) => n + 1);
     } catch (err) {
-      restoreDraft(channel, body);
-      setSendError(
-        err instanceof SendBlockedError
-          ? err.message
-          : 'Message could not be sent. Please check your connection and try again.',
-      );
+      restoreDraft(channel, body, custom?.customEmojiSpans);
+      setSendError(sendFailure(err));
+    }
+  }
+
+  const sendFailure = (err: unknown) =>
+    err instanceof SendBlockedError
+      ? err.message
+      : customMediaMessage(err) ?? 'Message could not be sent. Please check your connection and try again.';
+
+  /** A sticker is a message of its own: text and files in the message box stay there. */
+  async function handleSendSticker(sticker: CustomMediaAsset) {
+    setSendError('');
+    clearHighlight();
+    setSendScrollSeq((n) => n + 1);
+    const channel = channels.activeChannel();
+    const body = `:${sticker.name}:`;
+    const custom = { stickerId: sticker.id };
+    try {
+      if (outbox) await outbox.send(channel, body, custom);
+      else await messages.sendMessage(body, { channel, ...custom });
+      setSendScrollSeq((n) => n + 1);
+    } catch (err) {
+      setSendError(sendFailure(err));
     }
   }
 
@@ -1135,8 +1155,9 @@ function ChatContent(props: { route?: string; username?: string }) {
                     : undefined
                 }
                 canReact={canReact()}
+                customMedia={stores.customMedia}
                 onToggleReaction={(messageId, emoji) =>
-                  void (messages as { toggleReaction?: (id: number, emoji: string) => Promise<void> }).toggleReaction?.(messageId, emoji)
+                  void (messages as { toggleReaction?: (id: number, emoji: ReactionSelector) => Promise<void> }).toggleReaction?.(messageId, emoji)
                 }
                 onAnswer={(messages as { answerQuestion?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome> }).answerQuestion}
                 onToggleChecklist={(messages as { toggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown> }).toggleChecklist}
@@ -1230,7 +1251,9 @@ function ChatContent(props: { route?: string; username?: string }) {
                 isDM={isActiveDM()}
                 focusTrigger={focusComposerSeq()}
                 insertRequest={insertRequest()}
-                onSend={(body) => void handleSend(body)}
+                onSend={(body, custom) => void handleSend(body, custom)}
+                onSendSticker={(sticker) => void handleSendSticker(sticker)}
+                customMedia={stores.customMedia}
                 commands={commandStore.commands()}
                 onCommand={handleCommand}
                 completeCommand={commandStore.complete}
@@ -1366,6 +1389,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
                   infoMessageId={infoMessageId()}
                   canReact={canSend()}
+                  customMedia={stores.customMedia}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
                   onAnswer={feed!.answerQuestion}
                   onToggleChecklist={feed!.toggleChecklist}

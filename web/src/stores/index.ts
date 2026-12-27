@@ -14,6 +14,7 @@ import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
 import { createFeedStore } from './feed';
 import { createMediaStore } from './media';
+import { createCustomMediaStore } from './custom-media';
 import { createUploadStore } from './uploads';
 import { createAttachmentLinks } from './attachment-links';
 import { createAttachmentShares } from './attachment-shares';
@@ -88,6 +89,7 @@ function createStores() {
   const permissions = _permissions!;
   const holds = createHoldStore(client, permissions.can);
   const media = createMediaStore(client, permissions.can);
+  const customMedia = createCustomMediaStore(client, permissions.can);
   const uploads = createUploadStore(client, { media, sendMessage: messages.sendMessage });
   const attachmentLinks = createAttachmentLinks(client, (urls) => {
     messages.applyAttachmentUrls(urls);
@@ -96,11 +98,13 @@ function createStores() {
   const attachmentShares = createAttachmentShares(client, permissions.can);
   const outbox = getOutbox();
   outbox.setWhoami(fetchSessionUsername);
-  outbox.setDeliver((channel, body, idempotencyKey) => messages.sendMessage(body, { channel, idempotencyKey }));
+  outbox.setDeliver((channel, body, idempotencyKey, custom) =>
+    messages.sendMessage(body, { channel, idempotencyKey, ...custom }),
+  );
   outbox.setConnected(connectionState() === 'connected');
   // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
   createEffect(currentUsername, (name) => outbox.setUser(name));
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, uploads, attachmentLinks, attachmentShares, outbox };
+  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
 }
 
 function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'>): void {

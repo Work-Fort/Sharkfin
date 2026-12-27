@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
 import { SharkfinError } from '@workfort/sharkfin-client';
+import { customMediaMessage, type CustomSend } from '../lib/custom-media';
 
 const KEY_PREFIX = 'sharkfin:outbox:';
 const LAST_USER_PREFIX = 'sharkfin:outbox-user:';
@@ -9,7 +10,7 @@ const RETRY_MS = 5000;
 /** How long a delivered row stays when the real message doesn't show up in the list. */
 const DELIVERED_MS = 2000;
 
-interface StoredItem {
+interface StoredItem extends CustomSend {
   /** Also the idempotency key, so a message whose confirmation was lost isn't sent twice. */
   id: string;
   channel: string;
@@ -28,7 +29,13 @@ export interface OutboxItem extends Omit<StoredItem, 'status'> {
   sentId?: number;
 }
 
-type Deliver = (channel: string, body: string, idempotencyKey: string) => Promise<number | undefined>;
+type Deliver = (channel: string, body: string, idempotencyKey: string, custom?: CustomSend) => Promise<number | undefined>;
+
+/** The custom media of a message, or nothing when it has none. */
+function customOf({ customEmojiSpans, stickerId }: CustomSend = {}): [CustomSend] | [] {
+  if (stickerId) return [{ stickerId }];
+  return customEmojiSpans?.length ? [{ customEmojiSpans }] : [];
+}
 
 /** Not crypto.randomUUID: plain-HTTP pages don't have it. */
 function newId(): string {
@@ -142,7 +149,7 @@ export function createOutbox(opts: { base: () => string }) {
         sending.add(item.id);
         patch(item.id, { attempted: true });
         try {
-          const sentId = await deliver!(channel, item.body, item.id);
+          const sentId = await deliver!(channel, item.body, item.id, ...customOf(item));
           sending.delete(item.id);
           const row: OutboxItem = { ...item, status: 'sending', sentId };
           delivered = [...delivered, row];
@@ -155,7 +162,7 @@ export function createOutbox(opts: { base: () => string }) {
           sending.delete(item.id);
           if (err instanceof SharkfinError) {
             // The server's answer: it won't change by itself.
-            patch(item.id, { status: 'failed', error: err.serverMessage });
+            patch(item.id, { status: 'failed', error: customMediaMessage(err) ?? err.serverMessage });
             continue;
           }
           publish();
@@ -195,8 +202,8 @@ export function createOutbox(opts: { base: () => string }) {
   }
 
   /** Sends text, or queues it while there is no connection. Rejects only when the server refuses it. */
-  async function send(channel: string, body: string): Promise<void> {
-    const item: StoredItem = { id: newId(), channel, body, createdAt: new Date().toISOString(), status: 'queued' };
+  async function send(channel: string, body: string, custom?: CustomSend): Promise<void> {
+    const item: StoredItem = { id: newId(), channel, body, createdAt: new Date().toISOString(), status: 'queued', ...customOf(custom)[0] };
     load();
     const behind = user !== '' && list.some((i) => i.channel === channel && i.status === 'queued');
     if (!online() || behind) {
@@ -204,7 +211,7 @@ export function createOutbox(opts: { base: () => string }) {
       return;
     }
     try {
-      await deliver!(channel, body, item.id);
+      await deliver!(channel, body, item.id, ...customOf(custom));
     } catch (err) {
       if (err instanceof SharkfinError) throw err;
       enqueue({ ...item, attempted: true });

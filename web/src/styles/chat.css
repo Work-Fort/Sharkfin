@@ -888,6 +888,51 @@ void-list-item.sf-channel-item--child {
   color: var(--void-color-text-muted);
   overflow-wrap: anywhere;
 }
+/* A custom emoji is as high as its line, whatever the size of its picture; a sticker is a picture of its own. */
+.sf-custom-emoji {
+  display: inline-block;
+  vertical-align: -0.3em;
+  line-height: 0;
+}
+.sf-custom-emoji :is(img, svg),
+.sf-custom-emoji--hidden {
+  inline-size: 1.375em;
+  block-size: 1.375em;
+}
+.sf-custom-emoji img {
+  object-fit: contain;
+}
+.sf-msg__reactions .sf-custom-emoji :is(img, svg) {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+.sf-msg__reactions .sf-custom-emoji,
+.sf-msg-info__emoji .sf-custom-emoji {
+  vertical-align: middle;
+}
+.sf-custom-emoji--hidden,
+.sf-custom-sticker--hidden,
+.sf-custom-name {
+  color: var(--void-color-text-muted);
+}
+.sf-custom-sticker {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block: var(--void-space-xs);
+}
+.sf-custom-sticker img {
+  display: block;
+  inline-size: auto;
+  block-size: auto;
+  max-inline-size: min(12rem, 100%);
+  max-block-size: 12rem;
+}
+.sf-custom-sticker--hidden svg {
+  display: block;
+  inline-size: 6rem;
+  block-size: 6rem;
+}
 /* Your messages the server doesn't have yet. */
 .sf-pending {
   margin-top: var(--void-space-sm);
@@ -2073,6 +2118,75 @@ body,
 /* Notification selects hold long option labels ("Starred channels, DMs & @mentions"): stack them before they clip. */
 .sf-settings__grid--wide {
   grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+}
+
+/* The custom emojis and stickers in the settings. */
+.sf-custom-upload__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-custom-upload__file > void-file-upload {
+  flex: 1 1 14rem;
+}
+.sf-custom-upload__preview {
+  max-inline-size: 100%;
+  object-fit: contain;
+}
+.sf-custom-upload__preview--emoji {
+  inline-size: 3rem;
+  block-size: 3rem;
+}
+.sf-custom-upload__preview--sticker {
+  inline-size: 6rem;
+  block-size: 6rem;
+}
+.sf-custom-media__search {
+  flex: 1 1 12rem;
+}
+.sf-custom-media__list {
+  display: flex;
+  flex-direction: column;
+}
+.sf-custom-media__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+  padding-block: var(--void-space-xs);
+  border-block-end: 1px solid var(--void-color-border);
+}
+.sf-custom-media__row:last-child {
+  border-block-end: 0;
+}
+.sf-custom-media__thumb {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  font-size: 1.5rem;
+}
+.sf-custom-media__thumb .sf-custom-name {
+  font-size: var(--void-text-xs);
+}
+.sf-custom-media__text {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  min-inline-size: 0;
+  font-size: var(--void-text-xs);
+  overflow-wrap: anywhere;
+}
+.sf-custom-media__name {
+  font-size: var(--void-text-sm);
+  font-weight: 500;
+  color: var(--void-color-text);
+}
+.sf-custom-media__edit {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--void-space-sm);
 }
 
 .sf-channel-notify__bulk,

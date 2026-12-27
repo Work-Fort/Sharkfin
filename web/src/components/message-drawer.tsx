@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
-import type { Message } from '@workfort/sharkfin-client';
+import type { Message, ReactionSelector } from '@workfort/sharkfin-client';
 import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoElsewhere, type DeepLinkTarget } from '../lib/deeplink';
 import { QUICK_REACTIONS } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
+import type { CustomMediaStore } from '../stores/custom-media';
+import { EmojiPicker, pickedSelector } from './custom-picker';
 import { MessageInfoDetails } from './message-info-panel';
 
 interface MessageDrawerProps {
@@ -14,7 +16,9 @@ interface MessageDrawerProps {
   channel?: string;
   currentUsername?: string;
   canReact?: boolean;
-  onToggleReaction?: (messageId: number, emoji: string) => void;
+  onToggleReaction?: (messageId: number, emoji: ReactionSelector) => void;
+  /** The custom emojis to react with. */
+  customMedia?: CustomMediaStore;
   onInsertReference?: (ref: string) => void;
   /** Latest feed: offers to open the message in its channel. */
   onViewInChannel?: (target: DeepLinkTarget) => void;
@@ -116,18 +120,16 @@ export function MessageDrawer(props: MessageDrawerProps) {
               </void-tabs-list>
               <Show when={canReact()}>
                 <void-tabs-content value="react">
-                  <void-emoji-picker
+                  <EmojiPicker
                     class="sf-msg-drawer__picker"
-                    prop:quick={QUICK_REACTIONS}
-                    ref={voidEvents('void-emoji-picker', {
-                      'void-select': (e) => {
-                        const emoji = e.detail?.value;
-                        const id = msg().id;
-                        if (!emoji || id == null) return;
-                        props.onToggleReaction?.(id, emoji);
-                        props.onClose();
-                      },
-                    })}
+                    quick={QUICK_REACTIONS}
+                    customMedia={props.customMedia}
+                    onSelect={(picked) => {
+                      const id = msg().id;
+                      if (id == null) return;
+                      props.onToggleReaction?.(id, pickedSelector(picked));
+                      props.onClose();
+                    }}
                   />
                 </void-tabs-content>
               </Show>

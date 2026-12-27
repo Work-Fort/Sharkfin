@@ -4,6 +4,7 @@ import type { Message } from '@workfort/sharkfin-client';
 import { formatFullTimestamp, initialsFor } from '../lib/date';
 import { buildMessagePermalink, formatMessageReference } from '../lib/deeplink';
 import { IdentityBadge } from './identity-badge';
+import { CustomEmoji } from './custom-emoji';
 import { voidEvents } from '../lib/void-events';
 
 interface MessageInfoPanelProps {
@@ -158,7 +159,11 @@ export function MessageInfoDetails(props: MessageInfoDetailsProps) {
             {(group) => (
               <div class="sf-msg-info__reaction" aria-label={`${group.emoji} reacted by ${group.users.length}`}>
                 <div class="sf-msg-info__reaction-head">
-                  <span class="sf-msg-info__emoji" aria-hidden="true">{group.emoji}</span>
+                  <span class="sf-msg-info__emoji" aria-hidden="true">
+                    <Show when={group.customEmoji} fallback={group.emoji}>
+                      {(ref) => <CustomEmoji picture={ref()} fallbackName={group.emoji.replace(/^:|:$/g, '')} />}
+                    </Show>
+                  </span>
                   <span class="sf-msg-info__count">{group.users.length}</span>
                 </div>
                 <ul class="sf-msg-info__users">
