@@ -118,6 +118,51 @@ function mergeMessages(existing: Message[], fetched: Message[], channel: string)
   return combined;
 }
 
+/** The latest page plus anything newer already received; unchanged messages keep their identity. */
+function latestPage(known: Message[], fetched: Message[], channel: string): Message[] {
+  const minFetchedId = Math.min(...fetched.map((m) => m.id ?? Infinity));
+  return mergeMessages(
+    known.filter((m) => m.id != null && m.id >= minFetchedId),
+    fetched,
+    channel,
+  );
+}
+
+function toMessage(msg: BroadcastMessage): Message {
+  return {
+    id: msg.id,
+    ...(msg.seq ? { seq: msg.seq } : {}),
+    channel: msg.channel,
+    from: msg.from,
+    fromType: msg.fromType,
+    body: msg.body,
+    sentAt: msg.sentAt,
+    threadId: msg.threadId,
+    mentions: msg.mentions,
+    ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
+    ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
+    ...(msg.metadata ? { metadata: msg.metadata } : {}),
+  };
+}
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
+}
+
+function nextFrame(run: () => void): void {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 16);
+}
+
+export interface RefreshOptions {
+  /** Give way to a deep-link jump and leave the older window it shows alone (focus, reconnect). */
+  preserveDetached?: boolean;
+  /** Replace the list with the latest page and show its end, unless a jump placed the reader (resume, reconnect). */
+  resetToLatest?: boolean;
+  /** Wait for this before loading; a reset already holds new messages back meanwhile. */
+  after?: Promise<unknown>;
+}
+
 /**
  * Message to jump to: `seq` is the per-channel message number (canonical);
  * `messageId` is a legacy global id. A bare number is treated as a global id.
@@ -171,6 +216,50 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   let fetchSeq = 0;
   // The newest deep-link jump still loading; it never rejects.
   let jumpInFlight: Promise<boolean> | null = null;
+  // A jump placed the reader at a message since the tab was last hidden, so a reset must not move them.
+  let jumpKept = false;
+  // Counts resets, each of which makes pages still loading for the old list stale.
+  let resetSeq = 0;
+  // Goes up when a reset replaced the list, for the view to show its end.
+  const [latestSnapSeq, setLatestSnapSeq] = createSignal(0);
+  // New messages not in the list yet: during a reset, or later ones of a burst in this frame.
+  let held: Message[] = [];
+  let resetsInFlight = 0;
+  let burstFrame = false;
+
+  /** Changes messages in the list and those held back from it. */
+  function updateMessages(update: (prev: Message[]) => Message[]): void {
+    held = update(held);
+    setMessages(update);
+  }
+
+  /** Adds the held messages to the list in one write; returns whether it changed. */
+  function showHeld(): boolean {
+    const known = new Set(listNow.map((m) => m.id));
+    const fresh = held.filter((m) => m.id == null || (!known.has(m.id) && known.add(m.id)));
+    held = [];
+    if (fresh.length === 0 || detachedFromTail()) return false;
+    setMessages((prev) => [...prev, ...fresh]);
+    return true;
+  }
+
+  /** Shows the first held message at once and the rest of a burst together in the next frame. */
+  function showHeldSoon(): void {
+    if (resetsInFlight > 0 || burstFrame || !showHeld()) return;
+    burstFrame = true;
+    nextFrame(() => {
+      burstFrame = false;
+      showHeldSoon();
+    });
+  }
+
+  if (typeof document !== 'undefined') {
+    const onVisibility = () => {
+      if (document.hidden) jumpKept = false;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    onCleanup(() => document.removeEventListener('visibilitychange', onVisibility));
+  }
 
   onCleanup(() => {
     for (const timer of pendingFallbackTimers) {
@@ -189,6 +278,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   function enterChannel(ch: string): boolean {
     if (ch === shownChannel) return false;
     shownChannel = ch;
+    held = [];
+    jumpKept = false;
     setMessages([]);
     setHasMore(false);
     setLoadingOlder(false);
@@ -204,10 +295,11 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     (ch) => {
       if (!enterChannel(ch) || !ch) return;
       const seq = fetchSeq;
+      const reset = resetSeq;
       client
         .history(ch, { limit: PAGE_SIZE })
         .then((fetched) => {
-          if (activeChannel() !== ch || seq !== fetchSeq) return;
+          if (activeChannel() !== ch || seq !== fetchSeq || reset !== resetSeq) return;
           setMessages(fetched);
           setHasMore(fetched.length >= PAGE_SIZE);
         })
@@ -215,45 +307,28 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     },
   );
 
-  // Append incoming messages for the active channel, deduplicating by ID.
+  // Append incoming messages for the active channel, deduplicating by ID. A hidden tab skips
+  // them: becoming visible loads the latest page instead of streaming the backlog (#scope#3147).
   const handler = (raw: unknown) => {
     const msg = raw as BroadcastMessage;
-    if (msg.channel === activeChannel() && !detachedFromTail()) {
-      setMessages((prev) => {
-        if (msg.id != null && prev.some((m) => m.id === msg.id)) return prev;
-        return [
-          ...prev,
-          {
-            id: msg.id,
-            ...(msg.seq ? { seq: msg.seq } : {}),
-            channel: msg.channel,
-            from: msg.from,
-            fromType: msg.fromType,
-            body: msg.body,
-            sentAt: msg.sentAt,
-            threadId: msg.threadId,
-            mentions: msg.mentions,
-            ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
-            ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
-            ...(msg.metadata ? { metadata: msg.metadata } : {}),
-          },
-        ];
-      });
-    }
+    if (msg.channel !== activeChannel() || detachedFromTail()) return;
+    if (isDocumentHidden() && resetsInFlight === 0) return;
+    held.push(toMessage(msg));
+    showHeldSoon();
   };
   client.on('message', handler);
   onCleanup(() => client.off('message', handler));
 
   const onRenamed = (raw: unknown) => {
     const ev = raw as ChannelRenamed;
-    setMessages((prev) =>
+    updateMessages((prev) =>
       prev.map((m) => (m.channel === ev.oldName ? { ...m, channel: ev.newName } : m)),
     );
   };
   const onPresence = (raw: unknown) => {
     const { username, type } = raw as PresenceUpdate;
     if (!type) return;
-    setMessages((prev) =>
+    updateMessages((prev) =>
       prev.some((m) => m.from === username && m.fromType !== type)
         ? prev.map((m) => (m.from === username ? { ...m, fromType: type } : m))
         : prev,
@@ -266,7 +341,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   onCleanup(() => client.off?.('channel.renamed', onRenamed));
 
   function applyPromptResponse(messageId: number, response: PromptResponse): void {
-    setMessages((prev) => withPromptResponse(prev, messageId, response));
+    updateMessages((prev) => withPromptResponse(prev, messageId, response));
   }
   const onResponded = (raw: unknown) => {
     const ev = raw as AnswerResult;
@@ -278,7 +353,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   onCleanup(() => client.off?.('a2ui.withdrawn', onResponded));
 
   function applyChecklistState(messageId: number, state: ChecklistItemState[]): void {
-    setMessages((prev) => withChecklistState(prev, messageId, state));
+    updateMessages((prev) => withChecklistState(prev, messageId, state));
   }
   const onChecklistUpdated = (raw: unknown) => {
     const ev = raw as ChecklistUpdate;
@@ -286,7 +361,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   };
   const onCardUpdated = (raw: unknown) => {
     const ev = raw as CardUpdated;
-    if (ev?.messageId && ev.card) setMessages((prev) => withCardUpdate(prev, ev));
+    if (ev?.messageId && ev.card) updateMessages((prev) => withCardUpdate(prev, ev));
   };
   client.on?.('card.updated', onCardUpdated);
   onCleanup(() => client.off?.('card.updated', onCardUpdated));
@@ -305,7 +380,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   }
 
   function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
-    setMessages((prev) => {
+    updateMessages((prev) => {
       const idx = prev.findIndex((m) => m.id === messageId);
       if (idx === -1) return prev;
       const next = prev.slice();
@@ -316,7 +391,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
 
   /** Swaps in fresh signed links; messages without those attachments keep their identity. */
   function applyAttachmentUrls(urls: AttachmentUrls): void {
-    setMessages((prev) => withAttachmentUrls(prev, urls));
+    updateMessages((prev) => withAttachmentUrls(prev, urls));
   }
 
   const onReaction = (raw: unknown) => {
@@ -336,29 +411,58 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
    * deep-link jump: clicking a notification focuses the window and starts a jump at once, and
    * the tail must not show up under that jump (#sharkfin#605).
    */
-  async function refresh(opts?: { preserveDetached?: boolean }): Promise<void> {
-    while (opts?.preserveDetached && jumpInFlight) await jumpInFlight;
+  async function refresh(opts: RefreshOptions = {}): Promise<void> {
+    if (!opts.resetToLatest) return loadLatest(opts);
+    resetsInFlight++;
+    try {
+      await loadLatest(opts);
+    } finally {
+      resetsInFlight--;
+      // Whatever the reset did not take in, as when it failed or gave way to a jump.
+      showHeldSoon();
+    }
+  }
+
+  async function loadLatest(opts: RefreshOptions): Promise<void> {
+    if (opts.after) await opts.after;
+    while (opts.preserveDetached && jumpInFlight) await jumpInFlight;
     const ch = activeChannel();
     if (!ch) return;
-    if (opts?.preserveDetached && detachedFromTail()) return;
+    if (opts.preserveDetached && detachedFromTail()) return;
     const seq = fetchSeq;
     const fetched = await client.history(ch, { limit: PAGE_SIZE });
     if (activeChannel() !== ch) return;
     if (seq !== fetchSeq) {
       // A jump (or a channel switch and back) started meanwhile and owns the list now. Catch up
       // after it, in case it failed and left the old list.
-      return opts?.preserveDetached ? refresh(opts) : undefined;
+      return opts.preserveDetached ? loadLatest(opts) : undefined;
     }
     const wasDetached = detachedFromTail();
-    if (opts?.preserveDetached && wasDetached) return;
+    if (opts.preserveDetached && wasDetached) return;
+    if (opts.resetToLatest && !jumpKept) {
+      resetSeq++;
+      const newer = held;
+      held = [];
+      setMessages((prev) => latestPage([...prev, ...newer], fetched, ch));
+      setHasMore(fetched.length >= PAGE_SIZE);
+      setLoadingOlder(false);
+      setDetachedFromTail(false);
+      setLatestSnapSeq((n) => n + 1);
+      return;
+    }
+    let minFetchedId = Infinity;
+    for (const m of fetched) {
+      if (m.id != null && m.id < minFetchedId) minFetchedId = m.id;
+    }
+    if (opts.preserveDetached && jumpKept && listNow.length > 0 && !listNow.some((m) => m.id != null && m.id >= minFetchedId)) {
+      // More than a page arrived since the jump: the latest page would replace its target.
+      setDetachedFromTail(true);
+      return;
+    }
     setDetachedFromTail(false);
     let keptOlder = false;
     setMessages((prev) => {
       if (wasDetached) return fetched;
-      let minFetchedId = Infinity;
-      for (const m of fetched) {
-        if (m.id != null && m.id < minFetchedId) minFetchedId = m.id;
-      }
       keptOlder =
         minFetchedId < Infinity &&
         prev.some((m) => m.id != null && m.id >= minFetchedId) &&
@@ -385,10 +489,11 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
 
     const seq = fetchSeq;
+    const reset = resetSeq;
     setLoadingOlder(true);
     try {
       const older = await client.history(ch, { before: oldestId, limit: PAGE_SIZE });
-      if (activeChannel() !== ch || seq !== fetchSeq) return false;
+      if (activeChannel() !== ch || seq !== fetchSeq || reset !== resetSeq) return false;
       setHasMore(older.length >= PAGE_SIZE);
       if (older.length === 0) return false;
       setMessages((prev) => {
@@ -407,11 +512,13 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     } catch {
       return false;
     } finally {
-      if (activeChannel() === ch && seq === fetchSeq) {
+      if (activeChannel() === ch && seq === fetchSeq && reset === resetSeq) {
         setLoadingOlder(false);
       }
     }
   }
+
+  const isReceived = (id: number) => listNow.some((m) => m.id === id) || held.some((m) => m.id === id);
 
   /** Sends to `opts.channel`, or else the active channel, and returns the message's ID. The body may be empty only with attachments. */
   async function sendMessage(body: string, opts?: SendMessageOptions): Promise<number | undefined> {
@@ -427,10 +534,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       ? client.sendMessageResult(ch, body, sendOpts)
       : client.sendMessageResult(ch, body));
     if (unreadable?.length) setUnreadableMentions((prev) => new Map(prev).set(msgId, unreadable));
-    if (typeof msgId === 'number' && !listNow.some((m) => m.id === msgId)) {
+    if (typeof msgId === 'number' && !isReceived(msgId)) {
       const timer = setTimeout(() => {
         pendingFallbackTimers.delete(timer);
-        if (activeChannel() === ch && !listNow.some((m) => m.id === msgId)) {
+        if (activeChannel() === ch && !isReceived(msgId)) {
           refresh().catch(() => {});
         }
       }, SEND_BROADCAST_FALLBACK_MS);
@@ -440,11 +547,21 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   }
 
   function loadAroundMessage(rawTarget: MessageJumpTarget): Promise<boolean> {
-    const jump = runJump(rawTarget).finally(() => {
-      if (jumpInFlight === jump) jumpInFlight = null;
-    });
+    const jump = runJump(rawTarget)
+      .then((found) => {
+        if (found) noteJump();
+        return found;
+      })
+      .finally(() => {
+        if (jumpInFlight === jump) jumpInFlight = null;
+      });
     jumpInFlight = jump;
     return jump;
+  }
+
+  /** The reader was taken to a message, so a resume or reconnect must leave them there. */
+  function noteJump(): void {
+    jumpKept = true;
   }
 
   async function runJump(rawTarget: MessageJumpTarget): Promise<boolean> {
@@ -542,6 +659,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     refresh,
     loadOlder,
     loadAroundMessage,
+    noteJump,
+    latestSnapSeq,
     toggleReaction,
     answerQuestion,
     toggleChecklist,

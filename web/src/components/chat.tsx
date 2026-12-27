@@ -784,6 +784,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       const loadSeq = ++deepLinkLoadSeq;
 
       if (listIsActive && list.some((m) => matchesRef(m, ref))) {
+        messages.noteJump?.();
         activateHighlight(active, ref);
         return;
       }
@@ -1147,7 +1148,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 highlightMessageId={highlightMessageId()}
                 highlightSeq={highlightSeq()}
                 detachedFromTail={(messages as { detachedFromTail?: () => boolean }).detachedFromTail?.() ?? false}
-                scrollToBottomTrigger={sendScrollSeq()}
+                scrollToBottomTrigger={sendScrollSeq() + (messages.latestSnapSeq?.() ?? 0)}
                 hasMore={hasMoreHistory()}
                 loadingOlder={loadingOlderHistory()}
                 onLoadOlder={loadOlderHistory()}
