@@ -1,104 +1,20 @@
 // The gallery on a phone (#voidable#1933): a question's picture or video gets the window, its long question and its
-// note wait behind one button, and two fingers on the picture reach the browser. A desktop shows everything at once.
+// note wait behind one button, and two fingers on the picture are the viewer's. A desktop shows everything at once.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { getConfig } from './scope-host';
 import { fixture, imageLoaded, post, request, type TestFile } from './files';
+import {
+  answerer, archiveChannels, ask, box, button, caption, card, large, lightbox, newChannel, open, PHONE, QUESTION, screenshotLike, settled, tokens, upload,
+} from './gallery';
 
-const tokens = () => getConfig().askGalleryTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
-const PHONE = { width: 390, height: 780 };
 const CLIP: TestFile = { name: 'cut.webm', mimeType: 'video/webm', buffer: fixture('clip.webm'), size: [160, 90] };
-const QUESTION =
-  'New sticker picker: is this look OK to publish? Dark is on the left and light on the right. The first row shows the ' +
-  'recent stickers, the second the ones of the pack, and one of them failed to load, so it shows its name. The state ' +
-  'without any stickers is at the end. This replaces the card from this morning. I recommend approving.';
 
-const created: string[] = [];
-async function newChannel(): Promise<string> {
-  const name = `phone-${Date.now().toString(36)}-${created.length}`;
-  await request('channel_create', { name, public: true }, getConfig().adminToken);
-  for (const t of Object.values(tokens())) await request('channel_join', { channel: name }, t);
-  created.push(name);
-  return name;
-}
-test.afterAll(async () => {
-  for (const channel of created.splice(0)) await request('channel_archive', { channel }, getConfig().adminToken);
-});
+test.afterAll(archiveChannels);
 
-async function upload(channel: string, f: TestFile): Promise<string> {
-  const size = f.size ? `&width=${f.size[0]}&height=${f.size[1]}` : '';
-  const res = await fetch(
-    `http://${getConfig().daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}${size}`,
-    { method: 'POST', headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': f.mimeType }, body: new Uint8Array(f.buffer) },
-  );
-  expect(res.ok, `upload ${f.name}: ${res.status}`).toBe(true);
-  return ((await res.json()) as { attachment: { id: string } }).attachment.id;
-}
-
-/** A picture like a phone's screenshot: a grid of tiles, so a crushed or cropped one is easy to see. */
-async function screenshotLike(page: Page, name: string, width: number, height: number): Promise<TestFile> {
-  await page.goto('about:blank');
-  const data = await page.evaluate(
-    ([w, h]) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = w!;
-      canvas.height = h!;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, 0, w!, h!);
-      const tile = w! / 6;
-      for (let y = 0, i = 0; y < h!; y += tile)
-        for (let x = 0; x < w!; x += tile, i++) {
-          ctx.fillStyle = `hsl(${(i * 37) % 360} 60% 60%)`;
-          ctx.fillRect(x + 8, y + 8, tile - 16, tile - 16);
-        }
-      return canvas.toDataURL('image/png').split(',')[1]!;
-    },
-    [width, height],
-  );
-  return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64'), size: [width, height] };
-}
-
-async function open(page: Page, channel: string): Promise<void> {
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${tokens().answerer}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-  await expect(page.locator('void-compose-input')).toBeVisible();
-}
-
-const answerer = () => `askg-answerer-${test.info().project.name}`;
-/** A question about one file, answered with Approve or a note, as #voidable#1907 was. */
-async function ask(channel: string, f: TestFile, question = QUESTION): Promise<void> {
-  const id = await upload(channel, f);
-  await request('ask', {
-    channel,
-    question,
-    options: [{ id: 'A', label: 'Approve' }],
-    other: true,
-    other_label: 'Notes',
-    media: id,
-    attachment_ids: [id],
-    for: [answerer()],
-  }, tokens().asker);
-}
-
-const card = (page: Page) => page.locator('.sf-question').last();
-const lightbox = (page: Page) => page.locator('dialog.void-lightbox-viewer[open]');
-const caption = (page: Page) => lightbox(page).locator('.void-lightbox-viewer-caption');
 const text = (page: Page) => caption(page).locator('.sf-viewer-caption__text');
-const large = (page: Page) => lightbox(page).locator('.void-lightbox-viewer-stage > img');
-const button = (page: Page, name: string) => lightbox(page).getByRole('button', { name, exact: true });
-const box = async (l: Locator) => (await l.boundingBox())!;
 /** Whether the whole text shows, without a clamp or a scroll. */
 const cut = (l: Locator) => l.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
-
-async function settled(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await new Promise(requestAnimationFrame);
-    const finite = document.getAnimations().filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
-    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
-  });
-}
 
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return;
@@ -135,7 +51,8 @@ test("a question's picture gets the window; the whole question opens and closes;
 
   const full = await box(large(page));
   expect(full.height / full.width, "the picture's own shape").toBeCloseTo(2, 1);
-  expect(full.height, 'the picture has most of the window').toBeGreaterThan(PHONE.height * 0.8);
+  // The viewer's zoom buttons have a row of their own below it.
+  expect(full.height, 'the picture has most of the window').toBeGreaterThan(PHONE.height * 0.75);
   expect((await box(caption(page))).height, 'one line of controls').toBeLessThan(64);
   await inside(page, button(page, 'Approve'), 'Approve');
 
@@ -270,7 +187,7 @@ test('each slide opens closed up, and a short option needs no Details', async ({
   await expect(button(page, 'Details')).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('two fingers on the large picture are left to the browser and the viewer', async ({ page }) => {
+test('two fingers on the large picture are the viewer\'s: nothing outside it takes them', async ({ page }) => {
   await page.setViewportSize(PHONE);
   const channel = await newChannel();
   await ask(channel, await screenshotLike(page, 'pinch.png', 780, 1560));
@@ -278,25 +195,18 @@ test('two fingers on the large picture are left to the browser and the viewer', 
   await card(page).getByRole('button', { name: /View image/ }).click();
   await imageLoaded(large(page));
   const found = await large(page).evaluate((img) => {
-    const blocked: string[] = [];
-    // Desktop WebKit has no touch-action: undefined there.
-    for (let el: Element | null = img; el; el = el.parentElement) {
-      const action = getComputedStyle(el).touchAction;
-      if (action && !/auto|manipulation|pinch-zoom/.test(action)) blocked.push(`${el.tagName}: ${action}`);
-    }
+    const stage = img.closest('.void-lightbox-viewer-stage')!;
+    // `none` tells the browser, and an app around this one, to leave the pinch alone. Desktop WebKit has no touch-action.
+    const action = getComputedStyle(stage).touchAction;
     let reached = 0;
-    const count = () => reached++;
-    img.addEventListener('touchmove', count);
-    const prevented: string[] = [];
-    for (const type of ['touchstart', 'touchmove', 'touchend']) {
-      const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
-      const touches = [0, 1].map((identifier) => ({ identifier, target: img, clientX: 100 + identifier * 80, clientY: 300 }));
-      Object.assign(e, { touches, targetTouches: touches, changedTouches: touches });
-      if (!img.dispatchEvent(e)) prevented.push(type);
-    }
-    return { blocked, prevented, reached };
+    img.addEventListener('touchmove', () => reached++);
+    const e = new Event('touchmove', { bubbles: true, cancelable: true, composed: true });
+    const touches = [0, 1].map((identifier) => ({ identifier, target: img, clientX: 100 + identifier * 80, clientY: 300 }));
+    Object.assign(e, { touches, targetTouches: touches, changedTouches: touches });
+    img.dispatchEvent(e);
+    return { action: action ?? 'none', reached };
   });
-  expect(found).toEqual({ blocked: [], prevented: [], reached: 1 });
+  expect(found).toEqual({ action: 'none', reached: 1 });
 });
 
 test('a desktop keeps the caption, the note and the buttons in view at once', async ({ page }) => {

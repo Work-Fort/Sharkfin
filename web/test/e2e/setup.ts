@@ -221,11 +221,12 @@ export default async function globalSetup() {
   }
   // Answering from a question's gallery: an asker of its own for its uploads (per-minute upload limit), an answerer and a bystander.
   const askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }> = {};
-  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
-    askGalleryTokens[browser] = {
-      asker: await signJWT(`askg-asker-${i}-id`, `askg-asker-${browser}`, 'Asker', 'agent'),
-      answerer: await signJWT(`askg-answerer-${i}-id`, `askg-answerer-${browser}`, 'Answerer', 'user'),
-      bystander: await signJWT(`askg-bystander-${i}-id`, `askg-bystander-${browser}`, 'Bystander', 'user'),
+  // The zoom spec uploads as other users than the specs that run right before it: uploads are limited per user and minute.
+  for (const [i, who] of ['chromium', 'webkit', 'chromium-zoom', 'webkit-zoom'].entries()) {
+    askGalleryTokens[who] = {
+      asker: await signJWT(`askg-asker-${i}-id`, `askg-asker-${who}`, 'Asker', 'agent'),
+      answerer: await signJWT(`askg-answerer-${i}-id`, `askg-answerer-${who}`, 'Answerer', 'user'),
+      bystander: await signJWT(`askg-bystander-${i}-id`, `askg-bystander-${who}`, 'Bystander', 'user'),
     };
   }
   // The document viewer: who reads the files and who posts them, in each browser, with uploads of their own.
