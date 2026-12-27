@@ -161,7 +161,7 @@ func (h *RESTHandler) handleCreateSession(w http.ResponseWriter, r *http.Request
 
 	var effectiveGroups []string
 	if pol := h.policy.Current(); pol != nil {
-		effectiveGroups = pol.EffectiveGroups(caller.ID, caller.Username, caller.Groups)
+		effectiveGroups = pol.EffectiveGroups(caller.Principal(), caller.Groups)
 	} else {
 		effectiveGroups = caller.Groups
 	}
@@ -207,7 +207,7 @@ func (h *RESTHandler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 
 	var effectiveGroups []string
 	if pol := h.policy.Current(); pol != nil {
-		effectiveGroups = pol.EffectiveGroups(caller.ID, caller.Username, caller.Groups)
+		effectiveGroups = pol.EffectiveGroups(caller.Principal(), caller.Groups)
 	} else {
 		effectiveGroups = caller.Groups
 	}

@@ -45,25 +45,25 @@ func isProtectedRole(store domain.Store, role string) (bool, error) {
 
 // isPrivilegedIdentity reports whether an identity has administrative rights:
 // from the bootstrap allowlist, from policy membership (which matches username
-// or subject, so it applies before any identity row exists), or from its
-// stored role.
-func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, subject, username, storedRole string) (bool, error) {
-	if boot.Matches(subject, username) {
+// or subject, so ident may be one that isn't stored yet), or from its stored
+// role.
+func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, ident *domain.Identity) (bool, error) {
+	if boot.MatchesStored(ident) {
 		return true, nil
 	}
 	if polRel != nil {
 		if pol := polRel.Current(); pol != nil {
-			for _, g := range pol.EffectiveGroups(subject, username, nil) {
+			for _, g := range pol.EffectiveGroups(targetPerson(*ident), nil) {
 				if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
 					return true, nil
 				}
 			}
-			if pol.IsAdmin(policy.Person{Subject: subject, Username: username}) {
+			if pol.IsAdmin(targetPerson(*ident)) {
 				return true, nil
 			}
 		}
 	}
-	return isProtectedRole(store, storedRole)
+	return isProtectedRole(store, ident.Role)
 }
 
 // ensureSuperAdminGroups gives a stored super admin the super_admin group.
@@ -117,8 +117,12 @@ func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins,
 		}
 	}
 
+	if target.External && newRole == domain.RoleSuperAdmin {
+		return http.StatusForbidden, errors.New("forbidden: an external user can't be a super_admin")
+	}
+
 	if target.Role == domain.RoleSuperAdmin && newRole != domain.RoleSuperAdmin {
-		if boot.Matches(target.AuthID, target.Username) {
+		if boot.MatchesStored(target) {
 			return http.StatusForbidden, errors.New("forbidden: cannot demote bootstrap super_admin")
 		}
 		count, err := store.CountIdentitiesByRole(domain.RoleSuperAdmin)
@@ -142,7 +146,7 @@ func validateTargetIdentityMutation(store domain.Store, boot *auth.BootstrapSupe
 	if actorRole == domain.RoleSuperAdmin {
 		return 0, nil
 	}
-	privileged, err := isPrivilegedIdentity(store, boot, polRel, target.AuthID, target.Username, target.Role)
+	privileged, err := isPrivilegedIdentity(store, boot, polRel, target)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
@@ -157,7 +161,7 @@ func validateIdentityDeactivation(store domain.Store, boot *auth.BootstrapSuperA
 		return status, err
 	}
 	if deactivate && target.Role == domain.RoleSuperAdmin {
-		if boot.Matches(target.AuthID, target.Username) {
+		if boot.MatchesStored(target) {
 			return http.StatusForbidden, errors.New("forbidden: cannot deactivate bootstrap super_admin")
 		}
 		if !target.IsDeactivated() {

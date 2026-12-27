@@ -34,14 +34,14 @@ func TestAutocompleteHidden(t *testing.T) {
 		{"", "service-flow", "agent", false},
 		{"", "kaz", "user", false},
 	} {
-		require.Equal(t, tt.want, pol.IsAutocompleteHidden(tt.subject, tt.username, tt.typ), "%+v", tt)
+		require.Equal(t, tt.want, pol.IsAutocompleteHidden(Person{Subject: tt.subject, Username: tt.username}, tt.typ), "%+v", tt)
 	}
 
 	users, err := Parse([]byte(`{"autocomplete": {"hide": ["type:user"]}}`))
 	require.NoError(t, err)
 	require.False(t, users.HideHandleHolders())
 	for typ, want := range map[string]bool{"user": true, "id-token": true, "": true, "agent": false, "service": false} {
-		require.Equal(t, want, users.IsAutocompleteHidden("", "x", typ), "type %q", typ)
+		require.Equal(t, want, users.IsAutocompleteHidden(Person{Subject: "", Username: "x"}, typ), "type %q", typ)
 	}
 }
 
@@ -54,7 +54,7 @@ func TestAutocompleteAbsent(t *testing.T) {
 	}
 	for _, pol := range policies {
 		require.False(t, pol.HideHandleHolders())
-		require.False(t, pol.IsAutocompleteHidden("", "x", "service"))
+		require.False(t, pol.IsAutocompleteHidden(Person{Subject: "", Username: "x"}, "service"))
 	}
 }
 

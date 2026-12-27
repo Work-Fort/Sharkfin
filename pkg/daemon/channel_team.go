@@ -48,7 +48,7 @@ func newChannelTeam(t *domain.Team) *sharkfinv1.ChannelTeam {
 // ownTeams returns the teams the caller is in, never nil.
 func ownTeams(dir *teams.Directory, caller auth.Identity) []*sharkfinv1.ChannelTeam {
 	out := []*sharkfinv1.ChannelTeam{}
-	for _, t := range dir.TeamsOf(caller.ID, caller.Username) {
+	for _, t := range dir.TeamsOf(caller.ID, callerPerson(caller).GrantName()) {
 		out = append(out, newChannelTeam(t))
 	}
 	return out
@@ -71,7 +71,7 @@ func newTeamView(dir *teams.Directory, polRel *policy.Reloader, caller auth.Iden
 // longer has it, or the caller may not see it.
 func (v teamView) team(id string) *sharkfinv1.ChannelTeam {
 	t := v.dir.TeamByID(id)
-	if t == nil || (!v.full && !t.HasMember(v.caller.Subject, v.caller.Username)) {
+	if t == nil || (!v.full && !t.HasMember(v.caller.Subject, v.caller.GrantName())) {
 		return nil
 	}
 	return newChannelTeam(t)

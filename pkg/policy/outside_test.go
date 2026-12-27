@@ -10,6 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// prefixed is an issuer that puts a prefix before usernames, unlike the default
+// and bare.
+var (
+	prefixed = OutsidePrefixes{Subject: "tester:", Username: "t-", Group: "tester:"}
+	bare     = OutsidePrefixes{Subject: "g:", Group: "gg:"}
+)
+
 func TestCheckOutsiders(t *testing.T) {
 	a := OutsidePrefixes{Subject: "a:", Username: "a-", Group: "ag:"}
 	b := OutsidePrefixes{Subject: "b:", Username: "b-", Group: "bg:"}
@@ -18,10 +25,17 @@ func TestCheckOutsiders(t *testing.T) {
 		outside []OutsidePrefixes
 		refused bool
 	}{
-		{"t-ann", nil, true},
-		{"t-*", nil, true},
-		{"t-a*", nil, true},
-		{"t*", nil, true},
+		{"t-ann", nil, false},
+		{"t*", nil, false},
+		{"t-ann", []OutsidePrefixes{prefixed}, true},
+		{"t-*", []OutsidePrefixes{prefixed}, true},
+		{"t-a*", []OutsidePrefixes{prefixed}, true},
+		{"t*", []OutsidePrefixes{prefixed}, true},
+		{"tim*", []OutsidePrefixes{prefixed}, false},
+		{"tim", []OutsidePrefixes{bare}, false},
+		{"t*", []OutsidePrefixes{bare}, false},
+		{"g:1", []OutsidePrefixes{bare}, true},
+		{"group:gg:x", []OutsidePrefixes{bare}, true},
 		{"tim*", nil, false},
 		{"agent-*", nil, false},
 		{"tester:1", nil, true},
@@ -72,14 +86,14 @@ func TestReloader_IgnoresOutsiders(t *testing.T) {
 	}`)
 	path := filepath.Join(t.TempDir(), "policy.hujson")
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
-	file, err := NewReloader(t.Context(), path, 0)
+	file, err := NewReloader(t.Context(), path, 0, prefixed)
 	require.NoError(t, err)
 	defer file.Close()
 	pol, err := Parse(raw)
 	require.NoError(t, err)
 
-	ann := Person{Subject: "tester:1", Username: "t-ann", TokenGroups: []string{"tester:beta"}}
-	for name, rel := range map[string]*Reloader{"file": file, "db": NewDynamicReloader(pol, raw)} {
+	ann := Person{Subject: "tester:1", Username: "t-ann", External: true, TokenGroups: []string{"tester:beta"}}
+	for name, rel := range map[string]*Reloader{"file": file, "db": NewDynamicReloader(pol, raw, prefixed)} {
 		t.Run(name, func(t *testing.T) {
 			rel.SetTeams(rosterTeams{})
 			got := rel.Current()
@@ -96,7 +110,7 @@ func TestReloader_IgnoresOutsiders(t *testing.T) {
 	}
 	require.Equal(t, []string{"t-ann", "tim"}, pol.Channels[0].Read, "the caller's policy is untouched")
 
-	wide := parsePeople(t, `{"dms": [{"from": ["t-ann"], "to": ["*"]}], "directory": {"read": ["group:tester:beta"]}}`)
+	wide := parsePeople(t, `{"dms": [{"from": ["tester:1"], "to": ["*"]}], "directory": {"read": ["group:tester:beta"]}}`)
 	got := NewDynamicReloader(wide, nil).Current()
 	require.True(t, got.CanMessage(ann, user("tim")))
 	require.True(t, got.CanReadDirectory(ann))
@@ -105,6 +119,7 @@ func TestReloader_IgnoresOutsiders(t *testing.T) {
 // Group members and patterns that take in outside users give them neither the
 // group nor a grant of their own. Everyone else keeps the group.
 func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
+	// Not marked external, so only the removal of the entries keeps ann out.
 	ann := Person{Subject: "tester:1", Username: "t-ann"}
 	for _, entry := range []string{"t-ann", "tester:1", "t-*", "t*"} {
 		for section, doc := range map[string]string{
@@ -113,8 +128,8 @@ func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
 		} {
 			t.Run(section+" "+entry, func(t *testing.T) {
 				pol := parsePeople(t, doc)
-				got := NewDynamicReloader(pol, []byte(doc)).Current()
-				require.Empty(t, got.EffectiveGroups(ann.Subject, ann.Username, nil))
+				got := NewDynamicReloader(pol, []byte(doc), prefixed).Current()
+				require.Empty(t, got.EffectiveGroups(ann, nil))
 				require.Equal(t, "user", got.ResolvedRole(Person{Subject: ann.Subject, Username: ann.Username}, "user"))
 				require.False(t, got.CanChannel(Person{Subject: ann.Subject, Username: ann.Username}, "x", "read"))
 				require.False(t, got.CanMessage(ann, user("tim")))
@@ -129,7 +144,7 @@ func TestReloader_IgnoresOutsidersInGroupsAndPatterns(t *testing.T) {
 	}
 
 	// A group left without members stays an empty list for API clients.
-	got := NewDynamicReloader(parsePeople(t, `{"groups": {"beta": ["t-ann"]}}`), nil).Current()
+	got := NewDynamicReloader(parsePeople(t, `{"groups": {"beta": ["t-ann"]}}`), nil, prefixed).Current()
 	require.Equal(t, map[string][]string{"beta": {}}, got.Groups)
 }
 
@@ -167,11 +182,11 @@ func TestReloader_DropsGroupsNamedForOutsiders(t *testing.T) {
 	pol := parsePeople(t, doc)
 	got := NewDynamicReloader(pol, []byte(doc)).Current()
 
-	ann := Person{Subject: "tester:1", Username: "t-ann", TokenGroups: []string{"tester:beta"}}
+	ann := Person{Subject: "tester:1", Username: "t-ann", External: true, TokenGroups: []string{"tester:beta"}}
 	require.False(t, got.CanMessage(ann, user("tim")))
 	require.False(t, got.CanReadDirectory(ann))
 	require.Equal(t, map[string][]string{"staff": {"nia"}}, got.Groups)
 	require.True(t, got.CanReadDirectory(user("nia")))
-	require.Empty(t, got.EffectiveGroups("", "tim", nil), "members lose the group too")
+	require.Empty(t, got.EffectiveGroups(user("tim"), nil), "members lose the group too")
 	require.Equal(t, parsePeople(t, doc), pol, "the caller's policy is untouched")
 }

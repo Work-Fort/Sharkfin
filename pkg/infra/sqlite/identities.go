@@ -16,8 +16,18 @@ const maxUpsertAttempts = 5
 // except between the key and the certificate of the same agent; any other
 // clash returns domain.ErrIdentityConflict and changes nothing.
 func (s *Store) UpsertIdentity(authID, username, displayName, identityType, role string) (*domain.Identity, error) {
+	return s.upsertIdentity(authID, username, displayName, identityType, role, false)
+}
+
+// UpsertExternalIdentity is UpsertIdentity for a caller of an additional OIDC
+// issuer. The first identity becomes admin only when it isn't external.
+func (s *Store) UpsertExternalIdentity(authID, username, displayName, identityType, role string) (*domain.Identity, error) {
+	return s.upsertIdentity(authID, username, displayName, identityType, role, true)
+}
+
+func (s *Store) upsertIdentity(authID, username, displayName, identityType, role string, external bool) (*domain.Identity, error) {
 	for range maxUpsertAttempts {
-		id, err := s.tryUpsertIdentity(authID, username, displayName, identityType, role)
+		id, err := s.tryUpsertIdentity(authID, username, displayName, identityType, role, external)
 		if err != nil {
 			return nil, err
 		}
@@ -29,7 +39,7 @@ func (s *Store) UpsertIdentity(authID, username, displayName, identityType, role
 }
 
 // tryUpsertIdentity returns "" when a concurrent sign-in changed the row first.
-func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, role string) (string, error) {
+func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, role string, external bool) (string, error) {
 	// otherAuthID also matches the row, for the key and certificate of one agent.
 	otherAuthID := domain.OtherAgentAuthID(authID, username)
 	if otherAuthID == "" {
@@ -57,9 +67,9 @@ func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, r
 	if existingID != "" {
 		res, err := s.db.Exec(`
 			UPDATE identities
-			SET auth_id = ?, username = ?, display_name = ?, type = ?
+			SET auth_id = ?, username = ?, display_name = ?, type = ?, external = ?
 			WHERE id = ? AND (auth_id = ? OR (auth_id = ? AND type <> 'user'))
-		`, authID, username, displayName, identityType, existingID, authID, otherAuthID)
+		`, authID, username, displayName, identityType, external, existingID, authID, otherAuthID)
 		if err != nil {
 			return "", fmt.Errorf("upsert identity update: %w", err)
 		}
@@ -73,7 +83,7 @@ func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, r
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM identities").Scan(&count); err != nil {
 		return "", fmt.Errorf("upsert identity count: %w", err)
 	}
-	if count == 0 {
+	if count == 0 && !external {
 		role = "admin"
 	} else if identityType == "service" && role != "admin" {
 		role = "bot"
@@ -83,9 +93,9 @@ func (s *Store) tryUpsertIdentity(authID, username, displayName, identityType, r
 		return "", err
 	}
 	res, err := s.db.Exec(`
-		INSERT INTO identities (id, auth_id, username, display_name, type, role)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
-	`, newID, authID, username, displayName, identityType, role)
+		INSERT INTO identities (id, auth_id, username, display_name, type, role, external)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+	`, newID, authID, username, displayName, identityType, role, external)
 	if err != nil {
 		return "", fmt.Errorf("upsert identity insert: %w", err)
 	}
@@ -140,7 +150,7 @@ func (s *Store) RebindIdentity(username, authID string) (string, error) {
 func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {
 	var i domain.Identity
 	var deactivatedAt sql.NullTime
-	if err := scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt, &deactivatedAt, &i.Metadata); err != nil {
+	if err := scan(&i.ID, &i.AuthID, &i.Username, &i.DisplayName, &i.Type, &i.Role, &i.CreatedAt, &deactivatedAt, &i.Metadata, &i.External); err != nil {
 		return domain.Identity{}, err
 	}
 	if deactivatedAt.Valid {
@@ -152,7 +162,7 @@ func scanIdentity(scan func(dest ...any) error) (domain.Identity, error) {
 
 func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
 	row := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities WHERE id = ?", id,
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata, external FROM identities WHERE id = ?", id,
 	)
 	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
@@ -166,7 +176,7 @@ func (s *Store) GetIdentityByID(id string) (*domain.Identity, error) {
 
 func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error) {
 	row := s.db.QueryRow(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities WHERE username = ?", username,
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata, external FROM identities WHERE username = ?", username,
 	)
 	i, err := scanIdentity(row.Scan)
 	if err == sql.ErrNoRows {
@@ -180,7 +190,7 @@ func (s *Store) GetIdentityByUsername(username string) (*domain.Identity, error)
 
 func (s *Store) ListIdentities() ([]domain.Identity, error) {
 	rows, err := s.db.Query(
-		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata FROM identities ORDER BY username",
+		"SELECT id, auth_id, username, display_name, type, role, created_at, deactivated_at, metadata, external FROM identities ORDER BY username",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)

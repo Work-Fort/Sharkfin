@@ -512,7 +512,7 @@ func (h *WSHandler) markAutocompleteHidden(users []userListEntry, identities []d
 	}
 	hidden := make(map[string]bool)
 	for _, i := range identities {
-		if pol.IsAutocompleteHidden(i.AuthID, i.Username, i.Type) {
+		if pol.IsAutocompleteHidden(targetPerson(i), i.Type) {
 			hidden[i.Username] = true
 		}
 	}
@@ -1338,7 +1338,7 @@ func (h *WSHandler) handleWSMentionGroupCreate(sendCh chan<- []byte, ref string,
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	if view.limited() {
+	if caller.External || view.limited() {
 		sendError(sendCh, ref, errGroupCreateDenied.Error())
 		return
 	}

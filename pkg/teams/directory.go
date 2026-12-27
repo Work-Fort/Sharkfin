@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -400,6 +402,28 @@ func (d *Directory) HandleTeams() []*domain.Team {
 		return nil
 	}
 	return cur.handles
+}
+
+// ReservesName reports whether an agent, a handle or the mention group of a team
+// has the name, ignoring case. It also consults an expired snapshot.
+func (d *Directory) ReservesName(name string) bool {
+	if d == nil || name == "" {
+		return false
+	}
+	cur := d.current.Load()
+	if cur == nil {
+		return false
+	}
+	for handle := range cur.byHandle {
+		if strings.EqualFold(handle, name) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(cur.snap.Teams, func(t domain.Team) bool {
+		return strings.EqualFold(domain.TeamGroupSlug(t.Slug), name) || slices.ContainsFunc(t.Members, func(m domain.TeamMember) bool {
+			return m.Kind == domain.TeamMemberAgent && (strings.EqualFold(m.Username, name) || strings.EqualFold(m.AgentID(), name))
+		})
+	})
 }
 
 // Teams returns every team in the snapshot, and false when the snapshot is not

@@ -60,13 +60,12 @@ func (p *policyPeople) under(pol *policy.Policy) *policyPeople {
 }
 
 func (p *policyPeople) subject(ident *domain.Identity) policy.Subject {
-	s := policy.Subject{Person: policy.Person{
-		Subject: ident.AuthID, Username: ident.Username, TokenGroups: p.groups[ident.ID], Granted: slices.Clone(p.scopes[ident.Username]),
-	}}
-	if p.h.bootstrap.Matches(ident.AuthID, ident.Username) {
+	s := policy.Subject{Person: targetPerson(*ident)}
+	s.TokenGroups, s.Granted = p.groups[ident.ID], slices.Clone(p.scopes[ident.Username])
+	if p.h.bootstrap.MatchesStored(ident) {
 		s.Granted = append(s.Granted, domain.RoleSuperAdmin)
 	}
-	if p.roles && (ident.Role == domain.RoleSuperAdmin || ident.Role == domain.RoleAdmin) {
+	if p.roles && ((ident.Role == domain.RoleSuperAdmin && !ident.External) || ident.Role == domain.RoleAdmin) {
 		s.Granted = append(s.Granted, ident.Role)
 	}
 	role := p.pol.ResolvedRole(s.Person, ident.Type)
@@ -85,8 +84,8 @@ func (p *policyPeople) Subject(name string) policy.Subject {
 	if ident := p.idents[name]; ident != nil {
 		return p.subject(ident)
 	}
-	s := policy.Subject{Person: policy.Person{Subject: name, Username: name}}
-	if p.h.bootstrap.Matches(name, name) {
+	s := policy.Subject{Person: policy.Person{Subject: name, Username: name, External: p.h.actors.external.Has(name)}}
+	if !s.External && p.h.bootstrap.Matches(name, name) {
 		s.Granted = []string{domain.RoleSuperAdmin}
 	}
 	return s
@@ -326,8 +325,9 @@ func (h *RESTHandler) delegatedContext(people *policyPeople, before, after *poli
 	admins := map[string]bool{}
 	for i := range people.list {
 		ident := &people.list[i]
-		who := policy.Person{Subject: ident.AuthID, Username: ident.Username, TokenGroups: people.groups[ident.ID], Granted: people.scopes[ident.Username]}
-		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, ident.AuthID, ident.Username, ident.Role)
+		who := targetPerson(*ident)
+		who.TokenGroups, who.Granted = people.groups[ident.ID], people.scopes[ident.Username]
+		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, ident)
 		if err != nil {
 			return ctx, err
 		}

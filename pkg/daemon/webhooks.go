@@ -315,7 +315,7 @@ func (ws *WebhookSubscriber) fire(hook domain.IdentityWebhook, bodies *webhookBo
 		log.Warn("webhook: skipped, owner lookup failed", "webhook_id", hook.ID, "identity_id", hook.IdentityID, "err", err)
 		return
 	}
-	if ws.external.Has(owner.AuthID) {
+	if owner.External || ws.external.Has(owner.AuthID) {
 		log.Warn("webhook: skipped, owner is external", "webhook_id", hook.ID, "identity_id", hook.IdentityID, "username", owner.Username)
 		return
 	}

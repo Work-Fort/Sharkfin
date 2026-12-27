@@ -39,6 +39,32 @@ func newDirectory(t *testing.T, store domain.Store, hive *teamstest.Hive) *teams
 	return d
 }
 
+func TestDirectory_ReservesName(t *testing.T) {
+	store, hive := openStore(t), teamstest.New(t)
+	hive.SetTeams(domain.Team{
+		ID: "t1", Slug: "king", SharkfinHandle: "true-king",
+		Members: []domain.TeamMember{
+			{Kind: "agent", Principal: "mtls:king-id", Username: "true-king-lead"},
+			{Kind: "user", Principal: "sub-1", Username: "kaz"},
+		},
+	})
+	d := newDirectory(t, store, hive)
+	require.False(t, d.ReservesName("true-king"), "nothing known yet")
+	require.NoError(t, d.Poll(t.Context()))
+	for _, name := range []string{"true-king", "True-King", "true-king-lead", "TRUE-KING-LEAD", "king-id", "king-team"} {
+		require.True(t, d.ReservesName(name), name)
+	}
+	for _, name := range []string{"", "king", "kaz", "kevin"} {
+		require.False(t, d.ReservesName(name), name)
+	}
+	require.False(t, (*teams.Directory)(nil).ReservesName("true-king"))
+
+	// An external account with an agent's username is no member of its team.
+	team := d.TeamByID("t1")
+	idents := []domain.Identity{{AuthID: "tester:1", Username: "true-king-lead", External: true}, {AuthID: "sub-1", Username: "kaz"}}
+	require.Equal(t, []string{"kaz"}, team.MemberUsernames(idents))
+}
+
 func TestDirectory_PollMatchAndNotModified(t *testing.T) {
 	store, hive := openStore(t), teamstest.New(t)
 	hive.SetTeams(core)

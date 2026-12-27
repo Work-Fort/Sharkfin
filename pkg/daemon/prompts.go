@@ -403,7 +403,7 @@ var resolveSourceRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // others: stored super admins, prompts.resolvers when a policy is loaded,
 // otherwise manage_roles holders.
 func (p *promptService) canResolvePrompt(caller auth.Identity, identity *domain.Identity) bool {
-	if auth.IsStoredSuperAdmin(p.store, caller.ID, identity.Username) {
+	if auth.IsStoredSuperAdmin(p.store, caller, identity.Username) {
 		return true
 	}
 	if pol := p.policy.Current(); pol != nil {

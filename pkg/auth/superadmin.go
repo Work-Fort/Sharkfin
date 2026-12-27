@@ -99,8 +99,12 @@ func (b *BootstrapSuperAdmins) Matches(subject, username string) bool {
 	return false
 }
 
-// MatchesIdentity reports whether caller or local matches the bootstrap allowlist.
+// MatchesIdentity reports whether caller or local, which may be nil, matches the
+// bootstrap allowlist. An external caller or identity never does.
 func (b *BootstrapSuperAdmins) MatchesIdentity(caller Identity, local *domain.Identity) bool {
+	if caller.External || (local != nil && local.External) {
+		return false
+	}
 	if b.Matches(caller.ID, caller.Username) {
 		return true
 	}
@@ -110,15 +114,35 @@ func (b *BootstrapSuperAdmins) MatchesIdentity(caller Identity, local *domain.Id
 	return false
 }
 
+// MatchesStored reports whether a stored identity matches the bootstrap
+// allowlist. An external one never does.
+func (b *BootstrapSuperAdmins) MatchesStored(ident *domain.Identity) bool {
+	return !ident.External && b.Matches(ident.AuthID, ident.Username)
+}
+
+// reservesName reports whether the allowlist has the username, ignoring case.
+func (b *BootstrapSuperAdmins) reservesName(username string) bool {
+	if b == nil {
+		return false
+	}
+	for name := range b.usernames {
+		if strings.EqualFold(name, username) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsStoredSuperAdmin reports whether an existing stored identity matching
-// subject (or unlinked legacy username) currently holds the super_admin role.
-func IsStoredSuperAdmin(store domain.Store, subject, username string) bool {
-	if store == nil || username == "" {
+// caller (or unlinked legacy username) currently holds the super_admin role. It
+// never does for an external caller or identity.
+func IsStoredSuperAdmin(store domain.Store, caller Identity, username string) bool {
+	if store == nil || username == "" || caller.External {
 		return false
 	}
 	ident, err := store.GetIdentityByUsername(username)
-	if err != nil || ident == nil || ident.Role != domain.RoleSuperAdmin {
+	if err != nil || ident == nil || ident.External || ident.Role != domain.RoleSuperAdmin {
 		return false
 	}
-	return ident.AuthID == "" || (subject != "" && ident.AuthID == subject)
+	return ident.AuthID == "" || (caller.ID != "" && ident.AuthID == caller.ID)
 }

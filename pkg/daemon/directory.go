@@ -33,7 +33,7 @@ func callerPerson(caller auth.Identity) policy.Person {
 }
 
 func targetPerson(i domain.Identity) policy.Person {
-	return policy.Person{Subject: i.AuthID, Username: i.Username}
+	return policy.Person{Subject: i.AuthID, Username: i.Username, External: i.External}
 }
 
 func newDirectoryView(store domain.Store, polRel *policy.Reloader, caller auth.Identity, identityID string) (*directoryView, error) {
@@ -363,7 +363,7 @@ func refuseWithoutPolicy(store domain.Store, polRel *policy.Reloader, boot *auth
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if polRel.Current().DeniesAll() {
 			caller, ok := auth.IdentityFromContext(r.Context())
-			if !ok || (!boot.Matches(caller.ID, caller.Username) && !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username)) {
+			if !ok || (!boot.MatchesIdentity(caller, nil) && !auth.IsStoredSuperAdmin(store, caller, caller.Username)) {
 				http.Error(w, errForbidden.Error(), http.StatusForbidden)
 				return
 			}

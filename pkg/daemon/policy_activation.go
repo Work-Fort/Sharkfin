@@ -205,8 +205,8 @@ func (c *rightsComparison) add(right string, before, after bool) {
 func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Channel) error {
 	super := c.role == domain.RoleSuperAdmin
 	wasSuper := super || c.old.IsSuperAdmin(c.was.Person)
-	c.add("sign in", super || c.old.HasAnyAccess(c.was.Person) || c.h.bootstrap.Matches(ident.AuthID, ident.Username),
-		c.new.HasAnyAccess(c.is.Person) || c.h.bootstrap.Matches(ident.AuthID, ident.Username))
+	c.add("sign in", super || c.old.HasAnyAccess(c.was.Person) || c.h.bootstrap.MatchesStored(ident),
+		c.new.HasAnyAccess(c.is.Person) || c.h.bootstrap.MatchesStored(ident))
 	if super && !c.new.IsSuperAdmin(c.is.Person) {
 		c.databaseOnly = append(c.databaseOnly, domain.RoleSuperAdmin)
 	}

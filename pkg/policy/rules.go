@@ -296,7 +296,7 @@ func (p *Policy) matchedPrincipal(entries []string, s Subject, groups map[string
 			}
 			continue
 		}
-		if p.matchesPrincipal([]string{entry}, s.Subject, s.Username, groups) {
+		if p.matchesPrincipal([]string{entry}, s.Person, groups) {
 			return entry
 		}
 	}

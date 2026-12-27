@@ -174,7 +174,7 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 		if trimmedTests[0] == '[' {
 			testPayload = fmt.Appendf(nil, `{"tests":%s}`, trimmedTests)
 		}
-		results, err := policy.RunTests(pol, testPayload)
+		results, err := h.policy.RunTests(pol, testPayload)
 		if err != nil {
 			writeInvalidPolicy(w, err.Error())
 			return

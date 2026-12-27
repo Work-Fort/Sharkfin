@@ -109,16 +109,16 @@ func TestCanTriggerWakeFailsClosed(t *testing.T) {
 
 func TestCanWakeTarget(t *testing.T) {
 	var nilPol *Policy
-	require.False(t, nilPol.CanWakeTarget("s", "u", "agent"))
+	require.False(t, nilPol.CanWakeTarget(Person{Subject: "s", Username: "u"}, "agent"))
 
 	noWake, err := Parse([]byte(`{}`))
 	require.NoError(t, err)
-	require.False(t, noWake.CanWakeTarget("s", "u", "agent"))
+	require.False(t, noWake.CanWakeTarget(Person{Subject: "s", Username: "u"}, "agent"))
 
 	all, err := Parse([]byte(`{"wake": {"callers": ["kazw"]}}`))
 	require.NoError(t, err)
-	require.True(t, all.CanWakeTarget("s", "u", "user"))
-	require.True(t, all.CanWakeTarget("s", "u", "agent"))
+	require.True(t, all.CanWakeTarget(Person{Subject: "s", Username: "u"}, "user"))
+	require.True(t, all.CanWakeTarget(Person{Subject: "s", Username: "u"}, "agent"))
 
 	agents, err := Parse([]byte(`{
 		"groups": {"pinned": ["kazw"]},
@@ -126,23 +126,23 @@ func TestCanWakeTarget(t *testing.T) {
 	}`))
 	require.NoError(t, err)
 	agents = agents.WithTeams(fakeTeams{"t": "teamie"})
-	require.True(t, agents.CanWakeTarget("", "a", "agent"))
-	require.False(t, agents.CanWakeTarget("", "u", "user"))
-	require.False(t, agents.CanWakeTarget("", "u", "id-token"))
-	require.True(t, agents.CanWakeTarget("", "bot-1", "service"))
-	require.True(t, agents.CanWakeTarget("", "kazw", "user"))
-	require.True(t, agents.CanWakeTarget("", "teamie", "user"))
-	require.True(t, agents.CanWakeTarget("svc-sub", "x", "service"))
+	require.True(t, agents.CanWakeTarget(Person{Subject: "", Username: "a"}, "agent"))
+	require.False(t, agents.CanWakeTarget(Person{Subject: "", Username: "u"}, "user"))
+	require.False(t, agents.CanWakeTarget(Person{Subject: "", Username: "u"}, "id-token"))
+	require.True(t, agents.CanWakeTarget(Person{Subject: "", Username: "bot-1"}, "service"))
+	require.True(t, agents.CanWakeTarget(Person{Subject: "", Username: "kazw"}, "user"))
+	require.True(t, agents.CanWakeTarget(Person{Subject: "", Username: "teamie"}, "user"))
+	require.True(t, agents.CanWakeTarget(Person{Subject: "svc-sub", Username: "x"}, "service"))
 
 	users, err := Parse([]byte(`{"wake": {"callers": ["kazw"], "targets": ["type:user", "type:service"]}}`))
 	require.NoError(t, err)
-	require.True(t, users.CanWakeTarget("", "u", "id-token"), "id-token is a user")
-	require.True(t, users.CanWakeTarget("", "b", "bot"), "bot is a service")
-	require.False(t, users.CanWakeTarget("", "a", "agent"))
+	require.True(t, users.CanWakeTarget(Person{Subject: "", Username: "u"}, "id-token"), "id-token is a user")
+	require.True(t, users.CanWakeTarget(Person{Subject: "", Username: "b"}, "bot"), "bot is a service")
+	require.False(t, users.CanWakeTarget(Person{Subject: "", Username: "a"}, "agent"))
 
 	star, err := Parse([]byte(`{"wake": {"callers": ["kazw"], "targets": ["*"]}}`))
 	require.NoError(t, err)
-	require.True(t, star.CanWakeTarget("", "anyone", "agent"))
+	require.True(t, star.CanWakeTarget(Person{Subject: "", Username: "anyone"}, "agent"))
 }
 
 func TestRunTestsWakeActions(t *testing.T) {

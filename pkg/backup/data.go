@@ -75,6 +75,8 @@ type BackupUser struct {
 	Type     string `json:"type"`
 	// AuthID links the identity to its sign-in. Older backups lack it.
 	AuthID string `json:"auth_id,omitempty"`
+	// External marks an account of an additional OIDC issuer.
+	External bool `json:"external,omitempty"`
 }
 
 // BackupChannel represents a non-DM channel in the backup.

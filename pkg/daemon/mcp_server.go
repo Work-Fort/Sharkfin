@@ -1098,7 +1098,7 @@ func (s *SharkfinMCP) handleMentionGroupCreate(ctx context.Context, req mcp.Call
 	if err != nil {
 		return nil, err
 	}
-	if view.limited() {
+	if callerFromCtx(ctx).External || view.limited() {
 		return mcp.NewToolResultError(errGroupCreateDenied.Error()), nil
 	}
 	slug := req.GetString("slug", "")

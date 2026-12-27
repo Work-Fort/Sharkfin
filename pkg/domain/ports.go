@@ -37,6 +37,10 @@ type IdentityStore interface {
 	// ErrIdentityConflict, changing nothing, when username belongs to an
 	// identity that does not allow this sign-in (see Identity.AllowsSignIn).
 	UpsertIdentity(authID, username, displayName, identityType, role string) (*Identity, error)
+	// UpsertExternalIdentity is UpsertIdentity for a caller of an additional
+	// OIDC issuer. It marks the identity external, which UpsertIdentity undoes,
+	// and creates it with exactly the given role, even as the first one.
+	UpsertExternalIdentity(authID, username, displayName, identityType, role string) (*Identity, error)
 	// RebindIdentity links an identity to a new auth ID and returns the old
 	// one. It is for admin use only, never for a sign-in.
 	RebindIdentity(username, authID string) (string, error)

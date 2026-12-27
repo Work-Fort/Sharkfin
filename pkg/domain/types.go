@@ -238,6 +238,18 @@ type Identity struct {
 	CreatedAt     time.Time
 	DeactivatedAt *time.Time
 	Metadata      *string // Self-published IdentityMetadata JSON, nil when unset
+	// External marks an account of an additional OIDC issuer. That issuer picks
+	// its username, which therefore never gives it any right.
+	External bool
+}
+
+// GrantName returns the username as far as it can give the identity any right:
+// empty for external accounts.
+func (i *Identity) GrantName() string {
+	if i.External {
+		return ""
+	}
+	return i.Username
 }
 
 // IsDeactivated reports whether the identity has been deactivated by an admin.

@@ -23,6 +23,7 @@ func TestIssuersThatCouldBeConfusedAreRefused(t *testing.T) {
 	primary := OIDCConfig{Issuer: "https://id.example", CacheFile: "primary.json", RedirectURL: "https://chat.example/auth/callback"}
 	require.NoError(t, checkIssuers([]OIDCConfig{primary}))
 	require.NoError(t, checkIssuers([]OIDCConfig{primary, tester(nil)}))
+	require.NoError(t, checkIssuers([]OIDCConfig{primary, tester(func(c *OIDCConfig) { c.Namespace.UsernamePrefix = "" })}))
 
 	for want, change := range map[string]func(*OIDCConfig){
 		"configured twice":         func(c *OIDCConfig) { c.Issuer = "https://id.example/" },
@@ -30,7 +31,7 @@ func TestIssuersThatCouldBeConfusedAreRefused(t *testing.T) {
 		"no namespace":             func(c *OIDCConfig) { c.Namespace = nil },
 		"principal prefix \"\"":    func(c *OIDCConfig) { c.Namespace.PrincipalPrefix = "" },
 		"principal prefix \"key:":  func(c *OIDCConfig) { c.Namespace.PrincipalPrefix = "key:" },
-		"username prefix":          func(c *OIDCConfig) { c.Namespace.UsernamePrefix = "" },
+		"username prefix":          func(c *OIDCConfig) { c.Namespace.UsernamePrefix = "t." },
 		"group prefix \"super_\"":  func(c *OIDCConfig) { c.Namespace.GroupPrefix = "super_" },
 		"client ID or audiences":   func(c *OIDCConfig) { c.ClientID = "" },
 		"no hosts":                 func(c *OIDCConfig) { c.Hosts = nil },
@@ -158,7 +159,7 @@ func TestLoadIssuersFile(t *testing.T) {
 	require.Equal(t, "https://testers.example", got[0].Issuer)
 	require.Equal(t, "s3cret", got[0].ClientSecret)
 	require.Equal(t, []string{"chat.example"}, got[0].Hosts)
-	require.Equal(t, &Namespace{PrincipalPrefix: "tester:", UsernamePrefix: "t-", GroupPrefix: "tester:"}, got[0].Namespace)
+	require.Equal(t, &Namespace{PrincipalPrefix: "tester:", GroupPrefix: "tester:"}, got[0].Namespace)
 	require.Equal(t, dir, filepath.Dir(got[0].CacheFile))
 	require.NotEqual(t, "oidc-cache.json", filepath.Base(got[0].CacheFile))
 	require.Equal(t, "/b.json", got[1].CacheFile)

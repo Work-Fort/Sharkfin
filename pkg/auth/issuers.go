@@ -17,10 +17,11 @@ import (
 )
 
 // Namespace holds the prefixes that keep an additional issuer's callers from
-// taking an internal subject, username or group.
+// taking an internal subject or group. Usernames need none: Identity.External
+// keeps them from giving any right, and CheckSignIn refuses those in use.
 type Namespace struct {
 	PrincipalPrefix string // before the subject, e.g. "tester:"
-	UsernamePrefix  string // before the username, e.g. "t-"
+	UsernamePrefix  string // before the username, e.g. "ext-"; may be empty
 	GroupPrefix     string // before each group, e.g. "tester:"
 }
 
@@ -61,7 +62,7 @@ func (n *Namespace) validate() error {
 	if domain.IsReservedAuthID(n.PrincipalPrefix) {
 		return fmt.Errorf("principal prefix %q is reserved", n.PrincipalPrefix)
 	}
-	if !usernamePrefixRe.MatchString(n.UsernamePrefix) {
+	if n.UsernamePrefix != "" && !usernamePrefixRe.MatchString(n.UsernamePrefix) {
 		return fmt.Errorf("username prefix %q must consist of letters, digits, \"-\" and \"_\"", n.UsernamePrefix)
 	}
 	return nil

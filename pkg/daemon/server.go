@@ -255,6 +255,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler := NewPresenceHandler(cfg.PongTimeout)
 	presenceHandler.SetStore(cfg.Store)
 	presenceHandler.SetHub(hub)
+	presenceHandler.SetReservedNames(polReloader, cfg.BootstrapSuperAdmins)
 
 	if cfg.Bus != nil {
 		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics, external)

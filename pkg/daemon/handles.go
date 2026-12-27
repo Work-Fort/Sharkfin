@@ -82,7 +82,7 @@ func (s *handleService) isAdmin(caller auth.Identity, username string) bool {
 	if pol := s.currentPolicy(); pol != nil && pol.IsSuperAdmin(caller.Principal()) {
 		return true
 	}
-	if auth.IsStoredSuperAdmin(s.store, caller.ID, username) {
+	if auth.IsStoredSuperAdmin(s.store, caller, username) {
 		return true
 	}
 	ok, err := authorizer{s.store, s.policy}.Has(username, "manage_roles")
@@ -107,8 +107,12 @@ func validateHandleSlug(slug string) error {
 }
 
 // Claim makes the caller the holder of slug (creating the exclusive handle on
-// first claim). Re-claiming a held handle is a silent no-op.
+// first claim). Re-claiming a held handle is a silent no-op. External callers
+// may not claim any.
 func (s *handleService) Claim(caller auth.Identity, ident *domain.Identity, slug string) (*HandleChange, error) {
+	if caller.External || ident.External {
+		return nil, errHandleClaimDenied
+	}
 	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
 	if err := validateHandleSlug(slug); err != nil {
 		return nil, err
@@ -246,7 +250,7 @@ func (s *handleService) view(g domain.MentionGroup) *sharkfinv1.Handle {
 func (s *handleService) visible(v *directoryView, g domain.MentionGroup) (domain.MentionGroup, bool) {
 	out, ok := v.group(g)
 	if !ok && len(g.Members) == 0 {
-		ok = s.teams.HandleVisibleTo(g.Slug, v.caller.Subject, v.caller.Username)
+		ok = s.teams.HandleVisibleTo(g.Slug, v.caller.Subject, v.caller.GrantName())
 	}
 	return out, ok
 }

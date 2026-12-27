@@ -31,19 +31,20 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 		return auth.Identity{}, nil, errUnauthorized
 	}
 
-	// Everything below trusts the username, so refuse a clash first.
-	if err := auth.CheckSignIn(store, caller); err != nil {
-		return auth.Identity{}, nil, err
-	}
-
 	var boot *auth.BootstrapSuperAdmins
 	if len(bootstrap) > 0 {
 		boot = bootstrap[0]
 	}
-	isBootstrapSuper := boot.Matches(caller.ID, caller.Username)
+
+	// Everything below trusts the username, so refuse a clash first.
+	if err := auth.CheckSignIn(store, caller, polRel, boot); err != nil {
+		return auth.Identity{}, nil, err
+	}
+
+	isBootstrapSuper := boot.MatchesIdentity(caller, nil)
 
 	pol := polRel.Current()
-	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.Principal()) && (polRel.Unified() || !auth.IsStoredSuperAdmin(store, caller.ID, caller.Username)) {
+	if pol != nil && !isBootstrapSuper && !pol.HasAnyAccess(caller.Principal()) && (polRel.Unified() || !auth.IsStoredSuperAdmin(store, caller, caller.Username)) {
 		return auth.Identity{}, nil, errForbidden
 	}
 

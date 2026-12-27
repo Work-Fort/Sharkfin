@@ -190,7 +190,7 @@ func (c *provisionCall) fortReaders(name string, planned []string, who map[strin
 	reads := func(p policy.Person) bool { return pol == nil || pol.CanChannelAccess(p, "", name, true, "read") }
 	for i := range c.people.list {
 		ident := &c.people.list[i]
-		if ident.IsDeactivated() || c.h.actors.external.Has(ident.AuthID) {
+		if ident.IsDeactivated() || ident.External || c.h.actors.external.Has(ident.AuthID) {
 			continue
 		}
 		p := c.people.subject(ident).Person

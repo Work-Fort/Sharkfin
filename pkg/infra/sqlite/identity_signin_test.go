@@ -18,3 +18,5 @@ func openIdentityStore(t *testing.T) domain.Store {
 }
 
 func TestIdentitySignIn(t *testing.T) { storetest.IdentitySignIn(t, openIdentityStore) }
+
+func TestExternalIdentity(t *testing.T) { storetest.ExternalIdentity(t, openIdentityStore) }

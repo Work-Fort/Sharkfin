@@ -179,6 +179,9 @@ func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywh
 }
 
 func (p *Policy) handleSources(s Subject, handle string, anywhere bool) []*policyv1.GrantSource {
+	if s.External {
+		return nil
+	}
 	c := FindCapability(CapHandleClaim)
 	var out []*policyv1.GrantSource
 	claims := func(r HandleRule) string {
@@ -236,7 +239,7 @@ func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []
 			if to != "" {
 				target = res.Subject(to)
 			}
-			if anywhere || (to == "" && entry == "*") || (to != "" && p.matchedPrincipal([]string{entry}, target, p.protectedGroups(Person{Subject: target.Subject, Username: target.Username}), false) != "") {
+			if anywhere || (to == "" && entry == "*") || (to != "" && p.matchedPrincipal([]string{entry}, target, p.protectedGroups(target.identity()), false) != "") {
 				out = append(out, ruleSource(fmt.Sprintf("%s/%d", sectionDMs, i), who, c, map[string]string{ScopeTo: entry}))
 			}
 		}

@@ -68,5 +68,5 @@ func (p *Policy) CanResolvePrompt(caller Person) bool {
 	if p.Prompts == nil || len(p.Prompts.Resolvers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Prompts.Resolvers, caller.Subject, caller.Username, p.protectedGroups(caller))
+	return p.matchesPrincipal(p.Prompts.Resolvers, caller, p.protectedGroups(caller))
 }
