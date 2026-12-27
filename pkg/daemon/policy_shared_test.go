@@ -582,6 +582,8 @@ func TestPolicyPreviewComparesEveryPermission(t *testing.T) {
 		c := policy.FindCapability(p)
 		require.NotNil(t, c, p)
 		switch {
+		case c.Default: // no rule names it, so everyone keeps it
+			require.False(t, hasDifference(r, "bob", c.Name+" ("), p)
 		case policy.InOtherSection(c.Name), c.Name == policy.CapMessageSend, c.Name == policy.CapChannelRead, c.Name == policy.CapChannelCreate:
 			require.False(t, hasDifference(r, "bob", c.Name+" ("), p)
 		case c.Name == policy.CapChannelRename:

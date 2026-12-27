@@ -953,6 +953,10 @@ func (s *SharkfinMCP) handleCreateRole(ctx context.Context, req mcp.CallToolRequ
 	if err := s.store.CreateRole(name); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	// Custom emojis are for everyone unless someone takes them away.
+	if err := s.store.GrantPermission(name, "emoji:use"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	return mcp.NewToolResultText(fmt.Sprintf("created role %s", name)), nil
 }
 
