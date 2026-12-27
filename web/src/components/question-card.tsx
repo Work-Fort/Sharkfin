@@ -35,7 +35,7 @@ import {
   type AnswerOutcome,
   type QuestionMediaKind,
 } from '../lib/question';
-import { QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, type RefreshLink, type ViewerSender } from './attachments';
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
@@ -286,9 +286,9 @@ export function QuestionCard(props: QuestionCardProps) {
    * The controls below a picture or video in the open gallery (inside its `<void-*-caption>`, which Voidable moves into
    * the viewer): Select for one answer, a toggle and Submit (N) for several, and once answered a locked badge. A video
    * that takes a note has its field above them, and one bar of buttons: the note's at the start, the answer's at the end.
-   * Answering keeps the gallery open; the card itself is rebuilt when it closes.
+   * On a phone the note and the rest of a long caption wait behind one more button. Answering keeps the gallery open; the card itself is rebuilt when it closes.
    */
-  function GalleryActions(p: { attachmentId: string }) {
+  function GalleryActions(p: { attachmentId: string; fold: CaptionFold }) {
     const option = () => galleryOption(p.attachmentId);
     // A video of a question that takes a note: the note is written beside it, as on the card.
     const noteHere = () => hasNote() && allowed() && !response() && kindOf(p.attachmentId) === 'video';
@@ -402,6 +402,15 @@ export function QuestionCard(props: QuestionCardProps) {
                     </Show>
                   )}
                 </Show>
+              </Show>
+              {/* Shown on a phone only (chat.css). */}
+              <Show when={(!response() && noteHere()) || p.fold.cut() || p.fold.open()}>
+                <void-button class="sf-gallery-fold" size="sm" aria-expanded={p.fold.open() ? 'true' : 'false'} onClick={p.fold.toggle}>
+                  <span class="sf-gallery-fold__label">{!response() && noteHere() ? otherLabel(props.prompt) : 'Details'}</span>
+                  <svg class="sf-gallery-fold__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 10L8 5.5l4.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </void-button>
               </Show>
             </div>
           </div>
@@ -522,7 +531,7 @@ export function QuestionCard(props: QuestionCardProps) {
           refreshLink={props.refreshLink}
           sender={props.sender}
           caption={caption}
-          actions={() => <GalleryActions attachmentId={id} />}
+          actions={(fold) => <GalleryActions attachmentId={id} fold={fold} />}
         />
       ),
       node,
@@ -546,7 +555,7 @@ export function QuestionCard(props: QuestionCardProps) {
           refreshLink={props.refreshLink}
           sender={props.sender}
           caption={description}
-          actions={() => <GalleryActions attachmentId={id} />}
+          actions={(fold) => <GalleryActions attachmentId={id} fold={fold} />}
         />
       ),
       node,
@@ -824,7 +833,7 @@ export function QuestionCard(props: QuestionCardProps) {
     // Back to the option it came from, once its button is enabled again.
     requestAnimationFrame(() => {
       if (held || !root.isConnected) return;
-      const back = was?.from?.isConnected ? was.from : openViewer()?.querySelector<HTMLElement>('.sf-gallery-actions void-button');
+      const back = was?.from?.isConnected ? was.from : openViewer()?.querySelector<HTMLElement>('.sf-gallery-bar__answer void-button');
       back?.focus({ preventScroll: true });
     });
   }

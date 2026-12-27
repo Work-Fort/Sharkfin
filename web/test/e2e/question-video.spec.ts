@@ -88,6 +88,13 @@ async function inViewport(page: Page, el: Locator, what: string): Promise<void> 
   expect(box.y + box.height, `${what} bottom`).toBeLessThanOrEqual(vp.height + 1);
 }
 
+/** On a phone the viewer's note waits behind a button (gallery-phone.spec.ts); a wide window shows it at once. */
+async function unfoldNote(page: Page): Promise<void> {
+  if (page.viewportSize()!.width > 640) return;
+  await lightbox(page).getByRole('button', { name: 'Notes', exact: true }).click();
+  await expect(lightbox(page).getByRole('textbox', { name: 'Notes' })).toBeVisible();
+}
+
 async function settled(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await new Promise(requestAnimationFrame);
@@ -740,6 +747,7 @@ test('the note row and the viewer controls fit a phone', async ({ page }) => {
   await shot(page, 'question-video-note-phone');
   await card(page).getByRole('button', { name: /Expand/ }).click();
   await expect(lightbox(page)).toBeVisible();
+  await unfoldNote(page);
   await settled(page);
   for (const el of [
     lightbox(page).getByRole('textbox', { name: 'Notes' }),
@@ -943,6 +951,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
 
     await card(page).getByRole('button', { name: /Expand/ }).click();
     await expect(lightbox(page)).toBeVisible();
+    await unfoldNote(page);
     await settled(page);
     const viewer = lightbox(page).getByRole('textbox', { name: 'Notes' });
     await expect.poll(async () => (await fieldState(viewer)).value).toBe(LONG_NOTE);
@@ -1054,6 +1063,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     await ready(card(page).locator('.sf-question__player void-player video'));
     await card(page).getByRole('button', { name: /Expand/ }).click();
     await expect(lightbox(page)).toBeVisible();
+    await unfoldNote(page);
     await settled(page);
     await shot(page, `viewer-controls-${name}`, true);
 
@@ -1093,6 +1103,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     await ready(card(page).locator('.sf-question__player void-player video'));
     await card(page).getByRole('button', { name: /Expand/ }).click();
     await expect(lightbox(page)).toBeVisible();
+    await unfoldNote(page);
     await setText(lightbox(page).getByRole('textbox', { name: 'Notes' }), 'note '.repeat(12000));
     await expect(lightbox(page).locator('[data-note-counter]')).toBeVisible();
     await settled(page);

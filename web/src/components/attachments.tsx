@@ -777,19 +777,30 @@ interface ImageProps extends FileProps {
   sender?: ViewerSender;
   caption?: string;
   /** Controls the viewer shows beside the caption (a question's Select and Submit): see {@link ViewerCaption}. */
-  actions?: () => JSX.Element;
+  actions?: ViewerActions;
   onDownload?: DownloadHandler;
 }
+
+/** What a phone shows of a caption with controls: one line, or everything (its whole text and the note). */
+export interface CaptionFold {
+  open: Accessor<boolean>;
+  /** The text is longer than what shows of it. */
+  cut: Accessor<boolean>;
+  toggle: () => void;
+}
+/** Controls beside a caption, given how it is folded on a phone. */
+export type ViewerActions = (fold: CaptionFold) => JSX.Element;
 
 /**
  * A caption's text, its Markdown formatted. All in one inline run, which the line clamp needs, and with nothing
  * interactive: a link or mention past the clamp would take focus unseen.
  */
-function CaptionText(props: { text?: string }) {
+function CaptionText(props: { text?: string; scrolls?: boolean; ref?: (el: HTMLElement) => void }) {
   const text = createMemo(() => props.text ?? '');
   const nodes = createMemo(() => flattenBlocks(parseMarkdown(text())));
   return (
-    <span class="sf-viewer-caption__text">
+    // Reachable by keyboard while it scrolls.
+    <span class="sf-viewer-caption__text" ref={(el) => props.ref?.(el)} tabindex={props.scrolls ? 0 : undefined}>
       <InlineNodes nodes={nodes()} renderText={inertRichText} inert />
     </span>
   );
@@ -798,17 +809,29 @@ function CaptionText(props: { text?: string }) {
 /**
  * What the viewer shows below a picture or video: its caption and, for a question's option, the controls that answer
  * from the gallery. Voidable moves the caption element itself into the open viewer and back, so the controls keep their
- * state and handlers while the gallery is browsed.
+ * state and handlers while the gallery is browsed. On a phone the caption is one line until it is unfolded
+ * (#voidable#1933); it folds again once its slide leaves the viewer.
  */
-function ViewerCaption(props: { caption?: string; actions?: () => JSX.Element }) {
-  const text = () => <CaptionText text={props.caption} />;
-  return props.actions ? (
-    <div class="sf-viewer-caption__row">
-      {text()}
-      {props.actions()}
+function ViewerCaption(props: { caption?: string; actions?: ViewerActions }) {
+  if (!props.actions) return <CaptionText text={props.caption} />;
+  const [open, setOpen] = createSignal(false);
+  const [cut, setCut] = createSignal(false);
+  let label: HTMLElement | undefined;
+  onSettled(() => {
+    if (!label || typeof ResizeObserver === 'undefined') return;
+    const el = label;
+    const observer = new ResizeObserver(() => {
+      if (el.getClientRects().length === 0) setOpen(false);
+      else setCut(el.scrollHeight > el.clientHeight + 1);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  return (
+    <div class="sf-viewer-caption__row" data-open={open() ? 'true' : undefined}>
+      <CaptionText text={props.caption} scrolls={open() && cut()} ref={(el) => (label = el)} />
+      {props.actions({ open, cut, toggle: () => setOpen(!open()) })}
     </div>
-  ) : (
-    text()
   );
 }
 
@@ -1042,7 +1065,7 @@ export function QuestionImage(props: {
   sender?: ViewerSender;
   caption?: string;
   /** Controls beside the caption in the viewer: Select or Submit for the option this is the media of. */
-  actions?: () => JSX.Element;
+  actions?: ViewerActions;
 }) {
   return (
     <div class="sf-question__image">
@@ -1079,7 +1102,7 @@ export function QuestionVideo(props: {
   sender?: ViewerSender;
   caption?: string;
   /** Controls beside the caption in the viewer: Select or Submit for the option this is the media of. */
-  actions?: () => JSX.Element;
+  actions?: ViewerActions;
 }) {
   let player!: LightboxHost;
   let video!: HTMLVideoElement;
