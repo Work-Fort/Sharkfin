@@ -3,13 +3,15 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
-import { modelObj, modelStl, model3mf } from './model-files';
-import { getConfig, openScopeHost } from './scope-host';
+import { modelObj, modelStep, modelStepIncomplete, modelStl, model3mf } from './model-files';
+import { BFF, getConfig, openScopeHost } from './scope-host';
 
 const STL: ViewerFile = { name: 'bracket.stl', mimeType: '', buffer: modelStl() };
 const OBJ: ViewerFile = { name: 'wedge.obj', mimeType: '', buffer: modelObj() };
 const THREE_MF: ViewerFile = { name: 'plate.3mf', mimeType: '', buffer: model3mf() };
-const STEP: ViewerFile = { name: 'shaft.step', mimeType: '', buffer: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n') };
+const STEP: ViewerFile = { name: 'flange.step', mimeType: '', buffer: modelStep() };
+const STP: ViewerFile = { name: 'flange-incomplete.stp', mimeType: '', buffer: modelStepIncomplete() };
+const BROKEN_STEP: ViewerFile = { name: 'broken.step', mimeType: '', buffer: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n') };
 const BROKEN: ViewerFile = { name: 'broken.stl', mimeType: '', buffer: Buffer.from('solid broken\n  facet normal 0 0 1\n') };
 
 const tokens = () => getConfig().modelTokens[test.info().project.name]!;
@@ -41,6 +43,18 @@ async function countContexts(page: Page): Promise<() => Promise<number>> {
     }
   });
   return () => page.evaluate(() => (window as unknown as { glContexts: number }).glContexts);
+}
+
+/** The addresses the page gets the STEP reader from, and those of the workers it runs in. */
+function stepReader(page: Page): { wasm: string[]; workers: string[] } {
+  const seen: { wasm: string[]; workers: string[] } = { wasm: [], workers: [] };
+  page.on('response', (r) => {
+    if (r.url().includes('step.wasm')) seen.wasm.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  page.on('worker', (w) => {
+    if (w.url().includes('step-worker')) seen.workers.push(new URL(w.url()).pathname);
+  });
+  return seen;
 }
 
 async function openStandalone(page: Page, channel: string, token = tokens().reader): Promise<void> {
@@ -93,13 +107,13 @@ const drawnShare = (img: Locator) =>
 test('a model attached in the app gets a picture, which others see without any 3D', async ({ page, browser }) => {
   const channel = await newChannel();
   await openStandalone(page, channel, tokens().poster);
-  for (const file of [STL, THREE_MF, OBJ]) await send(page, file, 'A part');
+  for (const file of [STL, THREE_MF, OBJ, STEP]) await send(page, file, 'A part');
 
   const context = await browser.newContext();
   const reader = await context.newPage();
   const contexts = await countContexts(reader);
   await openStandalone(reader, channel);
-  for (const { name } of [STL, THREE_MF, OBJ]) {
+  for (const { name } of [STL, THREE_MF, OBJ, STEP]) {
     const poster = card(reader, name).locator('.sf-model__poster');
     await poster.scrollIntoViewIfNeeded();
     await expect.poll(() => poster.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(640);
@@ -150,6 +164,38 @@ test('models open in 3D one at a time, in the gallery of their message', async (
   await expect(page.locator('void-model-viewer')).toHaveCount(0);
 });
 
+test('a STEP part opens in 3D, and only then is its reader loaded', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From CAD', [STL, STEP]);
+  const reader = stepReader(page);
+  await openStandalone(page, channel);
+  await view(page, STL.name);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('void-model-viewer')).toHaveCount(0);
+  expect(reader.wasm).toEqual([]);
+
+  const viewer = (await view(page, STEP.name)).locator('void-model-viewer');
+  await expect(viewer).toHaveAttribute('data-size', '60x40x30');
+  await expect(viewer).not.toHaveAttribute('data-incomplete');
+  expect(reader.wasm).toHaveLength(1);
+  expect(reader.wasm[0]).toMatch(/^200 \/ui\/assets\//);
+  expect(reader.workers).toHaveLength(1);
+});
+
+test('a STEP part that is read in part is shown, and says so', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From CAD', [STP]);
+  await openStandalone(page, channel);
+  const dialog = await view(page, STP.name);
+  await expect(dialog.locator('void-model-viewer')).toHaveAttribute('data-incomplete');
+  const note = dialog.getByText('Some of this model could not be read.');
+  await expect(note).toBeVisible();
+  // Inside the stage, like the line of dimensions below the view.
+  const inside = await note.evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.sf-model-lightbox')!.getBoundingClientRect().bottom + 1);
+  expect(inside).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
 test('Download is in the options menu of the card', async ({ page }) => {
   const channel = await newChannel();
   await postFiles(getConfig(), tokens().poster, channel, 'One part', [STL]);
@@ -162,10 +208,10 @@ test('Download is in the options menu of the card', async ({ page }) => {
 
 test('a model that cannot be shown says so and offers the file', async ({ page }) => {
   const channel = await newChannel();
-  await postFiles(getConfig(), tokens().poster, channel, 'Trouble', [BROKEN, STEP]);
+  await postFiles(getConfig(), tokens().poster, channel, 'Trouble', [BROKEN, BROKEN_STEP]);
   await openStandalone(page, channel);
-  await expect(card(page, STEP.name).locator('.sf-model__format')).toHaveText('STEP');
-  for (const { name } of [BROKEN, STEP]) {
+  await expect(card(page, BROKEN_STEP.name).locator('.sf-model__format')).toHaveText('STEP');
+  for (const { name } of [BROKEN, BROKEN_STEP]) {
     await card(page, name).getByRole('button', { name: `View ${name} in 3D` }).click();
     const dialog = page.getByRole('dialog', { name });
     await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 20_000 });
@@ -192,6 +238,21 @@ for (const oldVoidable of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a STEP part opens in Scope, with its reader from under the remote', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'In Scope', [STEP]);
+  const reader = stepReader(page);
+  const errors = await openScopeHost(page, { token: tokens().reader, channel });
+  const dialog = await view(page, STEP.name);
+  await expect(dialog.locator('void-model-viewer')).toHaveAttribute('data-size', '60x40x30');
+  expect(reader.wasm).toHaveLength(1);
+  expect(reader.wasm[0]!.startsWith(`200 ${BFF}/ui/assets/`)).toBe(true);
+  // In a worker: a large part would hold up the whole page otherwise.
+  expect(reader.workers).toHaveLength(1);
+  expect(reader.workers[0]!.startsWith(`${BFF}/ui/assets/`)).toBe(true);
+  expect(errors).toEqual([]);
+});
 
 // Pictures for the review, when asked for: MODEL_SHOTS=<directory>.
 for (const scheme of ['dark', 'light'] as const) {

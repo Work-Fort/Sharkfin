@@ -10,10 +10,11 @@ import { DocumentFailed, Loading, fetchBytes } from './document-viewer';
 
 type Load = { state: 'loading' } | { state: 'failed'; text: string; retry: boolean } | { state: 'ready'; data: ArrayBuffer };
 
-function problem(code: string, format: ModelFormat): string {
+function problem(code: string): string {
   switch (code) {
-    case 'UNSUPPORTED_FORMAT':
-      return `${format.toUpperCase()} files can't be shown in 3D yet.`;
+    // The model is here already: it is the reader of STEP files that didn't load.
+    case 'FETCH_FAILED':
+      return "The 3D view couldn't be loaded.";
     case 'WEBGL_UNAVAILABLE':
       return "This browser can't show 3D models: it has no WebGL 2.";
     case 'EMPTY_MODEL':
@@ -73,7 +74,7 @@ export function ModelContent(props: ModelContentProps) {
             ref={domEvent('void-error', (e) => {
               const { code } = e.detail;
               // The view comes back by itself after the browser took its context away.
-              if (code !== 'CONTEXT_LOST') setLoad({ state: 'failed', text: problem(code, props.format), retry: false });
+              if (code !== 'CONTEXT_LOST') setLoad({ state: 'failed', text: problem(code), retry: code === 'FETCH_FAILED' });
             })}
           >
             <void-model-viewer-actions>

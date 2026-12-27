@@ -118,9 +118,9 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 	}
 
 	if fileServer != nil {
-		mux.Handle("/ui/", http.StripPrefix("/ui/", cacheControl(fileServer)))
+		served := contentSecurityPolicy(cacheControl(fileServer))
+		mux.Handle("/ui/", http.StripPrefix("/ui/", served))
 		if hasIndex {
-			served := cacheControl(fileServer)
 			mux.Handle("GET /{$}", served)
 			mux.Handle("GET /assets/", served)
 			spa := func(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +137,20 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 			mux.HandleFunc("GET /stats", spa)
 		}
 	}
+}
+
+// uiContentSecurityPolicy lets the web UI run its own scripts only: none inline,
+// and no eval. 'wasm-unsafe-eval' allows WebAssembly, which reads STEP files for
+// the 3D model viewer. Plugins and a <base> elsewhere would be ways around it.
+const uiContentSecurityPolicy = "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'"
+
+// contentSecurityPolicy sends the policy with every file of the web UI: a worker
+// goes by the one its own script came with. In Scope the page's is Scope's.
+func contentSecurityPolicy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", uiContentSecurityPolicy)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // cacheControl wraps a file server with appropriate Cache-Control headers.

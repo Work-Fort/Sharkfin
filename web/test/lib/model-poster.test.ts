@@ -60,4 +60,18 @@ describe('modelPoster', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(await next).toBe(still);
   });
+
+  it('waits longer for a STEP file, whose reader has to load first', async () => {
+    vi.useFakeTimers();
+    const made = fakeViewer(null, async () => still);
+    const step = draw('part.stp');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(made[0]!.isConnected).toBe(true);
+    made[0]!.dispatchEvent(new CustomEvent('void-load'));
+    expect(await step).toBe(still);
+
+    const slow = draw('part.step');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await slow).toBeNull();
+  });
 });
