@@ -6,6 +6,10 @@ import (
 	"context"
 	"encoding/binary"
 	"image/color"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,6 +64,26 @@ func TestProcessWebPAnimated(t *testing.T) {
 	again, err := ProcessWebP(t.Context(), out.Data, webpLimits)
 	require.NoError(t, err)
 	require.Equal(t, out.Data, again.Data)
+}
+
+// Lossy images, with and without an alpha channel, from the decoder's own tests.
+func TestProcessWebPLossy(t *testing.T) {
+	dir, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/image").Output()
+	require.NoError(t, err)
+	files, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(dir)), "testdata", "*.lossy*.webp"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, f := range files {
+		in, err := os.ReadFile(f)
+		require.NoError(t, err)
+		want, err := xwebp.Decode(bytes.NewReader(in))
+		require.NoError(t, err)
+		out, err := ProcessWebP(t.Context(), in, WebPLimits{MaxDimension: 1000, MaxFrames: 1, MaxTotalPixels: 1e6})
+		require.NoError(t, err, f)
+		got, err := xwebp.Decode(bytes.NewReader(out.Data))
+		require.NoError(t, err, f)
+		require.Equal(t, want, got, f)
+	}
 }
 
 // A first frame smaller than the canvas is drawn at its offset.
