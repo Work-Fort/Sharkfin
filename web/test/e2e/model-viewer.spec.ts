@@ -3,13 +3,14 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
-import { modelObj, modelStep, modelStepIncomplete, modelStl, model3mf } from './model-files';
+import { modelObj, modelStep, modelStepConstruction, modelStepIncomplete, modelStl, model3mf } from './model-files';
 import { BFF, getConfig, openScopeHost } from './scope-host';
 
 const STL: ViewerFile = { name: 'bracket.stl', mimeType: '', buffer: modelStl() };
 const OBJ: ViewerFile = { name: 'wedge.obj', mimeType: '', buffer: modelObj() };
 const THREE_MF: ViewerFile = { name: 'plate.3mf', mimeType: '', buffer: model3mf() };
 const STEP: ViewerFile = { name: 'flange.step', mimeType: '', buffer: modelStep() };
+const STEP_CONSTRUCTION: ViewerFile = { name: 'flange-construction.step', mimeType: '', buffer: modelStepConstruction() };
 const STP: ViewerFile = { name: 'flange-incomplete.stp', mimeType: '', buffer: modelStepIncomplete() };
 const BROKEN_STEP: ViewerFile = { name: 'broken.step', mimeType: '', buffer: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n') };
 const BROKEN: ViewerFile = { name: 'broken.stl', mimeType: '', buffer: Buffer.from('solid broken\n  facet normal 0 0 1\n') };
@@ -180,6 +181,16 @@ test('a STEP part opens in 3D, and only then is its reader loaded', async ({ pag
   expect(reader.wasm).toHaveLength(1);
   expect(reader.wasm[0]).toMatch(/^200 \/ui\/assets\//);
   expect(reader.workers).toHaveLength(1);
+});
+
+test('a whole STEP part with an unused construction solid has no warning', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From CAD', [STEP_CONSTRUCTION]);
+  await openStandalone(page, channel);
+  const dialog = await view(page, STEP_CONSTRUCTION.name);
+  await expect(dialog.locator('void-model-viewer')).toHaveAttribute('data-size', '60x40x30');
+  await expect(dialog.locator('void-model-viewer')).not.toHaveAttribute('data-incomplete');
+  await expect(dialog.getByText('Some of this model could not be read.')).toHaveCount(0);
 });
 
 test('a STEP part that is read in part is shown, and says so', async ({ page }) => {

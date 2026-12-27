@@ -43,6 +43,15 @@ export function modelStepIncomplete(): Buffer {
   return Buffer.from(broken);
 }
 
+/** The whole flange, with a solid left over from its construction: an open shell that no shape of the part uses. */
+export function modelStepConstruction(): Buffer {
+  const text = modelStep().toString();
+  const left = "#2000 = MANIFOLD_SOLID_BREP('Tool',#2001);\n#2001 = CLOSED_SHELL('',(#17,#137));\n";
+  const whole = text.replace(/ENDSEC;\s*END-ISO-10303-21;\s*$/, (end) => left + end);
+  if (whole === text) throw new Error('the flange has no end');
+  return Buffer.from(whole);
+}
+
 /** A ZIP archive whose files are stored as they are. */
 function zip(files: [string, string][]): Buffer {
   const local: Buffer[] = [];
