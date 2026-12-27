@@ -605,13 +605,18 @@ type Session struct {
 	TokenHash  string
 	IdentityID string
 	AuthMethod string
-	Issuer     string // OIDC issuer that signed it in; may be empty
-	Person     bool   // a person signed in, not an API key, certificate or untyped token
-	Groups     []string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt time.Time
-	RevokedAt  *time.Time
+	Issuer     string // OIDC issuer that signed it in, as configured; may be empty
+	// OIDCIssuer and OIDCSubject are the exact "iss" and "sub" of the verified
+	// token that made the session. Both are empty for any other sign-in and for
+	// sessions from before they were recorded.
+	OIDCIssuer  string
+	OIDCSubject string
+	Person      bool // a person signed in, not an API key, certificate or untyped token
+	Groups      []string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  time.Time
+	RevokedAt   *time.Time
 }
 
 // Webhook body formats.

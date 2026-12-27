@@ -303,6 +303,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetLocalMode(cfg.LocalMode)
 	rest.SetPresence(presenceHandler)
 	rest.flow = flow
+	rest.issuers = oidcProvider
 	rest.actors = actorIssuer{external: external}
 	if oidcProvider != nil {
 		rest.actors.issuer = strings.TrimRight(cfg.OIDC.Issuer, "/")

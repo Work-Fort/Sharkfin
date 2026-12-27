@@ -11,7 +11,8 @@ import (
 )
 
 // CreateSession stores a new hashed session token for an identity.
-func (s *Store) CreateSession(tokenHash, identityID, authMethod, issuer string, person bool, groups []string, expiresAt time.Time) error {
+func (s *Store) CreateSession(sess domain.Session) error {
+	groups := sess.Groups
 	if groups == nil {
 		groups = []string{}
 	}
@@ -19,12 +20,13 @@ func (s *Store) CreateSession(tokenHash, identityID, authMethod, issuer string, 
 	if err != nil {
 		return fmt.Errorf("marshal session groups: %w", err)
 	}
+	authMethod := sess.AuthMethod
 	if authMethod == "" {
 		authMethod = "oidc"
 	}
 	_, err = s.db.Exec(
-		`INSERT INTO sessions (token_hash, identity_id, auth_method, issuer, person, groups_json, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		tokenHash, identityID, authMethod, issuer, person, string(groupsJSON), expiresAt.UTC(),
+		`INSERT INTO sessions (token_hash, identity_id, auth_method, issuer, oidc_issuer, oidc_subject, person, groups_json, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sess.TokenHash, sess.IdentityID, authMethod, sess.Issuer, sess.OIDCIssuer, sess.OIDCSubject, sess.Person, string(groupsJSON), sess.ExpiresAt.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
@@ -38,10 +40,10 @@ func (s *Store) GetSession(tokenHash string) (*domain.Session, error) {
 	var groupsJSON string
 	var revoked sql.NullTime
 	err := s.db.QueryRow(
-		`SELECT token_hash, identity_id, auth_method, issuer, person, groups_json, created_at, expires_at, last_used_at, revoked_at
+		`SELECT token_hash, identity_id, auth_method, issuer, oidc_issuer, oidc_subject, person, groups_json, created_at, expires_at, last_used_at, revoked_at
 		 FROM sessions WHERE token_hash = ?`,
 		tokenHash,
-	).Scan(&sess.TokenHash, &sess.IdentityID, &sess.AuthMethod, &sess.Issuer, &sess.Person, &groupsJSON, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastUsedAt, &revoked)
+	).Scan(&sess.TokenHash, &sess.IdentityID, &sess.AuthMethod, &sess.Issuer, &sess.OIDCIssuer, &sess.OIDCSubject, &sess.Person, &groupsJSON, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastUsedAt, &revoked)
 	if err == sql.ErrNoRows {
 		return nil, domain.ErrSessionNotFound
 	}

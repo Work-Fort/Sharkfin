@@ -7,14 +7,14 @@ import { join } from 'path';
 
 const RUN = Date.now().toString(36);
 const CHANNEL = `holds-${RUN}`;
-const AGENT = 'ApiKey-v1 agent-key';
 const PHONE = { width: 390, height: 780 };
 const DESKTOP = { width: 1280, height: 800 };
 
 interface Config {
-  daemonAddr: string;
+  holdsDaemonAddr: string; // the daemon with OIDC sign-in, which holds need
   adminToken: string;
   aliceToken: string;
+  agentToken: string;
   flowUrl: string;
 }
 
@@ -35,14 +35,14 @@ async function post(url: string, body: object, authorization = '') {
 }
 
 const api = (path: string, authorization: string, body: object) =>
-  post(`http://${getConfig().daemonAddr}${path}`, body, authorization);
+  post(`http://${getConfig().holdsDaemonAddr}${path}`, body, authorization);
 const flow = (action: string, body: object = {}) => post(`${getConfig().flowUrl}/test/${action}`, body);
 
 /** Posts a message by the agent, stamped with a hold target of its own. */
 async function say(name: string) {
   const id = `wkr_${name}_${RUN}`;
   const body = `message from ${name}`;
-  const sent = await api(`/api/v1/channels/${CHANNEL}/messages`, AGENT, {
+  const sent = await api(`/api/v1/channels/${CHANNEL}/messages`, `Bearer ${getConfig().agentToken}`, {
     body,
     metadata: { sender_metadata: { model: 'model-a', hold_target: `worker:${id}` } },
   });
@@ -52,7 +52,7 @@ async function say(name: string) {
 async function open(page: Page, token: string, viewport = DESKTOP, theme: 'dark' | 'light' = 'dark') {
   await page.setViewportSize(viewport);
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
-  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${CHANNEL}`);
+  await page.goto(`http://${getConfig().holdsDaemonAddr}/ui/?channel=${CHANNEL}`);
   await page.evaluate((t) => {
     document.documentElement.dataset.theme = t;
     document.documentElement.dataset.voidTheme = 'aurora';
@@ -114,7 +114,7 @@ test('hold, follow it live, and release it', async ({ page }, testInfo) => {
 
   const sent = (await flow('requests')).filter((r: any) => r.body.target_id === target.split(':')[1]);
   expect(sent).toHaveLength(1);
-  expect(sent[0].body.actor).toMatchObject({ username: 'admin', kind: 'user' });
+  expect(sent[0].body.actor).toEqual({ actor_issuer: 'passport-stub', actor_subject: 'admin-id' });
 });
 
 test('a hold that changed is reloaded, not released', async ({ page }, testInfo) => {

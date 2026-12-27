@@ -241,7 +241,9 @@ type MessageStore interface {
 }
 
 type SessionStore interface {
-	CreateSession(tokenHash, identityID, authMethod, issuer string, person bool, groups []string, expiresAt time.Time) error
+	// CreateSession stores a new session. The store sets its CreatedAt and
+	// LastUsedAt.
+	CreateSession(sess Session) error
 	GetSession(tokenHash string) (*Session, error)
 	RevokeSession(tokenHash string) error
 	RevokeSessionsForIdentity(identityID string) error
