@@ -207,6 +207,8 @@ for (const scheme of ['dark', 'light'] as const) {
     await expect(page.locator('.sf-model__poster')).toHaveCount(2);
     await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STEP]);
     await expect(page.locator('.sf-model')).toHaveCount(3);
+    // The daemon has no picture of it: the icon comes once the request for one has failed.
+    await expect(card(page, STEP.name).locator('.sf-model__icon')).toBeVisible();
     const name = `${dir}/${test.info().project.name}-${scheme}`;
     await page.screenshot({ path: `${name}-inline.png` });
     await card(page, STL.name).getByRole('button', { name: /^More options/ }).click();
