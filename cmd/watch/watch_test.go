@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -988,4 +989,66 @@ func TestFormatTTL(t *testing.T) {
 	} {
 		require.Equal(t, want, formatTTL(d), d)
 	}
+}
+
+func TestWatchOnceReportsStateWriteFailure(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"id":91,"channel":"general","channel_type":"channel","from":"alice","from_type":"user","title":"Msg","body":"delivered","urgency":"active","sent_at":"2026-12-13T00:00:00Z"}`))
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer srv.Close()
+
+	// A regular file as the parent directory fails for root too, unlike
+	// directory permissions.
+	notDir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notDir, nil, 0600))
+	statePath := filepath.Join(notDir, "watch.cursor")
+
+	var out, errOut syncBuffer
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := runWatch(ctx, &watchOptions{
+		addr: srv.URL, token: "sfk_test", once: true, urgency: "all", format: "line",
+		since: -1, stateFile: statePath, out: &out, errOut: &errOut,
+	})
+
+	require.NoError(t, err, "delivered messages must keep exit code 0")
+	require.Contains(t, out.String(), "delivered")
+	require.NotContains(t, out.String(), "resume cursor")
+	require.Contains(t, errOut.String(), statePath)
+	require.Contains(t, errOut.String(), syscall.ENOTDIR.Error())
+}
+
+func TestPersistCursorRateLimitsWriteFailures(t *testing.T) {
+	// Renaming over a directory fails with an error that names a new random
+	// temporary file each time.
+	statePath := t.TempDir()
+	now := time.Unix(1700000000, 0)
+	var errOut syncBuffer
+	opts := &watchOptions{errOut: &errOut, nowFn: func() time.Time { return now }}
+	persist := func(path string) int {
+		persistCursorIfEnabled(opts, path, watchCursor{messageID: 1, hasMessage: true})
+		return strings.Count(errOut.String(), "\n")
+	}
+
+	require.Equal(t, 1, persist(statePath))
+	require.Contains(t, errOut.String(), statePath)
+	require.Equal(t, 1, persist(statePath), "the same failure is logged once per interval")
+
+	// A write that works in between does not reopen the flood.
+	require.Equal(t, 1, persist(filepath.Join(t.TempDir(), "watch.cursor")))
+	require.Equal(t, 1, persist(statePath))
+
+	now = now.Add(stateWriteErrInterval)
+	require.Equal(t, 2, persist(statePath), "a lasting failure is logged again after the interval")
+
+	notDir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notDir, nil, 0600))
+	require.Equal(t, 3, persist(filepath.Join(notDir, "watch.cursor")), "a different cause is logged at once")
 }
