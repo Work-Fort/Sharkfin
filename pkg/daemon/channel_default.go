@@ -77,7 +77,7 @@ func executeChannelDefault(
 		return nil, &channelRenameError{status: status, message: err.Error()}
 	}
 	if changed && hub != nil {
-		hub.BroadcastChannelUpdated(ch, ch.Public, store)
+		hub.BroadcastChannelUpdated(ch, ch.Access(), store)
 	}
 	return &sharkfinv1.SetChannelDefaultResponse{
 		Id:      ch.ID,
@@ -135,7 +135,7 @@ func joinDefaultChannels(store domain.Store, polRel *policy.Reloader, caller aut
 	complete := true
 	for _, ch := range channels {
 		if ch.DefaultLevel == "" || ch.Member || !ch.Public || ch.IsArchived() ||
-			!checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+			!checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 			continue
 		}
 		if err := store.SetChannelNotifyLevel(ch.ID, ident.ID, ch.DefaultLevel); err != nil {

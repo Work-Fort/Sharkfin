@@ -101,7 +101,11 @@ func executeChannelRename(
 
 	if hub != nil {
 		for _, r := range renames {
-			hub.BroadcastChannelRenamed(r.ID, r.UUID, r.Public, r.OldName, r.NewName, store)
+			access := domain.ChannelAccess{} // members only
+			if renamed, err := store.GetChannelByID(r.ID); err == nil {
+				access = renamed.Access()
+			}
+			hub.BroadcastChannelRenamed(r.ID, r.UUID, access, r.OldName, r.NewName, store)
 		}
 	}
 

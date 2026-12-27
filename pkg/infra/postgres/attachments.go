@@ -68,7 +68,7 @@ func (s *Store) CreateAttachment(a *domain.Attachment) error {
 		a.ID, a.UploaderIdentityID, a.ChannelID, a.Backend, a.ObjectKey, a.Filename, a.ContentType, a.SizeBytes,
 		a.SHA256, a.Width, a.Height, a.DurationMS, a.Status, a.CreatedAt.UTC())
 	if err != nil {
-		return fmt.Errorf("create attachment: %w", err)
+		return fmt.Errorf("create attachment: %w", channelUseError(err))
 	}
 	return nil
 }

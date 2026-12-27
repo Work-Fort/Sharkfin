@@ -368,10 +368,19 @@ type Channel struct {
 	ParentUUID  string
 	ParentName  string
 	Public      bool
-	Type        string // "channel" or "dm"
-	CreatedAt   time.Time
-	ArchivedAt  *time.Time
-	ArchivedBy  string
+	// Audience says who may use the channel, or is "" when only Public and the
+	// policy do. AudienceTeamID is the Hive team ID of AudienceTeam.
+	Audience       string
+	AudienceTeamID string
+	// ProjectID is the Hive project the channel belongs to, or "".
+	ProjectID string
+	// Revision goes up with every change of the channel's settings, names,
+	// aliases or archive state, but not with its messages or members.
+	Revision   int64
+	Type       string // "channel" or "dm"
+	CreatedAt  time.Time
+	ArchivedAt *time.Time
+	ArchivedBy string
 	// TeamID is the Hive team the channel is grouped under, or "". Sub-channels
 	// have their parent's. It never decides who may use the channel.
 	TeamID string
@@ -449,6 +458,8 @@ type ChannelWatch struct {
 	Channel        string
 	ChannelType    string
 	Public         bool
+	Audience       string
+	AudienceTeamID string
 	NotifyLevel    string
 	NotifyCritical bool
 	ExpiresAt      *time.Time // nil for a standing watch
@@ -585,7 +596,7 @@ type NotificationMessage struct {
 	ChannelUUID   string
 	ChannelName   string
 	ChannelType   string
-	ChannelPublic bool
+	ChannelAccess ChannelAccess
 	Mentioned     bool
 }
 
@@ -653,7 +664,7 @@ type IdentityReadCursor struct {
 	ChannelID         int64
 	ChannelUUID       string
 	ChannelName       string
-	ChannelPublic     bool
+	ChannelAccess     ChannelAccess
 	ChannelType       string
 	LastReadMessageID int64
 }
@@ -766,7 +777,7 @@ type PromptRespondedEvent struct {
 	ChannelUUID   string
 	ChannelName   string
 	ChannelType   string
-	ChannelPublic bool
+	ChannelAccess ChannelAccess
 	MessageID     int64
 	MessageSeq    int64
 	Response      PromptResponse
@@ -809,7 +820,7 @@ type MessageEvent struct {
 	ChannelUUID        string
 	ChannelName        string
 	ChannelType        string // "channel" or "dm"
-	ChannelPublic      bool
+	ChannelAccess      ChannelAccess
 	From               string
 	FromType           string // "user", "agent", or "service"
 	Body               string

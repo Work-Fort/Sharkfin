@@ -491,7 +491,7 @@ func (s *SharkfinMCP) handleChannelJoin(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -540,7 +540,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "write") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
 	}
 	if ch.IsArchived() {
@@ -650,7 +650,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channelName)), nil
 		}
-		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Public, "read") {
+		if !checkPolicyChannelAccess(s.policy, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 			return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 		}
 		ok, err := memberOrOpen(s.store, s.policy, caller, ch, identity.ID)
@@ -671,7 +671,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	type channelRef struct {
 		name   string
 		uuid   string
-		public bool
+		access domain.ChannelAccess
 	}
 	channelNames := make(map[int64]channelRef)
 	list := []*sharkfinv1.ChannelMessage{}
@@ -679,11 +679,11 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
 			if ch, err := s.store.GetChannelByID(m.ChannelID); err == nil {
-				cr = channelRef{name: ch.Name, uuid: ch.UUID, public: ch.Public && ch.Type != "dm"}
+				cr = channelRef{name: ch.Name, uuid: ch.UUID, access: ch.Access()}
 			}
 			channelNames[m.ChannelID] = cr
 		}
-		if cr.name != "" && !checkPolicyChannelAccess(s.policy, caller, cr.uuid, cr.name, cr.public, "read") {
+		if cr.name != "" && !checkPolicyChannelAccess(s.policy, caller, cr.uuid, cr.name, cr.access, "read") {
 			continue
 		}
 		msg := newChannelMessage(ctx, s.media, cr.name, m)
@@ -739,7 +739,7 @@ func (s *SharkfinMCP) handleMarkRead(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -768,7 +768,7 @@ func (s *SharkfinMCP) handleReadCursors(ctx context.Context, req mcp.CallToolReq
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 
@@ -810,7 +810,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("channel not found: %s", channel)), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 

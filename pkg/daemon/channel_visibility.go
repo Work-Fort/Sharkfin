@@ -87,8 +87,13 @@ func executeChannelVisibility(
 		return nil, &channelRenameError{status: http.StatusInternalServerError, message: err.Error()}
 	}
 	if hub != nil {
-		ch.Public = *public
-		hub.BroadcastChannelUpdated(ch, true, store)
+		reach := ch.Access()
+		// Who may use the channel is now up to its visibility alone.
+		ch.SetAccess(domain.ChannelAccess{Public: *public})
+		if *public {
+			reach = ch.Access()
+		}
+		hub.BroadcastChannelUpdated(ch, reach, store)
 	}
 	return res, nil
 }

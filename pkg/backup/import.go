@@ -121,7 +121,8 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 				_ = s.AddChannelMember(chID, memberID)
 			}
 		} else {
-			chID, err = s.CreateChannel(ch.Name, ch.Public, memberIDs, ch.Type)
+			// One with an audience is private until that is restored below.
+			chID, err = s.CreateChannel(ch.Name, ch.Public && ch.Audience == "", memberIDs, ch.Type)
 			if err != nil {
 				return fmt.Errorf("create channel %q: %w", ch.Name, err)
 			}
@@ -158,6 +159,17 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		}
 		if err := s.ImportChannelParent(channelIDByName[ch.Name], parentID, ch.DisplayName); err != nil {
 			return fmt.Errorf("restore parent of channel %q: %w", ch.Name, err)
+		}
+	}
+
+	// 4a'. Audiences and projects.
+	for _, ch := range b.Channels {
+		if ch.Audience == "" && ch.ProjectID == "" {
+			continue
+		}
+		access := domain.ChannelAccess{Public: ch.Public, Audience: ch.Audience, TeamID: ch.AudienceTeamID}
+		if err := s.SetChannelProvisioning(channelIDByName[ch.Name], access, ch.ProjectID); err != nil {
+			return fmt.Errorf("restore audience of channel %q: %w", ch.Name, err)
 		}
 	}
 

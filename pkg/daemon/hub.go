@@ -401,19 +401,19 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 	h.mu.RUnlock()
 
-	isPublic := false
+	ch := &domain.Channel{ID: channelID, Type: channelType}
 	if channelType == "channel" {
-		if ch, chErr := store.GetChannelByID(channelID); chErr == nil {
-			isPublic = ch.Public
+		if stored, chErr := store.GetChannelByID(channelID); chErr == nil {
+			ch.SetAccess(stored.Access())
 		}
 	}
-	ch := &domain.Channel{ID: channelID, Type: channelType, Public: isPublic}
+	access := ch.Access()
 
 	msgEvent := domain.MessageEvent{
 		ChannelUUID:        channelUUID,
 		ChannelName:        channelName,
 		ChannelType:        channelType,
-		ChannelPublic:      isPublic,
+		ChannelAccess:      access,
 		From:               msg.From,
 		FromType:           fromType,
 		Body:               msg.Body,
@@ -435,7 +435,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	t0 := time.Now()
 	notify := make(map[string]string, len(targets)) // eligible username → notify value
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, access, "read") {
 			continue
 		}
 		isMember, err := store.IsChannelMember(channelID, t.identityID)
@@ -491,22 +491,22 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 }
 
 // BroadcastChannelArchived notifies eligible connected clients when a channel is archived or unarchived.
-func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, isPublic bool, name string, archived bool, archivedAt *time.Time, archivedBy string, store domain.Store) {
+func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, access domain.ChannelAccess, name string, archived bool, archivedAt *time.Time, archivedBy string, store domain.Store) {
 	d := &sharkfinv1.ChannelArchived{Id: channelID, Uuid: channelUUID, Name: name, Archived: &archived, ArchivedBy: archivedBy}
 	if archivedAt != nil {
 		d.ArchivedAt = archivedAt.UTC().Format(time.RFC3339)
 	}
 	data := marshalEvent(domain.EventChannelArchived, d)
-	h.broadcastChannelEvent(channelID, channelUUID, isPublic, name, name, data, store)
+	h.broadcastChannelEvent(channelID, channelUUID, access, name, name, data, store)
 }
 
-func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, isPublic bool, oldName, newName string, data []byte, store domain.Store) {
-	h.broadcastChannelEventFor(channelID, channelUUID, isPublic, oldName, newName, func(auth.Identity) []byte { return data }, store)
+func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, access domain.ChannelAccess, oldName, newName string, data []byte, store domain.Store) {
+	h.broadcastChannelEventFor(channelID, channelUUID, access, oldName, newName, func(auth.Identity) []byte { return data }, store)
 }
 
 // broadcastChannelEventFor sends each user who can read the channel the event
 // encode returns for them.
-func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPublic bool, oldName, newName string, encode func(to auth.Identity) []byte, store domain.Store) {
+func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, access domain.ChannelAccess, oldName, newName string, encode func(to auth.Identity) []byte, store domain.Store) {
 	type target struct {
 		username     string
 		identityID   string
@@ -528,11 +528,12 @@ func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPu
 	h.mu.RUnlock()
 
 	// These events are only about channels, never direct messages.
-	ch := &domain.Channel{ID: channelID, Type: "channel", Public: isPublic}
+	ch := &domain.Channel{ID: channelID, Type: "channel"}
+	ch.SetAccess(access)
 	events := make(map[string][]byte, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, newName, isPublic, "read") &&
-			!checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, oldName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, newName, access, "read") &&
+			!checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, oldName, access, "read") {
 			continue
 		}
 		if ok, err := memberOrOpen(store, polRel, t.authIdentity, ch, t.identityID); err == nil && ok {
@@ -558,22 +559,22 @@ func (h *Hub) broadcastChannelEventFor(channelID int64, channelUUID string, isPu
 }
 
 // BroadcastChannelRenamed notifies eligible connected clients that a channel was renamed.
-func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, isPublic bool, oldName, newName string, store domain.Store) {
+func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, access domain.ChannelAccess, oldName, newName string, store domain.Store) {
 	data := marshalEvent(domain.EventChannelRenamed, &sharkfinv1.ChannelRenamed{
 		Id: channelID, Uuid: channelUUID, OldName: oldName, NewName: newName, Aliases: channelAliasList(store, channelID),
 	})
-	h.broadcastChannelEvent(channelID, channelUUID, isPublic, oldName, newName, data, store)
+	h.broadcastChannelEvent(channelID, channelUUID, access, oldName, newName, data, store)
 }
 
 // BroadcastChannelUpdated tells clients a channel was created, or its visibility, display name, team, default flag or parent changed.
-// ch is the channel after the change. With toPublic it reaches everyone who can
-// read the channel while it is public, so that non-members also learn when it
-// goes away. Each receiver only gets a team it may see.
-func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, toPublic bool, store domain.Store) {
+// ch is the channel after the change. It reaches everyone who can read the channel
+// under reach: the access before the change when that takes the channel away from
+// non-members, so that they learn of it, and otherwise ch's own. Each receiver only gets a team it may see.
+func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, reach domain.ChannelAccess, store domain.Store) {
 	h.mu.RLock()
 	polRel, dir := h.policy, h.teams
 	h.mu.RUnlock()
-	h.broadcastChannelEventFor(ch.ID, ch.UUID, toPublic, ch.Name, ch.Name, func(to auth.Identity) []byte {
+	h.broadcastChannelEventFor(ch.ID, ch.UUID, reach, ch.Name, ch.Name, func(to auth.Identity) []byte {
 		return channelUpdatedEvent(ch, dir, polRel, to)
 	}, store)
 }
@@ -597,7 +598,7 @@ func (h *Hub) BroadcastChannelUpdatedToIdentity(identityID string, ch *domain.Ch
 		return
 	}
 	// The membership may already be gone again.
-	if !ch.Public {
+	if !ch.Access().Open() {
 		if isMember, err := store.IsChannelMember(ch.ID, identityID); err != nil || !isMember {
 			return
 		}
@@ -605,7 +606,7 @@ func (h *Hub) BroadcastChannelUpdatedToIdentity(identityID string, ch *domain.Ch
 
 	events := make(map[*WSClient][]byte, len(targets))
 	for _, client := range targets {
-		if checkPolicyChannelAccess(polRel, client.authIdentity, ch.UUID, ch.Name, ch.Public, "read") {
+		if checkPolicyChannelAccess(polRel, client.authIdentity, ch.UUID, ch.Name, ch.Access(), "read") {
 			events[client] = channelUpdatedEvent(ch, dir, polRel, client.authIdentity)
 		}
 	}
@@ -646,7 +647,7 @@ func (h *Hub) BroadcastChannelAliases(ch *domain.Channel, store domain.Store) {
 	data := marshalEvent(domain.EventChannelAliases, &sharkfinv1.ChannelAliasesChanged{
 		Id: ch.ID, Uuid: ch.UUID, Name: ch.Name, Aliases: channelAliasList(store, ch.ID),
 	})
-	h.broadcastChannelEvent(ch.ID, ch.UUID, ch.Public, ch.Name, ch.Name, data, store)
+	h.broadcastChannelEvent(ch.ID, ch.UUID, ch.Access(), ch.Name, ch.Name, data, store)
 }
 
 // channelAliasList returns a channel's current aliases, never nil.
@@ -808,14 +809,14 @@ func (h *Hub) BroadcastReadCursor(
 	}
 	h.mu.RUnlock()
 
-	isPublic := false
+	var access domain.ChannelAccess
 	if ch, chErr := store.GetChannelByID(channelID); chErr == nil && ch.Type == "channel" {
-		isPublic = ch.Public
+		access = ch.Access()
 	}
 
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, access, "read") {
 			continue
 		}
 		if isMember, err := store.IsChannelMember(channelID, t.identityID); err == nil && isMember {
@@ -877,15 +878,15 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 	}
 	h.mu.RUnlock()
 
-	isPublic := false
+	channel := &domain.Channel{ID: ev.ChannelID, Type: ev.ChannelType}
 	if ch, chErr := store.GetChannelByID(ev.ChannelID); chErr == nil && ch.Type == "channel" {
-		isPublic = ch.Public
+		channel.SetAccess(ch.Access())
 	}
-	channel := &domain.Channel{ID: ev.ChannelID, Type: ev.ChannelType, Public: isPublic}
+	access := channel.Access()
 
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, ev.ChannelUUID, ev.ChannelName, access, "read") {
 			continue
 		}
 		if ok, err := memberOrOpen(store, polRel, t.authIdentity, channel, t.identityID); err == nil && ok {
@@ -1006,7 +1007,7 @@ func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payl
 		Response:    protoAnswer(ev.Response),
 		Source:      ev.Source,
 	})
-	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelAccess, store)
 
 	if h.bus != nil {
 		h.bus.Publish(domain.Event{Type: event, Payload: payload})
@@ -1015,7 +1016,7 @@ func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payl
 
 // sendToChannelReaders sends data to every connected client that may read
 // the channel.
-func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, channelName, channelType string, channelPublic bool, store domain.Store) {
+func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, channelName, channelType string, access domain.ChannelAccess, store domain.Store) {
 	type target struct {
 		username     string
 		identityID   string
@@ -1032,11 +1033,14 @@ func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, ch
 	}
 	h.mu.RUnlock()
 
-	isPublic := channelType == "channel" && channelPublic
-	ch := &domain.Channel{ID: channelID, Type: channelType, Public: isPublic}
+	if channelType != "channel" {
+		access = domain.ChannelAccess{}
+	}
+	ch := &domain.Channel{ID: channelID, Type: channelType}
+	ch.SetAccess(access)
 	eligible := make(map[string]bool, len(targets))
 	for _, t := range targets {
-		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, isPublic, "read") {
+		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, access, "read") {
 			continue
 		}
 		if ok, err := memberOrOpen(store, polRel, t.authIdentity, ch, t.identityID); err == nil && ok {
@@ -1078,7 +1082,7 @@ func (h *Hub) BroadcastChecklistUpdate(ev domain.ChecklistUpdatedEvent, store do
 		Completed:      ev.Completed,
 		ChecklistState: protoChecklistState(ev.State),
 	})
-	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelAccess, store)
 	if h.bus != nil {
 		h.bus.Publish(domain.Event{Type: domain.EventChecklistUpdated, Payload: ev})
 	}

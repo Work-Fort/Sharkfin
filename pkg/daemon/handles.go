@@ -246,9 +246,7 @@ func (s *handleService) view(g domain.MentionGroup) *sharkfinv1.Handle {
 func (s *handleService) visible(v *directoryView, g domain.MentionGroup) (domain.MentionGroup, bool) {
 	out, ok := v.group(g)
 	if !ok && len(g.Members) == 0 {
-		if team := s.teams.HandleTeam(g.Slug); team != nil && s.teams.InTeam(team.Slug, v.caller.Subject, v.caller.Username) {
-			ok = true
-		}
+		ok = s.teams.HandleVisibleTo(g.Slug, v.caller.Subject, v.caller.Username)
 	}
 	return out, ok
 }

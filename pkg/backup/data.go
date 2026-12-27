@@ -101,6 +101,10 @@ type BackupChannel struct {
 	// and restore every channel open.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 	ArchivedBy string     `json:"archived_by,omitempty"`
+	// Audience, AudienceTeamID and ProjectID are those of domain.Channel.
+	Audience       string `json:"audience,omitempty"`
+	AudienceTeamID string `json:"audience_team_id,omitempty"`
+	ProjectID      string `json:"project_id,omitempty"`
 }
 
 // BackupCriticalMember is a member who marked a channel or DM critical. It

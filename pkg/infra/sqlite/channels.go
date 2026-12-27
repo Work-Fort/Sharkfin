@@ -95,7 +95,7 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return 0, fmt.Errorf("%w: %s", domain.ErrChannelExists, name)
 		}
-		return 0, fmt.Errorf("insert sub-channel: %w", err)
+		return 0, fmt.Errorf("insert sub-channel: %w", channelUseError(err))
 	}
 
 	chID, err := res.LastInsertId()
@@ -132,13 +132,13 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 	return chID, nil
 }
 
-const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by, COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, ''), COALESCE(c.default_level, '')`
+const channelSelectCols = `c.id, c.uuid, c.name, c.display_name, c.parent_id, COALESCE(p.uuid, ''), COALESCE(p.name, ''), c.public, c.type, c.created_at, c.archived_at, c.archived_by, COALESCE(CASE WHEN c.parent_id IS NULL THEN c.team_id ELSE p.team_id END, ''), COALESCE(c.default_level, ''), COALESCE(c.audience_mode, ''), COALESCE(c.audience_team_id, ''), COALESCE(c.project_id, ''), c.revision`
 
 func scanChannel(scan func(dest ...any) error) (domain.Channel, error) {
 	var ch domain.Channel
 	var parentID sql.NullInt64
 	var archivedAt sql.NullTime
-	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel); err != nil {
+	if err := scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Audience, &ch.AudienceTeamID, &ch.ProjectID, &ch.Revision); err != nil {
 		return domain.Channel{}, err
 	}
 	if parentID.Valid {
@@ -261,10 +261,10 @@ func (s *Store) SetChannelDisplayName(id int64, displayName string) error {
 	return domain.ErrCannotRenameDM
 }
 
-// SetChannelPublic sets a non-DM channel's visibility. It never touches the
+// SetChannelPublic sets a non-DM channel's visibility and ends its audience. It never touches the
 // channel's sub-channels, members or messages.
 func (s *Store) SetChannelPublic(id int64, public bool) error {
-	res, err := s.db.Exec("UPDATE channels SET public = ? WHERE id = ? AND type = 'channel'", public, id)
+	res, err := s.db.Exec("UPDATE channels SET public = ?, audience_mode = NULL, audience_team_id = NULL WHERE id = ? AND type = 'channel'", public, id)
 	if err != nil {
 		return fmt.Errorf("set channel visibility: %w", err)
 	}
@@ -438,7 +438,7 @@ func (s *Store) ListChannelsForUser(identityID string) ([]domain.ChannelWithMemb
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Audience, &ch.AudienceTeamID, &ch.ProjectID, &ch.Revision, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -486,7 +486,7 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 		var ch domain.ChannelWithMembership
 		var parentID sql.NullInt64
 		var archivedAt sql.NullTime
-		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
+		if err := rows.Scan(&ch.ID, &ch.UUID, &ch.Name, &ch.DisplayName, &parentID, &ch.ParentUUID, &ch.ParentName, &ch.Public, &ch.Type, &ch.CreatedAt, &archivedAt, &ch.ArchivedBy, &ch.TeamID, &ch.DefaultLevel, &ch.Audience, &ch.AudienceTeamID, &ch.ProjectID, &ch.Revision, &ch.Member, &ch.NotifyLevel, &ch.NotifyCritical, &ch.Starred); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if parentID.Valid {
@@ -521,7 +521,7 @@ func (s *Store) AddChannelMember(channelID int64, identityID string) error {
 		channelID, identityID, level,
 	)
 	if err != nil {
-		return fmt.Errorf("add member: %w", err)
+		return fmt.Errorf("add member: %w", channelUseError(err))
 	}
 	return nil
 }
@@ -624,7 +624,7 @@ func (s *Store) SetChannelNotifyLevel(channelID int64, identityID string, level 
 			notify_expires_at = NULL, notify_revert_level = NULL
 	`, channelID, identityID, level)
 	if err != nil {
-		return fmt.Errorf("set channel notify level: %w", err)
+		return fmt.Errorf("set channel notify level: %w", channelUseError(err))
 	}
 	return nil
 }
@@ -696,7 +696,7 @@ func (s *Store) ListCriticalMembers(channelID int64) ([]domain.CriticalMember, e
 func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, error) {
 	now := time.Now()
 	rows, err := s.db.Query(`
-		SELECT c.id, c.uuid, c.name, c.type, c.public, `+effectiveNotifyLevel("cm", now)+`, cm.notify_critical,
+		SELECT c.id, c.uuid, c.name, c.type, c.public, COALESCE(c.audience_mode, ''), COALESCE(c.audience_team_id, ''), `+effectiveNotifyLevel("cm", now)+`, cm.notify_critical,
 			CASE WHEN cm.notify_expires_at > `+strconv.FormatInt(now.Unix(), 10)+` THEN cm.notify_expires_at END
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id AND cm.identity_id = ?
@@ -712,7 +712,7 @@ func (s *Store) ListChannelWatches(identityID string) ([]domain.ChannelWatch, er
 	for rows.Next() {
 		var w domain.ChannelWatch
 		var expires sql.NullInt64
-		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.NotifyLevel, &w.NotifyCritical, &expires); err != nil {
+		if err := rows.Scan(&w.ChannelID, &w.ChannelUUID, &w.Channel, &w.ChannelType, &w.Public, &w.Audience, &w.AudienceTeamID, &w.NotifyLevel, &w.NotifyCritical, &expires); err != nil {
 			return nil, fmt.Errorf("scan channel watch: %w", err)
 		}
 		if expires.Valid {

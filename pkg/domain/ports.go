@@ -391,6 +391,7 @@ type TeamDirectoryStore interface {
 
 // Store is the composite interface for convenient wiring.
 type Store interface {
+	ProvisioningStore
 	IdentityStore
 	ChannelStore
 	MessageStore

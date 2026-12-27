@@ -133,7 +133,7 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 		return 0, 0, errIdempotencyKeyTaken
 	}
 	if err != nil {
-		return 0, 0, fmt.Errorf("send message: %w", err)
+		return 0, 0, fmt.Errorf("send message: %w", channelUseError(err))
 	}
 
 	for _, id := range m.MentionIdentityIDs {
@@ -404,7 +404,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 
 	level := effectiveNotifyLevel("cm", time.Now())
 	rows, err := s.db.Query(`
-		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public,
+		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public, COALESCE(c.audience_mode, ''), COALESCE(c.audience_team_id, ''),
 		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned
 		FROM messages m
 		JOIN channels c ON m.channel_id = c.id
@@ -421,7 +421,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		            SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1
 		          ))
 		        ))
-		        OR (cm.identity_id IS NULL AND (c.public = TRUE OR EXISTS (SELECT 1 FROM identities me WHERE me.id = $1 AND me.role = 'super_admin')) AND EXISTS (
+		        OR (cm.identity_id IS NULL AND (c.public = TRUE OR c.audience_mode = 'team' OR EXISTS (SELECT 1 FROM identities me WHERE me.id = $1 AND me.role = 'super_admin')) AND EXISTS (
 		          SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1
 		        ))
 		      )
@@ -442,7 +442,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		if err := rows.Scan(
 			&nm.ID, &nm.Seq, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
 			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
-			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelPublic, &nm.Mentioned,
+			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelAccess.Public, &nm.ChannelAccess.Audience, &nm.ChannelAccess.TeamID, &nm.Mentioned,
 		); err != nil {
 			return nil, fmt.Errorf("scan notification message: %w", err)
 		}
@@ -928,7 +928,7 @@ func (s *Store) GetChannelReadCursors(channelID int64) ([]domain.ReadCursor, err
 // last_read_message_id > 0, joined with channel UUID/name/public/type.
 func (s *Store) ListReadCursorsByIdentity(identityID string) ([]domain.IdentityReadCursor, error) {
 	rows, err := s.db.Query(`
-		SELECT rc.channel_id, c.uuid, c.name, c.public, c.type, rc.last_read_message_id
+		SELECT rc.channel_id, c.uuid, c.name, c.public, COALESCE(c.audience_mode, ''), COALESCE(c.audience_team_id, ''), c.type, rc.last_read_message_id
 		FROM read_cursors rc
 		JOIN channels c ON c.id = rc.channel_id
 		WHERE rc.identity_id = $1 AND rc.last_read_message_id > 0
@@ -942,7 +942,7 @@ func (s *Store) ListReadCursorsByIdentity(identityID string) ([]domain.IdentityR
 	var cursors []domain.IdentityReadCursor
 	for rows.Next() {
 		var rc domain.IdentityReadCursor
-		if err := rows.Scan(&rc.ChannelID, &rc.ChannelUUID, &rc.ChannelName, &rc.ChannelPublic, &rc.ChannelType, &rc.LastReadMessageID); err != nil {
+		if err := rows.Scan(&rc.ChannelID, &rc.ChannelUUID, &rc.ChannelName, &rc.ChannelAccess.Public, &rc.ChannelAccess.Audience, &rc.ChannelAccess.TeamID, &rc.ChannelType, &rc.LastReadMessageID); err != nil {
 			return nil, fmt.Errorf("scan identity read cursor: %w", err)
 		}
 		cursors = append(cursors, rc)

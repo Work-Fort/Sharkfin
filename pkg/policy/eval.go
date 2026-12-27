@@ -59,6 +59,11 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		}
 		ch = &found
 	}
+	if ch != nil && (c.Name == CapChannelRead || c.Name == CapChannelWrite) {
+		if sources, denied, decided := p.audienceSources(s, c, *ch, res); decided {
+			return allow(sources, denied)
+		}
+	}
 	// Membership comes on top of every grant. Only a super admin reads private
 	// channels without it, and joins them to write.
 	needsMember := c.Name == CapChannelWrite || (c.Name == CapChannelRead && !p.IsSuperAdmin(s.Person))
@@ -100,6 +105,33 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		}
 	}
 	return allow(sources, "")
+}
+
+// audienceSources decides reading and writing in a channel that has an audience
+// of its own, which replaces the channel rules. A fort-wide channel is left to
+// the rules for public channels.
+func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res Resolver) (sources []*policyv1.GrantSource, denied string, decided bool) {
+	source := func(who string) []*policyv1.GrantSource {
+		return []*policyv1.GrantSource{{
+			Kind: "audience", MatchedPrincipal: who, Grant: &policyv1.Grant{Permission: c.Name, Scope: map[string]string{ScopeChannel: ch.Name}},
+		}}
+	}
+	if ch.Audience != domain.AudienceTeam && ch.Audience != domain.AudienceMembers {
+		return nil, "", false
+	}
+	if c.Name == CapChannelRead && p.IsSuperAdmin(s.Person) {
+		return source(groupPrefix + domain.RoleSuperAdmin), "", true
+	}
+	if ch.Audience == domain.AudienceTeam {
+		if inTeamID(p.teams, ch.AudienceTeamID, s.Person) {
+			return source(teamPrefix + ch.AudienceTeamID), "", true
+		}
+		return nil, deniedNoGrant, true
+	}
+	if res.IsMember(ch, s.Username) {
+		return source(s.Username), "", true
+	}
+	return nil, deniedNotMember, true
 }
 
 // ProtectedOnPrivateChannels reports whether a capability needs policy:admin as

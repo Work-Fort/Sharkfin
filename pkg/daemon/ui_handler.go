@@ -69,7 +69,7 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 			domain.SoundUrgent:   "/ui/sounds/urgent.wav",
 			domain.SoundCritical: "/ui/sounds/critical.wav",
 		},
-		Capabilities:        []string{sharedPolicyContract},
+		Capabilities:        []string{sharedPolicyContract, delegationContract},
 		CapabilityBasePaths: map[string]string{sharedPolicyContract: sharedPolicyBase},
 	}
 	if version != "" {

@@ -138,3 +138,19 @@ func TestDecode_Rejects(t *testing.T) {
 		require.Error(t, err, name)
 	}
 }
+
+func TestDecode_Projects(t *testing.T) {
+	dir := protoDirectory()
+	dir.Teams[0].Projects = []*hivev1.DirectoryProject{
+		{Id: "prj-1", Name: "orbit", SharkfinHandle: proto.String("orbit"), EligibleHolderAgentIds: []string{"combine-lead"}},
+		{Name: "no ID"},
+		{Id: "prj-2", Name: "plain"},
+	}
+	snap, err := decode([]byte(marshalProto(t, dir)), "")
+	require.NoError(t, err)
+	require.Equal(t, []domain.Project{
+		{ID: "prj-1", Name: "orbit", SharkfinHandle: "orbit", EligibleHolderAgentIDs: []string{"combine-lead"}},
+		{ID: "prj-2", Name: "plain"},
+	}, snap.Teams[0].Projects)
+	require.Empty(t, snap.Teams[1].Projects)
+}

@@ -239,7 +239,8 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 // checkPolicyChannelAccess verifies whether caller is allowed to perform action
 // ("read", "write", "share", or "manage") on a channel.
 //
-// When a policy is active:
+// The channel's audience, if it has one, decides about "read" and "write" first
+// (see audienceAllows). Otherwise, when a policy is active:
 //  1. If any policy rule grants (channelUUID, channelName, action), allow.
 //  2. Otherwise, for public channels on "read" or "write" with no channel-specific
 //     (non-"*") policy rule, allow the principals in the policy's
@@ -250,7 +251,10 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 //
 // Without an active policy everything is allowed, unless one is required
 // (--require-policy): then Current returns a policy that denies all.
-func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName string, isPublic bool, action string) bool {
+func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, channelUUID, channelName string, access domain.ChannelAccess, action string) bool {
+	if allowed, decided := audienceAllows(polRel, caller, access, action); decided {
+		return allowed
+	}
 	if polRel == nil {
 		return true
 	}
@@ -258,5 +262,5 @@ func checkPolicyChannelAccess(polRel *policy.Reloader, caller auth.Identity, cha
 	if pol == nil {
 		return true
 	}
-	return pol.CanChannelAccess(caller.Principal(), channelUUID, channelName, isPublic, action)
+	return pol.CanChannelAccess(caller.Principal(), channelUUID, channelName, access.Public, action)
 }

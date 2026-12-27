@@ -43,7 +43,7 @@ func (s *SharkfinMCP) handleWatchSet(ctx context.Context, req mcp.CallToolReques
 	if err != nil {
 		return mcp.NewToolResultError("channel not found: " + channel), nil
 	}
-	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "read") {
 		return mcp.NewToolResultError("permission denied by policy: read " + ch.Name), nil
 	}
 	if ok, err := memberOrOpen(s.store, s.policy, callerFromCtx(ctx), ch, ident.ID); err != nil {
@@ -81,7 +81,7 @@ func (s *SharkfinMCP) handleWatchList(ctx context.Context, req mcp.CallToolReque
 	now := time.Now()
 	out := make([]*sharkfinv1.ChannelWatch, 0, len(watches))
 	for _, cw := range watches {
-		if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), cw.ChannelUUID, cw.Channel, cw.Public, "read") {
+		if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), cw.ChannelUUID, cw.Channel, cw.Access(), "read") {
 			continue
 		}
 		if !includeMuted && cw.NotifyLevel == domain.NotifyNone {

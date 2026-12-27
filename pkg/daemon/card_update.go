@@ -239,7 +239,7 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 	updatedAt := rev.CreatedAt.UTC()
 	if p.hub != nil {
 		p.hub.BroadcastCardUpdated(CardUpdatedEvent{
-			ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelPublic: ch.Public,
+			ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
 			MessageID: msg.ID, Seq: msg.Seq, Revision: revision, Closed: closed, UpdatedAt: updatedAt, Card: json.RawMessage(rev.Card),
 		}, p.store)
 	}
@@ -254,7 +254,7 @@ type CardUpdatedEvent struct {
 	ChannelUUID   string
 	ChannelName   string
 	ChannelType   string
-	ChannelPublic bool
+	ChannelAccess domain.ChannelAccess
 	MessageID     int64
 	Seq           int64
 	Revision      int
@@ -275,7 +275,7 @@ func (h *Hub) BroadcastCardUpdated(ev CardUpdatedEvent, store domain.Store) {
 		raw: map[string]any{"card": ev.Card},
 	}
 	data, _ := json.Marshal(wsEnvelope{Type: domain.EventCardUpdated, D: d})
-	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelPublic, store)
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelAccess, store)
 }
 
 // --- POST .../messages/{seq}/card-updates ---

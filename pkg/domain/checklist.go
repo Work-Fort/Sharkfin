@@ -68,7 +68,7 @@ type ChecklistUpdatedEvent struct {
 	ChannelUUID   string
 	ChannelName   string
 	ChannelType   string
-	ChannelPublic bool
+	ChannelAccess ChannelAccess
 	MessageID     int64
 	MessageSeq    int64
 	ItemID        string

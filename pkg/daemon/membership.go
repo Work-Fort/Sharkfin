@@ -39,16 +39,17 @@ func storedSuperAdmin(store domain.IdentityStore, identityID string) bool {
 }
 
 // readableWithoutJoining reports whether caller may read ch as a non-member:
-// public channels, and for a super admin every channel. Never direct messages.
+// open channels (see domain.ChannelAccess.Open), and for a super admin every
+// channel. Never direct messages. Callers check checkPolicyChannelAccess as well.
 func readableWithoutJoining(store domain.IdentityStore, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) bool {
-	return ch.Type != "dm" && (ch.Public || readsEveryChannel(store, polRel, caller, identityID))
+	return ch.Type != "dm" && (ch.Access().Open() || readsEveryChannel(store, polRel, caller, identityID))
 }
 
 // memberOrOpen is the membership part of every read decision, for ones that
 // check the policy's read rules themselves: identityID is a member of ch, or
 // needn't be. No policy rule replaces it.
 func memberOrOpen(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (bool, error) {
-	if ch.Type != "dm" && ch.Public {
+	if ch.Type != "dm" && ch.Access().Open() {
 		return true, nil
 	}
 	isMember, err := store.IsChannelMember(ch.ID, identityID)
@@ -64,8 +65,8 @@ func readableChannels(store domain.IdentityStore, polRel *policy.Reloader, calle
 	everything := readsEveryChannel(store, polRel, caller, identityID)
 	var out []domain.ChannelWithMembership
 	for _, ch := range all {
-		if (ch.Public || ch.Member || (everything && ch.Type != "dm")) &&
-			checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+		if (ch.Access().Open() || ch.Member || (everything && ch.Type != "dm")) &&
+			checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 			out = append(out, ch)
 		}
 	}
@@ -77,7 +78,7 @@ func readableChannels(store domain.IdentityStore, polRel *policy.Reloader, calle
 // replaces it, also for a super admin, who can join by themselves first. On
 // refusal it returns the HTTP status.
 func requireWriteMembership(store domain.Store, ch *domain.Channel, identityID string) (int, error) {
-	if ch.Type != "dm" && ch.Public {
+	if ch.Type != "dm" && ch.Access().Open() {
 		return 0, nil
 	}
 	ok, err := store.IsChannelMember(ch.ID, identityID)

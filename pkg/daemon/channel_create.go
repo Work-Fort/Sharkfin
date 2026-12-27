@@ -115,7 +115,7 @@ func executeChannelCreate(
 		if created, err := store.GetChannelByID(chID); err == nil {
 			res.Uuid = created.UUID
 			if hub != nil {
-				hub.BroadcastChannelUpdated(created, created.Public, store)
+				hub.BroadcastChannelUpdated(created, created.Access(), store)
 			}
 		}
 		return res, nil
@@ -170,7 +170,7 @@ func executeChannelCreate(
 		return nil, &channelRenameError{status: http.StatusForbidden, message: "permission denied by policy: manage " + slug}
 	}
 
-	if !parent.Public {
+	if !parent.Access().Open() {
 		isMember, mErr := store.IsChannelMember(parent.ID, creator.ID)
 		if mErr != nil {
 			return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("check parent membership: %v", mErr)}
@@ -183,7 +183,11 @@ func executeChannelCreate(
 		}
 	}
 
-	chID, err := store.CreateSubChannel(parent.ID, slug, displayName, public, creator.ID, memberIDs)
+	// The audience and project of the parent carry over, unless the caller asks
+	// for a private channel. It is private until its audience is set, so that
+	// nobody else sees it in between.
+	inherits := parent.Audience != "" && (!publicSet || public)
+	chID, err := store.CreateSubChannel(parent.ID, slug, displayName, public && !inherits, creator.ID, memberIDs)
 	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrChannelExists):
@@ -199,6 +203,12 @@ func executeChannelCreate(
 		}
 	}
 
+	if inherits {
+		if err := store.SetChannelProvisioning(chID, parent.Access(), parent.ProjectID); err != nil {
+			return nil, &channelRenameError{status: http.StatusInternalServerError, message: fmt.Sprintf("channel created, but without its audience: %v", err)}
+		}
+	}
+
 	res := &sharkfinv1.CreateChannelResponse{
 		Id:          chID,
 		Name:        slug,
@@ -211,7 +221,7 @@ func executeChannelCreate(
 	if created, err := store.GetChannelByID(chID); err == nil {
 		res.Uuid = created.UUID
 		if hub != nil {
-			hub.BroadcastChannelUpdated(created, created.Public, store)
+			hub.BroadcastChannelUpdated(created, created.Access(), store)
 		}
 	}
 	return res, nil

@@ -29,14 +29,14 @@ func TestSocketEventJSON(t *testing.T) {
 	require.NoError(t, err)
 	reply, two, other := int64(12), int64(2), "because <b>"
 	answer := domain.PromptRespondedEvent{
-		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelPublic: true, MessageID: 9, MessageSeq: 4,
+		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true}, MessageID: 9, MessageSeq: 4,
 		Response: domain.PromptResponse{MessageID: 9, Responder: "kazw", Choices: []string{"A"}, OtherText: &other, ReplyMessageID: &reply, ReplySeq: &two, RespondedAt: at},
 		Source:   "flow",
 	}
 	withdrawn := answer
 	withdrawn.Source, withdrawn.Response = "", domain.PromptResponse{MessageID: 9, Responder: "kazw", Choices: []string{}, RespondedAt: at, Withdrawn: true}
 	list := domain.ChecklistUpdatedEvent{
-		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelPublic: true, MessageID: 9, MessageSeq: 4,
+		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true}, MessageID: 9, MessageSeq: 4,
 		ItemID: "A", By: "kazw", Total: 2, State: []domain.ChecklistItemState{},
 	}
 	ticked := list
@@ -65,15 +65,19 @@ func TestSocketEventJSON(t *testing.T) {
 			}, []string{"bob"}, &two, f.store, []string{f.bob.ID})
 		}},
 		{"channel.archived", func() {
-			f.hub.BroadcastChannelArchived(ch.ID, ch.UUID, true, ch.Name, true, &at, "kazw", f.store)
+			f.hub.BroadcastChannelArchived(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, ch.Name, true, &at, "kazw", f.store)
 		}},
-		{"channel.archived off", func() { f.hub.BroadcastChannelArchived(ch.ID, ch.UUID, true, ch.Name, false, nil, "", f.store) }},
-		{"channel.renamed", func() { f.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, true, "old", ch.Name, f.store) }},
-		{"channel.updated", func() { f.hub.BroadcastChannelUpdated(ch, true, f.store) }},
+		{"channel.archived off", func() {
+			f.hub.BroadcastChannelArchived(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, ch.Name, false, nil, "", f.store)
+		}},
+		{"channel.renamed", func() {
+			f.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, "old", ch.Name, f.store)
+		}},
+		{"channel.updated", func() { f.hub.BroadcastChannelUpdated(ch, domain.ChannelAccess{Public: true}, f.store) }},
 		{"channel.updated full", func() {
 			c := *ch
 			c.DisplayName, c.ParentID, c.ParentUUID, c.ParentName, c.DefaultLevel, c.Public = "Design", &two, "u-2", "ops", "all", false
-			f.hub.BroadcastChannelUpdated(&c, true, f.store)
+			f.hub.BroadcastChannelUpdated(&c, domain.ChannelAccess{Public: true}, f.store)
 		}},
 		{"channel.aliases", func() { f.hub.BroadcastChannelAliases(ch, f.store) }},
 		{"channel.starred", func() {
@@ -105,7 +109,7 @@ func TestSocketEventJSON(t *testing.T) {
 		{"a2ui.checklist_updated off", func() { f.hub.BroadcastChecklistUpdate(list, f.store) }},
 		{"card.updated", func() {
 			f.hub.BroadcastCardUpdated(CardUpdatedEvent{
-				ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelPublic: true,
+				ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true},
 				MessageID: 9, Seq: 4, Revision: 2, Closed: true, UpdatedAt: at, Card: json.RawMessage(`{"messages":[{"n":1.0}]}`),
 			}, f.store)
 		}},

@@ -313,7 +313,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			log.Warn("notifications: replay failed", "user", username, "since", sinceID, "err", err)
 		} else {
 			for _, nm := range missed {
-				if !checkPolicyChannelAccess(h.policy, caller, nm.ChannelUUID, nm.ChannelName, nm.ChannelPublic, "read") {
+				if !checkPolicyChannelAccess(h.policy, caller, nm.ChannelUUID, nm.ChannelName, nm.ChannelAccess, "read") {
 					continue
 				}
 				fromType := nm.FromType
@@ -389,7 +389,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			log.Warn("notifications: catch-up dismiss failed", "user", username, "err", err)
 		}
 		for _, rc := range cursors {
-			if !checkPolicyChannelAccess(h.policy, caller, rc.ChannelUUID, rc.ChannelName, rc.ChannelPublic, "read") {
+			if !checkPolicyChannelAccess(h.policy, caller, rc.ChannelUUID, rc.ChannelName, rc.ChannelAccess, "read") {
 				continue
 			}
 			if !writeDismiss(rc.ChannelID, rc.ChannelUUID, rc.ChannelName, rc.LastReadMessageID) {
@@ -420,7 +420,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			if hasSince && msg.MessageID > 0 && msg.MessageID <= lastSentID {
 				continue // already delivered in replay
 			}
-			if !checkPolicyChannelAccess(h.policy, caller, msg.ChannelUUID, msg.ChannelName, msg.ChannelPublic, "read") {
+			if !checkPolicyChannelAccess(h.policy, caller, msg.ChannelUUID, msg.ChannelName, msg.ChannelAccess, "read") {
 				continue
 			}
 
@@ -734,7 +734,7 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	mention := fmt.Sprintf("Mention in #%s", ch.Label())
 
 	if !settings.Member {
-		if mentioned && ch.Type != "dm" && (ch.Public || storedSuperAdmin(store, identityID)) {
+		if mentioned && ch.Type != "dm" && (ch.Access().Open() || storedSuperAdmin(store, identityID)) {
 			return notify(mention, domain.UrgencyActive)
 		}
 		return nil, 0

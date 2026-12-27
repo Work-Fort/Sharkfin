@@ -562,6 +562,28 @@ func (p *Policy) CanChannelAccess(caller Person, channelUUID, channelName string
 	return p.matchesPrincipal(principals, caller.Subject, caller.Username, p.ordinaryGroups(caller))
 }
 
+// PublicRules returns the principals that may read and write in a public channel
+// called name that has no rule of its own. ok is false when it has one, so that
+// it wouldn't be open to everyone in the fort. Without a policy it is ["*"].
+func (p *Policy) PublicRules(name string) (read, write []string, ok bool) {
+	if p == nil {
+		return []string{"*"}, []string{"*"}, true
+	}
+	if p.HasExplicitChannelRule("", name) {
+		return nil, nil, false
+	}
+	read, write = defaultPublicChannelGroups, defaultPublicChannelGroups
+	if p.PublicChannels != nil {
+		read, write = p.PublicChannels.Read, p.PublicChannels.Write
+	}
+	for _, r := range p.Channels {
+		if r.Channel == "*" {
+			read, write = slices.Concat(read, r.Read), slices.Concat(write, r.Write)
+		}
+	}
+	return read, write, true
+}
+
 func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
 	if pattern == "*" {
 		return true

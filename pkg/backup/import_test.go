@@ -733,3 +733,32 @@ func TestImportDataRoundtripMediaShares(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, links)
 }
+
+func TestImportDataRoundtripChannelAudience(t *testing.T) {
+	src := newTestStore(t)
+	populateSource(t, src)
+	secret, err := src.GetChannelByName("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := domain.ChannelAccess{Audience: domain.AudienceTeam, TeamID: "tm_1"}
+	if err := src.SetChannelProvisioning(secret.ID, want, "prj-1"); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := backup.ExportData(src)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	dst := newTestStore(t)
+	dst.UpsertIdentity("throwaway", "throwaway", "Throwaway", "user", "user")
+	if err := backup.ImportData(dst, exported, true); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	ch, err := dst.GetChannelByName("secret")
+	if err != nil || ch.Access() != want || ch.ProjectID != "prj-1" {
+		t.Fatalf("secret after import: %+v %v", ch, err)
+	}
+	if ch, err = dst.GetChannelByName("dev"); err != nil || ch.Audience != "" || ch.ProjectID != "" {
+		t.Fatalf("dev after import: %+v %v", ch, err)
+	}
+}

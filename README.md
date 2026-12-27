@@ -257,6 +257,24 @@ Policies can then name a team as `team:<slug>` in channel `read` / `write` / `sh
 
 A team may also own a role handle: see [Role Handles](#role-handles-sharkfin-handle).
 
+### Provisioning channels for people
+
+A service such as Flow can create a channel for a person with the contract in `workfort/sharkfin/v1/channel_provisioning.proto` (`"workfort.common.v1.delegation"` in the service manifest's `capabilities`):
+
+- `POST /api/v1/provisioning/channels/preview` says who could use the channel, with a digest of that audience, and changes nothing.
+- `POST /api/v1/provisioning/channels` creates it (`201`). It needs the digest of the preview and answers `409 CONFIRMATION_REQUIRED` when the audience changed since.
+- `POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive` archives it if nobody changed or ever used it.
+
+Refusals are a `workfort.common.v1.ProvisioningError`. The calling service needs the capability `sharkfin:provisioning:delegate` **by name** in a `sharkfin` rule of the policy; admins, super admins and wildcards don't have it:
+
+```jsonc
+"sharkfin": [{"id": "flow", "principals": ["flow"], "capabilities": ["sharkfin:provisioning:delegate"]}]
+```
+
+Everything else is decided by the person's own rights on every call, also on a repeated one: they must have signed in through the primary OIDC issuer, be in the [Hive team](#hive-teams---hive-url) of the request, have `create_channel` (or `archive_channel`) and policy `manage` on the channel. The log has a line `audit: provisioning` with the service and the person. The same `idempotency_key` gives the same answer again.
+
+The audience holds from the first moment and needs no channel rule in the policy: `members` are the named members, `team` is whoever is in the Hive team now, without joining, and `fort` is everyone `public_channels` lets in, never callers of an additional OIDC issuer. Agents still have to be allowed to sign in, by a group or rule of the policy.
+
 ## Sending Messages over REST
 
 `POST /api/v1/channels/{channel}/messages` takes `body` plus optional `metadata`, `thread_id` and `attachment_ids`, and returns `201` with the message's `id`, `seq` and `sent_at`. Two more optional fields help integrations that retry or that post untrusted text:
@@ -365,6 +383,7 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
   "handles": [{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*", "group:leads"]}]
   ```
 - **Team handles:** A handle named by a [Hive team](#hive-teams---hive-url) is created automatically, unless the name is already a username or mention group. Only team members with `can_hold_handle` (plus admins) may claim it; the default pattern and policy `handles` rules do not apply.
+- **Project handles:** A handle that Hive gives a project works the same way. Its possible holders are the agents Hive lists as `eligible_holder_agent_ids`. If a team has the same handle, the team gets it.
   - A holder who leaves the team, loses `can_hold_handle` or is deactivated loses the handle at the next poll.
   - If the holder has not listened for 15 minutes, or lost the handle, it moves to the first eligible member by username who is connected, and the move is announced like any other handoff. It does not move back automatically. If nobody is available it stays where it is. A handle its holder released is kept free for them for the same 15 minutes.
   - While the team list is out of date (see above), the holder keeps the handle, but only admins can claim it and it does not fail over.

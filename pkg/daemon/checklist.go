@@ -193,7 +193,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 	}, mentionUsernames, mentionIDs)
 
 	upd := domain.ChecklistUpdatedEvent{
-		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelPublic: ch.Public,
+		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
 		MessageID: msg.ID, MessageSeq: msg.Seq, ItemID: item.ID, Checked: checked, By: identity.Username,
 		Done: res.Done, Total: res.Total, Completed: res.Response != nil, State: state,
 	}
@@ -204,7 +204,7 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 	}
 	if res.Response != nil {
 		ev := domain.PromptRespondedEvent{
-			ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelPublic: ch.Public,
+			ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
 			MessageID: msg.ID, MessageSeq: msg.Seq, Response: *res.Response,
 			Summary:            domain.AnswerSummary(prompt, res.Response.Choices, res.Response.OtherText),
 			QuestionIdentityID: msg.IdentityID, ResponderType: identity.Type,

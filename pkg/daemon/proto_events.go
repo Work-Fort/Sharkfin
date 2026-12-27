@@ -211,7 +211,7 @@ func buildMessagePosted(ev domain.MessageEvent, opts messagePostedOptions) (*sha
 		Channel:       ev.ChannelName,
 		ChannelUuid:   ev.ChannelUUID,
 		ChannelType:   ev.ChannelType,
-		ChannelPublic: ev.ChannelPublic,
+		ChannelPublic: ev.ChannelAccess.Public,
 		Sender: &commonv1.ActorRef{
 			Id:       opts.SenderID,
 			Username: ev.From,
@@ -300,7 +300,7 @@ func buildA2UIResponded(ev domain.PromptRespondedEvent, in a2uiRespondedInput) (
 		Channel:       ev.ChannelName,
 		ChannelUuid:   ev.ChannelUUID,
 		ChannelType:   ev.ChannelType,
-		ChannelPublic: ev.ChannelPublic,
+		ChannelPublic: ev.ChannelAccess.Public,
 		MessageId:     idString(ev.MessageID),
 		Seq:           ev.MessageSeq,
 		Responder:     responder,

@@ -101,7 +101,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if err != nil {
 		return nil, http.StatusNotFound, domain.ErrChannelNotFound
 	}
-	if !checkPolicyChannelAccess(p.policy, caller, ch.UUID, ch.Name, ch.Public, "write") {
+	if !checkPolicyChannelAccess(p.policy, caller, ch.UUID, ch.Name, ch.Access(), "write") {
 		return nil, http.StatusForbidden, errors.New("permission denied by policy: write " + ch.Name)
 	}
 	if ch.IsArchived() {
@@ -281,7 +281,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		ChannelUUID:   ch.UUID,
 		ChannelName:   ch.Name,
 		ChannelType:   ch.Type,
-		ChannelPublic: ch.Public,
+		ChannelAccess: ch.Access(),
 		MessageID:     msg.ID,
 		MessageSeq:    msg.Seq,
 		Response:      resp,
@@ -356,7 +356,7 @@ func (p *promptService) broadcastMessage(ch *domain.Channel, identity *domain.Id
 				ChannelUUID:        ch.UUID,
 				ChannelName:        ch.Name,
 				ChannelType:        ch.Type,
-				ChannelPublic:      ch.Public,
+				ChannelAccess:      ch.Access(),
 				From:               identity.Username,
 				FromType:           identity.Type,
 				Body:               msg.Body,
@@ -570,7 +570,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		ChannelUUID:        ch.UUID,
 		ChannelName:        ch.Name,
 		ChannelType:        ch.Type,
-		ChannelPublic:      ch.Public,
+		ChannelAccess:      ch.Access(),
 		MessageID:          msg.ID,
 		MessageSeq:         msg.Seq,
 		Response:           resp,

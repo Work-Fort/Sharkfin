@@ -359,7 +359,7 @@ func TestSuperAdminCannotReadDMs(t *testing.T) {
 		require.Empty(t, since)
 
 		// Nor do they get its events.
-		e.ws.hub.sendToChannelReaders([]byte(`{"type":"probe"}`), ch.ID, ch.UUID, ch.Name, ch.Type, ch.Public, e.store)
+		e.ws.hub.sendToChannelReaders([]byte(`{"type":"probe"}`), ch.ID, ch.UUID, ch.Name, ch.Type, ch.Access(), e.store)
 		require.Empty(t, e.events(root))
 	})
 }
@@ -387,9 +387,9 @@ func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
 		ch, err := e.store.GetChannelByName("den")
 		require.NoError(t, err)
 
-		e.ws.hub.BroadcastChannelUpdated(ch, ch.Public, e.store)
+		e.ws.hub.BroadcastChannelUpdated(ch, ch.Access(), e.store)
 		check("channel.updated", "root", "builder")
-		e.ws.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, ch.Public, "den-old", "den", e.store)
+		e.ws.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, ch.Access(), "den-old", "den", e.store)
 		check("channel.renamed", "root", "builder")
 		e.ws.hub.BroadcastReaction(domain.ReactionEvent{ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, MessageID: 1, Emoji: "👍", Username: "builder", Added: true}, e.store)
 		check(domain.EventReactionAdded, "root", "builder")

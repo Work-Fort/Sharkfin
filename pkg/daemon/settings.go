@@ -71,7 +71,7 @@ func executeSetSetting(store domain.Store, hub *Hub, polRel *policy.Reloader, us
 	}
 	if hub != nil {
 		for _, ch := range flagged {
-			hub.BroadcastChannelUpdated(ch, ch.Public, store)
+			hub.BroadcastChannelUpdated(ch, ch.Access(), store)
 		}
 	}
 	return normalized, nil

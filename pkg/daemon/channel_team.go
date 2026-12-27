@@ -175,7 +175,7 @@ func executeChannelTeam(
 	}
 	if hub != nil {
 		ch.TeamID = teamID
-		hub.BroadcastChannelUpdated(ch, ch.Public, store)
+		hub.BroadcastChannelUpdated(ch, ch.Access(), store)
 		broadcastSubChannelsUpdated(store, hub, ch.ID)
 	}
 	return res, nil
@@ -191,7 +191,7 @@ func broadcastSubChannelsUpdated(store domain.Store, hub *Hub, parentID int64) {
 	}
 	for _, sub := range all {
 		if sub.ParentID != nil && *sub.ParentID == parentID {
-			hub.BroadcastChannelUpdated(&sub.Channel, sub.Public, store)
+			hub.BroadcastChannelUpdated(&sub.Channel, sub.Access(), store)
 		}
 	}
 }
