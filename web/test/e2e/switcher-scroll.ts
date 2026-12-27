@@ -6,9 +6,14 @@ import WebSocket from 'ws';
 const LIST = '.sf-quick-switcher__list';
 const CHANNEL_COUNT = 20;
 
-/** Adds more channels than the list can show. Returns a function that archives them again. */
+/**
+ * Adds more channels than the list can show. Returns the prefix that only their names have, and a
+ * function that archives them again. The switcher matches anywhere in a name, so a bare `sw-` would
+ * also find another test's channel whose base-36 timestamp ends in `sw`.
+ */
 export async function seedManyChannels(daemonAddr: string, adminToken: string) {
-  const names = Array.from({ length: CHANNEL_COUNT }, (_, i) => `sw-${Date.now().toString(36)}-${i + 10}`);
+  const prefix = `sw-${Date.now().toString(36)}-`;
+  const names = Array.from({ length: CHANNEL_COUNT }, (_, i) => `${prefix}${i + 10}`);
   const each = async (type: string, payload: (name: string) => object) => {
     const ws = new WebSocket(`ws://${daemonAddr}/ws`, { headers: { Authorization: `Bearer ${adminToken}` } });
     await new Promise<void>((resolve, reject) => {
@@ -31,7 +36,7 @@ export async function seedManyChannels(daemonAddr: string, adminToken: string) {
     ws.close();
   };
   await each('channel_create', (name) => ({ name, public: true }));
-  return () => each('channel_archive', (channel) => ({ channel }));
+  return { prefix, cleanup: () => each('channel_archive', (channel) => ({ channel })) };
 }
 
 /** Which row is selected, and whether it is fully inside the list and the viewport. */
@@ -49,8 +54,11 @@ function selection(page: Page) {
 
 const scrollTop = (page: Page) => page.locator(LIST).evaluate((list) => list.scrollTop);
 
-/** Opens the switcher on an already loaded page and walks the list both ways, wrapping at each end. */
-export async function checkSwitcherKeepsSelectionInView(page: Page) {
+/**
+ * Opens the switcher on an already loaded page and walks the list both ways, wrapping at each end.
+ * `prefix` is the one `seedManyChannels` returned.
+ */
+export async function checkSwitcherKeepsSelectionInView(page: Page, prefix: string) {
   await page.keyboard.press('Control+k');
   const rows = page.locator(`${LIST} void-list-item`);
   await expect(rows.first()).toBeVisible();
@@ -81,7 +89,7 @@ export async function checkSwitcherKeepsSelectionInView(page: Page) {
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   expect(await scrollTop(page)).toBeGreaterThan(20);
-  await page.keyboard.type('sw-');
+  await page.keyboard.type(prefix);
   await expect(rows).toHaveCount(CHANNEL_COUNT);
   await expect.poll(() => selection(page)).toEqual({ index: 0, visible: true });
   await page.keyboard.press('ArrowUp');

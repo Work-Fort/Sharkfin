@@ -11,19 +11,19 @@ function getConfig(): { daemonAddr: string; adminToken: string } {
   return JSON.parse(readFileSync(path, 'utf-8'));
 }
 
-let cleanup: (() => Promise<void>) | undefined;
+let seeded: Awaited<ReturnType<typeof seedManyChannels>> | undefined;
 test.beforeAll(async () => {
   const { daemonAddr, adminToken } = getConfig();
-  cleanup = await seedManyChannels(daemonAddr, adminToken);
+  seeded = await seedManyChannels(daemonAddr, adminToken);
 });
-test.afterAll(() => cleanup?.());
+test.afterAll(() => seeded?.cleanup());
 
 test('arrow keys keep the selected quick switcher row in view', async ({ page }) => {
   const { daemonAddr, adminToken } = getConfig();
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${adminToken}` });
   await page.goto(`http://${daemonAddr}/ui/?channel=lounge`);
   await expect(page.getByText('reading', { exact: false }).first()).toBeVisible();
-  await checkSwitcherKeepsSelectionInView(page);
+  await checkSwitcherKeepsSelectionInView(page, seeded!.prefix);
 });
 
 /** A star's shape and layout size, which the dialog's opening animation does not change. */
