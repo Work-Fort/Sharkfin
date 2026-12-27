@@ -49,27 +49,28 @@ type provisionError struct {
 	status  int
 	code    commonv1.ProvisioningErrorCode
 	message string
+	missing bool // a fresh directory doesn't have what was looked up
 }
 
 func (e *provisionError) Error() string { return e.message }
 
 func invalidContext(format string, args ...any) error {
-	return &provisionError{http.StatusBadRequest, commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_INVALID_CONTEXT, fmt.Sprintf(format, args...)}
+	return &provisionError{status: http.StatusBadRequest, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_INVALID_CONTEXT, message: fmt.Sprintf(format, args...)}
 }
 
 func provisionUnavailable(message string) error {
-	return &provisionError{http.StatusServiceUnavailable, commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_UNAVAILABLE, message}
+	return &provisionError{status: http.StatusServiceUnavailable, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_UNAVAILABLE, message: message}
 }
 
 func provisionConflict(code commonv1.ProvisioningErrorCode, message string) error {
-	return &provisionError{http.StatusConflict, code, message}
+	return &provisionError{status: http.StatusConflict, code: code, message: message}
 }
 
 var (
 	// errDelegationDenied is the same for every failed check: it must not tell
 	// which one it was.
-	errDelegationDenied = &provisionError{http.StatusForbidden, commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_DELEGATION_DENIED, "Not allowed."}
-	errAudience         = &provisionError{http.StatusUnprocessableEntity, commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_AUDIENCE_UNSUPPORTED, "The audience is missing, unknown or can't be enforced."}
+	errDelegationDenied = &provisionError{status: http.StatusForbidden, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_DELEGATION_DENIED, message: "Not allowed."}
+	errAudience         = &provisionError{status: http.StatusUnprocessableEntity, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_AUDIENCE_UNSUPPORTED, message: "The audience is missing, unknown or can't be enforced."}
 )
 
 // provisionCall is one request on behalf of a person.
@@ -130,7 +131,7 @@ func (c *provisionCall) audit(outcome string, more ...any) {
 		team = c.team.ID
 	}
 	log.Info("audit: provisioning", append([]any{
-		"op", c.op, "outcome", outcome, "caller", c.caller.Username, "actor", actor, "actor_issuer", c.issuer,
+		"op", c.op, "outcome", outcome, "service", c.caller.Username, "actor", actor, "actor_issuer", c.issuer,
 		"actor_subject", c.subject, "team", team, "run", c.run, "step", c.step,
 	}, more...)...)
 }
@@ -204,7 +205,10 @@ func (c *provisionCall) lookupTeam(find func(*teams.Directory) (*domain.Team, er
 		return nil, err
 	}
 	if t, err = find(c.h.teams); err != nil || t == nil {
-		return nil, provisionUnavailable("The directory doesn't have the " + what + " yet.")
+		return nil, &provisionError{
+			status: http.StatusServiceUnavailable, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_UNAVAILABLE,
+			message: "The directory doesn't have the " + what + " yet.", missing: true,
+		}
 	}
 	return t, nil
 }
@@ -498,7 +502,10 @@ func (h *RESTHandler) handleConditionalArchive(w http.ResponseWriter, r *http.Re
 		if err != nil {
 			return 0, nil, err
 		}
-		if err := c.authorizeProject(ch.ProjectID); err != nil {
+		// The project may be gone already. The key that created the channel still
+		// ties it to the team.
+		var refused *provisionError
+		if err := c.authorizeProject(ch.ProjectID); err != nil && !(errors.As(err, &refused) && refused.missing) {
 			return 0, nil, err
 		}
 		ok, err := authorizer{h.store, h.policy}.HasOn(c.actor.Username, "archive_channel", ch)

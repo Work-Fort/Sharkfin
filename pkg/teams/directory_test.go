@@ -269,3 +269,38 @@ func TestDirectory_ShowLookups(t *testing.T) {
 	_, err = off.TeamBySlug("core")
 	require.ErrorIs(t, err, teams.ErrDisabled)
 }
+
+func TestDirectory_Projects(t *testing.T) {
+	store, hive := openStore(t), teamstest.New(t)
+	agent := domain.TeamMember{Kind: "agent", Principal: "mtls:lead", Username: "lead"}
+	user := domain.TeamMember{Kind: "user", Principal: "sub-1", Username: "kaz"}
+	hive.SetTeams(
+		domain.Team{ID: "t1", Slug: "one", SharkfinHandle: "one", Members: []domain.TeamMember{agent, user}, Projects: []domain.Project{
+			{ID: "p1", Name: "two", SharkfinHandle: "orbit", EligibleHolderAgentIDs: []string{"lead"}},
+			{ID: "p2", Name: "clash", SharkfinHandle: "two", EligibleHolderAgentIDs: []string{"lead"}},
+		}},
+		domain.Team{ID: "t2", Slug: "two", SharkfinHandle: "two"},
+	)
+	d := newDirectory(t, store, hive)
+	_, err := d.ProjectTeam("p1")
+	require.Error(t, err, "not read yet")
+	require.NoError(t, d.Poll(t.Context()))
+
+	team, err := d.ProjectTeam("p1")
+	require.NoError(t, err)
+	require.Equal(t, "t1", team.ID)
+	team, err = d.ProjectTeam("nope")
+	require.NoError(t, err)
+	require.Nil(t, team)
+
+	require.Equal(t, "t2", d.HandleTeam("two").ID, "a team wins over a project")
+	require.Len(t, d.HandleTeams(), 3)
+	orbit := d.HandleTeam("orbit")
+	require.True(t, orbit.CanHoldHandle("mtls:lead", "lead"))
+	require.False(t, orbit.CanHoldHandle("sub-1", "kaz"))
+	require.True(t, d.HandleVisibleTo("orbit", "sub-1", "kaz"), "the team of the project")
+	require.False(t, d.HandleVisibleTo("orbit", "sub-2", "x"))
+	require.False(t, d.InTeam("two", "", "lead"), "a project's name is not a team")
+	require.True(t, d.InTeamID("t1", "sub-1", "kaz"))
+	require.False(t, d.InTeamID("p1", "", "lead"))
+}

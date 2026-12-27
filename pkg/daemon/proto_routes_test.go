@@ -31,25 +31,28 @@ type protoCall struct {
 // serviceCalls are the endpoints other services call, and the client endpoints
 // Proto covers, with their Proto types.
 var serviceCalls = map[string]protoCall{
-	"POST /api/v1/auth/session":                                   {nil, &sharkfinv1.CreateSessionResponse{}},
-	"GET /api/v1/auth/session":                                    {nil, &sharkfinv1.GetSessionResponse{}},
-	"DELETE /api/v1/auth/session":                                 {},
-	"POST /api/v1/auth/register":                                  {nil, &sharkfinv1.RegisteredIdentity{}},
-	"POST /api/v1/channels":                                       {&sharkfinv1.CreateChannelRequest{}, &sharkfinv1.CreateChannelResponse{}},
-	"POST /api/v1/channels/{channel}/join":                        {},
-	"POST /api/v1/channels/{channel}/messages":                    {&sharkfinv1.SendMessageRequest{}, &sharkfinv1.SendMessageResponse{}},
-	"POST /api/v1/channels/{channel}/messages/{seq}/reactions":    {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
-	"POST /api/v1/messages/{id}/reactions":                        {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
-	"POST /api/v1/channels/{channel}/ask":                         {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
-	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve": {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
-	"POST /api/v1/messages/{id}/a2ui-resolve":                     {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
-	"POST /api/v1/webhooks":                                       {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
-	"GET /api/v1/webhooks":                                        {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
-	"PATCH /api/v1/webhooks/{id}":                                 {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
-	"GET /api/v1/media/config":                                    {nil, &sharkfinv1.MediaConfig{}},
-	"POST /api/v1/channels/{channel}/attachments":                 {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
-	"POST /api/v1/attachments/urls":                               {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
-	"GET /api/v1/wake/events":                                     {nil, &sharkfinv1.WakeEvent{}},
+	"POST /api/v1/auth/session":                                             {nil, &sharkfinv1.CreateSessionResponse{}},
+	"GET /api/v1/auth/session":                                              {nil, &sharkfinv1.GetSessionResponse{}},
+	"DELETE /api/v1/auth/session":                                           {},
+	"POST /api/v1/auth/register":                                            {nil, &sharkfinv1.RegisteredIdentity{}},
+	"POST /api/v1/channels":                                                 {&sharkfinv1.CreateChannelRequest{}, &sharkfinv1.CreateChannelResponse{}},
+	"POST /api/v1/channels/{channel}/join":                                  {},
+	"POST /api/v1/provisioning/channels/preview":                            {&sharkfinv1.PreviewChannelProvisioningRequest{}, &sharkfinv1.PreviewChannelProvisioningResponse{}},
+	"POST /api/v1/provisioning/channels":                                    {&sharkfinv1.ProvisionChannelRequest{}, &sharkfinv1.ProvisionChannelResponse{}},
+	"POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive": {&sharkfinv1.ConditionalArchiveChannelRequest{}, &sharkfinv1.ConditionalArchiveChannelResponse{}},
+	"POST /api/v1/channels/{channel}/messages":                              {&sharkfinv1.SendMessageRequest{}, &sharkfinv1.SendMessageResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/reactions":              {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/messages/{id}/reactions":                                  {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/channels/{channel}/ask":                                   {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":           {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"POST /api/v1/messages/{id}/a2ui-resolve":                               {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"POST /api/v1/webhooks":                                                 {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
+	"GET /api/v1/webhooks":                                                  {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
+	"PATCH /api/v1/webhooks/{id}":                                           {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
+	"GET /api/v1/media/config":                                              {nil, &sharkfinv1.MediaConfig{}},
+	"POST /api/v1/channels/{channel}/attachments":                           {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
+	"POST /api/v1/attachments/urls":                                         {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
+	"GET /api/v1/wake/events":                                               {nil, &sharkfinv1.WakeEvent{}},
 
 	"GET /api/v1/policy/shared":                      {nil, &policyv1.GetPolicyResponse{}},
 	"PUT /api/v1/policy/shared":                      {&policyv1.ReplacePolicyRequest{}, &policyv1.ReplacePolicyResponse{}},
@@ -143,8 +146,11 @@ var serviceCalls = map[string]protoCall{
 
 // ownDecoders read a body that isn't decoded into its type, with the reason.
 var ownDecoders = map[string]string{
-	"PUT /api/v1/me/metadata":   "domain.ParseIdentityMetadata refuses unknown keys and long values by name; TestIdentityMetadataFieldsMatchProto compares the keys",
-	"PATCH /api/v1/me/metadata": "a merge patch: null removes a key",
+	"PUT /api/v1/me/metadata":                                               "domain.ParseIdentityMetadata refuses unknown keys and long values by name; TestIdentityMetadataFieldsMatchProto compares the keys",
+	"PATCH /api/v1/me/metadata":                                             "a merge patch: null removes a key",
+	"POST /api/v1/provisioning/channels/preview":                            "serveProvisioning refuses unknown fields and audiences with a ProvisioningError",
+	"POST /api/v1/provisioning/channels":                                    "serveProvisioning",
+	"POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive": "serveProvisioning",
 }
 
 // untypedServiceCalls are called by a service but have no Proto type yet.

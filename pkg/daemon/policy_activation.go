@@ -220,6 +220,10 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 			continue
 		}
 		after := c.new.Holds(c.is, what.Name, nil)
+		if what.ExplicitOnly { // no database role has it
+			c.add(what.Name, c.old.Holds(c.was, what.Name, nil), after)
+			continue
+		}
 		patterns := c.new.GrantedChannels(c.is, what.Name)
 		names := what.Aliases
 		if legacy := policy.LegacyPermission(what.Name); len(names) == 0 && legacy != "" {
@@ -269,6 +273,9 @@ func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []do
 	for i := range channels {
 		ch := &channels[i]
 		for _, action := range []string{"read", "write", "manage", "share"} {
+			if (action == "read" || action == "write") && (ch.Audience == domain.AudienceTeam || ch.Audience == domain.AudienceMembers) {
+				continue // no channel rule decides these
+			}
 			before := c.old.CanChannelAccess(c.was.Person, ch.UUID, ch.Name, ch.Public, action)
 			after := c.new.CanChannelAccess(c.is.Person, ch.UUID, ch.Name, ch.Public, action)
 			right := "sharkfin:channel:" + action + " on " + ch.Name

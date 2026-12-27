@@ -33,6 +33,7 @@ func newTestStore(t *testing.T) *Store {
 		// Clean up all tables in reverse dependency order for test isolation.
 		for _, tbl := range []string{
 			"policy_revisions",
+			"channel_provisionings", "attachments", "identity_webhooks",
 			"mention_group_members", "mention_groups",
 			"sessions",
 			"read_cursors", "message_checklist_items", "message_prompt_responses", "message_reactions", "message_mentions", "messages",
@@ -59,6 +60,7 @@ func newTestStore(t *testing.T) *Store {
 	// Clean up before test too (in case previous test left data).
 	for _, tbl := range []string{
 		"policy_revisions",
+		"channel_provisionings", "attachments", "identity_webhooks",
 		"mention_group_members", "mention_groups",
 		"sessions",
 		"read_cursors", "message_checklist_items", "message_prompt_responses", "message_reactions", "message_mentions", "messages",

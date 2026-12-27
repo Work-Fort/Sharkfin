@@ -70,12 +70,14 @@ func TestSocketEventJSON(t *testing.T) {
 		{"channel.archived off", func() {
 			f.hub.BroadcastChannelArchived(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, ch.Name, false, nil, "", f.store)
 		}},
-		{"channel.renamed", func() { f.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, "old", ch.Name, f.store) }},
-		{"channel.updated", func() { f.hub.BroadcastChannelUpdated(ch, true, f.store) }},
+		{"channel.renamed", func() {
+			f.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, domain.ChannelAccess{Public: true}, "old", ch.Name, f.store)
+		}},
+		{"channel.updated", func() { f.hub.BroadcastChannelUpdated(ch, domain.ChannelAccess{Public: true}, f.store) }},
 		{"channel.updated full", func() {
 			c := *ch
 			c.DisplayName, c.ParentID, c.ParentUUID, c.ParentName, c.DefaultLevel, c.Public = "Design", &two, "u-2", "ops", "all", false
-			f.hub.BroadcastChannelUpdated(&c, true, f.store)
+			f.hub.BroadcastChannelUpdated(&c, domain.ChannelAccess{Public: true}, f.store)
 		}},
 		{"channel.aliases", func() { f.hub.BroadcastChannelAliases(ch, f.store) }},
 		{"channel.starred", func() {
