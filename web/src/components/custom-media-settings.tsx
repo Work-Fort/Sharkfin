@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import type { CustomMediaAsset, CustomMediaAuditRecord, CustomMediaKind, CustomMediaLimits } from '@workfort/sharkfin-client';
 import { getClient } from '../client';
 import { customMediaMessage, isCustomMediaName, suggestedName } from '../lib/custom-media';
@@ -338,7 +338,7 @@ function Library(props: { store: CustomMediaStore; limits: CustomMediaLimits | n
   const [query, setQuery] = createSignal('');
   const [retiring, setRetiring] = createSignal<CustomMediaAsset | null>(null);
   const [status, setStatus] = createSignal('');
-  const catalog = props.store.createCatalog({ kind: () => kind() || undefined });
+  const catalog = untrack(() => props.store).createCatalog({ kind: () => kind() || undefined });
   return (
     <void-stack gap="group">
       <Upload limits={props.limits} onUploaded={(a) => setStatus(`Uploaded :${a.name}:.`)} />

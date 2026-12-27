@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createMemo, createSignal } from 'solid-js';
+import { Show, createMemo, createSignal, untrack } from 'solid-js';
 import type { CustomMediaAsset, ReactionSelector } from '@workfort/sharkfin-client';
 import type { CustomMediaCatalog, CustomMediaStore } from '../stores/custom-media';
 import { voidEvents } from '../lib/void-events';
@@ -54,7 +54,7 @@ function EmojiPickerView(props: EmojiPickerProps & { catalog?: CustomMediaCatalo
 }
 
 function CustomEmojiPicker(props: EmojiPickerProps & { customMedia: CustomMediaStore }) {
-  const catalog = props.customMedia.createCatalog({ kind: () => 'emoji' });
+  const catalog = untrack(() => props.customMedia).createCatalog({ kind: () => 'emoji' });
   return <EmojiPickerView {...props} catalog={catalog} />;
 }
 
@@ -68,7 +68,7 @@ export function EmojiPicker(props: EmojiPickerProps) {
 }
 
 function StickerPicker(props: { customMedia: CustomMediaStore; onSelect: (sticker: CustomMediaAsset) => void }) {
-  const catalog = props.customMedia.createCatalog({ kind: () => 'sticker' });
+  const catalog = untrack(() => props.customMedia).createCatalog({ kind: () => 'sticker' });
   const entries = createMemo(() => pickerEntries(catalog.assets()));
   return (
     <void-sticker-picker
