@@ -25,18 +25,19 @@ export function sameAttachments(current?: Attachment[], fetched?: Attachment[]):
   return a.length === b.length && a.every((att, i) => att.id === b[i]!.id && (!isLinkExpired(att) || !b[i]!.url));
 }
 
-/** Applies fresh links. Messages that don't change, and an unchanged list, are returned as they were. */
+/** Applies fresh links. Attachments and messages that don't change, and an unchanged list, are returned as they were. */
 export function withAttachmentUrls<T extends Message>(messages: T[], urls: AttachmentUrls): T[] {
   const changed = (a: Attachment) => {
     const next = Object.hasOwn(urls, a.id) ? urls[a.id] : undefined;
     return next && (next.url !== a.url || next.urlExpiresAt !== a.urlExpiresAt) ? next : undefined;
   };
   if (!messages.some((m) => m.attachments?.some(changed))) return messages;
-  return messages.map((m) =>
-    m.attachments?.some(changed)
-      ? { ...m, attachments: m.attachments.map((a) => ({ ...a, ...changed(a) })) }
-      : m,
-  );
+  // An unchanged attachment stays the same object, so what shows it doesn't update.
+  const update = (a: Attachment): Attachment => {
+    const next = changed(a);
+    return next ? { ...a, ...next } : a;
+  };
+  return messages.map((m) => (m.attachments?.some(changed) ? { ...m, attachments: m.attachments.map(update) } : m));
 }
 
 /** Stands in for the text of a message that only has files, where the files can't be shown. */

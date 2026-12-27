@@ -3,8 +3,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import '@voidable/ui';
-import type { Attachment } from '@workfort/sharkfin-client';
+import type { Attachment, Message } from '@workfort/sharkfin-client';
 import { MessageAttachments, QuestionImage, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
+import { withAttachmentUrls } from '../../src/lib/attachments';
 import { UploadTray } from '../../src/components/upload-tray';
 import type { UploadItem } from '../../src/stores/uploads';
 import { flushPromises } from '../helpers';
@@ -242,6 +243,51 @@ describe('MessageAttachments', () => {
     flush();
     expect(old.img().getAttribute('src')).toContain('n=9');
     expect(img()).toBe(first);
+  });
+
+  describe('when links have expired', () => {
+    // An update loop makes flush() throw in Solid's development build; in production it never returns.
+    it('settles when an update brings the same expired link again', () => {
+      const expired = { url: 'http://h/media/a1?n=0', urlExpiresAt: later(-60_000) };
+      const { img, setAttachments } = setup([image(expired)]);
+      const src = img().getAttribute('src');
+      setAttachments([image(expired)]);
+      flush();
+      expect(img().getAttribute('src')).toBe(src);
+    });
+
+    it('settles without taking a different link that has expired too, then takes one that works', () => {
+      const { img, setAttachments } = setup([image({ urlExpiresAt: later(-60_000) })]);
+      const element = img();
+      setAttachments([image({ url: 'http://h/media/a1?n=1', urlExpiresAt: later(-30_000) })]);
+      flush();
+      expect(img().getAttribute('src')).toContain('n=0');
+      setAttachments([image({ url: 'http://h/media/a1?n=2' })]);
+      flush();
+      expect(img().getAttribute('src')).toContain('n=2');
+      expect(img()).toBe(element);
+    });
+
+    it('settles when one of two expired images gets a fresh link', () => {
+      const message = {
+        id: 1,
+        from: 'bob',
+        body: '',
+        sentAt: later(0),
+        attachments: [
+          image({ urlExpiresAt: later(-60_000) }),
+          image({ id: 'a2', url: 'http://h/media/a2?n=0', urlExpiresAt: later(-60_000) }),
+        ],
+      } as Message;
+      const { el, setAttachments } = setup(message.attachments!);
+      const [updated] = withAttachmentUrls([message], {
+        a1: { url: 'http://h/media/a1?n=1', urlExpiresAt: later(600_000) },
+      });
+      setAttachments(updated!.attachments!);
+      flush();
+      const sources = [...el.querySelectorAll('void-image > img')].map((i) => i.getAttribute('src'));
+      expect(sources).toEqual(['http://h/media/a1?n=1', 'http://h/media/a2?n=0']);
+    });
   });
 
   it('gets a new link on the same element when one is about to expire', async () => {
