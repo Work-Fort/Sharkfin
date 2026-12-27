@@ -264,14 +264,14 @@ for (const scheme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await openStandalone(page, channel, tokens().poster);
     await send(page, STL, 'The bracket, ready to print');
-    await send(page, THREE_MF, 'And the plate');
+    await send(page, STEP, 'And the flange, from CAD');
     await expect(page.locator('.sf-model__poster')).toHaveCount(2);
     // The daemon has no picture of it: the icon stays once the request for one has failed.
     const none = page.waitForResponse((r) => r.url().includes('/poster') && r.status() === 404);
-    await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STEP]);
+    await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STP]);
     await expect(page.locator('.sf-model')).toHaveCount(3);
     await none;
-    await expect(card(page, STEP.name).locator('.sf-model__icon')).toBeVisible();
+    await expect(card(page, STP.name).locator('.sf-model__icon')).toBeVisible();
     const name = `${dir}/${test.info().project.name}-${scheme}`;
     await page.screenshot({ path: `${name}-inline.png` });
     await card(page, STL.name).getByRole('button', { name: /^More options/ }).click();
@@ -280,5 +280,11 @@ for (const scheme of ['dark', 'light'] as const) {
     await page.keyboard.press('Escape');
     await view(page, STL.name);
     await page.screenshot({ path: `${name}-viewer.png` });
+    for (const [file, shot] of [[STEP, 'step'], [STP, 'step-incomplete']] as const) {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('void-model-viewer')).toHaveCount(0);
+      await view(page, file.name);
+      await page.screenshot({ path: `${name}-${shot}.png` });
+    }
   });
 }
