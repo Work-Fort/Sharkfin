@@ -17,7 +17,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/Work-Fort/Proto/wire"
@@ -151,8 +150,13 @@ func refusedByFlow(status int, body []byte) *flowError {
 		Detail string `json:"detail"`
 	}
 	_ = json.Unmarshal(body, &problem)
+	d := strings.TrimSpace(problem.Detail)
+	// An older Flow doesn't have the route. There is no other one to fall back to.
+	if status == http.StatusMethodNotAllowed || (status == http.StatusNotFound && d == "") {
+		return &flowError{http.StatusBadGateway, "Flow does not support this request; it may need an update."}
+	}
 	message := "Flow refused the request."
-	if d := strings.TrimSpace(problem.Detail); d != "" {
+	if d != "" {
 		if r := []rune(d); len(r) > maxFlowDetailChars {
 			d = string(r[:maxFlowDetailChars]) + "…"
 		}
@@ -228,8 +232,18 @@ func isOnTarget(hold *flowv1.Hold, target *flowv1.HoldTarget) bool {
 	return hold.GetTarget().GetKind() == target.GetKind() && hold.GetTarget().GetId() == target.GetId()
 }
 
-func holdActor(caller auth.Identity, identity *domain.Identity) *commonv1.ActorRef {
-	return &commonv1.ActorRef{Id: identity.ID, Username: identity.Username, Kind: "user", Subject: caller.ID}
+// holdActor names the caller to Flow by the issuer and subject of their verified
+// OIDC token, the only proof of who they are that Flow accepts. It refuses a
+// sign-in without one, and a session whose issuer is no longer trusted or whose
+// issuer and subject would now sign in as someone else. On refusal it writes the
+// error and returns nil.
+func (h *RESTHandler) holdActor(w http.ResponseWriter, caller auth.Identity, identity *domain.Identity) *flowv1.DelegatedHoldActor {
+	id, trusted := h.issuers.SignInID(caller.OIDCIssuer, caller.OIDCSubject)
+	if !trusted || id != caller.ID || id != identity.AuthID || identity.IsDeactivated() {
+		http.Error(w, "holding and releasing agents needs a current OIDC sign-in; sign in again", http.StatusForbidden)
+		return nil
+	}
+	return &flowv1.DelegatedHoldActor{ActorIssuer: caller.OIDCIssuer, ActorSubject: caller.OIDCSubject}
 }
 
 func writeProto(w http.ResponseWriter, status int, m proto.Message) {
@@ -288,6 +302,10 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 	if identity == nil {
 		return
 	}
+	actor := h.holdActor(w, caller, identity)
+	if actor == nil {
+		return
+	}
 	var req sharkfinv1.HoldMessageSenderRequest
 	if _, err := decodeRequest(http.MaxBytesReader(w, r.Body, maxHoldRequestBytes), &req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -302,8 +320,8 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	status, raw, err := h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds"), &flowv1.CreateHoldRequest{
-		TargetKind: target.GetKind(), TargetId: target.GetId(), Reason: reason, Actor: holdActor(caller, identity),
+	status, raw, err := h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "delegated", "holds"), &flowv1.CreateDelegatedHoldRequest{
+		TargetKind: target.GetKind(), TargetId: target.GetId(), Reason: reason, Actor: actor,
 	})
 	if err != nil {
 		writeFlowError(w, err)
@@ -330,6 +348,10 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Request) {
 	caller, identity := h.agentHoldCaller(w, r, permAgentRelease)
 	if identity == nil {
+		return
+	}
+	actor := h.holdActor(w, caller, identity)
+	if actor == nil {
 		return
 	}
 	id := r.PathValue("id")
@@ -365,8 +387,8 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "this hold is not on the sender of this message", http.StatusForbidden)
 		return
 	}
-	status, raw, err = h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "holds", id, "release"), &flowv1.ReleaseHoldRequest{
-		Generation: req.GetGeneration(), Actor: holdActor(caller, identity),
+	status, raw, err = h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "delegated", "holds", id, "release"), &flowv1.ReleaseDelegatedHoldRequest{
+		HoldId: id, Generation: req.GetGeneration(), Actor: actor,
 	})
 	if err != nil {
 		writeFlowError(w, err)
@@ -382,6 +404,9 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	hold, err := decodeHold(raw, target)
+	if err == nil && (hold.GetHoldId() != id || hold.GetGeneration() != req.GetGeneration()) {
+		err = errUnexpectedFlowAnswer
+	}
 	if err != nil {
 		writeFlowError(w, err)
 		return
