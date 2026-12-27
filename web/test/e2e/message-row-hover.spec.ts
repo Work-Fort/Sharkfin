@@ -1,12 +1,18 @@
 // The row under the pointer stands out across a wide screen, up to its action bar at the far right, also when the
 // message mentions the reader or comes from a bot.
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import axe from 'axe-core';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
 import { installColorHelpers } from './color';
 import { archiveChannel, channelWith, postFiles } from './image-viewer';
 import { getConfig } from './scope-host';
 
 const THEMES = ['dark', 'light'] as const;
 type Theme = (typeof THEMES)[number];
+/** Voidable's default theme, the one Sharkfin ships with, and two with other accents and neutrals. */
+const VOID_THEMES = ['void', 'aurora', 'console', 'iris'] as const;
+type VoidTheme = (typeof VOID_THEMES)[number];
 
 let channel: string;
 
@@ -46,14 +52,17 @@ const ROWS = [
   { name: 'bot', text: 'Bot: ', cls: /sf-msg--bot/ },
 ];
 
-async function open(page: Page, theme: Theme): Promise<void> {
+async function open(page: Page, theme: Theme, voidTheme: VoidTheme = 'aurora'): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().docTokens[test.info().project.name]!.reader}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
-  await page.evaluate((t) => {
+  // The standalone page only has aurora's styles.
+  const css = new URL(`../../node_modules/@voidable/theme/dist/themes/${voidTheme}.css`, import.meta.url);
+  await page.addStyleTag({ content: readFileSync(fileURLToPath(css), 'utf-8') });
+  await page.evaluate(([t, v]) => {
     document.documentElement.dataset.theme = t;
-    document.documentElement.dataset.voidTheme = 'aurora';
-  }, theme);
+    document.documentElement.dataset.voidTheme = v;
+  }, [theme, voidTheme] as const);
   await expect(row(page, 'Last:')).toBeVisible();
   await installColorHelpers(page);
   await settle(page);
@@ -96,7 +105,14 @@ const between = (page: Page, a: string, b: string) =>
   page.evaluate(([x, y]) => window.__color.ratio(window.__color.rgba(x!), window.__color.rgba(y!)), [a, b]);
 
 const expectHighlighted = async (page: Page, rest: Awaited<ReturnType<typeof look>>, now: Awaited<ReturnType<typeof look>>) => {
-  expect(await between(page, rest.fill, now.fill), 'fill against the same row at rest').toBeGreaterThan(1.2);
+  const lift = await between(page, rest.fill, now.fill);
+  if (rest.fillRatio > 1.01) {
+    // A tinted row is told by its border: more fill on top of the tint would wash out the text.
+    expect(lift, 'fill against the same tinted row at rest').toBeGreaterThan(1.02);
+    expect(lift, 'fill against the same tinted row at rest').toBeLessThan(1.15);
+  } else {
+    expect(lift, 'fill against the same row at rest').toBeGreaterThan(1.1);
+  }
   expect(now.edgeRatio, 'boundary against the page').toBeGreaterThan(1.7);
   expect(now.bar, 'left bar').toBe(rest.bar);
 };
@@ -160,46 +176,68 @@ for (const theme of THEMES) {
   }
 }
 
-const PILL_ROWS = [
+/** What axe-core's color-contrast rule says about the row, leaving out the action bar and what it could not judge. */
+const axeContrast = async (page: Page, msg: Locator) => {
+  await page.evaluate(axe.source);
+  return msg.evaluate(async (el) => {
+    const result = await (window as unknown as { axe: typeof axe }).axe.run(
+      { include: [el], exclude: [['.sf-msg__actions-col']] } as unknown as axe.ElementContext,
+      { runOnly: { type: 'rule', values: ['color-contrast'] } },
+    );
+    const nodes = (results: axe.Result[]) =>
+      results.flatMap((r) => r.nodes.map((n) => `${n.html.slice(0, 80)}: ${n.any[0]?.message}`));
+    return { passes: nodes(result.passes), violations: nodes(result.violations), incomplete: nodes(result.incomplete) };
+  });
+};
+
+const READABLE_ROWS = [
   { name: 'normal', text: 'Normal:', state: null },
+  { name: 'continuation', text: 'Continuation: ', state: null },
   { name: 'mentioned', text: 'Mention:', state: null },
   { name: 'bot', text: 'Bot: ', state: null },
   { name: 'jumped-to', text: 'Normal:', state: 'sf-msg--highlighted' },
   { name: 'info-active', text: 'Normal:', state: 'sf-msg--info-active' },
 ];
-for (const theme of THEMES) {
-  test(`pills stay readable on every kind of hovered message in the ${theme} theme`, async ({ page }) => {
-    await open(page, theme);
-    for (const { name, text, state } of PILL_ROWS) {
-      const msg = row(page, text);
-      // Entity pills need a Scope host, and the two states are brief or need a panel: only their styles matter here.
-      await msg.evaluate((el, cls) => {
-        if (cls) el.classList.add(cls);
-        for (const tone of ['info', 'success', 'warning', 'danger']) {
-          const pill = document.createElement('a');
-          pill.className = `test-pill sf-entity-pill sf-entity-pill--${tone}`;
-          pill.textContent = tone;
-          el.querySelector('.sf-msg__text')!.append(pill);
-        }
-      }, state);
-      await hover(page, msg);
-      const pills = await msg.locator('.sf-msg__text :is(.sf-mention, .sf-channel-ref, .sf-entity-pill)').evaluateAll((els) =>
-        els.map((el) => {
-          const { rgba, bgOf, ratio } = window.__color;
-          return { cls: el.className, ratio: ratio(rgba(getComputedStyle(el).color), bgOf(el)) };
-        }),
-      );
-      // The mention, the channel and the four tones; the mentioned row also names its reader.
-      expect(pills).toHaveLength(name === 'mentioned' ? 7 : 6);
-      // The reader's own name is a solid pill, which the row does not show through.
-      const low = pills.filter((p) => !p.cls.includes('sf-mention--self') && p.ratio < 4.5);
-      expect(low, name).toEqual([]);
-      await msg.evaluate((el, cls) => {
-        if (cls) el.classList.remove(cls);
-        el.querySelectorAll('.test-pill').forEach((pill) => pill.remove());
-      }, state);
-    }
-  });
+for (const voidTheme of VOID_THEMES) {
+  for (const theme of THEMES) {
+    test(`every kind of hovered message stays readable in the ${voidTheme} ${theme} theme`, async ({ page }) => {
+      await open(page, theme, voidTheme);
+      for (const { name, text, state } of READABLE_ROWS) {
+        const msg = row(page, text);
+        // Entity pills need a Scope host, and the two states are brief or need a panel: only their styles matter here.
+        await msg.evaluate((el, cls) => {
+          if (cls) el.classList.add(cls);
+          for (const tone of ['info', 'success', 'warning', 'danger']) {
+            const pill = document.createElement('a');
+            pill.className = `test-pill sf-entity-pill sf-entity-pill--${tone}`;
+            pill.textContent = tone;
+            el.querySelector('.sf-msg__text')!.append(pill);
+          }
+        }, state);
+        // Off the row before, which can be this same one.
+        await page.mouse.move(1, 1);
+        await settle(page);
+        const rest = await look(msg);
+        await hover(page, msg);
+        const now = await look(msg);
+        // A jumped-to message has an outline of its own instead of the border.
+        if (name !== 'jumped-to') await expectHighlighted(page, rest, now);
+
+        const { seen, failures } = await textFailures(msg);
+        expect(seen, name).toEqual(expect.arrayContaining(['info', 'success', 'warning', 'danger']));
+        expect(failures, name).toEqual([]);
+
+        const contrast = await axeContrast(page, msg);
+        expect(contrast.violations, `axe-core: ${name}`).toEqual([]);
+        expect(contrast.passes.length, `axe-core: texts judged on ${name}`).toBeGreaterThan(4);
+
+        await msg.evaluate((el, cls) => {
+          if (cls) el.classList.remove(cls);
+          el.querySelectorAll('.test-pill').forEach((pill) => pill.remove());
+        }, state);
+      }
+    });
+  }
 }
 
 test('the highlight follows the pointer without a lag', async ({ page }) => {
@@ -234,6 +272,26 @@ test('a message with its reply menu or reaction picker open stays the only highl
     await expect(msg).not.toHaveClass(/sf-msg--picker-open/);
   }
 });
+
+for (const theme of THEMES) {
+  test(`a mention with its reaction picker open stays readable in the ${theme} theme`, async ({ page }) => {
+    await open(page, theme);
+    const msg = row(page, 'Mention:');
+    const rest = await look(msg);
+    await hover(page, msg);
+    await msg.locator('.sf-msg__actions .sf-msg__react-popover void-button').first().click();
+    await expect(msg).toHaveClass(/sf-msg--picker-open/);
+    await page.mouse.move(1, 1);
+    await settle(page);
+    await expectHighlighted(page, rest, await look(msg));
+    expect((await textFailures(msg)).failures).toEqual([]);
+    const { passes, violations } = await axeContrast(page, msg);
+    expect(violations).toEqual([]);
+    expect(passes.length).toBeGreaterThan(4);
+    const dir = process.env.SF_SHOTS;
+    if (dir) await page.screenshot({ path: `${dir}/row-picker-open-mentioned-${theme}-${test.info().project.name}.png` });
+  });
+}
 
 test('keyboard focus highlights the row whose action bar it shows', async ({ page }) => {
   await open(page, 'dark');

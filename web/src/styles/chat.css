@@ -536,13 +536,20 @@ void-list-item.sf-channel-item--child {
   gap: var(--void-space-sm);
   padding: var(--void-space-xs) 0;
   border-radius: var(--void-radius-sm, 4px);
-  /* The highlight of the row in use is laid over what the row looks like at rest, so a mention or a bot message keeps
-     its tint and its bar: --sf-msg-rest and --sf-msg-bar are the row's own, --sf-msg-active is how much is laid over. */
-  --sf-msg-active: 0%;
-  background-color: color-mix(in srgb, var(--void-color-text) var(--sf-msg-active), var(--sf-msg-rest, transparent));
+  /* The highlight of the row in use (--sf-msg-active: 1) is a border and a light fill, laid over what the row looks like
+     at rest, so a mention or a bot message keeps its tint and its bar: --sf-msg-rest and --sf-msg-bar are the row's own.
+     A bit more fill on a dark page, where a light tint shows less. */
+  --sf-msg-active: 0;
+  --sf-msg-lift: calc(8% + 2% * var(--void-scheme-dark, 0));
+  --sf-msg-edge: calc(30% + 12% * var(--void-scheme-dark, 0));
+  background-color: color-mix(
+    in srgb,
+    var(--void-color-text) calc(var(--sf-msg-active) * var(--sf-msg-lift)),
+    var(--sf-msg-rest, transparent)
+  );
   box-shadow:
     inset 3px 0 0 var(--sf-msg-bar, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--void-color-text) calc(3 * var(--sf-msg-active)), transparent);
+    inset 0 0 0 1px color-mix(in srgb, var(--void-color-text) calc(var(--sf-msg-active) * var(--sf-msg-edge)), transparent);
   /* Short, or the highlight lags behind a pointer that sweeps over one-line messages. */
   transition: background-color 0.08s ease, box-shadow 0.08s ease;
 }
@@ -550,15 +557,18 @@ void-list-item.sf-channel-item--child {
 .sf-msg:hover,
 .sf-msg:has(:focus-visible):not(:has([data-question-state='waiting']:focus-within)),
 .sf-msg--picker-open {
-  /* More on a dark page, where a light tint shows less; on a light one it would take too much contrast from the text. */
-  --sf-msg-active: calc(10% + 4% * var(--void-scheme-dark, 0));
+  --sf-msg-active: 1;
+}
+/* A row with a tint of its own already stands out: the same fill on top of it washes the text out (#sharkfin#4101). */
+.sf-msg:is(.sf-msg--mentioned, .sf-msg--bot, .sf-msg--highlighted, .sf-msg--info-active) {
+  --sf-msg-lift: 3%;
 }
 .sf-messages:has(.sf-msg--picker-open) .sf-msg:not(.sf-msg--picker-open),
 .sf-messages[data-mouse]:has(.sf-msg:hover) .sf-msg:not(:hover, .sf-msg--picker-open),
 .sf-messages:not([data-mouse]):has(.sf-msg :focus-visible:not([data-question-state='waiting'] *))
   .sf-msg:not(:has(:focus-visible), .sf-msg--picker-open),
 .sf-messages[data-touch] .sf-msg:not(.sf-msg--picker-open) {
-  --sf-msg-active: 0%;
+  --sf-msg-active: 0;
 }
 .sf-msg:hover,
 .sf-msg:focus-within,
@@ -831,7 +841,8 @@ void-list-item.sf-channel-item--child {
   transition: opacity 0.12s ease;
 }
 .sf-msg--cont:hover .sf-msg__time--gutter,
-.sf-msg--cont:focus-within .sf-msg__time--gutter {
+.sf-msg--cont:focus-within .sf-msg__time--gutter,
+.sf-msg--cont.sf-msg--picker-open .sf-msg__time--gutter {
   opacity: 1;
 }
 .sf-msg__text {
