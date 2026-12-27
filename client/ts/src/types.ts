@@ -845,13 +845,13 @@ export interface ClientOptions {
    */
   baseUrl?: string;
   /**
-   * Address for uploading and deleting attachments and for resolving relative
+   * Address for uploading and deleting attachments and their pictures, and for resolving relative
    * "/media/..." links, when a streaming proxy serves those. Defaults to baseUrl.
    */
   mediaBaseUrl?: string;
   /**
    * Secret headers the proxy at mediaBaseUrl requires. Sent only there, and only
-   * when uploading or deleting an attachment. Ignored without mediaBaseUrl.
+   * when uploading an attachment or its picture, or deleting one. Ignored without mediaBaseUrl.
    */
   uploadHeaders?: Record<string, string>;
   /** fetch implementation for REST calls. Defaults to globalThis.fetch. */
