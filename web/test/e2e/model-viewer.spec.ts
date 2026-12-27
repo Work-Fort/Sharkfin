@@ -190,9 +190,11 @@ test('a STEP part that is read in part is shown, and says so', async ({ page }) 
   await expect(dialog.locator('void-model-viewer')).toHaveAttribute('data-incomplete');
   const note = dialog.getByText('Some of this model could not be read.');
   await expect(note).toBeVisible();
-  // Inside the stage, like the line of dimensions below the view.
-  const inside = await note.evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.sf-model-lightbox')!.getBoundingClientRect().bottom + 1);
-  expect(inside).toBe(true);
+  // The view makes room for the line: its frame stays whole.
+  const over = await dialog.locator('.sf-model-lightbox').evaluate(
+    (el) => el.querySelector('void-model-viewer')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom,
+  );
+  expect(over).toBeLessThanOrEqual(1);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
