@@ -470,6 +470,8 @@ type ReactionGroup struct {
 	Emoji string   `json:"emoji"`
 	Count int      `json:"count"`
 	Users []string `json:"users"`
+	// Custom is the custom emoji, whose current name Emoji has; nil for others.
+	Custom *CustomMedia `json:"-"`
 }
 
 type Message struct {
@@ -501,7 +503,9 @@ type Message struct {
 	ChecklistState []ChecklistItemState
 	// Attachments are hydrated by the store on read paths (ordered by position).
 	Attachments []Attachment
-	CreatedAt   time.Time
+	// CustomContent is hydrated with the attachments.
+	CustomContent
+	CreatedAt time.Time
 }
 
 // NewMessage is a message to store with SendMessageOnce.
@@ -519,6 +523,10 @@ type NewMessage struct {
 	// Card, when set, stores revision 1 of the message's card and its
 	// readers in the same transaction.
 	Card *NewCard
+	// EmojiSpans name the custom emojis in Body, StickerID the sticker that the
+	// message is.
+	EmojiSpans []CustomEmojiSpan
+	StickerID  string
 }
 
 // SendResult identifies the stored message. Duplicate means it already existed.
@@ -818,6 +826,8 @@ type ReactionEvent struct {
 	IdentityID  string
 	Added       bool
 	Reactions   []ReactionGroup
+	// Custom is the custom emoji; nil for others.
+	Custom *CustomMedia
 }
 
 // MessageEvent is the payload for EventMessageNew.
@@ -845,6 +855,7 @@ type MessageEvent struct {
 	ThreadID    *int64
 	Metadata    *string // JSON string, opaque
 	Attachments []Attachment
+	CustomContent
 }
 
 // SeqMapEntry maps a message's global id to its per-channel seq.

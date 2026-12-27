@@ -30,6 +30,18 @@ import type {
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,
+  CustomMediaKind,
+  CustomMediaAsset,
+  CustomMediaRef,
+  CustomEmojiSpan,
+  ListCustomMediaOptions,
+  CustomMediaPage,
+  UploadCustomMediaOptions,
+  CustomMediaAuditRecord,
+  CustomMediaAuditPage,
+  CustomMediaLimits,
+  CustomMediaUpdated,
+  ReactionSelector,
   ReactionGroup,
   ReactionResult,
   ReactionEvent,
@@ -197,6 +209,9 @@ const CARD_ACTION_TIMEOUT_MS = 15000;
 /** How long a send with an idempotency key waits for its answer. Others wait on: a retry could send them twice. */
 const KEYED_SEND_TIMEOUT_MS = 15000;
 
+/** The custom media of a message. */
+type CustomContent = Pick<Message, "customEmojiSpans" | "customEmojis" | "sticker">;
+
 export class SharkfinClient extends Emitter {
   private ws: WebSocket | null = null;
   private pending = new Map<string, PendingRequest>();
@@ -318,8 +333,13 @@ export class SharkfinClient extends Emitter {
             break;
           case "reaction.added":
           case "reaction.removed":
-            this.emit(env.type, toCamel<ReactionEvent>(env.d));
+            this.emit(env.type, this.toReaction<ReactionEvent>(env.d));
             break;
+          case "custom_media.updated": {
+            const { action, asset } = env.d as { action: CustomMediaUpdated["action"]; asset: unknown };
+            this.emit("custom_media.updated", { action, asset: this.toCustomAsset(asset) } satisfies CustomMediaUpdated);
+            break;
+          }
           case "a2ui.responded":
             this.emit("a2ui.responded", toAnswerResult(env.d));
             break;
@@ -407,6 +427,60 @@ export class SharkfinClient extends Emitter {
     return a;
   }
 
+  /** A custom media URL, which needs the caller's session with the daemon itself. */
+  private customUrls(raw: { media_url?: string; still_url?: string }): Pick<CustomMediaRef, "mediaUrl" | "stillUrl"> {
+    return {
+      ...(raw.media_url ? { mediaUrl: resolveUrl(this.baseUrl, raw.media_url) } : {}),
+      ...(raw.still_url ? { stillUrl: resolveUrl(this.baseUrl, raw.still_url) } : {}),
+    };
+  }
+
+  private toCustomRef(raw: any): CustomMediaRef {
+    return {
+      id: raw.id ?? "",
+      kind: fromWireKind(raw.kind),
+      name: raw.name ?? "",
+      altText: raw.alt_text ?? "",
+      ...this.customUrls(raw),
+      animated: raw.animated ?? false,
+      width: raw.width ?? 0,
+      height: raw.height ?? 0,
+      retired: raw.retired ?? false,
+      redacted: raw.redacted ?? false,
+    };
+  }
+
+  private toCustomAsset(raw: any): CustomMediaAsset {
+    const { redacted: _, ...asset } = this.toCustomRef(raw);
+    return { ...asset, bytes: Number(raw.bytes ?? 0), createdAt: raw.created_at ?? "" };
+  }
+
+  /** Convert the custom media of a message whose own keys are camelCase already. */
+  private convertCustomContent(m: CustomContent): void {
+    if (Array.isArray(m.customEmojiSpans)) {
+      m.customEmojiSpans = m.customEmojiSpans.map((raw) => {
+        const s = toCamel<Partial<CustomEmojiSpan>>(raw);
+        return { start: s.start ?? 0, end: s.end ?? 0, assetId: s.assetId ?? "", fallbackName: s.fallbackName ?? "" };
+      });
+    }
+    if (Array.isArray(m.customEmojis)) m.customEmojis = m.customEmojis.map((r) => this.toCustomRef(r));
+    if (m.sticker) m.sticker = this.toCustomRef(m.sticker);
+  }
+
+  private toReactionGroup(raw: unknown): ReactionGroup {
+    const g = toCamel<ReactionGroup>(raw);
+    if (g?.customEmoji) g.customEmoji = this.toCustomRef(g.customEmoji);
+    return g;
+  }
+
+  /** Convert a reaction result or event with its groups. */
+  private toReaction<T extends { reactions: ReactionGroup[]; customEmoji?: CustomMediaRef }>(raw: unknown): T {
+    const r = toCamel<T>(raw);
+    if (r?.customEmoji) r.customEmoji = this.toCustomRef(r.customEmoji);
+    if (Array.isArray(r?.reactions)) r.reactions = r.reactions.map((g) => this.toReactionGroup(g));
+    return r;
+  }
+
   /** Camel-case a wire message, including nested attachments and metadata. */
   private toMessage<
     T extends {
@@ -414,9 +488,12 @@ export class SharkfinClient extends Emitter {
       metadata?: MessageMetadata;
       promptResponses?: PromptResponse[];
       checklistState?: ChecklistItemState[];
-    },
+      reactions?: ReactionGroup[];
+    } & CustomContent,
   >(raw: unknown): T {
     const m = toCamel<T>(raw);
+    if (m) this.convertCustomContent(m);
+    if (m && Array.isArray(m.reactions)) m.reactions = m.reactions.map((r) => this.toReactionGroup(r));
     if (m && Array.isArray(m.promptResponses)) {
       m.promptResponses = m.promptResponses.map((r) => toCamel<PromptResponse>(r));
     }
@@ -719,6 +796,10 @@ export class SharkfinClient extends Emitter {
       d.metadata = typeof opts.metadata === "string" ? opts.metadata : JSON.stringify(opts.metadata);
     }
     if (opts?.idempotencyKey != null) d.idempotency_key = opts.idempotencyKey;
+    if (opts?.customEmojiSpans?.length) {
+      d.custom_emoji_spans = opts.customEmojiSpans.map((s) => ({ start: s.start, end: s.end, asset_id: s.assetId }));
+    }
+    if (opts?.stickerId != null) d.sticker_id = opts.stickerId;
     const timeoutMs = opts?.idempotencyKey != null ? KEYED_SEND_TIMEOUT_MS : undefined;
     const data = (await this.request("send_message", d, timeoutMs)) as {
       id: number;
@@ -728,6 +809,14 @@ export class SharkfinClient extends Emitter {
     const result: SendMessageResult = { id: data.id };
     if (typeof data.seq === "number" && data.seq > 0) result.seq = data.seq;
     if (data.unreadable_mentions?.length) result.unreadableMentions = data.unreadable_mentions;
+    const { customEmojiSpans, customEmojis, sticker } = toCamel<CustomContent>(data);
+    const content: CustomContent = {
+      ...(customEmojiSpans ? { customEmojiSpans } : {}),
+      ...(customEmojis ? { customEmojis } : {}),
+      ...(sticker ? { sticker } : {}),
+    };
+    this.convertCustomContent(content);
+    Object.assign(result, content);
     return result;
   }
 
@@ -1061,31 +1150,118 @@ export class SharkfinClient extends Emitter {
     return toCamel<HandleChange>(data);
   }
 
+  // --- Custom emojis and stickers ---
+
+  private customMediaHttp(path: string, method = "GET", body?: object): Promise<any> {
+    return this.http(path, {
+      method,
+      ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  /** List the catalog, newest first. Errors of these methods have a customMediaErrorCode(). */
+  async listCustomMedia(opts: ListCustomMediaOptions = {}): Promise<CustomMediaPage> {
+    const q = new URLSearchParams();
+    if (opts.kind) q.set("kind", toWireKind(opts.kind));
+    if (opts.q) q.set("q", opts.q);
+    if (opts.cursor) q.set("cursor", opts.cursor);
+    if (opts.limit != null) q.set("limit", String(opts.limit));
+    if (opts.includeRetired) q.set("include_retired", "true");
+    const data = await this.customMediaHttp("/api/v1/custom-media" + (q.size ? `?${q}` : ""));
+    return {
+      assets: (data.assets ?? []).map((a: unknown) => this.toCustomAsset(a)),
+      ...(data.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /** Upload a WebP image as a custom emoji or sticker for everyone. Needs emoji:manage. */
+  async uploadCustomMedia(file: Blob, opts: UploadCustomMediaOptions): Promise<CustomMediaAsset> {
+    const form = new FormData();
+    form.append("scope", "CUSTOM_MEDIA_SCOPE_FORT");
+    form.append("kind", toWireKind(opts.kind));
+    form.append("name", opts.name);
+    form.append("alt_text", opts.altText);
+    // The server reads the parts in order: the file comes last.
+    form.append("file", new Blob([file], { type: "image/webp" }), `${opts.name}.webp`);
+    return this.toCustomAsset(await this.http("/api/v1/custom-media", { method: "POST", body: form, signal: opts.signal }));
+  }
+
+  /** Rename an asset or change its alt text. Needs emoji:manage. */
+  async updateCustomMedia(id: string, changes: { name?: string; altText?: string }): Promise<CustomMediaAsset> {
+    const body = {
+      ...(changes.name != null ? { name: changes.name } : {}),
+      ...(changes.altText != null ? { alt_text: changes.altText } : {}),
+    };
+    return this.toCustomAsset(await this.customMediaHttp(`/api/v1/custom-media/${encodeURIComponent(id)}`, "PATCH", body));
+  }
+
+  /** Retire an asset for good. Its name becomes free. Needs emoji:manage. */
+  async retireCustomMedia(id: string): Promise<void> {
+    await this.customMediaHttp(`/api/v1/custom-media/${encodeURIComponent(id)}`, "DELETE");
+  }
+
+  /** Who uploaded and retired which asset, newest first. Needs emoji:manage. */
+  async listCustomMediaAudit(opts: { cursor?: string; limit?: number } = {}): Promise<CustomMediaAuditPage> {
+    const q = new URLSearchParams();
+    if (opts.cursor) q.set("cursor", opts.cursor);
+    if (opts.limit != null) q.set("limit", String(opts.limit));
+    const data = await this.customMediaHttp("/api/v1/admin/custom-media/audit" + (q.size ? `?${q}` : ""));
+    return {
+      records: (data.records ?? []).map((r: any) => ({
+        asset: this.toCustomAsset(r.asset),
+        createdBy: r.created_by ?? "",
+        ...(r.retired_by ? { retiredBy: r.retired_by } : {}),
+        ...(r.retired_at ? { retiredAt: r.retired_at } : {}),
+      })),
+      ...(data.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /** The limits for uploads. Needs emoji:manage. */
+  async customMediaLimits(): Promise<CustomMediaLimits> {
+    return toLimits(await this.customMediaHttp("/api/v1/admin/custom-media/limits"));
+  }
+
+  /** Replace all limits. Needs emoji:manage and the right to change server settings. */
+  async setCustomMediaLimits(limits: CustomMediaLimits): Promise<CustomMediaLimits> {
+    return toLimits(
+      await this.customMediaHttp("/api/v1/admin/custom-media/limits", "PUT", {
+        emoji_max_bytes: limits.emojiMaxBytes,
+        emoji_max_dimension: limits.emojiMaxDimension,
+        sticker_max_bytes: limits.stickerMaxBytes,
+        sticker_max_dimension: limits.stickerMaxDimension,
+        max_frames: limits.maxFrames,
+        max_total_pixels: limits.maxTotalPixels,
+        max_assets: limits.maxAssets,
+      }),
+    );
+  }
+
   // --- Reactions ---
   //
   // Each method accepts either a global message id or a { channel, seq }
   // target. Seq targets are sent as `channel` + `seq` instead of `message_id`.
 
-  async addReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_add", { ...reactionTarget(target), emoji })) as unknown;
-    return toCamel<ReactionResult>(data);
+  async addReaction(target: MessageTarget, emoji: ReactionSelector): Promise<ReactionResult> {
+    const data = (await this.request("reaction_add", { ...reactionTarget(target), ...reactionSelector(emoji) })) as unknown;
+    return this.toReaction<ReactionResult>(data);
   }
 
-  async removeReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_remove", { ...reactionTarget(target), emoji })) as unknown;
-    return toCamel<ReactionResult>(data);
+  async removeReaction(target: MessageTarget, emoji: ReactionSelector): Promise<ReactionResult> {
+    const data = (await this.request("reaction_remove", { ...reactionTarget(target), ...reactionSelector(emoji) })) as unknown;
+    return this.toReaction<ReactionResult>(data);
   }
 
-  async toggleReaction(target: MessageTarget, emoji: string): Promise<ReactionResult> {
-    const data = (await this.request("reaction_toggle", { ...reactionTarget(target), emoji })) as unknown;
-    return toCamel<ReactionResult>(data);
+  async toggleReaction(target: MessageTarget, emoji: ReactionSelector): Promise<ReactionResult> {
+    const data = (await this.request("reaction_toggle", { ...reactionTarget(target), ...reactionSelector(emoji) })) as unknown;
+    return this.toReaction<ReactionResult>(data);
   }
 
   async listReactions(target: MessageTarget): Promise<ReactionGroup[]> {
     const data = (await this.request("reaction_list", reactionTarget(target))) as {
       reactions?: ReactionGroup[];
     };
-    return data.reactions ?? [];
+    return (data.reactions ?? []).map((g) => this.toReactionGroup(g));
   }
 
   // --- Questions (A2UI) ---
@@ -1237,6 +1413,26 @@ function toChecklistUpdate(raw: unknown): ChecklistUpdate {
     if (r.response) r.response = toCamel<PromptResponse>(r.response);
   }
   return r;
+}
+
+/** Limits from the wire, where 64-bit numbers are strings. */
+function toLimits(raw: unknown): CustomMediaLimits {
+  const l = toCamel<Record<keyof CustomMediaLimits, string | number>>(raw);
+  return Object.fromEntries(Object.entries(l).map(([k, v]) => [k, Number(v)])) as unknown as CustomMediaLimits;
+}
+
+function reactionSelector(emoji: ReactionSelector): Record<string, unknown> {
+  return typeof emoji === "string" ? { emoji } : { custom_emoji_id: emoji.customEmojiId };
+}
+
+const WIRE_KIND = "CUSTOM_MEDIA_KIND_";
+
+function toWireKind(kind: CustomMediaKind): string {
+  return WIRE_KIND + kind.toUpperCase();
+}
+
+function fromWireKind(kind: unknown): CustomMediaKind {
+  return kind === toWireKind("sticker") ? "sticker" : "emoji";
 }
 
 /** Wire fields identifying a reaction target message. */

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 export { SharkfinClient, resolveUrl } from "./client.js";
-export { SharkfinError } from "./errors.js";
+export { SharkfinError, customMediaErrorCode } from "./errors.js";
 export type {
   Hold,
   HoldActor,
@@ -27,6 +27,19 @@ export type {
   ReadCursor,
   ChannelReadCursors,
   ReadCursorUpdated,
+  CustomMediaKind,
+  CustomMediaAsset,
+  CustomMediaRef,
+  CustomEmojiSpan,
+  ListCustomMediaOptions,
+  CustomMediaPage,
+  UploadCustomMediaOptions,
+  CustomMediaAuditRecord,
+  CustomMediaAuditPage,
+  CustomMediaLimits,
+  CustomMediaUpdated,
+  CustomMediaErrorCode,
+  ReactionSelector,
   ReactionGroup,
   ReactionResult,
   ReactionEvent,

@@ -68,6 +68,11 @@ type ReactionWake struct {
 	AuthorID   string
 	Body       string
 	Metadata   *string
+
+	// Custom is the custom emoji; nil for others.
+	Custom *CustomMedia
+	// CustomContent is that of the message.
+	CustomContent
 }
 
 // ReactionWakeStore reads reactions in order and keeps reaction wake modes.

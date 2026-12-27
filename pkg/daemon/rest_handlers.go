@@ -723,7 +723,12 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.GetBody() == "" && len(req.GetAttachmentIds()) == 0 {
+	spans, stickerID, err := authorizer{h.store, h.policy}.customSend(identity.Username, req.GetBody(), req.GetCustomEmojiSpans(), req.StickerId)
+	if err != nil {
+		writeCustomMediaError(w, "send message", err)
+		return
+	}
+	if req.GetBody() == "" && len(req.GetAttachmentIds()) == 0 && stickerID == "" {
 		http.Error(w, "body is required", http.StatusBadRequest)
 		return
 	}
@@ -817,8 +822,13 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		AttachmentIDs:      req.GetAttachmentIds(),
 		IdempotencyKey:     req.IdempotencyKey,
 		Card:               newCardFor(h.store, metadataStr, identity),
+		EmojiSpans:         spans,
+		StickerID:          stickerID,
 	})
 	if err != nil {
+		if writeCustomMediaRefusal(w, err) {
+			return
+		}
 		if errors.Is(err, domain.ErrIdempotencyKeyConflict) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -846,11 +856,12 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			sentAt = stored.CreatedAt
 		}
 		if sent.Duplicate {
-			h.writeSentMessage(w, r, http.StatusOK, ch, stored, notes)
+			h.writeSentMessage(w, r, http.StatusOK, ch, stored, notes, identity.Username)
 			return
 		}
 	}
 	attachments := orderedAttachments(h.store, req.GetAttachmentIds())
+	content := sentCustomContent(h.store, msgID, spans, stickerID)
 
 	if h.hub != nil {
 		msg := domain.Message{
@@ -865,6 +876,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 			Metadata:    metadataStr,
 			Attachments: attachments,
 
+			CustomContent:    content,
 			MentionsExplicit: explicitMentions,
 			FromSubject:      caller.ID,
 			FromGranted:      caller.Granted,
@@ -894,6 +906,7 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 				ThreadID:           req.ThreadId,
 				Metadata:           metadataStr,
 				Attachments:        attachments,
+				CustomContent:      content,
 			},
 		})
 	}
@@ -905,7 +918,9 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		Metadata:    metadataStr,
 		Attachments: attachments,
 		CreatedAt:   sentAt,
-	}, notes)
+
+		CustomContent: content,
+	}, notes, identity.Username)
 }
 
 // mentionNotes tells the sender which mentions reached nobody.
@@ -915,13 +930,17 @@ type mentionNotes struct {
 }
 
 // writeSentMessage writes the send-message response for m.
-func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, notes mentionNotes) {
+func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, status int, ch *domain.Channel, m *domain.Message, notes mentionNotes, sender string) {
+	custom := authorizer{h.store, h.policy}.viewer(sender).fields(m.Body, m.CustomContent)
 	resp := clientJSON{
 		msg: &sharkfinv1.SendMessageResponse{
 			Id:                 m.ID,
 			Seq:                m.Seq,
 			Channel:            ch.Name,
-			Body:               m.Body,
+			Body:               custom.body,
+			CustomEmojiSpans:   custom.spans,
+			CustomEmojis:       custom.emojis,
+			Sticker:            custom.sticker,
 			SentAt:             m.CreatedAt.UTC().Format(time.RFC3339),
 			Attachments:        h.media.attachmentViews(r.Context(), m.Attachments),
 			UnresolvedMentions: notes.unresolved,
@@ -940,8 +959,8 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 
 // restMessage is m as REST sends it: with its channel's type, without the
 // mentions, which only the WebSocket has.
-func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m domain.Message) *sharkfinv1.ChannelMessage {
-	out := newChannelMessage(ctx, h.media, ch.Name, m)
+func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m domain.Message, v mediaViewer) *sharkfinv1.ChannelMessage {
+	out := newChannelMessage(ctx, h.media, ch.Name, m, v)
 	out.ChannelType = ch.Type
 	out.Mentions, out.MentionsExplicit = nil, false
 	return out
@@ -949,33 +968,34 @@ func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m dom
 
 // readableChannel resolves {channel} and applies the message read checks
 // (the history permission, policy, then memberOrOpen). It
-// writes the error response and returns nil when access is denied.
-func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) *domain.Channel {
+// writes the error response and returns nil when access is denied. The viewer
+// is what the caller sees of custom media.
+func (h *RESTHandler) readableChannel(w http.ResponseWriter, r *http.Request) (*domain.Channel, mediaViewer) {
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
-		return nil
+		return nil, nil
 	}
 	if !h.requirePermission(w, identity, "history") {
-		return nil
+		return nil, nil
 	}
 	ch, err := h.store.GetChannelByRef(r.PathValue("channel"))
 	if err != nil {
 		http.Error(w, "channel not found", http.StatusNotFound)
-		return nil
+		return nil, nil
 	}
 	if !checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 		http.Error(w, "forbidden by policy", http.StatusForbidden)
-		return nil
+		return nil, nil
 	}
 	if ok, err := memberOrOpen(h.store, h.policy, caller, ch, identity.ID); err != nil {
 		log.Error("rest: check membership", "err", err)
 		http.Error(w, "list messages failed", http.StatusInternalServerError)
-		return nil
+		return nil, nil
 	} else if !ok {
 		http.Error(w, "you are not a participant of this channel", http.StatusForbidden)
-		return nil
+		return nil, nil
 	}
-	return ch
+	return ch, authorizer{h.store, h.policy}.viewer(identity.Username)
 }
 
 func parseInt64Param(q url.Values, key string) (*int64, error) {
@@ -991,7 +1011,7 @@ func parseInt64Param(q url.Values, key string) (*int64, error) {
 }
 
 func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request) {
-	ch := h.readableChannel(w, r)
+	ch, viewer := h.readableChannel(w, r)
 	if ch == nil {
 		return
 	}
@@ -1044,7 +1064,7 @@ func (h *RESTHandler) handleListMessages(w http.ResponseWriter, r *http.Request)
 
 	out := make([]*sharkfinv1.ChannelMessage, 0, len(msgs))
 	for _, m := range msgs {
-		out = append(out, h.restMessage(r.Context(), ch, m))
+		out = append(out, h.restMessage(r.Context(), ch, m, viewer))
 	}
 	writeJSON(w, http.StatusOK, clientList(out))
 }
@@ -1057,7 +1077,7 @@ func (h *RESTHandler) handleGetMessageBySeq(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "invalid seq", http.StatusBadRequest)
 		return
 	}
-	ch := h.readableChannel(w, r)
+	ch, viewer := h.readableChannel(w, r)
 	if ch == nil {
 		return
 	}
@@ -1071,7 +1091,7 @@ func (h *RESTHandler) handleGetMessageBySeq(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "get message failed", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.restMessage(r.Context(), ch, *m))
+	writeJSON(w, http.StatusOK, h.restMessage(r.Context(), ch, *m, viewer))
 }
 
 // --- GET /api/v1/channels/{channel}/read-cursors ---
@@ -1622,6 +1642,12 @@ func (h *RESTHandler) handleListReactions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+// pathReaction is the reaction that a route names. The routes of custom emojis
+// have custom_emoji_id.
+func pathReaction(r *http.Request) reactionSelector {
+	return reactionSelector{emoji: r.PathValue("emoji"), customID: r.PathValue("custom_emoji_id")}
+}
+
 func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	caller, identity := h.callerIdentity(w, r)
@@ -1640,12 +1666,20 @@ func (h *RESTHandler) handlePostReaction(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	sel, err := newReactionSelector(req.GetEmoji(), req.GetCustomEmojiId())
+	if err != nil {
+		writeCustomMediaError(w, "react", err)
+		return
+	}
 	mode := "add"
 	if req.GetToggle() {
 		mode = "toggle"
 	}
-	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, req.GetEmoji(), mode)
+	res, status, err := mutateReaction(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, sel, mode)
 	if err != nil {
+		if writeCustomMediaRefusal(w, err) {
+			return
+		}
 		if status >= 500 {
 			log.Error("rest: react", "message_id", msgID, "err", err)
 		}
@@ -1667,8 +1701,11 @@ func (h *RESTHandler) handleAddReaction(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, r.PathValue("emoji"), "add")
+	res, status, err := mutateReaction(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, pathReaction(r), "add")
 	if err != nil {
+		if writeCustomMediaRefusal(w, err) {
+			return
+		}
 		if status >= 500 {
 			log.Error("rest: add reaction", "message_id", msgID, "err", err)
 		}
@@ -1690,8 +1727,11 @@ func (h *RESTHandler) handleRemoveReaction(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	res, status, err := executeReactionMutation(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, r.PathValue("emoji"), "remove")
+	res, status, err := mutateReaction(h.store, h.hub, h.bus, h.policy, caller, identity, msgID, pathReaction(r), "remove")
 	if err != nil {
+		if writeCustomMediaRefusal(w, err) {
+			return
+		}
 		if status >= 500 {
 			log.Error("rest: remove reaction", "message_id", msgID, "err", err)
 		}

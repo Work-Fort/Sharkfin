@@ -265,6 +265,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 		if !h.wakeTargetCanRead(pol, ch, t) {
 			continue
 		}
+		body, _ := msg.Redact(msg.Body, authorizer{h.store, h.policy}.viewer(t.Username).sees)
 		out = append(out, WakeEvent{
 			Event:          wakeEventOfflineMention,
 			Target:         t.Username,
@@ -278,7 +279,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 			ChannelType:    ch.Type,
 			Seq:            msg.MessageSeq,
 			MessageID:      msg.MessageID,
-			Body:           msg.Body,
+			Body:           body,
 			SentAt:         sentAt,
 		})
 	}

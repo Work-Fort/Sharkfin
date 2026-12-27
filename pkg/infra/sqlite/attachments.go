@@ -224,6 +224,9 @@ func (s *Store) loadAttachments(messages []domain.Message) error {
 	if err := loadPromptResponses(s.db, messages); err != nil {
 		return err
 	}
+	if err := loadCustomContent(s.db, messages); err != nil {
+		return err
+	}
 	return loadChecklistState(s.db, messages)
 }
 

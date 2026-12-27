@@ -268,6 +268,11 @@ func appendClientScalar(b []byte, fd protoreflect.FieldDescriptor, v protoreflec
 	if fd.Message() != nil {
 		return appendClientMessage(b, v.Message(), nil, nil)
 	}
+	if e := fd.Enum(); e != nil {
+		if value := e.Values().ByNumber(v.Enum()); value != nil {
+			return appendJSON(b, string(value.Name()))
+		}
+	}
 	return appendJSON(b, v.Interface())
 }
 
