@@ -113,6 +113,44 @@ func idIfChanged(res sql.Result, id string) (string, error) {
 	return id, nil
 }
 
+// MarkExternalIdentities marks the identities whose auth ID matches as external
+// and returns how many it changed. It never unmarks one.
+func (s *Store) MarkExternalIdentities(match func(authID string) bool) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query("SELECT id, auth_id FROM identities WHERE auth_id IS NOT NULL AND NOT external")
+	if err != nil {
+		return 0, fmt.Errorf("mark external identities: %w", err)
+	}
+	defer rows.Close()
+	matched := make(map[string]string) // auth ID by ID
+	for rows.Next() {
+		var id, authID string
+		if err := rows.Scan(&id, &authID); err != nil {
+			return 0, fmt.Errorf("mark external identities: %w", err)
+		}
+		if match(authID) {
+			matched[id] = authID
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("mark external identities: %w", err)
+	}
+	for id, authID := range matched {
+		if _, err := tx.Exec("UPDATE identities SET external = TRUE WHERE id = $1 AND auth_id = $2", id, authID); err != nil {
+			return 0, fmt.Errorf("mark external identities: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit external identities: %w", err)
+	}
+	return len(matched), nil
+}
+
 // RebindIdentity links username's identity to a new auth ID and returns the
 // previous one. Only the admin CLI calls it.
 func (s *Store) RebindIdentity(username, authID string) (string, error) {

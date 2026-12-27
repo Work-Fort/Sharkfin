@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMigration057 marks the accounts with the default outside prefix external.
+// TestMigration057 adds the column and marks nobody: the daemon does that.
 func TestMigration057(t *testing.T) {
 	dsn := os.Getenv("SHARKFIN_DB")
 	admin, err := sql.Open("pgx", dsn)
@@ -37,16 +37,16 @@ func TestMigration057(t *testing.T) {
 	require.NoError(t, err)
 	_, err = provider.UpTo(t.Context(), 56)
 	require.NoError(t, err)
-	_, err = db.Exec("INSERT INTO identities (id, auth_id, username, display_name, type) VALUES ('i1', 'tester:sub-1', 't-kevin', 'Kevin', 'user'), ('i2', 'sub-1', 'kazw', 'Kaz', 'user')")
+	_, err = db.Exec("INSERT INTO identities (id, auth_id, username, display_name, type) VALUES ('i1', 'tester:sub-1', 't-kevin', 'Kevin', 'user'), ('i2', 'sub-1', 'kazw', 'Kaz', 'user'), ('i3', 'TESTER:foo', 'foo', 'Foo', 'user')")
 	require.NoError(t, err)
 
 	for range 2 {
 		_, err = provider.UpTo(t.Context(), 57)
 		require.NoError(t, err)
-		for id, want := range map[string]bool{"i1": true, "i2": false} {
+		for _, id := range []string{"i1", "i2", "i3"} {
 			var external bool
 			require.NoError(t, db.QueryRow("SELECT external FROM identities WHERE id = '"+id+"'").Scan(&external))
-			require.Equal(t, want, external, id)
+			require.False(t, external, id)
 		}
 		_, err = provider.DownTo(t.Context(), 56)
 		require.NoError(t, err)

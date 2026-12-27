@@ -160,19 +160,23 @@ func inTeamID(m TeamMatcher, id string, who Person) bool {
 
 // nameReserver is what a TeamMatcher can do to keep names from outsiders.
 type nameReserver interface {
-	ReservesName(name string) bool
+	ReservesName(name string) (bool, error)
 }
 
 // ReservesName reports whether an agent, a handle or a team group in Hive has
-// the name, also when it has never been used in Sharkfin.
-func (r *Reloader) ReservesName(name string) bool {
+// the name, also when it has never been used in Sharkfin. An error means that
+// Hive is configured but its names aren't known now; true still counts then.
+func (r *Reloader) ReservesName(name string) (bool, error) {
 	if r == nil {
-		return false
+		return false, nil
 	}
 	r.mu.Lock()
 	m, ok := r.teams.(nameReserver)
 	r.mu.Unlock()
-	return ok && m.ReservesName(name)
+	if !ok {
+		return false, nil
+	}
+	return m.ReservesName(name)
 }
 
 // InTeamID reports whether who is in the Hive team with the given ID now. It

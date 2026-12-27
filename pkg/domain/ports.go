@@ -41,6 +41,9 @@ type IdentityStore interface {
 	// OIDC issuer. It marks the identity external, which UpsertIdentity undoes,
 	// and creates it with exactly the given role, even as the first one.
 	UpsertExternalIdentity(authID, username, displayName, identityType, role string) (*Identity, error)
+	// MarkExternalIdentities marks the identities whose auth ID matches as
+	// external and returns how many it changed. It never unmarks one.
+	MarkExternalIdentities(match func(authID string) bool) (int, error)
 	// RebindIdentity links an identity to a new auth ID and returns the old
 	// one. It is for admin use only, never for a sign-in.
 	RebindIdentity(username, authID string) (string, error)

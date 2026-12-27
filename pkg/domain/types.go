@@ -25,6 +25,9 @@ var (
 	// ErrIdentityConflict is returned when a sign-in names a username that
 	// belongs to an identity it may not use.
 	ErrIdentityConflict = errors.New("username is already in use by another account")
+	// ErrNameCheckUnavailable is returned when an external caller's new username
+	// can't be checked, because there is no current team list from Hive.
+	ErrNameCheckUnavailable = errors.New("new accounts can't be created right now, try again later")
 	// ErrIdentityExists is returned when creating an identity whose username
 	// is taken.
 	ErrIdentityExists = errors.New("identity already exists")

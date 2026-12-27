@@ -405,13 +405,24 @@ func (d *Directory) HandleTeams() []*domain.Team {
 }
 
 // ReservesName reports whether an agent, a handle or the mention group of a team
-// has the name, ignoring case. It also consults an expired snapshot.
-func (d *Directory) ReservesName(name string) bool {
-	if d == nil || name == "" {
-		return false
+// has the name, ignoring case. It also consults an expired snapshot. The error
+// says why false can't be relied on; a disabled Directory reserves nothing.
+func (d *Directory) ReservesName(name string) (bool, error) {
+	if d == nil {
+		return false, nil
 	}
-	cur := d.current.Load()
+	cur, err := d.fresh()
+	if err != nil {
+		cur = d.current.Load()
+	}
 	if cur == nil {
+		return false, err
+	}
+	return cur.reservesName(name), err
+}
+
+func (cur *index) reservesName(name string) bool {
+	if name == "" {
 		return false
 	}
 	for handle := range cur.byHandle {

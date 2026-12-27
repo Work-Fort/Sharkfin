@@ -49,15 +49,35 @@ func TestDirectory_ReservesName(t *testing.T) {
 		},
 	})
 	d := newDirectory(t, store, hive)
-	require.False(t, d.ReservesName("true-king"), "nothing known yet")
+	reserved, err := d.ReservesName("true-king")
+	require.False(t, reserved)
+	require.ErrorIs(t, err, teams.ErrNoSnapshot, "nothing known yet")
 	require.NoError(t, d.Poll(t.Context()))
 	for _, name := range []string{"true-king", "True-King", "true-king-lead", "TRUE-KING-LEAD", "king-id", "king-team"} {
-		require.True(t, d.ReservesName(name), name)
+		reserved, err := d.ReservesName(name)
+		require.NoError(t, err)
+		require.True(t, reserved, name)
 	}
 	for _, name := range []string{"", "king", "kaz", "kevin"} {
-		require.False(t, d.ReservesName(name), name)
+		reserved, err := d.ReservesName(name)
+		require.NoError(t, err)
+		require.False(t, reserved, name)
 	}
-	require.False(t, (*teams.Directory)(nil).ReservesName("true-king"))
+	reserved, err = (*teams.Directory)(nil).ReservesName("true-king")
+	require.NoError(t, err, "Hive isn't configured")
+	require.False(t, reserved)
+
+	// An expired list still reserves its names, but can't clear any.
+	snap, err := store.GetTeamSnapshot()
+	require.NoError(t, err)
+	snap.CheckedAt = time.Now().Add(-teams.MaxAge)
+	require.NoError(t, store.SaveTeamSnapshot(*snap))
+	expired := newDirectory(t, store, hive)
+	for name, want := range map[string]bool{"true-king-lead": true, "kevin": false} {
+		reserved, err := expired.ReservesName(name)
+		require.ErrorIs(t, err, teams.ErrExpired)
+		require.Equal(t, want, reserved, name)
+	}
 
 	// An external account with an agent's username is no member of its team.
 	team := d.TeamByID("t1")

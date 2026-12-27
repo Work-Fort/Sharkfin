@@ -2,6 +2,7 @@
 package storetest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -52,4 +53,29 @@ func ExternalIdentity(t *testing.T, open func(t *testing.T) domain.Store) {
 	got, err = s.UpsertExternalIdentity("sub-kaz", "kaz", "Kaz", "user", "user")
 	require.NoError(t, err)
 	require.True(t, got.External)
+}
+
+// MarkExternalIdentities checks that existing accounts can be marked external,
+// and that none is ever unmarked. open returns an empty store.
+func MarkExternalIdentities(t *testing.T, open func(t *testing.T) domain.Store) {
+	s := open(t)
+	for name, authID := range map[string]string{"kaz": "sub-kaz", "kevin": "tester:1", "shout": "TESTER:1", "nobody": ""} {
+		_, err := s.UpsertIdentity(authID, name, name, "user", "user")
+		require.NoError(t, err)
+	}
+	_, err := s.UpsertExternalIdentity("gone:1", "gus", "Gus", "user", "user")
+	require.NoError(t, err)
+
+	match := func(authID string) bool { return strings.HasPrefix(authID, "tester:") }
+	for _, want := range []int{1, 0} {
+		n, err := s.MarkExternalIdentities(match)
+		require.NoError(t, err)
+		require.Equal(t, want, n)
+		all, err := s.ListIdentities()
+		require.NoError(t, err)
+		require.Len(t, all, 5)
+		for _, i := range all {
+			require.Equal(t, i.Username == "kevin" || i.Username == "gus", i.External, i.Username)
+		}
+	}
 }

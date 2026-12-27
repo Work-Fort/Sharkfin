@@ -96,7 +96,7 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if h.store != nil {
 		if err := auth.CheckSignIn(h.store, identity, h.policy, h.bootstrap); err != nil {
-			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+			auth.WriteSignInError(w, err)
 			return
 		}
 	}
