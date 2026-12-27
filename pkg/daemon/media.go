@@ -308,7 +308,7 @@ func canReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Ide
 // checkReadChannel is canReadChannel for callers that must tell a failed
 // membership read from no access.
 func checkReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (bool, error) {
-	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 		return false, nil
 	}
 	return memberOrOpen(store, polRel, caller, ch, identityID)
@@ -317,7 +317,7 @@ func checkReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.I
 // canWriteChannel mirrors the send_message guards (policy write, membership,
 // archived channels).
 func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (int, error) {
-	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "write") {
+	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "write") {
 		return http.StatusForbidden, errors.New("forbidden by policy")
 	}
 	if status, err := requireWriteMembership(store, ch, identityID); err != nil {

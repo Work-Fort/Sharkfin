@@ -193,7 +193,7 @@ func ensurePublicChannelWithMember(store domain.Store, hub *Hub, channelName, id
 				return nil, getErr
 			}
 			if hub != nil {
-				hub.BroadcastChannelUpdated(created, created.Public, store)
+				hub.BroadcastChannelUpdated(created, created.Access(), store)
 			}
 			return created, nil
 		}

@@ -213,12 +213,12 @@ func TestWebhookFormat_LegacyBodiesUnchanged(t *testing.T) {
 	require.Equal(t,
 		fmt.Sprintf(`{"event":"message.new","channel_id":%d,"channel_name":"design","channel_type":"channel","from":"kazw","from_type":"user","message_id":123,"seq":45,"body":"hi \u003cb\u003e","metadata":"{\"k\":1}","sent_at":"2026-12-22T09:00:00Z"}`, ch.ID),
 		send(domain.EventMessageNew, domain.MessageEvent{
-			ChannelUUID: ch.UUID, ChannelName: "design", ChannelType: "channel", ChannelPublic: true,
+			ChannelUUID: ch.UUID, ChannelName: "design", ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true},
 			From: "kazw", FromType: "user", Body: "hi <b>", MessageID: 123, MessageSeq: 45, SentAt: at, Metadata: strp(`{"k":1}`),
 		}))
 
 	ev := domain.PromptRespondedEvent{
-		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: "design", ChannelType: "channel", ChannelPublic: true,
+		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: "design", ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true},
 		MessageID: 123, MessageSeq: 45, QuestionIdentityID: f.asker.ID, ResponderType: "user", Source: "flow",
 		Response: domain.PromptResponse{
 			MessageID: 123, Responder: "kazw", Choices: []string{"A"}, OtherText: strp("x"),

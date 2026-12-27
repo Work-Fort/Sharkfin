@@ -294,12 +294,16 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 	if pol.IsSuperAdmin(subjectOf(target).Person) {
 		return true
 	}
+	who := policy.Person{Subject: target.AuthID, Username: target.Username}
+	if ch.Audience == domain.AudienceTeam {
+		return h.policy.InTeamID(ch.AudienceTeamID, who)
+	}
 	if !ch.Public {
 		ok, err := h.store.IsChannelMember(ch.ID, target.ID)
 		return err == nil && ok
 	}
 	if pol.HasExplicitChannelRule(ch.UUID, ch.Name) {
-		if pol.CanChannelRef(policy.Person{Subject: target.AuthID, Username: target.Username}, ch.UUID, ch.Name, "read") {
+		if pol.CanChannelRef(who, ch.UUID, ch.Name, "read") {
 			return true
 		}
 		ok, err := h.store.IsChannelMember(ch.ID, target.ID)

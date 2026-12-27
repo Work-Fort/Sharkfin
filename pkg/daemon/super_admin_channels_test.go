@@ -387,7 +387,7 @@ func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
 		ch, err := e.store.GetChannelByName("den")
 		require.NoError(t, err)
 
-		e.ws.hub.BroadcastChannelUpdated(ch, ch.Public, e.store)
+		e.ws.hub.BroadcastChannelUpdated(ch, ch.Access(), e.store)
 		check("channel.updated", "root", "builder")
 		e.ws.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, ch.Public, "den-old", "den", e.store)
 		check("channel.renamed", "root", "builder")

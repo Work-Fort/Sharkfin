@@ -60,7 +60,7 @@ func channelMates(store domain.Store, polRel *policy.Reloader, caller auth.Ident
 		return nil, fmt.Errorf("list channels: %w", err)
 	}
 	for _, ch := range channels {
-		if !ch.Member || !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, "read") {
+		if !ch.Member || !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 			continue
 		}
 		members, err := store.ChannelMemberUsernames(ch.ID)

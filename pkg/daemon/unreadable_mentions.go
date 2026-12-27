@@ -77,7 +77,7 @@ func (s *handleService) mentionReaches(ch *domain.Channel, target *domain.Identi
 	if !member && !readableWithoutJoining(s.store, s.policy, ident, ch, target.ID) {
 		return false
 	}
-	return checkPolicyChannelAccess(s.policy, ident, ch.UUID, ch.Name, ch.Public, "read")
+	return checkPolicyChannelAccess(s.policy, ident, ch.UUID, ch.Name, ch.Access(), "read")
 }
 
 // connectedIdentity returns the login identity, with its token's groups, of

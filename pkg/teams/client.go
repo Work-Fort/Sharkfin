@@ -41,7 +41,7 @@ type Config struct {
 	PollInterval time.Duration
 }
 
-// client fetches the team directory over mTLS. It is used by one goroutine.
+// client fetches the team directory over mTLS. It is not safe for concurrent use.
 type client struct {
 	cfg      Config
 	endpoint string
@@ -243,6 +243,18 @@ func teamFromProto(pt *hivev1.DirectoryTeam) domain.Team {
 				CanHoldHandle: m.GetCanHoldHandle(),
 			}
 		}
+	}
+	for _, p := range pt.Projects {
+		if p.GetId() == "" {
+			log.Warn("teams: ignoring a project without an ID", "team", t.Slug)
+			continue
+		}
+		t.Projects = append(t.Projects, domain.Project{
+			ID:                     p.GetId(),
+			Name:                   p.GetName(),
+			SharkfinHandle:         strings.TrimPrefix(p.GetSharkfinHandle(), "@"),
+			EligibleHolderAgentIDs: p.GetEligibleHolderAgentIds(),
+		})
 	}
 	return t
 }

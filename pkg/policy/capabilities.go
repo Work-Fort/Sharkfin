@@ -42,6 +42,7 @@ const (
 	CapWakeTrigger       = "sharkfin:wake:trigger"
 	CapAgentHold         = "sharkfin:agent_control:hold"
 	CapAgentRelease      = "sharkfin:agent_control:release"
+	CapProvisionDelegate = "sharkfin:provisioning:delegate"
 )
 
 // Scope keys.
@@ -111,6 +112,7 @@ var Capabilities = []Capability{
 	{Name: CapWakeTrigger, Label: "Wake agents", Description: "Wake offline agents by mentioning or messaging them. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, section: sectionWake},
 	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Privileged: true},
 	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Privileged: true},
+	{Name: CapProvisionDelegate, Label: "Provision channels for people", Description: "Preview, create and clean up channels for a person, within that person's own rights. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
 }
 
 var capabilityByName = func() map[string]*Capability {

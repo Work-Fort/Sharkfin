@@ -90,6 +90,8 @@ type Subject struct {
 type ChannelInfo struct {
 	UUID, Name string
 	Public     bool
+	// Audience and AudienceTeamID are those of domain.Channel.
+	Audience, AudienceTeamID string
 }
 
 func issue(code, where, format string, args ...any) *policyv1.ValidationIssue {

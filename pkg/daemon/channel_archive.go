@@ -73,7 +73,7 @@ func executeChannelArchive(
 	}
 
 	if hub != nil {
-		hub.BroadcastChannelArchived(updated.ID, updated.UUID, updated.Public, updated.Name, archived, updated.ArchivedAt, updated.ArchivedBy, store)
+		hub.BroadcastChannelArchived(updated.ID, updated.UUID, updated.Access(), updated.Name, archived, updated.ArchivedAt, updated.ArchivedBy, store)
 	}
 
 	res := &sharkfinv1.ArchiveChannelResponse{

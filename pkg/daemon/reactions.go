@@ -66,11 +66,11 @@ func resolveReactionTarget(
 	if err != nil {
 		return nil, nil, http.StatusNotFound, domain.ErrChannelNotFound
 	}
-	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Public, action) {
+	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), action) {
 		return nil, nil, http.StatusForbidden, errors.New("forbidden by policy")
 	}
 	ok, err := memberOrOpen(store, polRel, caller, ch, identity.ID)
-	if action != "read" && !ch.Public {
+	if action != "read" && !ch.Access().Open() {
 		// Reading a private channel without joining doesn't include taking part.
 		ok, err = store.IsChannelMember(ch.ID, identity.ID)
 	}

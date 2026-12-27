@@ -114,7 +114,7 @@ func executeChannelMove(
 		return nil, moveError(err, "channel not found")
 	}
 	if hub != nil {
-		hub.BroadcastChannelUpdated(moved, moved.Public, store)
+		hub.BroadcastChannelUpdated(moved, moved.Access(), store)
 	}
 	return newChannelMoveResult(moved), nil
 }

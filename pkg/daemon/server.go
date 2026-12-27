@@ -303,6 +303,10 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetLocalMode(cfg.LocalMode)
 	rest.SetPresence(presenceHandler)
 	rest.flow = flow
+	rest.actors = actorIssuer{external: external}
+	if oidcProvider != nil {
+		rest.actors.issuer = strings.TrimRight(cfg.OIDC.Issuer, "/")
+	}
 	// Ends open wake event streams on shutdown, before the HTTP servers wait
 	// for active requests.
 	closers = append(closers, rest.wake)
@@ -327,6 +331,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/channels", mw(http.HandlerFunc(rest.handleCreateChannel)))
 		mux.Handle("GET /api/v1/channels/{channel}", mw(http.HandlerFunc(rest.handleGetChannel)))
 		mux.Handle("PATCH /api/v1/channels/{channel}", mw(http.HandlerFunc(rest.handleUpdateChannel)))
+		mux.Handle("POST /api/v1/provisioning/channels/preview", mw(http.HandlerFunc(rest.handlePreviewProvisioning)))
+		mux.Handle("POST /api/v1/provisioning/channels", mw(http.HandlerFunc(rest.handleProvisionChannel)))
+		mux.Handle("POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive", mw(http.HandlerFunc(rest.handleConditionalArchive)))
 		mux.Handle("GET /api/v1/channel-aliases", mw(http.HandlerFunc(rest.handleListChannelAliases)))
 		mux.Handle("POST /api/v1/channels/{channel}/aliases", mw(http.HandlerFunc(rest.handleAddChannelAlias)))
 		mux.Handle("DELETE /api/v1/channel-aliases/{alias}", mw(http.HandlerFunc(rest.handleRemoveChannelAlias)))

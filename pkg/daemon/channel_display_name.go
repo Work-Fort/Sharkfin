@@ -96,7 +96,7 @@ func executeChannelDisplayName(
 		if err != nil {
 			return nil, displayNameError(err)
 		}
-		hub.BroadcastChannelUpdated(updated, updated.Public, store)
+		hub.BroadcastChannelUpdated(updated, updated.Access(), store)
 	}
 	return res, nil
 }

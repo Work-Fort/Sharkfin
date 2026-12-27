@@ -24,7 +24,7 @@ var (
 // executeChannelStar stars or unstars ch for identityID after checking that the
 // caller may see it, then syncs the identity's other sessions.
 func executeChannelStar(store domain.Store, hub *Hub, pol *policy.Reloader, caller auth.Identity, identityID string, ch *domain.Channel, starred bool) (*sharkfinv1.ChannelStar, error) {
-	if ch.Type != "dm" && !checkPolicyChannelAccess(pol, caller, ch.UUID, ch.Name, ch.Public, "read") {
+	if ch.Type != "dm" && !checkPolicyChannelAccess(pol, caller, ch.UUID, ch.Name, ch.Access(), "read") {
 		return nil, errStarPolicy
 	}
 	if ok, err := memberOrOpen(store, pol, caller, ch, identityID); err != nil {

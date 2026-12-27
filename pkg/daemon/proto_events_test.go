@@ -151,7 +151,7 @@ func TestMessagePostedStandardWebhookRoundTrip(t *testing.T) {
 	sent := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	meta := `{"source":"ci","a2ui":[{"surfaceUpdate":{"surfaceId":"q1"}}],"a2ui_prompt":{"kind":"choice"}}`
 	ev := domain.MessageEvent{
-		ChannelUUID: "ch-uuid", ChannelName: "general", ChannelType: "channel", ChannelPublic: true,
+		ChannelUUID: "ch-uuid", ChannelName: "general", ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true},
 		From: "alice", FromType: "agent", Body: "hi @bob",
 		MessageID: 9007199254740993, MessageSeq: 12, SentAt: sent,
 		Mentions: []string{"bob"}, MentionIdentityIDs: []string{"id-bob"},
@@ -280,7 +280,7 @@ func TestA2UIRespondedStandardWebhookRoundTrip(t *testing.T) {
 	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	question := `{"a2ui":[{"surfaceUpdate":{"surfaceId":"q"}}],"a2ui_prompt":{"kind":"question"}}`
 	ev := domain.PromptRespondedEvent{
-		ChannelUUID: "ch-uuid", ChannelName: "sharkfin", ChannelType: "channel", ChannelPublic: true,
+		ChannelUUID: "ch-uuid", ChannelName: "sharkfin", ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true},
 		MessageID: 9007199254740993, MessageSeq: 40, Summary: "A, C - also D",
 		Response: domain.PromptResponse{
 			MessageID: 9007199254740993, Responder: "kazw", Choices: []string{"A", "C"},

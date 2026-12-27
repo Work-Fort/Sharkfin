@@ -39,6 +39,7 @@ type Directory struct {
 	now     func() time.Time
 	every   time.Duration
 	current atomic.Pointer[index]
+	fetchMu sync.Mutex // one request to Hive at a time
 
 	// Outcome of the latest poll, for health reporting.
 	pollMu      sync.Mutex
@@ -55,16 +56,35 @@ type index struct {
 	byID     map[string]*domain.Team
 	bySlug   map[string]*domain.Team
 	byHandle map[string]*domain.Team
+	// handles are the owners in byHandle, teams first, each in Hive's order.
+	handles []*domain.Team
+	// projectTeam maps project IDs to the team that owns them.
+	projectTeam map[string]*domain.Team
 }
 
 func newIndex(snap domain.TeamSnapshot) *index {
-	idx := &index{snap: snap, byID: make(map[string]*domain.Team), bySlug: make(map[string]*domain.Team), byHandle: make(map[string]*domain.Team)}
+	idx := &index{snap: snap, byID: make(map[string]*domain.Team), bySlug: make(map[string]*domain.Team), byHandle: make(map[string]*domain.Team), projectTeam: make(map[string]*domain.Team)}
 	for i := range snap.Teams {
 		t := &snap.Teams[i]
 		idx.byID[t.ID] = t
 		idx.bySlug[t.Slug] = t
 		if t.SharkfinHandle != "" {
 			idx.byHandle[t.SharkfinHandle] = t
+			idx.handles = append(idx.handles, t)
+		}
+	}
+	// A project never takes the handle of a team or of an earlier project.
+	for i := range snap.Teams {
+		t := &snap.Teams[i]
+		for j := range t.Projects {
+			p := &t.Projects[j]
+			idx.projectTeam[p.ID] = t
+			if p.SharkfinHandle == "" || idx.byHandle[p.SharkfinHandle] != nil {
+				continue
+			}
+			owner := p.HandleOwner(t)
+			idx.byHandle[p.SharkfinHandle] = owner
+			idx.handles = append(idx.handles, owner)
 		}
 	}
 	return idx
@@ -130,8 +150,13 @@ func (d *Directory) Close() {
 }
 
 // Poll asks Hive for the directory once. On failure the current snapshot is
-// left untouched. Poll must not be called concurrently.
+// left untouched.
 func (d *Directory) Poll(ctx context.Context) error {
+	if d == nil {
+		return ErrDisabled
+	}
+	d.fetchMu.Lock()
+	defer d.fetchMu.Unlock()
 	cur := d.current.Load()
 	etag := ""
 	if cur != nil {
@@ -218,6 +243,19 @@ func (d *Directory) InTeam(slug, subject, username string) bool {
 	return t != nil && t.HasMember(subject, username)
 }
 
+// InTeamID is InTeam by the team's ID.
+func (d *Directory) InTeamID(id, subject, username string) bool {
+	if d == nil {
+		return false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return false
+	}
+	t := cur.byID[id]
+	return t != nil && t.HasMember(subject, username)
+}
+
 // ShareTeam reports whether two callers are in the same team. It is false
 // whenever the snapshot is not usable.
 func (d *Directory) ShareTeam(subjectA, usernameA, subjectB, usernameB string) bool {
@@ -259,6 +297,33 @@ func (d *Directory) TeamBySlug(slug string) (*domain.Team, error) {
 	return cur.bySlug[slug], nil
 }
 
+// CurrentTeam returns the team with the given ID, nil when Hive does not have
+// it, or an error when the snapshot is not usable. Unlike TeamByID it may decide
+// access.
+func (d *Directory) CurrentTeam(id string) (*domain.Team, error) {
+	if d == nil {
+		return nil, ErrDisabled
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil, err
+	}
+	return cur.byID[id], nil
+}
+
+// ProjectTeam returns the team that owns the project, nil when Hive does not
+// have the project, or an error when the snapshot is not usable.
+func (d *Directory) ProjectTeam(projectID string) (*domain.Team, error) {
+	if d == nil {
+		return nil, ErrDisabled
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return nil, err
+	}
+	return cur.projectTeam[projectID], nil
+}
+
 // TeamByID returns the team, or nil. It also consults an expired snapshot, so
 // use it only to show a team, never to decide access.
 func (d *Directory) TeamByID(id string) *domain.Team {
@@ -291,7 +356,8 @@ func (d *Directory) TeamsOf(subject, username string) []*domain.Team {
 	return out
 }
 
-// HandleTeam returns the team that owns the handle, or nil. Unlike the other
+// HandleTeam returns the team that owns the handle, or nil. For the handle of a
+// project that is its domain.Project.HandleOwner. Unlike the other
 // lookups it also consults an expired snapshot, so an outage does not turn a
 // team handle back into an ordinary one; check Usable before trusting members.
 func (d *Directory) HandleTeam(handle string) *domain.Team {
@@ -305,7 +371,25 @@ func (d *Directory) HandleTeam(handle string) *domain.Team {
 	return cur.byHandle[handle]
 }
 
-// HandleTeams returns the teams that have a handle, or nil when the snapshot is
+// HandleVisibleTo reports whether the caller is in the team that has the handle,
+// itself or through one of its projects.
+func (d *Directory) HandleVisibleTo(handle, subject, username string) bool {
+	if d == nil {
+		return false
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return false
+	}
+	t := cur.byHandle[handle]
+	if t == nil {
+		return false
+	}
+	owner := cur.projectTeam[t.ID]
+	return t.HasMember(subject, username) || (owner != nil && owner.HasMember(subject, username))
+}
+
+// HandleTeams returns every owner of a handle (see HandleTeam), or nil when the snapshot is
 // not usable.
 func (d *Directory) HandleTeams() []*domain.Team {
 	if d == nil {
@@ -315,13 +399,7 @@ func (d *Directory) HandleTeams() []*domain.Team {
 	if err != nil {
 		return nil
 	}
-	var out []*domain.Team
-	for i := range cur.snap.Teams {
-		if t := &cur.snap.Teams[i]; t.SharkfinHandle != "" {
-			out = append(out, t)
-		}
-	}
-	return out
+	return cur.handles
 }
 
 // Teams returns every team in the snapshot, and false when the snapshot is not

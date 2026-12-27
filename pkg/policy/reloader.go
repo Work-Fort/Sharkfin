@@ -148,6 +148,28 @@ func (r *Reloader) SetTeams(m TeamMatcher) {
 	r.storeLocked(r.current.Load())
 }
 
+// teamIDMatcher is what a TeamMatcher can do for channels that belong to a team.
+type teamIDMatcher interface {
+	InTeamID(id, subject, username string) bool
+}
+
+func inTeamID(m TeamMatcher, id string, who Person) bool {
+	ids, ok := m.(teamIDMatcher)
+	return ok && id != "" && ids.InTeamID(id, who.Subject, who.Username)
+}
+
+// InTeamID reports whether who is in the Hive team with the given ID now. It
+// needs no active policy, and is false when that can't be told.
+func (r *Reloader) InTeamID(id string, who Person) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	m := r.teams
+	r.mu.Unlock()
+	return inTeamID(m, id, who)
+}
+
 // CheckOutsiders is Policy.CheckOutsiders with the configured issuers.
 func (r *Reloader) CheckOutsiders(pol *Policy) error {
 	if r == nil {

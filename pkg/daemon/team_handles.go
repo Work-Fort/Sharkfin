@@ -45,7 +45,7 @@ func teamList(slugs []string) string {
 	return "team:" + strings.Join(slugs, ", team:")
 }
 
-// teamHandles keeps the handles of Hive teams in line with the team directory:
+// teamHandles keeps the handles of Hive teams and projects in line with the team directory:
 // it creates them, releases them from holders who lost eligibility, and moves
 // them to a connected member when the holder stops listening. run is called
 // after every directory poll, from one goroutine.
@@ -105,7 +105,7 @@ func (r *teamHandles) reconcile(team *domain.Team, idents []domain.Identity) err
 	}
 	if why := r.conflict(slug, idents, g); why != "" {
 		if r.warned[slug] != why {
-			log.Warn("handles: cannot use team handle", "handle", slug, "team", team.Slug, "reason", why)
+			log.Warn("handles: cannot use the handle of a team or project", "handle", slug, "owner", team.Slug, "reason", why)
 			r.warned[slug] = why
 		}
 		return nil

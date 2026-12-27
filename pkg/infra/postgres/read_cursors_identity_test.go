@@ -41,10 +41,10 @@ func TestListReadCursorsByIdentity(t *testing.T) {
 	require.Equal(t, pubID, got[0].ChannelID)
 	require.Equal(t, pub.UUID, got[0].ChannelUUID)
 	require.Equal(t, "lrc-pub", got[0].ChannelName)
-	require.True(t, got[0].ChannelPublic)
+	require.True(t, got[0].ChannelAccess.Public)
 	require.Equal(t, "channel", got[0].ChannelType)
 	require.Equal(t, m1, got[0].LastReadMessageID)
 	require.Equal(t, privID, got[1].ChannelID)
-	require.False(t, got[1].ChannelPublic)
+	require.False(t, got[1].ChannelAccess.Public)
 	require.Equal(t, m2, got[1].LastReadMessageID)
 }

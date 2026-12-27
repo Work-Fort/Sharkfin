@@ -97,7 +97,7 @@ func (p *policyPeople) Channel(ref string) (policy.ChannelInfo, bool) {
 	if err != nil || ch.Type != "channel" {
 		return policy.ChannelInfo{}, false
 	}
-	return policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public}, true
+	return policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public, Audience: ch.Audience, AudienceTeamID: ch.AudienceTeamID}, true
 }
 
 func (p *policyPeople) IsMember(info policy.ChannelInfo, name string) bool {
