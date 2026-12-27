@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { Channel, Handle, User } from '@workfort/sharkfin-client';
+import type { Channel, CustomMediaAsset, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
-import { clearDraft, loadDraft, restoredDraft, saveDraft } from '../lib/drafts';
+import { clearDraft, loadDraft, loadDraftEmojis, restoredDraft, saveDraft, saveDraftEmojis } from '../lib/drafts';
 import { forgetCaret, recordedCaret, rememberCaret } from '../lib/caret-memory';
 import {
   applyCompletion,
@@ -18,6 +18,9 @@ import { tooLargeMessage, type UploadStore } from '../stores/uploads';
 import type { MediaStore } from '../stores/media';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { focusEmojiSearch } from '../lib/emoji-search';
+import { shiftEdit, shiftPicked, spansToSend, type CustomSend, type PickedEmoji } from '../lib/custom-media';
+import type { CustomMediaStore } from '../stores/custom-media';
+import { ComposePicker, type PickedReaction } from './custom-picker';
 import { formatMarkdown, formatShortcut, type FormatEdit, type FormatKind } from '../lib/markdown-format';
 import {
   completionColor,
@@ -41,7 +44,12 @@ interface InputBarProps {
   isDM?: boolean;
   focusTrigger?: number;
   insertRequest?: { text: string; seq: number } | null;
-  onSend: (body: string) => void;
+  /** `custom` only when there are custom emojis in the text. */
+  onSend: (body: string, custom?: CustomSend) => void;
+  /** Sends a sticker as a message of its own. */
+  onSendSticker?: (sticker: CustomMediaAsset) => void;
+  /** The custom emojis and stickers offered. */
+  customMedia?: CustomMediaStore;
   users?: User[];
   /** Role handles (e.g. @sharkfin) offered in @-autocomplete. */
   handles?: Handle[];
@@ -115,6 +123,29 @@ export function InputBar(props: InputBarProps) {
   let draft = '';
   /** props.channel as of the last channel change, for effect callbacks (which don't track what they read). */
   let activeChannel = '';
+  /** The custom emojis picked into the text, which `pickedIn` was when they were last placed. Typed `:names:` are only text. */
+  let picked: PickedEmoji[] = [];
+  let pickedIn = '';
+  /** What earlier texts had, for undo and redo. */
+  const pickedBefore = new Map<string, PickedEmoji[]>();
+  /** Brings the picked emojis in line with the text of the message box. */
+  const trackPicked = (value: string, undone = false) => {
+    if (value === pickedIn) return;
+    if (picked.length > 0) {
+      pickedBefore.set(pickedIn, picked);
+      if (pickedBefore.size > 50) pickedBefore.delete(pickedBefore.keys().next().value!);
+    }
+    picked = (undone && pickedBefore.get(value)) || shiftPicked(picked, pickedIn, value);
+    pickedIn = value;
+    saveDraftEmojis(activeChannel, value, picked);
+  };
+  /** The picked emojis of a draft shown in place of the text. */
+  const loadPicked = (value: string) => {
+    picked = loadDraftEmojis(activeChannel, value);
+    pickedIn = value;
+    pickedBefore.clear();
+  };
+  let lastInputType = '';
   const [trigger, setTrigger] = createSignal<AutocompleteTrigger | null>(null);
   const [cmdTrigger, setCmdTrigger] = createSignal<CommandTrigger | null>(null);
   /** Completions for one command and query (`key`), so stale ones never show for a newer query. */
@@ -407,6 +438,7 @@ export function InputBar(props: InputBarProps) {
       setEmojiOpen(false);
       const saved = ch ? loadDraft(ch) : '';
       const caret = ch ? recordedCaret(ch, saved) : null;
+      loadPicked(saved);
       applyComposeValue(saved);
       queueMicrotask(() => {
         if (activeChannel === ch && draft === saved) {
@@ -425,7 +457,9 @@ export function InputBar(props: InputBarProps) {
       if (!restored || restored.channel !== activeChannel) return;
       lastSelection = null;
       setTrigger(null);
-      applyComposeValue(loadDraft(activeChannel));
+      const text = loadDraft(activeChannel);
+      loadPicked(text);
+      applyComposeValue(text);
     },
     { defer: true },
   );
@@ -550,10 +584,21 @@ export function InputBar(props: InputBarProps) {
     applyComposerEdit(formatMarkdown(kind, currentSelection()));
   };
 
-  const insertEmoji = (emoji: string) => {
+  const insertEmoji = (choice: PickedReaction) => {
+    const emoji = 'asset' in choice ? `:${choice.asset.name}:` : choice.emoji;
     // The picker has focus, but the textarea keeps its selection while blurred.
     const { value, start, end } = currentSelection();
     const caret = start + emoji.length;
+    trackPicked(value);
+    // Placed before the text changes, whose events would bring the picked emojis in line with it.
+    if ('asset' in choice) {
+      const next = value.slice(0, start) + emoji + value.slice(end);
+      const others = shiftEdit(picked, start, end, emoji.length);
+      if (picked.length > 0) pickedBefore.set(value, picked);
+      picked = [...others, { start, end: caret, assetId: choice.asset.id }].sort((a, b) => a.start - b.start);
+      pickedIn = next;
+      saveDraftEmojis(activeChannel, next, picked);
+    }
     const select = applyComposerEdit({ start, end, text: emoji, selectionStart: caret, selectionEnd: caret });
     // The popover hands focus back to its trigger as it closes: take it back for the text.
     const refocus = () => {
@@ -587,6 +632,7 @@ export function InputBar(props: InputBarProps) {
     draft = '';
     clearDraft(activeChannel);
     forgetCaret(activeChannel);
+    loadPicked('');
     applyComposeValue('');
   };
 
@@ -760,6 +806,8 @@ export function InputBar(props: InputBarProps) {
                     'void-input': (e) => {
                       const val = e.detail.value ?? '';
                       draft = val;
+                      trackPicked(val, lastInputType.startsWith('history'));
+                      lastInputType = '';
                       saveDraft(props.channel, val);
                       const ta = getTextarea();
                       const caret =
@@ -822,6 +870,9 @@ export function InputBar(props: InputBarProps) {
                         return;
                       }
                       setRefusals([]);
+                      trackPicked(e.detail.value);
+                      const spans = spansToSend(e.detail.value, picked);
+                      loadPicked('');
                       lastSelection = null;
                       draft = '';
                       clearDraft(props.channel);
@@ -830,9 +881,12 @@ export function InputBar(props: InputBarProps) {
                       setCmdTrigger(null);
                       cancelCompletion();
                       setDismissedKey('');
-                      if (text || canSendFilesOnly()) props.onSend(text);
+                      if (spans.length > 0) props.onSend(text, { customEmojiSpans: spans });
+                      else if (text || canSendFilesOnly()) props.onSend(text);
                     },
                   }),
+                  // Ahead of void-input, which doesn't tell an undo from typing.
+                  domEvent('input', (e) => (lastInputType = (e as InputEvent).inputType ?? ''), { capture: true }),
                   domEvent('keydown', (e) => {
                     const kind = formatShortcut(e);
                     // Only in the text itself: not in the emoji picker's search box, which sits inside the composer.
@@ -945,14 +999,10 @@ export function InputBar(props: InputBarProps) {
                       </void-popover-trigger>
                       <void-popover-content>
                         <Show when={emojiOpen()}>
-                          <void-emoji-picker
-                            size="sm"
-                            ref={voidEvents('void-emoji-picker', {
-                              'void-select': (e) => {
-                                const emoji = e.detail?.value;
-                                if (emoji) insertEmoji(emoji);
-                              },
-                            })}
+                          <ComposePicker
+                            customMedia={props.customMedia}
+                            onEmoji={insertEmoji}
+                            onSticker={props.onSendSticker}
                           />
                         </Show>
                       </void-popover-content>

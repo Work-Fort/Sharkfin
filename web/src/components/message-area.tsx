@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
-import type { Handle, Message as Msg, ReadCursor, User } from '@workfort/sharkfin-client';
+import type { CustomEmojiSpan, Handle, Message as Msg, ReactionSelector, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
 import { imageSize } from '../lib/image-size';
+import type { CustomMediaStore } from '../stores/custom-media';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import type { RefreshLink } from './attachments';
 import { Message } from './message';
@@ -50,7 +51,9 @@ interface MessageAreaProps {
   onShowInfo?: (messageId: number) => void;
   infoMessageId?: number | null;
   canReact?: boolean;
-  onToggleReaction?: (messageId: number, emoji: string) => void;
+  onToggleReaction?: (messageId: number, emoji: ReactionSelector) => void;
+  /** The custom emojis to react with. */
+  customMedia?: CustomMediaStore;
   /** Answers a question card; missing makes cards read-only. */
   onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
   /** Ticks or unticks a checklist item; missing makes checklists read-only. */
@@ -96,6 +99,13 @@ function isStructuredMessage(msg: Msg): boolean {
     msg.from === 'alertmanager' ||
     ALERT_LINE_RE.test(msg.body)
   );
+}
+
+/** The picked emojis of a message not sent yet, by name: their pictures come with the message itself. */
+function pendingSpans(item: OutboxItem): CustomEmojiSpan[] | undefined {
+  if (!item.customEmojiSpans) return undefined;
+  const points = Array.from(item.body);
+  return item.customEmojiSpans.map((s) => ({ ...s, fallbackName: points.slice(s.start + 1, s.end - 1).join('') }));
 }
 
 function formatSeenBy(readers: string[]): string {
@@ -897,6 +907,9 @@ export function MessageArea(props: MessageAreaProps) {
                     senderMetadata={row().metadata?.sender_metadata}
                     agentControl={props.agentControl}
                     body={row().body}
+                    customEmojiSpans={row().customEmojiSpans}
+                    customEmojis={row().customEmojis}
+                    sticker={row().sticker}
                     attachments={row().attachments}
                     refreshLink={props.refreshLink}
                     shares={props.shares}
@@ -909,6 +922,7 @@ export function MessageArea(props: MessageAreaProps) {
                     reactions={row().reactions}
                     canReact={props.canReact}
                     onToggleReaction={props.onToggleReaction}
+                    customMedia={props.customMedia}
                     metadata={row().metadata}
                     promptResponses={row().promptResponses}
                     checklistState={row().checklistState}
@@ -949,6 +963,7 @@ export function MessageArea(props: MessageAreaProps) {
                 fromType={props.currentUserType}
                 sender={props.usersByName?.get(props.currentUsername ?? '')}
                 body={item.body}
+                customEmojiSpans={pendingSpans(item)}
                 sentAt={item.createdAt}
                 isDM={props.isDM}
                 knownUsers={props.knownUsers}
@@ -982,6 +997,7 @@ export function MessageArea(props: MessageAreaProps) {
         currentUsername={props.currentUsername}
         canReact={props.canReact}
         onToggleReaction={props.onToggleReaction}
+        customMedia={props.customMedia}
         onInsertReference={props.onInsertReference}
         onViewInChannel={props.feedMode ? props.onNavigateDeepLink : undefined}
         onClose={closeDrawer}

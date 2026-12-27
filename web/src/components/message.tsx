@@ -3,11 +3,14 @@ import { For, Show, createEffect, createMemo, createSignal, onSettled, type Acce
 import type { JSX } from '@solidjs/web';
 import type {
   Attachment,
+  CustomEmojiSpan,
+  CustomMediaRef,
   Handle,
   MessageMetadata,
   PromptResponse,
   ChecklistItemState,
   ReactionGroup,
+  ReactionSelector,
   User,
   UserMetadata,
 } from '@workfort/sharkfin-client';
@@ -23,9 +26,13 @@ import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoEls
 import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
 import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
-import { QUICK_REACTIONS } from '../lib/reactions';
+import { QUICK_REACTIONS, groupSelector } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
 import { focusEmojiSearch } from '../lib/emoji-search';
+import { markEmojis, splitEmojis, unmarkEmojis } from '../lib/custom-media';
+import type { CustomMediaStore } from '../stores/custom-media';
+import { CustomEmoji, Sticker } from './custom-emoji';
+import { EmojiPicker, pickedSelector } from './custom-picker';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import { QuestionCard } from './question-card';
@@ -106,6 +113,11 @@ interface MessageProps {
   /** Holds and releases the sender from its card; missing hides the controls. */
   agentControl?: HoldStore;
   body: string;
+  /** Custom emojis in `body`, and the assets they name. */
+  customEmojiSpans?: CustomEmojiSpan[];
+  customEmojis?: CustomMediaRef[];
+  /** The message is this sticker; `body` is its name. */
+  sticker?: CustomMediaRef;
   attachments?: Attachment[];
   refreshLink?: RefreshLink;
   shares?: AttachmentShares;
@@ -119,7 +131,9 @@ interface MessageProps {
   mentionsExplicit?: boolean;
   reactions?: ReactionGroup[];
   canReact?: boolean;
-  onToggleReaction?: (messageId: number, emoji: string) => void;
+  onToggleReaction?: (messageId: number, emoji: ReactionSelector) => void;
+  /** The custom emojis to react with. */
+  customMedia?: CustomMediaStore;
   /** The message's emoji picker or Reply menu opened or closed (also when the row goes away while open). */
   onOverlayOpenChange?: (open: boolean, row: HTMLElement) => void;
   /** Opens the right-side Message Info drawer for this message. */
@@ -204,18 +218,40 @@ export function Message(props: MessageProps) {
     }, 1500);
   }
 
+  const emojiById = createMemo(() => new Map((props.customEmojis ?? []).map((r) => [r.id, r])));
+  /** Text of the body, with a picture for each mark that markEmojis() left. */
+  const renderBodyText = (text: string, ctx?: { inLink?: boolean }): JSX.Element => (
+    <For each={splitEmojis(text)}>
+      {(part) => {
+        if (typeof part === 'string') return renderRichText(part, ctx);
+        const span = () => props.customEmojiSpans?.[part];
+        return <CustomEmoji picture={emojiById().get(span()?.assetId ?? '')} fallbackName={span()?.fallbackName} />;
+      }}
+    </For>
+  );
+  const literal = (text: string) => unmarkEmojis(text, props.customEmojiSpans);
   const renderText = () => (
     <Show when={hasText()}>
-      <div class="sf-msg__text">
-        <MarkdownContent
-          content={cardMark() ? stripCardRef(props.body) : props.body}
-          renderText={renderRichText}
-          renderCode={renderEntityCode}
-          onNavigateDeepLink={props.onNavigateDeepLink}
-        />
-      </div>
+      <Show
+        when={props.sticker}
+        fallback={
+          <div class="sf-msg__text">
+            <MarkdownContent
+              // Spans count from the start of the body, so they are marked before anything is taken off.
+              content={cardMark() ? stripCardRef(marked()) : marked()}
+              literal={props.customEmojiSpans?.length ? literal : undefined}
+              renderText={props.customEmojiSpans?.length ? renderBodyText : renderRichText}
+              renderCode={renderEntityCode}
+              onNavigateDeepLink={props.onNavigateDeepLink}
+            />
+          </div>
+        }
+      >
+        {(sticker) => <Sticker picture={sticker()} fallbackName={props.body.replace(/^:|:$/g, '')} />}
+      </Show>
     </Show>
   );
+  const marked = createMemo(() => markEmojis(props.body, props.customEmojiSpans));
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
   const replyTo = createMemo(() => parseReplyTo(props.metadata));
@@ -292,17 +328,13 @@ export function Message(props: MessageProps) {
       </void-popover-trigger>
       <void-popover-content>
         <Show when={isOpen()}>
-          <void-emoji-picker
+          <EmojiPicker
             size="sm"
-            prop:quick={QUICK_REACTIONS}
-            ref={voidEvents('void-emoji-picker', {
-              'void-select': (e) => {
-                const emoji = e.detail?.value;
-                if (emoji && props.messageId != null) {
-                  props.onToggleReaction?.(props.messageId, emoji);
-                }
-              },
-            })}
+            quick={QUICK_REACTIONS}
+            customMedia={props.customMedia}
+            onSelect={(picked) => {
+              if (props.messageId != null) props.onToggleReaction?.(props.messageId, pickedSelector(picked));
+            }}
           />
         </Show>
       </void-popover-content>
@@ -651,24 +683,30 @@ export function Message(props: MessageProps) {
               {(group) => {
                 const isPressed = () => Boolean(props.currentUsername && group.users.includes(props.currentUsername));
                 const tooltipText = () => formatReactorTooltip(group.users);
+                const selector = groupSelector(group);
+                // A retired emoji can only be taken back, and a hidden one has no ID to name it by.
+                const canToggle = () =>
+                  canInteractReactions() && selector !== undefined && (!group.customEmoji?.retired || isPressed());
                 const pill = () => (
                   <void-reaction
                     size="sm"
-                    value={group.emoji}
+                    value={group.customEmojiId ?? group.emoji}
                     count={group.count}
                     pressed={isPressed() || undefined}
-                    disabled={!canInteractReactions() || undefined}
+                    disabled={!canToggle() || undefined}
                     label={tooltipText() ? `${group.emoji} reacted by ${tooltipText()}` : group.emoji}
                     ref={voidEvents('void-reaction', {
                       'void-change': (e) => {
                         e.preventDefault();
-                        if (canInteractReactions() && props.messageId != null) {
-                          props.onToggleReaction?.(props.messageId, group.emoji);
+                        if (canToggle() && props.messageId != null) {
+                          props.onToggleReaction?.(props.messageId, selector!);
                         }
                       },
                     })}
                   >
-                    {group.emoji}
+                    <Show when={group.customEmoji} fallback={group.emoji}>
+                      {(ref) => <CustomEmoji picture={ref()} fallbackName={group.emoji.replace(/^:|:$/g, '')} />}
+                    </Show>
                   </void-reaction>
                 );
                 return (

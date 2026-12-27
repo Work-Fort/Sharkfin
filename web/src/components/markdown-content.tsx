@@ -2,6 +2,7 @@
 import { For, Match, Show, Switch, createMemo } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
 import {
+  mapLiterals,
   parseMarkdown,
   type BlockNode,
   type InlineNode,
@@ -22,6 +23,8 @@ export interface MarkdownContentProps {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  /** Applied to code and link addresses, when `content` was changed before parsing. */
+  literal?: (text: string) => string;
   class?: string;
   /** The tighter spacing of a message; on by default. */
   compact?: boolean;
@@ -286,7 +289,10 @@ export function MarkdownContent(props: MarkdownContentProps) {
   // The string first: a replaced message row with the same body must not re-parse, which would remount
   // every block (and close an open mention or author hover card).
   const content = createMemo(() => props.content);
-  const blocks = createMemo(() => parseMarkdown(content()));
+  const blocks = createMemo(() => {
+    const parsed = parseMarkdown(content());
+    return props.literal ? mapLiterals(parsed, props.literal) : parsed;
+  });
   // compact is set once, as an attribute: void-prose is plain CSS, with no property to set.
   const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
   return (

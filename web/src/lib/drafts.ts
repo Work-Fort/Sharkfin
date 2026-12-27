@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
+import { pickedFromSpans, type CustomSend, type PickedEmoji } from './custom-media';
 
 const DRAFTS_STORAGE_KEY = 'sharkfin:drafts';
 const MAX_DRAFTS = 50;
@@ -73,21 +74,42 @@ export function clearDraft(channel: string): void {
   }
 }
 
+/** The picked emojis of a draft, with the text they belong to: they mean nothing in any other. Kept for this page only. */
+const draftEmojis = new Map<string, { body: string; picked: PickedEmoji[] }>();
+
+export function saveDraftEmojis(channel: string, body: string, picked: PickedEmoji[]): void {
+  if (picked.length > 0) draftEmojis.set(channel, { body, picked });
+  else draftEmojis.delete(channel);
+}
+
+export function loadDraftEmojis(channel: string, body: string): PickedEmoji[] {
+  const saved = draftEmojis.get(channel);
+  return saved?.body === body ? saved.picked : [];
+}
+
 const [restoredDraft, setRestoredDraft] = createSignal<{ channel: string } | null>(null);
 
 /** The channel whose draft was last put back by restoreDraft, so an open composer can show it. */
 export { restoredDraft };
 
 /** Puts unsent text back in a channel's draft, ahead of anything typed since. */
-export function restoreDraft(channel: string, body: string): void {
+export function restoreDraft(channel: string, body: string, spans?: CustomSend['customEmojiSpans']): void {
   if (!channel || !body) return;
   const typed = loadDraft(channel);
-  saveDraft(channel, typed ? `${body}\n${typed}` : body);
+  const text = typed ? `${body}\n${typed}` : body;
+  const later = loadDraftEmojis(channel, typed).map((p) => ({
+    ...p,
+    start: p.start + body.length + 1,
+    end: p.end + body.length + 1,
+  }));
+  saveDraft(channel, text);
+  saveDraftEmojis(channel, text, [...pickedFromSpans(body, spans), ...later]);
   setRestoredDraft({ channel });
 }
 
 export function resetDrafts(): void {
   memoryDrafts.clear();
+  draftEmojis.clear();
   hydrated = false;
   if (typeof sessionStorage !== 'undefined') {
     try {

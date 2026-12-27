@@ -702,6 +702,40 @@ export function parseMarkdown(source: string): BlockNode[] {
   return parseBlocks(normalized.split('\n'));
 }
 
+/** The same blocks with `fix` applied to what is shown or used as it was written: code, its language and link addresses. */
+export function mapLiterals(blocks: BlockNode[], fix: (text: string) => string): BlockNode[] {
+  const inlines = (nodes: InlineNode[]): InlineNode[] =>
+    nodes.map((n) => {
+      if (n.type === 'code') return { ...n, value: fix(n.value) };
+      if (n.type === 'link') return { ...n, href: fix(n.href), children: inlines(n.children) };
+      return 'children' in n ? { ...n, children: inlines(n.children) } : n;
+    });
+  return blocks.map((b): BlockNode => {
+    switch (b.type) {
+      case 'paragraph':
+      case 'heading':
+        return { ...b, children: inlines(b.children) };
+      case 'code_block':
+        return { ...b, code: fix(b.code), ...(b.lang ? { lang: fix(b.lang) } : {}) };
+      case 'blockquote':
+        return { ...b, children: mapLiterals(b.children, fix) };
+      case 'list':
+        return {
+          ...b,
+          items: b.items.map((i) => ({
+            ...i,
+            children: inlines(i.children),
+            ...(i.sublists ? { sublists: mapLiterals(i.sublists, fix) } : {}),
+          })),
+        };
+      case 'table':
+        return { ...b, headers: b.headers.map(inlines), rows: b.rows.map((r) => r.map(inlines)) };
+      case 'hr':
+        return b;
+    }
+  });
+}
+
 /** Blocks as one run of inline nodes, a line for each, for a place that takes no blocks (a line-clamped caption). */
 export function flattenBlocks(blocks: BlockNode[]): InlineNode[] {
   return joinLines(blocks.flatMap(blockLines));

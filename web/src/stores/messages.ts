@@ -8,6 +8,8 @@ import type {
   PresenceUpdate,
   ReactionEvent,
   ReactionGroup,
+  ReactionSelector,
+  CustomMediaUpdated,
   AnswerResult,
   ChecklistItemState,
   ChecklistUpdate,
@@ -24,6 +26,14 @@ import {
   type AnswerOutcome,
 } from '../lib/question';
 import { sameAttachments, withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
+import {
+  customContent,
+  sameCustomContent,
+  sameCustomReaction,
+  withCustomAsset,
+  type CustomSend,
+} from '../lib/custom-media';
+import { reactionKey } from '../lib/reactions';
 
 function stringArraysEqual(a?: string[], b?: string[]): boolean {
   if (a === b) return true;
@@ -42,7 +52,12 @@ function reactionsEqual(a?: ReactionGroup[], b?: ReactionGroup[]): boolean {
   for (let i = 0; i < a.length; i++) {
     const ga = a[i]!;
     const gb = b[i]!;
-    if (ga.emoji !== gb.emoji || ga.count !== gb.count || !stringArraysEqual(ga.users, gb.users)) {
+    if (
+      ga.emoji !== gb.emoji ||
+      ga.count !== gb.count ||
+      !stringArraysEqual(ga.users, gb.users) ||
+      !sameCustomReaction(ga, gb)
+    ) {
       return false;
     }
   }
@@ -62,6 +77,7 @@ function messageEqual(a: Message, b: Message): boolean {
     stringArraysEqual(a.mentions, b.mentions) &&
     hasExplicitMentions(a) === hasExplicitMentions(b) &&
     reactionsEqual(a.reactions, b.reactions) &&
+    sameCustomContent(a, b) &&
     sameAttachments(a.attachments, b.attachments)
   );
 }
@@ -142,6 +158,7 @@ function toMessage(msg: BroadcastMessage): Message {
     ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
     ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     ...(msg.metadata ? { metadata: msg.metadata } : {}),
+    ...customContent(msg),
   };
 }
 
@@ -183,7 +200,7 @@ export function matchesJumpTarget(m: Message, target: { seq?: number; messageId?
   return target.messageId != null && m.id === target.messageId;
 }
 
-export interface SendMessageOptions {
+export interface SendMessageOptions extends CustomSend {
   /** Where to send; defaults to the active channel. */
   channel?: string;
   /** Finished uploads to attach, in order. */
@@ -363,6 +380,12 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const ev = raw as CardUpdated;
     if (ev?.messageId && ev.card) updateMessages((prev) => withCardUpdate(prev, ev));
   };
+  const onCustomMedia = (raw: unknown) => {
+    const { asset } = raw as CustomMediaUpdated;
+    updateMessages((prev) => withCustomAsset(prev, asset));
+  };
+  client.on?.('custom_media.updated', onCustomMedia);
+  onCleanup(() => client.off?.('custom_media.updated', onCustomMedia));
   client.on?.('card.updated', onCardUpdated);
   onCleanup(() => client.off?.('card.updated', onCardUpdated));
 
@@ -529,6 +552,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const sendOpts = {
       ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+      ...(opts?.customEmojiSpans?.length ? { customEmojiSpans: opts.customEmojiSpans } : {}),
+      ...(opts?.stickerId ? { stickerId: opts.stickerId } : {}),
     };
     const { id: msgId, unreadableMentions: unreadable } = await (Object.keys(sendOpts).length > 0
       ? client.sendMessageResult(ch, body, sendOpts)
@@ -629,15 +654,15 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
   }
 
-  async function toggleReaction(messageId: number, emoji: string): Promise<void> {
+  async function toggleReaction(messageId: number, emoji: ReactionSelector): Promise<void> {
     const ch = activeChannel();
-    const trimmed = emoji.trim();
-    if (!ch || !Number.isFinite(messageId) || messageId <= 0 || !trimmed) return;
-    const key = `${messageId}:${trimmed}`;
+    const selector = typeof emoji === 'string' ? emoji.trim() : emoji;
+    if (!ch || !Number.isFinite(messageId) || messageId <= 0 || !reactionKey(selector)) return;
+    const key = `${messageId}:${reactionKey(selector)}`;
     if (inFlightReactions.has(key)) return;
     inFlightReactions.add(key);
     try {
-      const res = await client.toggleReaction(messageId, trimmed);
+      const res = await client.toggleReaction(messageId, selector);
       if (activeChannel() !== ch) return;
       if (res?.reactions) {
         applyReactions(res.messageId ?? messageId, res.reactions);
