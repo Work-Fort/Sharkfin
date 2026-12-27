@@ -205,9 +205,11 @@ for (const scheme of ['dark', 'light'] as const) {
     await send(page, STL, 'The bracket, ready to print');
     await send(page, THREE_MF, 'And the plate');
     await expect(page.locator('.sf-model__poster')).toHaveCount(2);
+    // The daemon has no picture of it: the icon stays once the request for one has failed.
+    const none = page.waitForResponse((r) => r.url().includes('/poster') && r.status() === 404);
     await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STEP]);
     await expect(page.locator('.sf-model')).toHaveCount(3);
-    // The daemon has no picture of it: the icon comes once the request for one has failed.
+    await none;
     await expect(card(page, STEP.name).locator('.sf-model__icon')).toBeVisible();
     const name = `${dir}/${test.info().project.name}-${scheme}`;
     await page.screenshot({ path: `${name}-inline.png` });
