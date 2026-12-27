@@ -148,9 +148,23 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
 }
 
 /**
+ * Unstars `channel` for the token's user over REST. Callers of checkSidebarHoverStable run it
+ * before and after the test: a timed-out attempt loses its page before it can unstar by clicking,
+ * and the star would fail every retry.
+ */
+export async function unstarChannel(daemonAddr: string, token: string, channel: string) {
+  const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/star`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ starred: false }),
+  });
+  expect(res.ok, `unstar ${channel}: HTTP ${res.status}`).toBe(true);
+}
+
+/**
  * Full channel + DM check. Stars `starChannel` by clicking (then unstars it
  * again), so the sweep covers starred, unstarred, parent ("+" when the user
- * may create channels) and selected rows.
+ * may create channels) and selected rows. See unstarChannel for the cleanup.
  */
 export async function checkSidebarHoverStable(
   page: Page,

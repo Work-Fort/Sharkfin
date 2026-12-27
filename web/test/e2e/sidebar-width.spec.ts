@@ -180,6 +180,8 @@ async function shoot(page: Page, sidebar: Locator, file: string) {
 }
 
 async function checkSidebar(page: Page, sidebar: Locator, width: number, file: string) {
+  // Hovers every row, which takes WebKit over 20 seconds in CI.
+  test.slow();
   expect(await layoutProblems(sidebar), `channels at ${width}px`).toEqual([]);
   await sweepHover(page, sidebar, `channels at ${width}px`);
   await shown(sidebar, `[data-channel="${LONG}"]`).hover();

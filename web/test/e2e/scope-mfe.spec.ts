@@ -7,7 +7,7 @@ import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
 import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
-import { checkSidebarHoverStable } from './sidebar-metrics';
+import { checkSidebarHoverStable, unstarChannel } from './sidebar-metrics';
 import { installChimeCounter } from './chime-counter';
 import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
@@ -257,11 +257,21 @@ test.describe('Scope module-federation mount', () => {
     expect(errors).toEqual([]);
   });
 
-  test('hovering sidebar channels and DMs does not shift rows', async ({ page }) => {
-    await openScopeHost(page);
-    const sidebar = page.locator('#sidebar');
-    await expect(sidebar.locator('void-list-item[selected]').first()).toBeVisible();
-    await checkSidebarHoverStable(page, sidebar, 'random', { expectAddSub: false });
+  test.describe('sidebar hover', () => {
+    async function unstarRandom() {
+      const { daemonAddr, aliceToken } = getConfig();
+      await unstarChannel(daemonAddr, aliceToken, 'random');
+    }
+    test.beforeEach(unstarRandom);
+    test.afterEach(unstarRandom);
+
+    test('hovering sidebar channels and DMs does not shift rows', async ({ page }) => {
+      test.slow();
+      await openScopeHost(page);
+      const sidebar = page.locator('#sidebar');
+      await expect(sidebar.locator('void-list-item[selected]').first()).toBeVisible();
+      await checkSidebarHoverStable(page, sidebar, 'random', { expectAddSub: false });
+    });
   });
 
   test('arrow keys keep the selected quick switcher row in view', async ({ page }) => {
