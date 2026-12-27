@@ -61,7 +61,7 @@ export function MarkdownDocument(props: { text: string } & TextRendering) {
 }
 
 /** What the viewer says when a file can't be shown, with the file to download instead. */
-function DocumentFailed(props: { text: string; onDownload: () => void; onRetry?: () => void }) {
+export function DocumentFailed(props: { text: string; onDownload: () => void; onRetry?: () => void }) {
   return (
     <div class="sf-doc-state sf-doc-state--failed">
       <p role="alert">{props.text}</p>
@@ -81,7 +81,7 @@ function DocumentFailed(props: { text: string; onDownload: () => void; onRetry?:
   );
 }
 
-function Loading(props: { label: string }) {
+export function Loading(props: { label: string }) {
   return (
     <div class="sf-doc-state">
       <void-spinner label={props.label} />
@@ -370,7 +370,7 @@ export interface DocumentContentProps extends TextRendering {
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: ArrayBuffer };
 
 /** Fetches a file's bytes through a link the daemon serves, with one fresh link if the first fails. */
-async function fetchBytes(attachment: Attachment, refreshLink: RefreshLink | undefined): Promise<ArrayBuffer> {
+export async function fetchBytes(attachment: Attachment, refreshLink: RefreshLink | undefined): Promise<ArrayBuffer> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const link = (await refreshLink?.(attachment.id, 'attachment', { proxy: true })) ?? (attempt === 0 ? { url: attachment.url } : null);
     if (!link?.url) break;

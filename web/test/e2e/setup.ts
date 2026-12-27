@@ -236,6 +236,14 @@ export default async function globalSetup() {
       poster: await signJWT(`doc-poster-${i}-id`, `doc-poster-${browser}`, 'Dana Poster', 'user'),
     };
   }
+  // 3D models: who reads them and who posts them, in each browser, with uploads of their own.
+  const modelTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    modelTokens[browser] = {
+      reader: await signJWT(`model-reader-${i}-id`, `model-reader-${browser}`, 'Model Reader', 'user'),
+      poster: await signJWT(`model-poster-${i}-id`, `model-poster-${browser}`, 'Mona Poster', 'user'),
+    };
+  }
   // Videos in the gallery of their message: who reads them and who posts them, in each browser.
   const videoTokens: Record<string, { reader: string; poster: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
@@ -384,7 +392,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

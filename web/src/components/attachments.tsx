@@ -8,6 +8,7 @@ import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
 import { flattenBlocks, parseMarkdown } from '../lib/markdown';
 import { trackPlayer } from '../lib/media-remote';
+import { formatBytes, MAX_MODEL_BYTES, modelFormat, posterUrl, type ModelFormat } from '../lib/models';
 import { poolVideo, type VideoSlot } from '../lib/video-pool';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
 import { domEvent, voidEvents } from '../lib/void-events';
@@ -59,16 +60,21 @@ function ShareButton(props: Pick<FileProps, 'attachment' | 'shares'>) {
   );
 }
 
-/** The options menu inside a file's card, for what is not worth a button of its own. Not there without any. */
-function FileOptionsMenu(props: Pick<FileProps, 'attachment' | 'shares'>) {
+/**
+ * The options menu inside a file's card, for what is not worth a button of its own: its public link, and Download
+ * where the card has no button for it. Not there without any.
+ */
+function FileOptionsMenu(props: Pick<FileProps, 'attachment' | 'shares'> & { onDownload?: () => void }) {
+  const shared = () => !!props.shares?.offered(props.attachment.id);
   return (
-    <Show when={props.shares?.offered(props.attachment.id)}>
+    <Show when={!!props.onDownload || shared()}>
       <void-dropdown-menu
         class="sf-file-options"
         align="end"
         ref={voidEvents('void-dropdown-menu', {
           'void-select': (e) => {
             if (e.detail?.value === 'share') props.shares?.open(props.attachment);
+            else if (e.detail?.value === 'download') props.onDownload?.();
           },
         })}
       >
@@ -82,7 +88,12 @@ function FileOptionsMenu(props: Pick<FileProps, 'attachment' | 'shares'>) {
           </void-button>
         </void-dropdown-menu-trigger>
         <void-dropdown-menu-content>
-          <void-dropdown-menu-item value="share">Public link</void-dropdown-menu-item>
+          <Show when={props.onDownload}>
+            <void-dropdown-menu-item value="download">Download</void-dropdown-menu-item>
+          </Show>
+          <Show when={shared()}>
+            <void-dropdown-menu-item value="share">Public link</void-dropdown-menu-item>
+          </Show>
         </void-dropdown-menu-content>
       </void-dropdown-menu>
     </Show>
@@ -533,6 +544,163 @@ function DocumentFile(props: DocumentFileProps) {
             onClose={hide}
           />
         )}
+      </Show>
+    </div>
+  );
+}
+
+type ModelContentModule = typeof import('./model-content');
+let modelContent: Promise<ModelContentModule> | undefined;
+/** The 3D view, loaded the first time a model is opened. */
+function loadModelContent(): Promise<ModelContentModule> {
+  modelContent ??= import('./model-content').catch((err: unknown) => {
+    modelContent = undefined;
+    throw err;
+  });
+  return modelContent;
+}
+
+/** Whether a file shows as a 3D model: one the viewer can draw, on a page whose Voidable can show it large. */
+function shownModel(a: Attachment): ModelFormat | null {
+  return a.url && a.sizeBytes <= MAX_MODEL_BYTES && hasLightbox() ? modelFormat(a) : null;
+}
+
+interface ModelFileProps extends FileProps {
+  format: ModelFormat;
+  gallery: MessageGallery;
+  sender?: ViewerSender;
+  caption?: string;
+}
+
+/**
+ * A 3D model: the still picture made when it was uploaded, or a card with its format, that opens it in 3D in the
+ * message's gallery. Nothing is drawn in 3D in the message itself, however many models a channel has.
+ */
+function ModelFile(props: ModelFileProps) {
+  let box!: HTMLDivElement;
+  let lightbox!: LightboxHost;
+  /** Whether its slide is on show, and with it the 3D view. */
+  const [shown, setShown] = createSignal(false);
+  const [content, setContent] = createSignal<ModelContentModule | null>(null);
+  const [poster, setPoster] = createSignal<Link | null>(null);
+  const [error, setError] = createSignal('');
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+
+  // The link in the message may lead to the object store, which knows nothing of the picture: one through the daemon.
+  async function getPoster(): Promise<void> {
+    const link = (await props.refreshLink?.(props.attachment.id, 'attachment', { proxy: true })) ?? null;
+    if (!disposed) setPoster(link?.url ? { ...link, url: posterUrl(link.url) } : null);
+  }
+  onSettled(() => void getPoster());
+  /** It loads as it comes into view, which can be after its link has expired. Otherwise the model has no picture. */
+  function posterFailed(): void {
+    const link = poster();
+    if (link && isLinkExpired(link)) void getPoster();
+    else setPoster(null);
+  }
+
+  const close = () => closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox);
+
+  async function download(): Promise<void> {
+    const link = (await props.refreshLink?.(props.attachment.id, 'attachment')) ?? null;
+    if (disposed) return;
+    if (!link?.url) {
+      setError("Couldn't get this file. Try again.");
+      return;
+    }
+    setError('');
+    // In the open lightbox, the one part of the page that isn't inert.
+    saveFile(link.url, props.attachment.filename, box.ownerDocument.querySelector('dialog[open] void-lightbox-content') ?? box);
+  }
+
+  return (
+    <div ref={box} class="sf-model" data-format={props.format}>
+      <void-lightbox
+        ref={[
+          (el: HTMLElement) => {
+            lightbox = el as LightboxHost;
+          },
+          voidEvents('void-lightbox', {
+            'void-open': () => props.gallery.onOpen(true),
+            'void-close': () => {
+              setShown(false);
+              props.gallery.onOpen(false);
+            },
+            'void-show': () => {
+              setShown(true);
+              if (content()) return;
+              loadModelContent().then(
+                (m) => !disposed && setContent(() => m),
+                () => !disposed && close(),
+              );
+            },
+            'void-hide': () => setShown(false),
+            'void-download': (e) => props.gallery.onDownload(e),
+          }),
+        ]}
+        lightbox-group={props.gallery.group}
+        label={props.attachment.filename}
+        data-attachment={props.attachment.id}
+        download-src={props.gallery.downloadLink?.url ?? ''}
+      >
+        <void-lightbox-trigger>
+          <button type="button" class="sf-model__preview" aria-haspopup="dialog" aria-label={`View ${props.attachment.filename} in 3D`}>
+            <Show
+              when={poster()}
+              fallback={
+                <svg class="sf-model__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                  <path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7zM3.5 7 12 11.5 20.5 7M12 11.5v10" />
+                </svg>
+              }
+            >
+              <img class="sf-model__poster" alt="" width="640" height="480" loading="lazy" onError={posterFailed} src={poster()?.url} />
+            </Show>
+            <span class="sf-model__format" aria-hidden="true">
+              {props.format.toUpperCase()}
+            </span>
+          </button>
+        </void-lightbox-trigger>
+        <DocumentHeader
+          sender={props.sender}
+          file={props.attachment.filename}
+          part="lightbox"
+          action={() => <ShareButton attachment={props.attachment} shares={props.shares} />}
+        />
+        <void-lightbox-content class="sf-model-lightbox">
+          <Show when={shown() && content()}>
+            {(m) => (
+              <Dynamic
+                component={m().ModelContent}
+                attachment={props.attachment}
+                format={props.format}
+                refreshLink={props.refreshLink}
+                onDownload={() => void download()}
+              />
+            )}
+          </Show>
+        </void-lightbox-content>
+        <Show when={props.caption}>
+          {(caption) => (
+            <void-lightbox-caption class="sf-viewer-caption">
+              <CaptionText text={caption()} />
+            </void-lightbox-caption>
+          )}
+        </Show>
+      </void-lightbox>
+      <div class="sf-model__bar">
+        <span class="sf-model__name" title={props.attachment.filename}>
+          {props.attachment.filename}
+        </span>
+        <span class="sf-model__size">{formatBytes(props.attachment.sizeBytes)}</span>
+        <FileOptionsMenu attachment={props.attachment} shares={props.shares} onDownload={() => void download()} />
+      </div>
+      <Show when={error()}>
+        <span class="sf-model__error" role="status">
+          {error()}
+        </span>
       </Show>
     </div>
   );
@@ -1449,7 +1617,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
     const kind = attachmentKind(a);
     if (kind === 'image') return true;
     if (!documentsInGallery) return false;
-    return kind === 'video' || (kind === 'file' && !!viewableKind(a));
+    return kind === 'video' || (kind === 'file' && (!!viewableKind(a) || !!shownModel(a)));
   };
   const galleryIds = createMemo(() => props.attachments.filter((a) => a.url && inGallery(a)).map((a) => a.id));
   /** The gallery as a document or a video of the message gets it. */
@@ -1527,6 +1695,19 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                       renderCode={props.renderCode}
                       onNavigateDeepLink={props.onNavigateDeepLink}
                       gallery={galleryFor(id)}
+                    />
+                  )}
+                </Match>
+                <Match when={kind() === 'file' && shownModel(attachment())}>
+                  {(format) => (
+                    <ModelFile
+                      attachment={attachment()}
+                      format={format()}
+                      refreshLink={props.refreshLink}
+                      shares={props.shares}
+                      gallery={galleryFor(id)}
+                      sender={props.sender}
+                      caption={caption()}
                     />
                   )}
                 </Match>

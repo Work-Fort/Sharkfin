@@ -1275,6 +1275,95 @@ void-player.sf-media--unsized > video {
     background: buttontext;
   }
 }
+/* ── 3D models ──
+   One card: the model's picture, and below it the name, the size and the options menu. The picture is transparent, so
+   it stands on a surface of the theme; without one the card shows a cube in its place. Both take the same room. */
+.sf-model {
+  display: flex;
+  flex-direction: column;
+  inline-size: min(100%, 20rem);
+  overflow: clip;
+  border: var(--void-container-border-width, 1px) solid var(--void-container-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-container-surface);
+}
+.sf-model > void-lightbox,
+.sf-model void-lightbox-trigger {
+  display: block;
+}
+.sf-model__preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  background: var(--void-color-bg-hover);
+  color: var(--void-color-text-secondary);
+  cursor: pointer;
+}
+.sf-model__preview:hover {
+  color: var(--void-color-text);
+}
+.sf-model__preview:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: calc(var(--void-focus-ring-width) * -1);
+}
+.sf-model__poster {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+.sf-model__icon {
+  inline-size: 4rem;
+  block-size: 4rem;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.sf-model__format {
+  position: absolute;
+  inset-block-start: var(--void-space-2);
+  inset-inline-start: var(--void-space-2);
+  padding-inline: var(--void-space-1h, 0.375rem);
+  border: var(--void-container-border-width, 1px) solid var(--void-container-border);
+  border-radius: var(--void-control-radius);
+  background: var(--void-container-surface);
+  color: var(--void-color-text);
+  font-size: var(--void-text-xs);
+  font-weight: 600;
+}
+.sf-model__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-2);
+  min-block-size: var(--void-control-height-lg);
+  padding-inline: var(--void-space-3, 0.75rem) var(--void-space-1h, 0.375rem);
+  border-block-start: var(--void-container-border-width, 1px) solid var(--void-container-border);
+}
+.sf-model__name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--void-text-sm);
+}
+.sf-model__size {
+  flex: none;
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-xs);
+}
+.sf-model__error {
+  padding: 0 var(--void-space-3, 0.75rem) var(--void-space-2);
+  color: var(--void-color-error);
+  font-size: var(--void-text-xs);
+}
 /* A clip with its name and Download below it, as a document has them beside it. The box is as wide as the player:
    it takes the player's limits, and the row below never widens it. A failed clip's card keeps its own width. */
 .sf-media-player {
@@ -2335,6 +2424,25 @@ void-compose-input-suggestions > void-option[active] {
   border-radius: 0;
   background: none;
   box-shadow: none;
+}
+/* A 3D model in the gallery: the whole stage, the view as high as it leaves room for the line below it. */
+.void-lightbox-viewer-stage:has(> .void-lightbox-viewer-content > void-lightbox-content.sf-model-lightbox) {
+  flex: auto;
+}
+.void-lightbox-viewer-content > void-lightbox-content.sf-model-lightbox:first-child {
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.sf-model-viewer {
+  --void-model-viewer-height: max(10rem, calc(100cqb - 4rem));
+  inline-size: 100%;
 }
 /* A video in the gallery of its message: the whole stage, on the scrim rather than on a panel (no light bars beside
    a portrait clip in the light theme), the clip fitted into it whole, without scrolling. */

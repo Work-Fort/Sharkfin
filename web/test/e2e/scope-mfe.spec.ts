@@ -11,6 +11,7 @@ import { checkSidebarHoverStable } from './sidebar-metrics';
 import { installChimeCounter } from './chime-counter';
 import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
+import { modelStl } from './model-files';
 import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
 
 async function postAsAdmin(channel: string, body: string) {
@@ -344,7 +345,7 @@ async function startMediaProxy(token: string) {
     const path = req.url!.slice(BFF.length);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'content-type, x-media-secret');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
     if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     const secret = req.headers['x-media-secret'] === 's3cret';
     seen.push({ method: req.method!, path, secret });
@@ -360,6 +361,9 @@ async function startMediaProxy(token: string) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { port: (server.address() as AddressInfo).port, seen, close: () => server.close() };
 }
+
+/** Requests that belong to the media address: the attachment routes and files, not the app's own chunks named after them. */
+const MEDIA_REQUEST = /s3cret|\/api\/v1\/(?:channels\/[^/]+\/)?attachments\b|\/media\/(?!(?:share-)?config)/i;
 
 test('uses the desktop app\'s media address for uploads, deletes and links only', async ({ page }) => {
   const proxy = await startMediaProxy(getConfig().aliceToken);
@@ -401,12 +405,52 @@ test('uses the desktop app\'s media address for uploads, deletes and links only'
       ['DELETE', true],
       ['POST', true],
     ]);
-    expect(toPage.filter((r) => /s3cret|\/attachments|\/media\/(?!(?:share-)?config)/i.test(r))).toEqual([]);
+    expect(toPage.filter((r) => MEDIA_REQUEST.test(r))).toEqual([]);
     expect(toPage.some((r) => r.includes('/api/v1/media/config'))).toBe(true);
     expect(toPage.some((r) => r.includes('/api/v1/media/share-config'))).toBe(true);
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('s3cret');
   } finally {
     proxy.close();
+  }
+});
+
+test('sends and loads the picture of a 3D model at the desktop app\'s media address', async ({ page, browserName }) => {
+  const { reader, poster } = getConfig().modelTokens[browserName]!;
+  const channel = await channelWith(getConfig(), 'models', [reader, poster]);
+  const proxy = await startMediaProxy(poster);
+  try {
+    await page.addInitScript((port) => {
+      window.__WORKFORT_MEDIA__ = {
+        baseUrl: (fort, service) => `http://127.0.0.1:${port}/forts/${fort}/api/${service}`,
+        uploadHeaders: { 'X-Media-Secret': 's3cret' },
+      };
+    }, proxy.port);
+    const toPage: string[] = [];
+    page.on('request', (r) => {
+      if (new URL(r.url()).port !== String(proxy.port)) {
+        toPage.push(`${r.method()} ${r.url()} ${JSON.stringify(r.headers())}`);
+      }
+    });
+    await openScopeHost(page, { token: poster, channel });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Attach files' }).click();
+    await (await chooser).setFiles({ name: 'bracket.stl', mimeType: '', buffer: modelStl() });
+    await expect(page.locator('.sf-upload-tray void-file-chip')).toHaveAttribute('thumbnail', /^blob:/, { timeout: 20_000 });
+    await page.locator('void-compose-input textarea').fill('from the desktop');
+    await page.getByRole('button', { name: 'Send' }).click();
+
+    const picture = page.locator('.sf-model__poster');
+    await expect(picture).toHaveAttribute('src', new RegExp(`^http://127\\.0\\.0\\.1:${proxy.port}${BFF}/media/[^/?]+/poster\\?`));
+    await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(640);
+    expect(proxy.seen.filter((r) => r.method !== 'GET').map((r) => [r.method, /\/poster$/.test(r.path), r.secret])).toEqual([
+      ['POST', false, true],
+      ['PUT', true, true],
+    ]);
+    expect(proxy.seen.filter((r) => r.method === 'GET' && (r.secret || !r.path.startsWith('/media/')))).toEqual([]);
+    expect(toPage.filter((r) => MEDIA_REQUEST.test(r))).toEqual([]);
+  } finally {
+    proxy.close();
+    await archiveChannel(getConfig(), channel);
   }
 });
 

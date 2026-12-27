@@ -41,7 +41,7 @@ declare global {
     /** Set by Scope's desktop app, whose normal address can't stream media. Absent on the web. */
     __WORKFORT_MEDIA__?: {
       baseUrl(fort: string, service: string): string;
-      /** Secret. For POST and DELETE to `baseUrl` only. */
+      /** Secret. For POST, PUT and DELETE to `baseUrl` only. */
       uploadHeaders: Record<string, string>;
     };
   }

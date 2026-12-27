@@ -170,17 +170,19 @@ describe("mediaBaseUrl and uploadHeaders", () => {
     expect((await viaXHR).url).toBe(`${MEDIA}/media/a1?sig=x`);
 
     await client.uploadAttachment("general", file());
+    await client.setAttachmentPoster("general", "a1", file());
     await client.deletePendingAttachment("general", "a1");
     await client.mediaConfig();
     await client.getMessageBySeq("general", 1);
     expect(sentTo(f)).toEqual([
       [MEDIA, "s3cret"],
       [MEDIA, "s3cret"],
+      [MEDIA, "s3cret"],
       ["https://h/forts/x/api/sharkfin", null],
       ["https://h/forts/x/api/sharkfin", null],
     ]);
     // A redirect would carry the headers to another address.
-    expect(f.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error", undefined, undefined]);
+    expect(f.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error", "error", undefined, undefined]);
     expect(f.mock.calls.some(([url]) => url.includes("s3cret"))).toBe(false);
     expect(client.resolveUrl("https://s3.example/a")).toBe("https://s3.example/a");
   });

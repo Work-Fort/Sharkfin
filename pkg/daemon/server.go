@@ -443,6 +443,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("GET /api/v1/media/share-config", mw(http.HandlerFunc(rest.handleShareConfig)))
 		mux.Handle("POST /api/v1/channels/{channel}/attachments", mw(http.HandlerFunc(rest.handleUploadAttachment)))
 		mux.Handle("DELETE /api/v1/channels/{channel}/attachments/{id}", mw(http.HandlerFunc(rest.handleDeletePendingAttachment)))
+		mux.Handle("PUT /api/v1/channels/{channel}/attachments/{id}/poster", mw(http.HandlerFunc(rest.handlePutAttachmentPoster)))
 		mux.Handle("POST /api/v1/attachments/urls", mw(http.HandlerFunc(rest.handleAttachmentURLs)))
 		mux.Handle("GET /api/v1/attachments/{id}", mw(http.HandlerFunc(rest.handleGetAttachment)))
 		mux.Handle("GET /api/v1/attachments/{id}/share", mw(http.HandlerFunc(rest.handleGetAttachmentShare)))
@@ -454,6 +455,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			// Authorized by the URL signature, not a session: <img>/<video>
 			// requests carry no Authorization header.
 			mux.HandleFunc("GET /media/{id}", mediaSvc.handleServe)
+			mux.HandleFunc("GET /media/{id}/poster", mediaSvc.handleServePoster)
 		}
 	}
 

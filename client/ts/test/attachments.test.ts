@@ -231,6 +231,21 @@ describe("attachments", () => {
     expect(err.status).toBe(404);
   });
 
+  it("setAttachmentPoster PUTs the picture with its type", async () => {
+    const seen: string[] = [];
+    const { wsUrl } = await startServer(
+      () => {},
+      (req, body, res) => {
+        seen.push(`${req.method} ${req.url} ${req.headers["content-type"]} ${body}`);
+        res.statusCode = 204;
+        res.end();
+      },
+    );
+    client = new SharkfinClient(wsUrl, { WebSocket: await WS() });
+    await client.setAttachmentPoster("general", "a1", new Blob(["still"], { type: "image/webp" }));
+    expect(seen).toEqual(["PUT /api/v1/channels/general/attachments/a1/poster image/webp still"]);
+  });
+
   it("mediaConfig converts keys and uses a custom fetch when given", async () => {
     const calls: string[] = [];
     const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

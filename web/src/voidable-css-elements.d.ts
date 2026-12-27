@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { JSX } from '@solidjs/web';
+import type { VoidModelViewer, VoidModelViewerErrorDetail } from '@voidable/model-viewer';
+
+declare global {
+  interface HTMLElementEventMap {
+    'void-error': CustomEvent<VoidModelViewerErrorDetail>;
+  }
+}
 
 declare module '@solidjs/web' {
   namespace JSX {
@@ -29,6 +36,11 @@ declare module '@solidjs/web' {
         'max-chars'?: number;
         'max-edges'?: number;
       };
+      'void-model-viewer': JSX.HTMLAttributes<VoidModelViewer> & {
+        format?: string;
+        'prop:model'?: VoidModelViewer['model'];
+      };
+      'void-model-viewer-actions': JSX.HTMLAttributes<HTMLElement>;
       'void-mermaid-source-trigger': JSX.HTMLAttributes<HTMLElement>;
       'void-mermaid-copy': JSX.HTMLAttributes<HTMLElement>;
       'void-prose': JSX.HTMLAttributes<HTMLElement> & {

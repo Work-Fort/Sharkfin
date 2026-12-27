@@ -68,6 +68,8 @@ type MediaService struct {
 	store   domain.Store
 	signer  *media.Signer
 	limiter *uploadLimiter
+	// posters limits poster uploads, apart from those of the files they go with.
+	posters *uploadLimiter
 	now     func() time.Time
 }
 
@@ -100,6 +102,7 @@ func NewMediaService(store domain.Store, cfg MediaConfig) (*MediaService, error)
 		store:   store,
 		signer:  signer,
 		limiter: newUploadLimiter(mediaUploadsPerMinute, time.Minute),
+		posters: newUploadLimiter(mediaUploadsPerMinute, time.Minute),
 		now:     time.Now,
 	}, nil
 }
@@ -524,6 +527,11 @@ func (m *MediaService) ingest(ctx context.Context, body io.Reader, declared, fil
 		return nil, http.StatusInternalServerError, fmt.Errorf("read upload: %w", err)
 	}
 	contentType, _ := media.Sniff(head[:n], declared)
+	if !media.InlineTypes[contentType] {
+		if model := media.SniffModel(tmp, size, filename); model != "" {
+			contentType = model
+		}
+	}
 
 	a := &domain.Attachment{
 		ID:          media.NewAttachmentID(),
@@ -590,7 +598,7 @@ func (h *RESTHandler) handleDeletePendingAttachment(w http.ResponseWriter, r *ht
 		http.Error(w, "delete failed", http.StatusInternalServerError)
 		return
 	}
-	if err := h.media.cfg.Store.Delete(r.Context(), a.ObjectKey); err != nil {
+	if err := h.media.deleteBlobs(r.Context(), *a); err != nil {
 		log.Warn("media: delete blob", "key", a.ObjectKey, "err", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -972,7 +980,7 @@ func (m *MediaService) sweepPending(ctx context.Context) int {
 			}
 			removed++
 			progressed = true
-			if err := m.cfg.Store.Delete(ctx, a.ObjectKey); err != nil {
+			if err := m.deleteBlobs(ctx, a); err != nil {
 				// The row is gone; an undeleted blob is an orphan, not data loss.
 				log.Warn("media: delete stale blob", "key", a.ObjectKey, "err", err)
 			}

@@ -186,6 +186,7 @@ var clientCalls = strings.Fields(`
 	POST /api/v1/admin/policy/activation
 	DELETE /api/v1/admin/policy/activation
 	DELETE /api/v1/channels/{channel}/attachments/{id}
+	PUT /api/v1/channels/{channel}/attachments/{id}/poster
 `)
 
 var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+)$`)
