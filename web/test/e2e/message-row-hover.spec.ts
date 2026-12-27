@@ -23,12 +23,13 @@ test.beforeAll(async () => {
     });
     expect(res.ok, await res.text()).toBe(true);
   };
-  await post('Normal: the build is green, see https://example.com');
+  const pills = `@doc-poster-${project} in #${channel}`;
+  await post(`Normal: the build is green, see https://example.com, ${pills}`);
   await post('Continuation: tagging now');
   await post('Continuation two: the image is up');
-  await post(`Mention: @doc-reader-${project} please look at https://example.com`);
+  await post(`Mention: @doc-reader-${project} please look at https://example.com with ${pills}`);
   await post('After the mention');
-  await postAsBot('Bot: deploy finished, see https://example.com and `v1.2`');
+  await postAsBot('Bot: deploy finished, see https://example.com and `v1.2`, ' + pills);
   await postAsBot('Bot again: all checks passed');
   await post('Last: thanks all');
 });
@@ -157,6 +158,48 @@ for (const theme of THEMES) {
       expect(await look(msg)).toEqual(rest);
     });
   }
+}
+
+const PILL_ROWS = [
+  { name: 'normal', text: 'Normal:', state: null },
+  { name: 'mentioned', text: 'Mention:', state: null },
+  { name: 'bot', text: 'Bot: ', state: null },
+  { name: 'jumped-to', text: 'Normal:', state: 'sf-msg--highlighted' },
+  { name: 'info-active', text: 'Normal:', state: 'sf-msg--info-active' },
+];
+for (const theme of THEMES) {
+  test(`pills stay readable on every kind of hovered message in the ${theme} theme`, async ({ page }) => {
+    await open(page, theme);
+    for (const { name, text, state } of PILL_ROWS) {
+      const msg = row(page, text);
+      // Entity pills need a Scope host, and the two states are brief or need a panel: only their styles matter here.
+      await msg.evaluate((el, cls) => {
+        if (cls) el.classList.add(cls);
+        for (const tone of ['info', 'success', 'warning', 'danger']) {
+          const pill = document.createElement('a');
+          pill.className = `test-pill sf-entity-pill sf-entity-pill--${tone}`;
+          pill.textContent = tone;
+          el.querySelector('.sf-msg__text')!.append(pill);
+        }
+      }, state);
+      await hover(page, msg);
+      const pills = await msg.locator('.sf-msg__text :is(.sf-mention, .sf-channel-ref, .sf-entity-pill)').evaluateAll((els) =>
+        els.map((el) => {
+          const { rgba, bgOf, ratio } = window.__color;
+          return { cls: el.className, ratio: ratio(rgba(getComputedStyle(el).color), bgOf(el)) };
+        }),
+      );
+      // The mention, the channel and the four tones; the mentioned row also names its reader.
+      expect(pills).toHaveLength(name === 'mentioned' ? 7 : 6);
+      // The reader's own name is a solid pill, which the row does not show through.
+      const low = pills.filter((p) => !p.cls.includes('sf-mention--self') && p.ratio < 4.5);
+      expect(low, name).toEqual([]);
+      await msg.evaluate((el, cls) => {
+        if (cls) el.classList.remove(cls);
+        el.querySelectorAll('.test-pill').forEach((pill) => pill.remove());
+      }, state);
+    }
+  });
 }
 
 test('the highlight follows the pointer without a lag', async ({ page }) => {

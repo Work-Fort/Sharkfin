@@ -1467,7 +1467,9 @@ void-compose-input-suggestions > void-option > void-status-dot {
   flex-shrink: 1;
 }
 
-/* Inline mentions and channel references */
+/* Inline mentions and channel references.
+   Their tints, and those of the entity pills below, are the subtle ones laid on the page color instead of on what is
+   behind them: on a tinted or highlighted row (see .sf-msg) the text would lose too much contrast. */
 .sf-mention,
 .sf-channel-ref {
   display: inline-flex;
@@ -1478,7 +1480,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
   line-height: 1.35;
 }
 .sf-mention {
-  background: var(--void-color-highlight-subtle, var(--void-color-bg-accent));
+  background: color-mix(in srgb, var(--void-color-highlight, var(--void-color-accent)) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));
   color: var(--void-color-highlight, var(--void-color-accent));
   border: 1px solid color-mix(in srgb, var(--void-color-highlight, var(--void-color-accent)) 45%, transparent);
 }
@@ -1488,7 +1490,7 @@ void-compose-input-suggestions > void-option > void-status-dot {
   border-color: var(--void-color-warning, var(--void-color-highlight, var(--void-color-accent)));
 }
 .sf-channel-ref {
-  background: var(--void-color-info-subtle, var(--void-color-bg-accent));
+  background: color-mix(in srgb, var(--void-color-info, var(--void-color-accent)) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));
   color: var(--void-color-info, var(--void-color-accent));
   border: 1px solid color-mix(in srgb, var(--void-color-info, var(--void-color-accent)) 45%, transparent);
 }
@@ -1511,7 +1513,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
 }
 .sf-entity-pill {
   --sf-entity-color: var(--void-color-info, var(--void-color-accent));
-  --sf-entity-bg: var(--void-color-info-subtle, var(--void-color-bg-accent));
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -1521,22 +1522,19 @@ void-compose-input-suggestions > void-option > void-status-dot {
   line-height: 1.35;
   text-decoration: none;
   vertical-align: baseline;
-  background: var(--sf-entity-bg);
+  background: color-mix(in srgb, var(--sf-entity-color) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));
   color: var(--sf-entity-color);
   border: 1px solid color-mix(in srgb, var(--sf-entity-color) 45%, transparent);
   cursor: pointer;
 }
 .sf-entity-pill--success {
   --sf-entity-color: var(--void-color-success, var(--void-color-accent));
-  --sf-entity-bg: var(--void-color-success-subtle, var(--void-color-bg-accent));
 }
 .sf-entity-pill--warning {
   --sf-entity-color: var(--void-color-warning, var(--void-color-accent));
-  --sf-entity-bg: var(--void-color-warning-subtle, var(--void-color-bg-accent));
 }
 .sf-entity-pill--danger {
   --sf-entity-color: var(--void-color-error, var(--void-color-accent));
-  --sf-entity-bg: var(--void-color-error-subtle, var(--void-color-bg-accent));
 }
 .sf-entity-pill:hover {
   background: var(--sf-entity-color);
