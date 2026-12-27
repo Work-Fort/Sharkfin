@@ -4,6 +4,8 @@ import { SharkfinError, type Attachment, type ChannelRenamed, type SharkfinClien
 import { formatFileTimestamp } from '../lib/date';
 import { setQueuedFiles } from '../lib/rollout';
 import { needsProbe, probeMedia } from '../lib/media-probe';
+import { modelPoster } from '../lib/model-poster';
+import { modelFormat } from '../lib/models';
 import type { MediaStore } from './media';
 import type { SendMessageOptions } from './messages';
 
@@ -21,7 +23,7 @@ export interface UploadItem {
   readonly file: File;
   /** Name it is uploaded under. */
   readonly name: string;
-  /** Object URL for images (never SVG). Revoked once the item leaves the queue. */
+  /** Object URL for images (never SVG), and for a 3D model once its picture is drawn. Revoked once the item leaves the queue. */
   readonly previewUrl?: string;
   state: () => UploadState;
   /** Whole percentage of bytes sent, 0-100. Still `uploading` at 100 while the server stores the file. */
@@ -52,6 +54,9 @@ interface Entry extends UploadItem {
   /** Follows renames. */
   channel: string;
   removed: boolean;
+  /** Plain copy of previewUrl, to revoke. */
+  objectUrl?: string;
+  setPreview: (picture: Blob) => void;
   /** Plain copy of sending(), which lags its write until the next flush. */
   sendingNow: boolean;
   abort?: AbortController;
@@ -152,12 +157,22 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     const [error, setError] = createSignal<string | undefined>();
     const [attachment, setAttachment] = createSignal<Attachment | undefined>();
     const [sending, setSending] = createSignal(false);
+    const objectUrl = isPreviewable(file) ? URL.createObjectURL(file) : undefined;
+    const [previewUrl, setPreviewUrl] = createSignal(objectUrl);
     return {
       id: `upload-${++nextId}`,
       channel,
       file,
       name: uniqueName(file, alsoTaken),
-      previewUrl: isPreviewable(file) ? URL.createObjectURL(file) : undefined,
+      get previewUrl() {
+        return previewUrl();
+      },
+      objectUrl,
+      setPreview(picture) {
+        if (this.removed) return;
+        this.objectUrl = URL.createObjectURL(picture);
+        setPreviewUrl(this.objectUrl);
+      },
       removed: false,
       sendingNow: false,
       state, setState, progress, setProgress, error, setError, attachment, setAttachment, sending, setSending,
@@ -202,6 +217,11 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
   async function upload(entry: Entry): Promise<void> {
     const abort = new AbortController();
     entry.abort = abort;
+    // Drawn while the file is sent.
+    const poster = modelPoster(entry.file, entry.name, abort.signal).then((picture) => {
+      if (picture) entry.setPreview(picture);
+      return picture;
+    });
     try {
       // The server can't read the size of every format, and messages need it to reserve space.
       const size = needsProbe(entry.file) ? await probeMedia(entry.file) : undefined;
@@ -219,8 +239,17 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
         deletePending(entry, attachment.id);
         return;
       }
+      // Known from here on, so that removing the file deletes it from the server.
       entry.setAttachment(attachment);
       entry.setProgress(100);
+      if (attachment.contentType && modelFormat(attachment)) {
+        const picture = await poster;
+        // A model without its picture is still worth sending.
+        if (picture && !entry.removed) {
+          await client.setAttachmentPoster(entry.channel, attachment.id, picture, { signal: abort.signal }).catch(() => {});
+        }
+        if (entry.removed) return;
+      }
       entry.setState('ready');
     } catch (err) {
       if (!entry.removed) fail(entry, failureMessage(err));
@@ -252,7 +281,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
     const i = waiting.indexOf(entry);
     if (i !== -1) waiting.splice(i, 1);
     entry.abort?.abort();
-    if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+    if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
   }
 
   /** Takes entries out of the queue and frees what they hold. */

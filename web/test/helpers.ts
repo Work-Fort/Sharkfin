@@ -47,6 +47,7 @@ export function createMockClient() {
     mediaConfig: vi.fn().mockResolvedValue({ enabled: false }),
     uploadAttachment: vi.fn(),
     deletePendingAttachment: vi.fn().mockResolvedValue(undefined),
+    setAttachmentPoster: vi.fn().mockResolvedValue(undefined),
     attachmentUrls: vi.fn().mockResolvedValue({}),
     agentHold: vi.fn().mockResolvedValue(undefined),
     holdAgent: vi.fn(),

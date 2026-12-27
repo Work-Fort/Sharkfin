@@ -64,6 +64,41 @@ function setup(first: Attachment[], refreshLink: RefreshLink = links()) {
   return { el, img, fail, setAttachments, refreshLink: refreshLink as ReturnType<typeof links> };
 }
 
+describe('3D models', () => {
+  const model = (over: Partial<Attachment> = {}) =>
+    image({ id: 'm1', filename: 'part.stl', contentType: 'model/stl', inline: false, width: undefined, height: undefined, ...over });
+
+  it('shows the picture stored beside the file, and no 3D view', async () => {
+    const { el, refreshLink } = setup([model()]);
+    await flushPromises();
+    await new Promise((r) => setTimeout(r));
+    flush();
+    expect(refreshLink).toHaveBeenCalledWith('m1', 'attachment', { proxy: true });
+    const img = el.querySelector<HTMLImageElement>('.sf-model__poster')!;
+    expect(img.getAttribute('src')).toMatch(/^http:\/\/h\/media\/m1\/poster\?disp=attachment/);
+    expect(el.querySelector('.sf-model__format')!.textContent).toBe('STL');
+    expect(document.querySelector('void-model-viewer')).toBeNull();
+
+    // Without a picture, the card with the format.
+    img.dispatchEvent(new Event('error'));
+    flush();
+    expect(el.querySelector('.sf-model__poster')).toBeNull();
+    expect(el.querySelector('.sf-model__icon')).not.toBeNull();
+  });
+
+  it('has Download in its options menu, and no buttons beside it', () => {
+    const { el } = setup([model()]);
+    expect([...el.querySelectorAll('.sf-model void-dropdown-menu-item')].map((i) => i.textContent)).toEqual(['Download']);
+    expect([...el.querySelectorAll('.sf-model void-button')].map((b) => b.getAttribute('aria-label'))).toEqual(['More options for part.stl']);
+  });
+
+  it('offers a model that is too large, or no model by its content, as a file only', () => {
+    const { el } = setup([model({ sizeBytes: 50 * 1024 * 1024 + 1 }), model({ id: 'm2', contentType: 'application/zip', filename: 'bomb.3mf' })]);
+    expect(el.querySelector('.sf-model')).toBeNull();
+    expect(el.querySelectorAll('void-file-chip')).toHaveLength(2);
+  });
+});
+
 describe('MessageAttachments', () => {
   it('offers View beside Download for Markdown, PDF and Word files up to the size limit', async () => {
     const doc = (id: string, filename: string, contentType: string, sizeBytes = 1000) =>

@@ -7,11 +7,14 @@ import { isUnsafeToReload, setQueuedFiles } from '../../src/lib/rollout';
 import { createMessageStore } from '../../src/stores/messages';
 import { createMockClient, flushPromises } from '../helpers';
 
+const { modelPoster } = vi.hoisted(() => ({ modelPoster: vi.fn() }));
+vi.mock('../../src/lib/model-poster', () => ({ modelPoster }));
+
 interface Call {
   channel: string;
   file: File;
   opts: UploadOptions;
-  resolve: (id: string) => Promise<void>;
+  resolve: (id: string, over?: Partial<Attachment>) => Promise<void>;
   reject: (err: unknown) => Promise<void>;
 }
 
@@ -19,6 +22,7 @@ let createURL: ReturnType<typeof vi.fn>;
 let revokeURL: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  modelPoster.mockReset().mockResolvedValue(null);
   let n = 0;
   createURL = vi.fn(() => `blob:${++n}`);
   revokeURL = vi.fn();
@@ -41,7 +45,7 @@ function setup(limits: { enabled?: boolean; permission?: boolean; maxFiles?: num
           channel,
           file,
           opts,
-          resolve: (id) => (resolve({ id } as Attachment), flushPromises()),
+          resolve: (id, over) => (resolve({ id, ...over } as Attachment), flushPromises()),
           reject: (err) => (reject(err), flushPromises()),
         });
       }),
@@ -279,6 +283,73 @@ describe('upload queue', () => {
     dispose();
     expect(revokeURL.mock.calls).toEqual([['blob:1'], ['blob:2'], ['blob:3']]);
     expect(calls.at(-1)!.opts.signal!.aborted).toBe(true);
+  });
+});
+
+describe('3D models', () => {
+  const stl = () => new File([new Uint8Array(134)], 'part.stl');
+  const still = new Blob(['still'], { type: 'image/webp' });
+
+  it('stores the picture before the file is ready, and shows it in the tray', async () => {
+    let drawn!: (b: Blob | null) => void;
+    modelPoster.mockReturnValue(new Promise((r) => (drawn = r)));
+    const { client, uploads, calls } = setup();
+    uploads.add('general', [stl()]);
+    flush();
+    const item = uploads.items('general')[0]!;
+    expect(item.previewUrl).toBeUndefined();
+    await calls[0]!.resolve('m1', { contentType: 'model/stl' });
+    flush();
+    expect(item.state()).toBe('uploading');
+    drawn(still);
+    await flushPromises();
+    flush();
+    expect(client.setAttachmentPoster).toHaveBeenCalledExactlyOnceWith('general', 'm1', still, expect.anything());
+    expect(item.state()).toBe('ready');
+    expect(item.previewUrl).toBe('blob:1');
+    uploads.remove('general', item.id);
+    expect(revokeURL).toHaveBeenCalledExactlyOnceWith('blob:1');
+  });
+
+  it('sends the file without a picture when there is none, or it is refused', async () => {
+    const { client, uploads, calls } = setup();
+    client.setAttachmentPoster.mockRejectedValue(new Error('404'));
+    uploads.add('general', [stl()]);
+    await calls[0]!.resolve('m1', { contentType: 'model/stl' });
+    expect(client.setAttachmentPoster).not.toHaveBeenCalled();
+    modelPoster.mockResolvedValue(still);
+    uploads.add('general', [stl()]);
+    await calls[1]!.resolve('m2', { contentType: 'model/stl' });
+    await flushPromises();
+    flush();
+    expect(client.setAttachmentPoster).toHaveBeenCalledOnce();
+    expect(uploads.items('general').map((i) => i.state())).toEqual(['ready', 'ready']);
+  });
+
+  it('does not store a picture for a file the server did not take for a model', async () => {
+    modelPoster.mockResolvedValue(still);
+    const { client, uploads, calls } = setup();
+    uploads.add('general', [stl()]);
+    await calls[0]!.resolve('m1', { contentType: 'application/octet-stream' });
+    flush();
+    expect(uploads.items('general')[0]!.state()).toBe('ready');
+    expect(client.setAttachmentPoster).not.toHaveBeenCalled();
+  });
+
+  it('deletes the upload once when the file is removed while its picture is drawn', async () => {
+    let drawn!: (b: Blob | null) => void;
+    modelPoster.mockReturnValue(new Promise((r) => (drawn = r)));
+    const { client, uploads, calls } = setup();
+    uploads.add('general', [stl()]);
+    flush();
+    await calls[0]!.resolve('m1', { contentType: 'model/stl' });
+    flush();
+    uploads.remove('general', uploads.items('general')[0]!.id);
+    drawn(still);
+    await flushPromises();
+    expect(client.deletePendingAttachment).toHaveBeenCalledExactlyOnceWith('general', 'm1');
+    expect(client.setAttachmentPoster).not.toHaveBeenCalled();
+    expect(createURL).not.toHaveBeenCalled();
   });
 });
 

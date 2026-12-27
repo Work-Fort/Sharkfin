@@ -497,7 +497,7 @@ export class SharkfinClient extends Emitter {
     return toHold(data);
   }
 
-  /** POST or DELETE an attachment: the only requests that carry ClientOptions.uploadHeaders. */
+  /** POST, PUT or DELETE an attachment: the only requests that carry ClientOptions.uploadHeaders. */
   private mediaHttp(path: string, init: RequestInit & { duplex?: "half" }): Promise<unknown> {
     const secret = this.uploadHeaders();
     // fetch would repeat custom headers to wherever a redirect points.
@@ -836,6 +836,18 @@ export class SharkfinClient extends Emitter {
     await this.mediaHttp(
       `/api/v1/channels/${encodeURIComponent(channel)}/attachments/${encodeURIComponent(id)}`,
       { method: "DELETE" },
+    );
+  }
+
+  /**
+   * Set the still picture (WebP or PNG, up to 1 MiB) of one of the caller's pending 3D models (HTTP PUT
+   * /api/v1/channels/{channel}/attachments/{id}/poster). It is served at the path of the file's own /media
+   * link plus "/poster", with the same query.
+   */
+  async setAttachmentPoster(channel: string, id: string, poster: Blob, opts: { signal?: AbortSignal } = {}): Promise<void> {
+    await this.mediaHttp(
+      `/api/v1/channels/${encodeURIComponent(channel)}/attachments/${encodeURIComponent(id)}/poster`,
+      { method: "PUT", headers: { "Content-Type": poster.type || "application/octet-stream" }, body: poster, signal: opts.signal },
     );
   }
 
