@@ -247,27 +247,41 @@ func (ws *WebhookSubscriber) handleMessage(msg domain.MessageEvent) {
 		fromType, senderID = senderIdent.Type, senderIdent.ID
 	}
 
-	payload := WebhookPayload{
-		Event:       "message.new",
-		ChannelID:   ch.ID,
-		ChannelName: msg.ChannelName,
-		ChannelType: msg.ChannelType,
-		From:        msg.From,
-		FromType:    fromType,
-		MessageID:   msg.MessageID,
-		MessageSeq:  msg.MessageSeq,
-		Body:        msg.Body,
-		Metadata:    msg.Metadata,
-		SentAt:      msg.SentAt.UTC().Format(time.RFC3339),
-		Attachments: attachmentBriefs(msg.Attachments),
-	}
+	bodiesFor := func(msg domain.MessageEvent) *webhookBodies {
+		payload := WebhookPayload{
+			Event:       "message.new",
+			ChannelID:   ch.ID,
+			ChannelName: msg.ChannelName,
+			ChannelType: msg.ChannelType,
+			From:        msg.From,
+			FromType:    fromType,
+			MessageID:   msg.MessageID,
+			MessageSeq:  msg.MessageSeq,
+			Body:        msg.Body,
+			Metadata:    msg.Metadata,
+			SentAt:      msg.SentAt.UTC().Format(time.RFC3339),
+			Attachments: attachmentBriefs(msg.Attachments),
+		}
 
-	bodies := webhookBodies{flat: payload, proto: func() ([]byte, error) {
-		msg.FromType = fromType
-		return messagePostedBody(msg, senderID)
-	}}
+		return &webhookBodies{flat: payload, proto: func() ([]byte, error) {
+			msg.FromType = fromType
+			return messagePostedBody(msg, senderID)
+		}}
+	}
+	bodies := bodiesFor(msg)
 	for _, hook := range hooks {
-		ws.fire(hook, &bodies)
+		if !msg.HasCustomMedia() {
+			ws.fire(hook, bodies)
+			continue
+		}
+		// Each owner gets the text with the emojis it may see.
+		var viewer mediaViewer
+		if owner, err := ws.store.GetIdentityByID(hook.IdentityID); err == nil {
+			viewer = authorizer{ws.store, ws.policy}.viewer(owner.Username)
+		}
+		own := msg
+		own.Body, own.CustomContent = msg.Redact(msg.Body, viewer.sees)
+		ws.fire(hook, bodiesFor(own))
 	}
 }
 

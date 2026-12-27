@@ -18,10 +18,11 @@ import (
 // Builders from Sharkfin's domain types to the workfort.sharkfin.v1 types of its
 // REST and WebSocket answers. clientJSON writes them.
 
-func protoReactions(groups []domain.ReactionGroup) []*sharkfinv1.ReactionGroup {
+func protoReactions(groups []domain.ReactionGroup, v mediaViewer) []*sharkfinv1.ReactionGroup {
 	out := make([]*sharkfinv1.ReactionGroup, len(groups))
 	for i, g := range groups {
-		out[i] = &sharkfinv1.ReactionGroup{Emoji: g.Emoji, Count: int32(g.Count), Users: g.Users}
+		out[i] = &sharkfinv1.ReactionGroup{Count: int32(g.Count), Users: g.Users}
+		out[i].Emoji, out[i].CustomEmojiId, out[i].CustomEmoji = v.reaction(g.Emoji, g.Custom)
 	}
 	return out
 }
@@ -74,22 +75,26 @@ func protoMentionGroups(groups []domain.MentionGroup) []*sharkfinv1.MentionGroup
 
 // newChannelMessage converts a stored message; channel may be empty where the
 // answer names the channel elsewhere. A nil media service leaves out the links.
-func newChannelMessage(ctx context.Context, media *MediaService, channel string, m domain.Message) *sharkfinv1.ChannelMessage {
+func newChannelMessage(ctx context.Context, media *MediaService, channel string, m domain.Message, v mediaViewer) *sharkfinv1.ChannelMessage {
+	custom := v.fields(m.Body, m.CustomContent)
 	out := &sharkfinv1.ChannelMessage{
 		Id:               m.ID,
 		Seq:              m.Seq,
 		Channel:          channel,
 		From:             m.From,
 		FromType:         m.FromType,
-		Body:             m.Body,
+		Body:             custom.body,
 		Metadata:         m.Metadata,
 		ThreadId:         m.ThreadID,
-		Reactions:        protoReactions(m.Reactions),
+		Reactions:        protoReactions(m.Reactions, v),
 		ChecklistState:   protoChecklistState(m.ChecklistState),
 		Attachments:      media.attachmentViews(ctx, m.Attachments),
 		SentAt:           m.CreatedAt.UTC().Format(time.RFC3339),
 		Mentions:         m.Mentions,
 		MentionsExplicit: m.MentionsExplicit,
+		CustomEmojiSpans: custom.spans,
+		CustomEmojis:     custom.emojis,
+		Sticker:          custom.sticker,
 	}
 	if out.FromType == "" {
 		out.FromType = domain.IdentityTypeUser

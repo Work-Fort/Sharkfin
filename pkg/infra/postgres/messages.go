@@ -153,6 +153,9 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 			return 0, 0, err
 		}
 	}
+	if err := insertCustomContent(tx, msgID, &m); err != nil {
+		return 0, 0, err
+	}
 	return msgID, seq, nil
 }
 
@@ -463,6 +466,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		out[i].Mentions = msgs[i].Mentions
 		out[i].MentionsExplicit = msgs[i].MentionsExplicit
 		out[i].Attachments = msgs[i].Attachments
+		out[i].CustomContent = msgs[i].CustomContent
 	}
 	return out, nil
 }
@@ -753,7 +757,7 @@ func loadReactionsWithQuerier(q rowQuerier, messages []domain.Message) error {
 	}
 
 	query := fmt.Sprintf(`
-		SELECT mr.message_id, mr.emoji, i.username
+		SELECT mr.message_id, mr.emoji, mr.custom_emoji_id IS NOT NULL, i.username
 		FROM message_reactions mr
 		JOIN identities i ON mr.identity_id = i.id
 		WHERE mr.message_id IN (%s)
@@ -766,16 +770,21 @@ func loadReactionsWithQuerier(q rowQuerier, messages []domain.Message) error {
 	}
 	defer rows.Close()
 
+	custom := map[string]bool{}
 	groupIdx := make([]map[string]int, len(messages))
 	for rows.Next() {
 		var msgID int64
 		var emoji, username string
-		if err := rows.Scan(&msgID, &emoji, &username); err != nil {
+		var isCustom bool
+		if err := rows.Scan(&msgID, &emoji, &isCustom, &username); err != nil {
 			return fmt.Errorf("scan reaction: %w", err)
 		}
 		mIdx, ok := idxMap[msgID]
 		if !ok {
 			continue
+		}
+		if isCustom {
+			custom[emoji] = true
 		}
 		if groupIdx[mIdx] == nil {
 			groupIdx[mIdx] = make(map[string]int)
@@ -794,7 +803,11 @@ func loadReactionsWithQuerier(q rowQuerier, messages []domain.Message) error {
 			messages[mIdx].Reactions[gIdx].Count = len(messages[mIdx].Reactions[gIdx].Users)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil || len(custom) == 0 {
+		return err
+	}
+	rows.Close()
+	return loadReactionMedia(q, messages, custom)
 }
 
 // GetUnreadCounts returns per-channel unread message and mention counts for an identity.

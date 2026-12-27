@@ -49,6 +49,15 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/webhooks":                                                 {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/webhooks":                                                  {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
 	"PATCH /api/v1/webhooks/{id}":                                           {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
+	"GET /api/v1/custom-media":                                              {nil, &sharkfinv1.ListCustomMediaResponse{}},
+	"POST /api/v1/custom-media":                                             {nil, &sharkfinv1.CustomMediaAsset{}}, // the body is multipart
+	"PATCH /api/v1/custom-media/{id}":                                       {&sharkfinv1.UpdateCustomMediaRequest{}, &sharkfinv1.CustomMediaAsset{}},
+	"DELETE /api/v1/custom-media/{id}":                                      {nil, &sharkfinv1.RetireCustomMediaResponse{}},
+	"GET /api/v1/custom-media/{id}/content":                                 {},
+	"GET /api/v1/custom-media/{id}/still":                                   {},
+	"GET /api/v1/admin/custom-media/audit":                                  {nil, &sharkfinv1.ListCustomMediaAuditResponse{}},
+	"GET /api/v1/admin/custom-media/limits":                                 {nil, &sharkfinv1.CustomMediaLimits{}},
+	"PUT /api/v1/admin/custom-media/limits":                                 {&sharkfinv1.CustomMediaLimits{}, &sharkfinv1.CustomMediaLimits{}},
 	"GET /api/v1/media/config":                                              {nil, &sharkfinv1.MediaConfig{}},
 	"POST /api/v1/channels/{channel}/attachments":                           {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
 	"POST /api/v1/attachments/urls":                                         {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},

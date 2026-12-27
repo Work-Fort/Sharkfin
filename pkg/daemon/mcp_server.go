@@ -675,6 +675,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 	}
 	channelNames := make(map[int64]channelRef)
 	list := []*sharkfinv1.ChannelMessage{}
+	viewer := authorizer{s.store, s.policy}.viewer(usernameFromCtx(ctx))
 	for _, m := range messages {
 		cr, ok := channelNames[m.ChannelID]
 		if !ok {
@@ -686,7 +687,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		if cr.name != "" && !checkPolicyChannelAccess(s.policy, caller, cr.uuid, cr.name, cr.access, "read") {
 			continue
 		}
-		msg := newChannelMessage(ctx, s.media, cr.name, m)
+		msg := newChannelMessage(ctx, s.media, cr.name, m, viewer)
 		msg.MentionsExplicit = false // not a part of the tool's result
 		list = append(list, msg)
 	}
@@ -837,8 +838,9 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	list := []*sharkfinv1.ChannelMessage{}
+	viewer := authorizer{s.store, s.policy}.viewer(usernameFromCtx(ctx))
 	for _, m := range messages {
-		msg := newChannelMessage(ctx, s.media, channel, m)
+		msg := newChannelMessage(ctx, s.media, channel, m, viewer)
 		msg.MentionsExplicit = false // not a part of the tool's result
 		list = append(list, msg)
 	}

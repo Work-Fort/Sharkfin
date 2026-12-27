@@ -157,7 +157,7 @@ func (s *reactionStream) advance() (readErr, writeErr error) {
 			}
 			if ch == nil {
 				s.announce = true
-			} else if data, err := wire.Marshal(reactionToProto(rw, ch)); err != nil {
+			} else if data, err := wire.Marshal(reactionToProto(rw, ch, authorizer{store, s.h.policy}.viewer(s.caller.Username))); err != nil {
 				// It would fail every time, so don't let it block later reactions.
 				log.Error("notifications: marshal reaction failed", "user", s.caller.Username, "reaction_id", rw.ReactionID, "err", err)
 				s.announce = true
@@ -222,7 +222,11 @@ func (s *reactionStream) channelToWake(rw domain.ReactionWake, handles []string,
 }
 
 // reactionToProto builds the notification for a reaction.
-func reactionToProto(rw domain.ReactionWake, ch *domain.Channel) *commonv1.Notification {
+// Redaction comes before the excerpt, which could otherwise show a hidden name.
+func reactionToProto(rw domain.ReactionWake, ch *domain.Channel, v mediaViewer) *commonv1.Notification {
+	rw.Body, rw.CustomContent = rw.Redact(rw.Body, v.sees)
+	emoji, customID, ref := v.reaction(rw.Emoji, rw.Custom)
+	rw.Emoji = emoji
 	excerpt := strings.Join(strings.Fields(rw.Body), " ")
 	if short := truncate(excerpt, maxReactionExcerptRunes); short != excerpt {
 		excerpt = short + "…"
@@ -231,7 +235,7 @@ func reactionToProto(rw domain.ReactionWake, ch *domain.Channel) *commonv1.Notif
 	if ch.Type == "dm" {
 		title = "Reaction from " + rw.From
 	}
-	return &commonv1.Notification{
+	n := &commonv1.Notification{
 		Id:          fmt.Sprintf("rxn:%d", rw.ReactionID),
 		Channel:     ch.Name,
 		ChannelUuid: ch.UUID,
@@ -252,6 +256,17 @@ func reactionToProto(rw domain.ReactionWake, ch *domain.Channel) *commonv1.Notif
 			"target_excerpt": structpb.NewStringValue(excerpt),
 		}},
 	}
+	if ref != nil {
+		if customID != "" {
+			n.Metadata.Fields["custom_emoji_id"] = structpb.NewStringValue(customID)
+		}
+		if doc, err := structOf(ref); err != nil {
+			log.Error("notifications: encode custom emoji", "reaction_id", rw.ReactionID, "err", err)
+		} else {
+			n.Metadata.Fields["custom_emoji"] = doc
+		}
+	}
+	return n
 }
 
 func (h *RESTHandler) writeReactionWakes(w http.ResponseWriter, caller auth.Identity, identity *domain.Identity) {

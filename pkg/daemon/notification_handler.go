@@ -339,6 +339,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					ThreadID:           nm.ThreadID,
 					Metadata:           nm.Metadata,
 					Attachments:        nm.Attachments,
+					CustomContent:      nm.CustomContent,
 				}
 				n, chID := h.classifyNotificationForMode(evt, username, identityID, effectiveMode(), fullBody)
 				if n == nil {
@@ -602,6 +603,7 @@ func (h *WSHandler) classifyNotificationWithChannel(msg domain.MessageEvent, use
 // or the channel is muted. Whatever a channel or DM the subscriber marked
 // critical lets through at its level is critical in every mode but none.
 func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+	msg.Body, msg.CustomContent = msg.Redact(msg.Body, authorizer{h.store, h.policy}.viewer(username).sees)
 	return classifyNotificationForMode(h.store, msg, username, identityID, mode, wantFull)
 }
 

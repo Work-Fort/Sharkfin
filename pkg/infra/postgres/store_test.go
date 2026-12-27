@@ -36,10 +36,10 @@ func newTestStore(t *testing.T) *Store {
 			"channel_provisionings", "attachments", "identity_webhooks",
 			"mention_group_members", "mention_groups",
 			"sessions",
-			"read_cursors", "message_checklist_items", "message_prompt_responses", "message_reactions", "message_mentions", "messages",
+			"read_cursors", "message_checklist_items", "message_prompt_responses", "message_reactions", "message_mentions", "message_custom_emojis", "message_stickers", "messages",
 			"channel_stars", "channel_members", "channel_aliases", "channels",
 			"role_permissions", "permissions", "roles",
-			"settings", "identity_notification_preferences", "identities",
+			"settings", "identity_notification_preferences", "custom_media", "identities",
 		} {
 			s.db.Exec("DELETE FROM " + tbl)
 		}

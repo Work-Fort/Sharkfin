@@ -4,8 +4,9 @@ go 1.26.0
 
 require (
 	filippo.io/age v1.3.1
+	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/Work-Fort/Passport/go/service-auth v0.1.0
-	github.com/Work-Fort/Proto v0.103.0
+	github.com/Work-Fort/Proto v0.107.0
 	github.com/aws/aws-sdk-go-v2 v1.41.5
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.11
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.97.3
@@ -30,6 +31,7 @@ require (
 	github.com/stretchr/testify v1.11.1
 	github.com/tailscale/hujson v0.0.0-20261208193648-91791f591629
 	github.com/ulikunitz/xz v0.5.15
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/image v0.49.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
