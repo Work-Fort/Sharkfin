@@ -319,3 +319,32 @@ test('the phone drawer keeps its one scrollbar', async ({ page }) => {
   await wheelTo(page, sidebar, row(sidebar, LAST));
   expect(await scrollers(row(sidebar, LAST))).toEqual(['void-drawer-body']);
 });
+
+/** How far the Settings button ends from the right edge of the sidebar, where an overlay scrollbar is drawn. */
+const settingsInset = async (sidebar: Locator) => {
+  const [frame, gear] = await Promise.all([
+    sidebar.boundingBox(),
+    sidebar.locator('.sf-sidebar__head').getByRole('button', { name: 'Settings', exact: true }).boundingBox(),
+  ]);
+  return frame!.x + frame!.width - (gear!.x + gear!.width);
+};
+/** Wider than WebKitGTK's overlay scrollbar, 12 to 14 px. */
+const SCROLLBAR_CLEARANCE = 18;
+
+test('in Scope the Settings button is clear of an overlay scrollbar', async ({ page }) => {
+  await addLongLists(page);
+  await openScopeHost(page);
+  const sidebar = shown(page, '#sidebar .sf-sidebar');
+  await expect(row(sidebar, channelName(1))).toBeAttached();
+  // The list opened at the current channel; back up to the buttons.
+  await page.locator('#sidebar').evaluate((el) => (el.scrollTop = 0));
+  await shoot(page, 'scope-head');
+  expect(await settingsInset(sidebar)).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
+});
+
+test('standalone the Settings button is clear of an overlay scrollbar', async ({ page }) => {
+  await addLongLists(page);
+  await openStandalone(page);
+  await shoot(page, 'standalone-head');
+  expect(await settingsInset(sidebarOf(page))).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
+});

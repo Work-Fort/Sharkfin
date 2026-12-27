@@ -11,6 +11,9 @@
   display: flex;
   align-items: center;
   gap: var(--void-space-sm);
+  /* Keeps the last button clear of an overlay scrollbar, which WebKitGTK draws over the sidebar's edge,
+     and still fits the title row in Scope's narrowest sidebar (180px). */
+  padding-inline-end: calc(var(--void-space-3) + var(--void-space-0h));
 }
 .sf-sidebar__head--compact {
   gap: var(--void-space-xs);
