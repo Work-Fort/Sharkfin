@@ -5,7 +5,7 @@ import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { CustomMediaAsset } from '@workfort/sharkfin-client';
 import { InputBar } from '../../src/components/input-bar';
-import { loadDraftEmojis, resetDrafts, restoreDraft } from '../../src/lib/drafts';
+import { loadDraft, loadDraftEmojis, resetDrafts, restoreDraft } from '../../src/lib/drafts';
 
 const asset = (id: string, name: string, kind: 'emoji' | 'sticker' = 'emoji'): CustomMediaAsset => ({
   id, kind, name, altText: name, mediaUrl: `/${id}`, animated: false, width: 64, height: 64, bytes: 1, retired: false, createdAt: '',
@@ -75,6 +75,16 @@ describe('custom emojis and stickers in the message box', () => {
     dispose?.();
     el.remove();
     resetDrafts();
+  });
+
+  it('keeps what is typed in the search of the picker out of the draft', async () => {
+    await show();
+    await type('hello');
+    await openPicker();
+    el.querySelector('void-emoji-picker')!.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value: 'star' } }));
+    await settle();
+    expect(loadDraft('ops')).toBe('hello');
+    expect(box().value).toBe('hello');
   });
 
   it('sends a picked emoji with its place in code points, and typed names as text', async () => {

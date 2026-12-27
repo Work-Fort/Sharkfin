@@ -673,6 +673,9 @@ export function InputBar(props: InputBarProps) {
     syncTrigger(text, caret);
   };
 
+  /** The composer's own event: those of the emoji picker, which sits inside it, bubble through it. */
+  const isOwn = (e: Event) => e.target === e.currentTarget;
+
   const selectSuggestion = (value: string) => {
     if (commandMode()) {
       const t = cmdTrigger();
@@ -804,6 +807,7 @@ export function InputBar(props: InputBarProps) {
                   },
                   voidEvents('void-compose-input', {
                     'void-input': (e) => {
+                      if (!isOwn(e)) return;
                       const val = e.detail.value ?? '';
                       draft = val;
                       trackPicked(val, lastInputType.startsWith('history'));
@@ -828,6 +832,7 @@ export function InputBar(props: InputBarProps) {
                       syncTrigger(val, caret);
                     },
                     'void-selection-change': (e) => {
+                      if (!isOwn(e)) return;
                       const val = composeEl?.value ?? draft;
                       lastSelection = {
                         start: e.detail.selectionStart,
@@ -837,9 +842,11 @@ export function InputBar(props: InputBarProps) {
                       syncTrigger(val, e.detail.selectionStart);
                     },
                     'void-select': (e) => {
+                      if (!isOwn(e)) return;
                       selectSuggestion(e.detail.value);
                     },
                     'void-close': (e) => {
+                      if (!isOwn(e)) return;
                       // Also fired for a list that isOpen() closed itself.
                       const reason = e.detail?.reason;
                       if (commandMode()) {
@@ -897,6 +904,7 @@ export function InputBar(props: InputBarProps) {
                   }),
                   // Native on the element, as before: ahead of the dropzone's own paste handling further up.
                   domEvent('paste', (e) => {
+                    if ((e.target as Element).closest('void-compose-input-toolbar')) return;
                     const pasted = e.clipboardData?.getData('text/plain') ?? '';
                     const shortRef = formatPastedPermalink(pasted);
                     if (!shortRef) return;

@@ -69,14 +69,14 @@ export function EmojiPicker(props: EmojiPickerProps) {
 
 function StickerPicker(props: { customMedia: CustomMediaStore; onSelect: (sticker: CustomMediaAsset) => void }) {
   const catalog = untrack(() => props.customMedia).createCatalog({ kind: () => 'sticker' });
-  const entries = createMemo(() => pickerEntries(catalog.assets()));
+  // Unset until the first answer: the picker would say that there are none.
+  const entries = createMemo(() => (catalog.answered() ? pickerEntries(catalog.assets()) : undefined));
   return (
     <void-sticker-picker
       size="sm"
       columns={4}
       manual
-      // Unset until the first answer: the picker would say that there are none.
-      prop:stickers={catalog.answered() ? entries() : undefined}
+      prop:stickers={entries()}
       ref={voidEvents('void-sticker-picker', {
         'void-select': (e) => {
           const sticker = catalog.find(e.detail.value);

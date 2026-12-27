@@ -98,6 +98,8 @@ test('sends a picked emoji and a sticker, and leaves a typed name as text', asyn
   await page.reload();
   await expectLoaded(last(page).locator('.sf-custom-sticker img'));
   await expect(page.locator('.sf-msg__text img')).toHaveCount(1);
+  // The draft is what was typed in the message box, not in the picker's search.
+  await expect(box(page)).toHaveValue('not sent');
 });
 
 test('reacts with a custom emoji, and takes it back after it was retired', async ({ page }) => {
@@ -262,7 +264,11 @@ test('pictures of it all, dark and light', async ({ page }) => {
   await retire(gone.id);
   await page.setViewportSize({ width: 1200, height: 900 });
   for (const theme of ['dark', 'light'] as const) {
-    const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${browser()}-${name}-${theme}.png` });
+    const shot = async (name: string) => {
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400); // Transitions.
+      await page.screenshot({ path: `${SHOTS}/${browser()}-${name}-${theme}.png` });
+    };
     await page.emulateMedia({ colorScheme: theme });
     await open(page, manager());
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
