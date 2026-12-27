@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { VoidModelViewer } from '@voidable/model-viewer';
 import { MAX_MODEL_BYTES, modelFormatByName, type ModelFormat } from './models';
 
 const WIDTH = 640;
@@ -11,10 +12,16 @@ export function loadModelViewer(): Promise<unknown> {
   return Promise.all([import('@voidable/model-viewer'), import('@voidable/theme/components/model-viewer.css')]);
 }
 
+/** The viewer with the still pictures that come with the Voidable release after 0.68.0; until then models have none. */
+type StillViewer = VoidModelViewer & {
+  toBlob?: (options: { width: number; height: number; background: string }) => Promise<Blob>;
+};
+
 async function draw(file: Blob, format: ModelFormat, signal: AbortSignal): Promise<Blob> {
   await loadModelViewer();
   signal.throwIfAborted();
-  const viewer = document.createElement('void-model-viewer');
+  const viewer = document.createElement('void-model-viewer') as StillViewer;
+  if (!viewer.toBlob) throw new Error('this <void-model-viewer> makes no pictures');
   viewer.hidden = true;
   viewer.format = format;
   viewer.hideDimensions = true;

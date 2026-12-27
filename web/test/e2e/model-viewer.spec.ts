@@ -1,7 +1,9 @@
 // 3D models in messages, against a real daemon: their pictures, made as they are attached, and the 3D view they open
 // in, standalone and in the Scope module-federation mount.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { mkdirSync } from 'fs';
+import { mkdirSync, readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
 import { modelObj, modelStl, model3mf } from './model-files';
 import { getConfig, openScopeHost } from './scope-host';
@@ -11,6 +13,12 @@ const OBJ: ViewerFile = { name: 'wedge.obj', mimeType: '', buffer: modelObj() };
 const THREE_MF: ViewerFile = { name: 'plate.3mf', mimeType: '', buffer: model3mf() };
 const STEP: ViewerFile = { name: 'shaft.step', mimeType: '', buffer: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n') };
 const BROKEN: ViewerFile = { name: 'broken.stl', mimeType: '', buffer: Buffer.from('solid broken\n  facet normal 0 0 1\n') };
+
+/** Whether the installed viewer makes still pictures (`toBlob`, in the Voidable release after 0.68.0). */
+const STILLS = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../../node_modules/@voidable/model-viewer/dist/model-viewer.d.ts'),
+  'utf-8',
+).includes('toBlob');
 
 const tokens = () => getConfig().modelTokens[test.info().project.name]!;
 
@@ -91,6 +99,7 @@ const drawnShare = (img: Locator) =>
   });
 
 test('a model attached in the app gets a picture, which others see without any 3D', async ({ page, browser }) => {
+  test.skip(!STILLS, 'the installed @voidable/model-viewer has no toBlob()');
   const channel = await newChannel();
   await openStandalone(page, channel, tokens().poster);
   for (const file of [STL, THREE_MF, OBJ]) await send(page, file, 'A part');
@@ -197,7 +206,7 @@ for (const oldVoidable of [false, true]) {
 for (const scheme of ['dark', 'light'] as const) {
   test(`screenshots, ${scheme}`, async ({ page }) => {
     const dir = process.env.MODEL_SHOTS;
-    test.skip(!dir, 'MODEL_SHOTS is not set');
+    test.skip(!dir || !STILLS, 'MODEL_SHOTS is not set, or the viewer makes no pictures');
     mkdirSync(dir!, { recursive: true });
     const channel = await newChannel();
     await page.emulateMedia({ colorScheme: scheme });
