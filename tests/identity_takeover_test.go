@@ -380,7 +380,7 @@ func TestSignIn_PersonAcrossClients(t *testing.T) {
 		ident, err := s.store.CreateIdentityIfAbsent("sub-early", "early", "Early", "user", "user")
 		require.NoError(t, err)
 		raw := auth.SessionTokenPrefix + strings.Repeat("ab", 32)
-		require.NoError(t, s.store.CreateSession(auth.HashToken(raw), ident.ID, "oidc", "", false, nil, time.Now().Add(time.Hour)))
+		require.NoError(t, s.store.CreateSession(domain.Session{TokenHash: auth.HashToken(raw), IdentityID: ident.ID, AuthMethod: "oidc", ExpiresAt: time.Now().Add(time.Hour)}))
 		require.NoError(t, s.byToken(raw).work())
 		require.Equal(t, ident.ID, s.identity("early").ID)
 	})

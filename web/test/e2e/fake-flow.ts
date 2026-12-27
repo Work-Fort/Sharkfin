@@ -13,6 +13,14 @@ interface FakeHold {
   [field: string]: unknown;
 }
 
+/** Who a delegated request names by issuer and subject, as Flow would look them up. The setup's subjects are `<username>-id`. */
+const person = (actor: { actor_issuer: string; actor_subject: string }) => ({
+  username: actor.actor_subject.replace(/-id$/, ''),
+  kind: 'user',
+  subject: actor.actor_subject,
+  issuer: actor.actor_issuer,
+});
+
 export async function startFakeFlow(webhookUrl: string) {
   const key = randomBytes(24);
   const holds = new Map<string, FakeHold>();
@@ -69,7 +77,7 @@ export async function startFakeFlow(webhookUrl: string) {
       failures--;
       return send(500, { detail: 'hold request failed' });
     }
-    const release = /^\/v1\/holds\/([^/]+)\/release$/.exec(url.pathname);
+    const release = /^\/v1\/delegated\/holds\/([^/]+)\/release$/.exec(url.pathname);
     if (req.method === 'GET' && url.pathname === '/v1/holds') {
       const hold = holds.get(url.searchParams.get('target')!);
       return send(200, hold && hold.state !== 'released' ? { active: true, hold } : { active: false });
@@ -79,7 +87,7 @@ export async function startFakeFlow(webhookUrl: string) {
       const hold = [...holds.values()].find((h) => h.hold_id === one[1]);
       return hold ? send(200, hold) : send(404, { detail: 'hold not found' });
     }
-    if (req.method === 'POST' && url.pathname === '/v1/holds') {
+    if (req.method === 'POST' && url.pathname === '/v1/delegated/holds') {
       const target = `${body.target_kind}:${body.target_id}`;
       const last = holds.get(target);
       if (last && last.state !== 'released') return send(200, last);
@@ -89,7 +97,7 @@ export async function startFakeFlow(webhookUrl: string) {
         generation: (last?.generation ?? 0) + 1,
         target: { kind: body.target_kind, id: body.target_id },
         state: 'accepted',
-        actor: body.actor,
+        actor: person(body.actor),
         delegate: { username: 'sharkfin', kind: 'service' },
         reason: body.reason,
         created_at: now,
@@ -105,9 +113,10 @@ export async function startFakeFlow(webhookUrl: string) {
     if (req.method === 'POST' && release) {
       const [target, hold] = [...holds].find(([, h]) => h.hold_id === release[1]) ?? [];
       if (!hold) return send(404, { detail: 'hold not found' });
+      if (body.hold_id !== hold.hold_id) return send(400, { detail: 'hold_id differs from the path' });
       if (hold.generation !== body.generation) return send(409, { code: 'stale_generation', hold });
       const now = new Date().toISOString();
-      const released = { ...hold, state: 'released', updated_at: now, released_at: now, released_by: body.actor };
+      const released = { ...hold, state: 'released', updated_at: now, released_at: now, released_by: person(body.actor) };
       holds.set(target!, released);
       send(200, released);
       return notify(released);

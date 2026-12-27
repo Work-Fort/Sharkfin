@@ -207,6 +207,23 @@ func (s *OIDCIssuers) byIssuer(issuer string) *OIDCProvider {
 	return nil
 }
 
+// SignInID returns the Identity.ID that subject gets when it signs in at issuer
+// now. ok is false unless issuer is exactly, also in its trailing slash, one of
+// the issuers trusted at the moment.
+func (s *OIDCIssuers) SignInID(issuer, subject string) (id string, ok bool) {
+	if s == nil || issuer == "" || subject == "" {
+		return "", false
+	}
+	p := s.byIssuer(issuer)
+	if p == nil {
+		return "", false
+	}
+	if p.cfg.Namespace != nil {
+		return p.cfg.Namespace.PrincipalPrefix + subject, true
+	}
+	return subject, true
+}
+
 // byHost returns the issuer whose browser sign-in the request's host offers.
 func (s *OIDCIssuers) byHost(r *http.Request) *OIDCProvider {
 	host := normalizeHost(r.Host)

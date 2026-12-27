@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
 	"github.com/Work-Fort/Proto/wire"
 	"github.com/gorilla/websocket"
@@ -307,8 +308,6 @@ func TestAgentHoldPermissionsAreSeparate(t *testing.T) {
 func TestAgentHoldDelegatesToFlow(t *testing.T) {
 	flow := newFakeFlow(t)
 	fx := newHoldsFixture(t, withFlow(flow))
-	kaz, err := fx.store.GetIdentityByUsername("kaz")
-	require.NoError(t, err)
 
 	// 201 is a new hold, 200 the one that was already open.
 	for _, status := range []int{http.StatusCreated, http.StatusOK} {
@@ -321,17 +320,15 @@ func TestAgentHoldDelegatesToFlow(t *testing.T) {
 
 		calls := flow.requests()
 		require.Len(t, calls, 1)
-		require.Equal(t, "POST /v1/holds", calls[0].method+" "+calls[0].uri)
+		require.Equal(t, "POST /v1/delegated/holds", calls[0].method+" "+calls[0].uri)
 		require.Equal(t, "sharkfin", calls[0].clientCN, "uses Sharkfin's own mTLS identity")
-		var req flowv1.CreateHoldRequest
+		var req flowv1.CreateDelegatedHoldRequest
 		require.NoError(t, wire.Unmarshal([]byte(calls[0].body), &req))
 		require.Equal(t, "worker", req.GetTargetKind())
 		require.Equal(t, "wkr_wi_1", req.GetTargetId())
 		require.Equal(t, "looping", req.GetReason())
-		require.Equal(t, kaz.ID, req.GetActor().GetId())
-		require.Equal(t, "kaz", req.GetActor().GetUsername())
-		require.Equal(t, "user", req.GetActor().GetKind())
-		require.Equal(t, "sub-kaz", req.GetActor().GetSubject())
+		require.Equal(t, fx.issuer.url, req.GetActor().GetActorIssuer())
+		require.Equal(t, "sub-kaz", req.GetActor().GetActorSubject())
 	}
 
 	flow.open = holdJSON(t, testHold("holding", 3))
@@ -341,11 +338,13 @@ func TestAgentHoldDelegatesToFlow(t *testing.T) {
 	calls := flow.requests()
 	require.Len(t, calls, 2)
 	require.Equal(t, "GET /v1/holds/hld_1", calls[0].method+" "+calls[0].uri, "checks what the hold is on first")
-	require.Equal(t, "POST /v1/holds/hld_1/release", calls[1].method+" "+calls[1].uri)
-	var rel flowv1.ReleaseHoldRequest
+	require.Equal(t, "POST /v1/delegated/holds/hld_1/release", calls[1].method+" "+calls[1].uri)
+	var rel flowv1.ReleaseDelegatedHoldRequest
 	require.NoError(t, wire.Unmarshal([]byte(calls[1].body), &rel))
 	require.Equal(t, uint32(3), rel.GetGeneration())
-	require.Equal(t, "kaz", rel.GetActor().GetUsername())
+	require.Equal(t, "hld_1", rel.GetHoldId())
+	require.Equal(t, fx.issuer.url, rel.GetActor().GetActorIssuer())
+	require.Equal(t, "sub-kaz", rel.GetActor().GetActorSubject())
 
 	flow.answer(http.StatusOK, `{"active":false}`)
 	rec = fx.do("kaz", http.MethodGet, holdQuery(fx.work), "")
@@ -365,7 +364,69 @@ func TestAgentHoldReleaseConflictReturnsCurrentHold(t *testing.T) {
 	require.NoError(t, wire.Unmarshal(rec.Body.Bytes(), &got))
 	require.Equal(t, "stale_generation", got.GetCode())
 	require.Equal(t, uint32(4), got.GetHold().GetGeneration())
-	require.Len(t, flow.requests(), 2)
+	require.Len(t, flow.requests(), 2, "the newer hold is not released")
+}
+
+// The answer to a release must be about the hold and generation it named.
+func TestAgentHoldReleaseChecksTheAnswer(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	flow.open = holdJSON(t, testHold("holding", 3))
+	other := testHold("released", 3)
+	other.HoldId = "hld_2"
+	for name, answer := range map[string]*flowv1.Hold{"other hold": other, "other generation": testHold("released", 4)} {
+		t.Run(name, func(t *testing.T) {
+			flow.answer(http.StatusOK, holdJSON(t, answer))
+			rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 3))
+			require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+			require.Len(t, flow.requests(), 2, "one attempt only")
+		})
+	}
+}
+
+// A Flow without the delegated routes must not get the request on the old ones.
+func TestAgentHoldHasNoFallbackForAnOlderFlow(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	flow.open = holdJSON(t, testHold("holding", 1))
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		for _, call := range []struct{ path, body, want string }{
+			{"/api/v1/agent-holds", holdBody(fx.work), "/v1/delegated/holds"},
+			{"/api/v1/agent-holds/hld_1/release", releaseBody(fx.work, 1), "/v1/delegated/holds/hld_1/release"},
+		} {
+			t.Run(fmt.Sprint(status, call.want), func(t *testing.T) {
+				flow.answer(status, "404 page not found\n")
+				rec := fx.do("kaz", http.MethodPost, call.path, call.body)
+				require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Body.String(), "may need an update")
+				var posts []string
+				for _, c := range flow.requests() {
+					if c.method != http.MethodGet {
+						posts = append(posts, c.uri)
+					}
+				}
+				require.Equal(t, []string{call.want}, posts)
+			})
+		}
+	}
+}
+
+// A 200 is a hold somebody else may have made: it is shown as it is.
+func TestAgentHoldKeepsWhoMadeAnOpenHold(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	for name, issuer := range map[string]*string{"with an issuer": proto.String("https://login.example.org/"), "legacy, without one": nil} {
+		t.Run(name, func(t *testing.T) {
+			open := testHold("holding", 2)
+			open.Reason = "their reason"
+			open.Actor = &commonv1.ActorRef{Id: "usr-2", Username: "someone", Kind: "user", Subject: "sub-kaz", Issuer: issuer}
+			open.Delegate = &commonv1.ActorRef{Id: "svc-other", Username: "other-service", Kind: "service"}
+			flow.answer(http.StatusOK, holdJSON(t, open))
+			rec := fx.do("kaz", http.MethodPost, "/api/v1/agent-holds", holdBody(fx.work))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.JSONEq(t, holdJSON(t, open), rec.Body.String())
+		})
+	}
 }
 
 func TestAgentHoldErrorsAreShownNotRetried(t *testing.T) {

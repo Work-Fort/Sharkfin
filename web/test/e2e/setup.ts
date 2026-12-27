@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import { startFakeFlow } from './fake-flow';
 
 let daemon: ChildProcess;
+let holdsDaemon: ChildProcess;
 let hive: ChildProcess;
 let jwksServer: Server;
 const __filename = fileURLToPath(import.meta.url);
@@ -298,8 +299,11 @@ export default async function globalSetup() {
     autocomplete: { hide_handle_holders: true },
   }));
 
-  // A fake Flow, whose holds agent-hold.spec.ts drives. The daemon talks plain HTTP to it only because it is on loopback.
-  const flow = await startFakeFlow(`http://${daemonAddr}/api/v1/webhooks/flow`);
+  // Holds need an OIDC sign-in, and a daemon has either OIDC or Passport, so agent-hold.spec.ts has a daemon of its own that takes the
+  // same tokens as OIDC ones. Its fake Flow is driven by that spec. The daemon talks plain HTTP to it only because it is on loopback.
+  const holdsDaemonAddr = `127.0.0.1:${await findFreePort()}`;
+  const holdsXdg = { XDG_CONFIG_HOME: join(xdgDir, 'holds-config'), XDG_STATE_HOME: join(xdgDir, 'holds-state') };
+  const flow = await startFakeFlow(`http://${holdsDaemonAddr}/api/v1/webhooks/flow`);
   const flowSecretPath = join(xdgDir, 'flow-webhook-secret');
   writeFileSync(flowSecretPath, flow.secret, { mode: 0o600 });
 
@@ -316,8 +320,6 @@ export default async function globalSetup() {
     '--hive-client-cert', hiveFiles.cert,
     '--hive-client-key', hiveFiles.key,
     '--hive-poll-interval', '300ms',
-    '--flow-url', flow.url,
-    '--flow-webhook-secret-file', flowSecretPath,
   ], {
     env: {
       ...process.env,
@@ -327,13 +329,31 @@ export default async function globalSetup() {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
 
-  // Wait for daemon to be ready.
-  for (let i = 0; i < 50; i++) {
-    try {
-      const res = await fetch(`http://${daemonAddr}/ui/health`);
-      if (res.ok) break;
-    } catch { /* not ready */ }
-    await new Promise((r) => setTimeout(r, 100));
+  holdsDaemon = spawn('/tmp/sharkfin-e2e', [
+    'daemon',
+    '--daemon', holdsDaemonAddr,
+    '--oidc-issuer', 'passport-stub',
+    '--oidc-jwks-url', `http://127.0.0.1:${jwksPort}/v1/jwks`,
+    '--oidc-audiences', 'sharkfin',
+    '--log-level', 'disabled',
+    '--policy-file', policyPath,
+    '--ui-dir', join(PROJECT_ROOT, 'web', 'dist'),
+    '--flow-url', flow.url,
+    '--flow-webhook-secret-file', flowSecretPath,
+  ], {
+    env: { ...process.env, ...holdsXdg },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+
+  // Wait for the daemons to be ready.
+  for (const addr of [daemonAddr, holdsDaemonAddr]) {
+    for (let i = 0; i < 50; i++) {
+      try {
+        const res = await fetch(`http://${addr}/ui/health`);
+        if (res.ok) break;
+      } catch { /* not ready */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   // 6. Register admin user by connecting via WS (user record created on first connect).
@@ -364,13 +384,14 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
   return async () => {
     alice.close();
     daemon?.kill();
+    holdsDaemon?.kill();
     hive?.kill();
     flow.close();
     jwksServer?.close();

@@ -495,6 +495,9 @@ func (p *OIDCProvider) validateToken(ctx context.Context, rawJWT string) (Identi
 		AuthMethod: "oidc",
 		Issuer:     p.cfg.Issuer,
 		Person:     isUserClaim(claims.Type),
+
+		OIDCIssuer:  tok.Issuer,
+		OIDCSubject: tok.Subject,
 	}
 	if p.cfg.Namespace != nil {
 		id = p.cfg.Namespace.apply(id)
