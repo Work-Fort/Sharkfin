@@ -1264,8 +1264,13 @@ void-image > :is(void-image-header, void-image-caption) {
   .sf-gallery-fold {
     display: inline-flex;
   }
-  .sf-gallery-bar .sf-gallery-fold {
+  .sf-gallery-bar .sf-gallery-fold,
+  .sf-gallery-note + .sf-gallery-bar > * > .sf-gallery-fold {
     flex: none;
+  }
+  /* Undo and Send now need the line for the few seconds they are there. */
+  .sf-viewer-caption__row:not([data-open]) .sf-gallery-actions[data-question-state='waiting'] .sf-gallery-fold {
+    display: none;
   }
   /* Beside the note's own buttons there is room for the arrow only; the name stays for screen readers. */
   .sf-gallery-note + .sf-gallery-bar .sf-gallery-fold[aria-expanded='true'] > .sf-gallery-fold__label {

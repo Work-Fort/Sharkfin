@@ -1078,8 +1078,11 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     }
     // Two groups: what belongs to the note at its start edge, the answer at its end edge.
     expect(Math.abs(insert.x - field.x), 'the note actions start where the note does').toBeLessThanOrEqual(1);
-    expect(Math.abs(right(approve) - right(field)), 'the answer ends where the note does').toBeLessThanOrEqual(1);
-    if (name === 'small-phone') expect(Math.abs(approve.width - field.width), 'the answer fills its line').toBeLessThanOrEqual(1);
+    // On a phone the arrow that folds the note away comes after the answer.
+    const fold = name === 'desktop' ? null : (await lightbox(page).getByRole('button', { name: 'Notes', exact: true }).boundingBox())!;
+    expect(Math.abs(right(fold ?? approve) - right(field)), 'the answer ends where the note does').toBeLessThanOrEqual(1);
+    if (fold) expect(fold.width, 'the arrow takes no room from the answer').toBeLessThan(56);
+    if (name === 'small-phone') expect(fold!.x - approve.x, 'the answer fills its line').toBeCloseTo(approve.width + 8, 0);
     else expect(approve.x - right(send), 'the groups are further apart than the buttons in one').toBeGreaterThan(send.x - right(insert) + 4);
 
     // Choosing doesn't move the note or its buttons sideways; Undo and Send now are as tall as the rest.

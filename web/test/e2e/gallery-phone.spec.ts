@@ -167,6 +167,19 @@ test("a question's picture gets the window; the whole question opens and closes;
   await expect(caption(page).locator('void-badge')).toHaveText('Answered: A');
 });
 
+test('a phone on its side gives the picture most of its height too', async ({ page }) => {
+  await page.setViewportSize({ width: PHONE.height, height: PHONE.width });
+  const channel = await newChannel();
+  await ask(channel, await screenshotLike(page, 'side.png', 1560, 780));
+  await open(page, channel);
+  await card(page).getByRole('button', { name: /View image/ }).click();
+  await imageLoaded(large(page));
+  await settled(page);
+  expect((await box(large(page))).height).toBeGreaterThan(PHONE.width * 0.6);
+  await inside(page, button(page, 'Approve'), 'Approve');
+  await shot(page, 'landscape');
+});
+
 test("a desktop shows a question's tall picture as tall as the window allows, in its own shape", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   const channel = await newChannel();
