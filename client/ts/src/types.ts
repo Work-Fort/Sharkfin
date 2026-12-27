@@ -186,10 +186,143 @@ export interface CreateChannelResult {
 
 /** Grouped emoji reactions on a message. */
 export interface ReactionGroup {
+  /** For a custom emoji its current name between colons, only to show. */
   emoji: string;
   count: number;
   users: string[];
+  /** Tells groups of custom emojis apart. Unset when the emoji is redacted. */
+  customEmojiId?: string;
+  customEmoji?: CustomMediaRef;
 }
+
+/** Whether an asset is an emoji or a sticker. */
+export type CustomMediaKind = "emoji" | "sticker";
+
+/** A custom emoji or sticker in the catalog. */
+export interface CustomMediaAsset {
+  id: string;
+  kind: CustomMediaKind;
+  name: string;
+  altText: string;
+  animated: boolean;
+  width: number;
+  height: number;
+  bytes: number;
+  /** Needs the caller's session. Unset once retired. */
+  mediaUrl?: string;
+  /** First frame of an animated asset. */
+  stillUrl?: string;
+  retired: boolean;
+  createdAt: string;
+}
+
+/**
+ * An asset that a message or reaction uses. When `redacted`, the caller may not
+ * see it: `id`, `name` and `altText` are empty and there are no URLs.
+ */
+export interface CustomMediaRef {
+  id: string;
+  kind: CustomMediaKind;
+  name: string;
+  altText: string;
+  mediaUrl?: string;
+  stillUrl?: string;
+  animated: boolean;
+  width: number;
+  height: number;
+  retired: boolean;
+  redacted: boolean;
+}
+
+/**
+ * A custom emoji in a message body: `[start, end)` in Unicode code points, not
+ * UTF-16 units, covering the name and its colons.
+ */
+export interface CustomEmojiSpan {
+  start: number;
+  end: number;
+  /** Empty when redacted. */
+  assetId: string;
+  /** The name when the message was sent. */
+  fallbackName: string;
+}
+
+export interface ListCustomMediaOptions {
+  kind?: CustomMediaKind;
+  /** Text to find in names and alt texts. */
+  q?: string;
+  /** nextCursor of the page before. */
+  cursor?: string;
+  /** Page size (server default 50, at most 200). */
+  limit?: number;
+  includeRetired?: boolean;
+}
+
+/** A page of the catalog, newest first. */
+export interface CustomMediaPage {
+  assets: CustomMediaAsset[];
+  /** Unset on the last page. */
+  nextCursor?: string;
+}
+
+export interface UploadCustomMediaOptions {
+  kind: CustomMediaKind;
+  /** 2 to 32 of a-z, 0-9, `_` and `-`; unique among the active emojis and stickers. */
+  name: string;
+  altText: string;
+  signal?: AbortSignal;
+}
+
+export interface CustomMediaAuditRecord {
+  asset: CustomMediaAsset;
+  createdBy: string;
+  retiredBy?: string;
+  retiredAt?: string;
+}
+
+export interface CustomMediaAuditPage {
+  records: CustomMediaAuditRecord[];
+  nextCursor?: string;
+}
+
+/** Limits for uploads. Setting them replaces all of them. */
+export interface CustomMediaLimits {
+  emojiMaxBytes: number;
+  emojiMaxDimension: number;
+  stickerMaxBytes: number;
+  stickerMaxDimension: number;
+  maxFrames: number;
+  maxTotalPixels: number;
+  maxAssets: number;
+}
+
+/** Payload of a custom_media.updated broadcast. */
+export interface CustomMediaUpdated {
+  action: "created" | "updated" | "retired";
+  asset: CustomMediaAsset;
+}
+
+/** A standard emoji, or the ID of a custom one. */
+export type ReactionSelector = string | { customEmojiId: string };
+
+/** Why the server refused custom media; see customMediaErrorCode(). */
+export type CustomMediaErrorCode =
+  | "INVALID_SCOPE"
+  | "INVALID_KIND"
+  | "INVALID_METADATA"
+  | "INVALID_MEDIA"
+  | "FILE_TOO_LARGE"
+  | "DIMENSIONS_EXCEEDED"
+  | "ANIMATION_LIMIT_EXCEEDED"
+  | "QUOTA_EXCEEDED"
+  | "NAME_TAKEN"
+  | "NOT_FOUND"
+  | "ASSET_RETIRED"
+  | "INVALID_SPAN"
+  | "INVALID_STICKER_FALLBACK"
+  | "SELECTOR_CONFLICT"
+  | "INVALID_LIMITS"
+  | "PERMISSION_DENIED";
 
 /** Result of reaction_add / reaction_remove / reaction_toggle RPC. */
 export interface ReactionResult {
@@ -202,6 +335,9 @@ export interface ReactionResult {
   added: boolean;
   changed: boolean;
   reactions: ReactionGroup[];
+  /** Set for a custom emoji. */
+  customEmojiId?: string;
+  customEmoji?: CustomMediaRef;
 }
 
 /** Payload of a reaction.added or reaction.removed broadcast. */
@@ -215,6 +351,9 @@ export interface ReactionEvent {
   emoji: string;
   username: string;
   reactions: ReactionGroup[];
+  /** Set for a custom emoji. */
+  customEmojiId?: string;
+  customEmoji?: CustomMediaRef;
 }
 
 /** Message from history or unread_messages response. Wire format uses snake_case. */
@@ -240,6 +379,12 @@ export interface Message {
   promptResponses?: PromptResponse[];
   /** Per-item state of a checklist card (empty or missing otherwise). */
   checklistState?: ChecklistItemState[];
+  /** Custom emojis in `body`, in order. */
+  customEmojiSpans?: CustomEmojiSpan[];
+  /** The assets that customEmojiSpans name, each once. */
+  customEmojis?: CustomMediaRef[];
+  /** Set when the message is a sticker; `body` is its name between colons. */
+  sticker?: CustomMediaRef;
 }
 
 /** Payload of a message.new broadcast. */
@@ -266,6 +411,12 @@ export interface BroadcastMessage {
    * or `none`. Missing on older servers.
    */
   notify?: 'critical' | 'active' | 'passive' | 'none';
+  /** Custom emojis in `body`, in order. */
+  customEmojiSpans?: CustomEmojiSpan[];
+  /** The assets that customEmojiSpans name, each once. */
+  customEmojis?: CustomMediaRef[];
+  /** Set when the message is a sticker; `body` is its name between colons. */
+  sticker?: CustomMediaRef;
 }
 
 /**
@@ -612,6 +763,10 @@ export interface SendOptions {
    * the first message and sends nothing. A send with a key fails if no reply comes within 15 seconds.
    */
   idempotencyKey?: string;
+  /** Custom emojis in the body, sorted. Offsets count code points; the server sets the names. */
+  customEmojiSpans?: Pick<CustomEmojiSpan, "start" | "end" | "assetId">[];
+  /** Send a sticker. The body must be its name between colons, without customEmojiSpans. */
+  stickerId?: string;
 }
 
 /** Result of sendMessageResult. */
@@ -622,6 +777,12 @@ export interface SendMessageResult {
   seq?: number;
   /** Mentioned names that can't read the channel and so weren't notified. Unset when there are none. */
   unreadableMentions?: string[];
+  /** Custom emojis in the body, in order. */
+  customEmojiSpans?: CustomEmojiSpan[];
+  /** The assets that customEmojiSpans name, each once. */
+  customEmojis?: CustomMediaRef[];
+  /** Set when the message is a sticker. */
+  sticker?: CustomMediaRef;
 }
 
 /**
