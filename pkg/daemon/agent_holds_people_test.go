@@ -130,6 +130,22 @@ func (fx *holdsFixture) requireMayHold(t *testing.T, flow *fakeFlow, authorizati
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
+// requireMayOnlyLook checks that a person can see a hold, but neither hold nor release.
+func (fx *holdsFixture) requireMayOnlyLook(t *testing.T, flow *fakeFlow, authorization string) {
+	t.Helper()
+	flow.answer(http.StatusOK, `{"active":false}`)
+	for path, body := range map[string]string{
+		"/api/v1/agent-holds":               holdBody(fx.work),
+		"/api/v1/agent-holds/hld_1/release": releaseBody(fx.work, 1),
+	} {
+		rec := fx.doAs(authorization, http.MethodPost, path, body)
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "sign in again")
+	}
+	require.Empty(t, flow.requests(), "refused requests never reach Flow")
+	require.Equal(t, http.StatusOK, fx.doAs(authorization, http.MethodGet, holdQuery(fx.work), "").Code)
+}
+
 func TestAgentHoldRefusesAPIKeysAndTheirSessions(t *testing.T) {
 	flow := newFakeFlow(t)
 	fx := newHoldsFixture(t, func(c *ServerConfig) {
@@ -141,8 +157,11 @@ func TestAgentHoldRefusesAPIKeysAndTheirSessions(t *testing.T) {
 	t.Run("session from an API key", func(t *testing.T) {
 		fx.requireHoldsRefused(t, flow, "Bearer "+fx.exchange(t, fx.handler, key, nil))
 	})
+	// Passport names no issuer, so a person may look but not act.
 	t.Run("Passport token of a person", func(t *testing.T) {
-		fx.requireMayHold(t, flow, "Bearer "+fx.issuer.token(t, "kaz", "user", ""))
+		person := "Bearer " + fx.issuer.token(t, "kaz", "user", "")
+		fx.requireMayOnlyLook(t, flow, person)
+		fx.requireMayOnlyLook(t, flow, "Bearer "+fx.exchange(t, fx.handler, person, nil))
 	})
 	t.Run("Passport token without a type", func(t *testing.T) {
 		fx.requireHoldsRefused(t, flow, "Bearer "+fx.issuer.token(t, "kaz", "", ""))
@@ -212,6 +231,124 @@ func TestAgentHoldNeedsAnAssertedPerson(t *testing.T) {
 	// People sign in in a browser, also with providers that send no type.
 	fx.requireMayHold(t, flow, "Bearer "+fx.browserSignIn(t, ""))
 	fx.requireHoldsRefused(t, flow, "Bearer "+fx.browserSignIn(t, "agent"))
+}
+
+// withTesters adds an issuer whose people are kept apart by a prefix.
+func withTesters(flow *fakeFlow, testers *fakeIssuer, cache string) func(*ServerConfig) {
+	return func(c *ServerConfig) {
+		withFlow(flow)(c)
+		c.ExtraOIDC = []auth.OIDCConfig{{
+			Issuer: testers.url, ClientID: "sharkfin", Hosts: []string{"testers.example"}, CacheFile: cache,
+			Namespace: &auth.Namespace{PrincipalPrefix: "tester:", UsernamePrefix: "t-", GroupPrefix: "tester:"},
+		}}
+	}
+}
+
+// Two issuers have a person with the same subject. Flow gets the issuer and the
+// raw subject of whoever asked, from a token as well as from a session cookie.
+func TestAgentHoldNamesThePersonByIssuerAndSubject(t *testing.T) {
+	flow, testers := newFakeFlow(t), newFakeIssuer(t)
+	fx := newHoldsFixture(t, withTesters(flow, testers, filepath.Join(t.TempDir(), "testers.json")))
+	flow.open = holdJSON(t, testHold("holding", 1))
+
+	tester := "Bearer " + testers.token(t, "kaz", "user", "")
+	testerSession := fx.exchange(t, fx.handler, tester, nil)
+	require.NoError(t, fx.store.SetUserRole("t-kaz", "admin"))
+	stored, err := fx.store.GetIdentityByUsername("t-kaz")
+	require.NoError(t, err)
+	require.Equal(t, "tester:sub-kaz", stored.AuthID)
+
+	for name, tc := range map[string]struct{ header, value, issuer string }{
+		"primary token":      {"Authorization", "Bearer " + fx.issuer.token(t, "kaz", "user", ""), fx.issuer.url},
+		"primary session":    {"Cookie", auth.SessionCookieName + "=" + fx.tokens["kaz"], fx.issuer.url},
+		"additional token":   {"Authorization", tester, testers.url},
+		"additional session": {"Cookie", auth.SessionCookieName + "=" + testerSession, testers.url},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for path, body := range map[string]string{
+				"/api/v1/agent-holds":               holdBody(fx.work),
+				"/api/v1/agent-holds/hld_1/release": releaseBody(fx.work, 1),
+			} {
+				flow.answer(http.StatusOK, holdJSON(t, testHold("holding", 1)))
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+				req.Header.Set(tc.header, tc.value)
+				rec := httptest.NewRecorder()
+				fx.handler.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				calls := flow.requests()
+				var sent struct {
+					Actor map[string]string `json:"actor"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(calls[len(calls)-1].body), &sent))
+				require.Equal(t, map[string]string{"actor_issuer": tc.issuer, "actor_subject": "sub-kaz"}, sent.Actor)
+			}
+		})
+	}
+}
+
+// A session is only as good as what it was bound to when it was made.
+func TestAgentHoldRefusesSessionsThatNoLongerProveThePerson(t *testing.T) {
+	flow := newFakeFlow(t)
+	fx := newHoldsFixture(t, withFlow(flow))
+	kaz, err := fx.store.GetIdentityByUsername("kaz")
+	require.NoError(t, err)
+	session := func(issuer, subject string) string {
+		raw := auth.SessionTokenPrefix + rand.Text()
+		require.NoError(t, fx.store.CreateSession(domain.Session{
+			TokenHash: auth.HashToken(raw), IdentityID: kaz.ID, AuthMethod: "oidc", Issuer: fx.issuer.url,
+			OIDCIssuer: issuer, OIDCSubject: subject, Person: true, ExpiresAt: time.Now().Add(time.Hour),
+		}))
+		return "Bearer " + raw
+	}
+	for name, bound := range map[string][2]string{
+		"made before the migration": {"", ""},
+		"no subject":                {fx.issuer.url, ""},
+		"no issuer":                 {"", "sub-kaz"},
+		"issuer no longer trusted":  {"https://removed.example", "sub-kaz"},
+		"issuer with a slash":       {fx.issuer.url + "/", "sub-kaz"},
+		"someone else's subject":    {fx.issuer.url, "sub-bob"},
+	} {
+		t.Run(name, func(t *testing.T) { fx.requireMayOnlyLook(t, flow, session(bound[0], bound[1])) })
+	}
+
+	bound := session(fx.issuer.url, "sub-kaz")
+	fx.requireMayHold(t, flow, bound)
+	t.Run("identity is no longer a person", func(t *testing.T) {
+		_, err := fx.store.UpsertIdentity("sub-kaz", "kaz", "kaz", domain.IdentityTypeAgent, "admin")
+		require.NoError(t, err)
+		fx.requireHoldsRefused(t, flow, bound)
+		_, err = fx.store.UpsertIdentity("sub-kaz", "kaz", "kaz", domain.IdentityTypeUser, "admin")
+		require.NoError(t, err)
+		fx.requireMayHold(t, flow, bound)
+	})
+	t.Run("deactivated", func(t *testing.T) {
+		_, err := fx.store.SetIdentityDeactivated("kaz", true)
+		require.NoError(t, err)
+		flow.answer(http.StatusCreated, holdJSON(t, testHold("accepted", 1)))
+		require.Equal(t, http.StatusUnauthorized, fx.doAs(bound, http.MethodPost, "/api/v1/agent-holds", holdBody(fx.work)).Code)
+		require.Empty(t, flow.requests())
+	})
+}
+
+// After a restart without the additional issuer, its sessions still sign in but
+// can no longer hold or release.
+func TestAgentHoldRefusesSessionsOfARemovedIssuer(t *testing.T) {
+	flow, testers := newFakeFlow(t), newFakeIssuer(t)
+	fx := newHoldsFixture(t, withTesters(flow, testers, filepath.Join(t.TempDir(), "testers.json")))
+	session := "Bearer " + fx.exchange(t, fx.handler, "Bearer "+testers.token(t, "kaz", "user", ""), nil)
+	require.NoError(t, fx.store.SetUserRole("t-kaz", "admin"))
+	fx.requireMayHold(t, flow, session)
+
+	cfg := ServerConfig{
+		Addr: "127.0.0.1:0", Store: fx.store, PongTimeout: 20 * time.Second, Bus: domain.NewEventBus(), Version: "test",
+		OIDC: &auth.OIDCConfig{Issuer: fx.issuer.url, ClientID: "sharkfin", CacheFile: filepath.Join(t.TempDir(), "c.json")},
+	}
+	withFlow(flow)(&cfg)
+	srv, err := NewServerWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = srv.Shutdown(t.Context()) })
+	fx.handler = srv.httpServer.Handler
+	fx.requireMayOnlyLook(t, flow, session)
 }
 
 func TestAgentHoldTargetComesFromAReadableMessage(t *testing.T) {

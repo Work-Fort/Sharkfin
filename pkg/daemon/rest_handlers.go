@@ -70,8 +70,9 @@ type RESTHandler struct {
 	media     *MediaService
 	wake      *wakeStreams
 	stats     *messageStats
-	flow      *flowClient // nil: holding agents is off
-	localMode bool        // see SetLocalMode
+	flow      *flowClient       // nil: holding agents is off
+	issuers   *auth.OIDCIssuers // nil: nobody signs in with OIDC
+	localMode bool              // see SetLocalMode
 
 	policyMu     sync.Mutex // serializes policy saves and activation
 	metadataMu   sync.Mutex // serializes identity metadata updates

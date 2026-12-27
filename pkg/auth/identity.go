@@ -46,7 +46,13 @@ type Identity struct {
 	Granted    []string
 	AuthMethod string // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
 	Issuer     string // OIDC issuer that vouched for the caller, if any
-	External   bool   // from an additional OIDC issuer: never the first admin, no webhooks
+	// OIDCIssuer and OIDCSubject are the exact "iss" and "sub" of the verified
+	// OIDC token, also in a session made from it. ID may have a prefix that
+	// "sub" doesn't, and Issuer is the configured URL. Empty for any other
+	// sign-in, which can't be passed on to another service.
+	OIDCIssuer  string
+	OIDCSubject string
+	External    bool // from an additional OIDC issuer: never the first admin, no webhooks
 
 	// Person means the sign-in itself showed a person: a token with an explicit
 	// "user" type, or a browser sign-in. Type alone doesn't, because it

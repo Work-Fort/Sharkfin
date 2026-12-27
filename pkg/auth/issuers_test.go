@@ -47,6 +47,81 @@ func TestIssuersThatCouldBeConfusedAreRefused(t *testing.T) {
 	require.ErrorContains(t, checkIssuers([]OIDCConfig{primary, tester(nil), second}), "overlapping")
 }
 
+// The token's own issuer and subject survive the namespace and the session.
+func TestVerifiedIssuerAndSubjectAreKept(t *testing.T) {
+	primary, testers := newMockOIDCServer(t), newMockOIDCServer(t)
+	dir := t.TempDir()
+	s, err := NewOIDCIssuers(t.Context(),
+		OIDCConfig{Issuer: primary.issuer, ClientID: "c", CacheFile: filepath.Join(dir, "a.json")},
+		OIDCConfig{
+			Issuer: testers.issuer, ClientID: "c", CacheFile: filepath.Join(dir, "b.json"), Hosts: []string{"testers.example"},
+			Namespace: &Namespace{PrincipalPrefix: "tester:", UsernamePrefix: "t-", GroupPrefix: "tester:"},
+		})
+	require.NoError(t, err)
+	defer s.Close()
+	store := openAuthTestStore(t)
+	sessions := NewSessionManager(store, 0)
+
+	for _, tc := range []struct {
+		idp *mockOIDCServer
+		id  string
+	}{{primary, "sub-1"}, {testers, "tester:sub-1"}} {
+		id, err := s.Validate(t.Context(), tc.idp.sign(t, "sub-1", "alice", "c", "", nil))
+		require.NoError(t, err)
+		require.Equal(t, tc.id, id.ID)
+		require.Equal(t, tc.idp.issuer, id.OIDCIssuer)
+		require.Equal(t, "sub-1", id.OIDCSubject)
+
+		signInID, ok := s.SignInID(id.OIDCIssuer, id.OIDCSubject)
+		require.True(t, ok)
+		require.Equal(t, tc.id, signInID)
+
+		stored, err := UpsertCaller(store, id, "user")
+		require.NoError(t, err)
+		raw, _, err := sessions.CreateFor(id, stored.ID, nil)
+		require.NoError(t, err)
+		again, _, err := sessions.Validate(raw)
+		require.NoError(t, err)
+		require.Equal(t, tc.idp.issuer, again.OIDCIssuer)
+		require.Equal(t, "sub-1", again.OIDCSubject)
+
+		// Only an OIDC sign-in is remembered.
+		for _, method := range []string{AuthMethodPassportJWT, AuthMethodPassportAPIKey, AuthMethodMTLS} {
+			id.AuthMethod = method
+			raw, _, err = sessions.CreateFor(id, stored.ID, nil)
+			require.NoError(t, err)
+			again, _, err = sessions.Validate(raw)
+			require.NoError(t, err)
+			require.Empty(t, again.OIDCIssuer+again.OIDCSubject, method)
+		}
+	}
+
+	for _, issuer := range []string{"", primary.issuer + "/", "https://other.example"} {
+		_, ok := s.SignInID(issuer, "sub-1")
+		require.False(t, ok, issuer)
+	}
+	_, ok := s.SignInID(primary.issuer, "")
+	require.False(t, ok)
+	_, ok = (*OIDCIssuers)(nil).SignInID(primary.issuer, "sub-1")
+	require.False(t, ok)
+}
+
+// A slash at the end makes another issuer, however the setting is written.
+func TestTokenIssuerIsComparedExactly(t *testing.T) {
+	mock := newMockOIDCServer(t)
+	configured := mock.issuer
+	p, err := NewOIDCProvider(t.Context(), OIDCConfig{Issuer: configured + "/", ClientID: "c", CacheFile: filepath.Join(t.TempDir(), "c.json")})
+	require.NoError(t, err)
+	defer p.Close()
+	id, err := p.Validate(t.Context(), mock.sign(t, "sub-1", "alice", "c", "", nil))
+	require.NoError(t, err)
+	require.Equal(t, configured, id.OIDCIssuer, "the token's issuer, not the setting")
+
+	mock.issuer += "/"
+	_, err = p.Validate(t.Context(), mock.sign(t, "sub-1", "alice", "c", "", nil))
+	require.ErrorContains(t, err, "different provider")
+}
+
 func TestCachedKeysOfAnotherIssuerAreIgnored(t *testing.T) {
 	testers := newMockOIDCServer(t)
 	cache := filepath.Join(t.TempDir(), "cache.json")
