@@ -111,6 +111,50 @@ func TestNotificationSoundAssetsFormat(t *testing.T) {
 	}
 }
 
+// toneLevel returns the magnitude of samples at freq (one DFT bin).
+func toneLevel(samples []float64, sampleRate, freq float64) float64 {
+	var re, im float64
+	for i, v := range samples {
+		a := 2 * math.Pi * freq * float64(i) / sampleRate
+		re += v * math.Cos(a)
+		im += v * math.Sin(a)
+	}
+	return math.Hypot(re, im) / float64(len(samples))
+}
+
+// TestNotificationSoundCriticalIsBrassBell checks that critical.wav is the
+// brass alarm bell: each hammer strike rings at the bell's 740 Hz base, not at
+// the 880 / 1318.51 Hz of the pulse alarm it replaced.
+func TestNotificationSoundCriticalIsBrassBell(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(soundsDir(), "critical.wav"))
+	if err != nil {
+		t.Fatalf("read asset: %v", err)
+	}
+	const rate, spacing = 44100, 0.052
+	strikeLen := int(math.Floor(spacing * rate))
+	info := parseWAV(t, b)
+	if want := uint32(math.Ceil(1.15*rate)) * 2; info.dataLen != want {
+		t.Errorf("data length %d, want %d (1.15 s)", info.dataLen, want)
+	}
+	pcm := b[len(b)-int(info.dataLen):]
+	samples := make([]float64, len(pcm)/2)
+	for i := range samples {
+		samples[i] = float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) / 32768
+	}
+	for ring, ringStart := range []float64{0.02, 0.54} {
+		for k := range 7 {
+			from := int((ringStart + float64(k)*spacing) * rate)
+			strike := samples[from : from+strikeLen]
+			bell := toneLevel(strike, rate, 740)
+			for _, old := range []float64{880, 1318.51} {
+				if got := toneLevel(strike, rate, old); bell < 3*got {
+					t.Errorf("ring %d strike %d: 740 Hz level %.4f, want at least 3x the %.2f Hz level %.4f", ring+1, k+1, bell, old, got)
+				}
+			}
+		}
+	}
+}
+
 func readSoundAssets(t *testing.T) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}

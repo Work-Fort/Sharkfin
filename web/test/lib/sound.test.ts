@@ -199,6 +199,40 @@ describe('sound synthesizer & classifier', () => {
     expect(oscillators).toHaveLength(15);
   });
 
+  it('synthesizes critical as a hammered brass bell: two rings of seven strikes on a 740 Hz base', () => {
+    const { FakeAudioContext, oscillators, gains, instances } = createFakeAudioContext();
+    (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =
+      FakeAudioContext as unknown as typeof AudioContext;
+
+    expect(playNotificationSound('critical')).toBe(true);
+
+    const ratios = [1, 2, 2.76, 4.07, 5.43];
+    const t0 = 1.0 + 0.01; // currentTime + the scheduling lead
+    const starts = [0.02, 0.54].flatMap((ring) => Array.from({ length: 7 }, (_, k) => t0 + ring + k * 0.052));
+    expect(oscillators).toHaveLength(starts.length * ratios.length);
+    oscillators.forEach((osc, i) => {
+      const start = starts[Math.floor(i / ratios.length)];
+      expect(osc.type).toBe('sine');
+      expect(osc.setPeriodicWave).not.toHaveBeenCalled();
+      expect(osc.frequency.setValueAtTime.mock.calls[0][0]).toBeCloseTo(740 * ratios[i % ratios.length], 6);
+      expect(osc.start.mock.calls[0][0]).toBeCloseTo(start, 6);
+      expect(osc.stop.mock.calls[0][0]).toBeCloseTo(start + 0.24, 6);
+    });
+
+    // The fundamental: a 2 ms attack, then exp(-14t) until the strike ends.
+    const { gain } = gains[1]; // gains[0] is the master
+    const [peak, attackEnd] = gain.linearRampToValueAtTime.mock.calls[0];
+    const [tail, end] = gain.exponentialRampToValueAtTime.mock.calls[0];
+    expect(attackEnd).toBeCloseTo(starts[0] + 0.002, 6);
+    expect(end).toBeCloseTo(starts[0] + 0.24, 6);
+    expect(tail / peak).toBeCloseTo(Math.exp(-14 * 0.238), 6);
+
+    // Web Audio's lowpass Q is in dB: a linear Q of 0.8 is about -1.94 dB.
+    const filter = instances[0].createBiquadFilter.mock.results[0].value;
+    expect(filter.frequency.setValueAtTime.mock.calls[0][0]).toBe(4800);
+    expect(filter.Q.setValueAtTime.mock.calls[0][0]).toBeCloseTo(-1.938, 3);
+  });
+
   it('suppresses sound on WorkFortAndroid and persists mute/unmute toggle with preview chime', () => {
     const { FakeAudioContext, oscillators } = createFakeAudioContext();
     (window as unknown as { AudioContext: typeof AudioContext }).AudioContext =

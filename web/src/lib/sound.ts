@@ -358,10 +358,45 @@ function scheduleTone(
   osc.stop(opts.startTime + opts.duration + 0.01);
 }
 
+/** The brass alarm bell's partials: [frequency ratio, amplitude, decay rate per second]. */
+const BELL_PARTIALS = [
+  [1.0, 1.0, 14],
+  [2.0, 0.65, 18],
+  [2.76, 0.55, 22],
+  [4.07, 0.38, 28],
+  [5.43, 0.22, 35],
+] as const;
+const BELL_BASE_FREQ = 740;
+const BELL_ATTACK = 0.002;
+const BELL_STRIKE_SECONDS = 0.24;
+/** Brings the bell's peak level to that of the 'mention' chime, as in the normalized WAVs. */
+const BELL_GAIN = 0.7;
+
+/** Schedules one hammer strike: decaying sine partials that all start in phase. */
+function scheduleBellStrike(ctx: AudioContext, dest: AudioNode, startTime: number): void {
+  const end = startTime + BELL_STRIKE_SECONDS;
+  for (const [ratio, amp, decay] of BELL_PARTIALS) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const level = (dt: number) => BELL_GAIN * amp * Math.exp(-dt * decay);
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(BELL_BASE_FREQ * ratio, startTime);
+    gain.gain.setValueAtTime(0, startTime);
+    gain.gain.linearRampToValueAtTime(level(BELL_ATTACK), startTime + BELL_ATTACK);
+    gain.gain.exponentialRampToValueAtTime(level(BELL_STRIKE_SECONDS), end);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(startTime);
+    osc.stop(end);
+  }
+}
+
 /**
  * Plays a notification chime: through Scope's sound bridge when present (no
- * local AudioContext, so no double chime), else by synthesizing the D-Dorian
- * 8-bit chiptune locally.
+ * local AudioContext, so no double chime), else by synthesizing it locally: a
+ * D-Dorian 8-bit chiptune, or a brass alarm bell for 'critical'.
  */
 export function playNotificationSound(
   kind: NotificationSoundKind,
@@ -418,8 +453,10 @@ function scheduleChime(ctx: AudioContext, kind: NotificationSoundKind): void {
   if (typeof ctx.createBiquadFilter === 'function') {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3400, t0);
-    filter.Q.setValueAtTime(1.4, t0);
+    // Q is in dB for a lowpass; the bell's is 0.8 linear.
+    const bell = kind === 'critical';
+    filter.frequency.setValueAtTime(bell ? 4800 : 3400, t0);
+    filter.Q.setValueAtTime(bell ? 20 * Math.log10(0.8) : 1.4, t0);
     filter.connect(master);
     dest = filter;
   }
@@ -454,14 +491,9 @@ function scheduleChime(ctx: AudioContext, kind: NotificationSoundKind): void {
   }
 
   if (kind === 'critical') {
-    // A two-tone alarm (A5 -> E6, three pulses each) sounded twice.
-    for (const at of [0, 0.62]) {
-      for (let i = 0; i < 6; i++) {
-        const freq = i % 2 === 0 ? 880 : 1318.51;
-        const startTime = t0 + at + i * 0.085;
-        scheduleTone(ctx, dest, { wave: 'pulse', startFreq: freq, startTime, duration: 0.08, peakGain: 0.9 });
-        scheduleTone(ctx, dest, { wave: 'triangle', startFreq: freq / 2, startTime, duration: 0.08, peakGain: 0.6 });
-      }
+    // A hammered brass alarm bell: two rings of seven rapid strikes.
+    for (const ring of [0.02, 0.54]) {
+      for (let k = 0; k < 7; k++) scheduleBellStrike(ctx, dest, t0 + ring + k * 0.052);
     }
     return;
   }
