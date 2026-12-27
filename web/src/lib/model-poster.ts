@@ -5,8 +5,10 @@ const WIDTH = 640;
 const HEIGHT = 480;
 /** How long a message waits for the picture of a model. Without one the model shows as a card with its format. */
 const TIMEOUT_MS = 10_000;
+/** For STEP files: their reader is 7 MB to download, and takes seconds for a part with many faces. */
+const STEP_TIMEOUT_MS = 30_000;
 
-/** Loads <void-model-viewer>. three.js itself loads with the first model. */
+/** Loads <void-model-viewer>. three.js itself loads with the first model, and the STEP reader with the first STEP file. */
 export function loadModelViewer(): Promise<unknown> {
   return Promise.all([import('@voidable/model-viewer'), import('@voidable/theme/components/model-viewer.css')]);
 }
@@ -44,7 +46,7 @@ export function modelPoster(file: Blob, filename: string, signal: AbortSignal): 
   if (!format || file.size > MAX_MODEL_BYTES) return Promise.resolve(null);
   const poster = last.then(async () => {
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(new Error('timed out')), TIMEOUT_MS);
+    const timer = setTimeout(() => timeout.abort(new Error('timed out')), format === 'step' ? STEP_TIMEOUT_MS : TIMEOUT_MS);
     try {
       return await draw(file, format, AbortSignal.any([signal, timeout.signal]));
     } catch {

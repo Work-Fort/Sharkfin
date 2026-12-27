@@ -92,6 +92,12 @@ function voidableChunk(): string {
   return `assets/${match[1]}`;
 }
 
+/**
+ * What the host page allows scripts to do: its own inline script, and WebAssembly for the STEP reader, but no eval.
+ * Stricter than Scope Desktop, whose policy has 'unsafe-eval' (Scope on the web sends none).
+ */
+const HOST_CSP = "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+
 function hostHtml(old: boolean, muted: boolean): string {
   return `<!doctype html>
 <html lang="en" data-theme="dark" data-void-theme="aurora">
@@ -192,7 +198,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
     await route.fulfill({ response });
   });
   await page.route(`${origin}/forts/${FORT}/chat**`, (route) =>
-    route.fulfill({ contentType: 'text/html', body: hostHtml(hostVersion !== null, notificationsMuted) }),
+    route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': HOST_CSP }, body: hostHtml(hostVersion !== null, notificationsMuted) }),
   );
 
   await page.goto(`${origin}/forts/${FORT}/chat?channel=${channel}${seq != null ? `&seq=${seq}` : ''}`);

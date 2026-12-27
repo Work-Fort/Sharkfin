@@ -1,4 +1,7 @@
-// Small 3D models, made here rather than kept as fixtures.
+// Small 3D models. The meshes are made here; the STEP part comes from a CAD kernel, as people's files do.
+import { readFileSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 import { crc32 } from 'zlib';
 
 type Point = [number, number, number];
@@ -25,6 +28,19 @@ export function modelObj(): Buffer {
   return Buffer.from(
     'o Wedge\nv 0 0 0\nv 30 0 0\nv 30 20 0\nv 0 20 0\nv 0 0 15\nv 0 20 15\nf 4 3 2 1\nf 1 2 5\nf 3 4 6\nf 2 3 6 5\nf 1 5 6 4\n',
   );
+}
+
+/** A flange of 60 × 40 × 30 mm with a bore and four holes, as Open CASCADE writes a STEP file (AP214, one solid). */
+export function modelStep(): Buffer {
+  return readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'flange.step'));
+}
+
+/** The flange with the surface of its boss missing: the rest of it can be read. */
+export function modelStepIncomplete(): Buffer {
+  const text = modelStep().toString();
+  const broken = text.replace("CYLINDRICAL_SURFACE('',#420,14.)", "CYLINDRICAL_SURFACE('',#99999,14.)");
+  if (broken === text) throw new Error('the flange has no such surface');
+  return Buffer.from(broken);
 }
 
 /** A ZIP archive whose files are stored as they are. */

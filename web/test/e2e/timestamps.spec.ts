@@ -79,7 +79,7 @@ for (const theme of ['dark', 'light']) {
     });
     expect(ratio).toBeGreaterThanOrEqual(4.5);
 
-    await page.addScriptTag({ content: axe.source });
+    await page.evaluate(axe.source); // Not a script tag: the page allows no inline scripts.
     const violations = await page.evaluate(async () => {
       const result = await (window as any).axe.run('.sf-msg__text');
       return result.violations.map((v: any) => v.id);

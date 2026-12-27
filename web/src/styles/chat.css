@@ -2444,6 +2444,10 @@ void-compose-input-suggestions > void-option[active] {
   --void-model-viewer-height: max(10rem, calc(100cqb - 4rem));
   inline-size: 100%;
 }
+/* One more line below the view: that some of the model could not be read. */
+.sf-model-viewer[data-incomplete] {
+  --void-model-viewer-height: max(10rem, calc(100cqb - 5.5rem));
+}
 /* A video in the gallery of its message: the whole stage, on the scrim rather than on a panel (no light bars beside
    a portrait clip in the light theme), the clip fitted into it whole, without scrolling. */
 .void-lightbox-viewer-stage:has(> .void-lightbox-viewer-content > void-lightbox-content.sf-video-lightbox) {

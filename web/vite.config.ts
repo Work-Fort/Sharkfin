@@ -19,6 +19,10 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    // Workers and the STEP reader are found from the file that asks for them: Scope serves the remote under a prefix.
+    experimental: {
+      renderBuiltUrl: (_file, { hostType }) => (hostType === 'js' ? { relative: true } : undefined),
+    },
     plugins: [
       solid(),
       federation({

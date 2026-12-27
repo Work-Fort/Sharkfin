@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -198,5 +200,33 @@ func TestUIRootReturns404WithoutIndex(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /ui/test.js expected 200, got %d", rec.Code)
+	}
+}
+
+// The STEP reader of the 3D model viewer is WebAssembly, which script-src must
+// allow, for the page and for the worker it runs in. JavaScript's eval stays off.
+func TestUIContentSecurityPolicy(t *testing.T) {
+	fsys := fstest.MapFS{
+		"dist/index.html":    &fstest.MapFile{Data: []byte("<html>sharkfin</html>")},
+		"dist/assets/app.js": &fstest.MapFile{Data: []byte("asset-js")},
+	}
+	mux := http.NewServeMux()
+	registerUIRoutes(mux, "", fsys, "")
+
+	for _, path := range []string{"/", "/ui/", "/channels/general", "/c/general/42", "/stats", "/ui/assets/app.js", "/assets/app.js"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", path, rec.Code)
+		}
+		var scriptSrc []string
+		for _, directive := range strings.Split(rec.Header().Get("Content-Security-Policy"), ";") {
+			if f := strings.Fields(directive); len(f) > 0 && f[0] == "script-src" {
+				scriptSrc = f[1:]
+			}
+		}
+		if want := []string{"'self'", "'wasm-unsafe-eval'"}; !slices.Equal(scriptSrc, want) {
+			t.Errorf("GET %s script-src = %q, want %q", path, scriptSrc, want)
+		}
 	}
 }
