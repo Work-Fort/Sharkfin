@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import type { CustomMediaAsset, CustomMediaRef, ReactionGroup } from '@workfort/sharkfin-client';
 import { Message } from '../../src/components/message';
@@ -70,6 +70,73 @@ describe('custom emojis in a message', () => {
     const el = show({ body: '🎉 :party:', customEmojiSpans: spans, customEmojis: [ref()] });
     el.querySelector('.sf-msg__text img')!.dispatchEvent(new Event('error'));
     expect(el.querySelector('.sf-msg__text')!.textContent).toBe('🎉 :party:');
+  });
+});
+
+describe('a replaced message row', () => {
+  const user = { username: 'kazw', online: true, type: 'user' };
+  const base = { body: 'Hi @kazw **now** `:party:` :party:' };
+  const withEmojis = () => ({
+    ...base,
+    customEmojiSpans: [
+      { start: 18, end: 25, assetId: 'cm_1', fallbackName: 'party' },
+      { start: 27, end: 34, assetId: 'cm_1', fallbackName: 'party' },
+    ],
+    customEmojis: [ref()],
+  });
+  type Row = Partial<Parameters<typeof Message>[0]>;
+
+  it.each([
+    ['plain', (): Row => ({ ...base })],
+    ['with custom emojis', (): Row => withEmojis()],
+  ])('keeps the text as it is drawn (%s)', (_, make) => {
+    const [row, setRow] = createSignal<Row>(make());
+    const el = document.createElement('div');
+    dispose = render(
+      () => (
+        <Message
+          from="alice"
+          sentAt={SENT}
+          body={row().body!}
+          customEmojiSpans={row().customEmojiSpans}
+          customEmojis={row().customEmojis}
+          reactions={row().reactions}
+          mentions={['kazw']}
+          knownUsers={new Set(['kazw'])}
+          usersByName={new Map([['kazw', user as never]])}
+        />
+      ),
+      el,
+    );
+    flush();
+    const nodes = () => [...el.querySelectorAll('.sf-msg__text p, .sf-msg__text strong, .sf-msg__text code, .sf-msg__text .sf-mention, .sf-msg__text img')];
+    const before = nodes();
+    expect(before).toHaveLength(make().customEmojiSpans ? 5 : 4);
+    // Everything new, as after a reload of the history, and a reaction.
+    setRow({ ...make(), reactions: [{ emoji: '🎉', count: 1, users: ['bob'] }] });
+    flush();
+    expect(el.querySelectorAll('void-reaction')).toHaveLength(1);
+    const after = nodes();
+    expect(after).toHaveLength(before.length);
+    after.forEach((node, i) => expect(node, node.tagName).toBe(before[i]));
+  });
+
+  it('draws changed spans', () => {
+    const [row, setRow] = createSignal<Row>(withEmojis());
+    const el = document.createElement('div');
+    dispose = render(
+      () => <Message from="alice" sentAt={SENT} body={row().body!} customEmojiSpans={row().customEmojiSpans} customEmojis={row().customEmojis} />,
+      el,
+    );
+    flush();
+    setRow({ ...base });
+    flush();
+    expect(el.querySelector('.sf-msg__text img')).toBeNull();
+    expect(el.querySelector('.sf-msg__text')!.textContent).toContain(':party: :party:');
+    setRow(withEmojis());
+    flush();
+    expect(el.querySelectorAll('.sf-msg__text img')).toHaveLength(1);
+    expect(el.querySelector('.sf-msg__text code')!.textContent).toBe(':party:');
   });
 });
 

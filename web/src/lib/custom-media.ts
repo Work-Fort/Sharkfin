@@ -73,6 +73,14 @@ export function markEmojis(body: string, spans?: readonly CustomEmojiSpan[]): st
   return out + text(at, points.length);
 }
 
+/** Whether two lists of spans mark the same emojis in the same places. */
+export const sameEmojiSpans = (a: readonly CustomEmojiSpan[], b: readonly CustomEmojiSpan[]): boolean =>
+  a.length === b.length &&
+  a.every((s, i) => {
+    const t = b[i]!;
+    return s.start === t.start && s.end === t.end && s.assetId === t.assetId && s.fallbackName === t.fallbackName;
+  });
+
 /** What an emoji is written as where no picture can be. */
 export const emojiText = (span: Pick<CustomEmojiSpan, 'fallbackName'>): string => `:${span.fallbackName || 'emoji'}:`;
 

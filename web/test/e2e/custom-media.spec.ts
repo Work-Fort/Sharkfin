@@ -131,6 +131,27 @@ test('reacts with a custom emoji, and takes it back after it was retired', async
   await expect(pill).toHaveCount(0);
 });
 
+test('keeps an open mention card and the emoji in place when a reaction arrives', async ({ page }) => {
+  const star = await upload('steady', 'emoji-star.webp');
+  const body = `Steady @overseer :${star.name}:`;
+  const start = body.indexOf(':');
+  const span = { start, end: body.length, asset_id: star.id };
+  const { id } = await request('send_message', { channel, body, custom_emoji_spans: [span] }, manager());
+  await open(page);
+  const row = page.locator('.sf-msg', { hasText: 'Steady' });
+  const img = row.locator('.sf-msg__text img');
+  await expectLoaded(img);
+  await row.locator('.sf-mention').hover();
+  const card = page.locator('void-hover-card-content:popover-open');
+  await expect(card).toBeVisible();
+  const drawn = [await row.locator('.sf-mention').elementHandle(), await img.elementHandle(), await card.elementHandle()];
+
+  await request('reaction_add', { message_id: id, emoji: '🎉' }, manager());
+  await expect(row.locator('void-reaction')).toHaveCount(1);
+  for (const el of drawn) expect(await el!.evaluate((e) => e.isConnected)).toBe(true);
+  await expect(card).toBeVisible();
+});
+
 test('shows the still frame under reduced motion', async ({ page }) => {
   const spin = await upload('spin', 'emoji-spin.webp');
   const body = `Look :${spin.name}:`;

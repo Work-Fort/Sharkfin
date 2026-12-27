@@ -29,7 +29,7 @@ import { isBotType } from '../lib/identity-type';
 import { QUICK_REACTIONS, groupSelector } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
 import { focusEmojiSearch } from '../lib/emoji-search';
-import { markEmojis, splitEmojis, unmarkEmojis } from '../lib/custom-media';
+import { markEmojis, sameEmojiSpans, splitEmojis, unmarkEmojis } from '../lib/custom-media';
 import type { CustomMediaStore } from '../stores/custom-media';
 import { CustomEmoji, Sticker } from './custom-emoji';
 import { EmojiPicker, pickedSelector } from './custom-picker';
@@ -218,18 +218,22 @@ export function Message(props: MessageProps) {
     }, 1500);
   }
 
+  // By value: a reaction or a reload replaces the message row, and the same spans must not redraw the text
+  // (which would close an open mention card).
+  const emojiSpans = createMemo(() => props.customEmojiSpans ?? [], { equals: sameEmojiSpans });
+  const hasCustomEmojis = createMemo(() => emojiSpans().length > 0);
   const emojiById = createMemo(() => new Map((props.customEmojis ?? []).map((r) => [r.id, r])));
   /** Text of the body, with a picture for each mark that markEmojis() left. */
   const renderBodyText = (text: string, ctx?: { inLink?: boolean }): JSX.Element => (
     <For each={splitEmojis(text)}>
       {(part) => {
         if (typeof part === 'string') return renderRichText(part, ctx);
-        const span = () => props.customEmojiSpans?.[part];
+        const span = () => emojiSpans()[part];
         return <CustomEmoji picture={emojiById().get(span()?.assetId ?? '')} fallbackName={span()?.fallbackName} />;
       }}
     </For>
   );
-  const literal = (text: string) => unmarkEmojis(text, props.customEmojiSpans);
+  const literal = (text: string) => unmarkEmojis(text, emojiSpans());
   const renderText = () => (
     <Show when={hasText()}>
       <Show
@@ -239,8 +243,8 @@ export function Message(props: MessageProps) {
             <MarkdownContent
               // Spans count from the start of the body, so they are marked before anything is taken off.
               content={cardMark() ? stripCardRef(marked()) : marked()}
-              literal={props.customEmojiSpans?.length ? literal : undefined}
-              renderText={props.customEmojiSpans?.length ? renderBodyText : renderRichText}
+              literal={hasCustomEmojis() ? literal : undefined}
+              renderText={hasCustomEmojis() ? renderBodyText : renderRichText}
               renderCode={renderEntityCode}
               onNavigateDeepLink={props.onNavigateDeepLink}
             />
@@ -251,7 +255,7 @@ export function Message(props: MessageProps) {
       </Show>
     </Show>
   );
-  const marked = createMemo(() => markEmojis(props.body, props.customEmojiSpans));
+  const marked = createMemo(() => markEmojis(props.body, emojiSpans()));
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
   const replyTo = createMemo(() => parseReplyTo(props.metadata));

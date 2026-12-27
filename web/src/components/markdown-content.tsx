@@ -286,12 +286,14 @@ function BlockList(props: {
 
 /** Generic Voidable-styled GFM Markdown content renderer. */
 export function MarkdownContent(props: MarkdownContentProps) {
-  // The string first: a replaced message row with the same body must not re-parse, which would remount
+  // The string and the function first: a replaced message row with the same body must not re-parse, which would remount
   // every block (and close an open mention or author hover card).
   const content = createMemo(() => props.content);
+  const literal = createMemo(() => props.literal);
   const blocks = createMemo(() => {
     const parsed = parseMarkdown(content());
-    return props.literal ? mapLiterals(parsed, props.literal) : parsed;
+    const toLiteral = literal();
+    return toLiteral ? mapLiterals(parsed, toLiteral) : parsed;
   });
   // compact is set once, as an attribute: void-prose is plain CSS, with no property to set.
   const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
