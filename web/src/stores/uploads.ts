@@ -7,6 +7,7 @@ import { needsProbe, probeMedia } from '../lib/media-probe';
 import { modelPoster } from '../lib/model-poster';
 import { modelFormat } from '../lib/models';
 import type { MediaStore } from './media';
+import type { CustomSend } from '../lib/custom-media';
 import type { SendMessageOptions } from './messages';
 
 const MAX_CONCURRENT = 3;
@@ -376,7 +377,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
    * message is sent; on failure this rejects and they stay. Files added meanwhile
    * belong to the next message.
    */
-  async function send(channel: string, body: string): Promise<void> {
+  async function send(channel: string, body: string, custom?: CustomSend): Promise<void> {
     const blocker = sendBlocker(channel);
     if (blocker) throw new SendBlockedError(blocker);
     const files = unsent(channel);
@@ -387,7 +388,7 @@ export function createUploadStore(client: SharkfinClient, opts: UploadStoreOptio
       });
     setSending(true);
     try {
-      await opts.sendMessage(body, { channel, attachmentIds: files.map((e) => e.attachment()!.id) });
+      await opts.sendMessage(body, { channel, attachmentIds: files.map((e) => e.attachment()!.id), ...custom });
     } catch (err) {
       setSending(false);
       throw err;

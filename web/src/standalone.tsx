@@ -80,7 +80,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       setCurrentUsername(username);
     },
   );
-  const { channels, users, unread, permissions, attachmentShares } = getStores();
+  const { channels, users, unread, permissions, attachmentShares, customMedia } = getStores();
   const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
@@ -446,6 +446,8 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         <SettingsDialog
           open={settingsOpen()}
           canAdminister={permissions.can('manage_roles')}
+          customMedia={customMedia}
+          canSetLimits={attachmentShares.canConfigure()}
           channels={channels.channels()}
           onViewArchivedChannel={(ch) => {
             channels.openArchivedChannel?.(ch);

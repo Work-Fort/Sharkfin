@@ -8,6 +8,8 @@ import type {
   PresenceUpdate,
   ReactionEvent,
   ReactionGroup,
+  ReactionSelector,
+  CustomMediaUpdated,
   AnswerResult,
   ChecklistItemState,
   ChecklistUpdate,
@@ -24,6 +26,8 @@ import {
   type AnswerOutcome,
 } from '../lib/question';
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
+import { customContent, withCustomAsset } from '../lib/custom-media';
+import { reactionKey } from '../lib/reactions';
 import { isMentioningUser } from './unread';
 
 export type FeedFilter = 'all' | 'mentions';
@@ -138,6 +142,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
           ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
           attachments: msg.attachments,
           ...(msg.metadata ? { metadata: msg.metadata } : {}),
+          ...customContent(msg),
         },
       ];
     });
@@ -166,6 +171,12 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     const ev = raw as CardUpdated;
     if (ev?.messageId && ev.card) setMessages((prev) => withCardUpdate(prev, ev));
   };
+  const onCustomMedia = (raw: unknown) => {
+    const { asset } = raw as CustomMediaUpdated;
+    setMessages((prev) => withCustomAsset(prev, asset));
+  };
+  client.on?.('custom_media.updated', onCustomMedia);
+  onCleanup(() => client.off?.('custom_media.updated', onCustomMedia));
   client.on?.('card.updated', onCardUpdated);
   onCleanup(() => client.off?.('card.updated', onCardUpdated));
 
@@ -235,14 +246,14 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
   });
 
   const inFlightReactions = new Set<string>();
-  async function toggleReaction(messageId: number, emoji: string): Promise<void> {
-    const trimmed = emoji.trim();
-    if (!Number.isFinite(messageId) || messageId <= 0 || !trimmed) return;
-    const key = `${messageId}:${trimmed}`;
+  async function toggleReaction(messageId: number, emoji: ReactionSelector): Promise<void> {
+    const selector = typeof emoji === 'string' ? emoji.trim() : emoji;
+    if (!Number.isFinite(messageId) || messageId <= 0 || !reactionKey(selector)) return;
+    const key = `${messageId}:${reactionKey(selector)}`;
     if (inFlightReactions.has(key)) return;
     inFlightReactions.add(key);
     try {
-      const res = await client.toggleReaction(messageId, trimmed);
+      const res = await client.toggleReaction(messageId, selector);
       if (res?.reactions) applyReactions(res.messageId ?? messageId, res.reactions);
     } catch {
       // Non-fatal.

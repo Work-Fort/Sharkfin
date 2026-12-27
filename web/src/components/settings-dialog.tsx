@@ -4,7 +4,9 @@ import type { Channel } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
+import type { CustomMediaStore } from '../stores/custom-media';
 import { ChannelNotifySettings } from './channel-notify-settings';
+import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
 import { PolicyActivation } from './policy-activation';
 import { voidEvents } from '../lib/void-events';
@@ -42,8 +44,10 @@ interface AdminIdentityInfo {
   deactivated_at?: string;
 }
 
-/** The tabs with the caller's own settings, saved at once; the others are for administrators. */
+/** The tabs with the caller's own settings; the others are for administrators, and Emojis for who manages those. */
 const PERSONAL_TABS = new Set<string>(['preferences', 'notifications']);
+/** The tabs where each change is saved at once. */
+const SAVED_AT_ONCE = new Set<string>([...PERSONAL_TABS, 'emojis']);
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -112,6 +116,10 @@ interface SettingsDialogProps {
   open: boolean;
   /** Shows the server's settings too. Without it there are only the caller's own preferences. */
   canAdminister?: boolean;
+  /** The custom emojis and stickers, with a tab for those who manage them. */
+  customMedia?: CustomMediaStore;
+  /** The caller may change the server's settings, the limits for uploads among them. */
+  canSetLimits?: boolean;
   channels: Channel[];
   onViewArchivedChannel?: (channel: Channel) => void;
   /** Saves a change of one channel's notification settings. Without it there is no list of channels. */
@@ -126,7 +134,12 @@ interface SettingsDialogProps {
 export function SettingsDialog(props: SettingsDialogProps) {
   const [chosenTab, setActiveTab] = createSignal('preferences');
   const canAdminister = createMemo(() => Boolean(props.canAdminister));
-  const activeTab = () => (canAdminister() || PERSONAL_TABS.has(chosenTab()) ? chosenTab() : 'preferences');
+  const managedMedia = createMemo(() => (props.customMedia?.canManage() ? props.customMedia : undefined));
+  const activeTab = () => {
+    const tab = chosenTab();
+    const allowed = tab === 'emojis' ? Boolean(managedMedia()) : canAdminister() || PERSONAL_TABS.has(tab);
+    return allowed ? tab : 'preferences';
+  };
   // The list of channels can be long: it is drawn once its tab was opened.
   const [notificationsOpened, setNotificationsOpened] = createSignal(false);
   const [entries, setEntries] = createSignal<AutoJoinEntry[]>([]);
@@ -680,7 +693,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
       size="lg"
       aria-label={props.open ? 'Settings' : undefined}
       open={props.open || undefined}
-      ref={voidEvents('void-dialog', { 'void-close': () => props.onClose() })}
+      ref={voidEvents('void-dialog', {
+        'void-close': (e) => {
+          // The confirmation in a tab is a dialog of its own.
+          if (e.target === e.currentTarget) props.onClose();
+        },
+      })}
     >
       <void-dialog-body>
         <void-tabs
@@ -697,6 +715,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <void-tabs-list>
             <void-tabs-trigger value="preferences">Preferences</void-tabs-trigger>
             <void-tabs-trigger value="notifications">Notifications</void-tabs-trigger>
+            <Show when={managedMedia()}>
+              <void-tabs-trigger value="emojis">Emojis</void-tabs-trigger>
+            </Show>
             <Show when={canAdminister()}>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
@@ -787,6 +808,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </Show>
             </void-stack>
           </void-tabs-content>
+
+          <Show when={managedMedia()}>
+            {(store) => (
+              <void-tabs-content value="emojis">
+                <Show when={props.open && activeTab() === 'emojis'}>
+                  <CustomMediaSettings store={store()} canSetLimits={props.canSetLimits} />
+                </Show>
+              </void-tabs-content>
+            )}
+          </Show>
 
           <Show when={canAdminister()}>
             <void-tabs-content value="general">
@@ -1253,7 +1284,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       </void-dialog-body>
       <void-dialog-actions>
         <Show
-          when={!PERSONAL_TABS.has(activeTab())}
+          when={!SAVED_AT_ONCE.has(activeTab())}
           fallback={
             <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
               Close
