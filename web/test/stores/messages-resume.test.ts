@@ -249,6 +249,18 @@ describe('message store on resume', () => {
       expect(store.latestSnapSeq()).toBe(0);
     });
 
+    it('keeps an already loaded target that is opened just as the latest page arrives', async () => {
+      const { store, requests } = await setup(range(1, 50));
+      const resumed = store.refresh(RESUME);
+      await flushPromises();
+      requests[0]!.resolve(range(11, 60));
+      const jump = store.loadAroundMessage(5);
+      await Promise.all([jump, resumed]);
+      flush();
+      expect(ids(store)).toContain(5);
+      expect(store.latestSnapSeq()).toBe(0);
+    });
+
     it('resets again after the tab was hidden since the jump', async () => {
       const { store, requests } = await setup(range(1, 50));
       store.noteJump();

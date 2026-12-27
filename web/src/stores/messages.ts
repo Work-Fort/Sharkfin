@@ -439,7 +439,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     }
     const wasDetached = detachedFromTail();
     if (opts.preserveDetached && wasDetached) return;
-    if (opts.resetToLatest && !jumpKept) {
+    if (opts.resetToLatest && !jumpKept && !jumpInFlight) {
       resetSeq++;
       const newer = held;
       held = [];
