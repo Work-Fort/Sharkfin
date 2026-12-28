@@ -115,7 +115,7 @@ func (s *Store) ProvisionChannel(in domain.NewProvisionedChannel) (*domain.Provi
 		members = append(members, agentID)
 	}
 	for _, m := range members {
-		if _, err := tx.Exec("INSERT INTO channel_members (channel_id, identity_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", id, m); err != nil {
+		if _, err := tx.Exec(insertNewMember+" ON CONFLICT DO NOTHING", id, m); err != nil {
 			return nil, nil, fmt.Errorf("insert member %s: %w", m, err)
 		}
 	}

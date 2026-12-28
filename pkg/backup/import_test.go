@@ -612,6 +612,9 @@ func TestImportDataRoundtripCritical(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, src.SetChannelNotifyCritical(ch.ID, alice.ID, true))
 	}
+	dev, err := src.GetChannelByName("dev")
+	require.NoError(t, err)
+	require.NoError(t, src.SetChannelNotifyLevel(dev.ID, alice.ID, domain.NotifyAll))
 	// A muted channel must not come back as one with critical alerts.
 	secret, err := src.GetChannelByName("secret")
 	require.NoError(t, err)
@@ -643,7 +646,7 @@ func TestImportDataRoundtripCritical(t *testing.T) {
 		"alice dev":          {Member: true, Level: domain.NotifyAll, Critical: true},
 		"alice secret":       {Member: true, Level: domain.NotifyNone, Critical: true},
 		"alice dm-alice-bob": {Member: true, Level: domain.NotifyAll, Critical: true},
-		"bob dev":            {Member: true, Level: domain.NotifyAll},
+		"bob dev":            {Member: true, Level: domain.NotifyMentions},
 		"bob secret":         {},
 		"bob dm-alice-bob":   {Member: true, Level: domain.NotifyAll},
 	}, restore(raw))

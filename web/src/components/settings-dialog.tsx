@@ -57,6 +57,8 @@ export type NotificationMode = 'all' | 'starred_mentions' | 'mentions' | 'none';
 export interface NotificationPreferences {
   desktop_mode: NotificationMode;
   mobile_mode: NotificationMode;
+  /** Notify level of the channels the user joins from now on. */
+  default_channel_notify_level: NotifyLevel;
 }
 
 export const NOTIFICATION_MODES: ReadonlyArray<{ value: NotificationMode; label: string }> = [
@@ -66,13 +68,41 @@ export const NOTIFICATION_MODES: ReadonlyArray<{ value: NotificationMode; label:
   { value: 'none', label: 'Nothing (paused)' },
 ];
 
+const DEFAULT_CHANNEL_LEVELS: ReadonlyArray<{ value: NotifyLevel; label: string }> = [
+  { value: 'mentions', label: 'Mentions only' },
+  { value: 'all', label: 'All messages' },
+  { value: 'none', label: 'Muted' },
+];
+
+/** The selects of the Notifications tab, each saved on its own. */
+const NOTIFICATION_FIELDS: ReadonlyArray<{
+  key: keyof NotificationPreferences;
+  label: string;
+  helper: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+}> = [
+  { key: 'desktop_mode', label: 'Desktop notifications', helper: 'Browser and desktop app.', options: NOTIFICATION_MODES },
+  { key: 'mobile_mode', label: 'Mobile notifications', helper: 'Phone and tablet app.', options: NOTIFICATION_MODES },
+  {
+    key: 'default_channel_notify_level',
+    label: 'Default for new channels',
+    helper: 'Applied when you join a new channel. Existing channels are not changed.',
+    options: DEFAULT_CHANNEL_LEVELS,
+  },
+];
+
 const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   desktop_mode: 'all',
   mobile_mode: 'starred_mentions',
+  default_channel_notify_level: 'mentions',
 };
 
 function isNotificationMode(v: unknown): v is NotificationMode {
   return NOTIFICATION_MODES.some((m) => m.value === v);
+}
+
+function isNotifyLevel(v: unknown): v is NotifyLevel {
+  return DEFAULT_CHANNEL_LEVELS.some((l) => l.value === v);
 }
 
 function parseNotificationPreferences(raw: unknown): NotificationPreferences {
@@ -80,6 +110,9 @@ function parseNotificationPreferences(raw: unknown): NotificationPreferences {
   return {
     desktop_mode: isNotificationMode(r.desktop_mode) ? r.desktop_mode : DEFAULT_NOTIFICATION_PREFERENCES.desktop_mode,
     mobile_mode: isNotificationMode(r.mobile_mode) ? r.mobile_mode : DEFAULT_NOTIFICATION_PREFERENCES.mobile_mode,
+    default_channel_notify_level: isNotifyLevel(r.default_channel_notify_level)
+      ? r.default_channel_notify_level
+      : DEFAULT_NOTIFICATION_PREFERENCES.default_channel_notify_level,
   };
 }
 
@@ -457,8 +490,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
-  async function saveNotificationMode(key: keyof NotificationPreferences, value: string) {
-    if (!isNotificationMode(value) || notifSaving()) return;
+  async function saveNotificationPreference(key: keyof NotificationPreferences, value: string) {
+    const valid = key === 'default_channel_notify_level' ? isNotifyLevel(value) : isNotificationMode(value);
+    if (!valid || notifSaving()) return;
     const previous = notifPrefs();
     if (previous[key] === value) return;
     setNotifPrefs({ ...previous, [key]: value });
@@ -771,29 +805,22 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 }
               >
                 <div class="sf-settings__grid sf-settings__grid--wide">
-                  <For
-                    each={
-                      [
-                        { key: 'desktop_mode', label: 'Desktop notifications', helper: 'Browser and desktop app.' },
-                        { key: 'mobile_mode', label: 'Mobile notifications', helper: 'Phone and tablet app.' },
-                      ] as const
-                    }
-                  >
-                    {(surface) => (
-                      <void-field label={surface.label} helper={surface.helper}>
+                  <For each={NOTIFICATION_FIELDS}>
+                    {(field) => (
+                      <void-field label={field.label} helper={field.helper}>
                         <void-select
                           size="sm"
-                          aria-label={surface.label}
-                          value={notifPrefs()[surface.key]}
+                          aria-label={field.label}
+                          value={notifPrefs()[field.key]}
                           ref={voidEvents('void-select', {
                             'void-change': (e) => {
-                              void saveNotificationMode(surface.key, e.detail.value);
+                              void saveNotificationPreference(field.key, e.detail.value);
                             },
                           })}
                         >
-                          <select value={notifPrefs()[surface.key]} disabled={notifSaving()}>
-                            <For each={NOTIFICATION_MODES}>
-                              {(mode) => <option value={mode.value}>{mode.label}</option>}
+                          <select value={notifPrefs()[field.key]} disabled={notifSaving()}>
+                            <For each={field.options}>
+                              {(option) => <option value={option.value}>{option.label}</option>}
                             </For>
                           </select>
                         </void-select>

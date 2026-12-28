@@ -95,7 +95,7 @@ func TestMessageNewNotify_MatchesSubscribe(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{
 				// The other surface must not matter.
-				DesktopMode: mode, MobileMode: domain.NotifyModeAll,
+				DesktopMode: mode, MobileMode: domain.NotifyModeAll, DefaultChannelNotifyLevel: domain.NotifyMentions,
 			}))
 			client := hubClient(t, hub, f.alice)
 			stream := dialNotif(t, srv, "?surface=desktop")
@@ -142,7 +142,8 @@ func TestMessageNewNotify_PerRecipient(t *testing.T) {
 	carol, err := store.UpsertIdentity("uuid-carol", "carol", "Carol", "user", "user")
 	require.NoError(t, err)
 	require.NoError(t, store.AddChannelMember(f.unstarred, carol.ID))
-	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all"}))
+	watchAll(t, store, f.unstarred, carol.ID)
+	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"}))
 
 	alice, alice2, bob, carolConn := hubClient(t, hub, f.alice), hubClient(t, hub, f.alice), hubClient(t, hub, f.bob), hubClient(t, hub, carol)
 
@@ -158,7 +159,7 @@ func TestMessageNewNotify_PerRecipient(t *testing.T) {
 	require.NoError(t, store.SetChannelStarred(f.unstarred, f.alice.ID, true))
 	starred := f.send(t, f.unstarred, "now starred", false, nil)
 	require.Equal(t, map[int64]string{starred: "passive"}, messageNotifies(t, alice))
-	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "none", MobileMode: "all"}))
+	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "none", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"}))
 	paused := f.send(t, f.unstarred, "hey @alice", true, nil)
 	require.Equal(t, map[int64]string{paused: "none"}, messageNotifies(t, alice))
 }

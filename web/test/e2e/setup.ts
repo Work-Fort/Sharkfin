@@ -59,6 +59,7 @@ async function seed(daemonAddr: string, adminToken: string, aliceToken: string) 
   for (const name of ['lounge', 'releases', 'random']) {
     await admin.request('channel_create', { name, public: true });
     await alice.request('channel_join', { channel: name });
+    for (const member of [admin, alice]) await member.request('channel_notify', { channel: name, level: 'all' });
   }
   await admin.request('channel_create', { name: 'design', public: true, parent: 'lounge' });
   await admin.request('send_message', { channel: 'lounge', body: 'Welcome @alice, see #releases and `code`.' });

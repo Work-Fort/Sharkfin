@@ -44,6 +44,7 @@ func newReactionWakeFixture(t *testing.T) *reactionWakeFixture {
 	require.NoError(t, err)
 	f.dev, err = store.CreateChannel("dev", true, []string{f.bot.ID, f.kaz.ID, f.peer.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, f.dev, f.bot.ID, f.kaz.ID, f.peer.ID)
 
 	rest := NewRESTHandler(store, hub, hub.bus)
 	mux := http.NewServeMux()

@@ -65,11 +65,11 @@ func TestSubChannelCreate_REST_DepthAndNotifySemantics(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, nestRec.Code)
 	require.Contains(t, nestRec.Body.String(), "2 levels")
 
-	// Creator defaults to 'all', invited non-creator defaults to 'mentions', and parent 'all' watcher (pm) is NOT subscribed.
+	// The creator and invited members default to 'mentions', and parent 'all' watcher (pm) is NOT subscribed.
 	isCreatorMember, creatorLvl, err := store.GetChannelNotifyLevel(created.Id, alice.ID)
 	require.NoError(t, err)
 	require.True(t, isCreatorMember)
-	require.Equal(t, domain.NotifyAll, creatorLvl)
+	require.Equal(t, domain.NotifyMentions, creatorLvl)
 
 	isBobMember, bobLvl, err := store.GetChannelNotifyLevel(created.Id, bob.ID)
 	require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestSubChannelCreate_REST_DepthAndNotifySemantics(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, isPmMember)
 
-	// Adding a subsequent member to a sub-channel also defaults to 'mentions'.
+	// Someone added later also defaults to 'mentions'.
 	require.NoError(t, store.AddChannelMember(created.Id, pm.ID))
 	isPmMember, pmLvl, err := store.GetChannelNotifyLevel(created.Id, pm.ID)
 	require.NoError(t, err)

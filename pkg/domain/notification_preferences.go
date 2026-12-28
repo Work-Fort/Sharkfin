@@ -41,24 +41,32 @@ func ValidNotificationMode(mode string) bool {
 	}
 }
 
-// NotificationPreferences are an identity's notification modes per surface.
+// NotificationPreferences are an identity's notification modes per surface, and
+// the notify level for channels it joins.
 type NotificationPreferences struct {
 	DesktopMode string
 	MobileMode  string
+	// DefaultChannelNotifyLevel is the notify level the identity's new channel
+	// memberships start with (all, mentions or none). DMs always start with all.
+	DefaultChannelNotifyLevel string
 }
 
 // DefaultNotificationPreferences are used when an identity stored none.
 func DefaultNotificationPreferences() NotificationPreferences {
-	return NotificationPreferences{DesktopMode: NotifyModeAll, MobileMode: NotifyModeStarredMentions}
+	return NotificationPreferences{DesktopMode: NotifyModeAll, MobileMode: NotifyModeStarredMentions, DefaultChannelNotifyLevel: NotifyMentions}
 }
 
-// Validate returns ErrInvalidNotificationMode unless both modes are valid.
+// Validate returns ErrInvalidNotificationMode unless both modes and the
+// default channel level are valid.
 func (p NotificationPreferences) Validate() error {
 	if !ValidNotificationMode(p.DesktopMode) {
 		return fmt.Errorf("%w: desktop_mode %q (want all, starred_mentions, mentions or none)", ErrInvalidNotificationMode, p.DesktopMode)
 	}
 	if !ValidNotificationMode(p.MobileMode) {
 		return fmt.Errorf("%w: mobile_mode %q (want all, starred_mentions, mentions or none)", ErrInvalidNotificationMode, p.MobileMode)
+	}
+	if !ValidNotifyLevel(p.DefaultChannelNotifyLevel) {
+		return fmt.Errorf("%w: default_channel_notify_level %q (want all, mentions or none)", ErrInvalidNotificationMode, p.DefaultChannelNotifyLevel)
 	}
 	return nil
 }
@@ -75,6 +83,7 @@ func (p NotificationPreferences) ModeFor(surface string) string {
 type NotificationPreferenceStore interface {
 	// GetNotificationPreferences returns the defaults when none are stored.
 	GetNotificationPreferences(identityID string) (NotificationPreferences, error)
-	// SetNotificationPreferences validates both modes and upserts them.
+	// SetNotificationPreferences validates prefs and upserts them. Existing
+	// channel memberships keep their level.
 	SetNotificationPreferences(identityID string, prefs NotificationPreferences) error
 }

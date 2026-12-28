@@ -96,7 +96,7 @@ func TestRESTGetChannelNoPolicy(t *testing.T) {
 	require.NotEmpty(t, ch.UUID)
 	require.True(t, ch.Public)
 	require.True(t, ch.Member)
-	require.Equal(t, "all", ch.NotifyLevel)
+	require.Equal(t, "mentions", ch.NotifyLevel)
 	require.True(t, ch.Starred)
 	require.NotNil(t, ch.Archived, "archived must always be emitted")
 	require.False(t, *ch.Archived)

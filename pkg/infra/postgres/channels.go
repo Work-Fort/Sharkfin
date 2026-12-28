@@ -14,6 +14,18 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
+// insertNewMember is the statement that makes identity $2 a member of channel $1.
+// The membership starts at the level the identity chose for new channels, or
+// at "mentions"; in a DM it is always "all".
+const insertNewMember = `
+	INSERT INTO channel_members (channel_id, identity_id, notify_level)
+	VALUES ($1, $2, CASE
+		WHEN (SELECT type FROM channels WHERE id = $1) = 'dm' THEN '` + domain.NotifyAll + `'
+		ELSE COALESCE(
+			(SELECT default_channel_notify_level FROM identity_notification_preferences WHERE identity_id = $2),
+			'` + domain.NotifyMentions + `')
+		END)`
+
 // CreateChannel creates a channel with the given members in a transaction.
 // channelType should be "channel" or "dm".
 func (s *Store) CreateChannel(name string, public bool, memberIDs []string, channelType string) (int64, error) {
@@ -42,10 +54,7 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 	}
 
 	for _, id := range memberIDs {
-		if _, err := tx.Exec(
-			"INSERT INTO channel_members (channel_id, identity_id) VALUES ($1, $2)",
-			chID, id,
-		); err != nil {
+		if _, err := tx.Exec(insertNewMember, chID, id); err != nil {
 			return 0, fmt.Errorf("insert member %s: %w", id, err)
 		}
 	}
@@ -56,8 +65,9 @@ func (s *Store) CreateChannel(name string, public bool, memberIDs []string, chan
 	return chID, nil
 }
 
-// CreateSubChannel creates a depth-2 sub-channel under parentID. Non-creator
-// members default to notify_level='mentions' and parent watchers are not auto-subscribed.
+// CreateSubChannel creates a depth-2 sub-channel under parentID. Members
+// start at the level they chose for new channels, and parent watchers are not
+// auto-subscribed.
 func (s *Store) CreateSubChannel(parentID int64, name string, displayName string, public bool, creatorID string, memberIDs []string) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -105,10 +115,7 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 	seen := make(map[string]bool)
 	if creatorID != "" {
 		seen[creatorID] = true
-		if _, err := tx.Exec(
-			"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
-			chID, creatorID, domain.NotifyAll,
-		); err != nil {
+		if _, err := tx.Exec(insertNewMember, chID, creatorID); err != nil {
 			return 0, fmt.Errorf("insert creator %s: %w", creatorID, err)
 		}
 	}
@@ -117,10 +124,7 @@ func (s *Store) CreateSubChannel(parentID int64, name string, displayName string
 			continue
 		}
 		seen[id] = true
-		if _, err := tx.Exec(
-			"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
-			chID, id, domain.NotifyMentions,
-		); err != nil {
+		if _, err := tx.Exec(insertNewMember, chID, id); err != nil {
 			return 0, fmt.Errorf("insert member %s: %w", id, err)
 		}
 	}
@@ -508,17 +512,10 @@ func (s *Store) ListAllChannelsWithMembership(identityID string) ([]domain.Chann
 	return channels, nil
 }
 
-// AddChannelMember adds an identity to a channel. Sub-channel members default to mentions-only.
+// AddChannelMember adds an identity to a channel, at the notify level it chose
+// for new channels.
 func (s *Store) AddChannelMember(channelID int64, identityID string) error {
-	level := domain.NotifyAll
-	var parentID sql.NullInt64
-	if err := s.db.QueryRow("SELECT parent_id FROM channels WHERE id = $1", channelID).Scan(&parentID); err == nil && parentID.Valid {
-		level = domain.NotifyMentions
-	}
-	_, err := s.db.Exec(
-		"INSERT INTO channel_members (channel_id, identity_id, notify_level) VALUES ($1, $2, $3)",
-		channelID, identityID, level,
-	)
+	_, err := s.db.Exec(insertNewMember, channelID, identityID)
 	if err != nil {
 		return fmt.Errorf("add member: %w", channelUseError(err))
 	}

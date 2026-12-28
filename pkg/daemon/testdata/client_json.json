@@ -1090,11 +1090,13 @@
  "NotificationModes": {
   "empty": {
    "desktop_mode": "",
-   "mobile_mode": ""
+   "mobile_mode": "",
+   "default_channel_notify_level": ""
   },
   "full": {
    "desktop_mode": "a \u003cb\u003e \u0026 c",
-   "mobile_mode": "a \u003cb\u003e \u0026 c"
+   "mobile_mode": "a \u003cb\u003e \u0026 c",
+   "default_channel_notify_level": "a \u003cb\u003e \u0026 c"
   }
  },
  "ReactionWakeModes": {

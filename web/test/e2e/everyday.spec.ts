@@ -301,6 +301,9 @@ for (const [where, mount] of Object.entries(mounts)) {
         await expect(message(page, body)).toBeVisible();
       };
 
+      // Where a channel starts, for someone who chose no other default.
+      await expect(setting).toHaveText('Mentions only');
+      await choose('All messages');
       await arrives(`plain, all ${stamp}`);
       await expect.poll(() => chimes(page)).toBe(1);
 

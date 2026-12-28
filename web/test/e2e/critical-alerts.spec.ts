@@ -77,6 +77,7 @@ for (const theme of ['dark', 'light'] as const) {
     const alice = await session(aliceToken);
     await admin.request('channel_create', { name: channel, public: true });
     await alice.request('channel_join', { channel });
+    await admin.request('channel_notify', { channel, level: 'all' });
     const stream = await subscribe(adminToken);
     try {
       await installScopeSounds(page);

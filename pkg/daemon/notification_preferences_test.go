@@ -53,7 +53,7 @@ func decodePrefs(t *testing.T, rec *httptest.ResponseRecorder) domain.Notificati
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var p sharkfinv1.NotificationModes
 	requireProtoAnswer(t, rec.Body.Bytes(), &p)
-	return domain.NotificationPreferences{DesktopMode: p.GetDesktopMode(), MobileMode: p.GetMobileMode()}
+	return domain.NotificationPreferences{DesktopMode: p.GetDesktopMode(), MobileMode: p.GetMobileMode(), DefaultChannelNotifyLevel: p.GetDefaultChannelNotifyLevel()}
 }
 
 func TestNotificationPreferencesREST(t *testing.T) {
@@ -76,25 +76,40 @@ func TestNotificationPreferencesREST(t *testing.T) {
 
 	// Full update.
 	got = decodePrefs(t, e.do(alice, http.MethodPut, `{"desktop_mode":"mentions","mobile_mode":"none"}`))
-	require.Equal(t, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none"}, got)
+	require.Equal(t, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none", DefaultChannelNotifyLevel: "mentions"}, got)
 	require.Equal(t, got, decodePrefs(t, e.do(alice, http.MethodGet, "")))
 
 	// Partial updates keep the other field.
 	got = decodePrefs(t, e.do(alice, http.MethodPut, `{"mobile_mode":"all"}`))
-	require.Equal(t, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "all"}, got)
+	require.Equal(t, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"}, got)
 	got = decodePrefs(t, e.do(alice, http.MethodPut, `{"desktop_mode":"starred_mentions","mobile_mode":""}`))
-	require.Equal(t, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all"}, got)
+	require.Equal(t, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"}, got)
 
 	// Partial update from defaults.
 	got = decodePrefs(t, e.do(admin, http.MethodPut, `{"mobile_mode":"mentions"}`))
-	require.Equal(t, domain.NotificationPreferences{DesktopMode: "all", MobileMode: "mentions"}, got)
+	require.Equal(t, domain.NotificationPreferences{DesktopMode: "all", MobileMode: "mentions", DefaultChannelNotifyLevel: "mentions"}, got)
 
 	// Invalid values and bodies.
 	require.Equal(t, http.StatusBadRequest, e.do(alice, http.MethodPut, `{"desktop_mode":"loud"}`).Code)
 	require.Equal(t, http.StatusBadRequest, e.do(alice, http.MethodPut, `{"mobile_mode":"ALL"}`).Code)
 	require.Equal(t, http.StatusBadRequest, e.do(alice, http.MethodPut, `not json`).Code)
-	require.Equal(t, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all"},
+	require.Equal(t, domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"},
 		decodePrefs(t, e.do(alice, http.MethodGet, "")))
+
+	// The level for new channels is updated the same way.
+	want := domain.NotificationPreferences{DesktopMode: "starred_mentions", MobileMode: "all", DefaultChannelNotifyLevel: "mentions"}
+	for _, level := range []string{"all", "none", "mentions", "all"} {
+		want.DefaultChannelNotifyLevel = level
+		require.Equal(t, want, decodePrefs(t, e.do(alice, http.MethodPut, `{"default_channel_notify_level":"`+level+`"}`)))
+		require.Equal(t, want, decodePrefs(t, e.do(alice, http.MethodGet, "")))
+	}
+	want.MobileMode = "none"
+	require.Equal(t, want, decodePrefs(t, e.do(alice, http.MethodPut, `{"mobile_mode":"none"}`)))
+	require.Equal(t, want, decodePrefs(t, e.do(alice, http.MethodPut, `{"default_channel_notify_level":""}`)))
+	for _, bad := range []string{"loud", "ALL", "starred_mentions"} {
+		require.Equal(t, http.StatusBadRequest, e.do(alice, http.MethodPut, `{"default_channel_notify_level":"`+bad+`"}`).Code, bad)
+	}
+	require.Equal(t, want, decodePrefs(t, e.do(alice, http.MethodGet, "")))
 }
 
 // --- /notifications/subscribe filtering ---
@@ -118,9 +133,11 @@ func newNotifModeFixture(t *testing.T, store domain.Store, hub *Hub) *notifModeF
 	f := &notifModeFixture{store: store, hub: hub, alice: alice, bob: bob}
 	f.starred, err = store.CreateChannel("fav", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, f.starred, alice.ID, bob.ID)
 	require.NoError(t, store.SetChannelStarred(f.starred, alice.ID, true))
 	f.unstarred, err = store.CreateChannel("noise", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, f.unstarred, alice.ID, bob.ID)
 	f.mutedStarred, err = store.CreateChannel("muted-fav", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
 	require.NoError(t, store.SetChannelStarred(f.mutedStarred, alice.ID, true))
@@ -281,7 +298,7 @@ func TestNotificationSubscribe_MentionsAndNoneModes(t *testing.T) {
 	f := newNotifModeFixture(t, store, hub)
 	srv := notifServer(t, wh, nil)
 
-	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none"}))
+	require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none", DefaultChannelNotifyLevel: "mentions"}))
 
 	conn := dialNotif(t, srv, "?surface=desktop")
 	_, _, _, dm, mention, alert := f.sendAll(t)
