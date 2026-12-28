@@ -156,6 +156,7 @@ var serviceCalls = map[string]protoCall{
 	"PUT /api/v1/me/reaction-wakes":                          {&sharkfinv1.SetReactionWakeModeRequest{}, &sharkfinv1.ReactionWakeModes{}},
 	"GET /api/v1/handles":                                    {nil, &sharkfinv1.Handle{}}, // a bare array of them
 	"GET /api/v1/handles/{slug}":                             {nil, &sharkfinv1.Handle{}},
+	"DELETE /api/v1/handles/{slug}":                          {},
 	"POST /api/v1/handles/{slug}/claim":                      {nil, &sharkfinv1.HandleHolderChange{}},
 	"POST /api/v1/handles/{slug}/release":                    {nil, &sharkfinv1.HandleHolderChange{}},
 	"GET /api/v1/agent-holds":                                {nil, &flowv1.ActiveHoldResponse{}},

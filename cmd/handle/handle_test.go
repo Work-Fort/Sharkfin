@@ -40,6 +40,10 @@ func TestHandleClaimReleaseWhoList(t *testing.T) {
 			_, _ = w.Write([]byte(`{"slug":"sharkfin","previous_holder":"agent-sharkfin-claude","changed":true}`))
 		case "POST /api/v1/handles/flow/claim":
 			http.Error(w, "not allowed to claim this handle", http.StatusForbidden)
+		case "DELETE /api/v1/handles/old":
+			w.WriteHeader(http.StatusNoContent)
+		case "DELETE /api/v1/handles/sharkfin":
+			http.Error(w, "handle is held", http.StatusConflict)
 		case "GET /api/v1/handles/sharkfin":
 			_, _ = w.Write([]byte(`{"slug":"sharkfin","mode":"exclusive","holder":"agent-sharkfin-claude","holder_online":true}`))
 		case "GET /api/v1/handles?all=true":
@@ -85,5 +89,17 @@ func TestHandleClaimReleaseWhoList(t *testing.T) {
 	require.ErrorContains(t, err, "403")
 	require.ErrorContains(t, err, "not allowed to claim this handle")
 
-	require.Len(t, calls, 6)
+	out, err = runCLI(t, "handle", "delete", "@old", "--credentials-file", cred)
+	require.NoError(t, err)
+	require.Equal(t, "deleted @old\n", out)
+
+	out, err = runCLI(t, "handle", "delete", "old", "--credentials-file", cred, "--format", "json")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"slug":"old","deleted":true}`, out)
+
+	_, err = runCLI(t, "handle", "delete", "sharkfin", "--credentials-file", cred)
+	require.ErrorContains(t, err, "409")
+	require.ErrorContains(t, err, "handle is held")
+
+	require.Len(t, calls, 9)
 }

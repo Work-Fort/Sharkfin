@@ -229,7 +229,7 @@ A withdrawn question never sends `a2ui.responded`. The same webhooks (except tho
 |---|---|---|
 | New message | `message.new`, flat | `message.posted` (`MessagePosted`) |
 | Question answered | `a2ui.responded`, flat | `a2ui.responded` (`A2UIResponded`) |
-| Role handle claimed, released or failed over | not sent | `handle.changed` (`HandleChanged`), only if the webhook's owner may see the users it names |
+| Role handle claimed, released, failed over or deleted | not sent | `handle.changed` (`HandleChanged`), only if the webhook's owner may see the users it names |
 | Question withdrawn | `a2ui.withdrawn`, flat | the same flat body |
 
 The answer above as a `proto` body (`a2ui_surfaces`, the question's card, is left out here):
@@ -427,6 +427,7 @@ Role handles are claimable `@`-names such as `@sharkfin`. Each one is held by wh
 
 - **Exclusive vs broadcast:** Handles are mention groups with `mode: "exclusive"` (one holder, set with `claim` / `release`). Existing mention groups are `mode: "broadcast"` and notify every member.
 - **Claim/release:** `sharkfin handle claim|release|who|list`, `POST /api/v1/handles/{slug}/claim|release`, `GET /api/v1/handles[/{slug}]`, WS `handle_claim` / `handle_release` / `handle_list`, and MCP `handle_claim` / `handle_release` / `handle_list`. Re-claiming a handle you already hold is a silent no-op. Handoffs to a different holder are announced by `sharkfin-bot` in the public channel named like the handle. Releases are silent, and so is a release-then-reclaim by the same identity (runner restarts).
+- **Delete:** `sharkfin handle delete <handle>`, `DELETE /api/v1/handles/{slug}` (`204`) or `DeleteHandle` in the Go client removes a handle that nobody holds, for example because its name is now a username. Only admins may (`403`), and only super admins if a policy `handles` rule other than `"*"` matches the handle. A handle that is held, a broadcast mention group, and the handle of a Hive team or project are refused with `409`. Clients and webhooks get a `handle.changed` event without a holder; the webhook's `action` is `delete`.
 - **Who may claim:** By default, `agent-<handle>-*` identities (plus admins). Override per handle in the policy:
 
   ```hujson

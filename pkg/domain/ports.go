@@ -312,6 +312,11 @@ type MentionGroupStore interface {
 	// releases it when identityID is "". It changes nothing and returns false
 	// if the handle was claimed, released or reassigned since claimSeq was read.
 	ReassignHandle(groupID, claimSeq int64, identityID string) (bool, error)
+	// DeleteUnheldHandle deletes an exclusive handle that nobody holds and
+	// returns its last holder's username ("" if never held). It returns
+	// ErrHandleNotFound, ErrMentionGroupNotExclusive or ErrHandleHeld, deleting
+	// nothing. A concurrent claim either prevents it or creates the handle anew.
+	DeleteUnheldHandle(slug string) (lastHolder string, err error)
 	DeleteMentionGroup(id int64) error
 	GetMentionGroup(slug string) (*MentionGroup, error)
 	ListMentionGroups() ([]MentionGroup, error)

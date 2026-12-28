@@ -22,6 +22,10 @@ var (
 	ErrNotChannelMember = errors.New("not a member of this channel")
 	// ErrMentionGroupNotExclusive is returned when claim/release targets a broadcast mention group.
 	ErrMentionGroupNotExclusive = errors.New("mention group is not a claimable (exclusive) handle")
+	// ErrHandleNotFound is returned when deleting a handle that does not exist.
+	ErrHandleNotFound = errors.New("handle not found")
+	// ErrHandleHeld is returned when deleting a handle that somebody holds.
+	ErrHandleHeld = errors.New("handle is held: its holder or an admin must release it first")
 	// ErrIdentityConflict is returned when a sign-in names a username that
 	// belongs to an identity it may not use.
 	ErrIdentityConflict = errors.New("username is already in use by another account")

@@ -747,6 +747,9 @@ func (h *Hub) BroadcastHandleChanged(in handleChangedInput) {
 	change := in.Change
 	data := marshalEvent(domain.EventHandleChanged, change.proto())
 	names := slices.DeleteFunc([]string{change.Holder, change.PreviousHolder}, func(n string) bool { return n == "" })
+	if actor := in.Actor.GetUsername(); len(names) == 0 && actor != "" {
+		names = []string{actor} // deleted without ever having had a holder
+	}
 	h.broadcastAbout(data, "", names...)
 	if h.bus != nil {
 		h.bus.Publish(domain.Event{Type: domain.EventHandleChanged, Payload: in})
