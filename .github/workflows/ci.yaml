@@ -115,7 +115,11 @@ jobs:
 
   web-e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit]
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -130,17 +134,18 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-webkit-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ matrix.project }}-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
       # Usually under a minute; a slow package mirror once made it take 50.
-      - run: pnpm --dir web exec playwright install --with-deps chromium webkit
+      - run: pnpm --dir web exec playwright install --with-deps ${{ matrix.project }}
         timeout-minutes: 15
-      # playwright.config.ts stops a hung run after 55 minutes, before this limit and the job's.
-      - run: pnpm --filter @workfort/sharkfin-ui test:e2e
-        timeout-minutes: 60
+      # playwright.config.ts stops a hung run after 45 minutes, before this limit and the job's.
+      # No "--" before --project: pnpm would pass it on, and Playwright would then ignore the option.
+      - run: pnpm --filter @workfort/sharkfin-ui test:e2e --project=${{ matrix.project }}
+        timeout-minutes: 50
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-e2e-results
+          name: web-e2e-results-${{ matrix.project }}
           path: web/test-results/
           if-no-files-found: ignore
 

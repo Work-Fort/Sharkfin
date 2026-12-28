@@ -21,8 +21,9 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   workers: 1,
   // Below the time limits of the web-e2e step and job in ci.yaml, so a hung run still reports and
-  // uploads its results. A normal run takes 35 to 40 minutes.
-  globalTimeout: process.env.CI ? 55 * 60_000 : undefined,
+  // uploads its results. CI runs each project in a job of its own: normally about
+  // 20 minutes for chromium and 25 to 31 for webkit.
+  globalTimeout: process.env.CI ? 45 * 60_000 : undefined,
   // 'list' logs each test as it ends, which shows where a hung run stopped.
   reporter: process.env.CI ? [['list'], ['github']] : 'html',
   use: {
