@@ -323,7 +323,7 @@ func canWriteChannel(store domain.Store, polRel *policy.Reloader, caller auth.Id
 	if !checkPolicyChannelAccess(polRel, caller, ch.UUID, ch.Name, ch.Access(), "write") {
 		return http.StatusForbidden, errors.New("forbidden by policy")
 	}
-	if status, err := requireWriteMembership(store, ch, identityID); err != nil {
+	if status, err := requireWriteMembership(store, polRel, caller, ch, identityID); err != nil {
 		return status, err
 	}
 	if ch.IsArchived() {

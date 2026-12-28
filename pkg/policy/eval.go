@@ -274,7 +274,8 @@ func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []
 			}
 		}
 	}
-	if len(out) == 0 && (to != "" || (p.DMs == nil && p.hasOwnGrant(s.Person))) {
+	// The default, which includes being teammates, isn't there for strict senders.
+	if len(out) == 0 && !p.IsStrictSender(s.Person) && (to != "" || (p.DMs == nil && p.hasOwnGrant(s.Person))) {
 		out = append(out, ruleSource(ruleIDDefault, s.Username, c, nil))
 	}
 	return out

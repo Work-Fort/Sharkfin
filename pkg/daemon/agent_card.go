@@ -113,12 +113,20 @@ func writeCardError(w http.ResponseWriter, err error) {
 
 // applyCardFor stores who may act on the card sent in metadata. Names are
 // usernames, with an optional leading "@"; none means anyone who can post. Users
-// the sender v may neither see nor message are unknown to it.
+// the sender v may neither see nor ask are unknown to it. The policy must let
+// the sender ask every one of them, or send cards for anyone; otherwise the
+// error is an errAskDenied.
 func applyCardFor(store domain.Store, v *directoryView, metadata *string, names []string) (*string, error) {
+	_, isCard := metadataCard(metadata)
 	if len(names) == 0 {
+		if isCard {
+			if err := checkCardTargets(store, v.pol, v.caller, nil); err != nil {
+				return nil, err
+			}
+		}
 		return metadata, nil
 	}
-	if _, ok := metadataCard(metadata); !ok {
+	if !isCard {
 		return nil, errors.New("for needs a2ui: it limits who may act on a card")
 	}
 	var list []string
@@ -133,13 +141,16 @@ func applyCardFor(store domain.Store, v *directoryView, metadata *string, names 
 			list = append(list, n)
 			// A typo would make a card nobody can act on.
 			i, err := store.GetIdentityByUsername(n)
-			if err != nil || (v.limited() && !v.sees(*i) && !v.pol.CanMessage(v.caller, targetPerson(*i))) {
+			if err != nil || (v.limited() && !v.sees(*i) && !v.pol.CanAsk(v.caller, targetPerson(*i))) {
 				return nil, fmt.Errorf("for: unknown user %q", n)
 			}
 		}
 	}
 	if len(list) > 50 {
 		return nil, errors.New("for: at most 50 names")
+	}
+	if err := checkCardTargets(store, v.pol, v.caller, list); err != nil {
+		return nil, err
 	}
 	obj := map[string]json.RawMessage{}
 	if metadata != nil {

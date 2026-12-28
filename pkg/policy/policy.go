@@ -31,7 +31,11 @@ type Policy struct {
 	Wake         *WakeRule          `json:"wake,omitempty"`
 	Prompts      *PromptRule        `json:"prompts,omitempty"`
 	DMs          []DMRule           `json:"dms,omitempty"`
-	Directory    *DirectoryRule     `json:"directory,omitempty"`
+	// StrictSenders names who needs an explicit rule for every direct message
+	// (dms) and question card (prompts.ask, prompts.untargeted). See
+	// IsStrictSender. nil means there is no such section, [] that it is empty.
+	StrictSenders []string       `json:"strict_senders,omitempty"`
+	Directory     *DirectoryRule `json:"directory,omitempty"`
 	// Rules and Tests are those of the shared contract (workfort.policy.v1).
 	// Rules decide only once a super admin activated them.
 	Rules []Rule          `json:"sharkfin,omitempty"`
@@ -83,8 +87,12 @@ func (p *Policy) TeamRefs() []string {
 		lists = append(lists, p.Wake.Subscribers, p.Wake.Callers, p.Wake.Targets)
 	}
 	if p.Prompts != nil {
-		lists = append(lists, p.Prompts.Resolvers)
+		lists = append(lists, p.Prompts.Resolvers, p.Prompts.Untargeted)
+		for _, r := range p.Prompts.Ask {
+			lists = append(lists, r.From, r.To)
+		}
 	}
+	lists = append(lists, p.StrictSenders)
 	for _, r := range p.DMs {
 		lists = append(lists, r.From, r.To)
 	}
@@ -123,7 +131,10 @@ type PublicChannelRule struct {
 	Write []string `json:"write,omitempty"`
 }
 
-const keyPublicAlways = "public_channels_always"
+const (
+	keyPublicAlways  = "public_channels_always"
+	keyStrictSenders = "strict_senders"
+)
 
 // list returns the principals for "read" or "write", none for other actions.
 func (r *PublicChannelRule) list(action string) []string {
@@ -295,6 +306,12 @@ func parseDocument(data []byte) (*Policy, error) {
 		dDec.DisallowUnknownFields()
 		if err := dDec.Decode(&p.DMs); err != nil {
 			return nil, fmt.Errorf("decode policy dms: %w", err)
+		}
+	}
+
+	if raw, ok := top[keyStrictSenders]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if err := json.Unmarshal(raw, &p.StrictSenders); err != nil {
+			return nil, fmt.Errorf("decode policy %s: %w", keyStrictSenders, err)
 		}
 	}
 

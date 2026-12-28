@@ -15,6 +15,8 @@ const (
 	actionWakeTrigger   = "wake_trigger"
 	actionResolvePrompt = "resolve_prompt"
 	actionDM            = "dm"
+	actionAsk           = "ask"
+	actionAskUntargeted = "ask_untargeted"
 	actionDirectory     = "directory"
 )
 
@@ -38,8 +40,8 @@ type TestCase struct {
 	ChannelUUID string   `json:"channel_uuid,omitempty"`
 	Channel     string   `json:"channel"`
 	Public      bool     `json:"public,omitempty"`
-	Action      string   `json:"action"` // read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory
-	// Target is the username the caller messages (action dm only).
+	Action      string   `json:"action"` // read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm, ask, ask_untargeted or directory
+	// Target is the username the caller messages or names in a card (actions dm and ask only).
 	Target string `json:"target,omitempty"`
 	Expect string `json:"expect"` // "allow" or "deny"
 }
@@ -73,13 +75,13 @@ func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestR
 	results := make([]TestResult, 0, len(suite.Tests))
 	for i, tc := range suite.Tests {
 		switch tc.Action {
-		case "read", "write", "share", "manage", actionWakeSubscribe, actionWakeTrigger, actionResolvePrompt, actionDirectory:
-		case actionDM:
+		case "read", "write", "share", "manage", actionWakeSubscribe, actionWakeTrigger, actionResolvePrompt, actionDirectory, actionAskUntargeted:
+		case actionDM, actionAsk:
 			if tc.Target == "" {
-				return nil, fmt.Errorf("test %d (%q): action dm needs a target", i, tc.Name)
+				return nil, fmt.Errorf("test %d (%q): action %s needs a target", i, tc.Name, tc.Action)
 			}
 		default:
-			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm or directory)", i, tc.Name, tc.Action)
+			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm, ask, ask_untargeted or directory)", i, tc.Name, tc.Action)
 		}
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)
@@ -99,6 +101,10 @@ func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestR
 			allowed = pol.CanResolvePrompt(caller)
 		case actionDM:
 			allowed = pol.CanMessage(caller, Person{Username: tc.Target})
+		case actionAsk:
+			allowed = pol.CanAsk(caller, Person{Username: tc.Target})
+		case actionAskUntargeted:
+			allowed = pol.CanAskUntargeted(caller)
 		case actionDirectory:
 			allowed = pol.CanReadDirectory(caller)
 		default:

@@ -160,6 +160,17 @@ func (c *delegatedCheck) carries(p *Policy, who string) string {
 			return "it holds the protected capability " + capability
 		}
 	}
+	if slices.Contains(p.StrictSenders, who) {
+		return fmt.Sprintf("%q names it", keyStrictSenders)
+	}
+	if p.Prompts != nil {
+		if slices.Contains(p.Prompts.Untargeted, who) {
+			return "prompts.untargeted names it"
+		}
+		if slices.ContainsFunc(p.Prompts.Ask, func(r DMRule) bool { return slices.Contains(r.From, who) || slices.Contains(r.To, who) }) {
+			return "prompts.ask names it"
+		}
+	}
 	if slices.Contains(slices.Concat(p.PublicAlways.list("read"), p.PublicAlways.list("write")), who) {
 		return fmt.Sprintf("it has access to every public channel through %q", keyPublicAlways)
 	}
@@ -393,7 +404,7 @@ func (c *delegatedCheck) autocomplete() error {
 }
 
 // checkOtherKeys refuses changes to every key the checks above don't cover:
-// public_channels, public_channels_always, directory, prompts, wake, and those of other services.
+// public_channels, public_channels_always, directory, prompts, strict_senders, wake, and those of other services.
 func checkOtherKeys(beforeRaw, afterRaw []byte) error {
 	read := func(raw []byte) (map[string]any, error) {
 		out := map[string]any{}

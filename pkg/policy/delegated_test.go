@@ -90,6 +90,9 @@ func TestCheckDelegated(t *testing.T) {
 		{"wildcard dm", `"to": ["bob"]`, `"to": ["*"]`, "everyone"},
 		{"public_channels", `"other"`, `"public_channels": {"read": ["*"], "write": []}, "other"`, "public_channels"},
 		{"directory", `"other"`, `"directory": {"read": ["*"]}, "other"`, "directory"},
+		{"strict_senders", `"other"`, `"strict_senders": [], "other"`, "strict_senders"},
+		{"prompts.ask", `"other"`, `"prompts": {"ask": [{"from": ["bob"], "to": ["ann"]}]}, "other"`, "prompts"},
+		{"prompts.untargeted", `"other"`, `"prompts": {"untargeted": ["bob"]}, "other"`, "prompts"},
 		{"prompts", `"other"`, `"prompts": {"resolvers": ["bob"]}, "other"`, "prompts"},
 		{"another service's key", `{"x": 1}`, `{"x": 2}`, "other"},
 		{"ordinary rule", `"principals": ["type:user"]`, `"principals": ["type:user", "bob"]`, "super_admin"},
@@ -216,4 +219,27 @@ func TestApplySharedKeepsCommentsAndOtherKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, dropped)
 	require.NotContains(t, string(out), "general")
+}
+
+// Membership of a group that the card and strict sender rules name is as
+// protected as the rules.
+func TestCheckDelegated_StrictGroups(t *testing.T) {
+	for name, section := range map[string]string{
+		"strict_senders":     `"strict_senders": ["group:devs"]`,
+		"prompts.ask from":   `"prompts": {"ask": [{"from": ["group:devs"], "to": ["bob"]}]}`,
+		"prompts.ask to":     `"prompts": {"ask": [{"from": ["bob"], "to": ["group:devs"]}]}`,
+		"prompts.untargeted": `"prompts": {"untargeted": ["group:devs"]}`,
+	} {
+		base := strings.Replace(delegatedBase, `"other"`, section+`, "other"`, 1)
+		before, err := Parse([]byte(base))
+		require.NoError(t, err)
+		for _, members := range []string{`[]`, `["ann", "bob"]`} {
+			raw := strings.Replace(base, `"devs": ["ann"]`, `"devs": `+members, 1)
+			after, err := Parse([]byte(raw))
+			require.NoError(t, err)
+			err = CheckDelegated(before, []byte(base), after, []byte(raw), delegatedCtx())
+			require.ErrorContains(t, err, "only super_admin can modify groups.devs", "%s %s", name, members)
+			require.ErrorContains(t, err, strings.Fields(name)[0])
+		}
+	}
 }

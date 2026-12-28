@@ -7,18 +7,30 @@ import (
 )
 
 // PromptRule controls who may resolve (lock) open questions asked by other
-// identities via the a2ui-resolve API.
+// identities via the a2ui-resolve API, and who may send question and A2UI cards.
 //
-// Resolvers entries are exact subjects or usernames, a single trailing-"*"
-// username prefix, "group:<name>" or "team:<slug>"; a bare "*" and
-// "type:<kind>" are not allowed.
+// Resolvers and Untargeted entries are exact subjects or usernames, a single
+// trailing-"*" username prefix, "group:<name>" or "team:<slug>"; a bare "*" and
+// "type:<kind>" are not allowed. In each list nil means that it is missing and
+// [] that it is empty.
 type PromptRule struct {
 	Resolvers []string `json:"resolvers,omitempty"`
+	// Ask lets the From principals name the To principals in a card's "for".
+	Ask []DMRule `json:"ask,omitempty"`
+	// Untargeted names the strict senders that may send cards without "for".
+	Untargeted []string `json:"untargeted,omitempty"`
 }
 
 func (r *PromptRule) validate() error {
-	for i, entry := range r.Resolvers {
-		where := fmt.Sprintf("prompts.resolvers entry %d", i)
+	if err := checkNamedPrincipals("prompts.resolvers", r.Resolvers); err != nil {
+		return err
+	}
+	return checkNamedPrincipals("prompts.untargeted", r.Untargeted)
+}
+
+func checkNamedPrincipals(list string, entries []string) error {
+	for i, entry := range entries {
+		where := fmt.Sprintf("%s entry %d", list, i)
 		if strings.TrimSpace(entry) == "" {
 			return fmt.Errorf("%s: must not be empty", where)
 		}
@@ -29,7 +41,7 @@ func (r *PromptRule) validate() error {
 			return fmt.Errorf("%s: bare \"*\" is not allowed; name principals explicitly", where)
 		}
 		if strings.HasPrefix(entry, typePrefix) {
-			return fmt.Errorf("%s (%q): type:<kind> is not allowed in prompts.resolvers", where, entry)
+			return fmt.Errorf("%s (%q): type:<kind> is not allowed in %s", where, entry, list)
 		}
 		if err := checkTeamEntry(where, entry); err != nil {
 			return err
@@ -69,4 +81,28 @@ func (p *Policy) CanResolvePrompt(caller Person) bool {
 		return false
 	}
 	return p.matchesPrincipal(p.Prompts.Resolvers, caller, p.protectedGroups(caller))
+}
+
+// CanAsk reports whether from may name to in the "for" of a question or A2UI
+// card. Strict senders need a prompts.ask rule: neither a shared team nor a dms
+// rule is enough. The others may ask whomever they may message, and whom a
+// prompts.ask rule adds.
+func (p *Policy) CanAsk(from, to Person) bool {
+	if p == nil || p.IsSuperAdmin(from) {
+		return true
+	}
+	if p.Prompts != nil && p.matchesDirection(p.Prompts.Ask, from, to) {
+		return true
+	}
+	return !p.IsStrictSender(from) && p.CanMessage(from, to)
+}
+
+// CanAskUntargeted reports whether from may send a question or A2UI card that
+// names nobody in "for", so that anyone may answer. Only strict senders need
+// prompts.untargeted for it.
+func (p *Policy) CanAskUntargeted(from Person) bool {
+	if !p.IsStrictSender(from) {
+		return true
+	}
+	return p.Prompts != nil && p.matchesPrincipal(p.Prompts.Untargeted, from, p.ordinaryGroups(from))
 }

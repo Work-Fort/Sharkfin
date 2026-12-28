@@ -87,6 +87,25 @@ func (p *Policy) Shared() (*policyv1.Policy, error) {
 	if p.Wake != nil && len(p.Wake.Targets) > 0 {
 		settings["wake"] = map[string]any{"targets": p.Wake.Targets}
 	}
+	// The omitempty of the types would turn an empty list into a missing one.
+	if p.StrictSenders != nil {
+		settings[keyStrictSenders] = p.StrictSenders
+	}
+	if r := p.Prompts; r != nil {
+		prompts := map[string]any{}
+		if r.Resolvers != nil {
+			prompts["resolvers"] = r.Resolvers
+		}
+		if r.Ask != nil {
+			prompts["ask"] = r.Ask
+		}
+		if r.Untargeted != nil {
+			prompts["untargeted"] = r.Untargeted
+		}
+		if len(prompts) > 0 {
+			settings[sectionPrompts] = prompts
+		}
+	}
 	if len(settings) > 0 {
 		raw, err := json.Marshal(settings)
 		if err != nil {
