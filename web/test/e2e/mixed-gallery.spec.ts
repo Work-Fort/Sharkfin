@@ -134,7 +134,7 @@ test.describe('mixed gallery', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the bar and the buttons stay in place while browsing, on a wide and a narrow window', async ({ page }) => {
+  test('the bar and the buttons stay in place while browsing, on a wide, a narrow and a short window', async ({ page }) => {
     const { channel, files } = await postMixed(page);
     const msg = await openChannel(page, channel);
     const box = lightbox(page);
@@ -148,7 +148,7 @@ test.describe('mixed gallery', () => {
           }),
         controls,
       );
-    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport);
       await msg.getByRole('button', { name: `View image: ${files[0]!.name}` }).click();
       await expectShown(page, files[0]!, 1);
@@ -157,7 +157,7 @@ test.describe('mixed gallery', () => {
         if (i === 0) continue;
         await box.getByRole('button', { name: 'Next' }).click();
         await expectShown(page, file, i + 1);
-        expect(await where(), `${file.name} at ${viewport.width}px`).toEqual(first);
+        expect(await where(), `${file.name} at ${viewport.width}x${viewport.height}`).toEqual(first);
       }
       await page.keyboard.press('Escape');
       await expect(lightbox(page)).toHaveCount(0);

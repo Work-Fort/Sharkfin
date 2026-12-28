@@ -93,7 +93,7 @@ test('a phone on its side gives the picture most of its height too', async ({ pa
   await imageLoaded(large(page));
   await settled(page);
   expect((await box(large(page))).height).toBeGreaterThan(PHONE.width * 0.6);
-  await inside(page, button(page, 'Approve'), 'Approve');
+  for (const name of ['Zoom out', 'Fit to window', 'Zoom in', 'Approve']) await inside(page, button(page, name), name);
   await shot(page, 'landscape');
 });
 

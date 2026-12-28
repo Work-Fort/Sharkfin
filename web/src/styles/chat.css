@@ -1213,11 +1213,6 @@ void-image > :is(void-image-header, void-image-caption) {
   padding-block: var(--void-space-1);
   text-align: center;
 }
-/* Only pictures have zoom buttons: before the count, they leave it where it is while a gallery with documents or videos is
-   browsed. The count is not read out or focused, so the order for the keyboard and screen readers is the same. */
-.void-lightbox-viewer-bar > :is(.void-lightbox-viewer-count, .void-lightbox-viewer-download, .void-lightbox-viewer-close) {
-  order: 1;
-}
 /* The viewer lets a caption take 30% of the window and then scrolls it, which would hide the buttons under a long note. */
 .void-lightbox-viewer-caption:has(.sf-gallery-note) {
   max-block-size: 45svh;
@@ -1310,6 +1305,11 @@ void-image > :is(void-image-header, void-image-caption) {
   .void-lightbox-viewer-body,
   .void-lightbox-viewer-body:has(~ .void-lightbox-viewer-next) {
     padding: var(--void-space-2) 0;
+  }
+  /* No line kept free for the zoom buttons: on its side a phone has no height to spare. They float at the corner, over a
+     very wide picture as Previous and Next do. Upright they are at the bottom anyway. */
+  .void-lightbox-viewer-zoom ~ .void-lightbox-viewer-body::before {
+    min-block-size: 0;
   }
   .void-lightbox-viewer-stage > img {
     border-radius: 0;
