@@ -415,6 +415,13 @@ type MessageBucket struct {
 	Count      int64
 }
 
+// SenderCounts is how many different accounts sent messages. Service accounts
+// are in neither count.
+type SenderCounts struct {
+	People int64 // external ones too
+	Agents int64
+}
+
 // ChannelAlias maps a former (or admin-seeded) channel name to a live channel.
 type ChannelAlias struct {
 	Alias       string
