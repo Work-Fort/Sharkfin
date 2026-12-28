@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package media
+package s3media
 
 import (
 	"bytes"
@@ -20,6 +20,7 @@ import (
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
 	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
 const testBucket = "media-test"
@@ -64,7 +65,7 @@ func TestS3StoreGofakes3(t *testing.T) {
 	if st.Backend() != "s3" {
 		t.Fatalf("Backend() = %q", st.Backend())
 	}
-	key := "media/2026/12/" + NewAttachmentID()
+	key := "media/2026/12/" + media.NewAttachmentID()
 	data := []byte("0123456789abcdefghij")
 	if err := st.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "image/png"); err != nil {
 		t.Fatal(err)
@@ -106,13 +107,13 @@ func TestS3StoreGofakes3(t *testing.T) {
 	})
 
 	t.Run("not found", func(t *testing.T) {
-		if _, err := st.Get(ctx, "media/missing", "", ""); !errors.Is(err, ErrNotFound) {
+		if _, err := st.Get(ctx, "media/missing", "", ""); !errors.Is(err, media.ErrNotFound) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
 	})
 
 	t.Run("presign", func(t *testing.T) {
-		cd := ContentDisposition("attachment", "résumé.png")
+		cd := media.ContentDisposition("attachment", "résumé.png")
 		u, err := st.Presign(ctx, key, 5*time.Minute, "image/png", cd)
 		if err != nil {
 			t.Fatal(err)
@@ -148,7 +149,7 @@ func TestS3StoreGofakes3(t *testing.T) {
 		if err := st.Delete(ctx, key); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.Get(ctx, key, "", ""); !errors.Is(err, ErrNotFound) {
+		if _, err := st.Get(ctx, key, "", ""); !errors.Is(err, media.ErrNotFound) {
 			t.Fatalf("after delete err = %v", err)
 		}
 		if err := st.Delete(ctx, key); err != nil {
@@ -207,7 +208,7 @@ func TestS3StoreConditionalStatus(t *testing.T) {
 		{name: "304", key: "k", inm: etag, wantStatus: 304, wantETag: etag},
 		{name: "304 stale etag gives 200", key: "k", inm: `"other"`, wantStatus: 200, wantETag: etag, wantBody: true},
 		{name: "416", key: "k", rng: "bytes=100-", wantStatus: 416, wantRange: "bytes */10"},
-		{name: "404", key: "missing", wantErr: ErrNotFound},
+		{name: "404", key: "missing", wantErr: media.ErrNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

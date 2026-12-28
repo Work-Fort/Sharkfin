@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3media"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
@@ -86,7 +87,7 @@ func TestBuildMediaConfig(t *testing.T) {
 		"media-s3-endpoint": "http://127.0.0.1:9", "media-s3-path-style": "false",
 	}), state)
 	require.NoError(t, err)
-	_, ok = cfg.Store.(*media.S3Store)
+	_, ok = cfg.Store.(*s3media.S3Store)
 	require.True(t, ok)
 
 	_, err = buildMediaConfig(mediaViper(map[string]string{
@@ -102,6 +103,6 @@ func TestBuildMediaConfig(t *testing.T) {
 	}), state)
 	require.NoError(t, err)
 	require.True(t, cfg.S3Proxy)
-	_, ok = cfg.Store.(*media.S3Store)
+	_, ok = cfg.Store.(*s3media.S3Store)
 	require.True(t, ok)
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package media
+// Package s3media stores attachments in an S3-compatible bucket. It implements
+// the ports of pkg/media, which stays free of the AWS SDK.
+package s3media
 
 import (
 	"context"
@@ -18,6 +20,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
+	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
 // S3Config configures an S3Store. Prefix (no leading slash) is joined to
@@ -36,9 +39,9 @@ type S3Store struct {
 }
 
 var (
-	_ Store       = (*S3Store)(nil)
-	_ RangeGetter = (*S3Store)(nil)
-	_ Presigner   = (*S3Store)(nil)
+	_ media.Store       = (*S3Store)(nil)
+	_ media.RangeGetter = (*S3Store)(nil)
+	_ media.Presigner   = (*S3Store)(nil)
 )
 
 // NewS3Store validates cfg and builds a client via s3util.
@@ -71,7 +74,7 @@ func (s *S3Store) Backend() string { return "s3" }
 
 func (s *S3Store) key(key string) (string, error) {
 	if key == "" || strings.HasPrefix(key, "/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
-		return "", fmt.Errorf("%w: %q", ErrInvalidKey, key)
+		return "", fmt.Errorf("%w: %q", media.ErrInvalidKey, key)
 	}
 	if s.prefix == "" {
 		return key, nil
@@ -107,7 +110,7 @@ func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64, 
 // ifNoneMatch are the raw incoming header values ("" if absent). The S3
 // response is mapped to HTTP 200, 206, 304 (Body nil) or 416 (Body nil).
 // A missing object returns ErrNotFound.
-func (s *S3Store) Get(ctx context.Context, key, rangeHdr, ifNoneMatch string) (*Object, error) {
+func (s *S3Store) Get(ctx context.Context, key, rangeHdr, ifNoneMatch string) (*media.Object, error) {
 	k, err := s.key(key)
 	if err != nil {
 		return nil, err
@@ -126,7 +129,7 @@ func (s *S3Store) Get(ctx context.Context, key, rangeHdr, ifNoneMatch string) (*
 	if err != nil {
 		return mapGetError(key, err)
 	}
-	obj := &Object{
+	obj := &media.Object{
 		Body:          out.Body,
 		Status:        http.StatusOK,
 		ContentLength: aws.ToInt64(out.ContentLength),
@@ -142,22 +145,22 @@ func (s *S3Store) Get(ctx context.Context, key, rangeHdr, ifNoneMatch string) (*
 }
 
 // mapGetError turns SDK errors for 304/416/404 into Objects or ErrNotFound.
-func mapGetError(key string, err error) (*Object, error) {
+func mapGetError(key string, err error) (*media.Object, error) {
 	var nsk *s3types.NoSuchKey
 	var nf *s3types.NotFound
 	if errors.As(err, &nsk) || errors.As(err, &nf) {
-		return nil, fmt.Errorf("%w: %q", ErrNotFound, key)
+		return nil, fmt.Errorf("%w: %q", media.ErrNotFound, key)
 	}
 	var re *smithyhttp.ResponseError
 	if errors.As(err, &re) && re.Response != nil {
 		h := re.Response.Header
 		switch re.HTTPStatusCode() {
 		case http.StatusNotModified:
-			return &Object{Status: http.StatusNotModified, ETag: h.Get("ETag")}, nil
+			return &media.Object{Status: http.StatusNotModified, ETag: h.Get("ETag")}, nil
 		case http.StatusRequestedRangeNotSatisfiable:
-			return &Object{Status: http.StatusRequestedRangeNotSatisfiable, ContentRange: h.Get("Content-Range")}, nil
+			return &media.Object{Status: http.StatusRequestedRangeNotSatisfiable, ContentRange: h.Get("Content-Range")}, nil
 		case http.StatusNotFound:
-			return nil, fmt.Errorf("%w: %q", ErrNotFound, key)
+			return nil, fmt.Errorf("%w: %q", media.ErrNotFound, key)
 		}
 	}
 	return nil, fmt.Errorf("media: s3 get %q: %w", key, err)

@@ -2,15 +2,10 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -36,8 +31,6 @@ const (
 
 	maxHoldReasonChars  = 500
 	maxHoldRequestBytes = 16 << 10
-	maxFlowResponse     = 1 << 20
-	maxFlowDetailChars  = 300
 )
 
 var holdIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -65,6 +58,21 @@ func withoutAgentControl(perms []string) []string {
 	return slices.DeleteFunc(perms, func(p string) bool { return p == permAgentHold || p == permAgentRelease })
 }
 
+// holdClient is the port to Flow, which owns the holds. Implementations never
+// retry. An error with text that is safe to show is a *flowError. The handlers
+// check that an answer is about the hold and target they asked for.
+type holdClient interface {
+	// ActiveHold says whether target is held, and by which hold.
+	ActiveHold(ctx context.Context, target *flowv1.HoldTarget) (*flowv1.ActiveHoldResponse, error)
+	// Hold returns the hold with this ID.
+	Hold(ctx context.Context, id string) (*flowv1.Hold, error)
+	// CreateHold returns a new hold (created), or the one that was already open.
+	CreateHold(ctx context.Context, req *flowv1.CreateDelegatedHoldRequest) (hold *flowv1.Hold, created bool, err error)
+	// ReleaseHold returns the released hold, or a conflict when the request
+	// names an outdated generation. Exactly one result is not nil.
+	ReleaseHold(ctx context.Context, req *flowv1.ReleaseDelegatedHoldRequest) (*flowv1.Hold, *flowv1.HoldConflict, error)
+}
+
 // flowError is a failed Flow request, with text that is safe to show.
 type flowError struct {
 	status  int
@@ -73,112 +81,7 @@ type flowError struct {
 
 func (e *flowError) Error() string { return e.message }
 
-// flowClient calls Flow's holds API with Sharkfin's own client certificate. It
-// never retries.
-type flowClient struct {
-	base *url.URL
-	hc   *webhookHTTPClient
-}
-
-// newFlowClient checks the settings. Plain HTTP is only accepted on loopback,
-// for a Flow on the same host.
-func newFlowClient(rawURL string, tlsCfg *WebhookTLSConfig) (*flowClient, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" {
-		return nil, errors.New("the Flow URL must be an https URL")
-	}
-	switch {
-	case u.Scheme == "https":
-		if tlsCfg == nil || tlsCfg.CertFile == "" {
-			return nil, errors.New("the Flow URL needs a client certificate (--webhook-client-cert and --webhook-client-key)")
-		}
-	case u.Scheme == "http" && isLoopbackHost(u.Hostname()):
-	default:
-		return nil, errors.New("the Flow URL must be an https URL")
-	}
-	hc, err := newWebhookHTTPClient(tlsCfg)
-	if err != nil {
-		return nil, fmt.Errorf("client certificate for Flow: %w", err)
-	}
-	return &flowClient{base: u, hc: hc}, nil
-}
-
-func isLoopbackHost(host string) bool {
-	ip := net.ParseIP(host)
-	return host == "localhost" || (ip != nil && ip.IsLoopback())
-}
-
-// call sends one request and returns the status and body of a 2xx or 409
-// answer. Everything else is a *flowError.
-func (f *flowClient) call(ctx context.Context, method string, u *url.URL, in proto.Message) (int, []byte, error) {
-	var body io.Reader
-	if in != nil {
-		raw, err := wire.Marshal(in)
-		if err != nil {
-			return 0, nil, fmt.Errorf("encode Flow request: %w", err)
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
-	if err != nil {
-		return 0, nil, fmt.Errorf("build Flow request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := f.hc.client().Do(req)
-	if err != nil {
-		log.Warn("flow: request failed", "method", method, "path", u.Path, "err", err)
-		return 0, nil, &flowError{http.StatusBadGateway, "Flow could not be reached or did not answer."}
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFlowResponse))
-	if err != nil {
-		log.Warn("flow: read response failed", "method", method, "path", u.Path, "err", err)
-		return 0, nil, &flowError{http.StatusBadGateway, "Flow could not be reached or did not answer."}
-	}
-	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict {
-		return resp.StatusCode, raw, nil
-	}
-	log.Warn("flow: request refused", "method", method, "path", u.Path, "status", resp.StatusCode)
-	return 0, nil, refusedByFlow(resp.StatusCode, raw)
-}
-
-func refusedByFlow(status int, body []byte) *flowError {
-	var problem struct {
-		Detail string `json:"detail"`
-	}
-	_ = json.Unmarshal(body, &problem)
-	d := strings.TrimSpace(problem.Detail)
-	// An older Flow doesn't have the route. There is no other one to fall back to.
-	if status == http.StatusMethodNotAllowed || (status == http.StatusNotFound && d == "") {
-		return &flowError{http.StatusBadGateway, "Flow does not support this request; it may need an update."}
-	}
-	message := "Flow refused the request."
-	if d != "" {
-		if r := []rune(d); len(r) > maxFlowDetailChars {
-			d = string(r[:maxFlowDetailChars]) + "…"
-		}
-		message = "Flow refused the request: " + d
-	}
-	// Flow's 401 is about Sharkfin's certificate, not about the person's sign-in.
-	if status < 400 || status >= 500 || status == http.StatusUnauthorized {
-		status = http.StatusBadGateway
-	}
-	return &flowError{status, message}
-}
-
 var errUnexpectedFlowAnswer = &flowError{http.StatusBadGateway, "Flow sent an answer Sharkfin does not understand."}
-
-// decodeHold reads a hold and refuses anything that is not a hold on target.
-func decodeHold(raw []byte, target *flowv1.HoldTarget) (*flowv1.Hold, error) {
-	var hold flowv1.Hold
-	if err := wire.Unmarshal(raw, &hold); err != nil || hold.GetHoldId() == "" || !isOnTarget(&hold, target) {
-		return nil, errUnexpectedFlowAnswer
-	}
-	return &hold, nil
-}
 
 func (h *RESTHandler) agentHoldCaller(w http.ResponseWriter, r *http.Request, permissions ...string) (auth.Identity, *domain.Identity) {
 	if h.flow == nil {
@@ -228,8 +131,9 @@ func (h *RESTHandler) messageHoldTarget(w http.ResponseWriter, caller auth.Ident
 	return &flowv1.HoldTarget{Kind: kind, Id: id}, true
 }
 
+// isOnTarget reports whether hold is an actual hold, and on target.
 func isOnTarget(hold *flowv1.Hold, target *flowv1.HoldTarget) bool {
-	return hold.GetTarget().GetKind() == target.GetKind() && hold.GetTarget().GetId() == target.GetId()
+	return hold.GetHoldId() != "" && hold.GetTarget().GetKind() == target.GetKind() && hold.GetTarget().GetId() == target.GetId()
 }
 
 // holdActor names the caller to Flow by the issuer and subject of their verified
@@ -279,20 +183,15 @@ func (h *RESTHandler) handleGetAgentHold(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	u := h.flow.base.JoinPath("v1", "holds")
-	u.RawQuery = url.Values{"target": {target.GetKind() + ":" + target.GetId()}, "active": {"true"}}.Encode()
-	status, raw, err := h.flow.call(r.Context(), http.MethodGet, u, nil)
+	active, err := h.flow.ActiveHold(r.Context(), target)
+	if err == nil && active.GetActive() && !isOnTarget(active.GetHold(), target) {
+		err = errUnexpectedFlowAnswer
+	}
 	if err != nil {
 		writeFlowError(w, err)
 		return
 	}
-	var active flowv1.ActiveHoldResponse
-	if status != http.StatusOK || wire.Unmarshal(raw, &active) != nil || active.Active == nil ||
-		(active.GetActive() && (active.GetHold().GetHoldId() == "" || !isOnTarget(active.GetHold(), target))) {
-		writeFlowError(w, errUnexpectedFlowAnswer)
-		return
-	}
-	writeProto(w, http.StatusOK, &active)
+	writeProto(w, http.StatusOK, active)
 }
 
 // --- POST /api/v1/agent-holds ---
@@ -320,25 +219,20 @@ func (h *RESTHandler) handleCreateAgentHold(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	status, raw, err := h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "delegated", "holds"), &flowv1.CreateDelegatedHoldRequest{
+	hold, created, err := h.flow.CreateHold(r.Context(), &flowv1.CreateDelegatedHoldRequest{
 		TargetKind: target.GetKind(), TargetId: target.GetId(), Reason: reason, Actor: actor,
 	})
+	if err == nil && !isOnTarget(hold, target) {
+		err = errUnexpectedFlowAnswer
+	}
 	if err != nil {
 		writeFlowError(w, err)
 		return
 	}
-	if status == http.StatusConflict {
-		writeFlowError(w, refusedByFlow(status, raw))
-		return
-	}
-	hold, err := decodeHold(raw, target)
-	if err != nil {
-		writeFlowError(w, err)
-		return
-	}
-	log.Info("agent hold requested", "user", identity.Username, "target", target.GetKind()+":"+target.GetId(), "message", req.GetMessageId(), "hold", hold.GetHoldId(), "new", status == http.StatusCreated)
-	if status != http.StatusCreated {
-		status = http.StatusOK // the hold that was already open
+	log.Info("agent hold requested", "user", identity.Username, "target", target.GetKind()+":"+target.GetId(), "message", req.GetMessageId(), "hold", hold.GetHoldId(), "new", created)
+	status := http.StatusOK // the hold that was already open
+	if created {
+		status = http.StatusCreated
 	}
 	writeProto(w, status, hold)
 }
@@ -373,42 +267,36 @@ func (h *RESTHandler) handleReleaseAgentHold(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	// The hold ID comes from the client too, so ask Flow what it is on first.
-	status, raw, err := h.flow.call(r.Context(), http.MethodGet, h.flow.base.JoinPath("v1", "holds", id), nil)
-	if err != nil {
-		writeFlowError(w, err)
-		return
-	}
-	var current flowv1.Hold
-	if status != http.StatusOK || wire.Unmarshal(raw, &current) != nil || current.GetHoldId() != id {
-		writeFlowError(w, errUnexpectedFlowAnswer)
-		return
-	}
-	if !isOnTarget(&current, target) {
-		http.Error(w, "this hold is not on the sender of this message", http.StatusForbidden)
-		return
-	}
-	status, raw, err = h.flow.call(r.Context(), http.MethodPost, h.flow.base.JoinPath("v1", "delegated", "holds", id, "release"), &flowv1.ReleaseDelegatedHoldRequest{
-		HoldId: id, Generation: req.GetGeneration(), Actor: actor,
-	})
-	if err != nil {
-		writeFlowError(w, err)
-		return
-	}
-	if status == http.StatusConflict {
-		var conflict flowv1.HoldConflict
-		if wire.Unmarshal(raw, &conflict) != nil || conflict.GetHold().GetHoldId() == "" || !isOnTarget(conflict.GetHold(), target) {
-			writeFlowError(w, errUnexpectedFlowAnswer)
-			return
-		}
-		writeProto(w, http.StatusConflict, &conflict)
-		return
-	}
-	hold, err := decodeHold(raw, target)
-	if err == nil && (hold.GetHoldId() != id || hold.GetGeneration() != req.GetGeneration()) {
+	current, err := h.flow.Hold(r.Context(), id)
+	if err == nil && current.GetHoldId() != id {
 		err = errUnexpectedFlowAnswer
 	}
 	if err != nil {
 		writeFlowError(w, err)
+		return
+	}
+	if !isOnTarget(current, target) {
+		http.Error(w, "this hold is not on the sender of this message", http.StatusForbidden)
+		return
+	}
+	hold, conflict, err := h.flow.ReleaseHold(r.Context(), &flowv1.ReleaseDelegatedHoldRequest{
+		HoldId: id, Generation: req.GetGeneration(), Actor: actor,
+	})
+	switch {
+	case err != nil:
+	case conflict != nil:
+		if !isOnTarget(conflict.GetHold(), target) {
+			err = errUnexpectedFlowAnswer
+		}
+	case !isOnTarget(hold, target) || hold.GetHoldId() != id || hold.GetGeneration() != req.GetGeneration():
+		err = errUnexpectedFlowAnswer
+	}
+	if err != nil {
+		writeFlowError(w, err)
+		return
+	}
+	if conflict != nil {
+		writeProto(w, http.StatusConflict, conflict)
 		return
 	}
 	log.Info("agent hold released", "user", identity.Username, "hold", id, "generation", req.GetGeneration())
