@@ -16,6 +16,7 @@ import (
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3media"
 	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
@@ -154,7 +155,7 @@ func TestPosterOnS3(t *testing.T) {
 	require.NoError(t, backend.CreateBucket("media"))
 	srv := httptest.NewServer(gofakes3.New(backend).Server())
 	t.Cleanup(srv.Close)
-	s3store, err := media.NewS3Store(media.S3Config{Config: s3util.Config{
+	s3store, err := s3media.NewS3Store(s3media.S3Config{Config: s3util.Config{
 		Bucket: "media", Region: "us-east-1", Endpoint: srv.URL, AccessKey: "AKIATEST", SecretKey: "secret",
 	}})
 	require.NoError(t, err)

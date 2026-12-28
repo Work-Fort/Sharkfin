@@ -97,7 +97,7 @@ func (h *RESTHandler) planActivation() (*activationPlan, error) {
 			return nil, err
 		}
 		if policy.HasErrors(issues) {
-			return nil, fmt.Errorf("write proposed rules: %s", issues[0].GetMessage())
+			return nil, fmt.Errorf("write proposed rules: %s", issues[0].Message)
 		}
 		pol, err := policy.Parse(raw)
 		if err != nil {
@@ -404,8 +404,8 @@ func (h *RESTHandler) activatePolicy(actor *domain.Identity, req activatePolicyR
 	}
 	if results, passed := plan.pol.RunAssertions(people); !passed {
 		for _, r := range results {
-			if !r.GetPassed() {
-				return conflict("policy test %q would fail: %s %s allowed=%t", r.GetTestName(), r.GetPrincipal(), r.GetPermission(), r.GetAllowed())
+			if !r.Passed {
+				return conflict("policy test %q would fail: %s %s allowed=%t", r.TestName, r.Principal, r.Permission, r.Allowed)
 			}
 		}
 	}

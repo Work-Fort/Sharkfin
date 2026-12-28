@@ -70,7 +70,7 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, _, issues, err := pol.ApplyShared([]byte(f.raw), req.GetDraft().GetPolicy())
 		require.NoError(f.t, err)
 		if pkgpolicy.HasErrors(issues) {
-			reply(422, &policyv1.ReplacePolicyResponse{Report: &policyv1.ValidationReport{Issues: issues}})
+			reply(422, &policyv1.ReplacePolicyResponse{Report: &policyv1.ValidationReport{Issues: pkgpolicy.IssuesProto(issues)}})
 			return
 		}
 		f.raw = string(out)

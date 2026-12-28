@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	"github.com/google/uuid"
 	"github.com/tailscale/hujson"
 
@@ -158,7 +157,7 @@ func Parse(data []byte) (*Policy, error) {
 
 // ParseDraft is Parse that returns what is wrong with the rules and tests of
 // the shared contract as issues, so that a caller can still inspect them.
-func ParseDraft(data []byte) (*Policy, []*policyv1.ValidationIssue, error) {
+func ParseDraft(data []byte) (*Policy, []ValidationIssue, error) {
 	p, err := parseDocument(data)
 	if err != nil {
 		return nil, nil, err

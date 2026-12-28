@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/viper"
 
 	pkgdaemon "github.com/Work-Fort/sharkfin/pkg/daemon"
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3media"
 	"github.com/Work-Fort/sharkfin/pkg/infra/s3util"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
@@ -121,7 +122,7 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 		if err != nil {
 			return nil, err
 		}
-		st, err := media.NewS3Store(media.S3Config{
+		st, err := s3media.NewS3Store(s3media.S3Config{
 			Config: s3util.Config{
 				Bucket:    v.GetString("media-s3-bucket"),
 				Region:    v.GetString("media-s3-region"),

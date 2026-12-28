@@ -74,6 +74,8 @@ type ServerConfig struct {
 	// FlowURL enables holding and releasing agents through Flow, authenticated
 	// with the WebhookTLS client certificate; empty disables it.
 	FlowURL string
+	// holds replaces the client made from FlowURL (tests).
+	holds holdClient
 	// FlowWebhookSecret (whsec_...) enables the receiver of Flow's hold
 	// events; empty makes it answer 404.
 	FlowWebhookSecret string
@@ -125,12 +127,13 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	if err := cfg.WebhookTLS.Validate(); err != nil {
 		return nil, err
 	}
-	var flow *flowClient
-	if cfg.FlowURL != "" {
-		var err error
-		if flow, err = newFlowClient(cfg.FlowURL, cfg.WebhookTLS); err != nil {
+	flow := cfg.holds
+	if flow == nil && cfg.FlowURL != "" {
+		client, err := newFlowClient(cfg.FlowURL, cfg.WebhookTLS)
+		if err != nil {
 			return nil, err
 		}
+		flow = client
 	}
 	if cfg.WebhookURL != "" {
 		cfg.Store.SetSetting("webhook_url", cfg.WebhookURL)

@@ -140,7 +140,7 @@ func (h *RESTHandler) handleSharedReplacePolicy(w http.ResponseWriter, r *http.R
 	}
 	rev, report, err := h.savePolicy(actor, policySave{
 		base: req.BaseRevision, note: req.GetNote(),
-		build: func(base *storedPolicy) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+		build: func(base *storedPolicy) ([]byte, uint32, []policy.ValidationIssue, error) {
 			return sharedDraft(base, req.GetDraft())
 		},
 	})
@@ -196,7 +196,7 @@ func (h *RESTHandler) draftFor(actor *domain.Identity, draft *policyv1.PolicyDra
 		return nil, err
 	}
 	if policy.HasErrors(issues) {
-		return &policyDraft{report: &policyv1.ValidationReport{Issues: issues}}, nil
+		return &policyDraft{report: &policyv1.ValidationReport{Issues: policy.IssuesProto(issues)}}, nil
 	}
 	d, err := h.checkDraft(actor, super, base, raw)
 	if err != nil {
@@ -277,7 +277,7 @@ func (h *RESTHandler) handleSharedEvalPolicy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	decide := func(s policy.Subject, c *policy.Capability) *policyv1.EvalDecision {
-		return pol.Decide(s, c, req.GetResource(), req.GetAnywhere(), people)
+		return pol.Decide(s, c, req.GetResource(), req.GetAnywhere(), people).Proto()
 	}
 	if c != nil {
 		res.Permission = c.Name
@@ -461,7 +461,7 @@ func (h *RESTHandler) handleSharedRollbackPolicy(w http.ResponseWriter, r *http.
 	}
 	rev, report, err := h.savePolicy(actor, policySave{
 		base: req.BaseRevision, note: req.GetNote(), rolledBackFrom: &old.Version,
-		build: func(*storedPolicy) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+		build: func(*storedPolicy) ([]byte, uint32, []policy.ValidationIssue, error) {
 			return []byte(old.PolicyJSON), 0, nil, nil
 		},
 	})

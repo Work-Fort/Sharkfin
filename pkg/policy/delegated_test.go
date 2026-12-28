@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	"github.com/stretchr/testify/require"
 )
 
@@ -152,11 +151,11 @@ func TestRulesNeverGivePrivilegedToPrefixes(t *testing.T) {
 		for name, raw := range map[string]string{"direct": doc("infra-*", "carl", perm), "group": doc("group:g", "infra-*", perm)} {
 			_, issues, err := ParseDraft([]byte(raw))
 			require.NoError(t, err)
-			i := slices.IndexFunc(issues, func(i *policyv1.ValidationIssue) bool { return i.GetCode() == "privileged_principal" })
+			i := slices.IndexFunc(issues, func(i ValidationIssue) bool { return i.Code == "privileged_principal" })
 			require.GreaterOrEqual(t, i, 0, "%s %s", name, perm)
-			require.Equal(t, "sharkfin[0].capabilities[1]", issues[i].GetPath())
-			require.Contains(t, issues[i].GetMessage(), `rule "x"`)
-			require.Contains(t, issues[i].GetMessage(), "infra-*")
+			require.Equal(t, "sharkfin[0].capabilities[1]", issues[i].Path)
+			require.Contains(t, issues[i].Message, `rule "x"`)
+			require.Contains(t, issues[i].Message, "infra-*")
 			_, err = Parse([]byte(raw))
 			require.ErrorContains(t, err, `rule "x"`, "a refused start must name the rule")
 		}
