@@ -21,7 +21,27 @@
   margin: var(--void-space-1, 0.25rem) 0;
 }
 
-/* CodeBlock component */
+/* CodeBlock and DiffBlock: <void-code> and <void-diff> keep their own Voidable box and controls; they only have to
+   stay inside the message, with the tighter inset of a message. */
+.void-md__code,
+.void-md__diff {
+  --void-code-padding: var(--void-space-3, 0.75rem);
+  --void-diff-padding: var(--void-space-3, 0.75rem);
+  max-width: 100%;
+}
+/* An older host's Voidable makes this a flex column, which would put every coloured word on a line of its own. */
+.void-md__code pre > code {
+  display: block;
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+/* Voidable's header follows a long diff down the page. In the message list it would stop short of the top edge, with
+   lines showing above it. */
+.void-md__diff > :is(void-diff-title, void-diff-actions) {
+  position: static;
+}
+
+/* CodeBlock on a host whose Voidable has no <void-code> */
 .void-code-block {
   display: block;
   max-width: 100%;

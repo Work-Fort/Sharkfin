@@ -49,7 +49,7 @@ test.afterAll(async () => {
 /** Each sideways scroller: the box that scrolls, and the element that holds its last line. */
 const CASES = [
   { name: 'table', text: 'Wide table:', scroller: 'void-table', last: 'tbody tr:last-child td', whole: 'void-table' },
-  { name: 'code', text: 'Wide code:', scroller: '.void-scroll-area-viewport', last: 'pre code', whole: '.void-code-block' },
+  { name: 'code', text: 'Wide code:', scroller: 'void-code > pre', last: 'pre code', whole: 'void-code' },
 ];
 
 const row = (page: Page, text: string) => page.locator('.sf-msg', { hasText: text });
