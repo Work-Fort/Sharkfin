@@ -305,7 +305,7 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 		return err == nil && ok
 	}
 	if pol.HasExplicitChannelRule(ch.UUID, ch.Name) {
-		if pol.CanChannelRef(who, ch.UUID, ch.Name, "read") {
+		if pol.CanChannelAccess(who, ch.UUID, ch.Name, ch.Public, "read") {
 			return true
 		}
 		ok, err := h.store.IsChannelMember(ch.ID, target.ID)

@@ -443,6 +443,16 @@ func TestWakeStreamSuppressions(t *testing.T) {
 	env.send("kazw", "restricted", "@offline @offline2 restricted")
 	env.expectNext(c, "offline2")
 
+	// public_channels_always adds readers to it, but not to a private channel.
+	raw := strings.Replace(fmt.Sprintf(wakeTestPolicy, `, "targets": ["*"]`), `"public_channels":`, `"public_channels_always": {"read": ["offline", "offline2"]}, "public_channels":`, 1)
+	pol, err := policy.Parse([]byte(raw))
+	require.NoError(t, err)
+	env.rel.SetPolicy(pol, []byte(raw))
+	env.send("kazw", "restricted", "@offline restricted")
+	env.expectNext(c, "offline")
+	env.send("kazw", "secret", "@offline2 private")
+	env.expectNext(c)
+
 	// Deactivated identities are never woken.
 	_, err = env.store.SetIdentityDeactivated("offline", true)
 	require.NoError(t, err)

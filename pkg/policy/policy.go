@@ -23,12 +23,15 @@ type Policy struct {
 	Groups         map[string][]string `json:"groups"`
 	Channels       []ChannelRule       `json:"channels"`
 	PublicChannels *PublicChannelRule  `json:"public_channels,omitempty"`
-	Handles        []HandleRule        `json:"handles,omitempty"`
-	Autocomplete   *AutocompleteRule   `json:"autocomplete,omitempty"`
-	Wake           *WakeRule           `json:"wake,omitempty"`
-	Prompts        *PromptRule         `json:"prompts,omitempty"`
-	DMs            []DMRule            `json:"dms,omitempty"`
-	Directory      *DirectoryRule      `json:"directory,omitempty"`
+	// PublicAlways adds to whatever else decides about a public channel, its own
+	// rules included. It never applies to a private one.
+	PublicAlways *PublicChannelRule `json:"public_channels_always,omitempty"`
+	Handles      []HandleRule       `json:"handles,omitempty"`
+	Autocomplete *AutocompleteRule  `json:"autocomplete,omitempty"`
+	Wake         *WakeRule          `json:"wake,omitempty"`
+	Prompts      *PromptRule        `json:"prompts,omitempty"`
+	DMs          []DMRule           `json:"dms,omitempty"`
+	Directory    *DirectoryRule     `json:"directory,omitempty"`
 	// Rules and Tests are those of the shared contract (workfort.policy.v1).
 	// Rules decide only once a super admin activated them.
 	Rules []Rule          `json:"sharkfin,omitempty"`
@@ -70,6 +73,9 @@ func (p *Policy) TeamRefs() []string {
 	if p.PublicChannels != nil {
 		lists = append(lists, p.PublicChannels.Read, p.PublicChannels.Write)
 	}
+	if p.PublicAlways != nil {
+		lists = append(lists, p.PublicAlways.Read, p.PublicAlways.Write)
+	}
 	for _, r := range p.Handles {
 		lists = append(lists, r.Claim)
 	}
@@ -109,11 +115,27 @@ type HandleRule struct {
 	Claim  []string `json:"claim,omitempty"`
 }
 
-// PublicChannelRule defines default read/write principals for public channels
-// that are not matched by any channel-specific (non-"*") rule.
+// PublicChannelRule names the read/write principals of public channels. As
+// public_channels it is the default for those that no channel-specific
+// (non-"*") rule matches; as public_channels_always it covers all of them.
 type PublicChannelRule struct {
 	Read  []string `json:"read,omitempty"`
 	Write []string `json:"write,omitempty"`
+}
+
+const keyPublicAlways = "public_channels_always"
+
+// list returns the principals for "read" or "write", none for other actions.
+func (r *PublicChannelRule) list(action string) []string {
+	switch {
+	case r == nil:
+		return nil
+	case action == "read":
+		return r.Read
+	case action == "write":
+		return r.Write
+	}
+	return nil
 }
 
 var defaultPublicChannelGroups = []string{
@@ -127,7 +149,8 @@ var defaultPublicChannelGroups = []string{
 // subjects or usernames, "group:<name>" or "team:<slug>" (a Hive team) references
 // (rules only, so a team can never confer a group or role), or a trailing-"*"
 // prefix such as "local-worker-*" matched against the username only. A bare "*"
-// means everyone and is valid in channel and public_channels rules only. The
+// means everyone and is valid in channel and public_channels rules only, not in
+// public_channels_always, where it would undo every restriction. The
 // username of an external person never counts (see Person.GrantName).
 
 // ChannelRule grants read, write, share, or manage access for channels matching a glob pattern.
@@ -212,6 +235,16 @@ func parseDocument(data []byte) (*Policy, error) {
 			return nil, fmt.Errorf("decode policy public_channels: %w", err)
 		}
 		p.PublicChannels = &rule
+	}
+
+	if raw, ok := top[keyPublicAlways]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		var rule PublicChannelRule
+		if err := dec.Decode(&rule); err != nil {
+			return nil, fmt.Errorf("decode policy %s: %w", keyPublicAlways, err)
+		}
+		p.PublicAlways = &rule
 	}
 
 	if rawHandles, ok := top["handles"]; ok && !bytes.Equal(bytes.TrimSpace(rawHandles), []byte("null")) {
@@ -378,6 +411,15 @@ func (p *Policy) validatePrincipals() error {
 			}
 		}
 	}
+	if p.PublicAlways != nil {
+		list := slices.Concat(p.PublicAlways.Read, p.PublicAlways.Write)
+		if slices.Contains(list, "*") {
+			return fmt.Errorf("%s: \"*\" is not allowed: it would open every public channel to everyone, outside users included", keyPublicAlways)
+		}
+		if err := check(keyPublicAlways, list); err != nil {
+			return err
+		}
+	}
 	if p.Wake != nil {
 		if err := p.Wake.validate(); err != nil {
 			return err
@@ -540,8 +582,9 @@ func (p *Policy) HasExplicitChannelRule(channelUUID, channelName string) bool {
 }
 
 // CanChannelAccess reports whether the caller is allowed to perform action ("read",
-// "write", "share", or "manage") on a channel, factoring in public-channel fallback for
-// channels not governed by an explicit channel-specific (non-"*") policy rule.
+// "write", "share", or "manage") on a channel, factoring in public_channels_always
+// for every public channel, and public-channel fallback for those not governed by an
+// explicit channel-specific (non-"*") policy rule.
 func (p *Policy) CanChannelAccess(caller Person, channelUUID, channelName string, isPublic bool, action string) bool {
 	if p == nil {
 		return false
@@ -549,7 +592,13 @@ func (p *Policy) CanChannelAccess(caller Person, channelUUID, channelName string
 	if p.CanChannelRef(caller, channelUUID, channelName, action) {
 		return true
 	}
-	if !isPublic || (action != "read" && action != "write") || p.HasExplicitChannelRule(channelUUID, channelName) {
+	if !isPublic || (action != "read" && action != "write") {
+		return false
+	}
+	if p.matchesPrincipal(p.PublicAlways.list(action), caller, p.ordinaryGroups(caller)) {
+		return true
+	}
+	if p.HasExplicitChannelRule(channelUUID, channelName) {
 		return false
 	}
 
@@ -582,6 +631,9 @@ func (p *Policy) PublicRules(name string) (read, write []string, ok bool) {
 		if r.Channel == "*" {
 			read, write = slices.Concat(read, r.Read), slices.Concat(write, r.Write)
 		}
+	}
+	if r := p.PublicAlways; r != nil {
+		read, write = slices.Concat(read, r.Read), slices.Concat(write, r.Write)
 	}
 	return read, write, true
 }
@@ -704,7 +756,7 @@ func (p *Policy) ResolvedRole(caller Person, identityType string) string {
 
 // HasAnyAccess reports whether the caller has at least one group membership or
 // is directly named (or wildcarded, or named through a team) in any channel
-// rule, or belongs to a team listed in public_channels.
+// rule or public_channels_always, or belongs to a team listed in public_channels.
 func (p *Policy) HasAnyAccess(caller Person) bool {
 	if p == nil || p.denyAll {
 		return false
@@ -720,6 +772,10 @@ func (p *Policy) HasAnyAccess(caller Person) bool {
 			p.matchesPrincipal(rule.Manage, caller, emptyGroups) {
 			return true
 		}
+	}
+	if p.matchesPrincipal(p.PublicAlways.list("read"), caller, emptyGroups) ||
+		p.matchesPrincipal(p.PublicAlways.list("write"), caller, emptyGroups) {
+		return true
 	}
 	if p.PublicChannels != nil && p.teams != nil {
 		for _, entry := range slices.Concat(p.PublicChannels.Read, p.PublicChannels.Write) {

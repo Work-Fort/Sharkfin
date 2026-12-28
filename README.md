@@ -134,9 +134,22 @@ Sharkfin supports pluggable identity authentication and hot-reloaded channel pol
 sharkfin policy check policy.hujson [policy-tests.hujson]
 ```
 
+#### Access to every public channel
+
+A rule for a channel replaces the `public_channels` default there. `public_channels_always` adds to both, so its principals keep access when somebody gives a public channel rules of its own:
+
+```json
+"public_channels_always": {"read": ["group:agent-operations"], "write": ["group:agent-operations"]}
+```
+
+- It covers public channels only. When a channel becomes private, the access ends at once. It never gives `share` or `manage`.
+- It doesn't change `public_channels` or its default groups, and a channel limited to a team or to its members (see [Provisioning channels](#provisioning-channels-for-people)) stays limited.
+- `"*"` is refused, because it would undo every restriction. Entries that name outside users are refused as in `public_channels`.
+- Only a `super_admin` may change it, or change the members of a group it names.
+
 #### Outside users in groups and channel rules
 
-`channels` rules and `public_channels` may not name users of an [additional OIDC issuer](#additional-oidc-issuers---oidc-issuers-file) directly. Entries that start with an issuer's `principal_prefix` or its `username_prefix`, if it has one, or with `group:` plus its `group_prefix`, are refused; without additional issuers the default prefixes (`tester:`, `group:tester:`) are. An outside user's username never matches an entry, so one that equals it (`kevin`) or fits it (`kev*`) is allowed and means internal users and agents only. Use `team:<slug>` instead.
+`channels` rules, `public_channels` and `public_channels_always` may not name users of an [additional OIDC issuer](#additional-oidc-issuers---oidc-issuers-file) directly. Entries that start with an issuer's `principal_prefix` or its `username_prefix`, if it has one, or with `group:` plus its `group_prefix`, are refused; without additional issuers the default prefixes (`tester:`, `group:tester:`) are. An outside user's username never matches an entry, so one that equals it (`kevin`) or fits it (`kev*`) is allowed and means internal users and agents only. Use `team:<slug>` instead.
 
 - **Groups:** members of `groups` follow the same rule, since being in a policy group is a grant too.
 - **Group names** may not start with an issuer's `group_prefix`, such as `"tester:beta"`: outside users with that group in their login token would be in it. An already stored group of that name is dropped with all its members.
@@ -182,7 +195,7 @@ The `--oidc-*` flags configure the primary issuer. To also let in people from an
 - **Proxies** must pass the original `Host` header, which decides the issuer and the default callback URL. Register `https://<host>/auth/callback` and `https://<host>/auth/logout/callback` with the provider.
 - **Logout** goes to the issuer that signed the session in, whichever host it is on.
 - **Startup** fails on unknown fields, a repeated issuer, host or cache file, or overlapping principal prefixes. Removing an issuer leaves its existing sessions valid until they expire; deactivate the identities to end them sooner.
-- **In policies**, give these users channels only through `team:<slug>`. A `groups`, `channels` or `public_channels` entry that names them directly (`tester:<subject>` or `group:tester:<group>`, with your prefixes if you set others) would count as a grant of their own and lift their DM and directory limits, so it is refused: see [Outside users in groups and channel rules](#outside-users-in-groups-and-channel-rules).
+- **In policies**, give these users channels only through `team:<slug>`. A `groups`, `channels`, `public_channels` or `public_channels_always` entry that names them directly (`tester:<subject>` or `group:tester:<group>`, with your prefixes if you set others) would count as a grant of their own and lift their DM and directory limits, so it is refused: see [Outside users in groups and channel rules](#outside-users-in-groups-and-channel-rules).
 
 ### Outbound webhooks (`--webhook-*`)
 
@@ -248,7 +261,7 @@ With `--flow-url`, people can stop a running agent from its hover card (**Interr
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `dms` and `directory`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `public_channels_always`, `dms` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -277,7 +290,7 @@ Refusals are a `workfort.common.v1.ProvisioningError`. The calling service needs
 
 Everything else is decided by the person's own rights on every call, also on a repeated one: they must have signed in through the primary OIDC issuer, be in the [Hive team](#hive-teams---hive-url) of the request, have `create_channel` (or `archive_channel`) and policy `manage` on the channel. The log has a line `audit: provisioning` with the service and the person. The same `idempotency_key` gives the same answer again.
 
-The audience holds from the first moment and needs no channel rule in the policy: `members` are the named members, `team` is whoever is in the Hive team now, without joining, and `fort` is everyone `public_channels` lets in, never callers of an additional OIDC issuer. Agents still have to be allowed to sign in, by a group or rule of the policy.
+The audience holds from the first moment and needs no channel rule in the policy: `members` are the named members, `team` is whoever is in the Hive team now, without joining, and `fort` is everyone `public_channels` or `public_channels_always` lets in, never callers of an additional OIDC issuer. Agents still have to be allowed to sign in, by a group or rule of the policy.
 
 ## Sending Messages over REST
 

@@ -276,6 +276,7 @@ func TestSharedPolicyDelegatedRefusals(t *testing.T) {
 		"held handle":           draft(`"sharkfin_tests"`, `"handles": [{"handle": "held", "claim": ["carol"]}], "sharkfin_tests"`),
 		"handle that is a name": draft(`"sharkfin_tests"`, `"handles": [{"handle": "bob", "claim": ["carol"]}], "sharkfin_tests"`),
 		"public_channels":       draft(`"sharkfin_tests"`, `"public_channels": {"read": ["*"], "write": ["*"]}, "sharkfin_tests"`),
+		"always public":         draft(`"sharkfin_tests"`, `"public_channels_always": {"read": ["carol"]}, "sharkfin_tests"`),
 		"wake":                  draft(`"sharkfin_tests"`, `"wake": {"callers": ["carol"]}, "sharkfin_tests"`),
 		"removed test":          draft(`{"name": "bob reads", "principal": "bob", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:read"]}`, ``),
 		"changed test":          draft(`"allow": ["sharkfin:channel:read"]`, `"allow": ["sharkfin:channel:write"]`),

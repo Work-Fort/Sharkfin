@@ -75,6 +75,9 @@ func (p *Policy) Shared() (*policyv1.Policy, error) {
 	if p.PublicChannels != nil {
 		settings["public_channels"] = p.PublicChannels
 	}
+	if p.PublicAlways != nil {
+		settings[keyPublicAlways] = p.PublicAlways
+	}
 	if p.Autocomplete != nil {
 		settings["autocomplete"] = p.Autocomplete
 	}

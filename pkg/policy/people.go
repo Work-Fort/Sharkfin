@@ -135,6 +135,7 @@ func (p *Policy) hasOwnGrant(caller Person) bool {
 	if p.PublicChannels != nil {
 		principals = slices.Concat(principals, p.PublicChannels.Read, p.PublicChannels.Write)
 	}
+	principals = slices.Concat(principals, p.PublicAlways.list("read"), p.PublicAlways.list("write"))
 	principals = slices.DeleteFunc(principals, func(entry string) bool {
 		return entry == "*" || strings.HasPrefix(entry, teamPrefix)
 	})
