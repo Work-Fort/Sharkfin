@@ -61,6 +61,9 @@ interface ChannelNotifySettingsProps {
 export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
   const [search, setSearch] = createSignal('');
   const [levelFilter, setLevelFilter] = createSignal<LevelFilter>('any');
+  // The channels changed since the filters were last set. They stay listed at any level: a row that went away under
+  // the pointer would move the ones below it.
+  const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = createSignal(PAGE);
   const [bulkLevel, setBulkLevel] = createSignal<NotifyLevel>('mentions');
   const [bulk, setBulk] = createSignal<{ done: number; total: number } | null>(null);
@@ -71,14 +74,21 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
   const visible = createMemo(() => {
     const term = search().trim().toLowerCase().replace(/^#/, '');
     const filter = levelFilter();
+    const keep = kept();
     return joined().filter(
       (ch) =>
-        matchesLevel(ch, filter) &&
+        (matchesLevel(ch, filter) || keep.has(keyOf(ch))) &&
         (!term || channelMatches(ch, term) || Boolean(ch.team?.name.toLowerCase().includes(term))),
     );
   });
   const listed = createMemo(() => visible().slice(0, limit()));
   const bulkTargets = createMemo(() => visible().filter((ch) => levelOf(ch) !== bulkLevel()));
+
+  /** The filters were set anew: list only what matches them, from the top. */
+  function relist() {
+    setKept(new Set<string>());
+    setLimit(PAGE);
+  }
 
   function clearMessages() {
     setError('');
@@ -87,6 +97,7 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
 
   async function changeOne(ch: Channel, change: NotifyChange, revert: () => void) {
     clearMessages();
+    setKept((keys) => new Set(keys).add(keyOf(ch)));
     try {
       await props.onChange(ch, change);
     } catch (err) {
@@ -151,7 +162,7 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
             ref={voidEvents('void-input', {
               'void-input': (e) => {
                 setSearch(e.detail.value);
-                setLimit(PAGE);
+                relist();
               },
             })}
           />
@@ -166,7 +177,7 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
                 const next = LEVEL_FILTERS.find((f) => f.value === e.detail.value);
                 if (!next) return;
                 setLevelFilter(next.value);
-                setLimit(PAGE);
+                relist();
               },
             })}
           >
@@ -211,17 +222,6 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
           </void-button>
         </div>
       </div>
-
-      <Show when={error()}>
-        <void-alert color="error">
-          <void-alert-description>{error()}</void-alert-description>
-        </void-alert>
-      </Show>
-      <Show when={status()}>
-        <void-alert color="success">
-          <void-alert-description>{status()}</void-alert-description>
-        </void-alert>
-      </Show>
 
       <Show
         when={visible().length > 0}
@@ -301,6 +301,21 @@ export function ChannelNotifySettings(props: ChannelNotifySettingsProps) {
             >
               {`Show ${Math.min(PAGE, visible().length - limit())} more`}
             </void-button>
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={error() || status()}>
+        <div class="sf-channel-notify__messages">
+          <Show when={error()}>
+            <void-alert color="error">
+              <void-alert-description>{error()}</void-alert-description>
+            </void-alert>
+          </Show>
+          <Show when={status()}>
+            <void-alert color="success">
+              <void-alert-description>{status()}</void-alert-description>
+            </void-alert>
           </Show>
         </div>
       </Show>

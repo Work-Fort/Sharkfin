@@ -155,8 +155,10 @@ for (const theme of ['dark', 'light'] as const) {
           expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
         }
       };
-      // The list scrolls inside the dialog.
-      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      // The tab scrolls inside the dialog, and the list has no scrollbar of its own.
+      const tab = page.locator('void-dialog[aria-label="Settings"] void-tabs-content[active]');
+      expect(await tab.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      expect(await list.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
       await noSidewaysScroll();
       await shot('desktop');
       await page.setViewportSize({ width: 390, height: 844 });
