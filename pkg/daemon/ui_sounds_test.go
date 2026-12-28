@@ -29,10 +29,11 @@ type wavInfo struct {
 	bitsPerSample uint16
 	dataLen       uint32
 	peak          float64
+	rms           float64
 }
 
 // parseWAV validates a RIFF/WAVE container and returns its fmt chunk and
-// the peak absolute sample (0..1) of 16-bit PCM data.
+// the peak absolute sample and RMS level (0..1) of 16-bit PCM data.
 func parseWAV(t *testing.T, b []byte) wavInfo {
 	t.Helper()
 	if len(b) < 44 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
@@ -62,11 +63,16 @@ func parseWAV(t *testing.T, b []byte) wavInfo {
 			haveFmt = true
 		case "data":
 			info.dataLen = uint32(size)
+			var sumSquares float64
 			for i := body; i+1 < body+size; i += 2 {
 				v := math.Abs(float64(int16(binary.LittleEndian.Uint16(b[i:]))) / 32768)
 				if v > info.peak {
 					info.peak = v
 				}
+				sumSquares += v * v
+			}
+			if n := size / 2; n > 0 {
+				info.rms = math.Sqrt(sumSquares / float64(n))
 			}
 			haveData = true
 		}
@@ -104,10 +110,28 @@ func TestNotificationSoundAssetsFormat(t *testing.T) {
 			if dur <= minSoundSeconds || dur > maxSoundSeconds {
 				t.Fatalf("duration %.3fs outside (%.2f, %.1f]", dur, minSoundSeconds, maxSoundSeconds)
 			}
-			if w.peak < 0.5 || w.peak > 0.8 {
-				t.Fatalf("peak %.3f, want roughly -3 dBFS (0.5..0.8)", w.peak)
+			// The dense critical bell peaks 9 dB lower to match urgent's loudness.
+			minPeak, maxPeak := 0.5, 0.8
+			if key == "critical" {
+				minPeak, maxPeak = 0.18, 0.29
+			}
+			if w.peak < minPeak || w.peak > maxPeak {
+				t.Fatalf("peak %.3f outside %.2f..%.2f", w.peak, minPeak, maxPeak)
 			}
 		})
+	}
+}
+
+// TestNotificationSoundCriticalLoudnessMatchesUrgent guards against the bell
+// going back to -15.5 dBFS RMS, almost 9 dB louder than urgent.
+func TestNotificationSoundCriticalLoudnessMatchesUrgent(t *testing.T) {
+	const toleranceDB = 2.0
+	assets := readSoundAssets(t)
+	dBFS := func(key string) float64 { return 20 * math.Log10(parseWAV(t, assets[key]).rms) }
+	critical, urgent := dBFS("critical"), dBFS("urgent")
+	t.Logf("RMS: critical %.1f dBFS, urgent %.1f dBFS", critical, urgent)
+	if diff := critical - urgent; !(math.Abs(diff) <= toleranceDB) {
+		t.Errorf("critical RMS %.1f dBFS is %+.1f dB from urgent's %.1f dBFS, want within %.0f dB", critical, diff, urgent, toleranceDB)
 	}
 }
 

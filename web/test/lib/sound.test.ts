@@ -226,6 +226,8 @@ describe('sound synthesizer & classifier', () => {
     expect(attackEnd).toBeCloseTo(starts[0] + 0.002, 6);
     expect(end).toBeCloseTo(starts[0] + 0.24, 6);
     expect(tail / peak).toBeCloseTo(Math.exp(-14 * 0.238), 6);
+    // 9 dB below a 0.7 peak, like critical.wav, to match urgent's loudness.
+    expect(peak / Math.exp(-14 * 0.002)).toBeCloseTo(0.7 * 10 ** (-9 / 20), 6);
 
     // Web Audio's lowpass Q is in dB: a linear Q of 0.8 is about -1.94 dB.
     const filter = instances[0].createBiquadFilter.mock.results[0].value;
