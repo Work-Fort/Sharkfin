@@ -22,6 +22,7 @@ import (
 	pkgdaemon "github.com/Work-Fort/sharkfin/pkg/daemon"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
+	"github.com/Work-Fort/sharkfin/pkg/infra/push"
 	"github.com/Work-Fort/sharkfin/pkg/localseed"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 	"github.com/Work-Fort/sharkfin/pkg/teams"
@@ -225,6 +226,15 @@ func NewDaemonCmd(version string) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("--trusted-proxies: %w", err)
 			}
+			unifiedPush := push.NewUnifiedPush()
+			pushCfg := &pkgdaemon.PushConfig{UnifiedPush: unifiedPush, Endpoints: unifiedPush}
+			if relayURL := strings.TrimSpace(viper.GetString("push-relay-url")); relayURL != "" {
+				relay, err := push.NewRelay(relayURL, store.PushSenderKey)
+				if err != nil {
+					return fmt.Errorf("--push-relay-url: %w", err)
+				}
+				pushCfg.Relay, pushCfg.RelayOrigin = relay, relay.Origin()
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -254,6 +264,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				WebhookTLS:                webhookTLS,
 				FlowURL:                   viper.GetString("flow-url"),
 				FlowWebhookSecret:         flowWebhookSecret,
+				Push:                      pushCfg,
 				MetricsAddr:               viper.GetString("metrics-addr"),
 			})
 			if err != nil {
@@ -346,6 +357,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 		{"webhook-ca-cert", "", "Path to PEM CA bundle for outbound webhooks (defaults to the system roots)"},
 		{"flow-url", "", "Flow base URL (https) for holding and releasing agents, called with --webhook-client-cert; off when empty"},
 		{"flow-webhook-secret-file", "", "Path to file containing the whsec_ secret that signs Flow's hold events (POST /api/v1/webhooks/flow); off when empty"},
+		{"push-relay-url", "https://push.workfort.app", "Origin (https) of the push relay that wakes mobile devices; empty turns it off"},
 		{"log-output", LogOutputBoth, "Where the daemon writes its log: stderr, file ($XDG_STATE_HOME/sharkfin/debug.log) or both"},
 		{"metrics-addr", "", "Listen address for a separate plain-HTTP Prometheus /metrics listener (e.g. 127.0.0.1:9464); off when empty"},
 		{"mtls-addr", "", "Listen address for dedicated agent mTLS listener (e.g. :16443)"},

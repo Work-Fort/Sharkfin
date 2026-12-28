@@ -63,25 +63,36 @@ func (s *Store) GetSession(tokenHash string) (*domain.Session, error) {
 }
 
 // RevokeSession marks a single session revoked.
+// Push registrations made in it end with it.
 func (s *Store) RevokeSession(tokenHash string) error {
-	_, err := s.db.Exec(
+	return s.revokeWithPush("session",
 		`UPDATE sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL`,
-		tokenHash,
-	)
-	if err != nil {
-		return fmt.Errorf("revoke session: %w", err)
-	}
-	return nil
+		`DELETE FROM push_registrations WHERE session_hash = $1 AND session_hash != ''`, tokenHash)
 }
 
-// RevokeSessionsForIdentity marks all active sessions for an identity revoked.
+// RevokeSessionsForIdentity marks all active sessions for an identity revoked
+// and removes all of its push registrations.
 func (s *Store) RevokeSessionsForIdentity(identityID string) error {
-	_, err := s.db.Exec(
+	return s.revokeWithPush("identity sessions",
 		`UPDATE sessions SET revoked_at = NOW() WHERE identity_id = $1 AND revoked_at IS NULL`,
-		identityID,
-	)
+		`DELETE FROM push_registrations WHERE identity_id = $1`, identityID)
+}
+
+// revokeWithPush runs both statements with arg, or neither: whoever is signed
+// out is no longer woken.
+func (s *Store) revokeWithPush(what, revoke, unregister, arg string) error {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return fmt.Errorf("revoke identity sessions: %w", err)
+		return fmt.Errorf("revoke %s: %w", what, err)
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{revoke, unregister} {
+		if _, err := tx.Exec(stmt, arg); err != nil {
+			return fmt.Errorf("revoke %s: %w", what, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("revoke %s: %w", what, err)
 	}
 	return nil
 }

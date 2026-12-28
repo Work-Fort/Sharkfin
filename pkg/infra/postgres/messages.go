@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -401,6 +402,11 @@ func (s *Store) getMessagesBy(channelID int64, col string, before *int64, after 
 // super admin: in any channel but a DM),
 // excluding messages sent by identityID, ordered ASC.
 func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([]domain.NotificationMessage, error) {
+	return s.GetMessagesBetween(identityID, sinceID, math.MaxInt64, limit)
+}
+
+// GetMessagesBetween implements domain.MessageStore.GetMessagesBetween.
+func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, limit int) ([]domain.NotificationMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -413,7 +419,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		JOIN channels c ON m.channel_id = c.id
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
 		JOIN identities i ON m.identity_id = i.id
-		WHERE m.id > $2 AND m.identity_id != $1
+		WHERE m.id > $2 AND m.id <= $4 AND m.identity_id != $1
 		  AND (
 		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND `+level+` != 'none')
 		    OR (
@@ -432,7 +438,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		  )
 		ORDER BY m.id ASC
 		LIMIT $3
-	`, identityID, sinceID, limit)
+	`, identityID, sinceID, limit, upToID)
 	if err != nil {
 		return nil, fmt.Errorf("get messages since: %w", err)
 	}
@@ -469,6 +475,26 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		out[i].CustomContent = msgs[i].CustomContent
 	}
 	return out, nil
+}
+
+// NotificationHead implements domain.MessageStore.NotificationHead. IDs are
+// given out in order, but transactions can commit in another one. An ID missing
+// right before a message of the last seconds may still be on its way, so that is
+// where the settled part ends. Later on, a gap is only a rolled back insert.
+func (s *Store) NotificationHead() (settled, latest int64, err error) {
+	if err := s.db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM messages").Scan(&latest); err != nil {
+		return 0, 0, fmt.Errorf("notification head: %w", err)
+	}
+	const window = 1000 // more than arrive in that time
+	from := max(latest-window, 0)
+	if err := s.db.QueryRow(`
+		SELECT COALESCE(MIN(prev), $2) FROM (
+			SELECT id, created_at, COALESCE(LAG(id) OVER (ORDER BY id), $1) AS prev
+			FROM messages WHERE id > $1 AND id <= $2
+		) m WHERE id > prev + 1 AND created_at > NOW() - INTERVAL '3 seconds'`, from, latest).Scan(&settled); err != nil {
+		return 0, 0, fmt.Errorf("notification head: %w", err)
+	}
+	return settled, latest, nil
 }
 
 // GetUnreadMessages returns unread messages for an identity, optionally filtered

@@ -71,6 +71,8 @@ type RESTHandler struct {
 	flow      holdClient        // nil: holding agents is off
 	issuers   *auth.OIDCIssuers // nil: nobody signs in with OIDC
 	localMode bool              // see SetLocalMode
+	push      *PushConfig       // nil: push is off
+	pushMu    sync.Mutex        // serializes UnifiedPush registrations
 
 	policyMu     sync.Mutex // serializes policy saves and activation
 	metadataMu   sync.Mutex // serializes identity metadata updates

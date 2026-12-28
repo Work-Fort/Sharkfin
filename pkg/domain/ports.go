@@ -222,6 +222,12 @@ type MessageStore interface {
 	ListPromptResponses(messageID int64) ([]PromptResponse, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
+	// GetMessagesBetween is GetMessagesSince up to and including upToID.
+	GetMessagesBetween(identityID string, sinceID, upToID int64, limit int) ([]NotificationMessage, error)
+	// NotificationHead returns the latest message ID, and the last one up to
+	// which no message can still appear. A reader that keeps a cursor must not
+	// move it past settled.
+	NotificationHead() (settled, latest int64, err error)
 	GetUnreadMessages(identityID string, channelID *int64, mentionsOnly bool, threadID *int64) ([]Message, error)
 	// GetFeedMessages returns the newest `limit` messages (id < *beforeID when
 	// set) across joined, non-archived, non-DM channels of identityID, in
@@ -423,6 +429,7 @@ type Store interface {
 	SeedStore
 	TeamDirectoryStore
 	NotificationPreferenceStore
+	PushStore
 	ReactionWakeStore
 	CustomMediaStore
 	// Ping checks that the database answers a trivial query; used by the

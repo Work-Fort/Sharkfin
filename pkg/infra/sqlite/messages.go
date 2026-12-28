@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -379,6 +380,11 @@ func (s *Store) getMessagesBy(channelID int64, col string, before *int64, after 
 // super admin: in any channel but a DM),
 // excluding messages sent by identityID, ordered ASC.
 func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([]domain.NotificationMessage, error) {
+	return s.GetMessagesBetween(identityID, sinceID, math.MaxInt64, limit)
+}
+
+// GetMessagesBetween implements domain.MessageStore.GetMessagesBetween.
+func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, limit int) ([]domain.NotificationMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -391,7 +397,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		JOIN channels c ON m.channel_id = c.id
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = ?
 		JOIN identities i ON m.identity_id = i.id
-		WHERE m.id > ? AND m.identity_id != ?
+		WHERE m.id > ? AND m.id <= ? AND m.identity_id != ?
 		  AND (
 		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND `+level+` != 'none')
 		    OR (
@@ -410,7 +416,7 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		  )
 		ORDER BY m.id ASC
 		LIMIT ?
-	`, identityID, identityID, sinceID, identityID, identityID, identityID, identityID, limit)
+	`, identityID, identityID, sinceID, upToID, identityID, identityID, identityID, identityID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("get messages since: %w", err)
 	}
@@ -447,6 +453,15 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 		out[i].CustomContent = msgs[i].CustomContent
 	}
 	return out, nil
+}
+
+// NotificationHead implements domain.MessageStore.NotificationHead. SQLite has
+// one writer at a time, so messages commit in the order of their IDs.
+func (s *Store) NotificationHead() (settled, latest int64, err error) {
+	if err := s.db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM messages").Scan(&latest); err != nil {
+		return 0, 0, fmt.Errorf("notification head: %w", err)
+	}
+	return latest, latest, nil
 }
 
 // GetUnreadMessages returns unread messages for an identity, optionally filtered

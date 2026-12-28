@@ -79,6 +79,8 @@ type ServerConfig struct {
 	// FlowWebhookSecret (whsec_...) enables the receiver of Flow's hold
 	// events; empty makes it answer 404.
 	FlowWebhookSecret string
+	// Push enables waking mobile devices; nil disables it.
+	Push *PushConfig
 	// MetricsAddr enables a separate plain-HTTP listener serving only
 	// GET /metrics (Prometheus); empty disables it. It is never mounted on
 	// the main or mTLS listeners.
@@ -275,6 +277,9 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		}
 		closers = append(closers, webhooks)
 		closers = append(closers, NewPresenceNotifier(cfg.Bus, presenceHandler, cfg.Store))
+		if cfg.Push != nil {
+			closers = append(closers, newPushNotifier(cfg.Bus, cfg.Store, polReloader, cfg.Push, metrics, defaultPushTiming))
+		}
 	}
 
 	wsHandler := NewWSHandler(cfg.Store, hub, presenceHandler, cfg.PongTimeout, cfg.Version)
@@ -314,6 +319,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetLocalMode(cfg.LocalMode)
 	rest.SetPresence(presenceHandler)
 	rest.flow = flow
+	rest.SetPush(cfg.Push)
 	rest.issuers = oidcProvider
 	rest.actors = actorIssuer{external: external}
 	if oidcProvider != nil {
@@ -438,6 +444,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("GET /api/v1/me/reaction-wakes", mw(http.HandlerFunc(rest.handleGetMyReactionWakes)))
 		mux.Handle("PUT /api/v1/me/reaction-wakes", mw(http.HandlerFunc(rest.handlePutMyReactionWakes)))
 		mux.Handle("PUT /api/v1/me/notification-preferences", mw(http.HandlerFunc(rest.handlePutMyNotificationPreferences)))
+		mux.Handle("GET /api/v1/me/notifications", noStore(mw(http.HandlerFunc(rest.handleGetMyNotifications))))
+		mux.Handle("GET /api/v1/push/sender-info", noStore(mw(http.HandlerFunc(rest.handleGetPushSenderInfo))))
+		mux.Handle("GET /api/v1/me/push-registrations", noStore(mw(http.HandlerFunc(rest.handleListPushRegistrations))))
+		mux.Handle("POST /api/v1/me/push-registrations", noStore(mw(http.HandlerFunc(rest.handleRegisterPush))))
+		mux.Handle("DELETE /api/v1/me/push-registrations/{registration_id}", noStore(mw(http.HandlerFunc(rest.handleDeletePushRegistration))))
 		mux.Handle("GET /api/v1/handles", mw(http.HandlerFunc(rest.handleListHandles)))
 		mux.Handle("GET /api/v1/handles/{slug}", mw(http.HandlerFunc(rest.handleGetHandle)))
 		mux.Handle("POST /api/v1/handles/{slug}/claim", mw(http.HandlerFunc(rest.handleClaimHandle)))

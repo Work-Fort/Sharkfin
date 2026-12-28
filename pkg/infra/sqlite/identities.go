@@ -270,6 +270,9 @@ func (s *Store) SetIdentityDeactivated(username string, deactivated bool) (*doma
 		if _, err := tx.Exec("UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE identity_id = ? AND revoked_at IS NULL", identityID); err != nil {
 			return nil, fmt.Errorf("revoke deactivated sessions: %w", err)
 		}
+		if _, err := tx.Exec("DELETE FROM push_registrations WHERE identity_id = ?", identityID); err != nil {
+			return nil, fmt.Errorf("remove push registrations: %w", err)
+		}
 	} else {
 		if _, err := tx.Exec("UPDATE identities SET deactivated_at = NULL WHERE id = ?", identityID); err != nil {
 			return nil, fmt.Errorf("reactivate identity: %w", err)
@@ -330,6 +333,7 @@ var validWipeTables = map[string]bool{
 	"hive_team_snapshot":                true,
 	"media_share_links":                 true,
 	"identity_webhooks":                 true,
+	"push_registrations":                true,
 	"sessions":                          true,
 	"identity_notification_preferences": true,
 	"identities":                        true,
@@ -358,6 +362,7 @@ func (s *Store) WipeAll() error {
 		"settings",
 		"hive_team_snapshot",
 		"identity_webhooks",
+		"push_registrations",
 		"sessions",
 		"identity_notification_preferences",
 		"identities",
