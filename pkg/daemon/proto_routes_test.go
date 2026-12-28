@@ -130,6 +130,7 @@ var serviceCalls = map[string]protoCall{
 	"PUT /api/v1/admin/identities/{username}/type":           {&sharkfinv1.SetChatIdentityTypeRequest{}, &sharkfinv1.SetChatIdentityTypeResponse{}},
 	"POST /api/v1/admin/identities/{username}/deactivate":    {nil, &sharkfinv1.ChatIdentityActivation{}},
 	"POST /api/v1/admin/identities/{username}/reactivate":    {nil, &sharkfinv1.ChatIdentityActivation{}},
+	"POST /api/v1/admin/external-identities/deactivate":      {&sharkfinv1.DeactivateExternalIdentityRequest{}, &sharkfinv1.ChatIdentityActivation{}},
 	"DELETE /api/v1/admin/identities/{username}/sessions":    {},
 	"GET /api/v1/admin/policy":                               {nil, &sharkfinv1.GetSharkfinPolicyResponse{}},
 	"PUT /api/v1/admin/policy":                               {&sharkfinv1.SetSharkfinPolicyRequest{}, &sharkfinv1.SetSharkfinPolicyResponse{}},

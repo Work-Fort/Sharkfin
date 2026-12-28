@@ -102,12 +102,23 @@ func externalNameOwner(store domain.Store, caller Identity, isNew bool, pol *pol
 }
 
 // UpsertCaller finds or creates the stored identity of a signed-in caller, and
-// records whether it is external.
+// records whether it is external, and which issuer and subject it signed in with
+// then.
 func UpsertCaller(store domain.Store, caller Identity, role string) (*domain.Identity, error) {
 	if caller.External {
 		ident, err := store.UpsertExternalIdentity(caller.ID, caller.Username, caller.DisplayName, caller.Type, role)
-		if err != nil || ident.Role != domain.RoleSuperAdmin {
-			return ident, err
+		if err != nil {
+			return nil, err
+		}
+		if caller.OIDCIssuer != "" && caller.OIDCSubject != "" {
+			if err := store.RecordExternalSignIn(domain.ExternalSignIn{
+				IdentityID: ident.ID, AuthID: caller.ID, Issuer: caller.OIDCIssuer, Subject: caller.OIDCSubject,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if ident.Role != domain.RoleSuperAdmin {
+			return ident, nil
 		}
 		// An external account is never a super admin, whoever made it one.
 		if err := store.SetUserRole(ident.Username, role); err != nil {

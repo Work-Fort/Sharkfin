@@ -24,6 +24,14 @@ func ExportData(s domain.Store) (*Backup, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
+	recorded, err := s.ListExternalSignIns()
+	if err != nil {
+		return nil, err
+	}
+	signIns := make(map[string][]BackupSignIn)
+	for _, in := range recorded {
+		signIns[in.IdentityID] = append(signIns[in.IdentityID], BackupSignIn{AuthID: in.AuthID, Issuer: in.Issuer, Subject: in.Subject})
+	}
 	for _, ident := range identities {
 		b.Users = append(b.Users, BackupUser{
 			Username: ident.Username,
@@ -32,6 +40,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 			Type:     ident.Type,
 			AuthID:   ident.AuthID,
 			External: ident.External,
+			SignIns:  signIns[ident.ID],
 		})
 	}
 

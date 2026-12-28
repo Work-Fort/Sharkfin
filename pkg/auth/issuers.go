@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -223,6 +224,26 @@ func (s *OIDCIssuers) SignInID(issuer, subject string) (id string, ok bool) {
 		return p.cfg.Namespace.PrincipalPrefix + subject, true
 	}
 	return subject, true
+}
+
+var (
+	// ErrIssuerNotConfigured refuses an issuer that isn't exactly one of those
+	// trusted at the moment.
+	ErrIssuerNotConfigured = errors.New("not a configured additional OIDC issuer")
+	// ErrPrimaryIssuer refuses the primary issuer.
+	ErrPrimaryIssuer = errors.New("the primary OIDC issuer is not an additional one")
+)
+
+// ExternalSignInID is SignInID for the additional issuers only.
+func (s *OIDCIssuers) ExternalSignInID(issuer, subject string) (string, error) {
+	id, ok := s.SignInID(issuer, subject)
+	switch {
+	case !ok:
+		return "", ErrIssuerNotConfigured
+	case s.all[0].cfg.Issuer == issuer:
+		return "", ErrPrimaryIssuer
+	}
+	return id, nil
 }
 
 // byHost returns the issuer whose browser sign-in the request's host offers.

@@ -335,6 +335,7 @@ func (s *Store) WipeAll() error {
 		"hive_team_snapshot",
 		"identity_webhooks",
 		"push_registrations",
+		"external_sign_ins",
 		"sessions",
 		"identity_notification_preferences",
 		"identities",
