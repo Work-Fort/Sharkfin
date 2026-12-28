@@ -42,7 +42,7 @@ async function openTab(page: Page, name: string) {
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
-/** Runs fn with `count` public channels the user joined, all at "All messages". */
+/** Runs fn with `count` public channels the user joined, all at "Mentions", where new memberships start. */
 async function withChannels(count: number, fn: (names: string[], prefix: string) => Promise<void>) {
   const config = getConfig();
   const prefix = `ssize${Date.now().toString(36)}`;
@@ -136,7 +136,7 @@ test('a channel changed under a level filter stays in its row, and the others do
     const dialog = await openSettings(page, token());
     await openTab(page, 'Notifications');
     await page.locator('void-input[name="channel_notify_filter"] input').fill(prefix);
-    await levelFilter(page).selectOption({ label: 'All messages' });
+    await levelFilter(page).selectOption({ label: 'Mentions' });
     await expect(rows(page)).toHaveCount(6);
     // Scroll first, so that the clicks below don't.
     await row(page, names[3]!).scrollIntoViewIfNeeded();
@@ -148,7 +148,7 @@ test('a channel changed under a level filter stays in its row, and the others do
     };
     const before = await places();
     for (const name of names.slice(0, 3)) {
-      const choice = row(page, name).getByRole('radio', { name: 'Mentions' });
+      const choice = row(page, name).getByRole('radio', { name: 'All' });
       await choice.click();
       await expect(choice).toBeChecked();
       await expect(rows(page)).toHaveCount(6);
@@ -156,9 +156,9 @@ test('a channel changed under a level filter stays in its row, and the others do
       expect(await box(dialog)).toEqual(size);
     }
     // Another filter lists what matches it now.
-    await levelFilter(page).selectOption({ label: 'Mentions' });
-    await expect(rows(page)).toHaveCount(3);
     await levelFilter(page).selectOption({ label: 'All messages' });
+    await expect(rows(page)).toHaveCount(3);
+    await levelFilter(page).selectOption({ label: 'Mentions' });
     await expect(rows(page)).toHaveCount(3);
     await expect(row(page, names[0]!)).toHaveCount(0);
   });
@@ -170,6 +170,8 @@ test('a message about a change does not move the rows', async ({ page }) => {
     await openTab(page, 'Notifications');
     await page.locator('void-input[name="channel_notify_filter"] input').fill(prefix);
     await expect(rows(page)).toHaveCount(6);
+    // Scroll first, so that the message does not cover the row and the clicks below don't scroll.
+    await row(page, names[0]!).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const y = async () => (await box(row(page, names[0]!))).y;
     const before = await y();
     await page.getByRole('combobox', { name: 'Level for all listed channels' }).selectOption({ label: 'Muted' });

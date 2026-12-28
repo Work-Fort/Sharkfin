@@ -246,6 +246,17 @@ In both formats `source` (`data.source` in `proto`) names the service that resol
 
 With `--webhook-client-cert` and `--webhook-client-key` (set both or neither) Sharkfin presents that client certificate to webhook servers (mTLS); `--webhook-ca-cert` replaces the system roots for verifying them. The files are checked at startup and renewed certificates are picked up without a restart.
 
+### Mobile push (`--push-relay-url`)
+
+A phone whose app is closed is woken through a push relay (`https://push.workfort.app` unless `--push-relay-url` names another one, off when it is empty) or its own [UnifiedPush](https://unifiedpush.org) distributor. A wake says only that there is something to fetch, and optionally how urgent: no text, names, channel or IDs. The device then asks Sharkfin itself with `GET /api/v1/me/notifications`.
+
+- **Registering:** `GET /api/v1/push/sender-info` gives the server's public key and the relay's origin. The device enrolls with the relay for that key and registers the grant it gets: `POST /api/v1/me/push-registrations` with `{"relay":{"registration_id","generation","wake_token","expires_at","device_label"}}`, or `{"unifiedpush":{"endpoint_url","device_label"}}`. `GET` lists the caller's registrations without tokens or endpoints, and `DELETE /api/v1/me/push-registrations/{registration_id}` removes one. A user can have 32 of them.
+- **When it ends:** a registration belongs to the session that made it. Signing out of that session removes it, and revoking all sessions of a user or deactivating them removes all of theirs. A registration made with a provider's token instead of a session stays until it is removed or expires.
+- **When it wakes:** for what the user's `mobile_mode`, notify levels and the policy let through, never for their own messages. Messages close together make one wake, and a device gets at most one every 3 seconds. Failed wakes are tried 5 times. The relay's answer `410` removes that grant, and after `401 invalid_token` it isn't used again; a new one works at once.
+- **Fetching:** `GET /api/v1/me/notifications?surface=mobile&since=<id>&limit=<1-200>` returns what the notification stream would replay (`GetNotificationsResponse`). Store `next_cursor` (left out when it is 0) and send it as the next `since`, at once if `has_more` is set, also when a page is empty. Without `since` it only returns the cursor to start from. With `resync_required` the server doesn't know `since` (such as after a restored backup): replace what is shown with the answer and store `next_cursor`, even if it is lower. `dismissals` say what was read elsewhere, at most the 200 latest (`dismissals_truncated`).
+- **UnifiedPush endpoints** must be `https` and resolve to public addresses only, which is checked again on every connection; redirects are not followed.
+- **The key** signs a fresh proof for each request to the relay (DPoP, RFC 9449), is made on first start and kept in the database. It never appears in settings, logs or answers. `sharkfin admin push-key show` prints its public ID, and `sharkfin admin push-key rotate` replaces it and removes all relay registrations, since they are bound to the old one.
+
 ### Holding agents (`--flow-url`)
 
 With `--flow-url`, people can stop a running agent from its hover card (**Interrupt & hold**) and release it later. Flow owns the hold: Sharkfin shows it, passes requests on with the `--webhook-client-cert` identity and the person as `actor`, and stores nothing. The URL must be `https`; plain `http` works only on loopback.
@@ -614,6 +625,7 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | Webhook client cert/key (mTLS) | `--webhook-client-cert` / `--webhook-client-key` | `SHARKFIN_WEBHOOK_CLIENT_CERT` / `_KEY` | — |
 | Flow URL (hold and release agents) | `--flow-url` | `SHARKFIN_FLOW_URL` | — |
 | Flow webhook signing secret file | `--flow-webhook-secret-file` | `SHARKFIN_FLOW_WEBHOOK_SECRET_FILE` | — |
+| Push relay origin (off when empty) | `--push-relay-url` | `SHARKFIN_PUSH_RELAY_URL` | `https://push.workfort.app` |
 | Daemon log destination (`stderr`, `file` or `both`) | `--log-output` | `SHARKFIN_LOG_OUTPUT` | `both` |
 | Prometheus `/metrics` listen address (off when empty) | `--metrics-addr` | `SHARKFIN_METRICS_ADDR` | — |
 | mTLS listen address | `--mtls-addr` | `SHARKFIN_MTLS_ADDR` | — |

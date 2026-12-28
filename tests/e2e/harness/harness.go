@@ -35,6 +35,7 @@ type daemonConfig struct {
 	hive            *HiveStub
 	hiveInterval    time.Duration
 	metricsAddr     string
+	pushRelayURL    string
 }
 
 type DaemonOption func(*daemonConfig)
@@ -50,6 +51,12 @@ func WithWebhookURL(url string) DaemonOption {
 // WithMetricsAddr enables the separate Prometheus /metrics listener.
 func WithMetricsAddr(addr string) DaemonOption {
 	return func(c *daemonConfig) { c.metricsAddr = addr }
+}
+
+// WithPushRelayURL sends mobile wakes to a relay. Without it the daemon has none,
+// so that no test reaches the real one.
+func WithPushRelayURL(url string) DaemonOption {
+	return func(c *daemonConfig) { c.pushRelayURL = url }
 }
 
 func WithDB(dsn string) DaemonOption {
@@ -90,6 +97,7 @@ func StartDaemon(binary, addr string, opts ...DaemonOption) (*Daemon, error) {
 		"--daemon", addr,
 		"--log-level", "debug",
 		"--passport-url", "http://" + stubAddr,
+		"--push-relay-url", cfg.pushRelayURL,
 	}
 	if cfg.webhookURL != "" {
 		args = append(args, "--webhook-url", cfg.webhookURL)

@@ -168,10 +168,9 @@ func (s *Store) GetAPIKey(id string) (*domain.APIKey, error) {
 
 // RevokeAPIKey marks a key revoked; already revoked keys are left as they are.
 func (s *Store) RevokeAPIKey(id string) error {
-	if _, err := s.db.Exec(`UPDATE sessions SET revoked_at = CURRENT_TIMESTAMP WHERE key_id = $1 AND revoked_at IS NULL`, id); err != nil {
-		return fmt.Errorf("revoke api key: %w", err)
-	}
-	return nil
+	return s.revokeWithPush("api key",
+		`UPDATE sessions SET revoked_at = NOW() WHERE key_id = $1 AND revoked_at IS NULL`,
+		`DELETE FROM push_registrations WHERE session_hash IN (SELECT token_hash FROM sessions WHERE key_id = $1)`, id)
 }
 
 // TouchSession records that a session or key was used.

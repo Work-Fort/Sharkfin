@@ -221,11 +221,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	}
 
 	isAlreadyRead := func(channelID, msgID int64) bool {
-		if msgID <= 0 || channelID <= 0 {
-			return false
-		}
-		rc, err := h.store.GetReadCursor(identityID, channelID)
-		return err == nil && rc != nil && rc.LastReadMessageID >= msgID
+		return alreadyRead(h.store, identityID, channelID, msgID)
 	}
 
 	writeNotif := func(n *notificationPayload) bool {
@@ -312,31 +308,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 				if !checkPolicyChannelAccess(h.policy, caller, nm.ChannelUUID, nm.ChannelName, nm.ChannelAccess, "read") {
 					continue
 				}
-				fromType := nm.FromType
-				if fromType == "" {
-					fromType = "user"
-				}
-				var mentionIDs []string
-				if nm.Mentioned {
-					mentionIDs = []string{identityID}
-				}
-				evt := domain.MessageEvent{
-					ChannelUUID:        nm.ChannelUUID,
-					ChannelName:        nm.ChannelName,
-					ChannelType:        nm.ChannelType,
-					From:               nm.From,
-					FromType:           fromType,
-					Body:               nm.Body,
-					MessageID:          nm.ID,
-					MessageSeq:         nm.Seq,
-					SentAt:             nm.CreatedAt,
-					Mentions:           nm.Mentions,
-					MentionIdentityIDs: mentionIDs,
-					ThreadID:           nm.ThreadID,
-					Metadata:           nm.Metadata,
-					Attachments:        nm.Attachments,
-					CustomContent:      nm.CustomContent,
-				}
+				evt := missedMessageEvent(nm, identityID)
 				n, chID := h.classifyNotificationForMode(evt, username, identityID, effectiveMode(), fullBody)
 				if n == nil {
 					continue
@@ -606,12 +578,22 @@ func (h *WSHandler) classifyNotificationForMode(msg domain.MessageEvent, usernam
 // classifyNotificationForMode holds the notification rules shared by
 // /notifications/subscribe and the notify field of message.new.
 func classifyNotificationForMode(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
-	n, chID := classifyNotificationUrgency(store, msg, username, identityID, mode, wantFull)
+	n, chID, err := classifyMessage(store, msg, username, identityID, mode, wantFull)
+	if err != nil {
+		return nil, 0
+	}
+	return n, chID
+}
+
+// classifyMessage is classifyNotificationForMode for callers that must not take
+// a failed lookup for a message that doesn't notify.
+func classifyMessage(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64, error) {
+	n, chID, err := classifyNotificationUrgency(store, msg, username, identityID, mode, wantFull)
 	if n != nil {
 		n.Sound = notificationSoundFor(n.Urgency)
 		n.CardAction = cardActionFromMetadata(msg.Metadata)
 	}
-	return n, chID
+	return n, chID, err
 }
 
 // cardActionFromMetadata returns the a2ui_card_action object of a message's
@@ -678,9 +660,9 @@ func notificationSoundFor(urgency string) string {
 	}
 }
 
-func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64) {
+func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64, error) {
 	if mode == domain.NotifyModeNone {
-		return nil, 0
+		return nil, 0, nil
 	}
 	body := msg.Body
 	if body == "" {
@@ -703,13 +685,13 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 
 	ch, err := store.GetChannelByName(msg.ChannelName)
 	if err != nil {
-		return nil, 0
+		return nil, 0, err
 	}
 	settings, err := store.GetChannelNotify(ch.ID, identityID)
 	if err != nil {
-		return nil, 0
+		return nil, 0, err
 	}
-	notify := func(title, urgency string) (*notificationPayload, int64) {
+	notify := func(title, urgency string) (*notificationPayload, int64, error) {
 		if settings.Critical {
 			urgency = domain.UrgencyCritical
 		}
@@ -727,7 +709,7 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 			Route:       notifRoute(ch, msg),
 			SentAt:      sentAt.UTC().Format(time.RFC3339),
 			Attachments: attachmentBriefs(msg.Attachments),
-		}, ch.ID
+		}, ch.ID, nil
 	}
 	mention := fmt.Sprintf("Mention in #%s", ch.Label())
 
@@ -735,10 +717,10 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 		if mentioned && ch.Type != "dm" && (ch.Access().Open() || storedSuperAdmin(store, identityID)) {
 			return notify(mention, domain.UrgencyActive)
 		}
-		return nil, 0
+		return nil, 0, nil
 	}
 	if settings.Level == domain.NotifyNone {
-		return nil, 0
+		return nil, 0, nil
 	}
 	switch {
 	case msg.ChannelType == "dm":
@@ -746,7 +728,7 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	case mentioned:
 		return notify(mention, domain.UrgencyActive)
 	case settings.Level == domain.NotifyMentions:
-		return nil, 0
+		return nil, 0, nil
 	case isAlertmanagerMessage(msg.Metadata):
 		return notify(fmt.Sprintf("Alert in #%s", ch.Label()), domain.UrgencyActive)
 	}
@@ -754,11 +736,11 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	if !settings.Critical {
 		switch mode {
 		case domain.NotifyModeMentions:
-			return nil, 0
+			return nil, 0, nil
 		case domain.NotifyModeStarredMentions:
 			starred, err := store.IsChannelStarred(ch.ID, identityID)
 			if err != nil || !starred {
-				return nil, 0
+				return nil, 0, err
 			}
 		}
 	}

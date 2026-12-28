@@ -23,6 +23,7 @@ const (
 const (
 	sinkGlobalWebhook   = "global_webhook"
 	sinkIdentityWebhook = "identity_webhook"
+	sinkPush            = "push"
 )
 
 // Metrics holds one Server's Prometheus collectors in their own registry, so
@@ -57,7 +58,7 @@ func newMetrics(version string) *Metrics {
 	for _, t := range []string{transportWS, transportREST, transportMCP, transportWebhook} {
 		m.messages.WithLabelValues(t)
 	}
-	for _, s := range []string{sinkGlobalWebhook, sinkIdentityWebhook} {
+	for _, s := range []string{sinkGlobalWebhook, sinkIdentityWebhook, sinkPush} {
 		m.notifErrors.WithLabelValues(s)
 	}
 	buildInfo := prometheus.NewGauge(prometheus.GaugeOpts{
