@@ -45,13 +45,16 @@ func (c *PushConfig) sender(t domain.PushTransport) domain.PushSender {
 	return nil
 }
 
-const maxPushDeviceLabel = 100
+const (
+	maxPushDeviceLabel = 100
+	maxPushWakeToken   = 4096
+)
 
 var (
 	// pushRegistrationID is what fits in a path segment as it is.
 	pushRegistrationID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._~-]{0,127}$`)
 	// pushWakeToken is the token68 syntax of the Authorization header.
-	pushWakeToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]{1,4096}=*$`)
+	pushWakeToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 )
 
 // noStore keeps every answer of next out of caches, refusals too.
@@ -123,7 +126,7 @@ func (h *RESTHandler) handleRegisterPush(w http.ResponseWriter, r *http.Request)
 			problem = "registration_id is missing or malformed"
 		case reg.Generation == 0:
 			problem = "generation is required"
-		case !pushWakeToken.MatchString(reg.Target.Reveal()):
+		case len(reg.Target) > maxPushWakeToken || !pushWakeToken.MatchString(reg.Target.Reveal()):
 			problem = "wake_token is missing or malformed"
 		case !expires.IsValid() || !expires.AsTime().After(now):
 			problem = "expires_at must be in the future"

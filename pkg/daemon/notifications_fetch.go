@@ -43,8 +43,10 @@ func (h *RESTHandler) handleGetMyNotifications(w http.ResponseWriter, r *http.Re
 		return
 	}
 	since := int64(-1)
-	if raw := q.Get("since"); raw != "" {
-		id, err := strconv.ParseInt(raw, 10, 64)
+	// An empty one is an error: a client that reads an omitted next_cursor (0) as
+	// "" would otherwise skip to the latest message.
+	if q.Has("since") {
+		id, err := strconv.ParseInt(q.Get("since"), 10, 64)
 		if err != nil || id < 0 {
 			http.Error(w, "since must be a message ID", http.StatusBadRequest)
 			return
