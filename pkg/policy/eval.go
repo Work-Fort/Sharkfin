@@ -186,8 +186,13 @@ func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywh
 			out = append(out, ruleSource(id+"/"+action, who, c, scope))
 		}
 	}
-	if (action != "read" && action != "write") || (ch == nil && !anywhere) ||
-		(ch != nil && (!ch.Public || p.HasExplicitChannelRule(ch.UUID, ch.Name))) {
+	if (action != "read" && action != "write") || (ch == nil && !anywhere) || (ch != nil && !ch.Public) {
+		return out
+	}
+	if who := p.matchedPrincipal(p.PublicAlways.list(action), s, groups, false); who != "" {
+		out = append(out, ruleSource(keyPublicAlways, who, c, nil))
+	}
+	if ch != nil && p.HasExplicitChannelRule(ch.UUID, ch.Name) {
 		return out
 	}
 	principals := defaultPublicChannelGroups

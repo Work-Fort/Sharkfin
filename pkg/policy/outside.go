@@ -58,8 +58,8 @@ func namesOutsider(entry string, outside []OutsidePrefixes) bool {
 	return slices.ContainsFunc(outside, func(o OutsidePrefixes) bool { return o.names(entry) })
 }
 
-// CheckOutsiders refuses group names and groups, channels and public_channels
-// entries that name outside users directly: that counts as a grant of their own (see
+// CheckOutsiders refuses group names and groups, channels, public_channels and
+// public_channels_always entries that name outside users directly: that counts as a grant of their own (see
 // hasOwnGrant), which lifts their DM and directory limits. Naming them in dms
 // or directory is the deliberate way to widen those.
 func (p *Policy) CheckOutsiders(outside ...OutsidePrefixes) error {
@@ -106,6 +106,9 @@ func (p *Policy) withoutOutsiders(outside []OutsidePrefixes) (*Policy, []string)
 	}
 	if r := p.PublicChannels; r != nil {
 		cp.PublicChannels = &PublicChannelRule{Read: strip(r.Read), Write: strip(r.Write)}
+	}
+	if r := p.PublicAlways; r != nil {
+		cp.PublicAlways = &PublicChannelRule{Read: strip(r.Read), Write: strip(r.Write)}
 	}
 	if len(found) == 0 {
 		return p, nil

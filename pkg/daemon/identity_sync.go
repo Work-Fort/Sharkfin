@@ -243,11 +243,13 @@ func checkPolicyChannel(polRel *policy.Reloader, caller auth.Identity, channelUU
 // The channel's audience, if it has one, decides about "read" and "write" first
 // (see audienceAllows). Otherwise, when a policy is active:
 //  1. If any policy rule grants (channelUUID, channelName, action), allow.
-//  2. Otherwise, for public channels on "read" or "write" with no channel-specific
+//  2. Otherwise, for any public channel on "read" or "write", allow the
+//     principals in the policy's public_channels_always section.
+//  3. Otherwise, for public channels on "read" or "write" with no channel-specific
 //     (non-"*") policy rule, allow the principals in the policy's
 //     public_channels section (by default the admin, human, agent-operations
 //     and agent-build groups).
-//  3. Otherwise deny (default-deny for private channels, "manage", and any
+//  4. Otherwise deny (default-deny for private channels, "manage", and any
 //     public channel governed by an explicit channel-specific policy rule).
 //
 // Without an active policy everything is allowed, unless one is required
