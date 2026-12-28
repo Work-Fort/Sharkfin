@@ -40,7 +40,7 @@ describe('the video pool', () => {
     expect(clips[0]!.changes).toEqual([true]);
   });
 
-  it('gives a clip coming into the viewport the slot of the least recently used paused clip', () => {
+  it('gives a clip coming into the viewport the slot of the least recently used paused clip', async () => {
     // Three older paused clips hold every slot; the newest, at the bottom of the chat, scrolls in.
     const [a, b, c, d] = [1, 2, 3, 4].map(clip);
     for (const x of [a, b, c]) x!.slot.setNear(true);
@@ -51,6 +51,7 @@ describe('the video pool', () => {
     // Still in view, the evicted clip comes back with the next free slot.
     slots.splice(slots.indexOf(b!.slot), 1);
     b!.slot.dispose();
+    await Promise.resolve();
     expect(a!.video.hasAttribute('src')).toBe(true);
     expect(liveVideoCount()).toBe(3);
   });
@@ -129,7 +130,7 @@ describe('the video pool', () => {
     expect(a!.slot.saved()?.time).toBe(12);
   });
 
-  it('hands a freed slot on to a clip that waits', () => {
+  it('hands a freed slot on to a clip that waits', async () => {
     const clips = [1, 2, 3, 4].map(clip);
     for (const c of clips.slice(0, 3)) c.slot.setNear(true);
     // Every slot busy: the fourth waits.
@@ -138,7 +139,29 @@ describe('the video pool', () => {
     expect(clips[3]!.video.hasAttribute('src')).toBe(false);
     slots.splice(slots.indexOf(clips[1]!.slot), 1);
     clips[1]!.slot.dispose();
+    await Promise.resolve();
     expect(clips[3]!.video.hasAttribute('src')).toBe(true);
     expect(liveVideoCount()).toBe(3);
+  });
+
+  it('gives no slot to a clip that goes away together with the one that freed it', async () => {
+    const clips = [1, 2, 3, 4, 5, 6].map(clip);
+    for (const c of clips.slice(0, 3)) {
+      c.slot.setNear(true);
+      c.play();
+    }
+    for (const c of clips.slice(3)) c.slot.setNear(true);
+    const last = clips[5]!;
+    for (const c of clips.slice(0, 5)) {
+      slots.splice(slots.indexOf(c.slot), 1);
+      c.slot.dispose();
+    }
+    expect(last.video.hasAttribute('src')).toBe(false);
+    await Promise.resolve();
+    // The two that waited and went were never attached; the one that stays was.
+    expect(clips.slice(3).map((c) => c.changes)).toEqual([[], [], [true]]);
+    expect(clips.slice(3, 5).map((c) => c.slot.released())).toEqual([false, false]);
+    expect(last.video.hasAttribute('src')).toBe(true);
+    expect(liveVideoCount()).toBe(1);
   });
 });

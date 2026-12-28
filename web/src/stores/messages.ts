@@ -144,6 +144,17 @@ function latestPage(known: Message[], fetched: Message[], channel: string): Mess
   );
 }
 
+/** The list with a page added by ID, oldest first; messages already in the list keep their identity. */
+function withPage(list: Message[], page: Message[]): Message[] {
+  const known = new Set(list.map((m) => m.id));
+  const added = page.filter((m) => m.id == null || (!known.has(m.id) && known.add(m.id)));
+  return [...list, ...added].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+}
+
+function newestIdOf(list: Message[]): number {
+  return list.reduce((max, m) => Math.max(max, m.id ?? 0), 0);
+}
+
 function toMessage(msg: BroadcastMessage): Message {
   return {
     id: msg.id,
@@ -211,6 +222,8 @@ export interface SendMessageOptions extends CustomSend {
 
 const SEND_BROADCAST_FALLBACK_MS = 150;
 const PAGE_SIZE = 50;
+/** The most messages paging keeps loaded: past it, the end away from the reader is dropped. */
+export const MAX_WINDOW_MESSAGES = 200;
 
 export function createMessageStore(client: SharkfinClient, activeChannel: Accessor<string>) {
   const [messages, writeMessages] = createSignal<Message[]>([]);
@@ -224,7 +237,13 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   };
   const [hasMore, setHasMore] = createSignal(false);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
+  const [loadingNewer, setLoadingNewer] = createSignal(false);
   const [detachedFromTail, setDetachedFromTail] = createSignal(false);
+  // An older or newer page, or the jump to the latest one, is loading. One at a time: each may drop
+  // the end of the list the other would add to. Unlike the signals, never lags.
+  let paging = false;
+  // The newest live message left out of the list because it is detached.
+  let missedId = 0;
   // Mentions in messages sent from this page that can't read the channel, by
   // message ID. Only the send reply has them, so a reload drops them.
   const [unreadableMentions, setUnreadableMentions] = createSignal<ReadonlyMap<number, string[]>>(new Map());
@@ -243,6 +262,22 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   let held: Message[] = [];
   let resetsInFlight = 0;
   let burstFrame = false;
+
+  /** Makes pages still loading stale. */
+  function cancelPaging(): void {
+    resetSeq++;
+    paging = false;
+    setLoadingOlder(false);
+    setLoadingNewer(false);
+  }
+
+  /** Shows another part of the channel, to which pages still loading for the old one don't belong. */
+  function replaceWindow(next: Message[], more: boolean, detached: boolean): void {
+    cancelPaging();
+    setMessages(next);
+    setHasMore(more);
+    setDetachedFromTail(detached);
+  }
 
   /** Changes messages in the list and those held back from it. */
   function updateMessages(update: (prev: Message[]) => Message[]): void {
@@ -297,10 +332,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     shownChannel = ch;
     held = [];
     jumpKept = false;
-    setMessages([]);
-    setHasMore(false);
-    setLoadingOlder(false);
-    setDetachedFromTail(false);
+    missedId = 0;
+    replaceWindow([], false, false);
     fetchSeq++;
     return true;
   }
@@ -328,7 +361,11 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   // them: becoming visible loads the latest page instead of streaming the backlog (#scope#3147).
   const handler = (raw: unknown) => {
     const msg = raw as BroadcastMessage;
-    if (msg.channel !== activeChannel() || detachedFromTail()) return;
+    if (msg.channel !== activeChannel()) return;
+    if (detachedFromTail() && resetsInFlight === 0) {
+      missedId = Math.max(missedId, msg.id);
+      return;
+    }
     if (isDocumentHidden() && resetsInFlight === 0) return;
     held.push(toMessage(msg));
     showHeldSoon();
@@ -463,14 +500,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const wasDetached = detachedFromTail();
     if (opts.preserveDetached && wasDetached) return;
     if (opts.resetToLatest && !jumpKept && !jumpInFlight) {
-      resetSeq++;
-      const newer = held;
-      held = [];
-      setMessages((prev) => latestPage([...prev, ...newer], fetched, ch));
-      setHasMore(fetched.length >= PAGE_SIZE);
-      setLoadingOlder(false);
-      setDetachedFromTail(false);
-      setLatestSnapSeq((n) => n + 1);
+      showLatest(fetched, ch);
       return;
     }
     let minFetchedId = Infinity;
@@ -482,24 +512,61 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       setDetachedFromTail(true);
       return;
     }
+    if (wasDetached) {
+      replaceWindow(fetched, fetched.length >= PAGE_SIZE, false);
+      return;
+    }
     setDetachedFromTail(false);
     let keptOlder = false;
     setMessages((prev) => {
-      if (wasDetached) return fetched;
       keptOlder =
         minFetchedId < Infinity &&
         prev.some((m) => m.id != null && m.id >= minFetchedId) &&
         prev.some((m) => m.id != null && m.id < minFetchedId);
       return mergeMessages(prev, fetched, ch);
     });
-    if (wasDetached || !keptOlder) {
+    if (!keptOlder) {
       setHasMore(fetched.length >= PAGE_SIZE);
+    }
+  }
+
+  /** Replaces the list with the latest page and what arrived since, for the view to show its end. */
+  function showLatest(fetched: Message[], ch: string): void {
+    const newer = held;
+    held = [];
+    replaceWindow(latestPage([...listNow, ...newer], fetched, ch), fetched.length >= PAGE_SIZE, false);
+    setLatestSnapSeq((n) => n + 1);
+  }
+
+  /**
+   * The reader asked for the end of the channel: gives up any jump or page still loading and shows the
+   * latest page. When that fails the list stays as it is.
+   */
+  async function jumpToLatest(): Promise<void> {
+    const ch = activeChannel();
+    if (!ch) return;
+    jumpKept = false;
+    const seq = ++fetchSeq;
+    cancelPaging();
+    const reset = resetSeq;
+    paging = true;
+    resetsInFlight++;
+    const current = () => activeChannel() === ch && seq === fetchSeq && reset === resetSeq;
+    try {
+      const fetched = await client.history(ch, { limit: PAGE_SIZE });
+      if (current()) showLatest(fetched, ch);
+    } catch {
+      // Still detached, so the view still offers the jump.
+    } finally {
+      if (current()) paging = false;
+      resetsInFlight--;
+      showHeldSoon();
     }
   }
 
   async function loadOlder(): Promise<boolean> {
     const ch = activeChannel();
-    if (!ch || loadingOlder() || !hasMore()) return false;
+    if (!ch || paging || !hasMore()) return false;
     let oldestId: number | undefined;
     for (const m of listNow) {
       if (m.id != null && (oldestId == null || m.id < oldestId)) {
@@ -513,30 +580,64 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
 
     const seq = fetchSeq;
     const reset = resetSeq;
+    paging = true;
     setLoadingOlder(true);
     try {
       const older = await client.history(ch, { before: oldestId, limit: PAGE_SIZE });
       if (activeChannel() !== ch || seq !== fetchSeq || reset !== resetSeq) return false;
       setHasMore(older.length >= PAGE_SIZE);
       if (older.length === 0) return false;
-      setMessages((prev) => {
-        const byId = new Map<number, Message>();
-        const unkeyed: Message[] = [];
-        for (const m of [...older, ...prev]) {
-          if (m.id != null) {
-            byId.set(m.id, m);
-          } else {
-            unkeyed.push(m);
-          }
-        }
-        return [...byId.values(), ...unkeyed].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-      });
+      const merged = withPage(listNow, older);
+      setMessages(merged.slice(0, MAX_WINDOW_MESSAGES));
+      if (merged.length > MAX_WINDOW_MESSAGES) setDetachedFromTail(true);
       return true;
     } catch {
       return false;
     } finally {
       if (activeChannel() === ch && seq === fetchSeq && reset === resetSeq) {
+        paging = false;
         setLoadingOlder(false);
+      }
+    }
+  }
+
+  /** Adds the page after the newest message of a detached list; at the end of the channel it is live again. */
+  async function loadNewer(): Promise<boolean> {
+    const ch = activeChannel();
+    if (!ch || paging || !detachedFromTail()) return false;
+    let newestId = newestIdOf(listNow);
+    if (!newestId) return false;
+
+    const seq = fetchSeq;
+    const reset = resetSeq;
+    const current = () => activeChannel() === ch && seq === fetchSeq && reset === resetSeq;
+    paging = true;
+    setLoadingNewer(true);
+    let added = false;
+    try {
+      for (let again = false; ; again = true) {
+        const newer = await client.history(ch, { after: newestId, limit: PAGE_SIZE });
+        if (!current()) return false;
+        if (newer.length > 0) {
+          const merged = withPage(listNow, newer);
+          setMessages(merged.slice(-MAX_WINDOW_MESSAGES));
+          if (merged.length > MAX_WINDOW_MESSAGES) setHasMore(true);
+          newestId = newestIdOf(merged);
+          added = true;
+        }
+        if (newer.length >= PAGE_SIZE) return true;
+        // A live message left out while the last page loaded is not in it: get it before the list
+        // goes live. One the server doesn't return the second time is gone.
+        if (missedId > newestId && !(again && newer.length === 0)) continue;
+        setDetachedFromTail(false);
+        return added;
+      }
+    } catch {
+      return added;
+    } finally {
+      if (current()) {
+        paging = false;
+        setLoadingNewer(false);
       }
     }
   }
@@ -599,8 +700,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     const entered = enterChannel(ch);
     if (!entered && listNow.some(isTarget)) return true;
     const seq = ++fetchSeq;
-    // An older-page load superseded by this jump will not clear its own flag.
-    setLoadingOlder(false);
+    // A page load superseded by this jump will not clear its own flag.
+    cancelPaging();
     try {
       const [beforeAndAt, after] = await Promise.all([
         client.history(
@@ -626,16 +727,12 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       }
       const merged = [...byId.values(), ...unkeyed].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
       if (merged.length > 0) {
-        setMessages(merged);
-        setHasMore(beforeAndAt.length >= 25);
-        setDetachedFromTail(after.length >= 25);
+        replaceWindow(merged, beforeAndAt.length >= 25, after.length >= 25);
         return merged.some(isTarget);
       }
       const fallback = await client.history(ch, { limit: PAGE_SIZE });
       if (activeChannel() !== ch || seq !== fetchSeq) return false;
-      setMessages(fallback);
-      setHasMore(fallback.length >= PAGE_SIZE);
-      setDetachedFromTail(false);
+      replaceWindow(fallback, fallback.length >= PAGE_SIZE, false);
       return fallback.some(isTarget);
     } catch {
       // This jump superseded the normal channel load, so an empty view here
@@ -644,9 +741,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       try {
         const tail = await client.history(ch, { limit: PAGE_SIZE });
         if (activeChannel() !== ch || seq !== fetchSeq) return false;
-        setMessages(tail);
-        setHasMore(tail.length >= PAGE_SIZE);
-        setDetachedFromTail(false);
+        replaceWindow(tail, tail.length >= PAGE_SIZE, false);
         return tail.some(isTarget);
       } catch {
         return false;
@@ -678,11 +773,14 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     messages,
     hasMore,
     loadingOlder,
+    loadingNewer,
     detachedFromTail,
     unreadableMentions,
     sendMessage,
     refresh,
     loadOlder,
+    loadNewer,
+    jumpToLatest,
     loadAroundMessage,
     noteJump,
     latestSnapSeq,
