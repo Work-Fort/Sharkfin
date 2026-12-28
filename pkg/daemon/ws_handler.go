@@ -843,7 +843,7 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, "permission denied by policy: write "+ch.Name)
 		return
 	}
-	if _, err := requireWriteMembership(h.store, ch, identityID); err != nil {
+	if _, err := requireWriteMembership(h.store, h.policy, caller, ch, identityID); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
 	}

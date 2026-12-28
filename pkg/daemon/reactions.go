@@ -81,6 +81,11 @@ func resolveReactionTarget(
 	if !ok {
 		return nil, nil, http.StatusForbidden, errors.New("you are not a participant of this channel")
 	}
+	if action != "read" {
+		if status, err := requireDMPeer(store, polRel, caller, ch, identity.ID); err != nil {
+			return nil, nil, status, err
+		}
+	}
 	return msg, ch, 0, nil
 }
 

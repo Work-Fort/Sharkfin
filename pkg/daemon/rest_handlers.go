@@ -780,7 +780,11 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if metadataStr, err = applyCardFor(h.store, view, metadataStr, req.GetFor()); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if isAskDenied(err) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	if metadataStr, err = domain.ApplyReplyToForSender(h.store, metadataStr, req.GetReplyTo(), identity, ch, func(e error) { log.Error("reply_to handle lookup", "err", e) }); err != nil {

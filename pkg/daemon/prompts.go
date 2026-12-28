@@ -107,7 +107,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if ch.IsArchived() {
 		return nil, http.StatusConflict, domain.ErrChannelArchived
 	}
-	if status, err := requireWriteMembership(p.store, ch, identity.ID); err != nil {
+	if status, err := requireWriteMembership(p.store, p.policy, caller, ch, identity.ID); err != nil {
 		return nil, status, err
 	}
 
@@ -128,10 +128,13 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	// A refusal comes before the check for unknown names, so that it doesn't tell
+	// which names exist.
+	if err := checkCardTargets(p.store, p.policy.Current(), callerPerson(caller), prompt.For); err != nil {
+		return nil, http.StatusForbidden, err
+	}
 	for _, u := range prompt.For {
-		if _, err := resolveDMTarget(p.store, p.policy, caller, u); isDMDenied(err) {
-			return nil, http.StatusForbidden, err
-		} else if err != nil {
+		if _, err := p.store.GetIdentityByUsername(u); err != nil {
 			return nil, http.StatusBadRequest, fmt.Errorf("%w: unknown user %q in for", domain.ErrInvalidPrompt, u)
 		}
 	}

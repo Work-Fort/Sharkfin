@@ -21,6 +21,9 @@ type DelegatedContext struct {
 	// Admins are the known administrators of either tier, with the groups of
 	// their current sign-ins.
 	Admins []Person
+	// People are all known people, with the groups of their current sign-ins
+	// and the scopes of their API keys.
+	People []Person
 	// IsAdmin reports whether a name or subject belongs to an administrator.
 	// It also covers those who never signed in.
 	IsAdmin func(entry string) bool
@@ -79,9 +82,7 @@ func (c *delegatedCheck) applies(p *Policy, entries []string) string {
 		case strings.HasPrefix(entry, groupPrefix):
 			name := strings.TrimPrefix(entry, groupPrefix)
 			members, defined := p.Groups[name]
-			// Groups don't nest: a "group:" member is only a name.
-			members = slices.DeleteFunc(slices.Clone(members), func(m string) bool { return strings.HasPrefix(m, groupPrefix) })
-			if !defined || slices.Contains(lockedGroups, name) || c.applies(p, members) != "" {
+			if !defined || slices.Contains(lockedGroups, name) || c.applies(p, directMembers(members)) != "" {
 				return entry
 			}
 		case strings.HasPrefix(entry, teamPrefix):
@@ -119,8 +120,7 @@ func (c *delegatedCheck) groups() error {
 			p       *Policy
 			members []string
 		}{{c.before, old}, {c.after, now}} {
-			members := slices.DeleteFunc(slices.Clone(side.members), func(m string) bool { return strings.HasPrefix(m, groupPrefix) })
-			if who := c.applies(side.p, members); who != "" {
+			if who := c.applies(side.p, directMembers(side.members)); who != "" {
 				return fmt.Errorf("only super_admin can modify groups.%s: it applies to an administrator (%s)", name, who)
 			}
 			if c.signedInAdminHas(name) {
@@ -158,6 +158,25 @@ func (c *delegatedCheck) carries(p *Policy, who string) string {
 	for _, capability := range []string{CapWakeSubscribe, CapWakeTrigger, CapPromptResolve} {
 		if _, list := p.namedList(capability); slices.Contains(list, who) {
 			return "it holds the protected capability " + capability
+		}
+	}
+	if slices.Contains(p.StrictSenders, who) {
+		return fmt.Sprintf("%q names it", keyStrictSenders)
+	}
+	if p.Prompts != nil {
+		if slices.Contains(p.Prompts.Untargeted, who) {
+			return "prompts.untargeted names it"
+		}
+		if slices.ContainsFunc(p.Prompts.Ask, func(r DMRule) bool { return slices.Contains(r.From, who) || slices.Contains(r.To, who) }) {
+			return "prompts.ask names it"
+		}
+	}
+	for _, r := range p.DMs {
+		if !slices.Contains(r.From, who) && !slices.Contains(r.To, who) {
+			continue
+		}
+		if s := c.strictIn(p, r.From); s != "" {
+			return fmt.Sprintf("a dms rule for a strict sender (%s) names it", s)
 		}
 	}
 	if slices.Contains(slices.Concat(p.PublicAlways.list("read"), p.PublicAlways.list("write")), who) {
@@ -357,12 +376,75 @@ func (c *delegatedCheck) handles() error {
 	return nil
 }
 
+// strictIn returns the entry of a dms rule's from that names a strict sender
+// under p, or that might: a team, or a group that the policy doesn't define.
+func (c *delegatedCheck) strictIn(p *Policy, from []string) string {
+	if len(p.StrictSenders) == 0 {
+		return ""
+	}
+	var strict []string
+	for _, s := range p.StrictSenders {
+		name, isGroup := strings.CutPrefix(s, groupPrefix)
+		if !isGroup {
+			strict = append(strict, s)
+			continue
+		}
+		members, defined := p.Groups[name]
+		if !defined { // only sign-ins tell who has it, so it could be anyone
+			strict = append(strict, "*")
+		}
+		strict = append(strict, directMembers(members)...)
+	}
+	for _, entry := range from {
+		names := []string{entry}
+		if name, ok := strings.CutPrefix(entry, groupPrefix); ok {
+			members, defined := p.Groups[name]
+			if !defined || slices.Contains(p.StrictSenders, entry) {
+				return entry
+			}
+			names = directMembers(members)
+		}
+		for _, name := range names {
+			if strings.HasPrefix(name, teamPrefix) ||
+				slices.ContainsFunc(strict, func(s string) bool { return principalsOverlap(name, s) }) {
+				return entry
+			}
+		}
+		// The same person may be named by subject in one place and by username
+		// in the other, or be strict through a sign-in or an API key.
+		for _, who := range c.People {
+			if p.matchesPrincipal([]string{entry}, who, p.ordinaryGroups(who)) && p.IsStrictSender(who) {
+				return entry
+			}
+		}
+	}
+	return ""
+}
+
+// directMembers returns the members that count: groups don't nest.
+func directMembers(members []string) []string {
+	return slices.DeleteFunc(slices.Clone(members), func(m string) bool { return strings.HasPrefix(m, groupPrefix) })
+}
+
+// principalsOverlap reports whether two entries, each "*", a name or a
+// prefix-"*", can name the same person.
+func principalsOverlap(a, b string) bool {
+	prefixA, wildA := strings.CutSuffix(a, "*")
+	prefixB, wildB := strings.CutSuffix(b, "*")
+	return a == b || (wildA && strings.HasPrefix(prefixB, prefixA)) || (wildB && strings.HasPrefix(prefixA, prefixB))
+}
+
 func (c *delegatedCheck) dms() error {
 	removed, added, _ := diffEntries(c.before.DMs, c.after.DMs)
 	if (c.before.DMs == nil) != (c.after.DMs == nil) {
 		return fmt.Errorf("only super_admin can add or remove the whole dms section: it changes who everyone may message")
 	}
 	check := func(p *Policy, r DMRule) error {
+		for _, side := range []*Policy{c.before, c.after} {
+			if s := c.strictIn(side, r.From); s != "" {
+				return fmt.Errorf("only super_admin can change a dms rule for a strict sender (%s)", s)
+			}
+		}
 		who := slices.Concat(r.From, r.To)
 		if w := wildcardIn(who); w != "" {
 			return fmt.Errorf("only super_admin can change a dms rule that names everyone matching %q", w)
@@ -393,7 +475,7 @@ func (c *delegatedCheck) autocomplete() error {
 }
 
 // checkOtherKeys refuses changes to every key the checks above don't cover:
-// public_channels, public_channels_always, directory, prompts, wake, and those of other services.
+// public_channels, public_channels_always, directory, prompts, strict_senders, wake, and those of other services.
 func checkOtherKeys(beforeRaw, afterRaw []byte) error {
 	read := func(raw []byte) (map[string]any, error) {
 		out := map[string]any{}

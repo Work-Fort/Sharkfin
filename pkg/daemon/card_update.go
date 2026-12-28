@@ -102,6 +102,10 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 	if msg.IdentityID != identity.ID {
 		return nil, cardFail(http.StatusForbidden, "only the identity that sent the card may update it")
 	}
+	// The policy may have changed since the card was sent.
+	if err := checkCardTargets(p.store, p.policy.Current(), callerPerson(caller), cardFor(msg.Metadata)); err != nil {
+		return nil, cardFail(http.StatusForbidden, "%s", err.Error())
+	}
 	if !cardUpdateLimiter.allow(identity.ID) {
 		return nil, cardFail(http.StatusTooManyRequests, "too many card updates: wait a moment")
 	}

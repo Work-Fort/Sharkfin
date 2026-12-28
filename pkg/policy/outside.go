@@ -60,8 +60,9 @@ func namesOutsider(entry string, outside []OutsidePrefixes) bool {
 
 // CheckOutsiders refuses group names and groups, channels, public_channels and
 // public_channels_always entries that name outside users directly: that counts as a grant of their own (see
-// hasOwnGrant), which lifts their DM and directory limits. Naming them in dms
-// or directory is the deliberate way to widen those.
+// hasOwnGrant), which lifts their DM and directory limits. Naming them in dms,
+// prompts or directory is the deliberate way to widen those, and naming them in
+// strict_senders only restricts them.
 func (p *Policy) CheckOutsiders(outside ...OutsidePrefixes) error {
 	if _, found := p.withoutOutsiders(outside); len(found) > 0 {
 		return fmt.Errorf("%s: outside users get channels only through team:<slug>; "+
@@ -91,6 +92,14 @@ func (p *Policy) withoutOutsiders(outside []OutsidePrefixes) (*Policy, []string)
 	cp := *p
 	cp.Groups = maps.Clone(p.Groups)
 	for _, name := range slices.Sorted(maps.Keys(p.Groups)) {
+		// Losing its outside members must not make them less restricted.
+		if slices.Contains(p.StrictSenders, groupPrefix+name) {
+			for _, m := range p.Groups[name] {
+				if namesOutsider(m, outside) {
+					cp.StrictSenders = append(slices.Clone(cp.StrictSenders), m)
+				}
+			}
+		}
 		// Outside users' login tokens carry groups of this name.
 		if entry := groupPrefix + name; namesOutsider(entry, outside) {
 			found = append(found, entry)

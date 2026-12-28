@@ -93,7 +93,7 @@ var Capabilities = []Capability{
 	{Name: CapChannelInvite, Label: "Invite to channels", Description: "Add others to a channel.", Category: "Chat", Aliases: []string{"invite_channel"}},
 	{Name: CapDMOpen, Label: "Open direct messages", Description: "Open direct messages. The direct message rules decide with whom.", Category: "Chat", Aliases: []string{"dm_open"}},
 	{Name: CapDMList, Label: "List direct messages", Description: "List one's own direct messages.", Category: "Chat", Aliases: []string{"dm_list"}},
-	{Name: CapDMSend, Label: "Message a person", Description: "Send direct messages to the named people. Teammates always may.", Category: "Chat", ScopeKey: ScopeTo, section: sectionDMs},
+	{Name: CapDMSend, Label: "Message a person", Description: "Send direct messages to the named people. Teammates always may, except strict senders.", Category: "Chat", ScopeKey: ScopeTo, section: sectionDMs},
 	{Name: CapDirectoryRead, Label: "See people", Description: "List users and agents. The directory setting decides who sees everyone.", Category: "Chat", Aliases: []string{"user_list"}},
 	{Name: CapPresenceRead, Label: "See presence", Description: "See who is online.", Category: "Chat"},
 	{Name: CapMediaUpload, Label: "Upload files", Description: "Attach files to messages.", Category: "Chat", Aliases: []string{"upload_media"}},

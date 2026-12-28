@@ -263,11 +263,6 @@ func (e errDMDenied) Error() string {
 	return "permission denied by policy: message " + e.username
 }
 
-func isDMDenied(err error) bool {
-	var denied errDMDenied
-	return errors.As(err, &denied)
-}
-
 // channelMatesTTL bounds how often a limited client's live events re-read its
 // channel memberships.
 const channelMatesTTL = 10 * time.Second

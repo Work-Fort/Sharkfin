@@ -547,7 +547,7 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
 	}
-	if status, err := requireWriteMembership(s.store, ch, sender.ID); err != nil {
+	if status, err := requireWriteMembership(s.store, s.policy, callerFromCtx(ctx), ch, sender.ID); err != nil {
 		if status >= http.StatusInternalServerError {
 			return nil, err
 		}

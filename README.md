@@ -156,7 +156,7 @@ A rule for a channel replaces the `public_channels` default there. `public_chann
 - **Patterns:** with a `username_prefix`, a `*` pattern that could match an outside username is refused as well, such as `ext*` for the prefix `ext-`. `agent-*` is fine, and so is a bare `*` in channel rules.
 - **Refused** when a policy is saved, imported or validated through the API or UI, by `sharkfin admin policy import` and by `sharkfin policy check`. The two commands read the prefixes from `--oidc-issuers-file` (or `SHARKFIN_OIDC_ISSUERS_FILE`); the client secret files it names aren't needed.
 - **Already stored:** a saved policy or `--policy-file` with such an entry still loads. The entry grants nothing and is logged as a warning; the rest of the policy applies. Remove it before saving the policy again.
-- **Still allowed** in `dms` and `directory`, where naming outside users deliberately widens whom they can message and see.
+- **Still allowed** in `dms`, `prompts` and `directory`, where naming outside users deliberately widens whom they can message, ask and see, and in `strict_senders`, which only restricts them.
 
 ### Additional OIDC issuers (`--oidc-issuers-file`)
 
@@ -272,7 +272,7 @@ With `--flow-url`, people can stop a running agent from its hover card (**Interr
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `public_channels_always`, `dms` and `directory`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `public_channels_always`, `dms`, `prompts` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -479,7 +479,8 @@ Two optional policy sections decide who may message whom and who may see everyon
 "directory": {"read": ["group:human", "group:agent-operations"]}
 ```
 
-- **`dms`**: who may open a DM with whom, and whom they may name in a question card's `for`. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists. DMs that are already open keep working.
+- **`dms`**: who may open a DM with whom and write in it, and whom they may name in the `for` of a question or A2UI card. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists.
+- **One direction only**: every write in a DM (messages, uploads, reactions, questions and answers, checklists, card actions and updates) needs the current policy to let its sender message the other person, on top of the channel's `write` rule and membership. A DM that someone opened with you doesn't let you write back, and a DM that is already open stops taking writes as soon as the policy or a team changes. Its history stays readable. A DM with oneself needs only the channel rules.
 - **`directory`**: who sees every user, agent, handle and mention group. Everyone else sees only themselves, their teammates and the members of channels and DMs they are in, in the REST, WebSocket and MCP lists, in single lookups (`404`) and in live events (`presence`, `user.updated`, `handle.changed`).
 - **Hidden names look free**: to a limited caller, a name it can't see behaves like one that doesn't exist. Mentions of it notify nobody (and are listed in `unresolved_mentions`), group mentions reach only the members it can see, `reply_to` drops it, and inviting it to a channel or adding it to a new one answers `user not found`. Answers to a question still notify whoever asked. Limited callers can't create mention groups. Managing a group or releasing a handle they can't see answers `mention group not found`, and claiming a handle is refused the same way whether or not the name is in use, unless the policy lets them claim it.
 - **Without a section**, nobody is limited except callers who only have access through a `team:` or `*` entry, such as outside testers. Callers in a group the policy uses, or named in a channel rule, keep full access. If a rule for channel `*` has `*` in `read`, the install is open to all and nobody is limited. `*` on a named channel, on a narrower pattern or in `public_channels` doesn't do that, so a shared welcome channel shows testers nobody new. A section replaces this default, so list everyone who needs the grant.
@@ -532,6 +533,26 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 - **Wake messages:** every tick or untick posts, as the responder, `@<asker> Checked off [<done>/<total>] on #channel#seq: <ID> - <Label>` or `@<asker> Unchecked [...]` (metadata `a2ui_checklist_event`). The last tick posts `@<asker> Completed checklist #channel#seq (<total>/<total>): ...` and locks the card (a stored answer, `a2ui.responded`). Setting an item to the state it already has posts nothing.
 - **Notes:** with `--other`, `a2ui_respond` with only `other_text` posts `@<asker> Note on #channel#seq: <notes>` and leaves the checklist open.
 - **State:** `checklist_state` (`[{item_id, checked, checked_by, checked_at}]`) on messages in `history`, `unread_messages` and REST reads; every tick is pushed as `a2ui.checklist_updated` (with `done`, `total`, `completed` and `checklist_state`) so every open session follows live. `a2ui-resolve` locks an open checklist too.
+
+### Strict senders (policy `strict_senders`, `prompts.ask`, `prompts.untargeted`)
+
+`strict_senders` names who needs an explicit rule for every DM and card. Everybody else is unaffected by it:
+
+```hujson
+"strict_senders": ["agent-restricted", "group:contractors"],
+"prompts": {
+  "ask": [{"from": ["agent-restricted"], "to": ["kaz"]}],
+  "untargeted": ["group:contractors"]
+}
+```
+
+- **DMs**: a strict sender needs a matching `dms` rule. Sharing a team isn't enough, and without a `dms` section it may message nobody.
+- **Cards with `for`** (questions and A2UI cards): a strict sender needs a `prompts.ask` rule for every name, itself included. A `dms` rule doesn't count, nor does being in the same channel. One refused name refuses the whole card (`403`). For other senders `prompts.ask` only adds people to those they may message.
+- **Cards without `for`**, which anyone may act on: a strict sender must be in `prompts.untargeted`. Others always may send them.
+- **Card updates** are checked again under the current policy, and a card in a DM needs the DM permission as well.
+- **Principals** are those of channel rules (`*`, `group:<name>`, `team:<slug>`, a subject or username, a trailing-`*` username prefix); `prompts.untargeted` takes no bare `*`. Super admins are never strict. `strict_senders` takes no `team:<slug>`, because such a limit would lapse while team members can't be looked up; name the senders or a group.
+- **Changing them** needs `super_admin`, and so does changing the members of a group they name. The same goes for `dms` rules whose `from` names a strict sender, or might (a `team:` or a group the policy doesn't define), and for the groups in those rules. If `strict_senders` holds `*` or a group the policy doesn't define, that is every `dms` rule.
+- **Policy test actions**: `dm` and `ask` (both with `target`) and `ask_untargeted`.
 
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
 

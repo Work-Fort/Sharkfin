@@ -7,13 +7,16 @@ import (
 	"strings"
 )
 
-// DMRule lets the From principals open direct messages with, and address
-// question cards to, the To principals. Entries are principals as in channel
-// rules ("*", "group:<name>", "team:<slug>", subject, username or prefix-"*").
-// For To entries only groups defined in the policy count, since login-token
-// groups of other identities are not known.
+// DMRule lets the From principals open and write in direct messages with, and
+// address question cards to, the To principals. It gives the To principals
+// nothing in return. Entries are principals as in channel rules ("*",
+// "group:<name>", "team:<slug>", subject, username or prefix-"*"). For To
+// entries only groups defined in the policy count, since login-token groups of
+// other identities are not known.
 //
-// Members of the same Hive team may always message each other.
+// Members of the same Hive team may always message each other, except that
+// strict senders (see IsStrictSender) need a rule for it. As an entry of
+// prompts.ask, a rule covers cards only.
 type DMRule struct {
 	From []string `json:"from"`
 	To   []string `json:"to"`
@@ -67,24 +70,41 @@ func DenyAll() *Policy {
 // DeniesAll reports whether p is the DenyAll stand-in.
 func (p *Policy) DeniesAll() bool { return p != nil && p.denyAll }
 
-// CanMessage reports whether from may open a direct message with to, or name
-// them in a question card. Super admins and teammates always may. Otherwise the
-// dms rules decide; without a dms section, everyone may except callers whose
-// access comes only from a team or "*", unless the policy lets "*" read every
-// channel (see hasOwnGrant).
+// IsStrictSender reports whether strict_senders names the person: then only an
+// explicit rule lets them message somebody or send a card. Being teammates, the
+// defaults for a missing section, and dms rules for cards don't count for them.
+// Everybody else is unaffected by the section. Super admins are never strict.
+func (p *Policy) IsStrictSender(from Person) bool {
+	return p != nil && !p.IsSuperAdmin(from) && len(p.StrictSenders) > 0 &&
+		p.matchesPrincipal(p.StrictSenders, from, p.ordinaryGroups(from))
+}
+
+// CanMessage reports whether from may open a direct message with to and write
+// in it. It says nothing about the other direction. Super admins always may.
+// Strict senders need a dms rule. Of the others, teammates always may, and
+// otherwise the dms rules decide; without a dms section, everyone may except
+// callers whose access comes only from a team or "*", unless the policy lets
+// "*" read every channel (see hasOwnGrant).
 func (p *Policy) CanMessage(from, to Person) bool {
-	if p == nil {
+	if p == nil || p.IsSuperAdmin(from) {
 		return true
 	}
-	if p.IsSuperAdmin(from) || p.ShareTeam(from, to) {
-		return true
+	if !p.IsStrictSender(from) {
+		if p.ShareTeam(from, to) {
+			return true
+		}
+		if p.DMs == nil {
+			return p.hasOwnGrant(from)
+		}
 	}
-	if p.DMs == nil {
-		return p.hasOwnGrant(from)
-	}
+	return p.matchesDirection(p.DMs, from, to)
+}
+
+// matchesDirection reports whether a rule leads from one person to the other.
+func (p *Policy) matchesDirection(rules []DMRule, from, to Person) bool {
 	fromGroups := p.ordinaryGroups(from)
 	toGroups := p.ordinaryGroups(to.identity())
-	return slices.ContainsFunc(p.DMs, func(r DMRule) bool {
+	return slices.ContainsFunc(rules, func(r DMRule) bool {
 		return p.matchesPrincipal(r.From, from, fromGroups) &&
 			p.matchesPrincipal(r.To, to, toGroups)
 	})
@@ -157,8 +177,38 @@ func validatePeople(p *Policy, check func(where string, principals []string) err
 			return err
 		}
 	}
+	if err := checkStrictList(keyStrictSenders, p.StrictSenders, check); err != nil {
+		return err
+	}
+	for _, entry := range p.StrictSenders {
+		if strings.HasPrefix(entry, teamPrefix) {
+			return fmt.Errorf("%s: %q is not allowed: it would restrict nobody while team members can't be looked up; name the senders or a group", keyStrictSenders, entry)
+		}
+	}
+	if p.Prompts != nil {
+		for i, r := range p.Prompts.Ask {
+			where := fmt.Sprintf("prompts.ask rule %d", i)
+			if len(r.From) == 0 || len(r.To) == 0 {
+				return fmt.Errorf("%s: from and to are required", where)
+			}
+			if err := checkStrictList(where, slices.Concat(r.From, r.To), check); err != nil {
+				return err
+			}
+		}
+	}
 	if p.Directory != nil {
 		return check("directory", p.Directory.Read)
 	}
 	return nil
+}
+
+// checkStrictList is check that also refuses entries that match nobody. In
+// strict_senders such a mistake would leave somebody unrestricted.
+func checkStrictList(where string, principals []string, check func(where string, principals []string) error) error {
+	for _, entry := range principals {
+		if strings.TrimSpace(entry) == "" || strings.ContainsAny(entry, " \t\r\n") || entry == groupPrefix || strings.HasPrefix(entry, typePrefix) {
+			return fmt.Errorf("%s: invalid principal %q", where, entry)
+		}
+	}
+	return check(where, principals)
 }

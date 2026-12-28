@@ -327,6 +327,7 @@ func (h *RESTHandler) delegatedContext(people *policyPeople, before, after *poli
 		ident := &people.list[i]
 		who := targetPerson(*ident)
 		who.TokenGroups, who.Granted = people.groups[ident.ID], people.scopes[ident.Username]
+		ctx.People = append(ctx.People, who)
 		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, ident)
 		if err != nil {
 			return ctx, err

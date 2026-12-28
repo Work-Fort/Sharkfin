@@ -74,10 +74,11 @@ func readableChannels(store domain.IdentityStore, polRel *policy.Reloader, calle
 }
 
 // requireWriteMembership refuses a post to a DM or private channel by a
-// non-member. A policy's write rule comes on top of membership and never
-// replaces it, also for a super admin, who can join by themselves first. On
-// refusal it returns the HTTP status.
-func requireWriteMembership(store domain.Store, ch *domain.Channel, identityID string) (int, error) {
+// non-member, and to a DM whose other participant the policy doesn't let the
+// caller message (see requireDMPeer). A policy's write rule comes on top of
+// membership and never replaces it, also for a super admin, who can join by
+// themselves first. On refusal it returns the HTTP status.
+func requireWriteMembership(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (int, error) {
 	if ch.Type != "dm" && ch.Access().Open() {
 		return 0, nil
 	}
@@ -89,7 +90,7 @@ func requireWriteMembership(store domain.Store, ch *domain.Channel, identityID s
 	if !ok {
 		return http.StatusForbidden, errJoinNotParticipant
 	}
-	return 0, nil
+	return requireDMPeer(store, polRel, caller, ch, identityID)
 }
 
 // selfJoinError reports why a non-member may not add themselves to ch: only
