@@ -60,7 +60,11 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
   const prefs = await page.request.get(`http://${getConfig().daemonAddr}/api/v1/me/notification-preferences`, {
     headers: { Authorization: `Bearer ${token()}` },
   });
-  expect(await prefs.json()).toEqual({ desktop_mode: 'mentions', mobile_mode: 'none' });
+  expect(await prefs.json()).toEqual({
+    desktop_mode: 'mentions',
+    mobile_mode: 'none',
+    default_channel_notify_level: 'mentions',
+  });
 
   // Back to the defaults.
   await desktop().selectOption('all');
@@ -70,6 +74,64 @@ test('sets desktop and mobile notification modes and keeps them', async ({ page 
   await expect(mobile()).toHaveValue('starred_mentions');
 
   expect(errors).toEqual([]);
+});
+
+/** How the channel header and the Channels list name each level, in the order the test below uses them. */
+const LEVEL_LABELS = {
+  mentions: { header: 'Mentions only', row: 'Mentions' },
+  all: { header: 'All messages', row: 'All' },
+  none: { header: 'Muted', row: 'Muted' },
+} as const;
+
+test('a channel joined in the page starts at the chosen default level', async ({ page }) => {
+  const config = getConfig();
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token()}` });
+  const level = () => page.getByRole('combobox', { name: 'Default for new channels' });
+  const created: string[] = [];
+  try {
+    // Never chosen, then each choice. The level shows without a reload, and the choice survives the reload of the next round.
+    let chosen = 'mentions';
+    for (const next of ['mentions', 'all', 'none'] as const) {
+      const channel = await channelWith(config, `join-${next}`, []);
+      created.push(channel);
+      await page.goto(`http://${config.daemonAddr}/ui/?channel=${channel}`);
+      const join = page.getByRole('button', { name: 'Join channel' });
+      await expect(join).toBeVisible();
+      const dialog = await openNotifications(page);
+      await expect(level()).toHaveValue(chosen);
+      if (next !== chosen) {
+        const saved = page.waitForResponse(
+          (r) => r.url().endsWith('/me/notification-preferences') && r.request().method() === 'PUT',
+        );
+        await level().selectOption(next);
+        const res = await saved;
+        expect(res.status()).toBe(200);
+        expect(res.request().postData()).toBe(`{"default_channel_notify_level":"${next}"}`);
+        await expect(level()).toBeEnabled();
+        chosen = next;
+      }
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+
+      await join.click();
+      await expect(page.locator('void-compose-input')).toBeVisible();
+      await expect(page.locator('.sf-main__notify')).toHaveText(LEVEL_LABELS[next].header);
+      await openNotifications(page);
+      for (const [i, name] of created.entries()) {
+        // Earlier channels keep the level they were joined with.
+        const row = page.getByRole('radiogroup', { name: `Notification level for #${name}`, exact: true });
+        await expect(row.getByRole('radio', { name: Object.values(LEVEL_LABELS)[i]!.row })).toBeChecked();
+      }
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await fetch(`http://${config.daemonAddr}/api/v1/me/notification-preferences`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ default_channel_notify_level: 'mentions' }),
+    });
+    for (const channel of created) await archiveChannel(config, channel);
+  }
 });
 
 for (const theme of ['dark', 'light'] as const) {
@@ -119,10 +181,17 @@ async function setMode(desktop_mode: string) {
 const post = (channel: string, body: string) =>
   request(getConfig(), getConfig().adminToken, 'send_message', { channel, body });
 
+/** A channel whose every message the user is notified of, so that only the desktop mode holds one back. */
+async function watchedChannel(prefix: string): Promise<string> {
+  const channel = await channelWith(getConfig(), prefix, [token()]);
+  await request(getConfig(), token(), 'channel_notify', { channel, level: 'all' });
+  return channel;
+}
+
 /** Runs fn with a channel the user is in and the given desktop mode, then puts both back. */
 async function withMode(mode: string, fn: (channel: string) => Promise<void>) {
   const config = getConfig();
-  const channel = await channelWith(config, 'chime-mode', [token()]);
+  const channel = await watchedChannel('chime-mode');
   try {
     await setMode(mode);
     await fn(channel);
@@ -166,7 +235,7 @@ for (const mode of ['starred_mentions', 'mentions', 'none'] as const) {
 test('desktop mode starred_mentions: starred channels, DMs, mentions and team mentions chime', async ({ page }) => {
   const config = getConfig();
   await withMode('starred_mentions', async (channel) => {
-    const starred = await channelWith(config, 'chime-starred', [token()]);
+    const starred = await watchedChannel('chime-starred');
     try {
       await request(config, token(), 'channel_star', { channel: starred, starred: true });
       const dm = await request(config, config.adminToken, 'dm_open', { username: username() });

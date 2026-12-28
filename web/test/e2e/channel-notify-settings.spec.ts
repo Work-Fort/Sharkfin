@@ -20,7 +20,7 @@ const level = (page: Page, channel: string) =>
   page.getByRole('radiogroup', { name: `Notification level for #${channel}`, exact: true });
 const filter = (page: Page) => page.locator('void-input[name="channel_notify_filter"] input');
 
-/** Runs fn with public channels the user joined, named `<prefix>-<suffix>`. */
+/** Runs fn with public channels the user joined and gets every message of, named `<prefix>-<suffix>`. */
 async function withChannels(suffixes: string[], fn: (names: string[], prefix: string) => Promise<void>) {
   const config = getConfig();
   const prefix = `nset${Date.now().toString(36)}`;
@@ -31,6 +31,7 @@ async function withChannels(suffixes: string[], fn: (names: string[], prefix: st
       await request(config, config.adminToken, 'channel_create', { name, public: true });
       made.push(name);
       await request(config, token(), 'channel_join', { channel: name });
+      await request(config, token(), 'channel_notify', { channel: name, level: 'all' });
     }
     await fn(names, prefix);
   } finally {

@@ -101,7 +101,7 @@ func ReactionWakes(t *testing.T, open func(t *testing.T) domain.Store) {
 	require.ErrorIs(t, s.SetChannelReactionWakeMode(bot, ch, "loud"), domain.ErrInvalidReactionWakeMode)
 
 	// Setting the notification modes keeps the reaction mode, and the reverse.
-	modes := domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none"}
+	modes := domain.NotificationPreferences{DesktopMode: "mentions", MobileMode: "none", DefaultChannelNotifyLevel: "mentions"}
 	require.NoError(t, s.SetNotificationPreferences(bot, modes))
 	prefs, err = s.GetReactionWakePreferences(bot)
 	require.NoError(t, err)

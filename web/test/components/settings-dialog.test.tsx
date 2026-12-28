@@ -515,7 +515,7 @@ describe('SettingsDialog', () => {
 
 describe('SettingsDialog notification preferences', () => {
   const originalFetch = globalThis.fetch;
-  let stored: { desktop_mode: string; mobile_mode: string };
+  let stored: Record<string, string>;
   let failPut: boolean;
   let resolvePut: (() => void) | null;
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -624,6 +624,55 @@ describe('SettingsDialog notification preferences', () => {
     expect(isDisabled(mobile)).toBe(false);
     expect(valueOf(mobile)).toBe('mentions');
     expect(el.querySelector('void-alert[color="error"]')).toBeNull();
+  });
+
+  it('offers the level for new channels, mentions unless the server says otherwise', async () => {
+    const show = async () => {
+      const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+      await flushPromises();
+      return selectFor(el, 'Default for new channels')!;
+    };
+    // A server that doesn't know the setting yet.
+    const select = await show();
+    expect(valueOf(select)).toBe('mentions');
+    expect(Array.from(select.querySelectorAll('option'), (o) => [o.value, o.textContent])).toEqual([
+      ['mentions', 'Mentions only'],
+      ['all', 'All messages'],
+      ['none', 'Muted'],
+    ]);
+    const field = select.closest('void-field')!;
+    expect(field.getAttribute('helper') ?? (field as HTMLElement & { helper?: string }).helper).toBe(
+      'Applied when you join a new channel. Existing channels are not changed.',
+    );
+    stored = { ...stored, default_channel_notify_level: 'none' };
+    expect(valueOf(await show())).toBe('none');
+  });
+
+  it('saves the level for new channels on its own and rolls it back on failure', async () => {
+    resolvePut = () => {};
+    const el = renderInto(() => <SettingsDialog open={true} channels={[]} onClose={() => {}} />);
+    await flushPromises();
+    const select = selectFor(el, 'Default for new channels')!;
+    const choose = async (value: string) => {
+      select.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value } }));
+      await flushPromises();
+    };
+    const puts = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(String(init!.body)));
+    await choose('all');
+    expect(puts()).toEqual([{ default_channel_notify_level: 'all' }]);
+    expect(valueOf(select)).toBe('all');
+
+    // A device mode is no channel level.
+    await choose('starred_mentions');
+    expect(puts()).toHaveLength(1);
+
+    failPut = true;
+    await choose('none');
+    expect(puts()).toHaveLength(2);
+    expect(valueOf(select)).toBe('all');
+    expect(isDisabled(select)).toBe(false);
+    expect(el.querySelector('void-tabs-content[value="notifications"] void-alert[color="error"]')?.textContent).toContain('boom');
   });
 
   it('rolls back and shows an error when saving fails', async () => {

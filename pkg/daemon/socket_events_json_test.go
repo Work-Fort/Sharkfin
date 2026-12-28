@@ -27,6 +27,7 @@ func TestSocketEventJSON(t *testing.T) {
 	at := time.Date(2026, 12, 24, 1, 2, 3, 456000000, time.UTC)
 	ch, err := f.store.GetChannelByID(f.chID)
 	require.NoError(t, err)
+	watchAll(t, f.store, ch.ID, f.bob.ID)
 	reply, two, other := int64(12), int64(2), "because <b>"
 	answer := domain.PromptRespondedEvent{
 		ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: "channel", ChannelAccess: domain.ChannelAccess{Public: true}, MessageID: 9, MessageSeq: 4,

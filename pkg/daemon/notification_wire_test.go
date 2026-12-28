@@ -146,6 +146,7 @@ func TestNotificationSubscribe_CommonV1WireFormat(t *testing.T) {
 
 	chID, err := store.CreateChannel("wire", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 	ch, err := store.GetChannelByName("wire")
 	require.NoError(t, err)
 

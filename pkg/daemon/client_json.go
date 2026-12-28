@@ -129,7 +129,7 @@ var alwaysSent = func() map[protoreflect.Name][]string {
 		"MoveChannelResponse":                 "id uuid name public",
 		"MyMetadataResponse":                  "username",
 		"NewMessage":                          "id seq channel channel_type from from_type body sent_at notify",
-		"NotificationModes":                   "desktop_mode mobile_mode",
+		"NotificationModes":                   "desktop_mode mobile_mode default_channel_notify_level",
 		"OpenDirectMessageResponse":           "channel participant created",
 		"PresenceChanged":                     "username status",
 		"PresenceConnections":                 "ws watch presence",

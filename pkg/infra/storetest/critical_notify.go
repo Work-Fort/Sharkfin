@@ -21,6 +21,8 @@ func CriticalNotify(t *testing.T, open func(t *testing.T) domain.Store) {
 	kaz, bob, eve := identity("kaz"), identity("bob"), identity("eve")
 	ch, err := s.CreateChannel("ops", true, []string{kaz, bob}, "channel")
 	require.NoError(t, err)
+	require.NoError(t, s.SetChannelNotifyLevel(ch, kaz, domain.NotifyAll))
+	require.NoError(t, s.SetChannelNotifyLevel(ch, bob, domain.NotifyAll))
 	dmName, _, err := s.OpenDM(kaz, bob, "bob")
 	require.NoError(t, err)
 	dm, err := s.GetChannelByName(dmName)

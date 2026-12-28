@@ -55,7 +55,7 @@ func TestCriticalNotify_Classification(t *testing.T) {
 
 	for _, mode := range []string{domain.NotifyModeAll, domain.NotifyModeStarredMentions, domain.NotifyModeMentions, domain.NotifyModeNone} {
 		t.Run(mode, func(t *testing.T) {
-			require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: mode, MobileMode: mode}))
+			require.NoError(t, store.SetNotificationPreferences(f.alice.ID, domain.NotificationPreferences{DesktopMode: mode, MobileMode: mode, DefaultChannelNotifyLevel: "mentions"}))
 			client := hubClient(t, hub, f.alice)
 			desktop, mobile := dialNotif(t, srv, "?surface=desktop"), dialNotif(t, srv, "?surface=mobile")
 			defer desktop.Close()

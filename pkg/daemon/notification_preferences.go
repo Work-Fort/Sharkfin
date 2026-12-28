@@ -12,7 +12,7 @@ import (
 )
 
 func protoNotificationModes(p domain.NotificationPreferences) *sharkfinv1.NotificationModes {
-	return &sharkfinv1.NotificationModes{DesktopMode: p.DesktopMode, MobileMode: p.MobileMode}
+	return &sharkfinv1.NotificationModes{DesktopMode: p.DesktopMode, MobileMode: p.MobileMode, DefaultChannelNotifyLevel: p.DefaultChannelNotifyLevel}
 }
 
 // --- GET /api/v1/me/notification-preferences ---
@@ -33,7 +33,8 @@ func (h *RESTHandler) handleGetMyNotificationPreferences(w http.ResponseWriter, 
 
 // --- PUT /api/v1/me/notification-preferences ---
 
-// handlePutMyNotificationPreferences stores the caller's notification modes.
+// handlePutMyNotificationPreferences stores the caller's notification modes and
+// default level for new channels.
 // Omitted or empty fields keep their current (stored or default) value.
 func (h *RESTHandler) handlePutMyNotificationPreferences(w http.ResponseWriter, r *http.Request) {
 	_, identity := h.callerIdentity(w, r)
@@ -65,6 +66,9 @@ func (h *RESTHandler) handlePutMyNotificationPreferences(w http.ResponseWriter, 
 	}
 	if in.MobileMode != "" {
 		prefs.MobileMode = in.MobileMode
+	}
+	if in.DefaultChannelNotifyLevel != "" {
+		prefs.DefaultChannelNotifyLevel = in.DefaultChannelNotifyLevel
 	}
 	if err := h.store.SetNotificationPreferences(identity.ID, prefs); err != nil {
 		if errors.Is(err, domain.ErrInvalidNotificationMode) {

@@ -1539,11 +1539,12 @@ func TestChannelNotifyLevelsAndWatches(t *testing.T) {
 	// Invalid level rejected
 	require.Error(t, s.SetChannelNotifyLevel(chAll, aliceID, "loud"))
 
-	// Default on existing member is "all"; non-member returns false
+	// Default on existing member is "mentions"; non-member returns false
 	isMem, lvl, err := s.GetChannelNotifyLevel(chAll, aliceID)
 	require.NoError(t, err)
 	require.True(t, isMem)
-	require.Equal(t, domain.NotifyAll, lvl)
+	require.Equal(t, domain.NotifyMentions, lvl)
+	require.NoError(t, s.SetChannelNotifyLevel(chAll, aliceID, domain.NotifyAll))
 
 	isMem, lvl, err = s.GetChannelNotifyLevel(chMentions, aliceID)
 	require.NoError(t, err)

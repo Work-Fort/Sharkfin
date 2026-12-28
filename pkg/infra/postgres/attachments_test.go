@@ -27,6 +27,7 @@ func TestAttachmentsBindAndHydrate(t *testing.T) {
 	bob := upsertTestIdentity(t, s, "bob")
 	chID, err := s.CreateChannel("media", true, []string{alice, bob}, "channel")
 	require.NoError(t, err)
+	require.NoError(t, s.SetChannelNotifyLevel(chID, bob, domain.NotifyAll))
 	otherID, err := s.CreateChannel("other", true, []string{alice, bob}, "channel")
 	require.NoError(t, err)
 

@@ -88,7 +88,9 @@ func TestClassifyNotification_RegularMessageIncludesBody(t *testing.T) {
 
 	alice, _ := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
 	bob, _ := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
-	store.CreateChannel("testchan", true, []string{alice.ID, bob.ID}, "channel")
+	chID, err := store.CreateChannel("testchan", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 
 	msg := domain.MessageEvent{
 		ChannelName: "testchan",
@@ -113,7 +115,9 @@ func TestClassifyNotification_AttachmentOnlyPreview(t *testing.T) {
 
 	alice, _ := store.UpsertIdentity("uuid-alice", "alice", "Alice", "user", "user")
 	bob, _ := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
-	store.CreateChannel("testchan", true, []string{alice.ID, bob.ID}, "channel")
+	chID, err := store.CreateChannel("testchan", true, []string{alice.ID, bob.ID}, "channel")
+	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 
 	msg := domain.MessageEvent{
 		ChannelName: "testchan",
@@ -175,6 +179,7 @@ func TestNotificationSubscribeReplayAndJSONPing(t *testing.T) {
 
 	chID, err := store.CreateChannel("alerts", true, []string{alice.ID, agent.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 
 	m1, _, err := store.SendMessage(chID, agent.ID, "first", nil, nil, nil)
 	require.NoError(t, err)
@@ -248,6 +253,7 @@ func TestNotificationSubscribeFullBody(t *testing.T) {
 
 	chID, err := store.CreateChannel("alerts", true, []string{alice.ID, agent.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 
 	longBody := strings.Repeat("a", 260)
 	m1, _, err := store.SendMessage(chID, agent.ID, longBody, nil, nil, nil)
@@ -290,6 +296,15 @@ func TestNotificationSubscribeFullBody(t *testing.T) {
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// watchAll makes identities notified of every message in a channel; members
+// start with their mentions only.
+func watchAll(t *testing.T, store domain.Store, channelID int64, identityIDs ...string) {
+	t.Helper()
+	for _, id := range identityIDs {
+		require.NoError(t, store.SetChannelNotifyLevel(channelID, id, domain.NotifyAll))
+	}
 }
 
 func notifTestSetup(t *testing.T) (domain.Store, *Hub, *WSHandler) {
@@ -423,7 +438,7 @@ func TestClassifyNotification_Levels(t *testing.T) {
 	require.NoError(t, err)
 	chPrivateNonMember, err := store.CreateChannel("chan-private-nonmember", false, []string{bob.ID}, "channel")
 	require.NoError(t, err)
-	_ = chAll
+	watchAll(t, store, chAll, alice.ID)
 	_ = chNonMember
 	_ = chPrivateNonMember
 
@@ -496,6 +511,7 @@ func TestNotificationSubscribe_WatchLevelsAndReplay(t *testing.T) {
 
 	chOwn, err := store.CreateChannel("agent-a", true, []string{agent.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, chOwn, agent.ID)
 	chGeneral, err := store.GetChannelByName("general")
 	require.NoError(t, err)
 	require.NoError(t, store.SetChannelNotifyLevel(chGeneral.ID, bob.ID, domain.NotifyAll))
@@ -793,6 +809,7 @@ func TestNotifRoute_AllBranches(t *testing.T) {
 	require.NoError(t, err)
 	memID, err := store.CreateChannel("memchan", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, memID, alice.ID)
 	_, err = store.CreateChannel("dm-alice-bob", false, []string{alice.ID, bob.ID}, "dm")
 	require.NoError(t, err)
 	pub, _ := store.GetChannelByName("pubchan")
@@ -859,6 +876,7 @@ func TestNotificationSubscribe_DismissReplaySkipsReadAndCatchUp(t *testing.T) {
 	require.NoError(t, err)
 	chID, err := store.CreateChannel("room", true, []string{alice.ID, bob.ID}, "channel")
 	require.NoError(t, err)
+	watchAll(t, store, chID, alice.ID)
 	ch, _ := store.GetChannelByName("room")
 
 	m1, _, err := store.SendMessage(chID, bob.ID, "old", nil, nil, nil)
