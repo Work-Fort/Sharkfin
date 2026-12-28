@@ -10,6 +10,7 @@ import {
 } from '../lib/markdown';
 import { parseInAppPermalink, type DeepLinkTarget } from '../lib/deeplink';
 import { CodeBlock } from './code-block';
+import { DiffBlock, isDiff } from './diff-block';
 import { MermaidBlock } from './mermaid-block';
 import { domEvent } from '../lib/void-events';
 
@@ -202,9 +203,14 @@ function BlockList(props: {
           </Match>
           <Match when={block.type === 'code_block' && block}>
             {(b) => (
-              <Show when={isMermaid(b().lang)} fallback={<CodeBlock code={b().code} language={b().lang} />}>
-                <MermaidBlock code={b().code} />
-              </Show>
+              <Switch fallback={<CodeBlock code={b().code} language={b().lang} />}>
+                <Match when={isMermaid(b().lang)}>
+                  <MermaidBlock code={b().code} />
+                </Match>
+                <Match when={isDiff(b().lang)}>
+                  <DiffBlock code={b().code} language={b().lang} />
+                </Match>
+              </Switch>
             )}
           </Match>
           <Match when={block.type === 'blockquote' && block}>

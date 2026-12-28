@@ -59,7 +59,7 @@ test('a channel without diagrams does not load Mermaid', async ({ page }) => {
     if (req.resourceType() === 'script') scripts.push(req.url());
   });
   await open(page, plain, errors);
-  await expect(msgWith(page, 'No diagrams here.').locator('.void-code-block').first()).toBeVisible();
+  await expect(msgWith(page, 'No diagrams here.').locator('void-code').first()).toBeVisible();
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => !!customElements.get('void-mermaid'))).toBe(false);
   expect(scripts.filter((url) => /mermaid/i.test(url))).toEqual([]);
@@ -74,9 +74,9 @@ test('a fenced mermaid block draws a diagram next to prose and a regular code bl
   await expect(diagram).toHaveAttribute('state', 'rendered', { timeout: 20_000 });
   await expect(diagram.locator('[data-void-mermaid="diagram"] svg')).toBeVisible();
   await expect(diagram.locator(':scope > pre')).toBeHidden();
-  // The bash fence stays a CodeBlock, and the diagram is not wrapped in one.
-  await expect(msg.locator('.void-code-block')).toHaveCount(1);
-  await expect(msg.locator('.void-code-block code')).toHaveText('sharkfin watch --once');
+  // The bash fence stays a code block, and the diagram is not wrapped in one.
+  await expect(msg.locator('void-code')).toHaveCount(1);
+  await expect(msg.locator('void-code code')).toHaveText('sharkfin watch --once');
   await expect(diagram.locator('xpath=ancestor::void-card')).toHaveCount(0);
 
   // It fits the message: never wider than the prose it sits in.

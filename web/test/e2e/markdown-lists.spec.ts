@@ -75,8 +75,8 @@ test('indented fences, soft breaks and lazy lines stay inside their list items',
 
   // Fenced code sits inside item 1 with only the fence's own inner indentation.
   const items = lists.nth(0).locator(':scope > li');
-  await expect(items.nth(0).locator('.void-code-block code')).toHaveText('sudo reboot\n\n  # indented inside the fence');
-  await expect(lists.nth(1).locator(':scope > li').nth(0).locator('.void-code-block code')).toHaveText('mise run e2e');
+  await expect(items.nth(0).locator('void-code code')).toHaveText('sudo reboot\n\n  # indented inside the fence');
+  await expect(lists.nth(1).locator(':scope > li').nth(0).locator('void-code code')).toHaveText('mise run e2e');
 
   // Item 2: soft break + em in the same paragraph, no nested <p>.
   await expect(items.nth(1).locator('br')).toHaveCount(1);
@@ -90,7 +90,7 @@ test('indented fences, soft breaks and lazy lines stay inside their list items',
 
   // The code card stays within the list's indent.
   const liBox = (await items.nth(0).boundingBox())!;
-  const codeBox = (await items.nth(0).locator('.void-code-block').boundingBox())!;
+  const codeBox = (await items.nth(0).locator('void-code').boundingBox())!;
   expect(codeBox.x).toBeGreaterThanOrEqual(liBox.x - 1);
 
   await msg.scrollIntoViewIfNeeded();
