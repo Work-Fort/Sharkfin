@@ -787,6 +787,22 @@ func (p *Policy) HasAnyAccess(caller Person) bool {
 	return false
 }
 
+// reserves reports whether the rule keeps the handle for the ones it names, so
+// that only a super_admin may take it from them. The rule for every handle ("*")
+// doesn't.
+func (r HandleRule) reserves(handle string) bool {
+	if r.Handle == "*" {
+		return false
+	}
+	ok, err := path.Match(r.Handle, handle)
+	return err != nil || ok
+}
+
+// ReservesHandle reports whether a handles rule reserves the handle.
+func (p *Policy) ReservesHandle(handle string) bool {
+	return p != nil && slices.ContainsFunc(p.Handles, func(r HandleRule) bool { return r.reserves(handle) })
+}
+
 // DefaultHandleClaimPattern returns the username glob allowed to claim a
 // handle when no policy handle rule matches it: the project's own agents,
 // e.g. "agent-sharkfin-*" for @sharkfin.

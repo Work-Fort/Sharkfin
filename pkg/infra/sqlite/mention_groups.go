@@ -291,6 +291,51 @@ func (s *Store) ReleaseHandle(slug string) (string, error) {
 	return prevName, nil
 }
 
+// DeleteUnheldHandle deletes the exclusive handle slug if nobody holds it, and
+// returns its last holder's username ("" if never held).
+// The transaction holds the write lock from its start (_txlock=immediate), so
+// nobody can claim the handle in between.
+func (s *Store) DeleteUnheldHandle(slug string) (string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var groupID int64
+	var mode, lastHolder string
+	err = tx.QueryRow(
+		`SELECT mg.id, mg.mode, COALESCE(lh.username, '')
+		 FROM mention_groups mg
+		 LEFT JOIN identities lh ON mg.last_holder_id = lh.id
+		 WHERE mg.slug = ?`,
+		slug,
+	).Scan(&groupID, &mode, &lastHolder)
+	if err == sql.ErrNoRows {
+		return "", domain.ErrHandleNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if mode != domain.MentionGroupModeExclusive {
+		return "", domain.ErrMentionGroupNotExclusive
+	}
+	var held bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM mention_group_members WHERE group_id = ?)", groupID).Scan(&held); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if held {
+		return "", domain.ErrHandleHeld
+	}
+	if _, err := tx.Exec("DELETE FROM mention_groups WHERE id = ?", groupID); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	return lastHolder, nil
+}
+
 // ReassignHandle makes identityID the holder of an exclusive handle, or
 // releases it when identityID is "". It changes nothing and returns false if
 // the handle was claimed, released or reassigned since claimSeq was read.

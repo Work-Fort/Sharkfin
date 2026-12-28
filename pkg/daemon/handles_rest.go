@@ -15,9 +15,10 @@ import (
 // handleErrorStatus maps handle service errors to HTTP status codes.
 func handleErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, errHandleClaimDenied), errors.Is(err, errHandleReleaseDenied):
+	case errors.Is(err, errHandleClaimDenied), errors.Is(err, errHandleReleaseDenied),
+		errors.Is(err, errHandleDeleteDenied), errors.Is(err, errHandleReserved):
 		return http.StatusForbidden
-	case errors.Is(err, domain.ErrMentionGroupNotExclusive):
+	case errors.Is(err, domain.ErrMentionGroupNotExclusive), errors.Is(err, domain.ErrHandleHeld), errors.Is(err, errHandleOwnedByTeam):
 		return http.StatusConflict
 	case strings.Contains(err.Error(), "not found"):
 		return http.StatusNotFound
@@ -109,4 +110,18 @@ func (h *RESTHandler) handleReleaseHandle(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, res.proto())
+}
+
+// --- DELETE /api/v1/handles/{slug} ---
+
+func (h *RESTHandler) handleDeleteHandle(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	if err := h.handles().Delete(caller, identity, r.PathValue("slug")); err != nil {
+		http.Error(w, err.Error(), handleErrorStatus(err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -186,15 +186,16 @@ func (s *Store) ClaimHandle(slug, identityID string) (string, bool, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.Exec(
-		"INSERT INTO mention_groups (slug, created_by, mode) VALUES ($1, $2, $3) ON CONFLICT (slug) DO NOTHING",
-		slug, identityID, domain.MentionGroupModeExclusive,
-	); err != nil {
-		return "", false, fmt.Errorf("create handle: %w", err)
-	}
+	// The no-op update locks an existing row in the same statement, so that a
+	// concurrent DeleteUnheldHandle can't remove it before the claim is done.
 	var groupID int64
 	var mode string
-	if err := tx.QueryRow("SELECT id, mode FROM mention_groups WHERE slug = $1 FOR UPDATE", slug).Scan(&groupID, &mode); err != nil {
+	if err := tx.QueryRow(
+		`INSERT INTO mention_groups (slug, created_by, mode) VALUES ($1, $2, $3)
+		 ON CONFLICT (slug) DO UPDATE SET slug = EXCLUDED.slug
+		 RETURNING id, mode`,
+		slug, identityID, domain.MentionGroupModeExclusive,
+	).Scan(&groupID, &mode); err != nil {
 		return "", false, fmt.Errorf("claim handle: %w", err)
 	}
 	if mode != domain.MentionGroupModeExclusive {
@@ -290,6 +291,50 @@ func (s *Store) ReleaseHandle(slug string) (string, error) {
 		return "", fmt.Errorf("release handle: %w", err)
 	}
 	return prevName, nil
+}
+
+// DeleteUnheldHandle deletes the exclusive handle slug if nobody holds it, and
+// returns its last holder's username ("" if never held).
+// The row lock keeps claims out until the handle is gone.
+func (s *Store) DeleteUnheldHandle(slug string) (string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var groupID int64
+	var mode, lastHolder string
+	err = tx.QueryRow(
+		`SELECT mg.id, mg.mode, COALESCE(lh.username, '')
+		 FROM mention_groups mg
+		 LEFT JOIN identities lh ON mg.last_holder_id = lh.id
+		 WHERE mg.slug = $1 FOR UPDATE OF mg`,
+		slug,
+	).Scan(&groupID, &mode, &lastHolder)
+	if err == sql.ErrNoRows {
+		return "", domain.ErrHandleNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if mode != domain.MentionGroupModeExclusive {
+		return "", domain.ErrMentionGroupNotExclusive
+	}
+	var held bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM mention_group_members WHERE group_id = $1)", groupID).Scan(&held); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if held {
+		return "", domain.ErrHandleHeld
+	}
+	if _, err := tx.Exec("DELETE FROM mention_groups WHERE id = $1", groupID); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("delete handle: %w", err)
+	}
+	return lastHolder, nil
 }
 
 // ReassignHandle makes identityID the holder of an exclusive handle, or

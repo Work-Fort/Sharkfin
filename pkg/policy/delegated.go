@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -344,7 +343,7 @@ func (c *delegatedCheck) handles() error {
 			return fmt.Errorf("only super_admin can add %s: the handle is held or reserved", where)
 		}
 		for _, old := range c.before.Handles {
-			if ok, err := path.Match(old.Handle, r.Handle); old.Handle != "*" && (err != nil || ok) {
+			if old.reserves(r.Handle) {
 				return fmt.Errorf("only super_admin can add %s: the rule for %q reserves it", where, old.Handle)
 			}
 		}

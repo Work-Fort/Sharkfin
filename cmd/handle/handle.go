@@ -63,6 +63,7 @@ notifies its holder, so humans need not know which runtime is active.
   sharkfin handle claim sharkfin     # become the holder (silent if already held)
   sharkfin handle release sharkfin   # give it up (holder or admin)
   sharkfin handle who sharkfin       # show the holder and whether it is listening
+  sharkfin handle delete old-name    # delete a handle nobody holds (admin)
   sharkfin handle list [--all]       # list handles (--all adds broadcast groups)
 
 Claiming is allowed for usernames matching agent-<handle>-* unless the
@@ -104,6 +105,15 @@ announced in the project channel named like the handle; releases are silent.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prep(cmd)
 			return runMutate(cmd.Context(), &opts, "release", args[0])
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "delete <handle>",
+		Short: "Delete a role handle nobody holds (admin)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			prep(cmd)
+			return runDelete(cmd.Context(), &opts, args[0])
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -167,6 +177,21 @@ func runMutate(ctx context.Context, opts *handleOptions, op, raw string) error {
 	default:
 		fmt.Fprintf(opts.out, "released @%s (was %s)\n", res.Slug, res.PreviousHolder)
 	}
+	return nil
+}
+
+func runDelete(ctx context.Context, opts *handleOptions, raw string) error {
+	h, err := cleanHandle(raw)
+	if err != nil {
+		return err
+	}
+	if _, err := do(ctx, opts, http.MethodDelete, "/api/v1/handles/"+url.PathEscape(h)); err != nil {
+		return err
+	}
+	if opts.format == "json" {
+		return json.NewEncoder(opts.out).Encode(map[string]any{"slug": h, "deleted": true})
+	}
+	fmt.Fprintf(opts.out, "deleted @%s\n", h)
 	return nil
 }
 
