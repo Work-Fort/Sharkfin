@@ -1306,6 +1306,11 @@ void-image > :is(void-image-header, void-image-caption) {
   .void-lightbox-viewer-body:has(~ .void-lightbox-viewer-next) {
     padding: var(--void-space-2) 0;
   }
+  /* No line kept free for the zoom buttons: on its side a phone has no height to spare. They float at the corner, over a
+     very wide picture as Previous and Next do. Upright they are at the bottom anyway. */
+  .void-lightbox-viewer-zoom ~ .void-lightbox-viewer-body::before {
+    min-block-size: 0;
+  }
   .void-lightbox-viewer-stage > img {
     border-radius: 0;
     box-shadow: none;
