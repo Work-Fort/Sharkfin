@@ -28,6 +28,9 @@ type TestCase struct {
 	Name     string `json:"name"`
 	Subject  string `json:"subject,omitempty"`
 	Username string `json:"username,omitempty"`
+	// External makes the caller a user of an additional OIDC issuer. A subject
+	// with the principal prefix of one does too.
+	External bool `json:"external,omitempty"`
 	// Groups are login-token groups, which never give a protected right.
 	Groups []string `json:"groups,omitempty"`
 	// Scopes are the scopes of the caller's API key.
@@ -50,7 +53,8 @@ type TestResult struct {
 }
 
 // RunTests parses testData (HuJSON/JSON) and evaluates every TestCase against pol.
-func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
+// outside lists the prefixes of the additional OIDC issuers, if any.
+func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestResult, error) {
 	if pol == nil {
 		return nil, fmt.Errorf("policy is nil")
 	}
@@ -84,7 +88,7 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 		if channelUUID == "" {
 			channelUUID = tc.Channel
 		}
-		caller := Person{Subject: tc.Subject, Username: tc.Username, TokenGroups: tc.Groups, Granted: tc.Scopes}
+		caller := Person{Subject: tc.Subject, Username: tc.Username, TokenGroups: tc.Groups, Granted: tc.Scopes, External: tc.External || isOutsideSubject(tc.Subject, outside)}
 		var allowed bool
 		switch tc.Action {
 		case actionWakeSubscribe:
@@ -115,10 +119,10 @@ func RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
 }
 
 // RunTestsFile reads a test suite file from disk and evaluates it against pol.
-func RunTestsFile(pol *Policy, testFilePath string) ([]TestResult, error) {
+func RunTestsFile(pol *Policy, testFilePath string, outside ...OutsidePrefixes) ([]TestResult, error) {
 	data, err := os.ReadFile(testFilePath)
 	if err != nil {
 		return nil, fmt.Errorf("read policy tests %s: %w", testFilePath, err)
 	}
-	return RunTests(pol, data)
+	return RunTests(pol, data, outside...)
 }

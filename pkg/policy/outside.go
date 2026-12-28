@@ -9,7 +9,8 @@ import (
 )
 
 // OutsidePrefixes mark the callers of an additional OIDC issuer, such as
-// outside testers. Each is put before the name the issuer gives.
+// outside testers. Each is put before the name the issuer gives. Username may be
+// empty: then nothing about a username tells who is an outsider.
 type OutsidePrefixes struct {
 	Subject  string
 	Username string
@@ -18,7 +19,7 @@ type OutsidePrefixes struct {
 
 // DefaultOutsidePrefixes apply when an additional issuer sets none, and to
 // policy checks when no additional issuer is configured.
-var DefaultOutsidePrefixes = OutsidePrefixes{Subject: "tester:", Username: "t-", Group: "tester:"}
+var DefaultOutsidePrefixes = OutsidePrefixes{Subject: "tester:", Group: "tester:"}
 
 func (o OutsidePrefixes) names(entry string) bool {
 	if group, ok := strings.CutPrefix(entry, groupPrefix); ok {
@@ -27,11 +28,24 @@ func (o OutsidePrefixes) names(entry string) bool {
 	if entry == "*" || strings.HasPrefix(entry, teamPrefix) {
 		return false
 	}
+	if strings.HasPrefix(entry, o.Subject) {
+		return true
+	}
+	if o.Username == "" {
+		return false
+	}
 	// A short pattern such as "t*" takes in every "t-" username.
 	if prefix, ok := principalPrefix(entry); ok && strings.HasPrefix(o.Username, prefix) {
 		return true
 	}
-	return strings.HasPrefix(entry, o.Subject) || strings.HasPrefix(entry, o.Username)
+	return strings.HasPrefix(entry, o.Username)
+}
+
+// isOutsideSubject reports whether subject belongs to a caller of one of the
+// issuers, or to one with the default prefix.
+func isOutsideSubject(subject string, outside []OutsidePrefixes) bool {
+	return strings.HasPrefix(subject, DefaultOutsidePrefixes.Subject) ||
+		slices.ContainsFunc(outside, func(o OutsidePrefixes) bool { return o.Subject != "" && strings.HasPrefix(subject, o.Subject) })
 }
 
 // namesOutsider reports whether entry names callers of one of the issuers

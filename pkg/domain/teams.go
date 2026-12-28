@@ -21,7 +21,8 @@ type TeamMember struct {
 }
 
 // Matches reports whether the member is the given caller: agents match by
-// username, users by external subject.
+// username, users by external subject. Pass GrantName as the username, so that
+// an external account can't pass for an agent.
 func (m TeamMember) Matches(subject, username string) bool {
 	switch m.Kind {
 	case TeamMemberAgent:
@@ -126,7 +127,7 @@ func TeamGroupSlug(teamSlug string) string { return teamSlug + TeamGroupSuffix }
 func (t *Team) MemberUsernames(idents []Identity) []string {
 	var out []string
 	for _, i := range idents {
-		if !i.IsDeactivated() && t.HasMember(i.AuthID, i.Username) {
+		if !i.IsDeactivated() && t.HasMember(i.AuthID, i.GrantName()) {
 			out = append(out, i.Username)
 		}
 	}

@@ -38,7 +38,7 @@ func NewPolicyCmd() *cobra.Command {
 			fmt.Printf("policy OK: %s (%d groups, %d channel rules)\n", args[0], len(pol.Groups), len(pol.Channels))
 
 			if len(args) == 2 {
-				results, err := pkgpolicy.RunTestsFile(pol, args[1])
+				results, err := pkgpolicy.RunTestsFile(pol, args[1], outside...)
 				if err != nil {
 					return err
 				}

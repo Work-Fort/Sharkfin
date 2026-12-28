@@ -39,6 +39,52 @@ func newDirectory(t *testing.T, store domain.Store, hive *teamstest.Hive) *teams
 	return d
 }
 
+func TestDirectory_ReservesName(t *testing.T) {
+	store, hive := openStore(t), teamstest.New(t)
+	hive.SetTeams(domain.Team{
+		ID: "t1", Slug: "king", SharkfinHandle: "true-king",
+		Members: []domain.TeamMember{
+			{Kind: "agent", Principal: "mtls:king-id", Username: "true-king-lead"},
+			{Kind: "user", Principal: "sub-1", Username: "kaz"},
+		},
+	})
+	d := newDirectory(t, store, hive)
+	reserved, err := d.ReservesName("true-king")
+	require.False(t, reserved)
+	require.ErrorIs(t, err, teams.ErrNoSnapshot, "nothing known yet")
+	require.NoError(t, d.Poll(t.Context()))
+	for _, name := range []string{"true-king", "True-King", "true-king-lead", "TRUE-KING-LEAD", "king-id", "king-team"} {
+		reserved, err := d.ReservesName(name)
+		require.NoError(t, err)
+		require.True(t, reserved, name)
+	}
+	for _, name := range []string{"", "king", "kaz", "kevin"} {
+		reserved, err := d.ReservesName(name)
+		require.NoError(t, err)
+		require.False(t, reserved, name)
+	}
+	reserved, err = (*teams.Directory)(nil).ReservesName("true-king")
+	require.NoError(t, err, "Hive isn't configured")
+	require.False(t, reserved)
+
+	// An expired list still reserves its names, but can't clear any.
+	snap, err := store.GetTeamSnapshot()
+	require.NoError(t, err)
+	snap.CheckedAt = time.Now().Add(-teams.MaxAge)
+	require.NoError(t, store.SaveTeamSnapshot(*snap))
+	expired := newDirectory(t, store, hive)
+	for name, want := range map[string]bool{"true-king-lead": true, "kevin": false} {
+		reserved, err := expired.ReservesName(name)
+		require.ErrorIs(t, err, teams.ErrExpired)
+		require.Equal(t, want, reserved, name)
+	}
+
+	// An external account with an agent's username is no member of its team.
+	team := d.TeamByID("t1")
+	idents := []domain.Identity{{AuthID: "tester:1", Username: "true-king-lead", External: true}, {AuthID: "sub-1", Username: "kaz"}}
+	require.Equal(t, []string{"kaz"}, team.MemberUsernames(idents))
+}
+
 func TestDirectory_PollMatchAndNotModified(t *testing.T) {
 	store, hive := openStore(t), teamstest.New(t)
 	hive.SetTeams(core)

@@ -238,6 +238,13 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
 
 	external := auth.NewExternalSubjects(cfg.ExtraOIDC)
+	// Accounts from before the flag existed, or whose issuer has a new prefix.
+	if n, err := cfg.Store.MarkExternalIdentities(external.HasConfigured); err != nil {
+		cleanupOnErr()
+		return nil, err
+	} else if n > 0 {
+		log.Info("auth: marked existing accounts of additional OIDC issuers as external", "count", n)
+	}
 	sessions := auth.NewSessionManager(cfg.Store, cfg.SessionTTL)
 	sessions.SetExternalSubjects(external)
 
@@ -255,6 +262,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	presenceHandler := NewPresenceHandler(cfg.PongTimeout)
 	presenceHandler.SetStore(cfg.Store)
 	presenceHandler.SetHub(hub)
+	presenceHandler.SetReservedNames(polReloader, cfg.BootstrapSuperAdmins)
 
 	if cfg.Bus != nil {
 		webhooks, err := newWebhookSubscriber(cfg.Bus, cfg.Store, cfg.WebhookTLS, polReloader, metrics, external)

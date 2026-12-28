@@ -25,8 +25,14 @@ func NewExternalSubjects(extra []OIDCConfig) ExternalSubjects {
 	return e
 }
 
+// HasConfigured reports whether subject has the prefix of an issuer that is
+// configured now. Unlike Has it leaves out the default prefix, which the primary
+// issuer's subjects may have too, so it is what may be stored for good.
+func (e ExternalSubjects) HasConfigured(subject string) bool {
+	return slices.ContainsFunc(e.prefixes, func(p string) bool { return strings.HasPrefix(subject, p) })
+}
+
 // Has reports whether subject belongs to an additional issuer's caller.
 func (e ExternalSubjects) Has(subject string) bool {
-	return strings.HasPrefix(subject, DefaultPrincipalPrefix) ||
-		slices.ContainsFunc(e.prefixes, func(p string) bool { return strings.HasPrefix(subject, p) })
+	return strings.HasPrefix(subject, DefaultPrincipalPrefix) || e.HasConfigured(subject)
 }

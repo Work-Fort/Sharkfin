@@ -178,7 +178,7 @@ func TestSeededPolicyWake(t *testing.T) {
 	require.False(t, pol.CanTriggerWake(policy.Person{Subject: "key:local-worker-wi-1", Username: "local-worker-wi-1", Granted: []string{"agent-build"}}))
 	require.False(t, pol.CanTriggerWake(policy.Person{Username: "local-worker-wi-2"}))
 
-	require.True(t, pol.CanWakeTarget("", "local-worker-wi-1", "agent"))
+	require.True(t, pol.CanWakeTarget(policy.Person{Subject: "", Username: "local-worker-wi-1"}, "agent"))
 }
 
 func TestImportSeedIsAtomic(t *testing.T) {

@@ -45,7 +45,7 @@ func TestShareAction(t *testing.T) {
 func TestShareRefusesOutsiders(t *testing.T) {
 	pol, err := Parse([]byte(`{"channels": [{"channel": "dev", "read": ["ann"], "share": ["t-ann", "ann"]}]}`))
 	require.NoError(t, err)
-	cleaned, found := pol.withoutOutsiders([]OutsidePrefixes{DefaultOutsidePrefixes})
+	cleaned, found := pol.withoutOutsiders([]OutsidePrefixes{prefixed})
 	require.Equal(t, []string{"t-ann"}, found)
 	require.False(t, cleaned.CanChannel(Person{Username: "t-ann"}, "dev", "share"))
 	require.True(t, cleaned.CanChannel(Person{Username: "ann"}, "dev", "share"))

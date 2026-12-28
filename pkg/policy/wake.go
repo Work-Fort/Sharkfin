@@ -98,7 +98,7 @@ func (p *Policy) protectedGroups(caller Person) map[string]struct{} {
 }
 
 func (p *Policy) groupSet(caller Person, extra []string) map[string]struct{} {
-	groups := p.EffectiveGroups(caller.Subject, caller.Username, extra)
+	groups := p.EffectiveGroups(caller, extra)
 	set := make(map[string]struct{}, len(groups))
 	for _, g := range groups {
 		set[g] = struct{}{}
@@ -119,7 +119,7 @@ func (p *Policy) CanSubscribeWake(caller Person) bool {
 	if p.Wake == nil || len(p.Wake.Subscribers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Wake.Subscribers, caller.Subject, caller.Username, p.protectedGroups(caller))
+	return p.matchesPrincipal(p.Wake.Subscribers, caller, p.protectedGroups(caller))
 }
 
 // CanTriggerWake reports whether a message from the sender may emit wake
@@ -129,14 +129,14 @@ func (p *Policy) CanTriggerWake(caller Person) bool {
 	if p == nil || p.Wake == nil || len(p.Wake.Callers) == 0 {
 		return false
 	}
-	return p.matchesPrincipal(p.Wake.Callers, caller.Subject, caller.Username, p.protectedGroups(caller))
+	return p.matchesPrincipal(p.Wake.Callers, caller, p.protectedGroups(caller))
 }
 
 // CanWakeTarget reports whether an offline identity may be woken. Without a
 // wake rule nobody is; with an empty wake.targets everybody is. Only groups
 // defined in the policy count, since login-token groups of other identities
 // are not known.
-func (p *Policy) CanWakeTarget(subject, username, identityType string) bool {
+func (p *Policy) CanWakeTarget(target Person, identityType string) bool {
 	if p == nil || p.Wake == nil {
 		return false
 	}
@@ -153,5 +153,5 @@ func (p *Policy) CanWakeTarget(subject, username, identityType string) bool {
 		}
 		principals = append(principals, entry)
 	}
-	return p.matchesPrincipal(principals, subject, username, p.protectedGroups(Person{Subject: subject, Username: username}))
+	return p.matchesPrincipal(principals, target, p.protectedGroups(target.identity()))
 }

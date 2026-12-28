@@ -196,6 +196,9 @@ func (s *SharkfinMCP) authMiddleware(next server.ToolHandlerFunc) server.ToolHan
 			if errors.Is(err, domain.ErrIdentityConflict) {
 				return mcp.NewToolResultError(domain.ErrIdentityConflict.Error()), nil
 			}
+			if errors.Is(err, domain.ErrNameCheckUnavailable) {
+				return mcp.NewToolResultError(domain.ErrNameCheckUnavailable.Error()), nil
+			}
 			log.Warn("identity provisioning failed", "err", err)
 			return mcp.NewToolResultError("identity provisioning failed"), nil
 		}
@@ -1098,7 +1101,7 @@ func (s *SharkfinMCP) handleMentionGroupCreate(ctx context.Context, req mcp.Call
 	if err != nil {
 		return nil, err
 	}
-	if view.limited() {
+	if callerFromCtx(ctx).External || view.limited() {
 		return mcp.NewToolResultError(errGroupCreateDenied.Error()), nil
 	}
 	slug := req.GetString("slug", "")

@@ -174,6 +174,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		granted = slices.Clone(sess.Groups)
 	}
 	groups := make([]string, 0, len(sess.Groups)+1)
+	external := ident.External || m.external.Has(ident.AuthID)
 	hasSuper := false
 	for _, g := range sess.Groups {
 		groups = append(groups, g)
@@ -181,7 +182,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 			hasSuper = true
 		}
 	}
-	if ident.Role == domain.RoleSuperAdmin {
+	if ident.Role == domain.RoleSuperAdmin && !external {
 		granted = append(granted, domain.RoleSuperAdmin)
 		if !hasSuper {
 			groups = append(groups, domain.RoleSuperAdmin)
@@ -198,7 +199,7 @@ func (m *SessionManager) Validate(rawToken string) (Identity, *domain.Session, e
 		Issuer:      sess.Issuer,
 		OIDCIssuer:  sess.OIDCIssuer,
 		OIDCSubject: sess.OIDCSubject,
-		External:    m.external.Has(ident.AuthID),
+		External:    external,
 
 		Person:        sess.Person,
 		SessionMethod: sess.AuthMethod,

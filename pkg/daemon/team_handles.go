@@ -142,7 +142,7 @@ func (r *teamHandles) reconcile(team *domain.Team, idents []domain.Identity) err
 	// idents is sorted by username, which makes the choice deterministic.
 	next := slices.IndexFunc(idents, func(i domain.Identity) bool {
 		return i.Username != holder && !i.IsDeactivated() &&
-			team.CanHoldHandle(i.AuthID, i.Username) && svc.connected(i.Username)
+			!i.External && team.CanHoldHandle(i.AuthID, i.Username) && svc.connected(i.Username)
 	})
 	if next < 0 {
 		if eligible || !held {
@@ -173,7 +173,7 @@ func (r *teamHandles) reconcile(team *domain.Team, idents []domain.Identity) err
 // mayKeep reports whether ident may go on holding the team's handle: eligible
 // members, and admins, who may claim any handle.
 func (s *handleService) mayKeep(team *domain.Team, ident *domain.Identity) bool {
-	if ident.IsDeactivated() {
+	if ident.IsDeactivated() || ident.External {
 		return false
 	}
 	return team.CanHoldHandle(ident.AuthID, ident.Username) ||

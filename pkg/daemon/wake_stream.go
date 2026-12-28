@@ -68,7 +68,7 @@ const wakeEventOfflineMention = "offline_mention"
 // passes). Without a policy, stored super admins and manage_roles holders may
 // subscribe.
 func (h *RESTHandler) canSubscribeWake(caller auth.Identity, identity *domain.Identity) bool {
-	if auth.IsStoredSuperAdmin(h.store, caller.ID, identity.Username) {
+	if auth.IsStoredSuperAdmin(h.store, caller, identity.Username) {
 		return true
 	}
 	if pol := h.policy.Current(); pol != nil {
@@ -190,7 +190,8 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 	if fromSubject == "" && sender != nil {
 		fromSubject = sender.AuthID
 	}
-	if !pol.CanTriggerWake(policy.Person{Subject: fromSubject, Username: msg.From, Granted: msg.FromGranted}) {
+	external := (sender != nil && sender.External) || h.actors.external.Has(fromSubject)
+	if !pol.CanTriggerWake(policy.Person{Subject: fromSubject, Username: msg.From, External: external, Granted: msg.FromGranted}) {
 		return nil
 	}
 
@@ -259,7 +260,7 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 		if presenceEntryFor(h.hub, h.presence, *t).Online {
 			continue
 		}
-		if !pol.CanWakeTarget(t.AuthID, t.Username, t.Type) {
+		if !pol.CanWakeTarget(targetPerson(*t), t.Type) {
 			continue
 		}
 		if !h.wakeTargetCanRead(pol, ch, t) {
@@ -295,7 +296,7 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 	if pol.IsSuperAdmin(subjectOf(target).Person) {
 		return true
 	}
-	who := policy.Person{Subject: target.AuthID, Username: target.Username}
+	who := targetPerson(*target)
 	if ch.Audience == domain.AudienceTeam {
 		return h.policy.InTeamID(ch.AudienceTeamID, who)
 	}

@@ -31,6 +31,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 			Role:     ident.Role,
 			Type:     ident.Type,
 			AuthID:   ident.AuthID,
+			External: ident.External,
 		})
 	}
 

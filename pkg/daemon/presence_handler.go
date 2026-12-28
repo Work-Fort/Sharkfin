@@ -10,6 +10,7 @@ import (
 
 	auth "github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
 type PresenceHandler struct {
@@ -17,6 +18,8 @@ type PresenceHandler struct {
 	pingInterval time.Duration
 	store        domain.Store
 	hub          *Hub
+	policy       *policy.Reloader
+	bootstrap    *auth.BootstrapSuperAdmins
 
 	mu    sync.RWMutex
 	conns map[string]*presenceConn // username → connection
@@ -38,6 +41,12 @@ func NewPresenceHandler(pongTimeout time.Duration) *PresenceHandler {
 // SetStore configures optional dynamic DB settings lookup for presence_timeout.
 func (h *PresenceHandler) SetStore(store domain.Store) {
 	h.store = store
+}
+
+// SetReservedNames configures who may tell that a username is not for external
+// callers. Both may be nil.
+func (h *PresenceHandler) SetReservedNames(pol *policy.Reloader, boot *auth.BootstrapSuperAdmins) {
+	h.policy, h.bootstrap = pol, boot
 }
 
 // SetHub wires the hub so /presence connections count toward unified online
@@ -86,8 +95,8 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.store != nil {
-		if err := auth.CheckSignIn(h.store, identity); err != nil {
-			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+		if err := auth.CheckSignIn(h.store, identity, h.policy, h.bootstrap); err != nil {
+			auth.WriteSignInError(w, err)
 			return
 		}
 	}

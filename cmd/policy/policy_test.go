@@ -25,14 +25,14 @@ func runCheck(t *testing.T, policyJSON string, flags ...string) error {
 }
 
 func TestCheckRefusesOutsideUsersInChannelRules(t *testing.T) {
-	for _, entry := range []string{"t-ann", "t-*", "tester:123", "group:tester:beta"} {
+	for _, entry := range []string{"tester:123", "group:tester:beta"} {
 		err := runCheck(t, `{"channels": [{"channel": "beta", "read": ["`+entry+`"]}]}`)
 		require.EqualError(t, err, entry+": outside users get channels only through team:<slug>; "+
 			"naming them directly lifts their DM and directory limits")
 	}
 	require.NoError(t, runCheck(t, `{
-		"channels": [{"channel": "beta", "read": ["team:testers", "tim", "group:human"]}],
-		"dms": [{"from": ["t-ann"], "to": ["tester:123"]}],
+		"channels": [{"channel": "beta", "read": ["team:testers", "tim", "t-ann", "t*", "group:human"]}],
+		"dms": [{"from": ["tester:1"], "to": ["tester:123"]}],
 		"directory": {"read": ["group:tester:beta"]}
 	}`))
 }
@@ -62,10 +62,12 @@ func TestCheckRefusesOutsideUsersInGroupsAndPatterns(t *testing.T) {
 	channel := func(entry string) string {
 		return `{"channels": [{"channel": "beta", "read": ["` + entry + `"]}]}`
 	}
+	issuers := filepath.Join(t.TempDir(), "issuers.hujson")
+	require.NoError(t, os.WriteFile(issuers, []byte(`{"issuers": [{"issuer": "https://id.example", "username_prefix": "t-"}]}`), 0o600))
 	for _, entry := range []string{"t-ann", "tester:123", "t-*", "t*"} {
-		require.ErrorContains(t, runCheck(t, group(entry)), entry+": outside users", "group")
+		require.ErrorContains(t, runCheck(t, group(entry), "--oidc-issuers-file", issuers), entry+": outside users", "group")
 	}
-	require.ErrorContains(t, runCheck(t, channel("t*")), "t*: outside users")
+	require.ErrorContains(t, runCheck(t, channel("t*"), "--oidc-issuers-file", issuers), "t*: outside users")
 	require.NoError(t, runCheck(t, group("agent-*")))
 	require.NoError(t, runCheck(t, channel("agent-*")))
 }

@@ -48,9 +48,9 @@ func (a authorizer) rolesWritable() error {
 // stored role in line with the policy, so an administrative one stands for the
 // group, and the others say what kind of account it is.
 func subjectOf(ident *domain.Identity) policy.Subject {
-	s := policy.Subject{Person: policy.Person{Subject: ident.AuthID, Username: ident.Username}}
-	switch ident.Role {
-	case domain.RoleSuperAdmin, domain.RoleAdmin:
+	s := policy.Subject{Person: targetPerson(*ident)}
+	switch {
+	case ident.Role == domain.RoleSuperAdmin && !ident.External, ident.Role == domain.RoleAdmin:
 		s.Granted = []string{ident.Role}
 	default:
 		s.Kind = subjectKind(ident)
@@ -164,10 +164,12 @@ func (a authorizer) Permissions(username string) ([]string, error) {
 // policyRole returns the role the policy itself gives an identity: from its
 // groups, the bootstrap list and the scopes of its API keys.
 func policyRole(pol *policy.Policy, boot *auth.BootstrapSuperAdmins, ident *domain.Identity, keyScopes []string) string {
-	if boot.Matches(ident.AuthID, ident.Username) {
+	if boot.MatchesStored(ident) {
 		return domain.RoleSuperAdmin
 	}
-	return pol.ResolvedRole(policy.Person{Subject: ident.AuthID, Username: ident.Username, Granted: keyScopes}, ident.Type)
+	who := targetPerson(*ident)
+	who.Granted = keyScopes
+	return pol.ResolvedRole(who, ident.Type)
 }
 
 // activeKeyScopes returns the scopes of every usable API key by username.

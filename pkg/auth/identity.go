@@ -52,7 +52,7 @@ type Identity struct {
 	// sign-in, which can't be passed on to another service.
 	OIDCIssuer  string
 	OIDCSubject string
-	External    bool // from an additional OIDC issuer: never the first admin, no webhooks
+	External    bool // from an additional OIDC issuer: its username gives no rights, never the first or a super admin, no handles or webhooks
 
 	// Person means the sign-in itself showed a person: a token with an explicit
 	// "user" type, or a browser sign-in. Type alone doesn't, because it
@@ -65,7 +65,7 @@ type Identity struct {
 
 // Principal returns the caller as policy checks see it.
 func (i Identity) Principal() policy.Person {
-	return policy.Person{Subject: i.ID, Username: i.Username, TokenGroups: i.Groups, Granted: i.Granted}
+	return policy.Person{Subject: i.ID, Username: i.Username, External: i.External, TokenGroups: i.Groups, Granted: i.Granted}
 }
 
 // Validator validates a raw credential token and returns the authenticated Identity.

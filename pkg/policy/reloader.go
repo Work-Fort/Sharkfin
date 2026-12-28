@@ -155,7 +155,28 @@ type teamIDMatcher interface {
 
 func inTeamID(m TeamMatcher, id string, who Person) bool {
 	ids, ok := m.(teamIDMatcher)
-	return ok && id != "" && ids.InTeamID(id, who.Subject, who.Username)
+	return ok && id != "" && ids.InTeamID(id, who.Subject, who.GrantName())
+}
+
+// nameReserver is what a TeamMatcher can do to keep names from outsiders.
+type nameReserver interface {
+	ReservesName(name string) (bool, error)
+}
+
+// ReservesName reports whether an agent, a handle or a team group in Hive has
+// the name, also when it has never been used in Sharkfin. An error means that
+// Hive is configured but its names aren't known now; true still counts then.
+func (r *Reloader) ReservesName(name string) (bool, error) {
+	if r == nil {
+		return false, nil
+	}
+	r.mu.Lock()
+	m, ok := r.teams.(nameReserver)
+	r.mu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	return m.ReservesName(name)
 }
 
 // InTeamID reports whether who is in the Hive team with the given ID now. It
@@ -176,6 +197,14 @@ func (r *Reloader) CheckOutsiders(pol *Policy) error {
 		return pol.CheckOutsiders()
 	}
 	return pol.CheckOutsiders(r.outside...)
+}
+
+// RunTests is the function RunTests with the configured issuers.
+func (r *Reloader) RunTests(pol *Policy, testData []byte) ([]TestResult, error) {
+	if r == nil {
+		return RunTests(pol, testData)
+	}
+	return RunTests(pol, testData, r.outside...)
 }
 
 // storeLocked publishes pol bound to the configured team matcher. Entries that

@@ -61,11 +61,11 @@ func (p *Policy) HideHandleHolders() bool {
 // IsAutocompleteHidden reports whether an autocomplete.hide entry covers the
 // identity. Only groups defined in the policy count, since groups asserted by
 // login tokens are not known for other users.
-func (p *Policy) IsAutocompleteHidden(subject, username, identityType string) bool {
+func (p *Policy) IsAutocompleteHidden(who Person, identityType string) bool {
 	if p == nil || p.Autocomplete == nil || len(p.Autocomplete.Hide) == 0 {
 		return false
 	}
-	groups := p.EffectiveGroups(subject, username, nil)
+	groups := p.EffectiveGroups(who, nil)
 	for _, entry := range p.Autocomplete.Hide {
 		if kind, ok := strings.CutPrefix(entry, typePrefix); ok {
 			if kind == effectiveType(identityType) {
@@ -79,7 +79,7 @@ func (p *Policy) IsAutocompleteHidden(subject, username, identityType string) bo
 			}
 			continue
 		}
-		if entry == username {
+		if entry == who.Username {
 			return true
 		}
 	}

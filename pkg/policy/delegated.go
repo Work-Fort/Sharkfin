@@ -93,8 +93,8 @@ func (c *delegatedCheck) applies(p *Policy, entries []string) string {
 			return entry
 		}
 		for _, admin := range c.Admins {
-			if p.matchesPrincipal([]string{entry}, admin.Subject, admin.Username, p.ordinaryGroups(admin)) ||
-				matchedGlob([]string{entry}, admin.Username) != "" {
+			if p.matchesPrincipal([]string{entry}, admin, p.ordinaryGroups(admin)) ||
+				(!admin.External && matchedGlob([]string{entry}, admin.Username) != "") {
 				return entry
 			}
 		}

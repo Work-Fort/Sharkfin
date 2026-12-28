@@ -128,7 +128,8 @@ var defaultPublicChannelGroups = []string{
 // subjects or usernames, "group:<name>" or "team:<slug>" (a Hive team) references
 // (rules only, so a team can never confer a group or role), or a trailing-"*"
 // prefix such as "local-worker-*" matched against the username only. A bare "*"
-// means everyone and is valid in channel and public_channels rules only.
+// means everyone and is valid in channel and public_channels rules only. The
+// username of an external person never counts (see Person.GrantName).
 
 // ChannelRule grants read, write, share, or manage access for channels matching a glob pattern.
 type ChannelRule struct {
@@ -411,11 +412,13 @@ func principalPrefix(entry string) (string, bool) {
 
 // matchesMember reports whether a single non-group principal entry names the
 // caller. Prefix entries match the username only, never the external subject.
-func matchesMember(entry, subject, username string) bool {
+// An external caller is only ever named by its subject.
+func matchesMember(entry string, who Person) bool {
+	username := who.GrantName()
 	if prefix, ok := principalPrefix(entry); ok {
 		return strings.HasPrefix(username, prefix)
 	}
-	return (subject != "" && entry == subject) || (username != "" && entry == username)
+	return (who.Subject != "" && entry == who.Subject) || (username != "" && entry == username)
 }
 
 // LoadFile reads, parses, and validates a policy file from disk.
@@ -428,9 +431,9 @@ func LoadFile(filePath string) (*Policy, error) {
 }
 
 // EffectiveGroups returns the deduplicated, sorted union of tokenGroups and any
-// policy groups that list subject or username as a member. It describes the
+// policy groups that list the caller as a member. It describes the
 // caller; rights are decided by ordinaryGroups and protectedGroups.
-func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string) []string {
+func (p *Policy) EffectiveGroups(who Person, tokenGroups []string) []string {
 	set := make(map[string]struct{}, len(tokenGroups))
 	for _, g := range tokenGroups {
 		if g != "" {
@@ -440,7 +443,7 @@ func (p *Policy) EffectiveGroups(subject, username string, tokenGroups []string)
 	if p != nil {
 		for groupName, members := range p.Groups {
 			for _, m := range members {
-				if matchesMember(m, subject, username) {
+				if matchesMember(m, who) {
 					set[groupName] = struct{}{}
 					break
 				}
@@ -512,7 +515,7 @@ func (p *Policy) CanChannelRef(caller Person, channelUUID, channelName, action s
 		default:
 			return false
 		}
-		if p.matchesPrincipal(principals, caller.Subject, caller.Username, groups) {
+		if p.matchesPrincipal(principals, caller, groups) {
 			return true
 		}
 	}
@@ -559,7 +562,7 @@ func (p *Policy) CanChannelAccess(caller Person, channelUUID, channelName string
 			principals = p.PublicChannels.Write
 		}
 	}
-	return p.matchesPrincipal(principals, caller.Subject, caller.Username, p.ordinaryGroups(caller))
+	return p.matchesPrincipal(principals, caller, p.ordinaryGroups(caller))
 }
 
 // PublicRules returns the principals that may read and write in a public channel
@@ -601,7 +604,7 @@ func ruleMatchesChannel(pattern, channelUUID, channelName string) bool {
 // matchesPrincipal reports whether any entry names the caller, one of the
 // groups in groupSet, or a Hive team the caller belongs to. Teams are never
 // looked up in groupSet, which may contain groups asserted by login tokens.
-func (p *Policy) matchesPrincipal(principals []string, subject, username string, groupSet map[string]struct{}) bool {
+func (p *Policy) matchesPrincipal(principals []string, who Person, groupSet map[string]struct{}) bool {
 	for _, entry := range principals {
 		if entry == "*" {
 			return true
@@ -613,12 +616,12 @@ func (p *Policy) matchesPrincipal(principals []string, subject, username string,
 			continue
 		}
 		if slug, ok := strings.CutPrefix(entry, teamPrefix); ok {
-			if p.teams != nil && p.teams.InTeam(slug, subject, username) {
+			if p.teams != nil && p.teams.InTeam(slug, who.Subject, who.GrantName()) {
 				return true
 			}
 			continue
 		}
-		if matchesMember(entry, subject, username) {
+		if matchesMember(entry, who) {
 			return true
 		}
 	}
@@ -646,7 +649,7 @@ func (p *Policy) HasProtectedRight(caller Person) bool {
 	}
 	groups := p.protectedGroups(caller)
 	return slices.ContainsFunc(p.Channels, func(r ChannelRule) bool {
-		return p.matchesPrincipal(r.Manage, caller.Subject, caller.Username, groups)
+		return p.matchesPrincipal(r.Manage, caller, groups)
 	})
 }
 
@@ -663,7 +666,7 @@ func (p *Policy) HasPrivilegedRight(caller Person) bool {
 		return true
 	}
 	for _, r := range p.Channels {
-		if p.matchesPrincipal(r.Share, caller.Subject, caller.Username, groups) {
+		if p.matchesPrincipal(r.Share, caller, groups) {
 			return true
 		}
 	}
@@ -707,22 +710,21 @@ func (p *Policy) HasAnyAccess(caller Person) bool {
 	if p == nil || p.denyAll {
 		return false
 	}
-	subject, username := caller.Subject, caller.Username
 	if len(p.ordinaryGroups(caller)) > 0 {
 		return true
 	}
 	emptyGroups := map[string]struct{}{}
 	for _, rule := range p.Channels {
-		if p.matchesPrincipal(rule.Read, subject, username, emptyGroups) ||
-			p.matchesPrincipal(rule.Write, subject, username, emptyGroups) ||
-			p.matchesPrincipal(rule.Share, subject, username, emptyGroups) ||
-			p.matchesPrincipal(rule.Manage, subject, username, emptyGroups) {
+		if p.matchesPrincipal(rule.Read, caller, emptyGroups) ||
+			p.matchesPrincipal(rule.Write, caller, emptyGroups) ||
+			p.matchesPrincipal(rule.Share, caller, emptyGroups) ||
+			p.matchesPrincipal(rule.Manage, caller, emptyGroups) {
 			return true
 		}
 	}
 	if p.PublicChannels != nil && p.teams != nil {
 		for _, entry := range slices.Concat(p.PublicChannels.Read, p.PublicChannels.Write) {
-			if slug, ok := strings.CutPrefix(entry, teamPrefix); ok && p.teams.InTeam(slug, subject, username) {
+			if slug, ok := strings.CutPrefix(entry, teamPrefix); ok && p.teams.InTeam(slug, caller.Subject, caller.GrantName()) {
 				return true
 			}
 		}
@@ -740,14 +742,18 @@ func DefaultHandleClaimPattern(handle string) string {
 // CanClaimHandle reports whether the caller may claim the exclusive handle.
 // The first rule whose Handle glob matches decides. With no matching rule (or
 // a nil policy) only usernames matching DefaultHandleClaimPattern may claim.
-// Super-admin/admin overrides are applied by the caller.
+// Super-admin/admin overrides are applied by the caller. External callers never
+// may.
 func (p *Policy) CanClaimHandle(caller Person, handle string) bool {
+	if caller.External {
+		return false
+	}
 	if p != nil {
 		for _, rule := range p.Handles {
 			if ok, err := path.Match(rule.Handle, handle); err != nil || !ok {
 				continue
 			}
-			if p.matchesPrincipal(rule.Claim, caller.Subject, caller.Username, p.ordinaryGroups(caller)) {
+			if p.matchesPrincipal(rule.Claim, caller, p.ordinaryGroups(caller)) {
 				return true
 			}
 			for _, entry := range rule.Claim {

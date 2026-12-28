@@ -41,7 +41,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if role == "" {
 			role = "user"
 		}
-		ident, err := s.UpsertIdentity(importAuthID(u.AuthID, u.Username, identityType), u.Username, u.Username, identityType, role)
+		upsert := s.UpsertIdentity
+		if u.External {
+			upsert = s.UpsertExternalIdentity
+		}
+		ident, err := upsert(importAuthID(u.AuthID, u.Username, identityType), u.Username, u.Username, identityType, role)
 		if err != nil {
 			return fmt.Errorf("import identity %s: %w", u.Username, err)
 		}

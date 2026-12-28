@@ -34,7 +34,7 @@ type issuerEntry struct {
 func (e issuerEntry) namespace() *Namespace {
 	return &Namespace{
 		PrincipalPrefix: firstNonEmpty(e.PrincipalPrefix, DefaultPrincipalPrefix),
-		UsernamePrefix:  firstNonEmpty(e.UsernamePrefix, DefaultUsernamePrefix),
+		UsernamePrefix:  e.UsernamePrefix,
 		GroupPrefix:     firstNonEmpty(e.GroupPrefix, DefaultGroupPrefix),
 	}
 }

@@ -25,6 +25,9 @@ var (
 	// ErrIdentityConflict is returned when a sign-in names a username that
 	// belongs to an identity it may not use.
 	ErrIdentityConflict = errors.New("username is already in use by another account")
+	// ErrNameCheckUnavailable is returned when an external caller's new username
+	// can't be checked, because there is no current team list from Hive.
+	ErrNameCheckUnavailable = errors.New("new accounts can't be created right now, try again later")
 	// ErrIdentityExists is returned when creating an identity whose username
 	// is taken.
 	ErrIdentityExists = errors.New("identity already exists")
@@ -238,6 +241,18 @@ type Identity struct {
 	CreatedAt     time.Time
 	DeactivatedAt *time.Time
 	Metadata      *string // Self-published IdentityMetadata JSON, nil when unset
+	// External marks an account of an additional OIDC issuer. That issuer picks
+	// its username, which therefore never gives it any right.
+	External bool
+}
+
+// GrantName returns the username as far as it can give the identity any right:
+// empty for external accounts.
+func (i *Identity) GrantName() string {
+	if i.External {
+		return ""
+	}
+	return i.Username
 }
 
 // IsDeactivated reports whether the identity has been deactivated by an admin.

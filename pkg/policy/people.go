@@ -29,6 +29,9 @@ type DirectoryRule struct {
 type Person struct {
 	Subject  string
 	Username string
+	// External marks people from an additional OIDC issuer. That issuer picks
+	// their usernames, so only their namespaced subject and groups count.
+	External bool
 	// TokenGroups are the groups the caller's login token asserts. They never
 	// give a protected right: a super_admin or admin role, share or manage on
 	// a channel, wake or prompts.resolvers. Leave empty for targets.
@@ -37,6 +40,21 @@ type Person struct {
 	// and the super_admin group of a stored super admin. They count like
 	// membership in the policy's groups. Never put token claims here.
 	Granted []string
+}
+
+// GrantName returns the username as far as it can give the person any right. It
+// is empty for external people, whose username may equal that of an internal
+// user or agent. Every check of a rule or a team must use it, not Username.
+func (w Person) GrantName() string {
+	if w.External {
+		return ""
+	}
+	return w.Username
+}
+
+// identity returns only who the person is, without the groups of a sign-in.
+func (w Person) identity() Person {
+	return Person{Subject: w.Subject, Username: w.Username, External: w.External}
 }
 
 // DenyAll returns a policy that grants nothing to anyone, not even to callers
@@ -65,10 +83,10 @@ func (p *Policy) CanMessage(from, to Person) bool {
 		return p.hasOwnGrant(from)
 	}
 	fromGroups := p.ordinaryGroups(from)
-	toGroups := p.ordinaryGroups(Person{Subject: to.Subject, Username: to.Username})
+	toGroups := p.ordinaryGroups(to.identity())
 	return slices.ContainsFunc(p.DMs, func(r DMRule) bool {
-		return p.matchesPrincipal(r.From, from.Subject, from.Username, fromGroups) &&
-			p.matchesPrincipal(r.To, to.Subject, to.Username, toGroups)
+		return p.matchesPrincipal(r.From, from, fromGroups) &&
+			p.matchesPrincipal(r.To, to, toGroups)
 	})
 }
 
@@ -82,13 +100,13 @@ func (p *Policy) CanReadDirectory(caller Person) bool {
 	if p.Directory == nil {
 		return p.hasOwnGrant(caller)
 	}
-	return p.matchesPrincipal(p.Directory.Read, caller.Subject, caller.Username,
+	return p.matchesPrincipal(p.Directory.Read, caller,
 		p.ordinaryGroups(caller))
 }
 
 // ShareTeam reports whether both people are in the same Hive team.
 func (p *Policy) ShareTeam(a, b Person) bool {
-	return p != nil && p.teams != nil && p.teams.ShareTeam(a.Subject, a.Username, b.Subject, b.Username)
+	return p != nil && p.teams != nil && p.teams.ShareTeam(a.Subject, a.GrantName(), b.Subject, b.GrantName())
 }
 
 // HasOwnGrant reports whether the caller is more than an outsider to the
@@ -124,7 +142,7 @@ func (p *Policy) hasOwnGrant(caller Person) bool {
 	for name := range p.Groups {
 		principals = append(principals, groupPrefix+name)
 	}
-	return p.matchesPrincipal(principals, caller.Subject, caller.Username,
+	return p.matchesPrincipal(principals, caller,
 		p.ordinaryGroups(caller))
 }
 

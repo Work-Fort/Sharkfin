@@ -184,7 +184,7 @@ func (h *RESTHandler) handleCreateAPIKey(w http.ResponseWriter, r *http.Request)
 // first key would have a privileged one through the scopes. Channel manage
 // counts for the name only: the policy may give it to every agent-build key.
 func (h *RESTHandler) firstKeyHoldsProtectedRight(authID, username string, scopes []string) (bool, error) {
-	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, authID, username, "")
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, &domain.Identity{AuthID: authID, Username: username})
 	if err != nil || privileged {
 		return privileged, err
 	}
@@ -203,7 +203,7 @@ func (h *RESTHandler) canRekeyLocalWorker(target *domain.Identity, scopes []stri
 	if target.IsDeactivated() {
 		return false, nil
 	}
-	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, target.AuthID, target.Username, target.Role)
+	privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, target)
 	if err != nil || privileged {
 		return false, err
 	}
@@ -211,7 +211,9 @@ func (h *RESTHandler) canRekeyLocalWorker(target *domain.Identity, scopes []stri
 	if pol == nil {
 		return false, nil // local mode always has a policy
 	}
-	return !pol.HasProtectedRight(policy.Person{Subject: target.AuthID, Username: target.Username, Granted: scopes}), nil
+	who := targetPerson(*target)
+	who.Granted = scopes
+	return !pol.HasProtectedRight(who), nil
 }
 
 // --- GET /api/v1/api-keys ---
@@ -264,7 +266,7 @@ func (h *RESTHandler) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request)
 			http.Error(w, "revoke api key failed", http.StatusInternalServerError)
 			return
 		}
-		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, owner.AuthID, owner.Username, owner.Role)
+		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, owner)
 		if err != nil {
 			log.Error("rest: check api key owner", "err", err)
 			http.Error(w, "revoke api key failed", http.StatusInternalServerError)

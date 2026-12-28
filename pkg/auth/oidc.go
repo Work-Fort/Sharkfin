@@ -686,14 +686,14 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 		ident.Person = ident.Person || ident.Type == TypeUser
 
 		// Everything below trusts the username, so refuse a clash first.
-		if err := CheckSignIn(store, ident); err != nil {
-			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
+		if err := CheckSignIn(store, ident, pol, boot); err != nil {
+			WriteSignInError(w, err)
 			return
 		}
 
-		isBootstrapSuper := boot.Matches(ident.ID, ident.Username)
+		isBootstrapSuper := boot.MatchesIdentity(ident, nil)
 		activePol := pol.Current()
-		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.Principal()) && !IsStoredSuperAdmin(store, ident.ID, ident.Username) {
+		if activePol != nil && !isBootstrapSuper && !activePol.HasAnyAccess(ident.Principal()) && !IsStoredSuperAdmin(store, ident, ident.Username) {
 			http.Error(w, "forbidden by policy", http.StatusForbidden)
 			return
 		}
@@ -709,12 +709,8 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 			return
 		}
 		localIdent, err := UpsertCaller(store, ident, role)
-		if errors.Is(err, domain.ErrIdentityConflict) {
-			http.Error(w, domain.ErrIdentityConflict.Error(), http.StatusConflict)
-			return
-		}
 		if err != nil {
-			http.Error(w, "identity provisioning failed", http.StatusInternalServerError)
+			WriteSignInError(w, err)
 			return
 		}
 		if localIdent.IsDeactivated() {
@@ -737,7 +733,7 @@ func (p *OIDCProvider) HandleCallback(store domain.Store, sessions *SessionManag
 
 		var effectiveGroups []string
 		if activePol != nil {
-			effectiveGroups = activePol.EffectiveGroups(ident.ID, ident.Username, ident.Groups)
+			effectiveGroups = activePol.EffectiveGroups(ident.Principal(), ident.Groups)
 		} else {
 			effectiveGroups = append([]string(nil), ident.Groups...)
 		}

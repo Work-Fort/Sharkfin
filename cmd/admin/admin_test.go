@@ -347,7 +347,7 @@ func TestAdminPolicyImportRefusesOutsideUsers(t *testing.T) {
 		return cmd.Execute()
 	}
 
-	require.ErrorContains(t, importPolicy("t-ann"), "t-ann: outside users get channels only through team:<slug>")
+	require.ErrorContains(t, importPolicy("tester:1"), "tester:1: outside users get channels only through team:<slug>")
 	require.ErrorContains(t, importPolicy("ext-ann", "--oidc-issuers-file", issuers), "ext-ann: outside users")
 	s, err := sqlite.Open(dbPath)
 	require.NoError(t, err)
