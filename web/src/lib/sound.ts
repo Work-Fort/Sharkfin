@@ -369,8 +369,8 @@ const BELL_PARTIALS = [
 const BELL_BASE_FREQ = 740;
 const BELL_ATTACK = 0.002;
 const BELL_STRIKE_SECONDS = 0.24;
-/** Brings the bell's peak level to that of the 'mention' chime, as in the normalized WAVs. */
-const BELL_GAIN = 0.7;
+/** 9 dB below the 'mention' chime's peak level, as in the WAVs, so the dense bell sounds about as loud. */
+const BELL_GAIN = 0.7 * 10 ** (-9 / 20);
 
 /** Schedules one hammer strike: decaying sine partials that all start in phase. */
 function scheduleBellStrike(ctx: AudioContext, dest: AudioNode, startTime: number): void {
