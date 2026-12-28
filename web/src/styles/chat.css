@@ -523,7 +523,8 @@ void-list-item.sf-channel-item--child {
   align-items: center;
   justify-content: center;
 }
-.sf-messages__top {
+.sf-messages__top,
+.sf-messages__bottom {
   display: flex;
   align-items: center;
   justify-content: center;

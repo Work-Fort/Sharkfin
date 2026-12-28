@@ -169,6 +169,21 @@ function offer(): void {
   while (live.length < MAX_LIVE_VIDEOS && waiting.length > 0) take(waiting.shift()!);
 }
 
+let offerScheduled = false;
+
+/**
+ * Hands out free slots once the current synchronous work is done. A list that goes away disposes its clips one by one:
+ * offering at each would open a pipeline for a sibling that is about to go too.
+ */
+function scheduleOffer(): void {
+  if (offerScheduled) return;
+  offerScheduled = true;
+  queueMicrotask(() => {
+    offerScheduled = false;
+    offer();
+  });
+}
+
 /**
  * How a clip takes a slot when none is free: `wait` for one, take that of the least recently used `idle` clip (paused,
  * not shown large) or wait when every slot is busy, or `force` it (what the person asked for), over the limit when
@@ -288,7 +303,7 @@ export function poolVideo(
         remove(live, e);
         e.live = false;
         detach(e);
-        offer();
+        scheduleOffer();
       }
     },
   };

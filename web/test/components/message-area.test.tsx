@@ -1084,6 +1084,138 @@ describe('MessageArea', () => {
     });
   });
 
+  describe('a list detached from the tail', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    function detached(initial: Msg[]) {
+      const [msgs, setMsgs] = createSignal<Msg[]>(initial);
+      const [isDetached, setDetached] = createSignal(true);
+      const [loading, setLoading] = createSignal(false);
+      const resolvers: Array<(added: boolean) => void> = [];
+      const onLoadNewer = vi.fn(() => new Promise<boolean>((resolve) => resolvers.push(resolve)));
+      const onLoadOlder = vi.fn(() => new Promise<boolean>((resolve) => resolvers.push(resolve)));
+      const onJumpToLatest = vi.fn();
+      /** Height, in rows, that comes after the list is rendered (images, cards). */
+      const late = { rows: 0 };
+      const el = renderInto(() => (
+        <MessageArea
+          channel="general"
+          messages={msgs()}
+          currentUsername="alice"
+          detachedFromTail={isDetached()}
+          loadingNewer={loading()}
+          onLoadNewer={onLoadNewer}
+          hasMore={true}
+          onLoadOlder={onLoadOlder}
+          onJumpToLatest={onJumpToLatest}
+        />
+      ));
+      const scroller = el.querySelector('.sf-messages') as HTMLDivElement;
+      const state = fakeLayout(scroller, 500, 100, () => msgs().length + late.rows);
+      const scrollTo = (top: number) => {
+        scroller.dispatchEvent(new Event('wheel'));
+        state.top = top;
+        scroller.dispatchEvent(new Event('scroll'));
+      };
+      const jumpButton = () => el.querySelector('.sf-jump-latest void-button');
+      return { el, scroller, state, late, scrollTo, setMsgs, setDetached, setLoading, resolvers, onLoadNewer, onLoadOlder, onJumpToLatest, jumpButton };
+    }
+
+    it('loads newer messages near its end without following it', async () => {
+      const t = detached(numbered(1, 30));
+      await settle();
+      t.scrollTo(2300);
+      expect(t.onLoadNewer).not.toHaveBeenCalled();
+      t.scrollTo(2500);
+      t.scrollTo(2490);
+      expect(t.onLoadNewer).toHaveBeenCalledOnce();
+      expect(t.jumpButton()).toBeTruthy();
+
+      // Your own message among the loaded ones is no new message to go to.
+      t.setMsgs(numbered(1, 60));
+      flush();
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(2490);
+      expect(t.jumpButton()!.textContent).toContain('Jump to latest');
+    });
+
+    it('keeps the row in place when messages go at the top', async () => {
+      const t = detached(numbered(1, 200));
+      await settle();
+      t.scrollTo(19_430);
+      t.setMsgs(numbered(51, 200));
+      flush();
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(14_430);
+    });
+
+    it('keeps the row in place when messages go at the end', async () => {
+      const t = detached(numbered(101, 200));
+      await settle();
+      t.scrollTo(30);
+      expect(t.onLoadOlder).toHaveBeenCalledOnce();
+      t.setMsgs(numbered(51, 200));
+      flush();
+      t.resolvers[0]!(true);
+      await settle();
+      expect(t.state.top).toBe(5030);
+      expect(t.jumpButton()!.textContent).toContain('Jump to latest');
+    });
+
+    it('follows the tail once it is reached', async () => {
+      const t = detached(numbered(1, 30));
+      await settle();
+      t.scrollTo(2500);
+      t.setDetached(false);
+      flush();
+      t.resolvers[0]!(false);
+      await settle();
+      expect(t.jumpButton()).toBeNull();
+      t.setMsgs(numbered(1, 31).map((m) => ({ ...m, from: 'bob' })));
+      flush();
+      await settle();
+      expect(t.state.top).toBe(2600);
+    });
+
+    it('shows that it loads, or a button to load', async () => {
+      const t = detached(numbered(1, 30));
+      const bottom = () => t.el.querySelector('.sf-messages__bottom');
+      expect(bottom()!.textContent).toContain('Load newer messages');
+      bottom()!.querySelector('void-button')!.dispatchEvent(new CustomEvent('void-click'));
+      expect(t.onLoadNewer).toHaveBeenCalledOnce();
+      t.setLoading(true);
+      flush();
+      expect(bottom()!.querySelector('void-spinner')).toBeTruthy();
+      expect(bottom()!.textContent).toContain('Loading newer messages');
+      t.setLoading(false);
+      t.setDetached(false);
+      flush();
+      expect(bottom()).toBeNull();
+    });
+
+    it('loads no page on "Jump to latest", not even when the new list is near its top for a moment', async () => {
+      const t = detached(numbered(1, 100));
+      await settle();
+      t.scrollTo(3000);
+      t.jumpButton()!.dispatchEvent(new CustomEvent('void-click'));
+      expect(t.onJumpToLatest).toHaveBeenCalledOnce();
+      t.scroller.dispatchEvent(new Event('scroll'));
+      t.setMsgs(numbered(301, 50));
+      t.setDetached(false);
+      flush();
+      t.late.rows = 2;
+      t.state.top = 0;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      await settle();
+      expect(t.state.top).toBe(4700);
+      expect(t.onLoadOlder).not.toHaveBeenCalled();
+      expect(t.onLoadNewer).not.toHaveBeenCalled();
+      expect(t.jumpButton()).toBeNull();
+    });
+  });
+
   it('renders Load older messages button and preserves scroll position when older messages prepend', async () => {
     const [msgs, setMsgs] = createSignal<Msg[]>([
       { id: 10, from: 'alice', body: 'latest 10', sentAt: '2026-12-12T00:05:00Z' },

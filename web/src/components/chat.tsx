@@ -203,12 +203,13 @@ function ChatContent(props: { route?: string; username?: string }) {
   type Highlight = { channel: string; load?: number } & MessageRef;
   const [highlight, setHighlight] = createSignal<Highlight | null>(null);
   // Resolved to the row's global id. A seq target that is not loaded yet maps to
-  // 0, which matches no row but still holds the viewport off the live tail.
+  // 0, which matches no row but still holds the viewport off the live tail. One whose
+  // row left the list again (paging keeps a limited number of messages) is over.
   const highlightMessageId = () => {
     const h = highlight();
     if (!h || h.channel !== channels.activeChannel()) return null;
     if (h.seq == null) return h.messageId ?? null;
-    return messages.messages().find((m) => m.seq === h.seq)?.id ?? 0;
+    return messages.messages().find((m) => m.seq === h.seq)?.id ?? (h.load != null ? 0 : null);
   };
   const [highlightSeq, setHighlightSeq] = createSignal(0);
   const [insertRequest, setInsertRequest] = createSignal<{ text: string; seq: number } | null>(null);
@@ -448,7 +449,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     // Same channel, maybe behind the Latest feed or Stats: leave that page, and still return to the live
     // tail if a message jump detached it (the active channel does not change, so nothing reloads).
     if (pageActive()) channels.setActiveChannel(resolved);
-    if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.refresh();
+    if ((messages as { detachedFromTail?: () => boolean }).detachedFromTail?.()) void messages.jumpToLatest();
     setSendScrollSeq((n) => n + 1);
   }
 
@@ -1173,6 +1174,8 @@ function ChatContent(props: { route?: string; username?: string }) {
                 hasMore={hasMoreHistory()}
                 loadingOlder={loadingOlderHistory()}
                 onLoadOlder={loadOlderHistory()}
+                loadingNewer={messages.loadingNewer?.() ?? false}
+                onLoadNewer={messages.loadNewer}
                 unreadCountOnEntry={
                   unreadStore?.entryUnread?.()?.channel === channels.activeChannel()
                     ? unreadStore.entryUnread()?.count
@@ -1181,9 +1184,10 @@ function ChatContent(props: { route?: string; username?: string }) {
                 onJumpToLatest={() => {
                   const active = channels.activeChannel();
                   const isDetached = (messages as { detachedFromTail?: () => boolean }).detachedFromTail?.();
-                  if (isDetached) {
-                    void messages.refresh();
-                  }
+                  // Cancel a message jump still loading so it does not take the reader away again.
+                  deepLinkLoadSeq++;
+                  clearHighlight();
+                  if (isDetached) void messages.jumpToLatest();
                   if (active) unreadStore?.markChannelRead?.(active);
                 }}
               />

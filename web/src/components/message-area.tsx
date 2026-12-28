@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
 import type { CustomEmojiSpan, Handle, Message as Msg, ReactionSelector, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
@@ -69,6 +69,9 @@ interface MessageAreaProps {
   hasMore?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => Promise<boolean> | void;
+  loadingNewer?: boolean;
+  /** Loads the page after a detached list; missing leaves only the jump to the latest message. */
+  onLoadNewer?: () => Promise<boolean> | void;
   unreadCountOnEntry?: number;
   onJumpToLatest?: () => void;
   scrollToBottomTrigger?: number;
@@ -91,6 +94,7 @@ const CONTINUATION_WINDOW_MS = 5 * 60 * 1000;
 const BOTTOM_THRESHOLD_PX = 40;
 const JUMP_LATEST_THRESHOLD_PX = 120;
 const TOP_LOAD_THRESHOLD_PX = 80;
+const BOTTOM_LOAD_THRESHOLD_PX = 160;
 const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
 
 function isStructuredMessage(msg: Msg): boolean {
@@ -147,6 +151,9 @@ export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
   let contentEl!: HTMLDivElement;
   let pinnedToBottom = true;
+  // Pinned to the end of a detached list, until the latest page replaces it: being there is not the
+  // reader scrolling on, so it loads no page.
+  let awaitingTail = false;
   let lastTailKey: string | number | undefined;
   let latchedDividerForChannel = false;
   let lastScrollTop = 0;
@@ -168,6 +175,9 @@ export function MessageArea(props: MessageAreaProps) {
   let hold: { row: HTMLElement; resume: boolean } | null = null;
   let openOverlays = 0;
   let pointerPressed = false;
+
+  /** Whether the list is detached, for code that also runs in effects. */
+  const isDetached = () => untrack(() => Boolean(props.detachedFromTail));
 
   function cancelSettle() {
     if (settleFrame !== null) cancelAnimationFrame(settleFrame);
@@ -221,7 +231,7 @@ export function MessageArea(props: MessageAreaProps) {
     if (!hold || openOverlays > 0 || pointerPressed) return;
     const { resume } = hold;
     hold = null;
-    if (!resume) return;
+    if (!resume || isDetached()) return;
     pinnedToBottom = true;
     setShowJumpLatest(false);
     setNewBelowCount(0);
@@ -249,6 +259,7 @@ export function MessageArea(props: MessageAreaProps) {
   function onReaderInput(ev: Event) {
     if (!isReaderScrollInput(ev)) return;
     lastReaderInput = performance.now();
+    awaitingTail = false;
     if (isHolding()) endJump();
   }
 
@@ -400,19 +411,28 @@ export function MessageArea(props: MessageAreaProps) {
     }
   }
 
-  function jumpToLatest() {
-    if (!messagesEl) return;
+  /** Goes to the end of the list, and follows it. */
+  function goToEnd() {
     hold = null;
     endJump();
     jumpGeneration++;
     pinnedToBottom = true;
+    awaitingTail = isDetached();
+    // What the reader scrolled before this no longer counts: scrolls from here on are the list's own.
+    lastReaderInput = -Infinity;
     setShowJumpLatest(false);
     setNewBelowCount(0);
     scheduleScrollBottom();
+  }
+
+  function jumpToLatest() {
+    if (!messagesEl) return;
+    goToEnd();
     props.onJumpToLatest?.();
   }
 
   let loadingOlderInFlight = false;
+  let loadingNewerInFlight = false;
   // Bumped on channel switch: an older page requested before it is no longer ours.
   let channelGeneration = 0;
   // Bumped when a jump places the viewport, so an older page that was in flight
@@ -420,13 +440,14 @@ export function MessageArea(props: MessageAreaProps) {
   let jumpGeneration = 0;
 
   async function handleLoadOlder() {
-    if (!props.onLoadOlder || !props.hasMore || props.loadingOlder || loadingOlderInFlight || !messagesEl) return;
+    if (!props.onLoadOlder || !props.hasMore || props.loadingOlder || loadingOlderInFlight || loadingNewerInFlight || !messagesEl) return;
     loadingOlderInFlight = true;
     const prevHeight = messagesEl.scrollHeight;
     const prevTop = messagesEl.scrollTop;
     const channelGen = channelGeneration;
     const jumpGen = jumpGeneration;
     pinnedToBottom = false;
+    captureScrollAnchor(messagesEl);
     let prepended = false;
     try {
       prepended = (await props.onLoadOlder()) !== false;
@@ -436,7 +457,7 @@ export function MessageArea(props: MessageAreaProps) {
         loadingOlderInFlight = false;
         if (prepended) {
           keepPlaceAfterPrepend(prevTop, prevHeight, channelGen, jumpGen);
-        } else if (messagesEl && !hold && isNearBottom(messagesEl)) {
+        } else if (messagesEl && !hold && !props.detachedFromTail && isNearBottom(messagesEl)) {
           pinnedToBottom = true;
         }
       }
@@ -453,11 +474,67 @@ export function MessageArea(props: MessageAreaProps) {
       } else if (pinnedToBottom || jumpGen !== jumpGeneration) {
         // Moved while loading: hold the current anchor rather than recapturing it.
         restoreScrollAnchor(messagesEl);
+      } else if (scrollAnchor) {
+        // By the row, as the list's height also changes when messages go at its end.
+        restoreScrollAnchor(messagesEl);
+        recordScrollMetrics(messagesEl);
       } else {
         const delta = messagesEl.scrollHeight - prevHeight;
         if (delta > 0) messagesEl.scrollTop = prevTop + delta;
         recordScrollMetrics(messagesEl);
         captureScrollAnchor(messagesEl);
+      }
+    };
+    restore();
+    queueMicrotask(restore);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+  }
+
+  async function handleLoadNewer() {
+    if (!props.onLoadNewer || !props.detachedFromTail || props.loadingNewer || !messagesEl) return;
+    if (loadingNewerInFlight || loadingOlderInFlight) return;
+    loadingNewerInFlight = true;
+    const channelGen = channelGeneration;
+    pinnedToBottom = false;
+    awaitingTail = false;
+    captureScrollAnchor(messagesEl);
+    try {
+      await props.onLoadNewer();
+    } finally {
+      if (channelGen === channelGeneration) {
+        loadingNewerInFlight = false;
+        keepPlaceAfterAppend(channelGen);
+      }
+    }
+  }
+
+  function loadNewerNearBottom() {
+    if (props.detachedFromTail && distanceFromBottom(messagesEl) <= BOTTOM_LOAD_THRESHOLD_PX) void handleLoadNewer();
+  }
+
+  /** Messages may have gone at the top: keeps the reader's row in place, or follows the tail when they are at it. */
+  function keepPlaceAfterAppend(channelGen: number) {
+    const restore = () => {
+      if (!messagesEl || channelGen !== channelGeneration) return;
+      if (isHolding()) {
+        positionDeepLinkTarget(props.highlightMessageId!);
+        return;
+      }
+      if (jumpActive()) return;
+      if (pinnedToBottom) {
+        pinScrollBottom();
+        return;
+      }
+      restoreScrollAnchor(messagesEl);
+      recordScrollMetrics(messagesEl);
+      if (hold) return;
+      if (!props.detachedFromTail && isNearBottom(messagesEl)) {
+        pinnedToBottom = true;
+        setShowJumpLatest(false);
+        setNewBelowCount(0);
+        pinScrollBottom();
+      } else {
+        setShowJumpLatest(distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0);
       }
     };
     restore();
@@ -619,6 +696,8 @@ export function MessageArea(props: MessageAreaProps) {
       cancelSettle();
       channelGeneration++;
       loadingOlderInFlight = false;
+      loadingNewerInFlight = false;
+      awaitingTail = false;
       scrolledHighlightKey = null;
       pendingHighlight = null;
       releasedKey = null;
@@ -645,13 +724,7 @@ export function MessageArea(props: MessageAreaProps) {
     () => props.scrollToBottomTrigger,
     (seq) => {
       if (seq == null || seq <= 0) return;
-      hold = null;
-      endJump();
-      jumpGeneration++;
-      pinnedToBottom = true;
-      setShowJumpLatest(false);
-      setNewBelowCount(0);
-      scheduleScrollBottom();
+      goToEnd();
     },
     { defer: true },
   );
@@ -681,7 +754,12 @@ export function MessageArea(props: MessageAreaProps) {
     },
     ([, tailId, tailSent, tailFrom]) => {
       const tailKey = tailId ?? tailSent;
-      const isNewTail = lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey;
+      // Paging also changes the last message: to a later one the reader scrolled to, or to an earlier one.
+      const paged =
+        isDetached() ||
+        loadingNewerInFlight ||
+        (typeof tailKey === 'number' && typeof lastTailKey === 'number' && tailKey < lastTailKey);
+      const isNewTail = !paged && lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey;
       const isOwnTail = Boolean(isNewTail && props.currentUsername && tailFrom === props.currentUsername);
       if (isOwnTail && hold) hold.resume = true;
       if (isOwnTail && !hold) {
@@ -761,7 +839,7 @@ export function MessageArea(props: MessageAreaProps) {
             }
             // The reader scrolled with the overlay open: hold the new place.
             if (Math.abs(messagesEl.scrollTop - lastScrollTop) > 1.5) {
-              hold.resume = isNearBottom(messagesEl);
+              hold.resume = !props.detachedFromTail && isNearBottom(messagesEl);
               if (hold.resume) setNewBelowCount(0);
               setShowJumpLatest(
                 !hold.resume && (distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0),
@@ -771,7 +849,13 @@ export function MessageArea(props: MessageAreaProps) {
             captureScrollAnchor(messagesEl);
             if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {
               void handleLoadOlder();
+            } else {
+              loadNewerNearBottom();
             }
+            return;
+          }
+          if (props.detachedFromTail && awaitingTail && pinnedToBottom && isNearBottom(messagesEl)) {
+            recordScrollMetrics(messagesEl);
             return;
           }
           if (isHolding()) {
@@ -808,7 +892,8 @@ export function MessageArea(props: MessageAreaProps) {
             return;
           }
           cancelSettle();
-          const nearBottom = isNearBottom(messagesEl);
+          // The end of a detached list is not the tail: there is more to load.
+          const nearBottom = !props.detachedFromTail && isNearBottom(messagesEl);
           if (nearBottom) {
             pinnedToBottom = true;
             scrollAnchor = null;
@@ -825,7 +910,13 @@ export function MessageArea(props: MessageAreaProps) {
               lastScrollHeight > 0 &&
               (messagesEl.scrollHeight > lastScrollHeight || messagesEl.clientHeight < lastClientHeight) &&
               messagesEl.scrollTop >= lastScrollTop - 1;
-            if ((widthResized || layoutGrew) && !jumpActive()) {
+            // The list was replaced, which can leave it near the top for a moment.
+            const replaced =
+              pinnedToBottom &&
+              lastScrollHeight > 0 &&
+              messagesEl.scrollHeight !== lastScrollHeight &&
+              performance.now() - lastReaderInput > READER_SCROLL_MS;
+            if ((widthResized || layoutGrew || replaced) && !props.detachedFromTail && !jumpActive()) {
               pinScrollBottom();
             } else {
               pinnedToBottom = false;
@@ -834,8 +925,11 @@ export function MessageArea(props: MessageAreaProps) {
               captureScrollAnchor(messagesEl);
             }
           }
+          if (pinnedToBottom) return;
           if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {
             void handleLoadOlder();
+          } else {
+            loadNewerNearBottom();
           }
         }}
       >
@@ -952,6 +1046,25 @@ export function MessageArea(props: MessageAreaProps) {
               );
             }}
           </For>
+          <Show when={props.onLoadNewer && (props.detachedFromTail || props.loadingNewer)}>
+            <div class="sf-messages__bottom">
+              <Show
+                when={props.loadingNewer}
+                fallback={
+                  <void-button
+                    size="sm"
+                    variant="ghost"
+                    ref={voidEvents('void-button', { 'void-click': () => void handleLoadNewer() })}
+                  >
+                    Load newer messages
+                  </void-button>
+                }
+              >
+                <void-spinner size="sm" />
+                <span class="sf-muted">Loading newer messages…</span>
+              </Show>
+            </div>
+          </Show>
           <PendingMessages
             items={props.pending ?? []}
             onCancel={(id) => props.onCancelPending?.(id)}

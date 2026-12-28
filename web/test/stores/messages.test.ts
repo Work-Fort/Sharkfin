@@ -874,3 +874,204 @@ describe('createMessageStore per-channel seq', () => {
     expect(store.messages()[0].promptResponses).toEqual([response]);
   });
 });
+
+describe('createMessageStore paging a detached list', () => {
+  const at = '2026-12-28T10:00:00Z';
+  const msg = (id: number): Message => ({ id, channel: 'general', from: 'bob', body: `m${id}`, sentAt: at });
+  const live = (id: number) => ({ ...msg(id), channelType: 'public' }) as BroadcastMessage;
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => msg(from + i));
+  const ids = (store: ReturnType<typeof createMessageStore>) => store.messages().map((m) => m.id);
+
+  /** A channel with messages 1 to `last`, whose history the client serves like the daemon does. */
+  async function open(last: number) {
+    const client = createMockClient();
+    const server = { last, gate: null as Promise<void> | null };
+    client.history.mockImplementation(async (_ch: string, o: { before?: number; after?: number; limit: number }) => {
+      const all = range(1, server.last);
+      const page =
+        o.after != null
+          ? all.filter((m) => m.id! > o.after!).slice(0, o.limit)
+          : all.filter((m) => o.before == null || m.id! < o.before).slice(-o.limit);
+      if (server.gate) await server.gate;
+      return page;
+    });
+    const [active, setActive] = createSignal('general');
+    let store!: ReturnType<typeof createMessageStore>;
+    createRoot(() => {
+      store = createMessageStore(client, active);
+    });
+    await flushPromises();
+    /** Holds the answers to requests made from now on until the returned function is called. */
+    const hold = () => {
+      let release!: () => void;
+      server.gate = new Promise((r) => (release = r));
+      return () => {
+        server.gate = null;
+        release();
+      };
+    };
+    return { client, server, store, setActive, hold };
+  }
+
+  it('loads newer pages in order until the list is live again', async () => {
+    const { client, store } = await open(200);
+    await store.loadAroundMessage(100);
+    expect(ids(store)).toEqual(range(76, 125).map((m) => m.id));
+    const kept = store.messages()[10];
+
+    const loading = store.loadNewer();
+    flush();
+    expect(store.loadingNewer()).toBe(true);
+    expect(await store.loadNewer()).toBe(false);
+    expect(await loading).toBe(true);
+    flush();
+    expect(client.history).toHaveBeenLastCalledWith('general', { after: 125, limit: 50 });
+    expect(ids(store)).toEqual(range(76, 175).map((m) => m.id));
+    expect(store.messages()[10]).toBe(kept);
+    expect(store.detachedFromTail()).toBe(true);
+    expect(store.loadingNewer()).toBe(false);
+
+    await store.loadNewer();
+    flush();
+    expect(ids(store)).toEqual(range(76, 200).map((m) => m.id));
+    expect(store.detachedFromTail()).toBe(false);
+    client._emit('message', live(201));
+    flush();
+    expect(ids(store).at(-1)).toBe(201);
+    expect(await store.loadNewer()).toBe(false);
+  });
+
+  it('is live again after an empty page', async () => {
+    const { store } = await open(175);
+    await store.loadAroundMessage(100);
+    await store.loadNewer();
+    flush();
+    expect(store.detachedFromTail()).toBe(true);
+    expect(await store.loadNewer()).toBe(false);
+    flush();
+    expect(store.detachedFromTail()).toBe(false);
+    expect(ids(store).at(-1)).toBe(175);
+  });
+
+  it('misses no live message that arrives while the last page loads', async () => {
+    const { client, server, store, hold } = await open(160);
+    await store.loadAroundMessage(100);
+    const release = hold();
+    const loading = store.loadNewer();
+    server.last = 162;
+    client._emit('message', live(161));
+    client._emit('message', live(162));
+    client.history.mockClear();
+    release();
+    await loading;
+    flush();
+    expect(client.history).toHaveBeenCalledTimes(1);
+    expect(store.detachedFromTail()).toBe(false);
+    client._emit('message', live(163));
+    flush();
+    expect(ids(store)).toEqual(range(76, 163).map((m) => m.id));
+  });
+
+  it('goes live even when a missed message is gone from the server', async () => {
+    const { client, store, hold } = await open(160);
+    await store.loadAroundMessage(100);
+    const release = hold();
+    const loading = store.loadNewer();
+    client._emit('message', live(161));
+    release();
+    await loading;
+    flush();
+    expect(store.detachedFromTail()).toBe(false);
+    expect(store.loadingNewer()).toBe(false);
+  });
+
+  it('stays detached when a page fails, and loads it the next time', async () => {
+    const { client, store } = await open(160);
+    await store.loadAroundMessage(100);
+    client.history.mockRejectedValueOnce(new Error('offline'));
+    expect(await store.loadNewer()).toBe(false);
+    flush();
+    expect(store.detachedFromTail()).toBe(true);
+    expect(store.loadingNewer()).toBe(false);
+    await store.loadNewer();
+    flush();
+    expect(ids(store).at(-1)).toBe(160);
+  });
+
+  it('keeps at most 200 messages, dropping the end away from the reader', async () => {
+    const { store } = await open(400);
+    for (let i = 0; i < 3; i++) {
+      await store.loadOlder();
+      flush();
+    }
+    expect(ids(store)).toEqual(range(201, 400).map((m) => m.id));
+    expect(store.detachedFromTail()).toBe(false);
+    await store.loadOlder();
+    flush();
+    expect(ids(store)).toEqual(range(151, 350).map((m) => m.id));
+    expect(store.detachedFromTail()).toBe(true);
+
+    for (let i = 0; i < 3; i++) {
+      await store.loadOlder();
+      flush();
+    }
+    expect(ids(store)).toEqual(range(1, 200).map((m) => m.id));
+    await store.loadOlder();
+    flush();
+    expect(store.hasMore()).toBe(false);
+
+    await store.loadNewer();
+    flush();
+    expect(ids(store)).toEqual(range(51, 250).map((m) => m.id));
+    expect(store.hasMore()).toBe(true);
+  });
+
+  it.each(['loadOlder', 'loadNewer'] as const)('jumpToLatest gives up a %s in flight', async (load) => {
+    const { client, server, store, hold } = await open(300);
+    await store.loadAroundMessage(100);
+    const snaps = store.latestSnapSeq();
+    const release = hold();
+    const loading = store[load]();
+    const jumping = store.jumpToLatest();
+    flush();
+    expect(store.loadingOlder()).toBe(false);
+    expect(store.loadingNewer()).toBe(false);
+    // No page starts for the list about to go, and what arrives meanwhile is kept.
+    expect(await store.loadNewer()).toBe(false);
+    client._emit('message', live(301));
+    release();
+    expect(await loading).toBe(false);
+    await jumping;
+    flush();
+    expect(ids(store)).toEqual(range(251, 301).map((m) => m.id));
+    expect(store.detachedFromTail()).toBe(false);
+    expect(store.hasMore()).toBe(true);
+    expect(store.latestSnapSeq()).toBe(snaps + 1);
+    server.last = 301;
+    expect(await store.loadOlder()).toBe(true);
+  });
+
+  it('jumpToLatest that fails leaves the list detached and able to load', async () => {
+    const { client, store } = await open(300);
+    await store.loadAroundMessage(100);
+    client.history.mockRejectedValueOnce(new Error('offline'));
+    await store.jumpToLatest();
+    flush();
+    expect(store.detachedFromTail()).toBe(true);
+    expect(await store.loadNewer()).toBe(true);
+  });
+
+  it('ignores a newer page after a channel switch', async () => {
+    const { store, setActive, hold } = await open(300);
+    await store.loadAroundMessage(100);
+    const release = hold();
+    const loading = store.loadNewer();
+    setActive('random');
+    flush();
+    expect(store.loadingNewer()).toBe(false);
+    release();
+    expect(await loading).toBe(false);
+    await flushPromises();
+    expect(ids(store)).toEqual(range(251, 300).map((m) => m.id));
+  });
+});
