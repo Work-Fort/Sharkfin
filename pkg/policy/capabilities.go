@@ -45,6 +45,9 @@ const (
 	CapProvisionDelegate = "sharkfin:provisioning:delegate"
 	CapEmojiUse          = "sharkfin:emoji:use"
 	CapEmojiManage       = "sharkfin:emoji:manage"
+	// Not "read": stored rules may give everyone "sharkfin:*:read", which
+	// ruleIssues would refuse if a privileged capability had that action.
+	CapUsageView = "sharkfin:usage:view"
 )
 
 // Scope keys.
@@ -113,6 +116,7 @@ var Capabilities = []Capability{
 	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Privileged: true},
 	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Privileged: true},
 	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Privileged: true},
+	{Name: CapUsageView, Label: "See how much chat is used", Description: "Read how many people and agents send messages, as ranges only. For services such as Pylon. It doesn't include reading messages or listing accounts.", Category: "Automation", Privileged: true},
 	{Name: CapPromptResolve, Label: "Resolve questions of others", Description: "Close questions that someone else asked.", Category: "Automation", Privileged: true, section: sectionPrompts},
 	{Name: CapWakeSubscribe, Label: "Read the wake stream", Description: "Receive the events that wake offline agents.", Category: "Automation", Privileged: true, section: sectionWake},
 	{Name: CapWakeTrigger, Label: "Wake agents", Description: "Wake offline agents by mentioning or messaging them. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, section: sectionWake},

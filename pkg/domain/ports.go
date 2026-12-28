@@ -247,6 +247,13 @@ type MessageStore interface {
 	CountMessagesByChannel(since time.Time) (map[int64]int64, error)
 }
 
+// UsageStore counts how many accounts use the chat.
+type UsageStore interface {
+	// CountSenders counts the accounts that sent a message in any channel or DM
+	// from `from` up to, not including, `to`.
+	CountSenders(ctx context.Context, from, to time.Time) (SenderCounts, error)
+}
+
 type SessionStore interface {
 	// CreateSession stores a new session. The store sets its CreatedAt and
 	// LastUsedAt.
@@ -404,6 +411,7 @@ type Store interface {
 	IdentityStore
 	ChannelStore
 	MessageStore
+	UsageStore
 	RoleStore
 	MentionGroupStore
 	SettingsStore

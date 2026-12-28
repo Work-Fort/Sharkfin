@@ -2,6 +2,7 @@
 package sqlite
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,8 +19,10 @@ func TestMessageStatsUseTheTimeIndex(t *testing.T) {
 		"SELECT COUNT(*) FROM messages WHERE 1 = 1 AND created_at < ?", // CountMessages
 		messageBucketsQuery,
 		countByChannelQuery,
+		countSendersQuery,
 	} {
-		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q, "2026-12-24 00:00:00")
+		args := []any{"2026-12-24 00:00:00", "2026-12-25 00:00:00"}[:strings.Count(q, "?")]
+		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+q, args...)
 		require.NoError(t, err)
 		var plan string
 		for rows.Next() {

@@ -46,6 +46,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/ask":                                                 {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
 	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"GET /api/v1/usage/activity":                                                          {nil, &sharkfinv1.GetSharkfinUsageActivityResponse{}},
 	"POST /api/v1/webhooks":                                                               {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/webhooks":                                                                {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
 	"PATCH /api/v1/webhooks/{id}":                                                         {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},

@@ -7,6 +7,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Rules that let everyone read, stored before there was a permission to see
+// usage, still load and don't give it.
+func TestReadWildcardIsNotUsage(t *testing.T) {
+	p, err := Parse([]byte(`{"sharkfin": [{"id": "r", "principals": ["*", "type:user"], "capabilities": ["sharkfin:*:read"]}]}`))
+	require.NoError(t, err)
+	bob := Subject{Person: Person{Subject: "s-bob", Username: "bob"}, Kind: "user"}
+	require.True(t, p.Holds(bob, CapChannelRead, nil))
+	require.False(t, p.Holds(bob, CapUsageView, nil))
+	_, err = Parse([]byte(`{"sharkfin": [{"id": "r", "principals": ["type:service"], "capabilities": ["sharkfin:usage:view"]}]}`))
+	require.ErrorContains(t, err, "privileged")
+}
+
 // Everyone may use custom emojis until a rule names who may.
 func TestDefaultCapability(t *testing.T) {
 	bob := Subject{Person: Person{Subject: "s-bob", Username: "bob"}, Kind: "user"}

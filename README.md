@@ -307,6 +307,26 @@ The Stats page (`/stats`, at the bottom of the sidebar) shows how many messages 
 - `channels` lists the ten busiest channels the caller may read, never direct messages.
 - Counts are kept for up to a minute. No message text is returned.
 
+## Usage Ranges (`GET /api/v1/usage/activity`)
+
+How many different people and agents sent a message in a window, for Pylon's opt-in usage report (`workfort/sharkfin/v1/usage_api.proto`):
+
+`GET /api/v1/usage/activity?window_start=2026-12-14T00:00:00Z&window_end=2026-12-21T00:00:00Z`
+
+```json
+{"chat_people_sending":"SMALL_COUNT_BUCKET_SIX_TO_TWENTY","chat_agents_sending":"SMALL_COUNT_BUCKET_ONE_TO_FIVE"}
+```
+
+- Only the ranges 0, 1-5, 6-20 and 21 or more are returned, never a count, name, ID, channel or message.
+- Channels and direct messages count. People include external ones; service accounts are left out.
+- Both times are required, in RFC 3339. A message sent at `window_start` counts, one sent at `window_end` doesn't. An empty, inverted or longer than 7 days window gets `400`.
+- Admins may read it, and a service that a `sharkfin` rule of the policy gives `sharkfin:usage:view`, also before the rules are activated. Everyone else gets `403`, and callers of an additional OIDC issuer always do:
+
+```jsonc
+"groups": {"services": ["pylon"]}, // it must be in some group to sign in at all
+"sharkfin": [{"id": "usage", "principals": ["pylon"], "capabilities": ["sharkfin:usage:view"]}]
+```
+
 ## Attachments
 
 Files can be up to the `media_max_upload` server setting (for example `sharkfin admin setting set media_max_upload 100MiB`), or `--media-max-upload` (default `50MiB`) while that is unset.
