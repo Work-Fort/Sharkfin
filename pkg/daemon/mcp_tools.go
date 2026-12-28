@@ -136,7 +136,7 @@ func newWatchListTool() mcp.Tool {
 
 func newSendMessageTool() mcp.Tool {
 	return mcp.NewTool("send_message",
-		mcp.WithDescription("Send a text message to a channel or DM. You must be a participant of the channel. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<seq> in plain prose (do not wrap #channel, #<channel>#<seq>, @mention, or URLs in backticks)."),
+		mcp.WithDescription("Send a text message to a channel or DM. Public channels and those of your team need no joining; to post to any other private channel or a DM you must be a participant. Channels and DMs are flat in the UI — reply/reference messages inline as @author #<channel>#<seq> in plain prose (do not wrap #channel, #<channel>#<seq>, @mention, or URLs in backticks)."),
 		mcp.WithString("channel", mcp.Required(), mcp.Description("Channel name")),
 		mcp.WithString("message", mcp.Description("Message text (UTF-8). Required unless attachment_ids is given.")),
 		mcp.WithNumber("thread_id", mcp.Description("Legacy optional parent message ID metadata (not rendered as nested threads in the web UI; prefer inline #<channel>#<seq>)")),
