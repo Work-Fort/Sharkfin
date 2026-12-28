@@ -45,6 +45,7 @@ type liveDaemon struct {
 	t        *testing.T
 	store    domain.Store
 	hub      *Hub
+	rest     *RESTHandler
 	srv      *httptest.Server
 	sessions *auth.SessionManager
 	ids      map[string]*domain.Identity
@@ -92,6 +93,7 @@ func newLiveDaemon(t *testing.T, store domain.Store, sweep time.Duration) *liveD
 	rest.SetPresence(presence)
 	rest.SetSessions(d.sessions)
 	rest.wake.keepalive = 20 * time.Millisecond
+	d.rest = rest
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", ws)
@@ -101,6 +103,7 @@ func newLiveDaemon(t *testing.T, store domain.Store, sweep time.Duration) *liveD
 	mux.HandleFunc("DELETE /api/v1/auth/session", rest.handleDeleteSession)
 	mux.HandleFunc("DELETE /api/v1/api-keys/{id}", rest.handleRevokeAPIKey)
 	mux.HandleFunc("POST /api/v1/admin/identities/{username}/deactivate", rest.handleAdminDeactivateIdentity)
+	mux.HandleFunc("POST /api/v1/admin/external-identities/deactivate", rest.handleAdminDeactivateExternalIdentity)
 	mux.HandleFunc("DELETE /api/v1/admin/identities/{username}/sessions", rest.handleAdminRevokeUserSessions)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 	withToken := auth.NewMiddleware(auth.MiddlewareOptions{Sessions: d.sessions})(mux)

@@ -97,6 +97,18 @@ func TestVerifiedIssuerAndSubjectAreKept(t *testing.T) {
 		}
 	}
 
+	id, err := s.ExternalSignInID(testers.issuer, " Sub/1 ")
+	require.NoError(t, err)
+	require.Equal(t, "tester: Sub/1 ", id, "the subject is opaque")
+	_, err = s.ExternalSignInID(primary.issuer, "sub-1")
+	require.ErrorIs(t, err, ErrPrimaryIssuer)
+	for _, issuer := range []string{"", primary.issuer + "/", testers.issuer + "/", " " + testers.issuer, "https://other.example"} {
+		_, err := s.ExternalSignInID(issuer, "sub-1")
+		require.ErrorIs(t, err, ErrIssuerNotConfigured, issuer)
+	}
+	_, err = (*OIDCIssuers)(nil).ExternalSignInID(testers.issuer, "sub-1")
+	require.ErrorIs(t, err, ErrIssuerNotConfigured)
+
 	for _, issuer := range []string{"", primary.issuer + "/", "https://other.example"} {
 		_, ok := s.SignInID(issuer, "sub-1")
 		require.False(t, ok, issuer)

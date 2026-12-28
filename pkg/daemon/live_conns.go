@@ -45,6 +45,7 @@ type liveConn struct {
 	store      domain.Store // nil in tests without one: never checked
 	surface    string
 	username   string
+	authID     string // the caller's auth.Identity.ID
 	authMethod string
 	tokenHash  string // of the session or API key, if it was opened with one
 	// identityID is empty while the caller has no stored identity yet, which
@@ -77,7 +78,7 @@ func (h *Hub) SetLiveSweep(interval time.Duration) {
 // and admit sees an earlier one in the store.
 func (h *Hub) trackLive(r *http.Request, store domain.Store, surface, username, identityID string) *liveConn {
 	caller, _ := auth.IdentityFromContext(r.Context())
-	c := &liveConn{store: store, surface: surface, username: username, authMethod: caller.AuthMethod, done: make(chan struct{})}
+	c := &liveConn{store: store, surface: surface, username: username, authID: caller.ID, authMethod: caller.AuthMethod, done: make(chan struct{})}
 	c.identityID.Store(&identityID)
 	if tok, ok := auth.SessionTokenFromContext(r.Context()); ok {
 		c.tokenHash = auth.HashToken(tok)
@@ -296,7 +297,10 @@ func (h *Hub) cutToken(tokenHash string) {
 
 func (c *liveConn) belongsTo(ident *domain.Identity) bool {
 	id := *c.identityID.Load()
-	return id == ident.ID || (id == "" && c.username == ident.Username)
+	if id != "" {
+		return id == ident.ID
+	}
+	return c.username == ident.Username || (c.authID != "" && c.authID == ident.AuthID)
 }
 
 // sweepEvery finds what no handler of this instance knows of: expiry, and

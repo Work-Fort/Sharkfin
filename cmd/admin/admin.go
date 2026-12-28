@@ -76,6 +76,7 @@ func NewAdminCmd() *cobra.Command {
 		newPolicyCmd(),
 		newUserCmd(),
 		newIdentityCmd(),
+		newDeactivateExternalCmd(),
 		newChannelCmd(),
 		newSettingCmd(),
 		newAliasCmd(),

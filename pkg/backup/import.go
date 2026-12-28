@@ -49,6 +49,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if err != nil {
 			return fmt.Errorf("import identity %s: %w", u.Username, err)
 		}
+		for _, in := range u.SignIns {
+			if err := s.RecordExternalSignIn(domain.ExternalSignIn{IdentityID: ident.ID, AuthID: in.AuthID, Issuer: in.Issuer, Subject: in.Subject}); err != nil {
+				return fmt.Errorf("import identity %s: %w", u.Username, err)
+			}
+		}
 		identityIDByName[u.Username] = ident.ID
 	}
 

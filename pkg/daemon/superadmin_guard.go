@@ -51,19 +51,26 @@ func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, p
 	if boot.MatchesStored(ident) {
 		return true, nil
 	}
-	if polRel != nil {
-		if pol := polRel.Current(); pol != nil {
-			for _, g := range pol.EffectiveGroups(targetPerson(*ident), nil) {
-				if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
-					return true, nil
-				}
-			}
-			if pol.IsAdmin(targetPerson(*ident)) {
-				return true, nil
-			}
-		}
+	if policyPrivileged(polRel, ident) {
+		return true, nil
 	}
 	return isProtectedRole(store, ident.Role)
+}
+
+// policyPrivileged reports whether the policy gives an identity administrative
+// rights. It doesn't use the store.
+func policyPrivileged(polRel *policy.Reloader, ident *domain.Identity) bool {
+	pol := polRel.Current()
+	if pol == nil {
+		return false
+	}
+	who := targetPerson(*ident)
+	for _, g := range pol.EffectiveGroups(who, nil) {
+		if g == domain.RoleSuperAdmin || g == domain.RoleAdmin {
+			return true
+		}
+	}
+	return pol.IsAdmin(who)
 }
 
 // ensureSuperAdminGroups gives a stored super admin the super_admin group.

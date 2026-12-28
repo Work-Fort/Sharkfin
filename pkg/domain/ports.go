@@ -51,6 +51,19 @@ type IdentityStore interface {
 	GetIdentityByUsername(username string) (*Identity, error)
 	ListIdentities() ([]Identity, error)
 	SetIdentityDeactivated(username string, deactivated bool) (*Identity, error)
+	// RecordExternalSignIn stores a sign-in through an additional OIDC issuer.
+	// It is idempotent.
+	RecordExternalSignIn(signIn ExternalSignIn) error
+	ListExternalSignIns() ([]ExternalSignIn, error)
+	// DeactivateExternalIdentity deactivates the identity that has the auth ID of
+	// who, whose IdentityID is ignored, revokes its sessions and removes its push
+	// registrations, all or nothing. An already deactivated one keeps its time.
+	// It returns ErrExternalIdentityNotFound, ErrNotExternalUser, or
+	// ErrExternalIdentityAmbiguous unless the recorded sign-ins link who to that
+	// identity only. check, when not nil, is called with the identity inside the
+	// transaction; its error undoes everything and is returned. It must not use
+	// the store.
+	DeactivateExternalIdentity(who ExternalSignIn, check func(Identity) error) (*Identity, error)
 	// SetIdentityMetadata stores already validated metadata JSON; nil clears it.
 	SetIdentityMetadata(id string, metadata *string) error
 	// CreateIdentityIfAbsent inserts an identity with exactly the given role

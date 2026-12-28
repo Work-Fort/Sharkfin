@@ -16,4 +16,8 @@ func TestMarkExternalIdentities(t *testing.T) {
 	storetest.MarkExternalIdentities(t, openIdentityStore)
 }
 
+func TestDeactivateExternalIdentity(t *testing.T) {
+	storetest.DeactivateExternalIdentity(t, openIdentityStore)
+}
+
 func TestExternalIdentity(t *testing.T) { storetest.ExternalIdentity(t, openIdentityStore) }

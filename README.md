@@ -195,6 +195,17 @@ The `--oidc-*` flags configure the primary issuer. To also let in people from an
 - **Proxies** must pass the original `Host` header, which decides the issuer and the default callback URL. Register `https://<host>/auth/callback` and `https://<host>/auth/logout/callback` with the provider.
 - **Logout** goes to the issuer that signed the session in, whichever host it is on.
 - **Startup** fails on unknown fields, a repeated issuer, host or cache file, or overlapping principal prefixes. Removing an issuer leaves its existing sessions valid until they expire; deactivate the identities to end them sooner.
+- **Offboarding:** `POST /api/v1/admin/external-identities/deactivate` with `{"issuer", "subject"}` (requires `manage_roles`), or on the command line:
+
+  ```bash
+  sharkfin admin deactivate-external --issuer https://id.testers.example --subject 123
+  ```
+
+  It calls the running daemon and deactivates the account, revokes its sessions and API keys, removes its push registrations and closes its open connections before it answers. Other daemons on the same database close theirs within about 5 seconds. Run it again after any error; a repeated call does everything again.
+  - Both values are compared exactly with the `iss` and `sub` of the issuer's tokens. Sharkfin trusts the issuer without a slash at the end, also when the file has one. The primary issuer gets `403`, an unknown one `400`.
+  - Only ordinary external users can be named: administrators, agents, bots and internal accounts get `403`.
+  - `404` means that no account is known for the pair, which does not prove that one was removed.
+  - `409` means that the recorded sign-ins don't link the pair to exactly one account, and nothing changed: another issuer used the same `principal_prefix` before, the issuer's prefix changed, the account was rebound, or it has not signed in since Sharkfin began to record this (sessions from before count if they name the issuer). Check the account and deactivate it by username.
 - **In policies**, give these users channels only through `team:<slug>`. A `groups`, `channels`, `public_channels` or `public_channels_always` entry that names them directly (`tester:<subject>` or `group:tester:<group>`, with your prefixes if you set others) would count as a grant of their own and lift their DM and directory limits, so it is refused: see [Outside users in groups and channel rules](#outside-users-in-groups-and-channel-rules).
 
 ### Outbound webhooks (`--webhook-*`)

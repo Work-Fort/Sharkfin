@@ -77,6 +77,15 @@ type BackupUser struct {
 	AuthID string `json:"auth_id,omitempty"`
 	// External marks an account of an additional OIDC issuer.
 	External bool `json:"external,omitempty"`
+	// SignIns are the recorded sign-ins through additional OIDC issuers.
+	SignIns []BackupSignIn `json:"sign_ins,omitempty"`
+}
+
+// BackupSignIn is a domain.ExternalSignIn of the user it is listed under.
+type BackupSignIn struct {
+	AuthID  string `json:"auth_id"`
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
 }
 
 // BackupChannel represents a non-DM channel in the backup.
