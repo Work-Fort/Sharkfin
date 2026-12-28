@@ -42,8 +42,8 @@ function FileDiff(props: { file: DiffFile; label?: string; /** The whole patch, 
   const numbered = () => props.file.hunks.length > 0 && props.file.hunks.every((h) => h.header);
   /** As wide as the longest number, so that a short file's numbers take little of a phone's screen. */
   const numberWidth = () => {
-    const last = props.file.hunks.flatMap((h) => h.lines.slice(-2)).flatMap((l) => [l.old ?? 0, l.new ?? 0]);
-    return `${String(Math.max(0, ...last)).length}ch`;
+    const longest = props.file.hunks.flatMap((h) => h.lines).reduce((n, l) => Math.max(n, l.old ?? 0, l.new ?? 0), 0);
+    return `${String(longest).length}ch`;
   };
   return (
     <void-diff class="void-md__diff" line-numbers={numbered()} style={{ '--void-diff-number-width': numberWidth() }}>

@@ -97,12 +97,19 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
+/** The coloured words stay on their lines: the code is as tall as its lines of text. */
+async function expectLines(code: Locator, source: string): Promise<void> {
+  const lines = await code.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+  expect(Math.round(lines)).toBe(source.split('\n').length);
+}
+
 /** The Go block and its diff are coloured, in both themes, and hold the text as it was sent. */
 async function expectHighlighted(page: Page): Promise<void> {
   const msg = row(page, 'Highlighted code:');
   const code = msg.locator('void-code');
   await expect(code.locator('.void-tok-keyword').first()).toHaveText('func', { timeout: 20_000 });
   expect(await code.locator('pre > code').evaluate((el) => el.textContent)).toBe(GO);
+  await expectLines(code.locator('pre > code'), GO);
 
   const diff = msg.locator('void-diff');
   await expect(diff.locator('void-diff-title')).toHaveText('pkg/greet.go');
@@ -176,6 +183,11 @@ test('a Scope host with Voidable 0.28 shows a diff as code', async ({ page }) =>
   await expect(msg.locator('void-diff')).toHaveCount(0);
   await expect(msg.locator('void-code pre > code').first()).toBeVisible();
   expect(await msg.locator('void-code pre > code').nth(1).evaluate((el) => el.textContent)).toBe(PATCH);
+  for (const [i, source] of [GO, PATCH].entries()) {
+    const code = msg.locator('void-code pre > code').nth(i);
+    await expect(code.locator('[class^="void-tok-"]').first()).toBeAttached({ timeout: 20_000 });
+    await expectLines(code, source);
+  }
   await shoot(page, 'highlight-scope-0.28');
   expect(errors).toEqual([]);
 });
