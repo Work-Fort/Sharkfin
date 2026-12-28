@@ -302,7 +302,7 @@ func validateAttachmentIDs(ids []string) error {
 }
 
 // canReadChannel mirrors the history handlers: policy read access, and
-// membership for DMs (always) and private channels (when no policy is active).
+// membership for DMs and private channels (see memberOrOpen).
 func canReadChannel(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) bool {
 	ok, err := checkReadChannel(store, polRel, caller, ch, identityID)
 	return err == nil && ok

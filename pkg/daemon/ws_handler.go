@@ -843,21 +843,13 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, "permission denied by policy: write "+ch.Name)
 		return
 	}
+	if _, err := requireWriteMembership(h.store, ch, identityID); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	if ch.IsArchived() {
 		sendError(sendCh, ref, domain.ErrChannelArchived.Error())
 		return
-	}
-
-	if !ch.Access().Open() {
-		isMember, err := h.store.IsChannelMember(ch.ID, identityID)
-		if err != nil {
-			sendError(sendCh, ref, err.Error())
-			return
-		}
-		if !isMember {
-			sendError(sendCh, ref, "you are not a participant of this channel")
-			return
-		}
 	}
 
 	// Read the sender again: its type and metadata may have changed since this

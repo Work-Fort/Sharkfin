@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -546,16 +547,14 @@ func (s *SharkfinMCP) handleSendMessage(ctx context.Context, req mcp.CallToolReq
 	if !checkPolicyChannelAccess(s.policy, callerFromCtx(ctx), ch.UUID, ch.Name, ch.Access(), "write") {
 		return mcp.NewToolResultError("permission denied by policy: write " + ch.Name), nil
 	}
+	if status, err := requireWriteMembership(s.store, ch, sender.ID); err != nil {
+		if status >= http.StatusInternalServerError {
+			return nil, err
+		}
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	if ch.IsArchived() {
 		return mcp.NewToolResultError(domain.ErrChannelArchived.Error()), nil
-	}
-
-	isMember, err := s.store.IsChannelMember(ch.ID, sender.ID)
-	if err != nil {
-		return nil, fmt.Errorf("check membership: %w", err)
-	}
-	if !isMember {
-		return mcp.NewToolResultError("you are not a participant of this channel"), nil
 	}
 
 	view, err := newDirectoryView(s.store, s.policy, callerFromCtx(ctx), sender.ID)
