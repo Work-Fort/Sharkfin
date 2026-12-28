@@ -243,3 +243,77 @@ func TestCheckDelegated_StrictGroups(t *testing.T) {
 		}
 	}
 }
+
+// A dms rule is all that lets a strict sender message somebody, so a delegated
+// admin may not touch those of strict senders, nor the groups they name.
+func TestCheckDelegated_StrictDMs(t *testing.T) {
+	const (
+		groups = `"groups": {"super_admin": ["owner"], "restricted": ["bot"], "devs": ["ann"], "crew": ["cat", "bot"], "globs": ["agent-x*"], "to": ["bob"]}`
+		refuse = "only super_admin can change a dms rule for a strict sender"
+	)
+	ctx := delegatedCtx()
+	ctx.TeamsKnown = true
+	ctx.People = []Person{
+		{Subject: "uuid-bot", Username: "bot"}, {Subject: "uuid-ann", Username: "ann"}, {Subject: "uuid-eve", Username: "eve", TokenGroups: []string{"restricted"}},
+		{Subject: "uuid-key", Username: "key", Granted: []string{"restricted"}},
+	}
+	check := func(t *testing.T, before, after string) error {
+		t.Helper()
+		b, a := parsePeople(t, before), parsePeople(t, after)
+		return CheckDelegated(b, []byte(before), a, []byte(after), ctx)
+	}
+	for _, tc := range []struct{ name, strict, from, refused string }{
+		{"direct", `"bot"`, `"bot"`, refuse + " (bot)"},
+		{"one of several", `"bot"`, `"ann", "bot"`, refuse + " (bot)"},
+		{"through a group of the rule", `"bot"`, `"group:crew"`, refuse + " (group:crew)"},
+		{"prefix", `"agent-*"`, `"agent-1"`, refuse + " (agent-1)"},
+		{"group member in a prefix", `"b*"`, `"group:crew"`, refuse},
+		{"overlapping prefixes", `"agent-*"`, `"group:globs"`, refuse},
+		{"member of a strict group", `"group:restricted"`, `"bot"`, refuse},
+		{"strict group itself", `"group:restricted"`, `"group:restricted"`, refuse},
+		{"group sharing a member with a strict group", `"group:restricted"`, `"group:crew"`, refuse},
+		{"everyone is strict", `"*"`, `"ann"`, refuse},
+		{"team", `"bot"`, `"team:t1"`, refuse + " (team:t1)"},
+		{"sign-in group in the rule", `"bot"`, `"group:sso"`, refuse + " (group:sso)"},
+		{"strict sign-in group", `"group:sso"`, `"ann"`, refuse},
+		{"username of a strict subject", `"uuid-bot"`, `"bot"`, refuse},
+		{"subject of a strict username", `"bot"`, `"uuid-bot"`, refuse},
+		{"strict through a sign-in", `"group:restricted"`, `"eve"`, refuse},
+		{"strict through an API key", `"group:restricted"`, `"key"`, refuse},
+
+		{"unrelated name", `"bot", "agent-*", "group:restricted"`, `"ann"`, ""},
+		{"unrelated group", `"bot", "agent-*", "group:restricted"`, `"group:devs"`, ""},
+		{"nobody is strict", ``, `"bot"`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			without := `{` + groups + `, "strict_senders": [` + tc.strict + `], "dms": []}`
+			with := strings.Replace(without, `"dms": []`, `"dms": [{"from": [`+tc.from+`], "to": ["bob"]}]`, 1)
+			for _, err := range []error{check(t, without, with), check(t, with, without)} {
+				if tc.refused == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.refused)
+				}
+			}
+		})
+	}
+
+	// Changing a group in a rule has the same effect as changing the rule.
+	doc := `{` + groups + `, "strict_senders": ["bot"], "dms": [{"from": ["group:devs"], "to": ["bob"]}, {"from": ["bot"], "to": ["group:to"]}]}`
+	for _, tc := range []struct{ name, old, new, refused string }{
+		{"strict sender joins the from group", `"devs": ["ann"]`, `"devs": ["ann", "bot"]`, "only super_admin can modify groups.devs"},
+		{"new target for a strict sender", `"to": ["bob"]}`, `"to": ["bob", "cat"]}`, "only super_admin can modify groups.to"},
+		{"others may still join", `"devs": ["ann"]`, `"devs": ["ann", "cat"]`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Contains(t, doc, tc.old)
+			err := check(t, doc, strings.Replace(doc, tc.old, tc.new, 1))
+			if tc.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.refused)
+			require.ErrorContains(t, err, "strict sender")
+		})
+	}
+}

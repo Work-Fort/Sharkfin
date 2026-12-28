@@ -272,7 +272,7 @@ With `--flow-url`, people can stop a running agent from its hover card (**Interr
 
 With `--hive-url`, `--hive-client-cert` and `--hive-client-key` (and usually `--hive-ca-cert`), Sharkfin reads teams from Hive's `GET /v1/directory/teams` over mTLS every 30 seconds (`--hive-poll-interval`). Rotated certificate files are picked up without a restart. Without `--hive-url`, teams are off.
 
-Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `public_channels_always`, `dms`, `strict_senders`, `prompts` and `directory`, and in handle `claim` lists:
+Policies can then name a team as `team:<slug>` in channel `read` / `write` / `share` / `manage` rules, in `public_channels`, `public_channels_always`, `dms`, `prompts` and `directory`, and in handle `claim` lists:
 
 ```hujson
 "channels": [{"channel": "release-*", "read": ["team:core"], "write": ["team:core", "group:admin"]}]
@@ -550,8 +550,8 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 - **Cards with `for`** (questions and A2UI cards): a strict sender needs a `prompts.ask` rule for every name, itself included. A `dms` rule doesn't count, nor does being in the same channel. One refused name refuses the whole card (`403`). For other senders `prompts.ask` only adds people to those they may message.
 - **Cards without `for`**, which anyone may act on: a strict sender must be in `prompts.untargeted`. Others always may send them.
 - **Card updates** are checked again under the current policy, and a card in a DM needs the DM permission as well.
-- **Principals** are those of channel rules (`*`, `group:<name>`, `team:<slug>`, a subject or username, a trailing-`*` username prefix); `prompts.untargeted` takes no bare `*`. Super admins are never strict. A `team:` entry in `strict_senders` restricts nobody while team members can't be looked up, so name critical senders directly or through a group.
-- **Changing them** needs `super_admin`, and so does changing the members of a group they name.
+- **Principals** are those of channel rules (`*`, `group:<name>`, `team:<slug>`, a subject or username, a trailing-`*` username prefix); `prompts.untargeted` takes no bare `*`. Super admins are never strict. `strict_senders` takes no `team:<slug>`, because such a limit would lapse while team members can't be looked up; name the senders or a group.
+- **Changing them** needs `super_admin`, and so does changing the members of a group they name. The same goes for `dms` rules whose `from` names a strict sender, or might (a `team:` or a group the policy doesn't define), and for the groups in those rules. If `strict_senders` holds `*` or a group the policy doesn't define, that is every `dms` rule.
 - **Policy test actions**: `dm` and `ask` (both with `target`) and `ask_untargeted`.
 
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)

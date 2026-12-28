@@ -717,3 +717,17 @@ func TestSharedPolicyEvalMatchesPureEvaluator(t *testing.T) {
 	require.Positive(t, allowed)
 	require.Positive(t, refused)
 }
+
+// The check knows the stored people, so a strict sender named by subject can't
+// be given a dms rule by username.
+func TestSharedPolicyDelegatedStrictDMs(t *testing.T) {
+	base := strings.Replace(sharedTestPolicy, `"sharkfin_tests"`, `"strict_senders": ["uuid-bob"], "dms": [], "sharkfin_tests"`, 1)
+	e := newPolicyEnv(t, base)
+	draft := func(from string) string {
+		return strings.Replace(base, `"dms": []`, `"dms": [{"from": ["`+from+`"], "to": ["carol"]}]`, 1)
+	}
+	require.Contains(t, e.put("infra", draft("bob"), proto.Int64(1), 403), "strict sender (bob)")
+	require.EqualValues(t, 1, e.latest())
+	e.put("infra", draft("dave"), proto.Int64(1), 200)
+	e.put("owner", draft("bob"), proto.Int64(2), 200)
+}

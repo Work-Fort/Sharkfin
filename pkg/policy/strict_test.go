@@ -23,7 +23,6 @@ func TestStrict_WhoIsStrict(t *testing.T) {
 		`*`:           user("anyone"),
 		`group:human`: user("kaz"),
 		`group:sso`:   user("x", "sso"),
-		`team:t1`:     user("tess"),
 		`tess`:        user("tess"),
 		`uuid-1`:      {Subject: "uuid-1", Username: "x"},
 		`t1-*`:        user("t1-agent"),
@@ -139,6 +138,9 @@ func TestStrict_RoundTrip(t *testing.T) {
 }
 
 func TestStrict_InvalidAndTeamRefs(t *testing.T) {
+	// A restriction must not lapse whenever team members are unknown.
+	_, err := Parse([]byte(`{"strict_senders": ["a", "team:t1"]}`))
+	require.ErrorContains(t, err, `strict_senders: "team:t1" is not allowed`)
 	for _, bad := range []string{
 		`{"strict_senders": "a"}`, `{"strict_senders": [""]}`, `{"strict_senders": ["a b"]}`, `{"strict_senders": ["type:agent"]}`,
 		`{"strict_senders": ["team:"]}`, `{"strict_senders": ["group:"]}`, `{"strict_senders": ["a*b"]}`,
@@ -149,8 +151,8 @@ func TestStrict_InvalidAndTeamRefs(t *testing.T) {
 		_, err := Parse([]byte(bad))
 		require.Error(t, err, bad)
 	}
-	pol := parsePeople(t, `{"strict_senders": ["team:d"], "prompts": {"ask": [{"from": ["team:c"], "to": ["team:b"]}], "untargeted": ["team:a"]}}`)
-	require.Equal(t, []string{"a", "b", "c", "d"}, pol.TeamRefs())
+	pol := parsePeople(t, `{"prompts": {"ask": [{"from": ["team:c"], "to": ["team:b"]}], "untargeted": ["team:a"]}}`)
+	require.Equal(t, []string{"a", "b", "c"}, pol.TeamRefs())
 }
 
 func TestStrict_Outsiders(t *testing.T) {

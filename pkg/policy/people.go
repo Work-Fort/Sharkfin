@@ -180,6 +180,11 @@ func validatePeople(p *Policy, check func(where string, principals []string) err
 	if err := checkStrictList(keyStrictSenders, p.StrictSenders, check); err != nil {
 		return err
 	}
+	for _, entry := range p.StrictSenders {
+		if strings.HasPrefix(entry, teamPrefix) {
+			return fmt.Errorf("%s: %q is not allowed: it would restrict nobody while team members can't be looked up; name the senders or a group", keyStrictSenders, entry)
+		}
+	}
 	if p.Prompts != nil {
 		for i, r := range p.Prompts.Ask {
 			where := fmt.Sprintf("prompts.ask rule %d", i)
