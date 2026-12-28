@@ -550,9 +550,28 @@ var fastPush = pushTiming{
 	attempts: 4, timeout: time.Second, sweep: time.Hour,
 }
 
+// barrierRef is the channel of the events by which handled waits.
+const barrierRef = "push-test-barrier"
+
+// barrierStore tells when the notifier looks up barrierRef.
+type barrierStore struct {
+	domain.Store
+	reached chan struct{}
+}
+
+func (s *barrierStore) GetChannelByRef(ref string) (*domain.Channel, error) {
+	if ref == barrierRef {
+		s.reached <- struct{}{}
+		return nil, errors.New("not a channel")
+	}
+	return s.Store.GetChannelByRef(ref)
+}
+
 type wakeFixture struct {
 	*notifModeFixture
 	t        *testing.T
+	bus      domain.EventBus
+	barrier  chan struct{}
 	push     *fakePush
 	notifier *pushNotifier
 	policy   *policy.Reloader
@@ -561,9 +580,9 @@ type wakeFixture struct {
 func newWakeFixture(t *testing.T, timing pushTiming) *wakeFixture {
 	store, _, _ := notifTestSetup(t)
 	bus := domain.NewEventBus()
-	w := &wakeFixture{t: t, push: &fakePush{}, policy: policy.NewDynamicReloader(nil, nil)}
+	w := &wakeFixture{t: t, bus: bus, barrier: make(chan struct{}, 1), push: &fakePush{}, policy: policy.NewDynamicReloader(nil, nil)}
 	w.notifModeFixture = newNotifModeFixture(t, store, NewHub(bus))
-	w.notifier = newPushNotifier(bus, store, w.policy, &PushConfig{Relay: w.push, UnifiedPush: w.push, Endpoints: w.push}, nil, timing)
+	w.notifier = newPushNotifier(bus, &barrierStore{store, w.barrier}, w.policy, &PushConfig{Relay: w.push, UnifiedPush: w.push, Endpoints: w.push}, nil, timing)
 	t.Cleanup(w.notifier.Close)
 	return w
 }
@@ -578,14 +597,27 @@ func (w *wakeFixture) add(who *domain.Identity, id, token string) domain.PushReg
 	return *r
 }
 
+// handled waits until the notifier has looked at every message sent so far, so
+// that their wakes are pending. It looks at them one by one and in order, so it
+// is done with them when it gets to an event published after them.
+func (w *wakeFixture) handled() {
+	w.t.Helper()
+	w.bus.Publish(domain.Event{Type: domain.EventMessageNew, Payload: domain.MessageEvent{ChannelUUID: barrierRef}})
+	select {
+	case <-w.barrier:
+	case <-time.After(10 * time.Second):
+		require.FailNow(w.t, "the notifier didn't look at the messages")
+	}
+}
+
 // settle waits until no wake is pending, and returns those sent.
 func (w *wakeFixture) settle() []sentWake {
 	w.t.Helper()
-	time.Sleep(20 * time.Millisecond) // for the event to be looked at
+	w.handled()
 	require.Eventually(w.t, func() bool {
 		w.notifier.mu.Lock()
 		defer w.notifier.mu.Unlock()
-		return len(w.notifier.jobs) == 0 && len(w.notifier.queue) == 0
+		return len(w.notifier.jobs) == 0
 	}, 10*time.Second, 5*time.Millisecond)
 	return w.push.wakes()
 }
@@ -688,7 +720,7 @@ func TestPushWakesAgainForLaterMessages(t *testing.T) {
 	w.send(t, w.dmID, "one", false, nil)
 	<-entered
 	w.send(t, w.dmID, "two", false, nil)
-	time.Sleep(50 * time.Millisecond)
+	w.handled()
 	close(release)
 	require.Len(t, w.settle(), 2)
 }
