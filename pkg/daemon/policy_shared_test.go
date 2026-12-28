@@ -664,3 +664,55 @@ func TestMCPRoleToolsRefusedWhenPolicyActive(t *testing.T) {
 		require.Contains(t, string(raw), "managed by the policy", name)
 	}
 }
+
+// knownPeople answers a policy's questions from fixed values.
+type knownPeople struct {
+	member func(channel, name string) bool
+}
+
+func (knownPeople) Subject(name string) policy.Subject {
+	s := policy.Subject{Person: policy.Person{Subject: "uuid-" + name, Username: name}}
+	if name == "bob" {
+		s.Kind = "user" // administrators and unknown names have none
+	}
+	return s
+}
+
+func (knownPeople) Channel(ref string) (policy.ChannelInfo, bool) {
+	return policy.ChannelInfo{Name: ref, Public: ref != "secret"}, true
+}
+
+func (k knownPeople) IsMember(ch policy.ChannelInfo, name string) bool {
+	return k.member(ch.Name, name)
+}
+
+// The API only translates what the evaluator decides on its own.
+func TestSharedPolicyEvalMatchesPureEvaluator(t *testing.T) {
+	e := newPolicyEnv(t, sharedTestPolicy)
+	e.mustActivate()
+	pol, err := policy.Parse([]byte(e.get("owner").GetSnapshot().GetHujson()))
+	require.NoError(t, err)
+	people := knownPeople{func(channel, name string) bool { return channel == "secret" && name == "owner" }}
+
+	allowed, refused := 0, 0
+	for _, who := range []string{"owner", "infra", "bob", "nobody"} {
+		for _, ch := range []string{"general", "random", "secret"} {
+			resource := map[string]string{"channel": ch}
+			var res policyv1.EvalPolicyResponse
+			e.call("owner", "POST", "/api/v1/policy/shared/eval", &policyv1.EvalPolicyRequest{Principal: proto.String(who), Resource: resource}, &res, 200)
+			require.Len(t, res.GetDecisions(), len(policy.Capabilities))
+			for i, got := range res.GetDecisions() {
+				want := pol.Decide(people.Subject(who), &policy.Capabilities[i], resource, false, people)
+				require.True(t, proto.Equal(want.Proto(), got), "%s on %s: want %v, got %v", who, ch, want, got)
+				require.Equal(t, want.Allowed, got.GetAllowed())
+				if want.Allowed {
+					allowed++
+				} else {
+					refused++
+				}
+			}
+		}
+	}
+	require.Positive(t, allowed)
+	require.Positive(t, refused)
+}

@@ -250,7 +250,7 @@ func (d *policyDraft) fail(code, where string, err error) {
 }
 
 // sharedDraft turns the draft of the shared API into a document.
-func sharedDraft(base *storedPolicy, draft *policyv1.PolicyDraft) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+func sharedDraft(base *storedPolicy, draft *policyv1.PolicyDraft) ([]byte, uint32, []policy.ValidationIssue, error) {
 	if s, ok := draft.GetSource().(*policyv1.PolicyDraft_Policy); ok {
 		return base.pol.ApplyShared(base.raw, s.Policy)
 	}
@@ -267,7 +267,7 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 		return d, nil
 	}
 	pol = h.bind(pol)
-	d.report.Issues = issues
+	d.report.Issues = policy.IssuesProto(issues)
 	d.report.Valid = !policy.HasErrors(issues)
 	if !d.report.Valid {
 		if !super {
@@ -314,7 +314,7 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 	}
 	people.pol = tested
 	results, passed := tested.RunAssertions(people)
-	d.report.Tests = results
+	d.report.Tests = policy.AssertionsProto(results)
 	d.report.Valid = d.report.Valid && passed
 	return d, nil
 }
@@ -368,7 +368,7 @@ type policySave struct {
 	// importing saves next to a policy file, which stays in use.
 	importing bool
 	// build makes the document to save from the one it replaces.
-	build func(base *storedPolicy) (raw []byte, commentsDropped uint32, issues []*policyv1.ValidationIssue, err error)
+	build func(base *storedPolicy) (raw []byte, commentsDropped uint32, issues []policy.ValidationIssue, err error)
 }
 
 func (h *RESTHandler) isPolicyAdmin(actor *domain.Identity) (bool, error) {
@@ -404,7 +404,7 @@ func (h *RESTHandler) savePolicy(actor *domain.Identity, in policySave) (*domain
 		return nil, nil, err
 	}
 	if policy.HasErrors(issues) {
-		return nil, &policyv1.ValidationReport{Issues: issues}, nil
+		return nil, &policyv1.ValidationReport{Issues: policy.IssuesProto(issues)}, nil
 	}
 	d, err := h.checkDraft(actor, super, base, raw)
 	if err != nil {

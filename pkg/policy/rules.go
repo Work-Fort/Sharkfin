@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
-
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -67,10 +65,6 @@ func (g *Grant) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func (g Grant) proto() *policyv1.Grant {
-	return &policyv1.Grant{Permission: g.Permission, Scope: g.Scope}
-}
-
 // AssertionTest says what a principal must and must not be allowed to do.
 type AssertionTest struct {
 	Name      string            `json:"name"`
@@ -94,25 +88,38 @@ type ChannelInfo struct {
 	Audience, AudienceTeamID string
 }
 
-func issue(code, where, format string, args ...any) *policyv1.ValidationIssue {
-	return &policyv1.ValidationIssue{Severity: "error", Code: code, Path: where, Message: fmt.Sprintf(format, args...)}
+// Severities of a ValidationIssue.
+const (
+	severityError   = "error"
+	severityWarning = "warning"
+)
+
+// ValidationIssue is something wrong with a document or a draft of one.
+type ValidationIssue struct {
+	Severity, Code string
+	Path           string // where in the document, "" for all of it
+	Message        string
 }
 
-func warning(code, where, format string, args ...any) *policyv1.ValidationIssue {
+func issue(code, where, format string, args ...any) ValidationIssue {
+	return ValidationIssue{Severity: severityError, Code: code, Path: where, Message: fmt.Sprintf(format, args...)}
+}
+
+func warning(code, where, format string, args ...any) ValidationIssue {
 	i := issue(code, where, format, args...)
-	i.Severity = "warning"
+	i.Severity = severityWarning
 	return i
 }
 
 // HasErrors reports whether any issue is more than a warning.
-func HasErrors(issues []*policyv1.ValidationIssue) bool {
-	return slices.ContainsFunc(issues, func(i *policyv1.ValidationIssue) bool { return i.GetSeverity() == "error" })
+func HasErrors(issues []ValidationIssue) bool {
+	return slices.ContainsFunc(issues, func(i ValidationIssue) bool { return i.Severity == severityError })
 }
 
-func firstError(issues []*policyv1.ValidationIssue) error {
+func firstError(issues []ValidationIssue) error {
 	for _, i := range issues {
-		if i.GetSeverity() == "error" {
-			return fmt.Errorf("%s: %s", i.GetPath(), i.GetMessage())
+		if i.Severity == severityError {
+			return fmt.Errorf("%s: %s", i.Path, i.Message)
 		}
 	}
 	return nil
@@ -121,8 +128,8 @@ func firstError(issues []*policyv1.ValidationIssue) error {
 var reservedRulePrefixes = []string{sectionChannels + "/", sectionHandles + "/", sectionDMs + "/", sectionWake + "/", sectionPrompts + "/", "public_channels"}
 
 // ruleIssues checks the rules and tests of the shared contract.
-func (p *Policy) ruleIssues() []*policyv1.ValidationIssue {
-	var out []*policyv1.ValidationIssue
+func (p *Policy) ruleIssues() []ValidationIssue {
+	var out []ValidationIssue
 	seen := map[string]bool{}
 	for i, r := range p.Rules {
 		where := fmt.Sprintf("%s[%d]", keyRules, i)
@@ -232,30 +239,30 @@ func checkRulePrincipal(where, entry string) error {
 	return nil
 }
 
-func grantIssues(at string, g Grant) []*policyv1.ValidationIssue {
+func grantIssues(at string, g Grant) []ValidationIssue {
 	c := FindCapability(g.Permission)
 	if c == nil {
 		if g.Permission == "*" {
 			if len(g.Scope) > 0 {
-				return []*policyv1.ValidationIssue{issue("privileged_scoped", at, "\"*\" can't have a scope")}
+				return []ValidationIssue{issue("privileged_scoped", at, "\"*\" can't have a scope")}
 			}
 			return nil
 		}
 		if _, _, action, ok := splitPermission(g.Permission); ok && strings.Contains(g.Permission, "*") && !strings.Contains(action, "*") {
 			if !slices.ContainsFunc(Capabilities, func(c Capability) bool { return grantMatches(g.Permission, &c) }) {
-				return []*policyv1.ValidationIssue{issue("unknown_permission", at, "%q matches no permission", g.Permission)}
+				return []ValidationIssue{issue("unknown_permission", at, "%q matches no permission", g.Permission)}
 			}
 			if len(g.Scope) > 0 {
-				return []*policyv1.ValidationIssue{issue("unknown_scope_key", at, "a wildcard can't have a scope here")}
+				return []ValidationIssue{issue("unknown_scope_key", at, "a wildcard can't have a scope here")}
 			}
 			return nil
 		}
 		if strings.Contains(g.Permission, "*") {
-			return []*policyv1.ValidationIssue{issue("invalid_pattern", at, "%q: a wildcard may stand for the service or the resource, not the action", g.Permission)}
+			return []ValidationIssue{issue("invalid_pattern", at, "%q: a wildcard may stand for the service or the resource, not the action", g.Permission)}
 		}
-		return []*policyv1.ValidationIssue{issue("unknown_permission", at, "unknown permission %q", g.Permission)}
+		return []ValidationIssue{issue("unknown_permission", at, "unknown permission %q", g.Permission)}
 	}
-	var out []*policyv1.ValidationIssue
+	var out []ValidationIssue
 	if c.Name != g.Permission {
 		out = append(out, warning("alias", at, "%s is an alias of %s", g.Permission, c.Name))
 	}
@@ -306,7 +313,7 @@ func (p *Policy) matchedPrincipal(entries []string, s Subject, groups map[string
 // ruleSources returns the rules that give the subject a capability: on a
 // channel, or on any when anywhere is set. With neither, scoped grants don't
 // count.
-func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere bool) []*policyv1.GrantSource {
+func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere bool) []GrantSource {
 	if p == nil {
 		return nil
 	}
@@ -314,7 +321,7 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 	if c.Privileged {
 		groups = p.protectedGroups(s.Person)
 	}
-	var out []*policyv1.GrantSource
+	var out []GrantSource
 	if c.Default && !p.denyAll && !p.names(c) {
 		out = append(out, ruleSource(ruleIDDefault, "*", c, nil))
 	}
@@ -331,7 +338,7 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 				(ch == nil || !ruleMatchesChannel(pattern, ch.UUID, ch.Name)) {
 				continue
 			}
-			out = append(out, &policyv1.GrantSource{Kind: "rule", Rule: r.ID, MatchedPrincipal: who, Grant: g.proto()})
+			out = append(out, GrantSource{Kind: "rule", Rule: r.ID, MatchedPrincipal: who, Grant: g})
 		}
 	}
 	return out
@@ -446,7 +453,7 @@ func (p *Policy) GrantedChannels(s Subject, capability string) []string {
 	}
 	var out []string
 	for _, src := range p.ruleSources(s, c, nil, true) {
-		pattern := src.GetGrant().GetScope()[ScopeChannel]
+		pattern := src.Grant.Scope[ScopeChannel]
 		if pattern == "" || pattern == "*" {
 			return nil
 		}

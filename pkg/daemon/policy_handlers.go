@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
 	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/proto"
@@ -200,7 +199,7 @@ func (h *RESTHandler) handleAdminValidatePolicy(w http.ResponseWriter, r *http.R
 func (h *RESTHandler) saveDocument(w http.ResponseWriter, actor *domain.Identity, raw, note string, importing bool) (*domain.PolicyRevision, bool) {
 	rev, report, err := h.savePolicy(actor, policySave{
 		note: note, importing: importing,
-		build: func(*storedPolicy) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+		build: func(*storedPolicy) ([]byte, uint32, []policy.ValidationIssue, error) {
 			return []byte(raw), 0, nil, nil
 		},
 	})

@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -30,6 +31,8 @@ var (
 		"github.com/coreos/go-oidc", "github.com/go-jose", "github.com/lestrrat-go/jwx",
 		"golang.org/x/oauth2", "github.com/Work-Fort/Passport",
 	}
+	// wire holds the generated API types and their runtime.
+	wire = []string{"github.com/Work-Fort/Proto", "google.golang.org/protobuf"}
 )
 
 // adapters are the packages outside pkg/infra whose job is to wrap libraries
@@ -47,12 +50,20 @@ type portRule struct {
 	// never lists what may not be imported, directly or through other packages
 	// of this module.
 	never []string
+	// files lists, by path, the few files that adapt one of the forbidden
+	// libraries, and which. The rest of their package stays without it.
+	files map[string][]string
 }
 
 var portRules = []portRule{
 	{pkg: "pkg/domain", only: []string{}},
 	{pkg: "pkg/seqrewrite", only: []string{module + "/pkg/domain"}},
 	{pkg: "pkg/media", never: slices.Concat(infra, aws)},
+	// Rules are parsed, checked and evaluated in plain Go types.
+	{
+		pkg: "pkg/policy", never: slices.Concat(infra, sqlDrivers, aws, identity, wire),
+		files: map[string][]string{"pkg/policy/proto.go": wire},
+	},
 	{pkg: "pkg/daemon", never: slices.Concat(infra, sqlDrivers, aws, identity)},
 }
 
@@ -75,15 +86,23 @@ func TestPortGuardFindsViolations(t *testing.T) {
 		}
 		return &fstest.MapFile{Data: []byte(src)}
 	}
+	const (
+		policyProto = "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
+		structpb    = "google.golang.org/protobuf/types/known/structpb"
+	)
 	// base has every guarded package and no violations.
 	base := fstest.MapFS{
 		"pkg/domain/a.go":        file("context", "encoding/json"),
 		"pkg/domain/a_test.go":   file("github.com/stretchr/testify/require"),
 		"pkg/seqrewrite/a.go":    file("strings", module+"/pkg/domain"),
 		"pkg/media/a.go":         file("github.com/gabriel-vasile/mimetype"),
-		"pkg/daemon/a.go":        file(module+"/pkg/auth", module+"/pkg/media", "github.com/awslabs/other"),
+		"pkg/policy/a.go":        file("path", module+"/pkg/domain", "github.com/tailscale/hujson"),
+		"pkg/policy/a_test.go":   file(policyProto),
+		"pkg/policy/proto.go":    file(policyProto, structpb),
+		"pkg/daemon/a.go":        file(module+"/pkg/auth", module+"/pkg/media", module+"/pkg/policy", policyProto, "github.com/awslabs/other"),
 		"pkg/daemon/a_test.go":   file(module + "/pkg/infra/sqlite"),
 		"pkg/auth/a.go":          file("github.com/coreos/go-oidc/v3/oidc"),
+		"pkg/wirehelper/a.go":    file(policyProto),
 		"pkg/helper/a.go":        file(module + "/pkg/infra/s3media"),
 		"pkg/infra/s3media/a.go": file("github.com/aws/aws-sdk-go-v2/aws"),
 	}
@@ -92,23 +111,26 @@ func TestPortGuardFindsViolations(t *testing.T) {
 	require.Empty(t, violations)
 
 	for name, tc := range map[string]struct{ file, imports, want string }{
-		"domain third party":  {"pkg/domain/b.go", "github.com/google/uuid", "pkg/domain imports github.com/google/uuid"},
-		"domain sibling":      {"pkg/domain/b.go", module + "/pkg/auth", "pkg/domain imports " + module + "/pkg/auth"},
-		"domain subpackage":   {"pkg/domain/sub/b.go", "github.com/google/uuid", "pkg/domain/sub imports github.com/google/uuid"},
-		"seqrewrite sibling":  {"pkg/seqrewrite/b.go", module + "/pkg/media", "pkg/seqrewrite imports " + module + "/pkg/media"},
-		"media AWS":           {"pkg/media/b.go", "github.com/aws/smithy-go", "pkg/media imports github.com/aws/smithy-go"},
-		"daemon infra":        {"pkg/daemon/b.go", module + "/pkg/infra", "pkg/daemon imports " + module + "/pkg/infra"},
-		"daemon SQL driver":   {"pkg/daemon/b.go", "github.com/jackc/pgx/v5", "pkg/daemon imports github.com/jackc/pgx/v5"},
-		"daemon OIDC library": {"pkg/daemon/b.go", "golang.org/x/oauth2", "pkg/daemon imports golang.org/x/oauth2"},
-		"other platform":      {"pkg/daemon/b_windows.go", "modernc.org/sqlite", "pkg/daemon imports modernc.org/sqlite"},
-		"through a helper":    {"pkg/daemon/b.go", module + "/pkg/helper", "pkg/daemon -> pkg/helper imports " + module + "/pkg/infra/s3media"},
-		"adapter goes beyond": {"pkg/auth/b.go", "modernc.org/sqlite", "pkg/daemon -> pkg/auth imports modernc.org/sqlite"},
+		"domain third party":  {"pkg/domain/b.go", "github.com/google/uuid", "pkg/domain/b.go imports github.com/google/uuid"},
+		"domain sibling":      {"pkg/domain/b.go", module + "/pkg/auth", "pkg/domain/b.go imports " + module + "/pkg/auth"},
+		"domain subpackage":   {"pkg/domain/sub/b.go", "github.com/google/uuid", "pkg/domain/sub/b.go imports github.com/google/uuid"},
+		"seqrewrite sibling":  {"pkg/seqrewrite/b.go", module + "/pkg/media", "pkg/seqrewrite/b.go imports " + module + "/pkg/media"},
+		"media AWS":           {"pkg/media/b.go", "github.com/aws/smithy-go", "pkg/media/b.go imports github.com/aws/smithy-go"},
+		"policy Proto":        {"pkg/policy/eval.go", policyProto, "pkg/policy/eval.go imports " + policyProto},
+		"policy structpb":     {"pkg/policy/shared.go", structpb, "pkg/policy/shared.go imports " + structpb},
+		"policy subpackage":   {"pkg/policy/sub/proto.go", policyProto, "pkg/policy/sub/proto.go imports " + policyProto},
+		"policy adapter":      {"pkg/policy/proto.go", "github.com/aws/smithy-go", "pkg/policy/proto.go imports github.com/aws/smithy-go"},
+		"policy via helper":   {"pkg/policy/b.go", module + "/pkg/wirehelper", "pkg/policy -> pkg/wirehelper/a.go imports " + policyProto},
+		"daemon infra":        {"pkg/daemon/b.go", module + "/pkg/infra", "pkg/daemon/b.go imports " + module + "/pkg/infra"},
+		"daemon SQL driver":   {"pkg/daemon/b.go", "github.com/jackc/pgx/v5", "pkg/daemon/b.go imports github.com/jackc/pgx/v5"},
+		"daemon OIDC library": {"pkg/daemon/b.go", "golang.org/x/oauth2", "pkg/daemon/b.go imports golang.org/x/oauth2"},
+		"other platform":      {"pkg/daemon/b_windows.go", "modernc.org/sqlite", "pkg/daemon/b_windows.go imports modernc.org/sqlite"},
+		"through a helper":    {"pkg/daemon/b.go", module + "/pkg/helper", "pkg/daemon -> pkg/helper/a.go imports " + module + "/pkg/infra/s3media"},
+		"adapter goes beyond": {"pkg/auth/b.go", "modernc.org/sqlite", "pkg/daemon -> pkg/auth/b.go imports modernc.org/sqlite"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tree := fstest.MapFS{tc.file: file(tc.imports)}
-			for k, v := range base {
-				tree[k] = v
-			}
+			tree := maps.Clone(base)
+			tree[tc.file] = file(tc.imports)
 			violations, err := checkPorts(tree, portRules)
 			require.NoError(t, err)
 			require.Contains(t, violations, tc.want)
@@ -152,13 +174,14 @@ func (rule portRule) check(root fs.FS, dir string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, imp := range imports {
-			forbidden := within(imp, rule.never) && !within(imp, adapters[at.dir])
+		for _, i := range imports {
+			imp := i.path
+			forbidden := within(imp, rule.never) && !within(imp, adapters[at.dir]) && !within(imp, rule.files[i.file])
 			if rule.only != nil && at.dir == dir {
 				forbidden = forbidden || !isStdlib(imp) && !within(imp, rule.only)
 			}
 			if forbidden {
-				violations = append(violations, at.trail+" imports "+imp)
+				violations = append(violations, path.Join(at.trail, path.Base(i.file))+" imports "+imp)
 				continue
 			}
 			if next, ok := strings.CutPrefix(imp, module+"/"); ok && !seen[next] {
@@ -170,13 +193,15 @@ func (rule portRule) check(root fs.FS, dir string) ([]string, error) {
 	return violations, nil
 }
 
+type fileImport struct{ file, path string }
+
 // productionImports lists what the non-test Go files directly in dir import.
-func productionImports(root fs.FS, dir string) ([]string, error) {
+func productionImports(root fs.FS, dir string) ([]fileImport, error) {
 	files, err := fs.Glob(root, path.Join(dir, "*.go"))
 	if err != nil {
 		return nil, err
 	}
-	var imports []string
+	var imports []fileImport
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -194,11 +219,10 @@ func productionImports(root fs.FS, dir string) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			imports = append(imports, imp)
+			imports = append(imports, fileImport{name, imp})
 		}
 	}
-	slices.Sort(imports)
-	return slices.Compact(imports), nil
+	return imports, nil
 }
 
 // within reports whether imp is one of the paths or below one.

@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
-
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
@@ -32,11 +30,38 @@ type Resolver interface {
 	IsMember(ch ChannelInfo, name string) bool
 }
 
+// EvalDecision says whether a principal has a permission, and why.
+type EvalDecision struct {
+	Principal, Permission string
+	Allowed               bool
+	Sources               []GrantSource // every grant that allows it
+	DeniedReason          string        // set when it isn't allowed
+}
+
+// GrantSource is a grant that allows something, and where it comes from.
+type GrantSource struct {
+	Kind             string // "rule", "audience" or "super_admin"
+	Rule             string // the ID of the rule, for that kind
+	MatchedPrincipal string // the entry that names the principal
+	Grant            Grant
+}
+
+// AssertionResult is the outcome of one permission of an AssertionTest.
+type AssertionResult struct {
+	TestIndex            int
+	TestName, Principal  string
+	Resource             map[string]string
+	Permission           string
+	WantAllowed, Allowed bool
+	Passed               bool
+	Sources              []GrantSource
+}
+
 // Decide answers whether a subject has a capability on a resource, with every
 // grant that allows it. anywhere asks for any resource instead.
-func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, anywhere bool, res Resolver) *policyv1.EvalDecision {
-	d := &policyv1.EvalDecision{Principal: s.Username, Permission: c.Name}
-	allow := func(sources []*policyv1.GrantSource, denied string) *policyv1.EvalDecision {
+func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, anywhere bool, res Resolver) *EvalDecision {
+	d := &EvalDecision{Principal: s.Username, Permission: c.Name}
+	allow := func(sources []GrantSource, denied string) *EvalDecision {
 		if len(sources) > 0 {
 			d.Allowed, d.Sources = true, sources
 		} else {
@@ -72,8 +97,8 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		return d
 	}
 	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
-		return allow([]*policyv1.GrantSource{{
-			Kind: "super_admin", MatchedPrincipal: groupPrefix + domain.RoleSuperAdmin, Grant: &policyv1.Grant{Permission: "*"},
+		return allow([]GrantSource{{
+			Kind: "super_admin", MatchedPrincipal: groupPrefix + domain.RoleSuperAdmin, Grant: Grant{Permission: "*"},
 		}}, "")
 	}
 
@@ -110,10 +135,10 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 // audienceSources decides reading and writing in a channel that has an audience
 // of its own, which replaces the channel rules. A fort-wide channel is left to
 // the rules for public channels.
-func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res Resolver) (sources []*policyv1.GrantSource, denied string, decided bool) {
-	source := func(who string) []*policyv1.GrantSource {
-		return []*policyv1.GrantSource{{
-			Kind: "audience", MatchedPrincipal: who, Grant: &policyv1.Grant{Permission: c.Name, Scope: map[string]string{ScopeChannel: ch.Name}},
+func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res Resolver) (sources []GrantSource, denied string, decided bool) {
+	source := func(who string) []GrantSource {
+		return []GrantSource{{
+			Kind: "audience", MatchedPrincipal: who, Grant: Grant{Permission: c.Name, Scope: map[string]string{ScopeChannel: ch.Name}},
 		}}
 	}
 	if ch.Audience != domain.AudienceTeam && ch.Audience != domain.AudienceMembers {
@@ -140,17 +165,17 @@ func ProtectedOnPrivateChannels(capability string) bool {
 	return capability == CapChannelVisibility || capability == CapChannelTeam || capability == CapChannelDefault
 }
 
-func ruleSource(id, who string, c *Capability, scope map[string]string) *policyv1.GrantSource {
-	return &policyv1.GrantSource{Kind: "rule", Rule: id, MatchedPrincipal: who, Grant: &policyv1.Grant{Permission: c.Name, Scope: scope}}
+func ruleSource(id, who string, c *Capability, scope map[string]string) GrantSource {
+	return GrantSource{Kind: "rule", Rule: id, MatchedPrincipal: who, Grant: Grant{Permission: c.Name, Scope: scope}}
 }
 
-func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywhere bool) []*policyv1.GrantSource {
+func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywhere bool) []GrantSource {
 	_, _, action, _ := splitPermission(c.Name)
 	groups := p.protectedGroups(s.Person)
 	if action == "read" || action == "write" {
 		groups = p.ordinaryGroups(s.Person)
 	}
-	var out []*policyv1.GrantSource
+	var out []GrantSource
 	for i, id := range p.channelRuleIDs() {
 		r := p.Channels[i]
 		if !anywhere && r.Channel != "*" && (ch == nil || !ruleMatchesChannel(r.Channel, ch.UUID, ch.Name)) {
@@ -178,12 +203,12 @@ func (p *Policy) channelSources(s Subject, c *Capability, ch *ChannelInfo, anywh
 	return out
 }
 
-func (p *Policy) handleSources(s Subject, handle string, anywhere bool) []*policyv1.GrantSource {
+func (p *Policy) handleSources(s Subject, handle string, anywhere bool) []GrantSource {
 	if s.External {
 		return nil
 	}
 	c := FindCapability(CapHandleClaim)
-	var out []*policyv1.GrantSource
+	var out []GrantSource
 	claims := func(r HandleRule) string {
 		if who := p.matchedPrincipal(r.Claim, s, p.ordinaryGroups(s.Person), false); who != "" {
 			return who
@@ -222,9 +247,9 @@ func matchedGlob(entries []string, username string) string {
 	return ""
 }
 
-func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []*policyv1.GrantSource {
+func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []GrantSource {
 	c := FindCapability(CapDMSend)
-	var out []*policyv1.GrantSource
+	var out []GrantSource
 	if to != "" && !p.CanMessage(s.Person, res.Subject(to).Person) {
 		return nil
 	}
@@ -251,10 +276,10 @@ func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []
 }
 
 // namedSources covers wake and prompts, whose lists each give one capability.
-func (p *Policy) namedSources(s Subject, c *Capability) []*policyv1.GrantSource {
+func (p *Policy) namedSources(s Subject, c *Capability) []GrantSource {
 	id, entries := p.namedList(c.Name)
 	if who := p.matchedPrincipal(entries, s, p.protectedGroups(s.Person), false); who != "" {
-		return []*policyv1.GrantSource{ruleSource(id, who, c, nil)}
+		return []GrantSource{ruleSource(id, who, c, nil)}
 	}
 	return nil
 }
@@ -286,10 +311,10 @@ func (p *Policy) teamGrants(c *Capability) bool { return len(p.TeamsGranted(c)) 
 func (p *Policy) TeamsGranted(c *Capability) []string {
 	var out []string
 	for _, r := range p.sharedRules() {
-		if !slices.ContainsFunc(r.GetGrants(), func(g *policyv1.Grant) bool { return grantMatches(g.GetPermission(), c) }) {
+		if !slices.ContainsFunc(r.Capabilities, func(g Grant) bool { return grantMatches(g.Permission, c) }) {
 			continue
 		}
-		for _, who := range r.GetPrincipals() {
+		for _, who := range r.Principals {
 			if strings.HasPrefix(who, teamPrefix) && !slices.Contains(out, who) {
 				out = append(out, who)
 			}
@@ -300,7 +325,7 @@ func (p *Policy) TeamsGranted(c *Capability) []string {
 }
 
 // RunAssertions runs the document's own tests.
-func (p *Policy) RunAssertions(res Resolver) (results []*policyv1.AssertionResult, passed bool) {
+func (p *Policy) RunAssertions(res Resolver) (results []AssertionResult, passed bool) {
 	passed = true
 	for i, t := range p.Tests {
 		s := res.Subject(t.Principal)
@@ -312,9 +337,9 @@ func (p *Policy) RunAssertions(res Resolver) (results []*policyv1.AssertionResul
 					continue
 				}
 				d := p.Decide(s, c, t.Resource, false, res)
-				r := &policyv1.AssertionResult{
-					TestIndex: uint32(i), TestName: t.Name, Principal: t.Principal, Resource: t.Resource, Permission: c.Name,
-					WantAllowed: want, Allowed: d.GetAllowed(), Passed: d.GetAllowed() == want, Sources: d.GetSources(),
+				r := AssertionResult{
+					TestIndex: i, TestName: t.Name, Principal: t.Principal, Resource: t.Resource, Permission: c.Name,
+					WantAllowed: want, Allowed: d.Allowed, Passed: d.Allowed == want, Sources: d.Sources,
 				}
 				passed = passed && r.Passed
 				results = append(results, r)

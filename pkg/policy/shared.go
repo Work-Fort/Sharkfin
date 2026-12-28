@@ -5,17 +5,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
-	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	"github.com/tailscale/hujson"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// This file translates between the document and the structured policy of
-// workfort.policy.v1.
+// This file translates between the document and its structured form, which
+// proto.go turns into the policy of workfort.policy.v1.
 //
 // Entries of the older sections have no id of their own, so they get one from
 // their place: "channels/<pattern>/<action>", "handles/<pattern>/claim",
@@ -69,10 +66,11 @@ func (p *Policy) handleRuleIDs() []string {
 	return numberedIDs(sectionHandles, patterns)
 }
 
-func (p *Policy) sharedRules() []*policyv1.Rule {
-	var out []*policyv1.Rule
+// sharedRules returns the grants of every section as rules.
+func (p *Policy) sharedRules() []Rule {
+	var out []Rule
 	add := func(id, capability string, principals []string, scope map[string]string) {
-		out = append(out, &policyv1.Rule{Id: id, Principals: principals, Grants: []*policyv1.Grant{{Permission: capability, Scope: scope}}})
+		out = append(out, Rule{ID: id, Principals: principals, Capabilities: []Grant{{Permission: capability, Scope: scope}}})
 	}
 	for i, id := range p.channelRuleIDs() {
 		r := p.Channels[i]
@@ -93,9 +91,9 @@ func (p *Policy) sharedRules() []*policyv1.Rule {
 		add(id+"/claim", CapHandleClaim, p.Handles[i].Claim, map[string]string{ScopeHandle: p.Handles[i].Handle})
 	}
 	for i, r := range p.DMs {
-		rule := &policyv1.Rule{Id: fmt.Sprintf("%s/%d", sectionDMs, i), Principals: r.From}
+		rule := Rule{ID: fmt.Sprintf("%s/%d", sectionDMs, i), Principals: r.From}
 		for _, to := range r.To {
-			rule.Grants = append(rule.Grants, &policyv1.Grant{Permission: CapDMSend, Scope: map[string]string{ScopeTo: to}})
+			rule.Capabilities = append(rule.Capabilities, Grant{Permission: CapDMSend, Scope: map[string]string{ScopeTo: to}})
 		}
 		out = append(out, rule)
 	}
@@ -104,49 +102,7 @@ func (p *Policy) sharedRules() []*policyv1.Rule {
 			add(id, capability, who, nil)
 		}
 	}
-	for _, r := range p.Rules {
-		rule := &policyv1.Rule{Id: r.ID, Description: r.Description, Principals: r.Principals}
-		for _, g := range r.Capabilities {
-			rule.Grants = append(rule.Grants, g.proto())
-		}
-		out = append(out, rule)
-	}
-	return out
-}
-
-// Shared returns the structured form of the policy.
-func (p *Policy) Shared() (*policyv1.Policy, error) {
-	out := &policyv1.Policy{Rules: p.sharedRules()}
-	for _, name := range slices.Sorted(maps.Keys(p.Groups)) {
-		out.Groups = append(out.Groups, &policyv1.Group{Name: name, Members: p.Groups[name]})
-	}
-	for _, t := range p.Tests {
-		out.Tests = append(out.Tests, &policyv1.AssertionTest{Name: t.Name, Principal: t.Principal, Resource: t.Resource, Allow: t.Allow, Deny: t.Deny})
-	}
-	settings := map[string]any{}
-	if p.PublicChannels != nil {
-		settings["public_channels"] = p.PublicChannels
-	}
-	if p.Autocomplete != nil {
-		settings["autocomplete"] = p.Autocomplete
-	}
-	if p.Directory != nil {
-		settings["directory"] = p.Directory
-	}
-	if p.Wake != nil && len(p.Wake.Targets) > 0 {
-		settings["wake"] = map[string]any{"targets": p.Wake.Targets}
-	}
-	if len(settings) > 0 {
-		raw, err := json.Marshal(settings)
-		if err != nil {
-			return nil, err
-		}
-		out.ServiceSettings = &structpb.Struct{}
-		if err := out.ServiceSettings.UnmarshalJSON(raw); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return append(out, p.Rules...)
 }
 
 // entry is one element of a list section, with the id its place gives it.
@@ -161,8 +117,8 @@ type draftSections struct {
 	named                         map[string][]string // by capability
 }
 
-func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*policyv1.ValidationIssue) {
-	var issues []*policyv1.ValidationIssue
+func (p *Policy) readDraftRules(rules []Rule) (*draftSections, []ValidationIssue) {
+	var issues []ValidationIssue
 	out := &draftSections{named: map[string][]string{}}
 	channels, handles := map[string]*ChannelRule{}, map[string]*HandleRule{}
 	var channelOrder, handleOrder []string
@@ -177,24 +133,24 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 	seen := map[string]bool{}
 	for i, r := range rules {
 		where := fmt.Sprintf("rules[%d]", i)
-		id := r.GetId()
+		id := r.ID
 		if id != "" && seen[id] {
 			issues = append(issues, issue("invalid_id", where+".id", "the id %q is used twice", id))
 			continue
 		}
 		seen[id] = true
-		if len(r.GetGrants()) == 0 {
+		if len(r.Capabilities) == 0 {
 			issues = append(issues, issue("unknown_permission", where+".grants", "a rule needs grants"))
 			continue
 		}
 		section, mixed := "", false
-		for j, g := range r.GetGrants() {
-			c := FindCapability(g.GetPermission())
+		for j, g := range r.Capabilities {
+			c := FindCapability(g.Permission)
 			s := keyRules
 			if c != nil && c.section != "" {
 				s = c.section
 			}
-			if _, scoped := g.GetScope()[ScopeChannel]; scoped && c != nil && c.Name == CapChannelRead {
+			if _, scoped := g.Scope[ScopeChannel]; scoped && c != nil && c.Name == CapChannelRead {
 				s = sectionChannels
 			}
 			if j > 0 && s != section {
@@ -204,7 +160,7 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 			if c == nil || s == keyRules {
 				continue // checked with the document
 			}
-			for key, value := range g.GetScope() {
+			for key, value := range g.Scope {
 				if key != c.ScopeKey {
 					issues = append(issues, issue("unknown_scope_key", where, "%s has no scope key %q", c.Name, key))
 				} else if value == "" {
@@ -216,23 +172,23 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 			issues = append(issues, issue("mixed_sections", where, "put access to channels, handles, direct messages, wake and prompts in rules of their own"))
 			continue
 		}
-		who := slices.Clone(r.GetPrincipals())
+		who := slices.Clone(r.Principals)
 		if len(who) == 0 && !strings.HasPrefix(id, sectionChannels+"/") && !strings.HasPrefix(id, sectionHandles+"/") {
 			issues = append(issues, issue("empty_principals", where+".principals", "a rule needs principals"))
 		}
-		if section != keyRules && r.GetDescription() != "" {
+		if section != keyRules && r.Description != "" {
 			issues = append(issues, warning("description_dropped", where+".description", "rules for %s have no description", section))
 		}
 		switch section {
 		case sectionChannels:
-			for j, g := range r.GetGrants() {
-				_, _, action, _ := splitPermission(FindCapability(g.GetPermission()).Name)
-				pattern := g.GetScope()[ScopeChannel]
+			for j, g := range r.Capabilities {
+				_, _, action, _ := splitPermission(FindCapability(g.Permission).Name)
+				pattern := g.Scope[ScopeChannel]
 				if pattern == "" {
 					pattern = "*"
 				}
 				key := strings.TrimSuffix(id, "/"+action)
-				if place := sectionChannels + "/" + pattern; len(r.GetGrants()) != 1 || key == id || (key != place && !strings.HasPrefix(key, place+"#")) {
+				if place := sectionChannels + "/" + pattern; len(r.Capabilities) != 1 || key == id || (key != place && !strings.HasPrefix(key, place+"#")) {
 					if strings.HasPrefix(id, sectionChannels+"/") {
 						issues = append(issues, issue("invalid_id", where+".id", "the id %q belongs to another channel or action; leave it out for a new rule", id))
 						continue
@@ -253,13 +209,13 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 				}
 			}
 		case sectionHandles:
-			for _, g := range r.GetGrants() {
-				pattern := g.GetScope()[ScopeHandle]
+			for _, g := range r.Capabilities {
+				pattern := g.Scope[ScopeHandle]
 				if pattern == "" {
 					pattern = "*"
 				}
 				key := strings.TrimSuffix(id, "/claim")
-				if place := sectionHandles + "/" + pattern; len(r.GetGrants()) != 1 || key == id || (key != place && !strings.HasPrefix(key, place+"#")) {
+				if place := sectionHandles + "/" + pattern; len(r.Capabilities) != 1 || key == id || (key != place && !strings.HasPrefix(key, place+"#")) {
 					if strings.HasPrefix(id, sectionHandles+"/") {
 						issues = append(issues, issue("invalid_id", where+".id", "the id %q belongs to another handle; leave it out for a new rule", id))
 						continue
@@ -273,8 +229,8 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 			}
 		case sectionDMs:
 			rule := DMRule{From: who}
-			for _, g := range r.GetGrants() {
-				to := g.GetScope()[ScopeTo]
+			for _, g := range r.Capabilities {
+				to := g.Scope[ScopeTo]
 				if to == "" {
 					to = "*"
 				}
@@ -282,8 +238,8 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 			}
 			out.dms = append(out.dms, entry{id, rule})
 		case sectionWake, sectionPrompts:
-			for _, g := range r.GetGrants() {
-				name := FindCapability(g.GetPermission()).Name
+			for _, g := range r.Capabilities {
+				name := FindCapability(g.Permission).Name
 				for _, w := range who {
 					if !slices.Contains(out.named[name], w) {
 						out.named[name] = append(out.named[name], w)
@@ -293,14 +249,11 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 		default:
 			if id == "" {
 				id = fmt.Sprintf("rule-%d", i+1)
-				for n := i + 2; slices.ContainsFunc(rules, func(r *policyv1.Rule) bool { return r.GetId() == id }); n++ {
+				for n := i + 2; slices.ContainsFunc(rules, func(r Rule) bool { return r.ID == id }); n++ {
 					id = fmt.Sprintf("rule-%d", n)
 				}
 			}
-			rule := Rule{ID: id, Description: r.GetDescription(), Principals: who}
-			for _, g := range r.GetGrants() {
-				rule.Capabilities = append(rule.Capabilities, Grant{Permission: g.GetPermission(), Scope: g.GetScope()})
-			}
+			rule := Rule{ID: id, Description: r.Description, Principals: who, Capabilities: r.Capabilities}
 			out.rules = append(out.rules, entry{id, rule})
 		}
 	}
@@ -317,11 +270,25 @@ func (p *Policy) readDraftRules(rules []*policyv1.Rule) (*draftSections, []*poli
 	return out, issues
 }
 
-// ApplyShared writes a structured draft into the document raw, whose parsed
+// structured is what a structured draft may change in a document.
+type structured struct {
+	rules  []Rule
+	groups []draftGroup
+	tests  []AssertionTest
+	// bundles is set when the draft assigns shared bundles.
+	bundles bool
+}
+
+type draftGroup struct {
+	name    string
+	members []string
+}
+
+// applyDraft writes a structured draft into the document raw, whose parsed
 // form is p. Keys that the structured form doesn't model stay as they are, and
 // so do comments on groups and rules that are still there. It returns how many
 // comments are lost.
-func (p *Policy) ApplyShared(raw []byte, draft *policyv1.Policy) ([]byte, uint32, []*policyv1.ValidationIssue, error) {
+func (p *Policy) applyDraft(raw []byte, draft structured) ([]byte, uint32, []ValidationIssue, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = []byte("{}")
 	}
@@ -333,18 +300,18 @@ func (p *Policy) ApplyShared(raw []byte, draft *policyv1.Policy) ([]byte, uint32
 	if !ok {
 		return nil, 0, nil, fmt.Errorf("parse policy: expected JSON object")
 	}
-	sections, issues := p.readDraftRules(draft.GetRules())
-	if len(draft.GetBundleAssignments()) > 0 {
+	sections, issues := p.readDraftRules(draft.rules)
+	if draft.bundles {
 		issues = append(issues, issue("unknown_bundle", "bundle_assignments", "Sharkfin does not support shared bundles"))
 	}
-	groups := make([]entry, 0, len(draft.GetGroups()))
+	groups := make([]entry, 0, len(draft.groups))
 	byName := map[string]bool{}
-	for i, g := range draft.GetGroups() {
-		if g.GetName() == "" || byName[g.GetName()] {
+	for i, g := range draft.groups {
+		if g.name == "" || byName[g.name] {
 			issues = append(issues, issue("invalid_id", fmt.Sprintf("groups[%d].name", i), "a group needs a name of its own"))
 		}
-		byName[g.GetName()] = true
-		groups = append(groups, entry{g.GetName(), nonNil(g.GetMembers())})
+		byName[g.name] = true
+		groups = append(groups, entry{g.name, nonNil(g.members)})
 	}
 	if HasErrors(issues) {
 		return nil, 0, issues, nil
@@ -363,9 +330,9 @@ func (p *Policy) ApplyShared(raw []byte, draft *policyv1.Policy) ([]byte, uint32
 	editList(root, sectionHandles, p.handleRuleIDs(), toAny(p.Handles), sections.handles)
 	editList(root, sectionDMs, ids(len(p.DMs), func(i int) string { return fmt.Sprintf("%s/%d", sectionDMs, i) }), toAny(p.DMs), sections.dms)
 	editList(root, keyRules, ids(len(p.Rules), func(i int) string { return p.Rules[i].ID }), toAny(p.Rules), sections.rules)
-	tests := make([]entry, 0, len(draft.GetTests()))
-	for _, t := range draft.GetTests() {
-		tests = append(tests, entry{t.GetName(), AssertionTest{Name: t.GetName(), Principal: t.GetPrincipal(), Resource: t.GetResource(), Allow: t.GetAllow(), Deny: t.GetDeny()}})
+	tests := make([]entry, 0, len(draft.tests))
+	for _, t := range draft.tests {
+		tests = append(tests, entry{t.Name, t})
 	}
 	editList(root, keyTests, ids(len(p.Tests), func(i int) string { return p.Tests[i].Name }), toAny(p.Tests), tests)
 	for capability, key := range map[string][2]string{
