@@ -123,6 +123,12 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	live := h.hub.trackLive(r, h.store, "notifications", localIdentity.Username, localIdentity.ID)
+	defer live.release()
+	if !live.admit(w) {
+		return
+	}
+
 	sinceID, hasSince := parseSinceID(r)
 	pingInterval, pongTimeout := parseNotifKeepalive(r)
 	delay := parseNotifDelay(r)
@@ -163,6 +169,16 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	identityID := localIdentity.ID
 	untrackWatcher := h.hub.TrackWatcher(username)
 	defer untrackWatcher()
+	live.onCut(func() {
+		_ = conn.Close()
+		untrackWatcher()
+	})
+	write := func(msgType int, data []byte) error {
+		return live.send(func() error {
+			conn.SetWriteDeadline(time.Now().Add(pingInterval))
+			return conn.WriteMessage(msgType, data)
+		})
+	}
 
 	log.Info("notifications: connect", "user", username, "surface", surface, "level", levelOverride, "since", sinceID, "ping_interval", pingInterval, "pong_timeout", pongTimeout)
 	defer func() {
@@ -235,8 +251,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			log.Warn("notifications: marshal notification failed", "user", username, "id", n.ID, "err", err)
 			return true
 		}
-		conn.SetWriteDeadline(time.Now().Add(pingInterval))
-		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		if err := write(websocket.TextMessage, data); err != nil {
 			return false
 		}
 		if n.ID > lastSentID {
@@ -275,8 +290,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			log.Warn("notifications: marshal dismiss failed", "user", username, "channel", channelName, "err", err)
 			return true
 		}
-		conn.SetWriteDeadline(time.Now().Add(pingInterval))
-		if err := conn.WriteMessage(websocket.TextMessage, dFrame); err != nil {
+		if err := write(websocket.TextMessage, dFrame); err != nil {
 			return false
 		}
 		lastDismissed[key] = upTo
@@ -289,8 +303,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			h: h, caller: caller, identityID: identityID,
 			paused: func() bool { return effectiveMode() == domain.NotifyModeNone },
 			write: func(data []byte) error {
-				conn.SetWriteDeadline(time.Now().Add(pingInterval))
-				return conn.WriteMessage(websocket.TextMessage, data)
+				return write(websocket.TextMessage, data)
 			},
 		}
 		if err := reactions.start(r); err != nil {
@@ -457,14 +470,12 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			}
 
 		case <-jsonPongCh:
-			conn.SetWriteDeadline(time.Now().Add(pingInterval))
-			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"pong"}`)); err != nil {
+			if err := write(websocket.TextMessage, []byte(`{"type":"pong"}`)); err != nil {
 				return
 			}
 
 		case <-ticker.C:
-			conn.SetWriteDeadline(time.Now().Add(pingInterval))
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			if err := write(websocket.PingMessage, nil); err != nil {
 				return
 			}
 

@@ -268,6 +268,8 @@ type SessionStore interface {
 	RevokeSession(tokenHash string) error
 	RevokeSessionsForIdentity(identityID string) error
 	PruneExpiredSessions(now time.Time) error
+	// CredentialStates returns the state of each ref, in the same order.
+	CredentialStates(ctx context.Context, refs []CredentialRef) ([]CredentialState, error)
 	// ListSessionGroups returns the groups of every session and key active at
 	// now, by identity ID.
 	ListSessionGroups(now time.Time) (map[string][]string, error)

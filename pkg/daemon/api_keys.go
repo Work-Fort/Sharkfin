@@ -283,5 +283,6 @@ func (h *RESTHandler) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "revoke api key failed", http.StatusInternalServerError)
 		return
 	}
+	h.hub.cutToken(key.TokenHash)
 	w.WriteHeader(http.StatusNoContent)
 }

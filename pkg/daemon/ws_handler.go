@@ -94,6 +94,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	notificationsOnly := r.URL.Query().Get("notifications_only") == "true"
 
+	live := h.hub.trackLive(r, h.store, "ws", localIdentity.Username, localIdentity.ID)
+	defer live.release()
+	if !live.admit(w) {
+		return
+	}
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -112,6 +118,10 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }}
 	h.hub.Register(client)
+	live.onCut(func() {
+		_ = conn.Close()
+		h.hub.detach(client)
+	})
 	log.Info("ws: connect", "user", username, "notifications_only", notificationsOnly, "clients", h.hub.ClientCount())
 
 	defer func() {
@@ -131,6 +141,12 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Write pump goroutine — sends outbound messages and pings
 	sendCh := client.send
+	write := func(msgType int, data []byte) error {
+		return live.send(func() error {
+			conn.SetWriteDeadline(time.Now().Add(pingInterval))
+			return conn.WriteMessage(msgType, data)
+		})
+	}
 	writeDone := make(chan struct{})
 	go func() {
 		defer close(writeDone)
@@ -138,17 +154,17 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer ticker.Stop()
 		for {
 			select {
+			case <-live.done:
+				return
 			case msg, ok := <-sendCh:
 				if !ok {
 					return
 				}
-				conn.SetWriteDeadline(time.Now().Add(pingInterval))
-				if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+				if err := write(websocket.TextMessage, msg); err != nil {
 					return
 				}
 			case <-ticker.C:
-				conn.SetWriteDeadline(time.Now().Add(pingInterval))
-				if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				if err := write(websocket.PingMessage, nil); err != nil {
 					return
 				}
 			}
@@ -159,6 +175,9 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
+			return
+		}
+		if !live.valid() {
 			return
 		}
 

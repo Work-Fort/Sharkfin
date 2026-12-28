@@ -153,7 +153,7 @@ func (p *pushNotifier) handleMessage(msg domain.MessageEvent) {
 				ident = nil
 				continue
 			}
-			if ident.Username != msg.From {
+			if ident.Username != msg.From && !ident.IsDeactivated() {
 				mode := storedNotifyMode(p.store, ident.Username, ident.ID, domain.NotifySurfaceMobile)
 				n, _ = classifyNotificationForMode(p.store, msg, ident.Username, ident.ID, mode, false)
 			}
@@ -226,6 +226,12 @@ func (p *pushNotifier) deliver(key pushKey, high bool) {
 		reg, err := p.store.GetPushTarget(key.identityID, key.registrationID, time.Now())
 		if errors.Is(err, domain.ErrPushRegistrationNotFound) {
 			return
+		}
+		if err == nil {
+			var ident *domain.Identity
+			if ident, err = p.store.GetIdentityByID(key.identityID); err == nil && ident.IsDeactivated() {
+				return
+			}
 		}
 		if err == nil {
 			err = p.send(*reg, wake)
