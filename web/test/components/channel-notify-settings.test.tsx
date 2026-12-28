@@ -138,6 +138,35 @@ describe('channel notification settings', () => {
     expect(rowNames(el)).toEqual(['lounge-design']);
   });
 
+  it('keeps a changed channel listed until the filters change', async () => {
+    const el = await open();
+    await filterLevel(el, 'all');
+    const before = row(el, 'lounge');
+    fire(levelControl(el, 'lounge'), 'void-change', { value: 'mentions' });
+    await flushPromises();
+    expect(stored('lounge').notifyLevel).toBe('mentions');
+    expect(rowNames(el)).toEqual(['lounge', 'lounge-design']);
+    expect(row(el, 'lounge')).toBe(before);
+    expect(valueOf(levelControl(el, 'lounge'))).toBe('mentions');
+    // A bulk change covers what is listed and has another level: here only lounge-design.
+    expect(applyButton(el).textContent).toBe('Change 1');
+    await chooseBulk(el, 'none');
+    expect(applyButton(el).textContent).toBe('Change 2');
+
+    await search(el, 'lounge');
+    expect(rowNames(el)).toEqual(['lounge-design']);
+
+    await search(el, '');
+    await filterLevel(el, 'critical');
+    fire(criticalSwitch(el, 'lounge'), 'void-change', { checked: false });
+    await flushPromises();
+    expect(rowNames(el)).toEqual(['lounge']);
+    await filterLevel(el, 'mentions');
+    expect(rowNames(el)).toEqual(['lounge', 'random']);
+    await filterLevel(el, 'critical');
+    expect(rowNames(el)).toEqual([]);
+  });
+
   it('saves a level and the critical flag at once, in the same row', async () => {
     const el = await open();
     const before = row(el, 'random');

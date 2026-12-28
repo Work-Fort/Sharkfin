@@ -2077,6 +2077,50 @@ body,
   padding-inline-end: calc(1.5rem + var(--void-space-2));
 }
 
+/* The dialog is centered, so it would move with every change of its content's height: it has a fixed one. */
+.sf-settings-dialog::part(surface) {
+  block-size: min(44rem, calc(100dvh - 2 * var(--void-space-4)));
+  max-block-size: none;
+}
+
+/* The tab row and the buttons stay in place, and the open tab scrolls between them. On a very low screen
+   Voidable scrolls the whole dialog instead. */
+@media (height > 20rem) {
+  .sf-settings-dialog > void-dialog-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding-block-end: 0;
+    overflow: hidden;
+  }
+
+  .sf-settings-dialog > void-dialog-body > void-tabs {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .sf-settings-dialog > void-dialog-body > void-tabs > void-tabs-list {
+    flex: none;
+  }
+
+  /* As wide as the dialog, so that its scrollbar is at the edge and focus rings are not cut off. */
+  .sf-settings-dialog > void-dialog-body > void-tabs > void-tabs-content[active] {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    margin-inline: calc(-1 * var(--void-container-padding));
+    padding-inline: var(--void-container-padding);
+    padding-block-end: var(--void-space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+  }
+
+  .sf-settings-dialog > void-dialog-body > void-tabs > void-tabs-content[active]:focus-visible {
+    outline-offset: calc(-1 * var(--void-focus-ring-width));
+  }
+}
+
 .sf-settings__desc {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
@@ -2220,12 +2264,20 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--void-space-sm);
-  max-height: 22rem;
-  overflow-y: auto;
 }
 
-.sf-channel-notify__row {
-  flex-shrink: 0;
+/* After the list and stuck to the bottom of the tab: in view, without moving the rows. It covers the tab's
+   own padding too, where the rows would show below it. */
+.sf-channel-notify__messages {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--void-space-3));
+  margin-block-end: calc(-1 * var(--void-space-3));
+  padding-block-end: var(--void-space-3);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  background: var(--void-float-surface);
 }
 
 .sf-channel-notify__name {
