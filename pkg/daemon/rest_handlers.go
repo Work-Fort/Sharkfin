@@ -112,8 +112,12 @@ func (h *RESTHandler) SetTeams(dir *teams.Directory) {
 }
 
 // SetSessions configures the session manager for session exchange endpoints.
+// From then on, signing out of a session also ends its open connections.
 func (h *RESTHandler) SetSessions(sessions *auth.SessionManager) {
 	h.sessions = sessions
+	if sessions != nil {
+		sessions.SetOnRevoke(h.hub.cutToken)
+	}
 }
 
 // SetBootstrapSuperAdmins configures the bootstrap super_admin allowlist.
@@ -1515,6 +1519,7 @@ func (h *RESTHandler) handleAdminRevokeUserSessions(w http.ResponseWriter, r *ht
 		http.Error(w, "revoke sessions failed", http.StatusInternalServerError)
 		return
 	}
+	h.hub.cutSessions(target)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1563,6 +1568,7 @@ func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r
 		http.Error(w, err.Error(), status)
 		return
 	}
+	// Deactivating also revokes the sessions and removes the push registrations.
 	updated, err := h.store.SetIdentityDeactivated(targetUsername, deactivate)
 	if err != nil {
 		log.Error("rest: set identity deactivated", "user", targetUsername, "deactivated", deactivate, "err", err)
@@ -1570,6 +1576,7 @@ func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r
 		return
 	}
 	if deactivate && h.hub != nil {
+		h.hub.cutIdentity(updated)
 		h.hub.BroadcastPresence(targetUsername, false, "")
 	}
 	resp := &sharkfinv1.ChatIdentityActivation{Username: updated.Username, Deactivated: updated.IsDeactivated()}

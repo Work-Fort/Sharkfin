@@ -28,6 +28,7 @@ type SessionManager struct {
 	store    domain.Store
 	ttl      time.Duration
 	external ExternalSubjects
+	onRevoke func(tokenHash string)
 }
 
 // NewSessionManager creates a SessionManager backed by store with the given TTL.
@@ -41,6 +42,10 @@ func NewSessionManager(store domain.Store, ttl time.Duration) *SessionManager {
 // SetExternalSubjects tells the manager whose sessions belong to callers of
 // additional OIDC issuers.
 func (m *SessionManager) SetExternalSubjects(e ExternalSubjects) { m.external = e }
+
+// SetOnRevoke sets what to call after Revoke revoked a token, however the
+// caller signed out.
+func (m *SessionManager) SetOnRevoke(f func(tokenHash string)) { m.onRevoke = f }
 
 // TTL returns the configured session lifetime, honoring any valid DB override.
 func (m *SessionManager) TTL() time.Duration {
@@ -223,5 +228,12 @@ func (m *SessionManager) Revoke(rawToken string) error {
 	if m == nil || m.store == nil || rawToken == "" {
 		return nil
 	}
-	return m.store.RevokeSession(HashToken(rawToken))
+	hash := HashToken(rawToken)
+	if err := m.store.RevokeSession(hash); err != nil {
+		return err
+	}
+	if m.onRevoke != nil {
+		m.onRevoke(hash)
+	}
+	return nil
 }

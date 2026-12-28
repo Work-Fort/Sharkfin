@@ -2,6 +2,7 @@
 package postgres
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -95,6 +96,44 @@ func (s *Store) revokeWithPush(what, revoke, unregister, arg string) error {
 		return fmt.Errorf("revoke %s: %w", what, err)
 	}
 	return nil
+}
+
+// CredentialStates returns the state of each ref, in the same order, with one
+// query however many there are.
+func (s *Store) CredentialStates(ctx context.Context, refs []domain.CredentialRef) ([]domain.CredentialState, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(refs)
+	if err != nil {
+		return nil, fmt.Errorf("marshal credential refs: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT r.n - 1, i.id IS NOT NULL AND i.deactivated_at IS NULL, s.token_hash IS NOT NULL AND s.revoked_at IS NULL, s.expires_at
+		 FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY r(value, n)
+		 LEFT JOIN identities i ON i.id = r.value ->> 'i'
+		 LEFT JOIN sessions s ON s.token_hash = r.value ->> 't'`,
+		string(raw),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("credential states: %w", err)
+	}
+	defer rows.Close()
+	out := make([]domain.CredentialState, len(refs))
+	for rows.Next() {
+		var n int
+		var st domain.CredentialState
+		var expires sql.NullTime
+		if err := rows.Scan(&n, &st.IdentityActive, &st.TokenActive, &expires); err != nil {
+			return nil, fmt.Errorf("scan credential state: %w", err)
+		}
+		st.ExpiresAt = expires.Time
+		out[n] = st
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("credential states: %w", err)
+	}
+	return out, nil
 }
 
 // PruneExpiredSessions deletes expired or revoked sessions older than now.

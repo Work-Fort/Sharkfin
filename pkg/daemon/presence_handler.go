@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gorilla/websocket"
 
 	auth "github.com/Work-Fort/sharkfin/pkg/auth"
@@ -27,7 +28,15 @@ type PresenceHandler struct {
 
 type presenceConn struct {
 	conn *websocket.Conn
-	mu   sync.Mutex // serializes writes
+	live *liveConn
+}
+
+// write sends one frame, unless the connection's login has ended.
+func (pc *presenceConn) write(msgType int, data []byte, timeout time.Duration) error {
+	return pc.live.send(func() error {
+		pc.conn.SetWriteDeadline(time.Now().Add(timeout))
+		return pc.conn.WriteMessage(msgType, data)
+	})
 }
 
 func NewPresenceHandler(pongTimeout time.Duration) *PresenceHandler {
@@ -71,10 +80,7 @@ func (h *PresenceHandler) SendNotification(username string, data []byte) error {
 	if !ok {
 		return nil
 	}
-	pc.mu.Lock()
-	defer pc.mu.Unlock()
-	pc.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return pc.conn.WriteMessage(websocket.TextMessage, data)
+	return pc.write(websocket.TextMessage, data, 10*time.Second)
 }
 
 func (h *PresenceHandler) IsOnline(username string) bool {
@@ -87,6 +93,24 @@ func (h *PresenceHandler) IsOnline(username string) bool {
 	return ok
 }
 
+// storedIdentity returns the identity that caller signs in as, or nil if it has
+// none yet. The provider may have renamed it since.
+func storedIdentity(store domain.Store, caller auth.Identity) (*domain.Identity, error) {
+	if ident, err := store.GetIdentityByUsername(caller.Username); err == nil {
+		return ident, nil
+	}
+	all, err := store.ListIdentities()
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if all[i].AuthID == caller.ID {
+			return &all[i], nil
+		}
+	}
+	return nil, nil
+}
+
 func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	identity, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
@@ -94,11 +118,27 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	identityID := ""
 	if h.store != nil {
 		if err := auth.CheckSignIn(h.store, identity, h.policy, h.bootstrap); err != nil {
 			auth.WriteSignInError(w, err)
 			return
 		}
+		stored, err := storedIdentity(h.store, identity)
+		if err != nil {
+			log.Error("presence: look up identity", "user", identity.Username, "err", err)
+			http.Error(w, "identity lookup failed", http.StatusInternalServerError)
+			return
+		}
+		if stored != nil {
+			identityID = stored.ID
+		}
+	}
+
+	live := h.hub.trackLive(r, h.store, "presence", identity.Username, identityID)
+	defer live.release()
+	if !live.admit(w) {
+		return
 	}
 
 	rc := http.NewResponseController(w)
@@ -112,7 +152,7 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	username := identity.Username
-	pc := &presenceConn{conn: conn}
+	pc := &presenceConn{conn: conn, live: live}
 
 	h.mu.Lock()
 	h.conns[username] = pc
@@ -121,7 +161,7 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.hub != nil {
 		untrack = h.hub.TrackPresence(username)
 	}
-	defer func() {
+	leave := func() {
 		h.mu.Lock()
 		if h.conns[username] == pc {
 			delete(h.conns, username)
@@ -130,7 +170,12 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if untrack != nil {
 			untrack()
 		}
-	}()
+	}
+	defer leave()
+	live.onCut(func() {
+		_ = conn.Close()
+		leave()
+	})
 
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
@@ -157,11 +202,7 @@ func (h *PresenceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-ticker.C:
-			pc.mu.Lock()
-			pc.conn.SetWriteDeadline(time.Now().Add(pingInterval))
-			err := pc.conn.WriteMessage(websocket.PingMessage, nil)
-			pc.mu.Unlock()
-			if err != nil {
+			if err := pc.write(websocket.PingMessage, nil, pingInterval); err != nil {
 				return
 			}
 		case <-readDone:

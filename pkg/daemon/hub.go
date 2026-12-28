@@ -47,6 +47,8 @@ type Hub struct {
 
 	metrics *Metrics
 	closed  atomic.Bool
+
+	live liveConns
 }
 
 // WSClient represents a connected WebSocket client.
@@ -106,8 +108,12 @@ func (h *Hub) recordMessage(transport string) {
 	m.RecordMessage(transport)
 }
 
-// Close marks the hub as shut down for health checks.
-func (h *Hub) Close() { h.closed.Store(true) }
+// Close marks the hub as shut down for health checks and stops checking idle
+// connections.
+func (h *Hub) Close() {
+	h.closed.Store(true)
+	h.live.close()
+}
 
 // Closed reports whether the hub was shut down.
 func (h *Hub) Closed() bool { return h.closed.Load() }
@@ -182,6 +188,22 @@ func (h *Hub) Unregister(client *WSClient) bool {
 	}
 	h.lastSeen[client.username] = time.Now()
 	return false
+}
+
+// detach stops delivery to a client whose connection was cut. Its handler may
+// still be answering a request, so send stays open; Unregister does the rest.
+func (h *Hub) detach(client *WSClient) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	conns := h.clients[client.username]
+	if _, ok := conns[client]; !ok {
+		return
+	}
+	delete(conns, client)
+	if len(conns) == 0 {
+		delete(h.clients, client.username)
+		h.disconnectedLocked(client.username)
+	}
 }
 
 // SetState sets the presence state for a user, clearing any work item. Kept

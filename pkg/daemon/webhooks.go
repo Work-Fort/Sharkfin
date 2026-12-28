@@ -96,7 +96,8 @@ func (hc *webhookHTTPClient) firePerIdentityWebhook(hook domain.IdentityWebhook,
 }
 
 // computeRecipients returns the list of users who should be notified:
-// mentioned users + DM members + service channel members, minus the sender.
+// mentioned users + DM members + service channel members, minus the sender and
+// deactivated identities.
 // channelID must already be resolved by the caller to avoid a redundant lookup.
 func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.Store) []string {
 	seen := make(map[string]bool)
@@ -142,7 +143,10 @@ func computeRecipients(msg domain.MessageEvent, channelID int64, store domain.St
 		}
 	}
 
-	return recipients
+	return slices.DeleteFunc(recipients, func(name string) bool {
+		ident, err := store.GetIdentityByUsername(name)
+		return err == nil && ident.IsDeactivated()
+	})
 }
 
 // WebhookSubscriber listens for message and answer events and fires webhooks.
@@ -317,6 +321,9 @@ func (ws *WebhookSubscriber) fire(hook domain.IdentityWebhook, bodies *webhookBo
 	}
 	if owner.External || ws.external.Has(owner.AuthID) {
 		log.Warn("webhook: skipped, owner is external", "webhook_id", hook.ID, "identity_id", hook.IdentityID, "username", owner.Username)
+		return
+	}
+	if owner.IsDeactivated() {
 		return
 	}
 	body, err := bodies.forFormat(hook.Format)

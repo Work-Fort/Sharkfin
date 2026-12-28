@@ -4,8 +4,10 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,6 +98,12 @@ func (h *RESTHandler) handleWakeEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	live := h.hub.trackLive(r, h.store, "wake", identity.Username, identity.ID)
+	defer live.release()
+	if !live.admit(w) {
+		return
+	}
+
 	// Subscribe before the headers go out so that no message sent after the
 	// client saw ": connected" can be missed.
 	sub := h.bus.Subscribe(domain.EventMessageNew)
@@ -104,17 +112,22 @@ func (h *RESTHandler) handleWakeEvents(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
+	live.onCut(func() { _ = rc.SetWriteDeadline(time.Unix(1, 0)) }) // ends a blocked write
+	send := func(frames string) error {
+		return live.send(func() error {
+			if _, err := io.WriteString(w, frames); err != nil {
+				return err
+			}
+			return rc.Flush()
+		})
+	}
 
 	hdr := w.Header()
 	hdr.Set("Content-Type", "text/event-stream")
 	hdr.Set("Cache-Control", "no-cache")
 	hdr.Set("Connection", "keep-alive")
 	hdr.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
-		return
-	}
-	if err := rc.Flush(); err != nil {
+	if err := send(": connected\n\n"); err != nil {
 		return
 	}
 
@@ -126,14 +139,13 @@ func (h *RESTHandler) handleWakeEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-h.wake.done:
 			return
+		case <-live.done:
+			return
 		case <-ticker.C:
 			if !h.canSubscribeWake(caller, identity) {
 				return
 			}
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
-				return
-			}
-			if err := rc.Flush(); err != nil {
+			if err := send(": keepalive\n\n"); err != nil {
 				return
 			}
 		case ev, ok := <-sub.Events():
@@ -153,17 +165,16 @@ func (h *RESTHandler) handleWakeEvents(w http.ResponseWriter, r *http.Request) {
 			if len(events) == 0 {
 				continue
 			}
+			var frames strings.Builder
 			for _, we := range events {
 				data, err := json.Marshal(we)
 				if err != nil {
 					log.Error("wake: marshal event", "err", err)
 					continue
 				}
-				if _, err := fmt.Fprintf(w, "id: %d:%s\nevent: %s\ndata: %s\n\n", we.MessageID, we.Target, we.Event, data); err != nil {
-					return
-				}
+				fmt.Fprintf(&frames, "id: %d:%s\nevent: %s\ndata: %s\n\n", we.MessageID, we.Target, we.Event, data)
 			}
-			if err := rc.Flush(); err != nil {
+			if err := send(frames.String()); err != nil {
 				return
 			}
 		}
