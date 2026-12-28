@@ -2266,10 +2266,13 @@ body,
   gap: var(--void-space-sm);
 }
 
-/* After the list and stuck to the bottom of the tab: in view, without moving the rows. */
+/* After the list and stuck to the bottom of the tab: in view, without moving the rows. It covers the tab's
+   own padding too, where the rows would show below it. */
 .sf-channel-notify__messages {
   position: sticky;
-  inset-block-end: 0;
+  inset-block-end: calc(-1 * var(--void-space-3));
+  margin-block-end: calc(-1 * var(--void-space-3));
+  padding-block-end: var(--void-space-3);
   z-index: 1;
   display: flex;
   flex-direction: column;
