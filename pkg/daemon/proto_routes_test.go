@@ -309,7 +309,7 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 			return true
 		})
 		name := string(call.request.ProtoReflect().Descriptor().Name())
-		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
+		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"] || used["decodeStorageRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
 	}
 }
 
