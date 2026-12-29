@@ -5,12 +5,15 @@ import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
 import type { CustomMediaStore } from '../stores/custom-media';
+import { ApiKeysSettings } from './api-keys-settings';
 import { ChannelNotifySettings } from './channel-notify-settings';
 import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
 import { MentionGroupsSettings } from './mention-groups-settings';
 import { PolicyActivation } from './policy-activation';
 import { RoleHandlesSettings } from './role-handles-settings';
+import { ConfirmDialog, type Confirmation } from './settings-parts';
+import { changeFailure } from '../lib/mention-names';
 import { voidEvents } from '../lib/void-events';
 import type { NotifyChange } from '../stores/channels';
 
@@ -49,7 +52,7 @@ interface AdminIdentityInfo {
 /** The tabs everyone has; the others are for administrators, and Emojis for who manages those. */
 const EVERYONES_TABS = new Set<string>(['preferences', 'notifications', 'groups', 'handles']);
 /** The tabs where each change is saved at once. */
-const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis']);
+const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis', 'keys']);
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -245,6 +248,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [assignedRoles, setAssignedRoles] = createSignal<Record<string, string>>({});
   const [roleBusy, setRoleBusy] = createSignal<ReadonlySet<string>>(new Set<string>());
 
+  /** Who was signed out since the last load. */
+  const [signedOut, setSignedOut] = createSignal<ReadonlySet<string>>(new Set<string>());
+  const [usersAsked, setUsersAsked] = createSignal<Confirmation | null>(null);
+
   const roleOf = (ident: AdminIdentityInfo) => assignedRoles()[ident.username] ?? ident.role;
 
   const filteredIdentities = createMemo(() => {
@@ -380,6 +387,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       const data = (await res.json()) as { identities?: AdminIdentityInfo[] };
       setIdentities(Array.isArray(data.identities) ? data.identities : []);
       setAssignedRoles({});
+      setSignedOut(new Set<string>());
     } catch (err) {
       setUsersError(err instanceof Error ? err.message : 'Failed to load users.');
     } finally {
@@ -434,6 +442,26 @@ export function SettingsDialog(props: SettingsDialogProps) {
     } finally {
       setUsersBusyName('');
     }
+  }
+
+  function askRevokeSessions({ username: name }: AdminIdentityInfo) {
+    const own = name === props.currentUsername;
+    setUsersAsked({
+      title: own ? 'Revoke your own sessions?' : `Revoke the sessions of ${name}?`,
+      text: own
+        ? "You are signed out on all your devices, this one too, and all your API keys stop working for good."
+        : `${name} is signed out on all devices, and all their API keys stop working for good. They can sign in again; to prevent that, deactivate the account.`,
+      action: 'Revoke sessions',
+      run: async () => {
+        setSignedOut((prev) => new Set([...prev].filter((n) => n !== name)));
+        try {
+          await getClient().revokeUserSessions(name);
+        } catch (err) {
+          throw new Error(changeFailure(err, 'The sessions could not be revoked.'));
+        }
+        setSignedOut((prev) => new Set(prev).add(name));
+      },
+    });
   }
 
   async function handleRoleChange(
@@ -763,6 +791,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <void-tabs-trigger value="groups">Groups</void-tabs-trigger>
             <void-tabs-trigger value="handles">Handles</void-tabs-trigger>
             <Show when={canAdminister()}>
+              <void-tabs-trigger value="keys">API Keys</void-tabs-trigger>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
               <void-tabs-trigger value="users">Users</void-tabs-trigger>
@@ -873,6 +902,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
           </void-tabs-content>
 
           <Show when={canAdminister()}>
+            <void-tabs-content value="keys">
+              <Show when={props.open && activeTab() === 'keys' && props.currentUsername}>
+                {(name) => <ApiKeysSettings currentUsername={name()} />}
+              </Show>
+            </void-tabs-content>
+
             <void-tabs-content value="general">
               <void-stack gap="inside">
                 <Show when={error()}>
@@ -1278,10 +1313,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
                               ? 'Reactivate'
                               : 'Deactivate'}
                         </void-button>
+                        <void-button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Revoke sessions of ${ident.username}`}
+                          ref={voidEvents('void-button', { 'void-click': () => askRevokeSessions(ident) })}
+                        >
+                          Revoke sessions
+                        </void-button>
+                        <span class="sf-users__result" role="status">
+                          {signedOut().has(ident.username) ? `Revoked all sessions and API keys of ${ident.username}.` : ''}
+                        </span>
                       </div>
                     )}
                   </For>
                 </void-stack>
+                <Show when={props.open && activeTab() === 'users'}>
+                  <ConfirmDialog asked={usersAsked()} onClose={() => setUsersAsked(null)} />
+                </Show>
               </void-stack>
             </void-tabs-content>
 

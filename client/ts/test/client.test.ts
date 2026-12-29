@@ -125,6 +125,37 @@ describe("SharkfinClient", () => {
     ]);
   });
 
+  it("lists, creates and revokes API keys, and revokes sessions, over REST", async () => {
+    const calls: [string, string | undefined, unknown][] = [];
+    const key = { id: "k1", name: "ci", principal: "a b", key_prefix: "sfk_ab", scopes: ["agent-build"], created_at: "2026-12-29T00:00:00Z" };
+    const replies = [
+      Response.json([key]),
+      Response.json({ ...key, key: "made-up", expires_at: "2027-01-01T00:00:00Z" }, { status: 201 }),
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 204 }),
+    ];
+    client = new SharkfinClient("ws://chat.test/ws", {
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push([url, init?.method, init?.body ? JSON.parse(String(init.body)) : undefined]);
+        return replies.shift()!;
+      }) as unknown as typeof fetch,
+    });
+    const listed = await client.listApiKeys("a b");
+    expect(listed).toMatchObject([{ id: "k1", keyPrefix: "sfk_ab", createdAt: "2026-12-29T00:00:00Z" }]);
+    expect(listed[0]!.lastUsedAt).toBeUndefined();
+    const expiresAt = new Date("2027-01-01T00:00:00Z");
+    const made = await client.createApiKey({ name: "ci", principal: "a b", scopes: ["agent-build"], expiresAt });
+    expect(made).toMatchObject({ key: "made-up", expiresAt: "2027-01-01T00:00:00Z" });
+    await client.revokeApiKey("k/1");
+    await client.revokeUserSessions("a b");
+    expect(calls).toEqual([
+      ["http://chat.test/api/v1/api-keys?principal=a%20b", undefined, undefined],
+      ["http://chat.test/api/v1/api-keys", "POST", { name: "ci", principal: "a b", scopes: ["agent-build"], expires_at: "2027-01-01T00:00:00.000Z" }],
+      ["http://chat.test/api/v1/api-keys/k%2F1", "DELETE", undefined],
+      ["http://chat.test/api/v1/admin/identities/a%20b/sessions", "DELETE", undefined],
+    ]);
+  });
+
   it("server error throws SharkfinError", async () => {
     const url = await startServer((ws) => {
       readReqAndError(ws, "not authorized");
