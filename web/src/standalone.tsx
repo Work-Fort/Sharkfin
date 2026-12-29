@@ -45,9 +45,9 @@ function getInitialStandaloneRoute(): string | undefined {
   if (parseDeepLink(window.location.href)) {
     return `${window.location.pathname}${window.location.search}${window.location.hash}`;
   }
-  // Chat opens the Latest feed (?view=feed) and Stats (/stats) from the page URL.
+  // Chat opens the Latest feed (?view=feed), Stats (/stats) and Storage (/chat/storage) from the page URL.
   const view = navEntryFromUrl(window.location)?.view;
-  if (view === 'feed' || view === 'stats') return undefined;
+  if (view === 'feed' || view === 'stats' || view === 'storage') return undefined;
   const saved = loadLastChannel();
   return saved ? `/?channel=${encodeURIComponent(saved)}` : undefined;
 }
@@ -336,6 +336,8 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
             statsActive={channels.activeView?.() === 'stats'}
             onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
+            storageActive={channels.activeView?.() === 'storage'}
+            onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
             currentUsername={props.identity.username}
             onNewDM={() => setDmDialogOpen(true)}
             onNewChannel={() => setNewChannel({})}
@@ -392,6 +394,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                 canHistory()
                   ? () => {
                       channels.openStats?.();
+                      setMobileNavOpen(false);
+                    }
+                  : undefined
+              }
+              storageActive={channels.activeView?.() === 'storage'}
+              onOpenStorage={
+                canHistory()
+                  ? () => {
+                      channels.openStorage?.();
                       setMobileNavOpen(false);
                     }
                   : undefined

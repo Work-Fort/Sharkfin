@@ -257,9 +257,9 @@ for (const [name, open] of MOUNTS.slice(0, 2)) {
     await settings(page).click();
     const dialog = page.locator('void-dialog[open]');
     await expect(dialog.getByRole('radiogroup', { name: 'Image size' })).toBeVisible();
-    await expect(dialog.getByRole('tab')).toHaveText(['Preferences', 'Notifications', 'Groups', 'Handles']);
+    await expect(dialog.getByRole('tab')).toHaveText(['Preferences', 'Notifications', 'Groups', 'Handles', 'Webhooks']);
     await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0);
-    await expect(dialog.locator('void-tabs-content')).toHaveCount(4);
+    await expect(dialog.locator('void-tabs-content')).toHaveCount(5);
     await page.waitForTimeout(300);
     expect(asked).toEqual([]);
   });

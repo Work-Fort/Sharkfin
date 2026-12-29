@@ -22,13 +22,13 @@ export function isLinkExpired(a: Pick<Attachment, 'url' | 'urlExpiresAt'>, now: 
 export function sameAttachments(current?: Attachment[], fetched?: Attachment[]): boolean {
   const a = current ?? [];
   const b = fetched ?? [];
-  return a.length === b.length && a.every((att, i) => att.id === b[i]!.id && (!isLinkExpired(att) || !b[i]!.url));
+  return a.length === b.length && a.every((att, i) => att.id === b[i]!.id && !att.removal === !b[i]!.removal && (!isLinkExpired(att) || !b[i]!.url));
 }
 
 /** Applies fresh links. Attachments and messages that don't change, and an unchanged list, are returned as they were. */
 export function withAttachmentUrls<T extends Message>(messages: T[], urls: AttachmentUrls): T[] {
   const changed = (a: Attachment) => {
-    const next = Object.hasOwn(urls, a.id) ? urls[a.id] : undefined;
+    const next = !a.removal && Object.hasOwn(urls, a.id) ? urls[a.id] : undefined;
     return next && (next.url !== a.url || next.urlExpiresAt !== a.urlExpiresAt) ? next : undefined;
   };
   if (!messages.some((m) => m.attachments?.some(changed))) return messages;
@@ -40,11 +40,15 @@ export function withAttachmentUrls<T extends Message>(messages: T[], urls: Attac
   return messages.map((m) => (m.attachments?.some(changed) ? { ...m, attachments: m.attachments.map(update) } : m));
 }
 
+/** Shown in place of a file that a cleanup removed. */
+export const REMOVED_TEXT = '[attachment removed]';
+
 /** Stands in for the text of a message that only has files, where the files can't be shown. */
 export function attachmentSummary(attachments: Attachment[] | undefined): string {
   const [first, ...rest] = attachments ?? [];
   if (!first) return '';
-  return rest.length === 0 ? first.filename : `${first.filename} and ${rest.length} more file${rest.length === 1 ? '' : 's'}`;
+  const name = first.removal ? REMOVED_TEXT : first.filename;
+  return rest.length === 0 ? name : `${name} and ${rest.length} more file${rest.length === 1 ? '' : 's'}`;
 }
 
 /** How an attachment is shown in a message. Only types the server allows inline are ever rendered. */

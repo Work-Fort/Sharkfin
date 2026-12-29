@@ -57,10 +57,9 @@ func AttachmentStorage(t *testing.T, open func(t *testing.T) domain.Store) {
 	require.Len(t, got, 4)
 	require.True(t, got[pending].Pending)
 	require.True(t, got[shared].Shared)
-	require.False(t, got[shared].InCard)
-	require.True(t, got[inCard].InCard)
+	require.False(t, got[inCard].Protected(), "a card shows a tombstone instead")
 	p := got[plain]
-	require.False(t, p.Pending || p.Shared || p.InCard || p.Unmeasured)
+	require.False(t, p.Pending || p.Shared || p.Unmeasured)
 	require.Equal(t, int64(100), p.Bytes)
 
 	rows, err := s.AttachmentStorage(ctx, now.Add(2*time.Hour))

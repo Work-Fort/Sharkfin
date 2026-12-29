@@ -108,7 +108,7 @@ func TestStorageUsageVisibility(t *testing.T) {
 		require.False(t, root.FortTotalsWithheld)
 		require.Equal(t, int64(2440), root.FortTotals.GetLiveBytes())
 		require.Equal(t, int64(2400), root.FortTotals.GetEstimatedReclaimableBytes())
-		require.Nil(t, root.FortTotals.PendingGcBytes, "unknown isn't zero")
+		require.Zero(t, root.FortTotals.GetPendingGcBytes())
 		require.Nil(t, root.FortTotals.LockedBackupBytes, "unknown isn't zero")
 		require.Equal(t, int64(1200), root.GetVisibleLiveBytes())
 		require.Len(t, root.Buckets, 2)

@@ -442,6 +442,89 @@ void-list-item.sf-channel-item--child {
   font-size: var(--void-text-sm);
 }
 
+/* The Storage page, laid out as the Stats page is. */
+.sf-storage__card {
+  min-width: 0;
+}
+.sf-storage__text {
+  margin: 0;
+  font-size: var(--void-text-sm);
+}
+.sf-storage__fields,
+.sf-storage__kinds,
+.sf-storage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-sm);
+}
+.sf-storage__fields {
+  align-items: flex-start;
+  gap: var(--void-space-md);
+}
+.sf-storage__fields > * {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  max-inline-size: 24rem;
+}
+.sf-storage__actions {
+  align-items: center;
+}
+.sf-storage__row .sf-directory__text {
+  flex-basis: 16rem;
+  gap: var(--void-space-xs);
+}
+.sf-storage__metric {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--void-text-sm);
+}
+@media (max-width: 640px) {
+  .sf-storage__row .sf-directory__actions {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+  }
+}
+.sf-storage__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+  padding: var(--void-space-md);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md);
+}
+.sf-storage__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--void-space-xs) var(--void-space-md);
+  margin: 0;
+  font-size: var(--void-text-sm);
+}
+.sf-storage__facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+.sf-channel-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+}
+.sf-channel-picker__value {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+
+/* What is left of a file that a cleanup removed. */
+.sf-removed-file {
+  display: inline-block;
+  padding: var(--void-space-xs) var(--void-space-sm);
+  border: 1px dashed var(--void-color-border);
+  border-radius: var(--void-radius-md);
+  font-size: var(--void-text-sm);
+  font-style: italic;
+  color: var(--void-color-text-muted);
+}
+
 /* Message Info drawer — mirrors the channel sidebar on the right (#sharkfin#3027) */
 .sf-msg-info {
   display: flex;
@@ -2462,6 +2545,11 @@ body,
 
 .sf-policy__editor {
   font-family: var(--void-font-mono, monospace);
+}
+
+.sf-policy-revision {
+  flex: 1 0 100%;
+  min-inline-size: 0;
 }
 
 .sf-policy-activation__facts {

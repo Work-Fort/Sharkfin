@@ -36,6 +36,7 @@ import { ChannelDefaultDialog } from './channel-default-dialog';
 import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { StatsPage } from './stats-page';
+import { StoragePage } from './storage-page';
 import { ShareLinkDialog } from './share-link-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
@@ -182,8 +183,9 @@ function ChatContent(props: { route?: string; username?: string }) {
   const feed = (stores as { feed?: FeedStore }).feed;
   const feedActive = () => Boolean(feed) && channels.activeView?.() === 'feed';
   const statsActive = () => channels.activeView?.() === 'stats';
+  const storageActive = () => channels.activeView?.() === 'storage';
   /** A page is shown in place of the conversation. */
-  const pageActive = () => feedActive() || statsActive();
+  const pageActive = () => feedActive() || statsActive() || storageActive();
   const readCursors = () =>
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
@@ -409,8 +411,9 @@ function ChatContent(props: { route?: string; username?: string }) {
     goToDeepLink(target, 'push');
   }
 
-  function openPage(view: 'feed' | 'stats') {
+  function openPage(view: 'feed' | 'stats' | 'storage') {
     if (view === 'stats') channels.openStats?.();
+    else if (view === 'storage') channels.openStorage?.();
     else channels.openLatestFeed?.();
   }
 
@@ -665,7 +668,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         ? parseDeepLink({ serviceRoute: route, rawRoute: href })
         : (route ? parseDeepLink(route) : null);
       const linked = initial && !target && typeof window !== 'undefined' ? navEntryFromUrl(window.location)?.view : undefined;
-      const pageLink = linked === 'stats' || (linked === 'feed' && feed) ? linked : undefined;
+      const pageLink = linked === 'stats' || linked === 'storage' || (linked === 'feed' && feed) ? linked : undefined;
       return { route, initial, key: deepLinkKey(route, href ?? ''), target, ctx: deepLinkContext(target), pageLink };
     },
     ({ route, initial, key, target, ctx, pageLink }) => {
@@ -707,7 +710,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   // navCurrent and are skipped; a channel renamed or removed under the reader rewrites the entry.
   createEffect(
     (): NavEntry =>
-      feedActive() ? { view: 'feed' } : statsActive() ? { view: 'stats' } : { view: 'channel', channel: channels.activeChannel() },
+      feedActive() ? { view: 'feed' } : statsActive() ? { view: 'stats' } : storageActive() ? { view: 'storage' } : { view: 'channel', channel: channels.activeChannel() },
     (place) => {
       if (place.view === 'channel' && !place.channel) return;
       const cur = navCurrent;
@@ -1108,8 +1111,25 @@ function ChatContent(props: { route?: string; username?: string }) {
           />
         </Show>
       </Show>
+      <Show when={storageActive()}>
+        <Show
+          when={canHistory()}
+          fallback={<div class="sf-messages sf-messages--center sf-muted">You don't have permission to view storage.</div>}
+        >
+          <StoragePage
+            channels={channels.channels()}
+            dms={channels.dms()}
+            onSelectChannel={(ch) => channels.setActiveChannel(ch)}
+            onRemoved={() => {
+              // What is loaded already still shows the files.
+              void messages.refresh?.()?.catch(() => {});
+              void feed?.refresh?.()?.catch(() => {});
+            }}
+          />
+        </Show>
+      </Show>
       <Show when={feedActive()} fallback={
-      <Show when={!statsActive()}>
+      <Show when={!statsActive() && !storageActive()}>
       <Show
         when={channels.activeChannel()}
         fallback={

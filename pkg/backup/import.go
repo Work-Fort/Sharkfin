@@ -349,6 +349,9 @@ func importMediaShares(s BackupStore, links []BackupMediaShareLink, identityIDs 
 				CreatedAt:          a.CreatedAt,
 				AttachedAt:         a.AttachedAt,
 			}
+			if a.RemovedAt != nil {
+				att.Removal = &domain.AttachmentRemoval{At: *a.RemovedAt, Reason: a.RemovalReason}
+			}
 			if id, ok := messageIDs[a.MessageID]; ok {
 				att.MessageID = &id
 			}

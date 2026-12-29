@@ -2,10 +2,12 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,6 +203,13 @@ func (p *promptService) UpdateCard(caller auth.Identity, identity *domain.Identi
 	} else {
 		names := map[string]string{}
 		for _, a := range msg.Attachments {
+			if a.Removal != nil {
+				// The card may still show its tombstone, but not get it again.
+				if slices.ContainsFunc(updates, func(u json.RawMessage) bool { return bytes.Contains(u, []byte(a.ID)) }) {
+					return nil, cardFail(http.StatusUnprocessableEntity, "attachment %s was removed", a.ID)
+				}
+				continue
+			}
 			if _, dup := names[a.Filename]; dup {
 				names[a.Filename] = "" // ambiguous: refused when the card names it
 			} else {

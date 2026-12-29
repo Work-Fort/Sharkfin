@@ -3,28 +3,24 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
-// Whether attachment a has an active public link, and whether the latest card or
-// question of its message, or an earlier revision of the card, shows it: they
-// name it by its ID.
-const (
-	attachmentShared = `EXISTS (SELECT 1 FROM media_share_links l
-		WHERE l.attachment_id = a.id AND l.revoked_at IS NULL AND l.expires_at > $1)`
-	attachmentInCard = `(EXISTS (SELECT 1 FROM messages m WHERE m.id = a.message_id AND m.metadata LIKE '%' || a.id || '%')
-		OR EXISTS (SELECT 1 FROM message_card_revisions r WHERE r.message_id = a.message_id AND r.card LIKE '%' || a.id || '%'))`
-)
+// Whether attachment a has an active public link.
+const attachmentShared = `EXISTS (SELECT 1 FROM media_share_links l
+	WHERE l.attachment_id = a.id AND l.revoked_at IS NULL AND l.expires_at > $1)`
 
 // AttachmentStorage implements domain.StorageUsageStore.
 func (s *Store) AttachmentStorage(ctx context.Context, now time.Time) ([]domain.StoredAttachment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.channel_id, a.backend, a.object_key,
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.channel_id, ch.uuid, a.backend, a.object_key,
 			a.size_bytes + COALESCE(a.poster_bytes, 0), a.poster_bytes IS NULL AND a.content_type LIKE 'model/%',
-			a.status = 'pending', `+attachmentShared+`, `+attachmentInCard+`
-		FROM attachments a`, now.UTC())
+			a.status = 'pending', `+attachmentShared+`,
+			a.filename, a.content_type, a.size_bytes, a.attached_at, a.pinned, a.held
+		FROM attachments a JOIN channels ch ON ch.id = a.channel_id WHERE a.removed_at IS NULL`, now.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("attachment storage: %w", err)
 	}
@@ -32,10 +28,13 @@ func (s *Store) AttachmentStorage(ctx context.Context, now time.Time) ([]domain.
 	var out []domain.StoredAttachment
 	for rows.Next() {
 		var a domain.StoredAttachment
-		if err := rows.Scan(&a.ID, &a.ChannelID, &a.Backend, &a.ObjectKey, &a.Bytes,
-			&a.Unmeasured, &a.Pending, &a.Shared, &a.InCard); err != nil {
+		var attachedAt sql.NullTime
+		if err := rows.Scan(&a.ID, &a.ChannelID, &a.ChannelUUID, &a.Backend, &a.ObjectKey, &a.Bytes,
+			&a.Unmeasured, &a.Pending, &a.Shared,
+			&a.Filename, &a.ContentType, &a.SizeBytes, &attachedAt, &a.Pinned, &a.Held); err != nil {
 			return nil, fmt.Errorf("scan attachment storage: %w", err)
 		}
+		a.AttachedAt = attachedAt.Time.UTC()
 		out = append(out, a)
 	}
 	return out, rows.Err()
