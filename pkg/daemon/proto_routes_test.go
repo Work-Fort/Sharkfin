@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	commonv1 "github.com/Work-Fort/Proto/gen/go/workfort/common/v1"
 	flowv1 "github.com/Work-Fort/Proto/gen/go/workfort/flow/v1"
 	policyv1 "github.com/Work-Fort/Proto/gen/go/workfort/policy/v1"
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
@@ -46,6 +47,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/ask":                                                 {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
 	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}}, // the query is a GetStorageUsageRequest
 	"GET /api/v1/usage/activity":                                                          {nil, &sharkfinv1.GetSharkfinUsageActivityResponse{}},
 	"POST /api/v1/webhooks":                                                               {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/webhooks":                                                                {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
@@ -197,7 +199,7 @@ var clientCalls = strings.Fields(`
 	PUT /api/v1/channels/{channel}/attachments/{id}/poster
 `)
 
-var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+)$`)
+var restRoute = regexp.MustCompile(`^([A-Z]+) (/api/v1/\S+|/v1/storage/usage)$`)
 
 // isRESTHandlerMethod tells REST handlers from the WebSocket ones, some of
 // which have the same name.
@@ -239,7 +241,7 @@ func daemonRoutes(t *testing.T) (routes map[string]string, bodies map[string]*as
 			require.True(t, ok, "register routes with a literal pattern, so that this check sees them")
 			pattern, err := strconv.Unquote(lit.Value)
 			require.NoError(t, err)
-			if !strings.Contains(pattern, "/api/") {
+			if !strings.Contains(pattern, "/api/") && !strings.Contains(pattern, "/v1/storage/") {
 				return true
 			}
 			require.Regexp(t, restRoute, pattern, "register REST routes with a method")

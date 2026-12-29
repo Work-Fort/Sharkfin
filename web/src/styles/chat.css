@@ -320,14 +320,24 @@ void-list-item.sf-channel-item--child {
   font-size: var(--void-text-base);
   font-weight: 600;
   color: var(--void-color-text);
+  /* A long name gives way, not the buttons. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-main__header > :is(void-button, void-badge, void-status-dot) {
+  flex-shrink: 0;
 }
 .sf-main__channel-hash {
   color: var(--void-color-text-muted);
+  flex-shrink: 0;
 }
 .sf-main__topic {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
   flex: 1;
+  min-width: 0;
 }
 .sf-main__notify {
   flex-shrink: 0;
@@ -1936,12 +1946,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-main__header {
     padding: var(--void-space-xs) var(--void-space-md);
   }
-  .sf-main__channel-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
   .sf-messages {
     --sf-pane-padding: var(--void-space-md);
@@ -2190,6 +2194,26 @@ body,
   align-items: center;
   flex-wrap: wrap;
   gap: var(--void-space-sm);
+}
+
+.sf-api-keys__filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-api-keys__filter > void-input {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.sf-users__result {
+  flex: 1 0 100%;
+  font-size: var(--void-text-xs);
+  color: var(--void-color-text-muted);
+}
+.sf-users__result:empty {
+  display: none;
 }
 
 .sf-settings__channel {
@@ -3481,17 +3505,20 @@ void-compose-input-suggestions > void-option[active] {
   overflow-wrap: anywhere;
 }
 .sf-share-dialog__link,
+.sf-api-keys__secret,
 .sf-share-dialog__replace {
   display: flex;
   align-items: flex-end;
   gap: var(--void-space-xs);
 }
 .sf-share-dialog__link > void-input,
+.sf-api-keys__secret > void-input,
 .sf-share-dialog__replace > void-field {
   flex: 1 1 auto;
   min-inline-size: 0;
 }
 .sf-share-dialog__link > void-button,
+.sf-api-keys__secret > void-button,
 .sf-share-dialog__replace > void-button {
   flex: none;
 }

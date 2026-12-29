@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
+import { SharkfinError } from '@workfort/sharkfin-client';
 import { createMockClient, flushPromises } from '../helpers';
 
 let mockClient: ReturnType<typeof createMockClient>;
@@ -130,7 +131,7 @@ describe('SettingsDialog', () => {
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);
     await flushPromises();
-    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'API Keys', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
     expect((mockClient as any).getSettings).toHaveBeenCalledOnce();
   });
 
@@ -446,6 +447,32 @@ describe('SettingsDialog', () => {
       select.value = value;
       select.dispatchEvent(new CustomEvent('void-change', { bubbles: true, detail: { value } }));
     }
+
+    it('revokes sessions after asking, with the result in the row', async () => {
+      const revoke = vi.fn().mockRejectedValueOnce(new SharkfinError('HTTP 403: forbidden: only super_admin can modify an administrator', 403));
+      (mockClient as any).revokeUserSessions = revoke.mockResolvedValue(undefined);
+      const el = await open();
+      el.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'users' } }));
+      await flushPromises();
+      const row = [...el.querySelectorAll('.sf-users__row')].find((r) => r.textContent!.includes('bot'))!;
+      const press = async (target: Element | null) => {
+        target!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+        await flushPromises();
+      };
+      await press(row.querySelector('void-button[aria-label="Revoke sessions of bot"]'));
+      const question = el.querySelector('.sf-settings-confirm')!;
+      expect(question.textContent).toContain('all their API keys stop working');
+      expect(revoke).not.toHaveBeenCalled();
+
+      await press(question.querySelector('void-button[color="error"]'));
+      expect(question.querySelector('void-alert')!.textContent).toContain('only super_admin can modify an administrator');
+      expect(row.querySelector('[role="status"]')!.textContent).toBe('');
+
+      await press(question.querySelector('void-button[color="error"]'));
+      expect(revoke).toHaveBeenLastCalledWith('bot');
+      expect(question.hasAttribute('open')).toBe(false);
+      expect(row.querySelector('[role="status"]')!.textContent).toBe('Revoked all sessions and API keys of bot.');
+    });
 
     it('saves a new role without switching tabs', async () => {
       const onUsersChanged = vi.fn();

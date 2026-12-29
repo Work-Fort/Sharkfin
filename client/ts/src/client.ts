@@ -67,6 +67,9 @@ import type {
   MentionGroup,
   Handle,
   HandleChange,
+  ApiKey,
+  CreateApiKeyOptions,
+  CreatedApiKey,
   SendOptions,
   SendMessageResult,
   MessageTarget,
@@ -1179,6 +1182,33 @@ export class SharkfinClient extends Emitter {
   /** Delete an exclusive handle that nobody holds (admins only). */
   async deleteHandle(handle: string): Promise<void> {
     await this.http(`/api/v1/handles/${encodeURIComponent(handle)}`, { method: "DELETE" });
+  }
+
+  // --- API keys and sessions (manage_roles) ---
+
+  /** The API keys of one user, or of everyone, revoked and expired ones too, oldest first. */
+  async listApiKeys(principal?: string): Promise<ApiKey[]> {
+    const data = await this.http(`/api/v1/api-keys${principal ? `?principal=${encodeURIComponent(principal)}` : ""}`);
+    return toCamelArray<ApiKey>(data as unknown[]);
+  }
+
+  /** Create an API key. The result has the secret, which can't be read again. */
+  async createApiKey({ name, principal, scopes, expiresAt }: CreateApiKeyOptions): Promise<CreatedApiKey> {
+    const data = await this.http("/api/v1/api-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, principal, scopes, expires_at: expiresAt?.toISOString() }),
+    });
+    return toCamel<CreatedApiKey>(data);
+  }
+
+  async revokeApiKey(id: string): Promise<void> {
+    await this.http(`/api/v1/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  /** Sign a user out everywhere: revokes all their sessions and API keys. */
+  async revokeUserSessions(username: string): Promise<void> {
+    await this.http(`/api/v1/admin/identities/${encodeURIComponent(username)}/sessions`, { method: "DELETE" });
   }
 
   // --- Custom emojis and stickers ---
