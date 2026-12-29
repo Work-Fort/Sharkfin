@@ -114,7 +114,7 @@ async function limits(page: Page, size: Size) {
   const narrow = portrait || whole < 52 * rem;
   const width = Math.max(pane * (narrow ? narrowShare : share), least * rem);
   // The frame around the image is inside the column.
-  return { width: narrow ? Math.min(width, column - 2) : width, height: page.viewportSize()!.height * tall };
+  return { width: narrow ? Math.min(width, column - 2) : width, height: page.viewportSize()!.height * tall, column };
 }
 
 const nextFrames = (page: Page) =>
@@ -180,7 +180,9 @@ for (const [name, open] of MOUNTS) {
           }
           const one = (await image(page, 'screenshot.png').boundingBox())!;
           const among = (await page.locator('.sf-msg__files--several void-image').first().boundingBox())!;
-          expect(among.width).toBeLessThan(one.width);
+          // Smaller among others, except where both fill the column.
+          expect(among.width, `${size} at ${width} x ${height}`).toBeLessThanOrEqual(one.width);
+          if (one.width < limit.column - 1) expect(among.width).toBeLessThan(one.width);
         }
       }
     });
