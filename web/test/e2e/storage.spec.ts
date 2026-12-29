@@ -110,7 +110,7 @@ test('sets how long a channel keeps its files', async ({ page }) => {
     await page.getByRole('button', { name: `Retention of #${channel}` }).click();
     await expect(retention).toContainText('Fort default: Off');
     if (host === 'standalone') {
-      await retention.locator('void-select[aria-label="Mode"] select').selectOption('ttl');
+      await retention.locator('select').nth(1).selectOption('ttl');
       await retention.getByRole('button', { name: 'Save policy' }).click();
       await expect(retention).toContainText('Retention policy saved.');
     }
