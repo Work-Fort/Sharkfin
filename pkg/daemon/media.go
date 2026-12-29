@@ -938,17 +938,22 @@ func newMediaSweeper(m *MediaService, interval time.Duration) *mediaSweeper {
 		defer close(s.done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		m.sweepPending(ctx)
+		m.sweep(ctx)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				m.sweepPending(ctx)
+				m.sweep(ctx)
 			}
 		}
 	}()
 	return s
+}
+
+func (m *MediaService) sweep(ctx context.Context) {
+	m.sweepPending(ctx)
+	m.measureFiles(ctx)
 }
 
 // sweepPending deletes pending uploads older than PendingTTL, blob first so a

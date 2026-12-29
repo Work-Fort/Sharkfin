@@ -63,8 +63,8 @@ func (s *Store) CreateAttachment(a *domain.Attachment) error {
 	a.Status = domain.AttachmentPending
 	_, err := s.db.Exec(`INSERT INTO attachments
 		(id, uploader_identity_id, channel_id, backend, object_key, filename, content_type, size_bytes, sha256,
-		 width, height, duration_ms, status, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 width, height, duration_ms, status, created_at, poster_bytes)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 		a.ID, a.UploaderIdentityID, a.ChannelID, a.Backend, a.ObjectKey, a.Filename, a.ContentType, a.SizeBytes,
 		a.SHA256, a.Width, a.Height, a.DurationMS, a.Status, a.CreatedAt.UTC())
 	if err != nil {

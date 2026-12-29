@@ -372,6 +372,21 @@ Files can be up to the `media_max_upload` server setting (for example `sharkfin 
 - **Model pictures:** the web app draws a still picture of a model as it is attached and stores it with `PUT /api/v1/channels/{channel}/attachments/{id}/poster` (WebP or PNG, up to 1 MiB and 2048 pixels a side; your own uploads, before they are sent). `GET /media/{id}/poster` serves it with the query of the file's signed `/media/{id}` link, or answers `404`. Models uploaded with the CLI or the API without one show a card with their format.
 - **Time limits:** an upload, including the copy to storage, gets 15 minutes plus the time its size takes at 1 Mbit/s, up to 2 hours (about 85 minutes for 500 MiB). Downloads through `sharkfind` get the same, but at least 1 hour. A reverse proxy in front needs body-size and timeout limits to match.
 
+### Storage use
+
+`GET /v1/storage/usage` answers with `workfort.common.v1.StorageUsage`, like every WorkFort service that stores files. Query: `bucket_kind` (`channel` or `dm`), `page_size` (default 50, at most 200) and `page_token`. They select buckets only: the totals are the same on every page.
+
+- `fort_totals` covers everything Sharkfin stores: attachments, unsent uploads, model pictures, custom emojis and stickers. It needs `sharkfin:storage:view`; for everyone else `fort_totals_withheld` is `true`. Buckets and `visible_live_bytes` cover only sent files in channels and direct messages the caller can read.
+- Each stored file counts once. `estimated_reclaimable_bytes` leaves out unsent uploads, files with an active public link and files that a card or question shows. On a bucket it needs both `sharkfin:storage:view` and `sharkfin:storage:prune`.
+- `pending_gc_bytes` and `locked_backup_bytes` are left out because the server doesn't know them: it keeps no record of files whose deletion failed, and backups are made outside it.
+- After an upgrade the answer is `incomplete` (`NOT_MEASURED`) until the server has measured older model pictures and animated stickers. A new animated emoji or sticker is measured within 10 minutes. Files in a media backend that is no longer configured can't be measured.
+
+Without the policy's rules only a `super_admin` has the two permissions. A `sharkfin` rule can give them to others, also before the rules are activated, but never to callers of an additional OIDC issuer:
+
+```jsonc
+"sharkfin": [{"id": "storage", "principals": ["billing"], "capabilities": ["sharkfin:storage:view"]}]
+```
+
 ### Public links
 
 A public link lets anyone fetch one attachment without signing in, until it expires (5 minutes to 90 days) or is revoked.
