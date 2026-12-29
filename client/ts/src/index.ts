@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 export { SharkfinClient, resolveUrl } from "./client.js";
-export { SharkfinError, customMediaErrorCode } from "./errors.js";
+export { SharkfinError, attachmentStorageErrorCode, customMediaErrorCode } from "./errors.js";
 export type {
   Hold,
   HoldActor,
@@ -81,6 +81,24 @@ export type {
   SendMessageResult,
   MessageTarget,
   Attachment,
+  AttachmentRemoval,
+  AttachmentRemovalReason,
+  AttachmentMediaKind,
+  AttachmentStorageCount,
+  ChannelAttachmentStorage,
+  ListAttachmentStorageOptions,
+  AttachmentStoragePage,
+  StorageTotals,
+  StorageUsagePage,
+  AttachmentStorageScope,
+  AttachmentPruneFilter,
+  AttachmentPrunePreview,
+  AttachmentPruneResult,
+  AttachmentRetentionMode,
+  AttachmentRetentionPolicy,
+  AttachmentRetention,
+  AttachmentRetentionChange,
+  AttachmentStorageErrorCode,
   AttachmentShare,
   AttachmentShareLink,
   ShareConfig,

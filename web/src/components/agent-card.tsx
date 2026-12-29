@@ -10,7 +10,7 @@ import { attachmentKind } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
 import { AGENT_CARD_ATTACHMENT_SCHEME, agentCardMediaIds, type AgentCard } from '../lib/agent-card';
-import { PlayerAttachment, QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
+import { PlayerAttachment, QuestionImage, QuestionVideo, RemovedAttachment, createQuestionGallery, type RefreshLink, type ViewerSender } from './attachments';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 import { loadQuestionSurface } from './question-card';
 import { voidEvents } from '../lib/void-events';
@@ -213,7 +213,7 @@ export function AgentCard(props: AgentCardProps) {
   };
 
   const mediaIds = createMemo(() =>
-    [...agentCardMediaIds(props.card)].filter((id) => props.attachments?.some((a) => a.id === id)),
+    [...agentCardMediaIds(props.card)].filter((id) => props.attachments?.some((a) => a.id === id && !a.removal)),
   );
   const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => host);
   const media = new Map<string, { node: HTMLElement; dispose: () => void }>();
@@ -239,7 +239,13 @@ export function AgentCard(props: AgentCardProps) {
       if (kind === 'image' && attachmentKind(a()) === 'image') {
         return <QuestionImage attachment={a()} group={props.group} gallery={gallery} refreshLink={props.refreshLink} sender={props.sender} caption={caption} />;
       }
-      if (kind === 'audio') return <PlayerAttachment kind="audio" attachment={a()} refreshLink={props.refreshLink} caption={caption} />;
+      if (kind === 'audio') {
+        return (
+          <Show when={!a().removal} fallback={<RemovedAttachment attachment={a()} />}>
+            <PlayerAttachment kind="audio" attachment={a()} refreshLink={props.refreshLink} caption={caption} />
+          </Show>
+        );
+      }
       return <QuestionVideo attachment={a()} group={props.group} gallery={gallery} refreshLink={props.refreshLink} sender={props.sender} caption={caption} />;
     }, node);
     media.set(key, { node, dispose });

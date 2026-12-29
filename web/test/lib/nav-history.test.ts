@@ -43,6 +43,20 @@ describe('nav-history (#sharkfin#1684)', () => {
     expect(navEntryFromState({ [NAV_STATE_KEY]: { view: 'stats' } })).toEqual({ view: 'stats' });
   });
 
+  it('gives the Storage page a path of its own, standalone and in Scope', () => {
+    expect(navUrl({ view: 'storage' }, at('/?channel=x&seq=2'))).toBe('/chat/storage');
+    expect(navUrl({ view: 'storage' }, at('/ui/?channel=x'))).toBe('/ui/?view=storage');
+    expect(navUrl({ view: 'storage' }, at('/forts/home/chat?tab=1&channel=x'))).toBe('/forts/home/chat/storage?tab=1');
+    expect(navUrl({ view: 'channel', channel: 'ch' }, at('/chat/storage'))).toBe('/?channel=ch');
+    for (const url of ['/chat/storage', '/chat/storage/', '/ui/?view=storage', '/forts/home/chat/storage']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'storage' });
+    }
+    for (const url of ['/c/storage', '/channels/storage', '/?channel=storage', '/chat/storage?channel=storage']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'channel', channel: 'storage' });
+    }
+    expect(navEntryFromState({ [NAV_STATE_KEY]: { view: 'storage' } })).toEqual({ view: 'storage' });
+  });
+
   it('reads entries from state and URLs', () => {
     expect(navEntryFromState({ other: 1, [NAV_STATE_KEY]: { view: 'channel', channel: 'ch', seq: 2 } })).toEqual({
       view: 'channel',

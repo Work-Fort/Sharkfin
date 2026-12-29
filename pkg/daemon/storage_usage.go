@@ -73,14 +73,15 @@ func newStorageSnapshot(asOf time.Time, rows []domain.StoredAttachment) *storage
 	return s
 }
 
-// cleanable reports whether cleanup could remove a: it was sent, has no active
-// public link, and no card or question shows it.
+// cleanable reports whether cleanup could remove a: it was sent and nothing
+// protects it.
 func cleanable(a *domain.StoredAttachment) bool {
-	return !a.Pending && !a.Shared && !a.InCard
+	return !a.Pending && !a.Protected()
 }
 
-// totals doesn't depend on who asks. extra is what is stored besides attachments.
-func (s *storageSnapshot) totals(extra int64) (t *commonv1.StorageTotals, unmeasured bool) {
+// totals doesn't depend on who asks. extra is what is stored besides attachments,
+// unused what waits to be deleted.
+func (s *storageSnapshot) totals(extra, unused int64) (t *commonv1.StorageTotals, unmeasured bool) {
 	live, reclaimable := extra, int64(0)
 	for _, o := range s.objects {
 		unmeasured = unmeasured || o.unmeasured
@@ -89,10 +90,8 @@ func (s *storageSnapshot) totals(extra int64) (t *commonv1.StorageTotals, unmeas
 			reclaimable += o.bytes
 		}
 	}
-	// Unknown, so absent: files whose deletion failed aren't recorded
-	// (pending_gc_bytes), and backups are made outside the daemon
-	// (locked_backup_bytes).
-	return &commonv1.StorageTotals{LiveBytes: proto.Int64(live), EstimatedReclaimableBytes: proto.Int64(reclaimable)}, unmeasured
+	// locked_backup_bytes is unknown, so absent: backups are made outside the daemon.
+	return &commonv1.StorageTotals{LiveBytes: proto.Int64(live), EstimatedReclaimableBytes: proto.Int64(reclaimable), PendingGcBytes: proto.Int64(unused)}, unmeasured
 }
 
 // attachmentUsage adds attachments up, each file once.
@@ -124,6 +123,7 @@ func (u *attachmentUsage) add(s *storageSnapshot, a *domain.StoredAttachment) {
 // storageBucket is one channel or direct message that the caller may read.
 type storageBucket struct {
 	kind, id, name string
+	channel        *domain.Channel
 	*attachmentUsage
 }
 
@@ -196,22 +196,27 @@ type storageRights struct {
 
 // storageRight reports whether the caller holds a storage permission. A policy
 // rule counts before the policy's rules replace the database roles too, as for
-// the usage ranges: no database role gives it, except super_admin.
-func (h *RESTHandler) storageRight(caller auth.Identity, identity *domain.Identity, capability string) (bool, error) {
+// the usage ranges: no database role gives it, except super_admin. One limited to
+// some channels counts for those, and when ch is nil.
+func (h *RESTHandler) storageRight(caller auth.Identity, identity *domain.Identity, capability string, ch *domain.Channel) (bool, error) {
 	if caller.External || identity.External {
 		return false, nil
 	}
-	if h.policy.Current().Holds(policy.Subject{Person: caller.Principal()}, capability, nil) {
+	var info *policy.ChannelInfo
+	if ch != nil {
+		info = &policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public}
+	}
+	if h.policy.Current().Holds(policy.Subject{Person: caller.Principal()}, capability, info) {
 		return true, nil
 	}
-	return authorizer{h.store, h.policy}.Has(identity.Username, capability)
+	return authorizer{h.store, h.policy}.has(identity.Username, capability, info)
 }
 
 func (h *RESTHandler) storageRights(caller auth.Identity, identity *domain.Identity) (r storageRights, err error) {
-	if r.totals, err = h.storageRight(caller, identity, policy.CapStorageView); err != nil {
+	if r.totals, err = h.storageRight(caller, identity, policy.CapStorageView, nil); err != nil {
 		return r, err
 	}
-	r.clean, err = h.storageRight(caller, identity, policy.CapStoragePrune)
+	r.clean, err = h.storageRight(caller, identity, policy.CapStoragePrune, &domain.Channel{})
 	return r, err
 }
 
@@ -233,7 +238,7 @@ func (h *RESTHandler) readableBuckets(caller auth.Identity, identity *domain.Ide
 	}
 	for _, ch := range readableChannels(h.store, h.policy, caller, identity.ID, all) {
 		if used[ch.ID] {
-			out[ch.ID] = &storageBucket{kind: "channel", id: ch.UUID, name: ch.Name}
+			out[ch.ID] = &storageBucket{kind: "channel", id: ch.UUID, name: ch.Name, channel: &ch.Channel}
 		}
 	}
 	dms, err := h.store.ListDMsForUser(identity.ID)
@@ -253,7 +258,7 @@ func (h *RESTHandler) readableBuckets(caller auth.Identity, identity *domain.Ide
 			return nil, err
 		}
 		if ok {
-			out[dm.ChannelID] = &storageBucket{kind: "dm", id: ch.UUID, name: dm.OtherUsername}
+			out[dm.ChannelID] = &storageBucket{kind: "dm", id: ch.UUID, name: dm.OtherUsername, channel: ch}
 		}
 	}
 	return out, nil
@@ -343,8 +348,13 @@ func (h *RESTHandler) handleStorageUsage(w http.ResponseWriter, r *http.Request)
 			storageFailed(w, "storage usage", err)
 			return
 		}
+		unused, err := h.store.UnusedFileBytes(r.Context())
+		if err != nil {
+			storageFailed(w, "storage usage", err)
+			return
+		}
 		var incomplete bool
-		out.FortTotals, incomplete = snap.totals(custom)
+		out.FortTotals, incomplete = snap.totals(custom, unused)
 		out.Incomplete = incomplete || unmeasured > 0
 	}
 	if out.Incomplete {

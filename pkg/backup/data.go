@@ -65,6 +65,9 @@ type BackupAttachment struct {
 	DurationMS  *int64     `json:"duration_ms,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	AttachedAt  *time.Time `json:"attached_at,omitempty"`
+	// RemovedAt and RemovalReason are set when it was removed from its message.
+	RemovedAt     *time.Time `json:"removed_at,omitempty"`
+	RemovalReason string     `json:"removal_reason,omitempty"`
 }
 
 // BackupUser represents a user in the backup.

@@ -12,6 +12,14 @@ type TagInfo struct {
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	// Removal is set when the attachment was removed from its message.
+	Removal *TagRemoval `json:"removal,omitempty"`
+}
+
+// TagRemoval says when and why an attachment was removed.
+type TagRemoval struct {
+	RemovedAt string `json:"removed_at"`
+	Reason    string `json:"reason"`
 }
 
 var tagCollapse = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ", "[", "(", "]", ")")
@@ -36,6 +44,10 @@ func HumanSize(n int64) string {
 func FormatTags(atts []TagInfo) string {
 	parts := make([]string, 0, len(atts))
 	for _, a := range atts {
+		if a.Removal != nil {
+			parts = append(parts, fmt.Sprintf("[attachment removed: %s %s]", tagCollapse.Replace(a.Filename), a.ID))
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("[📎 %s %s %s %s]",
 			tagCollapse.Replace(a.Filename), a.ContentType, HumanSize(a.SizeBytes), a.ID))
 	}

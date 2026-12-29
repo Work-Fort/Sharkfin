@@ -566,7 +566,21 @@ type SendResult struct {
 const (
 	AttachmentPending  = "pending"
 	AttachmentAttached = "attached"
+	// AttachmentRemoved is a tombstone: sent, and removed from its message since.
+	AttachmentRemoved = "removed"
 )
+
+// Reasons of an AttachmentRemoval.
+const (
+	RemovalPrune     = "prune"
+	RemovalRetention = "retention"
+)
+
+// AttachmentRemoval says when and why an attachment was removed.
+type AttachmentRemoval struct {
+	At     time.Time
+	Reason string
+}
 
 // MaxAttachmentsPerMessage caps how many attachments one message may carry.
 const MaxAttachmentsPerMessage = 10
@@ -591,6 +605,8 @@ type Attachment struct {
 	Status             string
 	CreatedAt          time.Time
 	AttachedAt         *time.Time
+	// Removal is set exactly when Status is AttachmentRemoved.
+	Removal *AttachmentRemoval
 }
 
 // Bounds on how long a public share link can live.

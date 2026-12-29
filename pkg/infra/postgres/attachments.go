@@ -12,7 +12,8 @@ import (
 )
 
 const attachmentColumns = `id, uploader_identity_id, channel_id, message_id, position, backend, object_key,
-	filename, content_type, size_bytes, sha256, width, height, duration_ms, status, created_at, attached_at`
+	filename, content_type, size_bytes, sha256, width, height, duration_ms, status, created_at, attached_at,
+	removed_at, removal_reason`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -26,10 +27,12 @@ func scanAttachment(r rowScanner) (domain.Attachment, error) {
 		height     sql.NullInt64
 		duration   sql.NullInt64
 		attachedAt sql.NullTime
+		removedAt  sql.NullTime
+		reason     string
 	)
 	if err := r.Scan(&a.ID, &a.UploaderIdentityID, &a.ChannelID, &msgID, &a.Position, &a.Backend, &a.ObjectKey,
 		&a.Filename, &a.ContentType, &a.SizeBytes, &a.SHA256, &width, &height, &duration, &a.Status,
-		&a.CreatedAt, &attachedAt); err != nil {
+		&a.CreatedAt, &attachedAt, &removedAt, &reason); err != nil {
 		return a, err
 	}
 	if msgID.Valid {
@@ -51,6 +54,10 @@ func scanAttachment(r rowScanner) (domain.Attachment, error) {
 	if attachedAt.Valid {
 		v := attachedAt.Time
 		a.AttachedAt = &v
+	}
+	if removedAt.Valid {
+		a.Status = domain.AttachmentRemoved
+		a.Removal = &domain.AttachmentRemoval{At: removedAt.Time.UTC(), Reason: reason}
 	}
 	return a, nil
 }

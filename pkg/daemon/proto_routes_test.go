@@ -47,7 +47,12 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/ask":                                                 {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
 	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
-	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}}, // the query is a GetStorageUsageRequest
+	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}},                    // the query is a GetStorageUsageRequest
+	"GET /api/v1/storage/attachments":                                                     {nil, &sharkfinv1.ListAttachmentStorageResponse{}}, // the query is a ListAttachmentStorageRequest
+	"POST /api/v1/storage/attachments/prune/preview":                                      {&sharkfinv1.PreviewAttachmentPruneRequest{}, &sharkfinv1.PreviewAttachmentPruneResponse{}},
+	"POST /api/v1/storage/attachments/prune":                                              {&sharkfinv1.ExecuteAttachmentPruneRequest{}, &sharkfinv1.ExecuteAttachmentPruneResponse{}},
+	"GET /api/v1/admin/storage/retention":                                                 {nil, &sharkfinv1.GetAttachmentRetentionPolicyResponse{}}, // the query is a GetAttachmentRetentionPolicyRequest
+	"PUT /api/v1/admin/storage/retention":                                                 {&sharkfinv1.UpdateAttachmentRetentionPolicyRequest{}, &sharkfinv1.UpdateAttachmentRetentionPolicyResponse{}},
 	"GET /api/v1/usage/activity":                                                          {nil, &sharkfinv1.GetSharkfinUsageActivityResponse{}},
 	"POST /api/v1/webhooks":                                                               {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"GET /api/v1/webhooks":                                                                {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
@@ -304,7 +309,7 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 			return true
 		})
 		name := string(call.request.ProtoReflect().Descriptor().Name())
-		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
+		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"] || used["decodeStorageRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
 	}
 }
 

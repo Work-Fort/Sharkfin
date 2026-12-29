@@ -77,6 +77,21 @@ import type {
   SendMessageResult,
   MessageTarget,
   Attachment,
+  AttachmentRemoval,
+  AttachmentRemovalReason,
+  AttachmentMediaKind,
+  ChannelAttachmentStorage,
+  ListAttachmentStorageOptions,
+  AttachmentStoragePage,
+  StorageUsagePage,
+  AttachmentStorageScope,
+  AttachmentPruneFilter,
+  AttachmentPrunePreview,
+  AttachmentPruneResult,
+  AttachmentRetentionMode,
+  AttachmentRetentionPolicy,
+  AttachmentRetention,
+  AttachmentRetentionChange,
   AttachmentShare,
   AttachmentShareLink,
   ShareConfig,
@@ -430,6 +445,17 @@ export class SharkfinClient extends Emitter {
   /** Convert a wire attachment (snake_case, relative URL) to the public shape. */
   private toAttachment(raw: unknown): Attachment {
     const a = toCamel<Attachment>(raw);
+    if (a.removal) {
+      const removal = toCamel<Partial<AttachmentRemoval>>(a.removal);
+      a.removal = {
+        ...(removal.removedAt ? { removedAt: removal.removedAt } : {}),
+        reason: fromWireEnum(REMOVAL_REASON, removal.reason, REMOVAL_REASONS, "unspecified"),
+      };
+      // Whatever else was sent, a removed file is not offered.
+      a.inline = false;
+      delete a.url;
+      delete a.urlExpiresAt;
+    }
     if (a.url) a.url = this.resolveUrl(a.url);
     return a;
   }
@@ -1036,6 +1062,130 @@ export class SharkfinClient extends Emitter {
     return `/api/v1/attachments/${encodeURIComponent(id)}/share`;
   }
 
+  // --- Attachment storage ---
+  // Refusals of these calls have an attachmentStorageErrorCode().
+
+  private storageJson(path: string, method: string, body: object): Promise<any> {
+    return this.http(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
+
+  /** What attachments use, for each channel and DM you can read, largest first. */
+  async attachmentStorage(opts: ListAttachmentStorageOptions = {}): Promise<AttachmentStoragePage> {
+    const q = new URLSearchParams();
+    if (opts.channelUuid) q.set("channel_uuid", opts.channelUuid);
+    for (const kind of opts.mediaKinds ?? []) q.append("media_kinds", MEDIA_KIND + kind.toUpperCase());
+    if (opts.pageSize != null) q.set("page_size", String(opts.pageSize));
+    if (opts.pageToken) q.set("page_token", opts.pageToken);
+    const query = q.toString();
+    const data = (await this.http(`/api/v1/storage/attachments${query ? `?${query}` : ""}`)) as any;
+    return {
+      channels: (data.channels ?? []).map(toChannelStorage),
+      ...(data.next_page_token ? { nextPageToken: data.next_page_token } : {}),
+    };
+  }
+
+  /** How much the server stores, and each channel and DM you can read, by UUID. */
+  async storageUsage(opts: { pageSize?: number; pageToken?: string } = {}): Promise<StorageUsagePage> {
+    const q = new URLSearchParams();
+    if (opts.pageSize != null) q.set("page_size", String(opts.pageSize));
+    if (opts.pageToken) q.set("page_token", opts.pageToken);
+    const query = q.toString();
+    const d = (await this.http(`/v1/storage/usage${query ? `?${query}` : ""}`)) as any;
+    const t = d.fort_totals;
+    return {
+      incomplete: d.incomplete === true,
+      ...(t
+        ? {
+            fortTotals: {
+              ...bytes("liveBytes", t.live_bytes),
+              ...estimate(t),
+              ...bytes("pendingGcBytes", t.pending_gc_bytes),
+              ...bytes("lockedBackupBytes", t.locked_backup_bytes),
+            },
+          }
+        : {}),
+      ...bytes("visibleLiveBytes", d.visible_live_bytes),
+      buckets: (d.buckets ?? []).map((b: any) => ({
+        kind: b.kind ?? "",
+        id: b.id ?? "",
+        name: b.name ?? "",
+        ...bytes("liveBytes", b.live_bytes),
+        ...estimate(b),
+      })),
+      ...(d.next_page_token ? { nextPageToken: d.next_page_token } : {}),
+    };
+  }
+
+  /** What removing attachments would do. Changes nothing; pass its previewToken to pruneAttachments to go ahead. */
+  async previewAttachmentPrune(
+    scope: AttachmentStorageScope,
+    filter: AttachmentPruneFilter = {},
+  ): Promise<AttachmentPrunePreview> {
+    const wire = {
+      ...(filter.olderThan ? { older_than: filter.olderThan } : {}),
+      ...(filter.minSizeBytes ? { min_size_bytes: String(filter.minSizeBytes) } : {}),
+      ...(filter.mediaKinds?.length ? { media_kinds: filter.mediaKinds.map((k) => MEDIA_KIND + k.toUpperCase()) } : {}),
+    };
+    const d = await this.storageJson("/api/v1/storage/attachments/prune/preview", "POST", {
+      scope: toWireScope(scope),
+      ...(Object.keys(wire).length > 0 ? { filter: wire } : {}),
+    });
+    const f = d.filter ?? {};
+    return {
+      scope: d.scope ? fromWireScope(d.scope) : scope,
+      filter: {
+        ...(f.older_than ? { olderThan: f.older_than } : {}),
+        ...(Number(f.min_size_bytes ?? 0) ? { minSizeBytes: Number(f.min_size_bytes) } : {}),
+        ...(f.media_kinds?.length ? { mediaKinds: f.media_kinds.map(fromWireMediaKind) } : {}),
+      },
+      matchingCount: Number(d.matching_count ?? 0),
+      excludedCount: Number(d.excluded_count ?? 0),
+      ...estimate(d),
+      limited: d.limited === true,
+      ...(d.preview_token ? { previewToken: d.preview_token } : {}),
+      ...(d.expires_at ? { expiresAt: d.expires_at } : {}),
+    };
+  }
+
+  /**
+   * Removes exactly the attachments of a preview from their messages, for good. Call it only once someone agreed to
+   * the preview. After a failure, retry with the same idempotencyKey: a run that did happen is answered, not repeated.
+   */
+  async pruneAttachments(previewToken: string, idempotencyKey: string): Promise<AttachmentPruneResult> {
+    const d = await this.storageJson("/api/v1/storage/attachments/prune", "POST", {
+      preview_token: previewToken,
+      confirm: true,
+      idempotency_key: idempotencyKey,
+    });
+    return {
+      removedCount: Number(d.removed_count ?? 0),
+      ...estimate(d),
+      ...(d.removed_at ? { removedAt: d.removed_at } : {}),
+    };
+  }
+
+  /** How long attachments are kept in a scope. For super admins and policy admins. */
+  async attachmentRetention(scope: AttachmentStorageScope): Promise<AttachmentRetention> {
+    const { kind, channel_uuid } = toWireScope(scope);
+    const q = new URLSearchParams({ scope_kind: kind, ...(channel_uuid ? { channel_uuid } : {}) });
+    return toRetention(await this.http(`/api/v1/admin/storage/retention?${q}`), scope);
+  }
+
+  /** Replaces the policy of a scope. Refused with REVISION_CONFLICT when a revision isn't the current one. */
+  async setAttachmentRetention(
+    scope: AttachmentStorageScope,
+    change: AttachmentRetentionChange,
+  ): Promise<AttachmentRetention> {
+    const d = await this.storageJson("/api/v1/admin/storage/retention", "PUT", {
+      scope: toWireScope(scope),
+      mode: RETENTION_MODE + change.mode.toUpperCase(),
+      ...(change.mode === "ttl" ? { ttl_seconds: String(change.ttlSeconds) } : {}),
+      expected_revision: String(change.expectedRevision),
+      ...(change.mode === "inherit" ? { expected_fort_revision: String(change.expectedFortRevision) } : {}),
+    });
+    return toRetention(d, scope);
+  }
+
   /** Server media settings (HTTP GET /api/v1/media/config). */
   async mediaConfig(): Promise<MediaConfig> {
     return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
@@ -1520,6 +1670,80 @@ export class SharkfinClient extends Emitter {
     })) as unknown;
     return toChecklistUpdate(data);
   }
+}
+
+const MEDIA_KIND = "ATTACHMENT_MEDIA_KIND_";
+const MEDIA_KINDS: readonly AttachmentMediaKind[] = ["image", "video", "audio", "document", "archive", "other"];
+const SCOPE_KIND = "ATTACHMENT_STORAGE_SCOPE_KIND_";
+const RETENTION_MODE = "ATTACHMENT_RETENTION_MODE_";
+const RETENTION_MODES: readonly AttachmentRetentionMode[] = ["inherit", "disabled", "ttl"];
+const REMOVAL_REASON = "ATTACHMENT_REMOVAL_REASON_";
+const REMOVAL_REASONS: readonly AttachmentRemovalReason[] = ["prune", "retention"];
+
+/** The short name of an enum value, or `unknown` for one that isn't among `known`. */
+function fromWireEnum<T extends string>(prefix: string, raw: unknown, known: readonly T[], unknown: T): T {
+  return known.find((name) => raw === prefix + name.toUpperCase()) ?? unknown;
+}
+
+const fromWireMediaKind = (raw: unknown) => fromWireEnum(MEDIA_KIND, raw, MEDIA_KINDS, "other");
+
+function toWireScope(scope: AttachmentStorageScope): { kind: string; channel_uuid?: string } {
+  return scope.kind === "fort"
+    ? { kind: `${SCOPE_KIND}FORT` }
+    : { kind: `${SCOPE_KIND}CHANNEL`, channel_uuid: scope.channelUuid };
+}
+
+function fromWireScope(raw: any): AttachmentStorageScope {
+  return raw.kind === `${SCOPE_KIND}FORT` ? { kind: "fort" } : { kind: "channel", channelUuid: raw.channel_uuid ?? "" };
+}
+
+/** An optional 64-bit number from the wire, where it is a string. Absent stays absent, which isn't zero. */
+function bytes<K extends string>(name: K, raw: unknown): { [P in K]?: number } {
+  return (raw == null ? {} : { [name]: Number(raw) }) as { [P in K]?: number };
+}
+
+const estimate = (raw: any) => bytes("estimatedReclaimableBytes", raw.estimated_reclaimable_bytes);
+
+/** Counts from the wire, where 64-bit numbers are strings. */
+function toStorageCount(raw: any) {
+  return {
+    attachmentCount: Number(raw.attachment_count ?? 0),
+    liveBytes: Number(raw.live_bytes ?? 0),
+    ...(raw.oldest_attached_at ? { oldestAttachedAt: raw.oldest_attached_at as string } : {}),
+    ...(raw.newest_attached_at ? { newestAttachedAt: raw.newest_attached_at as string } : {}),
+  };
+}
+
+function toChannelStorage(raw: any): ChannelAttachmentStorage {
+  return {
+    channelUuid: raw.channel_uuid ?? "",
+    channel: raw.channel ?? "",
+    channelType: raw.channel_type === "dm" ? "dm" : "channel",
+    ...toStorageCount(raw),
+    mediaKinds: (raw.media_kinds ?? []).map((k: any) => ({ mediaKind: fromWireMediaKind(k.media_kind), ...toStorageCount(k) })),
+    canPrune: raw.can_prune === true,
+  };
+}
+
+function toRetention(raw: any, scope: AttachmentStorageScope): AttachmentRetention {
+  const mode = (m: unknown) => fromWireEnum(RETENTION_MODE, m, RETENTION_MODES, "unspecified");
+  const ttl = (r: any) => (r?.ttl_seconds ? { ttlSeconds: Number(r.ttl_seconds) } : {});
+  const policy = (p: any): AttachmentRetentionPolicy => ({
+    mode: mode(p?.mode),
+    ...ttl(p),
+    revision: Number(p?.revision ?? 0),
+    ...(p?.updated_at ? { updatedAt: p.updated_at } : {}),
+  });
+  const { effective, fort_policy } = raw;
+  return {
+    policy: policy(raw.policy),
+    effective: {
+      mode: mode(effective?.mode),
+      ...ttl(effective),
+      source: effective?.source === `${SCOPE_KIND}CHANNEL` ? "channel" : "fort",
+    },
+    ...(scope.kind === "channel" && fort_policy ? { fortPolicy: policy(fort_policy) } : {}),
+  };
 }
 
 /** Decode a card.updated payload; the card keeps its wire names (its keys are the agent's). */

@@ -45,7 +45,7 @@ func (s *Store) CreateMediaShareLink(l domain.MediaShareLink, replace bool) (*do
 
 	// Locks the attachment, so that two creates can't both find no active link.
 	var attachmentID string
-	err = tx.QueryRow(`SELECT id FROM attachments WHERE id = $1 AND channel_id = $2 AND status = 'attached' FOR UPDATE`,
+	err = tx.QueryRow(`SELECT id FROM attachments WHERE id = $1 AND channel_id = $2 AND status = 'attached' AND removed_at IS NULL FOR UPDATE`,
 		l.AttachmentID, l.ChannelID).Scan(&attachmentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrAttachmentUnavailable
@@ -132,12 +132,18 @@ func (s *Store) ImportAttachment(a domain.Attachment) error {
 		at := a.AttachedAt.UTC()
 		attachedAt = &at
 	}
+	var removedAt *time.Time
+	var reason string
+	if a.Removal != nil {
+		at := a.Removal.At.UTC()
+		removedAt, reason = &at, a.Removal.Reason
+	}
 	_, err := s.db.Exec(`INSERT INTO attachments
 		(id, uploader_identity_id, channel_id, message_id, position, backend, object_key, filename, content_type,
-		 size_bytes, sha256, width, height, duration_ms, status, created_at, attached_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'attached', $15, $16)`,
+		 size_bytes, sha256, width, height, duration_ms, status, created_at, attached_at, removed_at, removal_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'attached', $15, $16, $17, $18)`,
 		a.ID, a.UploaderIdentityID, a.ChannelID, a.MessageID, a.Position, a.Backend, a.ObjectKey, a.Filename, a.ContentType,
-		a.SizeBytes, a.SHA256, a.Width, a.Height, a.DurationMS, a.CreatedAt.UTC(), attachedAt)
+		a.SizeBytes, a.SHA256, a.Width, a.Height, a.DurationMS, a.CreatedAt.UTC(), attachedAt, removedAt, reason)
 	if err != nil {
 		return fmt.Errorf("import attachment: %w", err)
 	}

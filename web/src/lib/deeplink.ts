@@ -74,7 +74,7 @@ function parseRouteString(route: string): DeepLinkTarget | null {
         channel = cleanChannel(decodeURIComponent(channelPathMatch[1]));
       }
     }
-    if (!channel && !isStatsPath(url.pathname)) {
+    if (!channel && !isStatsPath(url.pathname) && !isStoragePath(url.pathname)) {
       const chatPathMatch = /(?:^|\/)chat\/([^/?#]+)/.exec(url.pathname);
       if (chatPathMatch) {
         channel = cleanChannel(decodeURIComponent(chatPathMatch[1]));
@@ -93,6 +93,11 @@ function parseRouteString(route: string): DeepLinkTarget | null {
 /** The Stats page's path, `/stats` or `/forts/<fort>/chat/stats`. A channel named "stats" is `/c/stats`. */
 export function isStatsPath(pathname: string): boolean {
   return /^(?:(?:\/forts\/[^/]+)?\/chat)?\/stats\/?$/.test(pathname);
+}
+
+/** The Storage page's path, `/chat/storage` or `/forts/<fort>/chat/storage`. A channel named "storage" is `/c/storage`. */
+export function isStoragePath(pathname: string): boolean {
+  return /^(?:\/forts\/[^/]+)?\/chat\/storage\/?$/.test(pathname);
 }
 
 function safeDecode(value: string): string {
@@ -167,7 +172,7 @@ export function parseDeepLink(input?: string | DeepLinkDetail | null): DeepLinkT
 
 function normalizePermalinkBasePath(pathname?: string): string {
   let basePath = pathname || '/';
-  if (basePath.startsWith('/channels/') || basePath === '/stats' || basePath === '/stats/') {
+  if (basePath.startsWith('/channels/') || basePath === '/stats' || basePath === '/stats/' || /^\/chat\/storage\/?$/.test(basePath)) {
     basePath = '/';
   }
   basePath = basePath.replace(/\/chat\/c\/[^/?#]+(?:\/\d+)?\/?$/, '/chat');

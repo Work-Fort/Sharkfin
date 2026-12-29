@@ -50,10 +50,11 @@ func (f *flexInt64) UnmarshalJSON(b []byte) error {
 }
 
 type wireAttachment struct {
-	ID          string    `json:"id"`
-	Filename    string    `json:"filename"`
-	ContentType string    `json:"content_type"`
-	SizeBytes   flexInt64 `json:"size_bytes"`
+	ID          string            `json:"id"`
+	Filename    string            `json:"filename"`
+	ContentType string            `json:"content_type"`
+	SizeBytes   flexInt64         `json:"size_bytes"`
+	Removal     *media.TagRemoval `json:"removal"`
 }
 
 type wireNotification struct {
@@ -116,7 +117,7 @@ func DecodeNotification(data []byte) (Notification, error) {
 	}
 	for _, a := range atts {
 		n.Attachments = append(n.Attachments, media.TagInfo{
-			ID: a.ID, Filename: a.Filename, ContentType: a.ContentType, SizeBytes: int64(a.SizeBytes),
+			ID: a.ID, Filename: a.Filename, ContentType: a.ContentType, SizeBytes: int64(a.SizeBytes), Removal: a.Removal,
 		})
 	}
 	return n, nil

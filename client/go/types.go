@@ -148,6 +148,16 @@ type Attachment struct {
 	URL    string `json:"url,omitempty"`
 	// URLExpiresAt is the URL expiry as ISO 8601 UTC (RFC 3339).
 	URLExpiresAt string `json:"url_expires_at,omitempty"`
+	// Removal is set when the attachment was removed from its message. The
+	// metadata stays, without a URL.
+	Removal *AttachmentRemoval `json:"removal,omitempty"`
+}
+
+// AttachmentRemoval says when an attachment was removed, and why
+// (ATTACHMENT_REMOVAL_REASON_PRUNE or ATTACHMENT_REMOVAL_REASON_RETENTION).
+type AttachmentRemoval struct {
+	RemovedAt string `json:"removed_at,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // AttachmentURL is one entry of an AttachmentURLs response.

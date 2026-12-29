@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { CustomMediaErrorCode } from "./types.js";
+import type { AttachmentStorageErrorCode, CustomMediaErrorCode } from "./types.js";
 
 /** Error returned when the server replies with ok:false, or a REST call fails with an HTTP error status. */
 export class SharkfinError extends Error {
@@ -27,4 +27,12 @@ export function customMediaErrorCode(err: unknown): CustomMediaErrorCode | undef
   const prefix = "CUSTOM_MEDIA_ERROR_CODE_";
   if (typeof refusal?.code !== "string" || !refusal.code.startsWith(prefix)) return undefined;
   return refusal.code.slice(prefix.length) as CustomMediaErrorCode;
+}
+
+/** Why the server refused an attachment storage call; undefined for other errors. */
+export function attachmentStorageErrorCode(err: unknown): AttachmentStorageErrorCode | undefined {
+  const code = err instanceof SharkfinError ? err.body?.code : undefined;
+  const prefix = "ATTACHMENT_STORAGE_ERROR_CODE_";
+  if (typeof code !== "string" || !code.startsWith(prefix)) return undefined;
+  return code.slice(prefix.length) as AttachmentStorageErrorCode;
 }
