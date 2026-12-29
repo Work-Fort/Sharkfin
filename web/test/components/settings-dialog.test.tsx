@@ -120,8 +120,8 @@ describe('SettingsDialog', () => {
     ));
     await flushPromises();
     const tabs = () => Array.from(el.querySelectorAll('void-tabs-trigger'), (t) => t.textContent);
-    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles']);
-    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(4);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'Webhooks']);
+    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(5);
     expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
     expect((mockClient as any).getSettings).not.toHaveBeenCalled();
     // Only the caller's own notification preferences are loaded.
@@ -131,7 +131,7 @@ describe('SettingsDialog', () => {
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);
     await flushPromises();
-    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'API Keys', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'Webhooks', 'API Keys', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
     expect((mockClient as any).getSettings).toHaveBeenCalledOnce();
   });
 

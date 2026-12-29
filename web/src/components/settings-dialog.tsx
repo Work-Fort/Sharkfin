@@ -11,8 +11,10 @@ import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
 import { MentionGroupsSettings } from './mention-groups-settings';
 import { PolicyActivation } from './policy-activation';
+import { PolicyRevisions } from './policy-revisions';
 import { RoleHandlesSettings } from './role-handles-settings';
 import { ConfirmDialog, type Confirmation } from './settings-parts';
+import { WebhooksSettings } from './webhooks-settings';
 import { changeFailure } from '../lib/mention-names';
 import { voidEvents } from '../lib/void-events';
 import type { NotifyChange } from '../stores/channels';
@@ -50,7 +52,7 @@ interface AdminIdentityInfo {
 }
 
 /** The tabs everyone has; the others are for administrators, and Emojis for who manages those. */
-const EVERYONES_TABS = new Set<string>(['preferences', 'notifications', 'groups', 'handles']);
+const EVERYONES_TABS = new Set<string>(['preferences', 'notifications', 'groups', 'handles', 'webhooks']);
 /** The tabs where each change is saved at once. */
 const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis', 'keys']);
 
@@ -790,6 +792,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </Show>
             <void-tabs-trigger value="groups">Groups</void-tabs-trigger>
             <void-tabs-trigger value="handles">Handles</void-tabs-trigger>
+            <void-tabs-trigger value="webhooks">Webhooks</void-tabs-trigger>
             <Show when={canAdminister()}>
               <void-tabs-trigger value="keys">API Keys</void-tabs-trigger>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
@@ -898,6 +901,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <void-tabs-content value="handles">
             <Show when={props.open && activeTab() === 'handles'}>
               <RoleHandlesSettings currentUsername={props.currentUsername ?? ''} canManage={canAdminister()} />
+            </Show>
+          </void-tabs-content>
+
+          <void-tabs-content value="webhooks">
+            <Show when={props.open && activeTab() === 'webhooks'}>
+              <WebhooksSettings />
             </Show>
           </void-tabs-content>
 
@@ -1160,6 +1169,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     </void-button>
                   </Show>
                 </void-actions>
+
+                <void-divider />
+
+                <Show when={props.open && activeTab() === 'policy'}>
+                  <PolicyRevisions policyLoads={policyLoads()} />
+                </Show>
               </void-stack>
             </void-tabs-content>
 

@@ -2460,6 +2460,11 @@ body,
   font-family: var(--void-font-mono, monospace);
 }
 
+.sf-policy-revision {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+}
+
 .sf-policy-activation__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));

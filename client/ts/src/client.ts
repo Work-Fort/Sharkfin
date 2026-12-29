@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Emitter } from "./emitter.js";
 import { SharkfinError } from "./errors.js";
-import type { ClientCapabilities, SetChannelTeamRequest } from "@workfort/proto";
+import type { ClientCapabilities, RegisterWebhookRequest, SetChannelTeamRequest, UpdateWebhookRequest } from "@workfort/proto";
 import type {
   Fields,
   Hold,
@@ -70,6 +70,9 @@ import type {
   ApiKey,
   CreateApiKeyOptions,
   CreatedApiKey,
+  PolicyRevision,
+  PolicyRevisionPage,
+  Webhook,
   SendOptions,
   SendMessageResult,
   MessageTarget,
@@ -1209,6 +1212,65 @@ export class SharkfinClient extends Emitter {
   /** Sign a user out everywhere: revokes all their sessions and API keys. */
   async revokeUserSessions(username: string): Promise<void> {
     await this.http(`/api/v1/admin/identities/${encodeURIComponent(username)}/sessions`, { method: "DELETE" });
+  }
+
+  // --- Policy revisions (manage_roles) ---
+
+  /** The saved revisions of the policy, newest first, a page at a time. */
+  async listPolicyRevisions({ before, limit }: { before?: number; limit?: number } = {}): Promise<PolicyRevisionPage> {
+    const query = new URLSearchParams();
+    if (before !== undefined) query.set("before", String(before));
+    if (limit !== undefined) query.set("limit", String(limit));
+    // ProtoJSON: 64-bit numbers are strings, and empty fields are left out.
+    const data = (await this.http(`/api/v1/policy/shared/revisions${query.size ? `?${query}` : ""}`)) as {
+      revisions?: Record<string, unknown>[];
+      next_before?: string;
+    };
+    return {
+      revisions: (data.revisions ?? []).map((raw) => {
+        const r = toCamel<Partial<PolicyRevision>>(raw);
+        return { revision: Number(r.revision), createdBy: r.createdBy ?? "", note: r.note ?? "", createdAt: r.createdAt ?? "" };
+      }),
+      nextBefore: data.next_before === undefined ? undefined : Number(data.next_before),
+    };
+  }
+
+  /** The policy as it was saved in one revision (HuJSON). */
+  async policyRevisionText(revision: number): Promise<string> {
+    const data = (await this.http(`/api/v1/policy/shared/revisions/${revision}`)) as { snapshot?: { hujson?: string } };
+    return data.snapshot?.hujson ?? "";
+  }
+
+  // --- Webhooks ---
+
+  /** The signed-in user's own webhooks. */
+  async listWebhooks(): Promise<Webhook[]> {
+    return toCamelArray<Webhook>(await this.http("/api/v1/webhooks"));
+  }
+
+  /** Register a webhook. For a URL that is registered already, it is that webhook, in the format given, if any. */
+  async registerWebhook(url: string, format?: string): Promise<Webhook> {
+    const req: Partial<Fields<RegisterWebhookRequest>> = { url, format };
+    const data = await this.http("/api/v1/webhooks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    });
+    return toCamel<Webhook>(data);
+  }
+
+  async setWebhookFormat(id: string, format: string): Promise<Webhook> {
+    const req: Fields<UpdateWebhookRequest> = { format };
+    const data = await this.http(`/api/v1/webhooks/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    });
+    return toCamel<Webhook>(data);
+  }
+
+  async deleteWebhook(id: string): Promise<void> {
+    await this.http(`/api/v1/webhooks/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
   // --- Custom emojis and stickers ---

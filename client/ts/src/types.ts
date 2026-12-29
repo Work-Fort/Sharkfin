@@ -6,6 +6,8 @@ import type {
   Hold as ProtoHold,
   HoldDelivery as ProtoHoldDelivery,
   HoldTarget as ProtoHoldTarget,
+  MessageWebhook,
+  PolicyRevision as ProtoPolicyRevision,
   SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
   SetChannelDefaultResponse,
   SetChannelTeamResponse,
@@ -801,6 +803,23 @@ export interface CreateApiKeyOptions {
   scopes: string[];
   expiresAt?: Date;
 }
+
+/** A saved version of the server's policy, without its text. */
+export type PolicyRevision = Pick<Fields<ProtoPolicyRevision>, "createdBy" | "note"> & {
+  revision: number;
+  /** ISO 8601. */
+  createdAt: string;
+};
+
+/** One page of the policy's revisions, newest first. */
+export interface PolicyRevisionPage {
+  revisions: PolicyRevision[];
+  /** Give this to the next call for the revisions before these. Absent on the last page. */
+  nextBefore?: number;
+}
+
+/** A webhook of the signed-in user. */
+export type Webhook = Fields<MessageWebhook>;
 
 /** Result of claiming or releasing a handle. */
 export interface HandleChange {
