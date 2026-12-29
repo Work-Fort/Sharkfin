@@ -784,6 +784,35 @@ void-list-item.sf-channel-item--child {
 .sf-messages[data-touch] .sf-msg:not(.sf-msg--picker-open) .sf-msg__actions {
   visibility: hidden;
 }
+/* No column beside the text where the pane is narrow, the window is in portrait or a finger is in use
+   (data-compact-actions: see message-area.tsx): the toolbar floats over the message's top edge, at its right end. Showing
+   it never changes the message's height, so the list never moves under the pointer. The column reaches above the message
+   and ends with it, and the toolbar sticks to the list's top inside it: where there is no room above, it moves down into
+   the message's own corner and never past the message. */
+.sf-messages[data-compact-actions] .sf-msg__actions-col {
+  display: none;
+  position: absolute;
+  inset: calc(-1 * var(--void-space-6)) 0 0;
+  z-index: 5;
+  width: auto;
+}
+/* :focus-within here: the bar itself isn't shown, but a clicked button in it stays rendered and keeps focus. */
+.sf-messages[data-compact-actions] :is(
+  .sf-msg:hover,
+  .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)),
+  .sf-msg--picker-open
+) .sf-msg__actions-col {
+  display: flex;
+}
+/* Wraps only when it is wider than the whole row. */
+.sf-messages[data-compact-actions] .sf-msg__actions {
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-block: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 /* The long press is ours: no text selection or link preview under it. Fields and what opens over the list keep theirs
    (WebKit doesn't let anyone type in a field that can't be selected). */
 .sf-messages[data-touch] .sf-msg {
@@ -1149,6 +1178,16 @@ void-list-item.sf-channel-item--child {
   --sf-image-least: 20rem;
   --sf-image-tall: 50vh;
 }
+/* A narrow or portrait pane has height to spare and no width to waste. */
+.sf-messages[data-narrow-pane] {
+  --sf-image-share: 0.8;
+}
+.sf-messages[data-narrow-pane][data-image-size="small"] {
+  --sf-image-share: 0.45;
+}
+.sf-messages[data-narrow-pane][data-image-size="large"] {
+  --sf-image-share: 1;
+}
 /* As wide as the text. The pane itself can't be the container: where that implies layout containment, the fixed
    toolbar of a message would be placed in the pane and not in the window. */
 .sf-msg__files-box {
@@ -1172,6 +1211,10 @@ void-list-item.sf-channel-item--child {
   gap: var(--void-space-sm);
   /* In a narrow pane files may use the space below the message's toolbar, which the text leaves free. */
   margin-inline-end: clamp(-1 * var(--sf-beside), 100% - 34rem, 0px);
+}
+/* The toolbar is over the message here, not beside it. */
+.sf-messages[data-compact-actions] .sf-msg__files {
+  --sf-beside: 0px;
 }
 .sf-msg__files--several {
   --sf-image-scale: 0.8;
@@ -2036,11 +2079,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
     padding: var(--sf-list-padding-block) var(--sf-pane-padding);
   }
 
-  /* The toolbar is over the message here, not beside it. */
-  .sf-msg__files {
-    --sf-beside: 0px;
-  }
-
   /* No room for a side column: the drawer covers the timeline instead. */
   .sf-chat-body {
     position: relative;
@@ -2065,34 +2103,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-msg {
     flex-wrap: wrap;
-  }
-
-  /* No room for a column beside the text: the toolbar floats over the message's top edge, at its right end. Showing it
-     never changes the message's height, so the list never moves under the pointer. The column reaches above the message
-     and ends with it, and the toolbar sticks to the list's top inside it: where there is no room above, it moves down
-     into the message's own corner and never past the message. */
-  .sf-msg__actions-col {
-    display: none;
-    position: absolute;
-    inset: calc(-1 * var(--void-space-6)) 0 0;
-    z-index: 5;
-    width: auto;
-  }
-
-  /* :focus-within here: the bar itself isn't shown, but a clicked button in it stays rendered and keeps focus. */
-  .sf-msg:hover .sf-msg__actions-col,
-  .sf-msg:focus-within:not(:has([data-question-state='waiting']:focus-within)) .sf-msg__actions-col,
-  .sf-msg--picker-open .sf-msg__actions-col {
-    display: flex;
-  }
-
-  /* Wraps only when it is wider than the whole row. */
-  .sf-msg__actions {
-    max-width: 100%;
-    box-sizing: border-box;
-    margin-block: 0;
-    flex-wrap: wrap;
-    justify-content: flex-end;
   }
 }
 

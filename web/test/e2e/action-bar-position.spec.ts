@@ -95,7 +95,7 @@ async function expectBarsAtTopRight(page: Page, shots: string): Promise<void> {
   await shoot(page, `first-${shots}`);
 }
 
-for (const width of [1280, 760, 640, 480, 320]) {
+for (const width of [1280, 1000, 760, 640, 480, 320]) {
   test(`the action bar is at the top right of its message at ${width}px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 520 });
     await openLongChannel(page);

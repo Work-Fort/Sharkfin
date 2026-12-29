@@ -4,9 +4,9 @@ import { fixture, imageLoaded, png, post, request, type TestFile } from './files
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const SIZES = {
-  small: { share: 0.25, least: 12, tall: 0.2 },
-  medium: { share: 0.4, least: 16, tall: 0.3 },
-  large: { share: 0.65, least: 20, tall: 0.5 },
+  small: { share: 0.25, narrowShare: 0.45, least: 12, tall: 0.2 },
+  medium: { share: 0.4, narrowShare: 0.8, least: 16, tall: 0.3 },
+  large: { share: 0.65, narrowShare: 1, least: 20, tall: 0.5 },
 } as const;
 type Size = keyof typeof SIZES;
 
@@ -102,14 +102,23 @@ const misfits = (page: Page) =>
 
 /** The largest image allowed, in pixels. */
 async function limits(page: Page, size: Size) {
-  const { pane, rem } = await page.locator('.sf-messages').evaluate((el) => ({
+  const { pane, whole, portrait, column, rem } = await page.locator('.sf-messages').evaluate((el) => ({
+    whole: el.getBoundingClientRect().width,
+    portrait: innerHeight >= innerWidth,
+    column: el.querySelector('.sf-msg__files-box')!.clientWidth,
     // Without a scrollbar that takes room, which CI's browsers show and others lay over the content.
     pane: el.clientWidth,
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
   }));
-  const { share, least, tall } = SIZES[size];
-  return { width: Math.max(pane * share, least * rem), height: page.viewportSize()!.height * tall };
+  const { share, narrowShare, least, tall } = SIZES[size];
+  const narrow = portrait || whole < 52 * rem;
+  const width = Math.max(pane * (narrow ? narrowShare : share), least * rem);
+  // The frame around the image is inside the column.
+  return { width: narrow ? Math.min(width, column - 2) : width, height: page.viewportSize()!.height * tall, column };
 }
+
+const nextFrames = (page: Page) =>
+  page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
 const settings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
 
@@ -158,19 +167,22 @@ for (const [name, open] of MOUNTS) {
       await loadAll(page);
       for (const size of ['medium', 'small', 'large'] as const) {
         if (size !== 'medium') await choose(page, size === 'small' ? 'Small' : 'Large');
-        for (const width of [1200, 950, 700]) {
-          await page.setViewportSize({ width, height: 750 });
+        for (const [width, height] of [[1600, 750], [1200, 750], [950, 750], [700, 750], [900, 1440], [1400, 1600]] as const) {
+          await page.setViewportSize({ width, height });
+          await nextFrames(page);
           const limit = await limits(page, size);
           for (const [file, w, h] of PICTURES) {
             const scale = Math.min(1, limit.width / w, limit.height / h);
-            const label = `${size} ${file} at ${width}`;
+            const label = `${size} ${file} at ${width} x ${height}`;
             const shown = await drawn(image(page, file), w, h);
             expect(Math.abs(shown.width - w * scale), `${label}: ${shown.width} wide, not ${w * scale}`).toBeLessThanOrEqual(4);
             expect(Math.abs(shown.height - h * scale), `${label}: ${shown.height} tall, not ${h * scale}`).toBeLessThanOrEqual(4);
           }
           const one = (await image(page, 'screenshot.png').boundingBox())!;
           const among = (await page.locator('.sf-msg__files--several void-image').first().boundingBox())!;
-          expect(among.width).toBeLessThan(one.width);
+          // Smaller among others, except where both fill the column.
+          expect(among.width, `${size} at ${width} x ${height}`).toBeLessThanOrEqual(one.width);
+          if (one.width < limit.column - 1) expect(among.width).toBeLessThan(one.width);
         }
       }
     });
