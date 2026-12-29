@@ -365,6 +365,21 @@ type AttachmentStore interface {
 	DeleteAttachmentRow(id string) error
 }
 
+// StorageUsageStore accounts for stored files.
+type StorageUsageStore interface {
+	// AttachmentStorage returns every attachment, from one consistent read. now
+	// decides which share links are active.
+	AttachmentStorage(ctx context.Context, now time.Time) ([]StoredAttachment, error)
+	// CustomMediaStorage returns the bytes of the custom emojis and stickers, and
+	// how many of their files have an unknown size.
+	CustomMediaStorage(ctx context.Context) (bytes int64, unmeasured int, err error)
+	// ListUnmeasuredFiles returns extra files (posters of the backend's
+	// attachments, stills of custom media) whose size isn't recorded.
+	ListUnmeasuredFiles(ctx context.Context, backend string, limit int) ([]UnmeasuredFile, error)
+	// SetFileBytes records the size of such a file, 0 if there is none.
+	SetFileBytes(ctx context.Context, kind, id string, n int64) error
+}
+
 // MediaShareStore keeps the public share links of attachments. Rows are never
 // deleted on expiry or revocation.
 type MediaShareStore interface {
@@ -442,6 +457,7 @@ type Store interface {
 	MentionGroupStore
 	SettingsStore
 	AttachmentStore
+	StorageUsageStore
 	MediaShareStore
 	WebhookStore
 	SessionStore

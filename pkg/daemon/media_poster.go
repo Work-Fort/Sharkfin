@@ -125,6 +125,9 @@ func (h *RESTHandler) handlePutAttachmentPoster(w http.ResponseWriter, r *http.R
 		http.Error(w, "upload failed", http.StatusInternalServerError)
 		return
 	}
+	if err := h.store.SetFileBytes(r.Context(), domain.FilePoster, a.ID, int64(len(data))); err != nil {
+		log.Warn("media: record poster size", "attachment", a.ID, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
