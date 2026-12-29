@@ -222,9 +222,10 @@ func (m *MediaService) attachmentViews(ctx context.Context, atts []domain.Attach
 			Width:       protoInt32(a.Width),
 			Height:      protoInt32(a.Height),
 			DurationMs:  a.DurationMS,
-			Inline:      media.InlineTypes[a.ContentType],
+			Inline:      media.InlineTypes[a.ContentType] && a.Removal == nil,
+			Removal:     protoRemoval(a),
 		}
-		if m != nil {
+		if m != nil && a.Removal == nil {
 			if u, exp, err := m.URL(ctx, a, "inline"); err == nil {
 				v.Url = u
 				v.UrlExpiresAt = exp.UTC().Format(time.RFC3339)
@@ -243,6 +244,22 @@ type attachmentBrief struct {
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
 	SizeBytes   int64  `json:"size_bytes"`
+	// Removal is set on tombstones.
+	Removal *removalBrief `json:"removal,omitempty"`
+}
+
+// removalBrief is a workfort.sharkfin.v1.AttachmentRemoval.
+type removalBrief struct {
+	RemovedAt string `json:"removed_at"`
+	Reason    string `json:"reason"`
+}
+
+func briefRemoval(a domain.Attachment) *removalBrief {
+	r := protoRemoval(a)
+	if r == nil {
+		return nil
+	}
+	return &removalBrief{RemovedAt: a.Removal.At.UTC().Format(time.RFC3339Nano), Reason: r.Reason.String()}
 }
 
 func attachmentBriefs(atts []domain.Attachment) []attachmentBrief {
@@ -251,7 +268,7 @@ func attachmentBriefs(atts []domain.Attachment) []attachmentBrief {
 	}
 	out := make([]attachmentBrief, len(atts))
 	for i, a := range atts {
-		out[i] = attachmentBrief{ID: a.ID, Filename: a.Filename, ContentType: a.ContentType, SizeBytes: a.SizeBytes}
+		out[i] = attachmentBrief{ID: a.ID, Filename: a.Filename, ContentType: a.ContentType, SizeBytes: a.SizeBytes, Removal: briefRemoval(a)}
 	}
 	return out
 }
@@ -598,9 +615,7 @@ func (h *RESTHandler) handleDeletePendingAttachment(w http.ResponseWriter, r *ht
 		http.Error(w, "delete failed", http.StatusInternalServerError)
 		return
 	}
-	if err := h.media.deleteBlobs(r.Context(), *a); err != nil {
-		log.Warn("media: delete blob", "key", a.ObjectKey, "err", err)
-	}
+	h.media.discard(r.Context(), *a)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -695,8 +710,9 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 		Width:       protoInt32(a.Width),
 		Height:      protoInt32(a.Height),
 		DurationMs:  a.DurationMS,
-		Inline:      media.InlineTypes[a.ContentType],
+		Inline:      media.InlineTypes[a.ContentType] && a.Removal == nil,
 		Status:      a.Status,
+		Removal:     protoRemoval(a),
 	}
 	switch a.Status {
 	case domain.AttachmentPending:
@@ -704,7 +720,7 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 			notFound()
 			return
 		}
-	case domain.AttachmentAttached:
+	case domain.AttachmentAttached, domain.AttachmentRemoved:
 		ch, err := h.store.GetChannelByID(a.ChannelID)
 		if err != nil || !canReadChannel(h.store, h.policy, caller, ch, identity.ID) {
 			notFound()
@@ -713,6 +729,10 @@ func (h *RESTHandler) handleGetAttachment(w http.ResponseWriter, r *http.Request
 		out.Channel, out.ChannelUuid = ch.Name, ch.UUID
 	default:
 		notFound()
+		return
+	}
+	if a.Removal != nil {
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	u, exp, err := h.media.url(r.Context(), a, disp, proxy)
@@ -768,7 +788,7 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := m.store.GetAttachment(id)
-	if err != nil {
+	if err != nil || a.Removal != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -954,6 +974,11 @@ func newMediaSweeper(m *MediaService, interval time.Duration) *mediaSweeper {
 func (m *MediaService) sweep(ctx context.Context) {
 	m.sweepPending(ctx)
 	m.measureFiles(ctx)
+	m.retain(ctx)
+	m.collectUnused(ctx)
+	if err := m.store.ForgetPrunes(ctx, m.now().Add(-pruneKeptFor)); err != nil {
+		log.Warn("storage: forget prunes", "err", err)
+	}
 }
 
 // sweepPending deletes pending uploads older than PendingTTL, blob first so a
@@ -985,10 +1010,7 @@ func (m *MediaService) sweepPending(ctx context.Context) int {
 			}
 			removed++
 			progressed = true
-			if err := m.deleteBlobs(ctx, a); err != nil {
-				// The row is gone; an undeleted blob is an orphan, not data loss.
-				log.Warn("media: delete stale blob", "key", a.ObjectKey, "err", err)
-			}
+			m.discard(ctx, a)
 		}
 		if !progressed {
 			return removed

@@ -74,6 +74,10 @@ type RESTHandler struct {
 	push      *PushConfig       // nil: push is off
 	pushMu    sync.Mutex        // serializes UnifiedPush registrations
 
+	// For tests: nil and 0 mean the stored permissions and the usual limit.
+	cleanupAccess func(auth.Identity, *domain.Identity) cleanupAccess
+	pruneLimit    int
+
 	policyMu     sync.Mutex // serializes policy saves and activation
 	metadataMu   sync.Mutex // serializes identity metadata updates
 	notifPrefsMu sync.Mutex // serializes notification preference updates

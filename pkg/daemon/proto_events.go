@@ -72,12 +72,19 @@ func notificationToProto(p notificationPayload) (*commonv1.Notification, error) 
 	if len(p.Attachments) > 0 {
 		list := make([]*structpb.Value, len(p.Attachments))
 		for i, a := range p.Attachments {
-			list[i] = structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+			fields := map[string]*structpb.Value{
 				"id":           structpb.NewStringValue(a.ID),
 				"filename":     structpb.NewStringValue(a.Filename),
 				"content_type": structpb.NewStringValue(a.ContentType),
 				"size_bytes":   structpb.NewNumberValue(float64(a.SizeBytes)),
-			}})
+			}
+			if a.Removal != nil {
+				fields["removal"] = structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+					"removed_at": structpb.NewStringValue(a.Removal.RemovedAt),
+					"reason":     structpb.NewStringValue(a.Removal.Reason),
+				}})
+			}
+			list[i] = structpb.NewStructValue(&structpb.Struct{Fields: fields})
 		}
 		fields["attachments"] = structpb.NewListValue(&structpb.ListValue{Values: list})
 	}
@@ -116,6 +123,7 @@ func protoAttachmentBrief(a domain.Attachment) *sharkfinv1.AttachmentBrief {
 		ContentType: a.ContentType,
 		SizeBytes:   a.SizeBytes,
 		DurationMs:  a.DurationMS,
+		Removal:     protoRemoval(a),
 	}
 	if a.Width != nil {
 		b.Width = proto.Int32(int32(*a.Width))

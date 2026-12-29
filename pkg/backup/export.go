@@ -199,6 +199,9 @@ func ExportData(s domain.Store) (*Backup, error) {
 			CreatedAt:   a.CreatedAt,
 			AttachedAt:  a.AttachedAt,
 		}
+		if a.Removal != nil {
+			ba.RemovedAt, ba.RemovalReason = &a.Removal.At, a.Removal.Reason
+		}
 		if a.MessageID != nil {
 			ba.MessageID = dbIDToExportID[*a.MessageID]
 		}

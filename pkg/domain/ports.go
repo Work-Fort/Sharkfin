@@ -367,7 +367,8 @@ type AttachmentStore interface {
 
 // StorageUsageStore accounts for stored files.
 type StorageUsageStore interface {
-	// AttachmentStorage returns every attachment, from one consistent read. now
+	// AttachmentStorage returns every attachment that isn't removed, from one
+	// consistent read. now
 	// decides which share links are active.
 	AttachmentStorage(ctx context.Context, now time.Time) ([]StoredAttachment, error)
 	// CustomMediaStorage returns the bytes of the custom emojis and stickers, and
@@ -378,6 +379,45 @@ type StorageUsageStore interface {
 	ListUnmeasuredFiles(ctx context.Context, backend string, limit int) ([]UnmeasuredFile, error)
 	// SetFileBytes records the size of such a file, 0 if there is none.
 	SetFileBytes(ctx context.Context, kind, id string, n int64) error
+}
+
+// AttachmentCleanupStore removes attachments from their messages and collects the
+// files that nothing refers to any more.
+type AttachmentCleanupStore interface {
+	SavePrunePreview(ctx context.Context, p PrunePreview, now time.Time) error
+	// GetPrunePreview returns nil, nil for an unknown token or another identity's.
+	GetPrunePreview(ctx context.Context, tokenHash, identityID string) (*PrunePreview, error)
+	// GetPruneRun returns what an identity's idempotency key was used for, or nil, nil.
+	GetPruneRun(ctx context.Context, identityID, idempotencyKey string) (*PruneRun, error)
+	// PruneAccess describes everything stored that decides what an identity may do
+	// in the channels. It changes when any of that does.
+	PruneAccess(ctx context.Context, identityID string, channelUUIDs []string) (string, error)
+	// RemoveAttachments turns exactly the attachments of the plan into tombstones,
+	// queues the files without references, and with a key records the answer, all in
+	// one transaction. ErrPruneStale or ErrPruneRetry means that nothing changed.
+	RemoveAttachments(ctx context.Context, plan RemovalPlan, reason string, key *PruneKey, now time.Time) (*PruneRun, error)
+	// ForgetPrunes deletes the previews that expired and the runs made before then.
+	ForgetPrunes(ctx context.Context, before time.Time) error
+
+	// SetAttachmentProtection pins or holds an attachment against removal.
+	SetAttachmentProtection(ctx context.Context, id string, pinned, held bool) error
+
+	ListRetentionPolicies(ctx context.Context) (RetentionPolicies, error)
+	// SetRetentionPolicy replaces a policy if it is at the expected revision, and
+	// the Fort's too when expectedFort is set; else ErrRetentionConflict. It returns
+	// the policies after the write.
+	SetRetentionPolicy(ctx context.Context, p RetentionPolicy, expected int64, expectedFort *int64) (RetentionPolicies, error)
+
+	// QueueUnusedFile queues a file whose deletion failed.
+	QueueUnusedFile(ctx context.Context, f UnusedFile, now time.Time) error
+	// ClaimUnusedFiles returns queued files of the backend to delete, by key and
+	// after afterKey. It checks the references again and forgets files that are
+	// used by then.
+	ClaimUnusedFiles(ctx context.Context, backend, afterKey string, limit int) ([]UnusedFile, error)
+	// ForgetUnusedFile takes a deleted file off the queue.
+	ForgetUnusedFile(ctx context.Context, backend, objectKey string) error
+	// UnusedFileBytes returns the size of all queued files.
+	UnusedFileBytes(ctx context.Context) (int64, error)
 }
 
 // MediaShareStore keeps the public share links of attachments. Rows are never
@@ -458,6 +498,7 @@ type Store interface {
 	SettingsStore
 	AttachmentStore
 	StorageUsageStore
+	AttachmentCleanupStore
 	MediaShareStore
 	WebhookStore
 	SessionStore

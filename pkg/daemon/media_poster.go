@@ -149,7 +149,7 @@ func (m *MediaService) handleServePoster(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	a, err := m.store.GetAttachment(id)
-	if err != nil || !isModel(a.ContentType) {
+	if err != nil || a.Removal != nil || !isModel(a.ContentType) {
 		http.NotFound(w, r)
 		return
 	}

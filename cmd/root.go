@@ -30,6 +30,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/send"
 	"github.com/Work-Fort/sharkfin/cmd/setstate"
 	"github.com/Work-Fort/sharkfin/cmd/skills"
+	"github.com/Work-Fort/sharkfin/cmd/storage"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
 	"github.com/Work-Fort/sharkfin/cmd/who"
 	"github.com/Work-Fort/sharkfin/pkg/config"
@@ -170,6 +171,7 @@ func init() {
 	rootCmd.AddCommand(send.NewSendCmd())
 	rootCmd.AddCommand(send.NewAskCmd())
 	rootCmd.AddCommand(setstate.NewSetStateCmd())
+	rootCmd.AddCommand(storage.NewStorageCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())
 	rootCmd.AddCommand(who.NewWhoCmd())

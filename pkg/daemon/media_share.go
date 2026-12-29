@@ -86,6 +86,8 @@ func (m *MediaService) shareView(l *domain.MediaShareLink) *sharkfinv1.Attachmen
 	}
 }
 
+const errAttachmentRemoved = "the attachment was removed"
+
 // shareTarget resolves the attachment of a share request for a caller who can
 // read its channel, and whether they may share it. It answers the request and
 // returns a nil attachment otherwise.
@@ -115,7 +117,7 @@ func (h *RESTHandler) shareTarget(w http.ResponseWriter, r *http.Request) (a *do
 		fail("get attachment", err)
 		return nil, nil, false
 	}
-	if err != nil || a.Status != domain.AttachmentAttached {
+	if err != nil || a.Status == domain.AttachmentPending {
 		http.Error(w, "attachment not found", http.StatusNotFound)
 		return nil, nil, false
 	}
@@ -138,7 +140,7 @@ func (h *RESTHandler) shareTarget(w http.ResponseWriter, r *http.Request) (a *do
 		fail("check permission", err)
 		return nil, nil, false
 	}
-	return a, identity, canShare
+	return a, identity, canShare && a.Removal == nil
 }
 
 // --- GET /api/v1/media/share-config ---
@@ -197,6 +199,10 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 	if a == nil {
 		return
 	}
+	if a.Removal != nil {
+		http.Error(w, errAttachmentRemoved, http.StatusGone)
+		return
+	}
 	if !canShare {
 		http.Error(w, "permission denied: "+permShareMedia, http.StatusForbidden)
 		return
@@ -240,7 +246,8 @@ func (h *RESTHandler) handleCreateAttachmentShare(w http.ResponseWriter, r *http
 			Token: view.Token, Url: view.Url, ExpiresAt: view.ExpiresAt, CreatedAt: view.CreatedAt,
 		})
 	case errors.Is(err, domain.ErrAttachmentUnavailable):
-		http.Error(w, "attachment not found", http.StatusNotFound)
+		// Sent attachments are never deleted, only removed: here, since the check.
+		http.Error(w, errAttachmentRemoved, http.StatusGone)
 	default:
 		log.Error("rest: create share link", "attachment", a.ID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -328,6 +335,9 @@ func (m *MediaService) sharedAttachment(token string) (*domain.Attachment, time.
 	a, err := m.store.GetAttachment(link.AttachmentID)
 	if err != nil {
 		return nil, 0, err
+	}
+	if a.Removal != nil {
+		return nil, 0, domain.ErrMediaShareNotFound
 	}
 	return a, link.ExpiresAt.Sub(now), nil
 }

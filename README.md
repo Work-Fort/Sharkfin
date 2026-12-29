@@ -377,8 +377,8 @@ Files can be up to the `media_max_upload` server setting (for example `sharkfin 
 `GET /v1/storage/usage` answers with `workfort.common.v1.StorageUsage`, like every WorkFort service that stores files. Query: `bucket_kind` (`channel` or `dm`), `page_size` (default 50, at most 200) and `page_token`. They select buckets only: the totals are the same on every page.
 
 - `fort_totals` covers everything Sharkfin stores: attachments, unsent uploads, model pictures, custom emojis and stickers. It needs `sharkfin:storage:view`; for everyone else `fort_totals_withheld` is `true`. Buckets and `visible_live_bytes` cover only sent files in channels and direct messages the caller can read.
-- Each stored file counts once. `estimated_reclaimable_bytes` leaves out unsent uploads, files with an active public link and files that a card or question shows. On a bucket it needs both `sharkfin:storage:view` and `sharkfin:storage:prune`.
-- `pending_gc_bytes` and `locked_backup_bytes` are left out because the server doesn't know them: it keeps no record of files whose deletion failed, and backups are made outside it.
+- Each stored file counts once. `estimated_reclaimable_bytes` leaves out unsent uploads and attachments that are pinned, held or publicly shared. On a bucket it needs both `sharkfin:storage:view` and `sharkfin:storage:prune`.
+- `pending_gc_bytes` is the size of files that nothing uses any more and that wait to be deleted. `locked_backup_bytes` is left out because backups are made outside the server.
 - After an upgrade the answer is `incomplete` (`NOT_MEASURED`) until the server has measured older model pictures and animated stickers. A new animated emoji or sticker is measured within 10 minutes. Files in a media backend that is no longer configured can't be measured.
 
 Without the policy's rules only a `super_admin` has the two permissions. A `sharkfin` rule can give them to others, also before the rules are activated, but never to callers of an additional OIDC issuer:
@@ -386,6 +386,24 @@ Without the policy's rules only a `super_admin` has the two permissions. A `shar
 ```jsonc
 "sharkfin": [{"id": "storage", "principals": ["billing"], "capabilities": ["sharkfin:storage:view"]}]
 ```
+
+### Cleaning up attachments
+
+The web app has this at `/chat/storage`, the CLI under `sharkfin storage`. The types and rules are those of `workfort/sharkfin/v1/storage_prune_api.proto`.
+
+| Call | CLI | Who |
+| --- | --- | --- |
+| `GET /api/v1/storage/attachments` | `sharkfin storage attachments` | Everyone, for the channels and direct messages they can read |
+| `POST /api/v1/storage/attachments/prune/preview` | `sharkfin storage prune preview` | `sharkfin:storage:prune` |
+| `POST /api/v1/storage/attachments/prune` | `sharkfin storage prune execute` | `sharkfin:storage:prune` |
+| `GET`, `PUT /api/v1/admin/storage/retention` | `sharkfin storage retention get`, `set` | `sharkfin:policy:admin` |
+
+- **Pruning** removes attachments from their messages for good. The message, its text and the place of the attachment stay: `removal` says when and why, and there is no URL, preview, download or public link any more. Signed S3 links that were handed out before can work until they expire.
+- **Two steps:** a preview changes nothing and returns a token that works for 15 minutes, for that caller and exactly those attachments. Executing it needs `confirm` and an `idempotency_key`; a repeat with the same key returns the first answer. If anything about the attachments, their policies or the caller's access has changed, nothing is removed (`PREVIEW_STALE`). One prune takes at most 1000 attachments, the oldest first.
+- **Scope:** always one channel or the Fort, never by default. A Fort-wide prune covers the channels that the caller can read. `sharkfin:storage:prune` can be limited to some channels (`{"permission": "sharkfin:storage:prune", "scope": {"channel": "builds"}}`), which doesn't allow a Fort-wide prune.
+- **Protected:** attachments with an active public link, and pinned or held ones, stay. Nothing sets pins and holds yet.
+- **Freed space:** a file is deleted within about 10 minutes, once no message uses it. `estimated_reclaimable_bytes` is only an estimate, and only for callers who also have `sharkfin:storage:view`.
+- **Retention** is off until a policy with mode TTL is set, for the Fort or a channel. A channel's own policy wins over the Fort's; the Fort's reaches every channel that inherits it, also direct messages and private channels that whoever set it can't read. It runs every 10 minutes under the same rules as a prune. A write needs the revision that was read. Policies aren't part of `sharkfin backup`.
 
 ### Public links
 
