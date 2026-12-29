@@ -122,6 +122,7 @@ vi.mock('../../src/stores', async () => {
 
 import { SharkfinChat } from '../../src/components/chat';
 import { resetDrafts } from '../../src/lib/drafts';
+import { wideWindow } from '../helpers';
 
 const disposers: Array<() => void> = [];
 
@@ -207,6 +208,7 @@ describe('SharkfinChat', () => {
   });
 
   it('renames active channel using UUID via RenameChannelDialog', async () => {
+    disposers.push(wideWindow());
     mocks.setChannels([{ uuid: 'uuid-sf', name: 'agent-sharkfin', public: true, member: true }]);
     mocks.setActiveChannel('agent-sharkfin');
     const el = renderInto(() => <SharkfinChat connected={true} />);

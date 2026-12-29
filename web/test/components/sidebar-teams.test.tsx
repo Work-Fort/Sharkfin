@@ -20,7 +20,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCount[]; can?: (p: string) => boolean; onNewTeamChannel?: (team: ChannelTeam) => void } = {}) {
+function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCount[]; can?: (p: string) => boolean; onNewTeamChannel?: (team: ChannelTeam) => void; live?: () => Channel[] } = {}) {
   dispose();
   const el = document.body.appendChild(document.createElement('div'));
   const [channel, setChannel] = createSignal(active);
@@ -28,7 +28,7 @@ function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCoun
   dispose = render(
     () => (
       <ChannelSidebar
-        channels={opts.channels ?? data.channels}
+        channels={opts.live?.() ?? opts.channels ?? data.channels}
         myTeams={data.myTeams}
         dms={[]}
         users={data.users}
@@ -214,4 +214,20 @@ describe('the + of a team', () => {
       expect(el.querySelector('.sf-team__add')).toBeNull();
     }
   });
+});
+
+it('opens the section the current channel moves to', () => {
+  const [channels, setChannels] = createSignal(data.channels);
+  const { section, act, toggle } = show('cobalt-1-dev', { live: channels });
+  const isOpen = (slug: string) => section(slug)!.querySelector('.sf-channel__chevron')!.getAttribute('aria-expanded');
+  toggle('atlas-1');
+  toggle('atlas-1');
+  expect(isOpen('atlas-1')).toBe('false');
+  const atlas = data.teams.find((t) => t.slug === 'atlas-1');
+  act(() => setChannels((prev) => prev.map((c) => (c.name === 'cobalt-1-dev' ? { ...c, team: atlas } : c))));
+  expect(isOpen('atlas-1')).toBe('true');
+  // Other changes leave a section closed by hand alone.
+  toggle('atlas-1');
+  act(() => setChannels((prev) => [...prev]));
+  expect(isOpen('atlas-1')).toBe('false');
 });

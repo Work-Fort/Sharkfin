@@ -2,7 +2,6 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
-import { detectCompactViewport } from './input-bar';
 import { NotifyMenu } from './notify-menu';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
@@ -37,6 +36,9 @@ interface ChannelHeaderProps {
   onUnarchive?: () => void;
   can?: (permission: string) => boolean;
 }
+
+/** Below this window width, an administrator's actions don't fit beside the sidebar and the name. */
+const NARROW = '(max-width: 1100px)';
 
 export function ChannelHeader(props: ChannelHeaderProps) {
   const canInvite = createMemo(
@@ -78,12 +80,13 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const canUnarchive = createMemo(
     () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
   );
-  // On a phone the actions don't fit beside the name: they move into one menu.
-  const [compact, setCompact] = createSignal(detectCompactViewport());
+  // Where the actions don't fit they move into one menu.
+  const isNarrow = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.(NARROW)?.matches);
+  const [compact, setCompact] = createSignal(isNarrow());
   const [menuOpen, setMenuOpen] = createSignal(false);
   onSettled(() => {
-    const mql = window.matchMedia?.('(max-width: 640px)');
-    const sync = () => setCompact(detectCompactViewport());
+    const mql = window.matchMedia?.(NARROW);
+    const sync = () => setCompact(isNarrow());
     mql?.addEventListener?.('change', sync);
     return () => mql?.removeEventListener?.('change', sync);
   });

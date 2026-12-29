@@ -56,6 +56,7 @@ export function ChannelAliases(props: ChannelAliasesProps) {
   return (
     <>
       <void-divider />
+      <div class="sf-aliases__title">Aliases</div>
       <Show when={props.aliases.length > 0}>
         <void-list class="sf-aliases" aria-label="Aliases">
           <For each={props.aliases}>

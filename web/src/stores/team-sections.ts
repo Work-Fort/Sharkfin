@@ -37,6 +37,7 @@ const [chosen, setChosen] = createSignal(loadChosen());
 /** Sections opened because a channel in them was. */
 const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
 let shownChannel: string | undefined;
+let shownKey: string | undefined;
 
 export const isSectionOpen = (key: string): boolean => opened().has(key) || chosen().get(key) === true;
 
@@ -62,11 +63,12 @@ export function setSectionOpen(key: string, open: boolean): void {
   choose(key, open);
 }
 
-/** Opens the section of a channel that became the current one. `ref` is the channel's UUID, or its name. */
+/** Opens the section of a channel that became the current one, or of the current one when it went to another team. `ref` is the channel's UUID, or its name. */
 export function showSectionOf(ref: string, key: string): void {
-  if (ref === shownChannel) return;
+  if (ref === shownChannel && key === shownKey) return;
   const reloaded = shownChannel === undefined && read(session, SHOWN_KEY) === ref;
   shownChannel = ref;
+  shownKey = key;
   write(session, SHOWN_KEY, ref);
   const closedByHand = untrack(chosen).get(key) === false;
   if (!(reloaded && closedByHand)) {
@@ -78,6 +80,7 @@ export function showSectionOf(ref: string, key: string): void {
 /** Starts over from what is stored, as a page load does. */
 export function resetTeamSections(): void {
   shownChannel = undefined;
+  shownKey = undefined;
   setChosen(loadChosen());
   setOpened(new Set<string>());
 }

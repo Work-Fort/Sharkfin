@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { ChannelHeader } from '../../src/components/channel-header';
+import { wideWindow } from '../helpers';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -11,6 +12,12 @@ function renderInto(component: () => any) {
 }
 
 describe('ChannelHeader', () => {
+  let restoreWindow = () => {};
+  beforeEach(() => {
+    restoreWindow = wideWindow();
+  });
+  afterEach(() => restoreWindow());
+
   it('renders channel name with hash', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('.sf-main__channel-hash')?.textContent).toBe('#');
@@ -335,11 +342,11 @@ describe('ChannelHeader', () => {
     expect(dm.querySelector('void-button[aria-label="Star DM with @amy"]')).toBeTruthy();
   });
 
-  describe('on a phone', () => {
+  describe('in a narrow window', () => {
     const original = window.matchMedia;
     beforeEach(() => {
       window.matchMedia = ((q: string) => ({
-        matches: q.includes('max-width: 640px'),
+        matches: q.includes('max-width: 1100px'),
         media: q,
         addEventListener: () => {},
         removeEventListener: () => {},
