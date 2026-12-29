@@ -116,7 +116,7 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
   expect(await headStyle(channelHeading), 'Channels heading matches Starred channels').toBe(await headStyle(heading));
 
   const sectionBox = (await section.boundingBox())!;
-  const dividerBox = (await sidebar.locator('.sf-sidebar__panel > void-divider').filter({ visible: true }).boundingBox())!;
+  const dividerBox = (await sidebar.locator('[data-section="starred"] + void-divider').filter({ visible: true }).boundingBox())!;
   const channelBox = (await channelSection.boundingBox())!;
   const listBox = (await channelList.boundingBox())!;
   expect(dividerBox.y, 'divider below the starred section').toBeGreaterThanOrEqual(sectionBox.y + sectionBox.height - 0.5);
@@ -212,7 +212,7 @@ export async function checkSidebarHoverStable(
   await expect(star).not.toHaveClass(/sf-star--on/);
   // Unstarred again: the section is gone (the e2e users star nothing else).
   await expect(sidebar.locator('[data-section="starred"]')).toHaveCount(0);
-  await expect(sidebar.locator('.sf-sidebar__panel > void-divider')).toHaveCount(0);
+  await expect(sidebar.locator('[data-section="starred"] + void-divider')).toHaveCount(0);
   // A mouse click must not leave the action pinned once the pointer leaves.
   await rest(page);
   await expect(star).toHaveCSS('visibility', 'hidden');

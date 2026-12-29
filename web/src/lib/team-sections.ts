@@ -3,19 +3,19 @@
 import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import {
   compareNames,
-  rankChannelTree,
-  rankChildren,
+  flattenChannelTree,
+  rankMentionedChannels,
   rankStarredChannels,
+  remainingChannels,
   sidebarChannelOrder,
-  unstarredChannelTree,
   type UnreadLookup,
 } from './channel-rank';
 import { buildChannelTree, channelShortName, type ChannelTreeNode } from './channel-tree';
 
 /** The key of the section for channels without a team. */
 export const OTHER_CHANNELS = 'none';
-/** Teams without unread messages listed before "Show N more teams". */
-export const QUIET_TEAM_LIMIT = 5;
+/** The person's own teams listed before "Show N more teams", besides those with unread messages. */
+export const OWN_TEAM_LIMIT = 5;
 
 export const teamKeyOf = (ch: Channel): string => ch.team?.id ?? OTHER_CHANNELS;
 
@@ -26,16 +26,9 @@ export interface TeamSection {
   channels: Channel[];
 }
 
-export interface Counts {
-  unreadCount: number;
-  mentionCount: number;
-}
-
-/** What the order and the default lists depend on. The sidebar holds it still while the list is in use. */
-export interface TeamOrder {
+/** What decides which teams and channels are listed before "Show more". It never changes their order. */
+export interface ListState {
   unreads: UnreadLookup;
-  /** Keys of the teams opened last, newest first. */
-  recent: readonly string[];
   /** The current channel's name: always listed. */
   active: string;
 }
@@ -71,59 +64,55 @@ export function teamSections(channels: Channel[], searchTerm = ''): Map<string, 
   return sections;
 }
 
-export function sumCounts(channels: Channel[], unreads: UnreadLookup): Counts {
-  let unreadCount = 0;
-  let mentionCount = 0;
-  for (const ch of channels) {
-    const u = unreads.get(ch.name);
-    unreadCount += u?.unreadCount ?? 0;
-    mentionCount += u?.mentionCount ?? 0;
-  }
-  return { unreadCount, mentionCount };
+/** Unread messages in the channels. Channels with mentions are in the Mentions section, not in these lists. */
+export function sumUnreads(channels: Channel[], unreads: UnreadLookup): number {
+  return channels.reduce((sum, ch) => sum + (unreads.get(ch.name)?.unreadCount ?? 0), 0);
 }
 
 /**
- * Section keys in sidebar order: teams with mentions, unread, opened recently, the person's other teams, teams they
- * are not in, each A to Z; channels without a team last. `more` are the teams behind "Show N more teams", none with `all`.
+ * Keys of the teams the person is in, or has joined a channel of. Takes every channel, also those listed in the
+ * sections above the teams, so that a mention does not move a team.
+ */
+export function ownTeamIds(channels: Channel[], myTeams: ChannelTeam[] = []): Set<string> {
+  return new Set([...myTeams.map((t) => t.id), ...channels.filter((c) => c.member).map(teamKeyOf)]);
+}
+
+/**
+ * Section keys in sidebar order: the person's own teams, then the others, each A to Z; channels without a team last.
+ * `more` are the teams behind "Show N more teams", in the same order, none with `all`.
  */
 export function orderTeams(
   sections: ReadonlyMap<string, TeamSection>,
-  order: TeamOrder,
-  myTeamIds: ReadonlySet<string>,
+  { unreads, active }: ListState,
+  own: ReadonlySet<string>,
   all = false,
 ): { listed: string[]; more: string[] } {
-  const ranked = [...sections.values()]
+  const teams = [...sections.values()]
     .filter((s) => s.team)
-    .map((section) => {
-      const { unreadCount, mentionCount } = sumCounts(section.channels, order.unreads);
-      const recent = order.recent.indexOf(section.key);
-      const own = myTeamIds.has(section.key) || section.channels.some((c) => c.member);
-      const tier = mentionCount > 0 ? 0 : unreadCount > 0 ? 1 : !own ? 4 : recent >= 0 ? 2 : 3;
-      return { section, tier, recent: tier === 2 ? recent : 0 };
-    })
     .sort(
-      (a, b) => a.tier - b.tier || a.recent - b.recent || compareNames(a.section.team!.name, b.section.team!.name),
+      (a, b) => Number(own.has(b.key)) - Number(own.has(a.key)) || compareNames(a.team!.name, b.team!.name),
     );
   const listed: string[] = [];
   const more: string[] = [];
-  let quiet = 0;
-  for (const { section, tier } of ranked) {
+  teams.forEach(({ key, channels }, i) => {
+    // The first own teams count whether unread or not, so reading one does not bring in another.
     const isListed =
       all ||
-      tier <= 1 || (tier <= 3 && quiet++ < QUIET_TEAM_LIMIT) || section.channels.some((c) => c.name === order.active);
-    (isListed ? listed : more).push(section.key);
-  }
+      (own.has(key) && i < OWN_TEAM_LIMIT) ||
+      sumUnreads(channels, unreads) > 0 ||
+      channels.some((c) => c.name === active);
+    (isListed ? listed : more).push(key);
+  });
   if (sections.has(OTHER_CHANNELS)) listed.push(OTHER_CHANNELS);
   return { listed, more };
 }
 
 /** The channels a section lists before "Show N more channels". */
-export function defaultChannels(channels: Channel[], order: TeamOrder): Channel[] {
+export function defaultChannels(channels: Channel[], { unreads, active }: ListState): Channel[] {
   const keep = new Set<string>();
   for (const ch of channels) {
-    const u = order.unreads.get(ch.name);
     const isGeneral = ch.name === 'general' || channelShortName(ch) === 'general' || ch.name.endsWith('-general');
-    if (ch.member || isGeneral || ch.name === order.active || (u?.unreadCount ?? 0) > 0 || (u?.mentionCount ?? 0) > 0) {
+    if (ch.member || isGeneral || ch.name === active || (unreads.get(ch.name)?.unreadCount ?? 0) > 0) {
       keep.add(ch.name);
       // A sub-channel is listed under its parent.
       if (ch.parentName) keep.add(ch.parentName);
@@ -131,6 +120,10 @@ export function defaultChannels(channels: Channel[], order: TeamOrder): Channel[
   }
   return channels.filter((ch) => keep.has(ch.name));
 }
+
+/** For memos of lists: whether two have the same items in the same order. */
+export const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** Returns the previous nodes where nothing in them changed, so their rows stay in place instead of being rebuilt. */
 export function reuseNodes(previous: ChannelTreeNode[] | undefined, next: ChannelTreeNode[]): ChannelTreeNode[] {
@@ -148,16 +141,13 @@ export function reuseNodes(previous: ChannelTreeNode[] | undefined, next: Channe
 }
 
 /** Every channel in sidebar order, also those in closed sections and behind the "Show more" rows. */
-export function teamChannelOrder(
-  channels: Channel[],
-  order: TeamOrder,
-  myTeamIds: ReadonlySet<string>,
-): Channel[] {
-  const { unreads } = order;
-  const flatten = (list: Channel[]) =>
-    rankChannelTree(unstarredChannelTree(list), unreads).flatMap((node) => [node.channel, ...rankChildren(node.children)]);
+export function teamChannelOrder(channels: Channel[], unreads: UnreadLookup, myTeams: ChannelTeam[] = []): Channel[] {
   if (!needsTeamSections(channels)) return sidebarChannelOrder(channels, unreads);
-  const sections = teamSections(channels.filter((c) => !c.starred));
-  const { listed } = orderTeams(sections, order, myTeamIds, true);
-  return [...rankStarredChannels(channels, unreads), ...listed.flatMap((key) => flatten(sections.get(key)!.channels))];
+  const sections = teamSections(remainingChannels(channels, unreads));
+  const { listed } = orderTeams(sections, { unreads, active: '' }, ownTeamIds(channels, myTeams), true);
+  return [
+    ...rankMentionedChannels(channels, unreads),
+    ...rankStarredChannels(channels, unreads),
+    ...listed.flatMap((key) => flattenChannelTree(sections.get(key)!.channels)),
+  ];
 }

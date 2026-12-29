@@ -3,6 +3,7 @@ import { createEffect, createSignal, createMemo, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
+  buildChannelTree,
   channelLabel,
   channelLabelWithName,
   channelShortName,
@@ -17,17 +18,19 @@ import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
 import { stopNativeClick } from '../lib/stop-click';
 import {
+  isUnreadDm,
   rankChannelTree,
   rankChildren,
   rankDms,
+  rankMentionedChannels,
   rankStarredChannels,
+  remainingChannels,
   unreadLookup,
-  unstarredChannelTree,
 } from '../lib/channel-rank';
-import { needsTeamSections, sumCounts, teamKeyOf } from '../lib/team-sections';
+import { needsTeamSections, ownTeamIds, reuseNodes, sameItems, sumUnreads, teamKeyOf } from '../lib/team-sections';
 import { showSectionOf } from '../stores/team-sections';
 import { voidEvents } from '../lib/void-events';
-import { Chevron, CountBadges, TeamSections } from './team-sections';
+import { Chevron, TeamSections, UnreadBadge } from './team-sections';
 
 interface SidebarProps {
   channels: Channel[];
@@ -121,10 +124,10 @@ export function ChannelSidebar(props: SidebarProps) {
   createEffect(
     () => {
       const ch = props.channels.find((c) => c.name === selectedChannel());
-      return ch ? { ref: ch.uuid ?? ch.name, name: ch.name, key: teamKeyOf(ch) } : null;
+      return ch ? { ref: ch.uuid ?? ch.name, key: teamKeyOf(ch) } : null;
     },
     (current) => {
-      if (current) showSectionOf(current.ref, current.name, current.key);
+      if (current) showSectionOf(current.ref, current.key);
     },
   );
 
@@ -164,15 +167,15 @@ export function ChannelSidebar(props: SidebarProps) {
     props.users.find((u) => u.username === username);
 
   const showTeamSections = createMemo(() => needsTeamSections(props.channels));
-  // Built and ranked separately: unread changes then only reorder the same nodes.
-  // Starred channels have a section of their own and are left out of the tree.
-  const starredChannels = createMemo(() =>
-    rankStarredChannels(props.channels, unreadMap(), searchTerm()),
+  // A channel is listed once: in Mentions, else in Starred channels, else in the tree or its team.
+  const mentionedChannels = createMemo(() => rankMentionedChannels(props.channels, unreadMap(), searchTerm()));
+  const starredChannels = createMemo(() => rankStarredChannels(props.channels, unreadMap(), searchTerm()));
+  // Most unread changes leave these the same, and then no row is built again.
+  const remaining = createMemo(() => remainingChannels(props.channels, unreadMap()), { equals: sameItems });
+  const ownTeams = createMemo(() => ownTeamIds(props.channels, props.myTeams));
+  const channelTree = createMemo((last?: ChannelTreeNode[]) =>
+    showTeamSections() ? [] : reuseNodes(last, rankChannelTree(buildChannelTree(remaining(), searchTerm()))),
   );
-  const channelTree = createMemo(() =>
-    showTeamSections() ? [] : unstarredChannelTree(props.channels, searchTerm()),
-  );
-  const rankedTree = createMemo(() => rankChannelTree(channelTree(), unreadMap()));
 
   function toggleParentCollapsed(parentName: string) {
     setCollapsedParents((prev) => {
@@ -187,7 +190,7 @@ export function ChannelSidebar(props: SidebarProps) {
     });
   }
 
-  const filteredDms = createMemo(() => {
+  const listedDms = createMemo(() => {
     const term = searchTerm().toLowerCase();
     const matching = term
       ? props.dms.filter((dm) =>
@@ -196,6 +199,8 @@ export function ChannelSidebar(props: SidebarProps) {
       : props.dms;
     return rankDms(matching, unreadMap(), props.currentUsername);
   });
+  const unreadDms = createMemo(() => listedDms().filter((dm) => isUnreadDm(dm, unreadMap())));
+  const readDms = createMemo(() => listedDms().filter((dm) => !isUnreadDm(dm, unreadMap())));
 
   const renderStar = (label: string, channel: string, starred: boolean | undefined) => (
     <Show when={props.onToggleStar}>
@@ -208,7 +213,7 @@ export function ChannelSidebar(props: SidebarProps) {
     </Show>
   );
 
-  /** One channel row, the same in the Starred channels section and the Channels tree. */
+  /** One channel row, the same in every section. */
   const renderChannelRow = (
     ch: Channel,
     opts: { label: string; class?: string; before?: JSX.Element; after?: JSX.Element },
@@ -290,8 +295,8 @@ export function ChannelSidebar(props: SidebarProps) {
         hasChildren &&
         (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
     );
-    const rankedChildren = createMemo(() => rankChildren(node.children, unreadMap()));
-    const childRollup = createMemo(() => sumCounts(node.children, unreadMap()));
+    const rankedChildren = createMemo(() => rankChildren(node.children));
+    const childUnread = createMemo(() => sumUnreads(node.children, unreadMap()));
 
     const chevron = (
       <Show when={hasChildren}>
@@ -304,7 +309,7 @@ export function ChannelSidebar(props: SidebarProps) {
     );
     const rollup = (
       <Show when={hasChildren && !isExpanded()}>
-        <CountBadges counts={childRollup()} where="in sub-channels" />
+        <UnreadBadge count={childUnread()} where="in sub-channels" />
       </Show>
     );
 
@@ -330,6 +335,56 @@ export function ChannelSidebar(props: SidebarProps) {
       </>
     );
   };
+
+  /** One DM row, the same in both sections. */
+  const renderDmRow = (dm: DM) => {
+    const other = () => dmPeerName(dm, props.currentUsername);
+    const presenceStatus = () => userPresenceStatus(userStatus(other()));
+    const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
+    return (
+      <void-list-item
+        class="sf-dm-item"
+        interactive
+        onPointerEnter={(e) => titleWhenCutOff(e, other())}
+        selected={dm.channel === selectedChannel() || undefined}
+        aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
+        ref={voidEvents('void-list-item', {
+          'void-click': (e) => {
+            if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+            pick(dm.channel);
+          },
+        })}
+      >
+        <void-avatar
+          class="sf-dm__avatar"
+          initials={initialsFor(other())}
+          alt={other()}
+          size="sm"
+        />
+        <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
+        {renderStar(`DM with @${other()}`, dm.channel, dm.starred)}
+        <Show when={dmCount() > 0}>
+          <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
+        </Show>
+        <void-status-dot status={presenceStatus()} />
+      </void-list-item>
+    );
+  };
+
+  /** Channels listed flat above the others, each with its full name; nothing when there are none. */
+  const renderFlatSection = (key: string, heading: string, channels: () => Channel[]) => (
+    <Show when={channels().length > 0}>
+      <div class="sf-sidebar__section" data-section={key}>
+        <div class="sf-sidebar__section-head">
+          <h3>{heading}</h3>
+        </div>
+        <void-list aria-label={heading}>
+          <For each={channels()}>{(ch) => renderChannelRow(ch, { label: channelLabel(ch) })}</For>
+        </void-list>
+      </div>
+      <void-divider />
+    </Show>
+  );
 
   const renderActionButtons = () => (
     <>
@@ -484,18 +539,9 @@ export function ChannelSidebar(props: SidebarProps) {
                   </void-button>
                 </div>
               </Show>
-              <Show when={canChannelList() && starredChannels().length > 0}>
-                <div class="sf-sidebar__section" data-section="starred">
-                  <div class="sf-sidebar__section-head">
-                    <h3>Starred channels</h3>
-                  </div>
-                  <void-list aria-label="Starred channels">
-                    <For each={starredChannels()}>
-                      {(ch) => renderChannelRow(ch, { label: channelLabel(ch) })}
-                    </For>
-                  </void-list>
-                </div>
-                <void-divider />
+              <Show when={canChannelList()}>
+                {renderFlatSection('mentions', 'Mentions', mentionedChannels)}
+                {renderFlatSection('starred', 'Starred channels', starredChannels)}
               </Show>
               <Show
                 when={canChannelList()}
@@ -509,14 +555,14 @@ export function ChannelSidebar(props: SidebarProps) {
                         <h3>Channels</h3>
                       </div>
                       <void-list aria-label="Channels">
-                        <For each={rankedTree()}>{renderNode}</For>
+                        <For each={channelTree()}>{renderNode}</For>
                       </void-list>
                     </div>
                   }
                 >
                   <TeamSections
-                    channels={props.channels}
-                    myTeams={props.myTeams ?? []}
+                    channels={remaining()}
+                    ownTeams={ownTeams()}
                     unreads={unreadMap()}
                     activeChannel={selectedChannel()}
                     searchTerm={searchTerm()}
@@ -544,43 +590,25 @@ export function ChannelSidebar(props: SidebarProps) {
                     </void-button>
                   </div>
                 </Show>
-                <void-list>
-                  <For each={filteredDms()}>
-                    {(dm) => {
-                      const other = () => dmPeerName(dm, props.currentUsername);
-                      const presenceStatus = () => userPresenceStatus(userStatus(other()));
-                      const dmCount = () => unreadFor(dm.channel)?.unreadCount ?? 0;
-                      return (
-                        <void-list-item
-                          class="sf-dm-item"
-                          interactive
-                          onPointerEnter={(e) => titleWhenCutOff(e, other())}
-                          selected={dm.channel === selectedChannel() || undefined}
-                          aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
-                          ref={voidEvents('void-list-item', {
-                            'void-click': (e) => {
-                              if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
-                              pick(dm.channel);
-                            },
-                          })}
-                        >
-                          <void-avatar
-                            class="sf-dm__avatar"
-                            initials={initialsFor(other())}
-                            alt={other()}
-                            size="sm"
-                          />
-                          <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
-                          {renderStar(`DM with @${other()}`, dm.channel, dm.starred)}
-                          <Show when={dmCount() > 0}>
-                            <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
-                          </Show>
-                          <void-status-dot status={presenceStatus()} />
-                        </void-list-item>
-                      );
-                    }}
-                  </For>
-                </void-list>
+                <Show when={unreadDms().length > 0}>
+                  <div class="sf-sidebar__section" data-section="unread-dms">
+                    <div class="sf-sidebar__section-head sf-sidebar__section-head--dms">
+                      <h3>Unread</h3>
+                    </div>
+                    <void-list aria-label="Unread direct messages">
+                      <For each={unreadDms()}>{renderDmRow}</For>
+                    </void-list>
+                  </div>
+                  <void-divider />
+                </Show>
+                <div class="sf-sidebar__section" data-section="dms">
+                  <div class="sf-sidebar__section-head sf-sidebar__section-head--dms">
+                    <h3>Direct messages</h3>
+                  </div>
+                  <void-list aria-label="Direct messages">
+                    <For each={readDms()}>{renderDmRow}</For>
+                  </void-list>
+                </div>
               </div>
             </void-tabs-content>
           </Show>
