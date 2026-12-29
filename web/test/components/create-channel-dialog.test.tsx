@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi } from 'vitest';
+import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
+import { SharkfinError } from '@workfort/sharkfin-client';
 import { CreateChannelDialog } from '../../src/components/create-channel-dialog';
+import { flushPromises } from '../helpers';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -41,7 +44,7 @@ describe('CreateChannelDialog', () => {
     const createBtn = Array.from(buttons).find(b => b.textContent?.includes('Create'));
     createBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
 
-    expect(onCreate).toHaveBeenCalledWith('new-channel', true);
+    expect(onCreate).toHaveBeenCalledWith('new-channel', true, {});
   });
 
   it('locks private visibility and previews canonical slug for sub-channels', () => {
@@ -67,6 +70,53 @@ describe('CreateChannelDialog', () => {
 
     const createBtn = Array.from(el.querySelectorAll('void-button')).find(b => b.textContent?.includes('Create'));
     createBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(onCreate).toHaveBeenCalledWith('debug', false, 'ops');
+    expect(onCreate).toHaveBeenCalledWith('debug', false, { parent: 'ops' });
+  });
+
+  const core = { id: 't1', slug: 'core', name: 'Core' };
+  const design = { id: 't2', slug: 'design', name: 'Design' };
+  const fire = (target: Element | null | undefined, type: string, detail: object = {}) =>
+    target!.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }));
+  const createButton = (el: Element) => [...el.querySelectorAll('void-button')].find((b) => b.textContent?.includes('Create'));
+
+  it('creates a top-level channel with a display name in the team it was opened for', () => {
+    const onCreate = vi.fn();
+    const el = renderInto(() => (
+      <CreateChannelDialog open={true} team={design} teams={[core, design]} onCreate={onCreate} onClose={() => {}} />
+    ));
+    flush();
+    expect(el.querySelector('select')!.value).toBe('design');
+    const [name, display] = el.querySelectorAll('void-input');
+    fire(name, 'void-input', { value: 'ops' });
+    fire(display, 'void-input', { value: 'x'.repeat(65) });
+    fire(createButton(el), 'void-click');
+    expect(onCreate).not.toHaveBeenCalled();
+    fire(display, 'void-input', { value: ' Operations ' });
+    fire(createButton(el), 'void-click');
+    expect(onCreate).toHaveBeenCalledWith('ops', true, { team: 'design', displayName: 'Operations' });
+  });
+
+  it('offers no team without teams, and neither field for a sub-channel', () => {
+    const plain = renderInto(() => <CreateChannelDialog open={true} teams={[]} onCreate={() => {}} onClose={() => {}} />);
+    expect(plain.querySelector('void-select')).toBeNull();
+    expect(plain.querySelectorAll('void-input')).toHaveLength(2);
+    const sub = renderInto(() => (
+      <CreateChannelDialog open={true} parentChannel={{ name: 'ops', public: true, member: true }} teams={[core]} onCreate={() => {}} onClose={() => {}} />
+    ));
+    expect(sub.querySelector('void-select')).toBeNull();
+    expect(sub.querySelectorAll('void-input')).toHaveLength(1);
+  });
+
+  it('shows why the channel was not created and keeps what was typed', async () => {
+    const onCreate = vi.fn().mockRejectedValue(new SharkfinError('channel name already exists: ops'));
+    const el = renderInto(() => <CreateChannelDialog open={true} onCreate={onCreate} onClose={() => {}} />);
+    flush();
+    fire(el.querySelector('void-input'), 'void-input', { value: 'ops' });
+    fire(createButton(el), 'void-click');
+    await flushPromises();
+    flush();
+    expect(el.querySelector('void-alert')?.textContent).toBe('channel name already exists: ops');
+    fire(createButton(el), 'void-click');
+    expect(onCreate).toHaveBeenCalledTimes(2);
   });
 });

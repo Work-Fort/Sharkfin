@@ -589,6 +589,16 @@ export interface ChannelTeamResult extends Omit<Fields<SetChannelTeamResponse>, 
   team?: ChannelTeam;
 }
 
+/** A former or extra name (lowercase) that resolves to a channel. */
+export interface ChannelAlias {
+  alias: string;
+  channelId: number;
+  channelUuid: string;
+  channelName: string;
+  /** ISO 8601. */
+  createdAt: string;
+}
+
 /** Payload of a channel.aliases broadcast: an admin added or removed an alias. */
 export interface ChannelAliasesUpdated {
   id: number;

@@ -1,18 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal } from 'solid-js';
-import type { Channel } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
+import { CHANNEL_NAME_RE, isValidDisplayName } from '../lib/channel-name';
+import { errorText } from '../lib/error-text';
 import { voidEvents } from '../lib/void-events';
+import { TeamSelect } from './team-select';
+
+export interface NewChannelOptions {
+  parent?: string;
+  /** The team's slug. */
+  team?: string;
+  displayName?: string;
+}
 
 interface CreateChannelDialogProps {
   open: boolean;
   parentChannel?: Channel | null;
-  onCreate: (name: string, isPublic: boolean, parent?: string) => void;
+  /** The team chosen to begin with. */
+  team?: ChannelTeam;
+  /** The teams to choose from; empty when the person may not set one. */
+  teams?: ChannelTeam[];
+  /** Rejects when the channel could not be created. */
+  onCreate: (name: string, isPublic: boolean, opts: NewChannelOptions) => Promise<void> | void;
   onClose: () => void;
 }
 
 export function CreateChannelDialog(props: CreateChannelDialogProps) {
   const [name, setName] = createSignal('');
   const [isPublic, setIsPublic] = createSignal(true);
+  const [displayName, setDisplayName] = createSignal('');
+  const [team, setTeam] = createSignal('');
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal('');
 
   const parent = createMemo(() => props.parentChannel ?? null);
   const lockedPrivate = createMemo(() => {
@@ -20,15 +39,17 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
     return Boolean(p && !p.public);
   });
 
-  // Each time the dialog is open, default visibility to the parent's (or public).
+  // Start afresh each time the dialog opens, with the parent's visibility (or public).
   createEffect(
-    () => {
-      if (!props.open) return undefined;
-      const p = props.parentChannel;
-      return p ? p.public : true;
-    },
-    (initialPublic) => {
-      if (initialPublic !== undefined) setIsPublic(initialPublic);
+    () => (props.open ? { isPublic: props.parentChannel?.public ?? true, team: props.team?.slug ?? '' } : undefined),
+    (initial) => {
+      if (!initial) return;
+      setName('');
+      setDisplayName('');
+      setIsPublic(initial.isPublic);
+      setTeam(initial.team);
+      setError('');
+      setSaving(false);
     },
   );
 
@@ -40,18 +61,33 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
     return trimmed.startsWith(prefix) && trimmed.length > prefix.length ? trimmed : `${prefix}${trimmed}`;
   });
 
-  function handleCreate() {
-    const n = name().trim();
-    if (!n) return;
-    const p = parent();
-    const publicVal = lockedPrivate() ? false : isPublic();
-    if (p) {
-      props.onCreate(n, publicVal, p.name);
-    } else {
-      props.onCreate(n, publicVal);
+  const cleanName = () => name().trim().replace(/^#/, '');
+  const canCreate = () => !saving() && cleanName() !== '' && (Boolean(parent()) || isValidDisplayName(displayName()));
+
+  async function handleCreate() {
+    if (!canCreate()) return;
+    const n = cleanName();
+    if (!CHANNEL_NAME_RE.test(n)) {
+      setError('Channel name must be 1–64 characters of letters, numbers, hyphens, or underscores.');
+      return;
     }
-    setName('');
-    setIsPublic(true);
+    const p = parent();
+    // A sub-channel has its parent's team, and no display name of its own.
+    const opts: NewChannelOptions = p
+      ? { parent: p.name }
+      : {
+          ...(props.teams?.length && team() ? { team: team() } : {}),
+          ...(displayName().trim() ? { displayName: displayName().trim() } : {}),
+        };
+    setSaving(true);
+    setError('');
+    try {
+      await props.onCreate(n, lockedPrivate() ? false : isPublic(), opts);
+    } catch (err) {
+      setError(errorText(err, 'Failed to create the channel.'));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -61,13 +97,23 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
       </void-dialog-title>
       <void-dialog-body>
         <void-stack gap="inside">
+          <Show when={error()}>
+            <void-alert color="error">
+              <void-alert-description>{error()}</void-alert-description>
+            </void-alert>
+          </Show>
           <void-field label={parent() ? 'Sub-channel name' : 'Channel name'}>
             <void-input
               placeholder={parent() ? 'e.g. debug' : 'Channel name'}
               value={name()}
-              ref={voidEvents('void-input', { 'void-input': (e) => setName(e.detail.value) })}
+              ref={voidEvents('void-input', {
+                'void-input': (e) => {
+                  setName(e.detail.value);
+                  if (error()) setError('');
+                },
+              })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleCreate();
+                if (e.key === 'Enter') void handleCreate();
               }}
             />
           </void-field>
@@ -77,6 +123,24 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
                 Canonical channel: <code>#{slug()}</code>
               </div>
             )}
+          </Show>
+          <Show when={!parent()}>
+            <void-field label="Display name (optional)">
+              <void-input
+                placeholder={cleanName() || 'Shown instead of the name'}
+                value={displayName()}
+                ref={voidEvents('void-input', { 'void-input': (e) => setDisplayName(e.detail.value) })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleCreate();
+                }}
+              />
+            </void-field>
+            <Show when={!isValidDisplayName(displayName())}>
+              <div class="sf-muted">Use at most 64 characters.</div>
+            </Show>
+            <Show when={props.teams?.length}>
+              <TeamSelect teams={props.teams!} value={team()} onChange={setTeam} />
+            </Show>
           </Show>
           <void-checkbox
             checked={isPublic() || undefined}
@@ -92,11 +156,15 @@ export function CreateChannelDialog(props: CreateChannelDialogProps) {
         </void-stack>
       </void-dialog-body>
       <void-dialog-actions>
-        <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
+        <void-button variant="ghost" disabled={saving() || undefined} ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
           Cancel
         </void-button>
-        <void-button variant="filled" ref={voidEvents('void-button', { 'void-click': handleCreate })}>
-          Create
+        <void-button
+          variant="filled"
+          disabled={!canCreate() || undefined}
+          ref={voidEvents('void-button', { 'void-click': () => void handleCreate() })}
+        >
+          {saving() ? 'Creating…' : 'Create'}
         </void-button>
       </void-dialog-actions>
     </void-dialog>

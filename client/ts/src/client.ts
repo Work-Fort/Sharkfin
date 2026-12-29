@@ -24,6 +24,7 @@ import type {
   ChannelDefaultResult,
   SetChannelDefaultRequest,
   ChannelAliasesUpdated,
+  ChannelAlias,
   ChannelArchived,
   ChannelStarred,
   CreateChannelResult,
@@ -680,10 +681,11 @@ export class SharkfinClient extends Emitter {
     return toCamelArray<Channel>(data.channels ?? []);
   }
 
+  /** Creates a channel. `team` (a slug) and `displayName` are for top-level channels only. */
   async createChannel(
     name: string,
     isPublic?: boolean,
-    opts?: { parent?: string; members?: string[]; displayName?: string },
+    opts?: { parent?: string; members?: string[]; team?: string; displayName?: string },
   ): Promise<CreateChannelResult> {
     const payload: Record<string, unknown> = { name };
     if (typeof isPublic === "boolean") {
@@ -694,6 +696,9 @@ export class SharkfinClient extends Emitter {
     }
     if (opts?.members && opts.members.length > 0) {
       payload.members = opts.members;
+    }
+    if (opts?.team) {
+      payload.team = opts.team;
     }
     if (opts?.displayName) {
       payload.display_name = opts.displayName;
@@ -746,6 +751,27 @@ export class SharkfinClient extends Emitter {
     const req: SetChannelDefaultRequest = { channel, default: isDefault };
     const data = (await this.request("channel_set_default", req)) as unknown;
     return toCamel<ChannelDefaultResult>(data);
+  }
+
+  /** The aliases of one channel (name or UUID), or of all channels. Needs rename_channel, as changing them does. */
+  async listChannelAliases(channel?: string): Promise<ChannelAlias[]> {
+    const query = channel ? `?channel=${encodeURIComponent(channel)}` : "";
+    return toCamelArray<ChannelAlias>((await this.http(`/api/v1/channel-aliases${query}`)) as unknown[]);
+  }
+
+  /** Makes another name resolve to a channel (name or UUID). The server lowercases it. */
+  async addChannelAlias(channel: string, alias: string): Promise<ChannelAlias> {
+    const data = await this.http(`/api/v1/channels/${encodeURIComponent(channel)}/aliases`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alias }),
+    });
+    return toCamel<ChannelAlias>(data);
+  }
+
+  /** Removes an alias; links that use it stop working. */
+  async removeChannelAlias(alias: string): Promise<void> {
+    await this.http(`/api/v1/channel-aliases/${encodeURIComponent(alias)}`, { method: "DELETE" });
   }
 
   async archiveChannel(channel: string): Promise<ChannelArchived> {

@@ -64,6 +64,20 @@ describe('ChannelHeader', () => {
     expect(variants({ archived: true })).toEqual(outlined('Unarchive'));
   });
 
+  it('offers Set team and Move only where they apply and to people allowed to', () => {
+    const labels = (over: object, allowed = ['set_channel_team', 'move_channel']) => {
+      const el = renderInto(() => (
+        <ChannelHeader name="ops" isPublic={true} onSetTeam={() => {}} onMove={() => {}} can={(p) => allowed.includes(p)} {...over} />
+      ));
+      return Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    };
+    expect(labels({})).toEqual(['Set team', 'Move']);
+    expect(labels({}, ['move_channel'])).toEqual(['Move']);
+    expect(labels({ onMove: undefined })).toEqual(['Set team']);
+    expect(labels({ archived: true })).toEqual([]);
+    expect(labels({ isDM: true })).toEqual([]);
+  });
+
   it('offers the other visibility only to people allowed to change it', () => {
     const onChangeVisibility = vi.fn();
     const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());

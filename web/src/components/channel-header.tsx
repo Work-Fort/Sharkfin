@@ -27,6 +27,10 @@ interface ChannelHeaderProps {
   onCriticalChange?: (critical: boolean) => Promise<boolean>;
   onInvite?: () => void;
   onRename?: () => void;
+  /** Absent when the channel can't have a team of its own, or there is no team to choose. */
+  onSetTeam?: () => void;
+  /** Absent when the channel can't move: it has sub-channels. */
+  onMove?: () => void;
   onChangeVisibility?: () => void;
   onChangeDefault?: () => void;
   onArchive?: () => void;
@@ -40,6 +44,12 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   );
   const canRename = createMemo(
     () => !props.archived && !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')),
+  );
+  const canSetTeam = createMemo(
+    () => !props.archived && !props.isDM && !!props.onSetTeam && Boolean(props.can?.('set_channel_team')),
+  );
+  const canMove = createMemo(
+    () => !props.archived && !props.isDM && !!props.onMove && Boolean(props.can?.('move_channel')),
   );
   const canChangeVisibility = createMemo(
     () =>
@@ -79,6 +89,8 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   });
   const menuActions = createMemo(() => [
     ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
+    ...(canSetTeam() ? [{ value: 'team', label: 'Set team' }] : []),
+    ...(canMove() ? [{ value: 'move', label: 'Move' }] : []),
     ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
     ...(canChangeDefault() ? [{ value: 'default', label: props.isDefault ? 'Remove default' : 'Make default' }] : []),
     ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
@@ -93,6 +105,8 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   };
   const runAction = (action: string | undefined) => {
     if (action === 'rename') props.onRename?.();
+    else if (action === 'team') props.onSetTeam?.();
+    else if (action === 'move') props.onMove?.();
     else if (action === 'visibility') props.onChangeVisibility?.();
     else if (action === 'default') props.onChangeDefault?.();
     else if (action === 'archive') props.onArchive?.();
@@ -161,6 +175,16 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <Show when={canRename()}>
               <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
                 Rename
+              </void-button>
+            </Show>
+            <Show when={canSetTeam()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onSetTeam?.() })}>
+                Set team
+              </void-button>
+            </Show>
+            <Show when={canMove()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onMove?.() })}>
+                Move
               </void-button>
             </Show>
             <Show when={canChangeVisibility()}>

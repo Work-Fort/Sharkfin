@@ -107,6 +107,15 @@ export function orderTeams(
   return { listed, more };
 }
 
+/** The teams a channel can be put in: the person's own and those of the channels they see, A–Z. */
+export function availableTeams(channels: Channel[], myTeams: ChannelTeam[] = []): ChannelTeam[] {
+  const teams = new Map<string, ChannelTeam>();
+  for (const team of [...myTeams, ...channels.map((c) => c.team)]) {
+    if (team && !teams.has(team.id)) teams.set(team.id, team);
+  }
+  return [...teams.values()].sort((a, b) => compareNames(a.name, b.name));
+}
+
 /** The channels a section lists before "Show N more channels". */
 export function defaultChannels(channels: Channel[], { unreads, active }: ListState): Channel[] {
   const keep = new Set<string>();

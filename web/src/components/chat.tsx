@@ -30,6 +30,8 @@ import { connectionProblem } from '../lib/session-identity';
 import type { Outbox } from '../stores/outbox';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
+import { SetTeamDialog } from './set-team-dialog';
+import { MoveChannelDialog } from './move-channel-dialog';
 import { ChannelDefaultDialog } from './channel-default-dialog';
 import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
@@ -38,7 +40,7 @@ import { ShareLinkDialog } from './share-link-dialog';
 import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
 import { channelLabel, channelLabelOf } from '../lib/channel-tree';
-import { teamChannelOrder } from '../lib/team-sections';
+import { availableTeams, teamChannelOrder } from '../lib/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
 
 type FeedStore = ReturnType<typeof createFeedStore>;
@@ -186,6 +188,8 @@ function ChatContent(props: { route?: string; username?: string }) {
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
+  const [teamOpen, setTeamOpen] = createSignal(false);
+  const [moveOpen, setMoveOpen] = createSignal(false);
   const [defaultOpen, setDefaultOpen] = createSignal(false);
   const [visibilityOpen, setVisibilityOpen] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
@@ -825,6 +829,12 @@ function ChatContent(props: { route?: string; username?: string }) {
   const activeChannelObj = () =>
     channels.channels().find(c => c.name === channels.activeChannel()) ??
     (archivedPreviewObj()?.name === channels.activeChannel() ? archivedPreviewObj() ?? undefined : undefined);
+  /** Teams to choose from; none for a sub-channel, which always has its parent's team. */
+  const teamChoices = createMemo(() => {
+    const ch = activeChannelObj();
+    return ch && !ch.parentName ? availableTeams(channels.channels(), channels.myTeams?.()) : [];
+  });
+  const hasSubChannels = createMemo(() => channels.channels().some((c) => c.parentName === channels.activeChannel()));
   const isArchivedChannel = createMemo(() => Boolean(activeChannelObj()?.archived));
   const activeDMObj = () => channels.dms().find((d) => d.channel === channels.activeChannel());
   const isActiveDM = createMemo(() => Boolean(activeDMObj()));
@@ -959,6 +969,28 @@ function ChatContent(props: { route?: string; username?: string }) {
     if (!ref) return;
     // The channel.updated event refreshes the list, here and in other sessions.
     await getClient().setChannelDisplayName(ref, displayName);
+  }
+
+  async function handleSetTeam(slug: string) {
+    const ref = activeChannelObj()?.uuid || channels.activeChannel();
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().setChannelTeam(ref, slug);
+    setTeamOpen(false);
+  }
+
+  async function handleMove(parent: string) {
+    const ref = activeChannelObj()?.uuid || channels.activeChannel();
+    if (!ref) return;
+    // The channel.updated event refreshes the list, here and in other sessions.
+    await getClient().moveChannel(ref, parent);
+    setMoveOpen(false);
+  }
+
+  // The channel.aliases event updates the list of aliases, here and in other sessions.
+  async function handleAddAlias(alias: string) {
+    const ref = activeChannelObj()?.uuid || channels.activeChannel();
+    if (ref) await getClient().addChannelAlias(ref, alias);
   }
 
   async function handleVisibility(isPublic: boolean) {
@@ -1106,6 +1138,8 @@ function ChatContent(props: { route?: string; username?: string }) {
           onCriticalChange={(critical) => saveNotify(undefined, critical)}
           onInvite={() => setInviteOpen(true)}
           onRename={() => setRenameOpen(true)}
+          onSetTeam={teamChoices().length > 0 ? () => setTeamOpen(true) : undefined}
+          onMove={hasSubChannels() ? undefined : () => setMoveOpen(true)}
           onChangeVisibility={() => setVisibilityOpen(true)}
           isDefault={Boolean(activeChannelObj()?.default)}
           onChangeDefault={() => setDefaultOpen(true)}
@@ -1285,7 +1319,26 @@ function ChatContent(props: { route?: string; username?: string }) {
           displayName={activeChannelObj()?.displayName}
           onDisplayName={activeChannelObj()?.parentName ? undefined : handleDisplayName}
           onRename={handleRename}
+          aliases={activeChannelObj()?.aliases}
+          onAddAlias={handleAddAlias}
+          onRemoveAlias={(alias) => getClient().removeChannelAlias(alias)}
           onClose={() => setRenameOpen(false)}
+        />
+        <SetTeamDialog
+          open={teamOpen()}
+          channel={channels.activeChannel()}
+          team={activeChannelObj()?.team}
+          teams={teamChoices()}
+          onSave={handleSetTeam}
+          onClose={() => setTeamOpen(false)}
+        />
+        <MoveChannelDialog
+          open={moveOpen()}
+          channel={activeChannelObj()}
+          channels={channels.channels()}
+          canChangeTeam={permissions.can('set_channel_team')}
+          onMove={handleMove}
+          onClose={() => setMoveOpen(false)}
         />
         <ChannelVisibilityDialog
           open={visibilityOpen()}

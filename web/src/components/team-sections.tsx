@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { Channel } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import { rankChannelTree, type UnreadLookup } from '../lib/channel-rank';
 import { buildChannelTree, type ChannelTreeNode } from '../lib/channel-tree';
 import { stopNativeClick } from '../lib/stop-click';
@@ -62,6 +62,8 @@ interface TeamSectionsProps {
   activeChannel: string;
   searchTerm: string;
   renderNode: (node: ChannelTreeNode) => JSX.Element;
+  /** Creates a channel in a team. Absent when the person may not. */
+  onNewChannel?: (team: ChannelTeam) => void;
 }
 
 /** The Channels tab as one collapsible section per team, then the channels without a team. */
@@ -147,6 +149,27 @@ export function TeamSections(props: TeamSectionsProps) {
           <Chevron expanded={isOpen()} label={section().team ? `team ${name()}` : 'other channels'} onToggle={toggle} />
           <h3 title={name()}>{name()}</h3>
           <void-spacer />
+          <Show when={props.onNewChannel && section().team}>
+            <void-button
+              size="sm"
+              variant="ghost"
+              class="sf-team__add"
+              aria-label={`New channel in ${name()}`}
+              title={`New channel in ${name()}`}
+              ref={[
+                stopNativeClick,
+                voidEvents('void-button', {
+                  'void-click': (e) => {
+                    e.stopPropagation();
+                    const team = section().team;
+                    if (team) props.onNewChannel?.(team);
+                  },
+                }),
+              ]}
+            >
+              +
+            </void-button>
+          </Show>
           <Show when={!isOpen()}>
             <UnreadBadge count={unread()} where={section().team ? 'in this team' : 'in other channels'} />
           </Show>
