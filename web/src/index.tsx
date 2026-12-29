@@ -153,6 +153,8 @@ function SidebarLoaded() {
         onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
         statsActive={channels.activeView?.() === 'stats'}
         onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
+        storageActive={channels.activeView?.() === 'storage'}
+        onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
         currentUsername={username()}
         onNewDM={() => setDmDialogOpen(true)}
         onNewChannel={() => setNewChannel({})}

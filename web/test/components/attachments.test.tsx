@@ -4,8 +4,8 @@ import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import '@voidable/ui';
 import type { Attachment, Message } from '@workfort/sharkfin-client';
-import { MessageAttachments, QuestionImage, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
-import { withAttachmentUrls } from '../../src/lib/attachments';
+import { MessageAttachments, QuestionImage, QuestionVideo, createQuestionGallery, type RefreshLink } from '../../src/components/attachments';
+import { attachmentSummary, sameAttachments, withAttachmentUrls } from '../../src/lib/attachments';
 import { UploadTray } from '../../src/components/upload-tray';
 import type { UploadItem } from '../../src/stores/uploads';
 import { flushPromises } from '../helpers';
@@ -63,6 +63,61 @@ function setup(first: Attachment[], refreshLink: RefreshLink = links()) {
   };
   return { el, img, fail, setAttachments, refreshLink: refreshLink as ReturnType<typeof links> };
 }
+
+describe('removed files', () => {
+  const removal = { removedAt: '2026-12-29T06:00:00Z', reason: 'prune' as const };
+  const gone = (over: Partial<Attachment> = {}) =>
+    image({ id: 'a2', filename: 'notes.pdf', contentType: 'application/pdf', inline: false, url: undefined, urlExpiresAt: undefined, removal, ...over });
+
+  it('keep their place, with nothing to open, download or share', async () => {
+    const look = vi.fn();
+    const refreshLink = links();
+    const shares = { look, offered: () => true, open: vi.fn() } as never;
+    const el = renderInto(() => (
+      <MessageAttachments attachments={[image(), gone(), image({ id: 'a3', filename: 'dog.png' })]} group="g" refreshLink={refreshLink} shares={shares} />
+    ));
+    await flushPromises();
+    const files = [...el.querySelector('.sf-msg__files')!.children];
+    expect(files).toHaveLength(3);
+    expect(files[1]!.textContent).toBe('[attachment removed] notes.pdf');
+    expect(files[1]!.getAttribute('title')).toContain('Removed by a storage cleanup');
+    expect(files[1]!.querySelector('a, img, video, void-button, void-file-chip, void-dropdown-menu')).toBeNull();
+    el.querySelector('.sf-msg__files')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(look).toHaveBeenCalledWith(['a1', 'a3']);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(refreshLink.mock.calls.some(([id]) => id === 'a2')).toBe(false);
+  });
+
+  it('take the place of a picture that is on show, whatever links come later', () => {
+    const { el, setAttachments } = setup([image()]);
+    expect(el.querySelector('void-image')).not.toBeNull();
+    const removed = gone({ id: 'a1', filename: 'cat.png', contentType: 'image/png' });
+    setAttachments([removed]);
+    flush();
+    expect(el.querySelector('void-image')).toBeNull();
+    expect(el.textContent).toBe('[attachment removed] cat.png');
+    // A refetched message replaces the one with the file; a link never brings it back.
+    expect(sameAttachments([image()], [removed])).toBe(false);
+    const list = [{ attachments: [removed] } as Message];
+    expect(withAttachmentUrls(list, { a1: { url: 'http://h/x', urlExpiresAt: later(1) } })).toBe(list);
+    expect(attachmentSummary([removed])).toBe('[attachment removed]');
+  });
+
+  it('show the same inside cards', () => {
+    const gallery = createQuestionGallery(() => [], undefined, () => null as never);
+    const el = renderInto(() => (
+      <>
+        <QuestionImage attachment={gone()} group="g" gallery={gallery} />
+        <QuestionVideo attachment={gone({ filename: 'cut.mp4' })} group="g" gallery={gallery} />
+      </>
+    ));
+    expect([...el.querySelectorAll('.sf-removed-file')].map((n) => n.textContent)).toEqual([
+      '[attachment removed] notes.pdf',
+      '[attachment removed] cut.mp4',
+    ]);
+    expect(el.querySelector('void-image, void-player')).toBeNull();
+  });
+});
 
 describe('3D models', () => {
   const model = (over: Partial<Attachment> = {}) =>

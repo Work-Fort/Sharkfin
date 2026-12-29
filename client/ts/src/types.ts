@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import type {
   ActorRef as ProtoActorRef,
+  AttachmentMediaKind as ProtoAttachmentMediaKind,
+  AttachmentRemovalReason as ProtoAttachmentRemovalReason,
+  AttachmentRetentionMode as ProtoAttachmentRetentionMode,
+  AttachmentStorageErrorCode as ProtoAttachmentStorageErrorCode,
   ChannelTeam as ProtoChannelTeam,
   ChannelUpdated as ProtoChannelUpdated,
   Hold as ProtoHold,
@@ -459,7 +463,151 @@ export interface Attachment {
   url?: string;
   /** URL expiry, ISO 8601 UTC. */
   urlExpiresAt?: string;
+  /**
+   * Set when a cleanup removed the file from its message. Show "[attachment removed]" in its place, without a
+   * preview, download or share; `url` is never set then.
+   */
+  removal?: AttachmentRemoval;
 }
+
+type EnumNames<E> = Exclude<Lowercase<keyof E & string>, "unspecified">;
+
+/** What removed an attachment; "unspecified" also for reasons this client doesn't know. */
+export type AttachmentRemovalReason = EnumNames<typeof ProtoAttachmentRemovalReason> | "unspecified";
+
+/** The tombstone of a removed attachment. */
+export interface AttachmentRemoval {
+  /** ISO 8601 UTC. */
+  removedAt?: string;
+  reason: AttachmentRemovalReason;
+}
+
+/** What an attachment is. Kinds this client doesn't know are "other". */
+export type AttachmentMediaKind = EnumNames<typeof ProtoAttachmentMediaKind>;
+
+/** Attachments of one kind or channel, added up. Each stored file counts once. */
+export interface AttachmentStorageCount {
+  attachmentCount: number;
+  liveBytes: number;
+  /** ISO 8601 UTC. */
+  oldestAttachedAt?: string;
+  newestAttachedAt?: string;
+}
+
+/** What the attachments of a channel or DM use. Never add channels up: they can share files. */
+export interface ChannelAttachmentStorage extends AttachmentStorageCount {
+  channelUuid: string;
+  channel: string;
+  channelType: "channel" | "dm";
+  /** Largest first. */
+  mediaKinds: (AttachmentStorageCount & { mediaKind: AttachmentMediaKind })[];
+  /** You may preview and run a cleanup of this channel. */
+  canPrune: boolean;
+}
+
+export interface ListAttachmentStorageOptions {
+  channelUuid?: string;
+  mediaKinds?: AttachmentMediaKind[];
+  pageSize?: number;
+  pageToken?: string;
+}
+
+export interface AttachmentStoragePage {
+  /** Largest first. */
+  channels: ChannelAttachmentStorage[];
+  /** Absent on the last page. */
+  nextPageToken?: string;
+}
+
+/** What the whole server stores. A number that is absent is unknown, not zero. */
+export interface StorageTotals {
+  /** What counts now. */
+  liveBytes?: number;
+  estimatedReclaimableBytes?: number;
+  /** Removed, but not deleted yet. */
+  pendingGcBytes?: number;
+  lockedBackupBytes?: number;
+}
+
+/** One page of GET /v1/storage/usage, which every service that stores files has. */
+export interface StorageUsagePage {
+  /** Some sizes are unknown, so the numbers are too low. */
+  incomplete: boolean;
+  /** Absent without the permission to see it. */
+  fortTotals?: StorageTotals;
+  /** Of what you can read. */
+  visibleLiveBytes?: number;
+  buckets: { kind: string; id: string; name: string; liveBytes?: number; estimatedReclaimableBytes?: number }[];
+  nextPageToken?: string;
+}
+
+/** What a cleanup or policy is about. Always explicit: a missing channel never means the whole server. */
+export type AttachmentStorageScope = { kind: "fort" } | { kind: "channel"; channelUuid: string };
+
+/** Which attachments of the scope to remove. All conditions must hold. */
+export interface AttachmentPruneFilter {
+  /** Attached before this instant, ISO 8601. */
+  olderThan?: string;
+  /** Of at least this size. */
+  minSizeBytes?: number;
+  mediaKinds?: AttachmentMediaKind[];
+}
+
+/** What a cleanup would remove. Nothing has changed yet. */
+export interface AttachmentPrunePreview {
+  scope: AttachmentStorageScope;
+  /** The filter as the server understood it: show this one when asking to confirm. */
+  filter: AttachmentPruneFilter;
+  matchingCount: number;
+  /** Matching attachments that stay because they are pinned, held or have a public link. */
+  excludedCount: number;
+  /** An estimate, never a promise of quota. Absent without the permission to see it. */
+  estimatedReclaimableBytes?: number;
+  /** More match than one cleanup removes; these are the oldest. */
+  limited: boolean;
+  /** Absent when nothing matches. */
+  previewToken?: string;
+  /** ISO 8601 UTC. */
+  expiresAt?: string;
+}
+
+export interface AttachmentPruneResult {
+  removedCount: number;
+  estimatedReclaimableBytes?: number;
+  /** ISO 8601 UTC. */
+  removedAt?: string;
+}
+
+/** What a policy does. "unspecified" is a mode this client doesn't know: show it as unknown, never as disabled. */
+export type AttachmentRetentionMode = EnumNames<typeof ProtoAttachmentRetentionMode> | "unspecified";
+
+export interface AttachmentRetentionPolicy {
+  mode: AttachmentRetentionMode;
+  /** Only with mode "ttl". */
+  ttlSeconds?: number;
+  /** 0 when it was never set. */
+  revision: number;
+  /** ISO 8601 UTC. */
+  updatedAt?: string;
+}
+
+/** A scope's policy, and what applies there once "inherit" is resolved. */
+export interface AttachmentRetention {
+  policy: AttachmentRetentionPolicy;
+  effective: { mode: AttachmentRetentionMode; ttlSeconds?: number; source: "fort" | "channel" };
+  /** The server's policy; absent when `policy` is that. */
+  fortPolicy?: AttachmentRetentionPolicy;
+}
+
+/** A new policy for one scope. The revisions are those last read; the server refuses the write when they changed. */
+export type AttachmentRetentionChange = { expectedRevision: number } & (
+  | { mode: "disabled" }
+  | { mode: "ttl"; ttlSeconds: number }
+  | { mode: "inherit"; expectedFortRevision: number }
+);
+
+/** Why the server refused a storage call. */
+export type AttachmentStorageErrorCode = Exclude<keyof typeof ProtoAttachmentStorageErrorCode, "UNSPECIFIED">;
 
 /** One entry of an attachmentUrls() result. */
 export interface AttachmentUrl {

@@ -2,10 +2,10 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onCleanup, onSettled, untrack, type Accessor } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
 import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
-import { attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
+import { REMOVED_TEXT, attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
-import { formatDateLabel, formatTime, initialsFor } from '../lib/date';
+import { formatDateLabel, formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
 import { flattenBlocks, parseMarkdown } from '../lib/markdown';
 import { trackPlayer } from '../lib/media-remote';
 import { formatBytes, MAX_MODEL_BYTES, modelFormat, posterUrl, type ModelFormat } from '../lib/models';
@@ -192,6 +192,21 @@ function saveFile(url: string, filename: string, into: Element): void {
   into.append(a);
   a.click();
   a.remove();
+}
+
+/** Stands in for a file that a cleanup removed: what it was, and nothing to open, download or share. */
+export function RemovedAttachment(props: { attachment: Attachment }) {
+  const why = () => {
+    const { reason, removedAt } = props.attachment.removal ?? {};
+    const by = reason === 'retention' ? 'Removed by the retention policy' : reason === 'prune' ? 'Removed by a storage cleanup' : 'Removed';
+    return removedAt ? `${by}, ${formatFullTimestamp(removedAt)}` : by;
+  };
+  return (
+    <div class="sf-removed-file" title={why()}>
+      <span class="sf-removed-file__text">{REMOVED_TEXT}</span>{' '}
+      <span class="sf-removed-file__name">{props.attachment.filename}</span>
+    </div>
+  );
 }
 
 /** A file with its name, size and download link, and with `shares` its options, all in one card. */
@@ -1068,33 +1083,30 @@ export function QuestionImage(props: {
   actions?: ViewerActions;
 }) {
   return (
-    <div class="sf-question__image">
-      <ImageAttachment
-        attachment={props.attachment}
-        group={props.group}
-        galleryOpen={props.gallery.open()}
-        onGalleryOpen={props.gallery.setOpen}
-        refreshLink={props.refreshLink}
-        downloadLink={props.gallery.link(props.attachment.id)}
-        sender={props.sender}
-        caption={props.caption}
-        actions={props.actions}
-        onDownload={(e) => {
-          // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
-          e.preventDefault();
-          void props.gallery.save(props.attachment);
-        }}
-      />
-    </div>
+    <Show when={!props.attachment.removal} fallback={<RemovedAttachment attachment={props.attachment} />}>
+      <div class="sf-question__image">
+        <ImageAttachment
+          attachment={props.attachment}
+          group={props.group}
+          galleryOpen={props.gallery.open()}
+          onGalleryOpen={props.gallery.setOpen}
+          refreshLink={props.refreshLink}
+          downloadLink={props.gallery.link(props.attachment.id)}
+          sender={props.sender}
+          caption={props.caption}
+          actions={props.actions}
+          onDownload={(e) => {
+            // As in a message's gallery: saved under its own name from a link that works now, not opened in a new tab.
+            e.preventDefault();
+            void props.gallery.save(props.attachment);
+          }}
+        />
+      </div>
+    </Show>
   );
 }
 
-/**
- * A question's video (the question's own, or an option's): a player that plays where it is and, with Voidable 0.42's
- * `<void-player lightbox-group>`, opens large in the question's gallery with its pictures and other videos. The video
- * element itself moves into the lightbox and back, so it goes on playing from the same place.
- */
-export function QuestionVideo(props: {
+interface QuestionVideoProps {
   attachment: Attachment;
   group: string;
   gallery: QuestionGallery;
@@ -1103,7 +1115,22 @@ export function QuestionVideo(props: {
   caption?: string;
   /** Controls beside the caption in the viewer: Select or Submit for the option this is the media of. */
   actions?: ViewerActions;
-}) {
+}
+
+/**
+ * A question's video (the question's own, or an option's): a player that plays where it is and, with Voidable 0.42's
+ * `<void-player lightbox-group>`, opens large in the question's gallery with its pictures and other videos. The video
+ * element itself moves into the lightbox and back, so it goes on playing from the same place.
+ */
+export function QuestionVideo(props: QuestionVideoProps) {
+  return (
+    <Show when={!props.attachment.removal} fallback={<RemovedAttachment attachment={props.attachment} />}>
+      <QuestionPlayer {...props} />
+    </Show>
+  );
+}
+
+function QuestionPlayer(props: QuestionVideoProps) {
   let player!: LightboxHost;
   let video!: HTMLVideoElement;
   const nativeFullscreen = prefersNativeVideoFullscreen();
@@ -1642,7 +1669,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
     if (!documentsInGallery) return false;
     return kind === 'video' || (kind === 'file' && (!!viewableKind(a) || !!shownModel(a)));
   };
-  const galleryIds = createMemo(() => props.attachments.filter((a) => a.url && inGallery(a)).map((a) => a.id));
+  const galleryIds = createMemo(() => props.attachments.filter((a) => a.url && !a.removal && inGallery(a)).map((a) => a.id));
   /** The gallery as a document or a video of the message gets it. */
   const galleryFor = (id: string): MessageGallery => ({
     group: props.group,
@@ -1659,7 +1686,7 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
   const caption = () => props.caption?.trim() || undefined;
 
   /** Finds out which of the files have a public link or may get one, once a reader turns to them. */
-  const lookAtShares = () => props.shares?.look(props.attachments.map((a) => a.id));
+  const lookAtShares = () => props.shares?.look(props.attachments.filter((a) => !a.removal).map((a) => a.id));
   // Without a pointer that hovers, or in the viewer, there is no such moment before the action is wanted.
   onSettled(() => {
     if (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) lookAtShares();
@@ -1706,6 +1733,9 @@ export function MessageAttachments(props: MessageAttachmentsProps) {
                   <FileDownload attachment={attachment()} refreshLink={props.refreshLink} shares={props.shares} />
                 }
               >
+                <Match when={attachment().removal}>
+                  <RemovedAttachment attachment={attachment()} />
+                </Match>
                 <Match when={kind() === 'file' && viewableKind(attachment())}>
                   {(doc) => (
                     <DocumentFile

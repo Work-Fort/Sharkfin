@@ -203,7 +203,7 @@ export function QuestionCard(props: QuestionCardProps) {
   // One viewer for all of them, in the card's order: Next from the first shows the second in the first one's dialog.
   const mediaIds = createMemo(() =>
     [props.prompt.media, ...props.prompt.options.map(optionMediaId)].filter(
-      (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id)),
+      (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id && !a.removal)),
     ),
   );
   // The unsent note (the free text answer), shared by the card's field and the viewer's: kept per message.
