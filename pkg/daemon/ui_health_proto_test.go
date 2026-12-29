@@ -36,7 +36,7 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 	}
 	body := rec.Body.Bytes()
 
-	want := `{"name":"sharkfin","label":"Chat","route":"/chat","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok","notification_sounds":{"critical":"/ui/sounds/critical.wav","default":"/ui/sounds/default.wav","urgent":"/ui/sounds/urgent.wav"},"capabilities":["workfort.policy.v1","workfort.common.v1.delegation"],"capability_base_paths":{"workfort.policy.v1":"/api/v1/policy/shared"}}`
+	want := `{"name":"sharkfin","label":"Chat","route":"/chat","icon":"message-circle","ws_paths":["/ws","/presence"],"notification_path":"/notifications/subscribe","version":"v1.2.3","status":"ok","notification_sounds":{"critical":"/ui/sounds/critical.wav","default":"/ui/sounds/default.wav","urgent":"/ui/sounds/urgent.wav"},"capabilities":["workfort.policy.v1","workfort.common.v1.delegation"],"capability_base_paths":{"workfort.policy.v1":"/api/v1/policy/shared"}}`
 	var got, wantV any
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("decode: %v (%s)", err, body)
@@ -60,7 +60,7 @@ func TestUIHealthServiceManifestContract(t *testing.T) {
 	if string(canon) != string(trimNL(body)) {
 		t.Fatalf("body is not wire.Marshal output\n got: %s\nwant: %s", body, canon)
 	}
-	if m.GetName() != "sharkfin" || m.GetLabel() != "Chat" || m.GetRoute() != "/chat" ||
+	if m.GetName() != "sharkfin" || m.GetLabel() != "Chat" || m.GetRoute() != "/chat" || m.GetIcon() != "message-circle" ||
 		m.GetStatus() != "ok" || m.GetNotificationPath() != "/notifications/subscribe" ||
 		m.GetVersion() != "v1.2.3" || len(m.GetWsPaths()) != 2 {
 		t.Fatalf("unexpected manifest: %v", &m)
@@ -90,7 +90,7 @@ func TestUIHealthOmitsEmptyVersionAndHash(t *testing.T) {
 			t.Errorf("key %q must be omitted, body: %s", k, rec.Body.String())
 		}
 	}
-	for _, k := range []string{"status", "name", "label", "route", "ws_paths", "notification_path", "notification_sounds"} {
+	for _, k := range []string{"status", "name", "label", "route", "icon", "ws_paths", "notification_path", "notification_sounds"} {
 		if _, ok := raw[k]; !ok {
 			t.Errorf("key %q missing, body: %s", k, rec.Body.String())
 		}
