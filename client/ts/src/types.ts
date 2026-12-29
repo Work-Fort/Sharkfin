@@ -9,6 +9,9 @@ import type {
   SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
   SetChannelDefaultResponse,
   SetChannelTeamResponse,
+  SlashCommandGroup as ProtoSlashCommandGroup,
+  SlashCommandMeter as ProtoSlashCommandMeter,
+  SlashCommandSummary as ProtoSlashCommandSummary,
 } from "@workfort/proto";
 
 /** A generated message as the plain object this client returns, without Protobuf's own `$` fields. */
@@ -91,6 +94,20 @@ export interface MessageMetadata {
   [key: string]: unknown;
 }
 
+/** One bar of a slash command's summary. Fields the service left empty may be absent; times are ISO 8601. */
+export type SlashCommandMeter = Pick<ProtoSlashCommandMeter, "label"> &
+  Partial<Pick<ProtoSlashCommandMeter, "percent" | "targetPercent" | "detail" | "tone">> & { resetsAt?: string };
+
+/** A titled group of meters. */
+export type SlashCommandGroup = Pick<ProtoSlashCommandGroup, "title"> &
+  Partial<Pick<ProtoSlashCommandGroup, "subtitle" | "stale">> & { meters: SlashCommandMeter[] };
+
+/** A slash command's Markdown answer as meters. `route` is a full path on the page's origin. */
+export type SlashCommandSummary = Partial<Pick<ProtoSlashCommandSummary, "route">> & {
+  groups: SlashCommandGroup[];
+  observedAt?: string;
+};
+
 /** Snapshot of a slash command result, posted in message metadata (`command_card`). */
 export interface CommandCardMetadata {
   version: number;
@@ -106,6 +123,8 @@ export interface CommandCardMetadata {
   data?: unknown;
   /** Markdown body (the markdown result, or the plain-text summary). */
   body?: string;
+  /** The body of a "markdown" result as meters. Readers that can't draw it, or find it invalid, show `body`. */
+  summary?: SlashCommandSummary;
   [key: string]: unknown;
 }
 
@@ -534,7 +553,7 @@ export interface ChannelRenamed {
  * Payload of a channel.updated broadcast or RPC reply: a channel became public or private, or its display name, team, default flag or parent changed.
  * `default` is absent from older servers and in replies.
  */
-export interface ChannelUpdated extends Omit<Fields<ProtoChannelUpdated>, "public" | "team"> {
+export interface ChannelUpdated extends Pick<Fields<ProtoChannelUpdated>, "uuid" | "name" | "default"> {
   id: number;
   public: boolean;
   /** Absent when the channel has no team or you may not see it. */
@@ -579,12 +598,12 @@ export interface ChannelMoveResult {
 export type SetChannelDefaultRequest = Required<Fields<ProtoSetChannelDefaultRequest>>;
 
 /** Result of channel_set_default. */
-export interface ChannelDefaultResult extends Required<Fields<SetChannelDefaultResponse>> {
+export interface ChannelDefaultResult extends Required<Omit<Fields<SetChannelDefaultResponse>, "id">> {
   id: number;
 }
 
 /** Result of channel_set_team. */
-export interface ChannelTeamResult extends Omit<Fields<SetChannelTeamResponse>, "team"> {
+export interface ChannelTeamResult extends Omit<Fields<SetChannelTeamResponse>, "id" | "team"> {
   id: number;
   team?: ChannelTeam;
 }
