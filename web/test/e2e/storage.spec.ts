@@ -11,11 +11,22 @@ const VIEWPORTS = { desktop: { width: 1280, height: 860 }, phone: { width: 390, 
 const region = (page: Page) => page.getByRole('region', { name: 'Attachment storage' });
 const storageItem = (page: Page) => page.locator('.sf-sidebar__storage-item:visible');
 const card = (page: Page, part: string) => page.locator(`[data-part="${part}"]`);
+const rows = (page: Page) => page.locator('.sf-storage__row');
 const owner = () => getConfig().superAdminToken;
 
 async function openStandalone(page: Page, path: string, token = owner()) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.goto(`http://${getConfig().daemonAddr}${path}`);
+}
+
+/** Shows only `channel` in the list. Its first page has the largest channels, and other specs leave many of those. */
+async function showOnly(page: Page, channel: string): Promise<void> {
+  const breakdown = card(page, 'breakdown');
+  await breakdown.getByRole('searchbox', { name: 'Channel' }).fill(channel);
+  await breakdown.locator('void-list-item', { hasText: channel }).click();
+  await expect(breakdown.getByRole('button', { name: `Channel: clear #${channel}` })).toBeVisible();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(channel);
 }
 
 /** Pictures of what is on show; `at` is scrolled to first. */
@@ -64,7 +75,8 @@ for (const host of ['standalone', 'scope'] as const) {
 
     await storageItem(page).click();
     await expect(page).toHaveURL(host === 'scope' ? /\/forts\/home\/chat\/storage$/ : /\/chat\/storage$/);
-    const row = page.locator('.sf-storage__row', { hasText: channel });
+    await showOnly(page, channel);
+    const row = rows(page);
     await expect(row).toContainText('Files 3');
     await expect(row).toContainText('Archives: 1');
     await shots(page, `${host}-1-breakdown`);
@@ -107,6 +119,7 @@ test('sets how long a channel keeps its files', async ({ page }) => {
     }
     const retention = card(page, 'retention');
     await expect(retention).toContainText('Applies to every channel and DM that inherits the Fort default.');
+    await showOnly(page, channel);
     await page.getByRole('button', { name: `Retention of #${channel}` }).click();
     await expect(retention).toContainText('Fort default: Off');
     if (host === 'standalone') {
@@ -122,7 +135,7 @@ test('sets how long a channel keeps its files', async ({ page }) => {
 test('shows those who may not clean up only what channels use', async ({ page }) => {
   const channel = await seed(page, 'storage-read');
   await openStandalone(page, '/chat/storage', getConfig().statsTokens[test.info().project.name]!.reader);
-  await expect(page.locator('.sf-storage__row', { hasText: channel })).toBeVisible();
+  await showOnly(page, channel);
   await expect(card(page, 'prune')).toHaveCount(0);
   await expect(card(page, 'retention')).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 740 });
