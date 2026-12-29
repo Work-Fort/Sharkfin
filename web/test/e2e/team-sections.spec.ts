@@ -5,6 +5,7 @@ import { join } from 'path';
 import type { Channel, DM } from '@workfort/sharkfin-client';
 import { NO_TEAM_CHANNELS, teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
+import { textX } from './sidebar-metrics';
 
 /** Set to a directory to save pictures of the sidebar in both color schemes. */
 const SHOTS = process.env.TEAM_SHOTS;
@@ -155,6 +156,17 @@ test('a link and the quick switcher open the section of their channel and show i
   await page.keyboard.press('Enter');
   await isOpen(sidebar, 'meridian-1', true);
   await expect(row(sidebar, 'meridian-1-dev-nightly')).toBeInViewport({ ratio: 0.95 });
+});
+
+test('"Show more" starts where the channel rows do', async ({ page }) => {
+  await addTeams(page);
+  const sidebar = await openStandalone(page, 'atlas-1-dev');
+  const hashX = (await row(sidebar, 'atlas-1-dev').locator('.sf-channel__hash').boundingBox())!.x;
+  for (const name of ['Show 42 more channels', 'Show 95 more teams']) {
+    const button = sidebar.getByRole('button', { name });
+    await expect(button).toBeVisible();
+    expect(Math.abs((await textX(button)) - hashX), name).toBeLessThanOrEqual(1);
+  }
 });
 
 test('"Show more" reaches the other channels and teams', async ({ page }) => {

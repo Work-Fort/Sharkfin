@@ -92,15 +92,27 @@
   display: flex;
   flex-direction: column;
   gap: var(--void-space-xs);
-  padding-top: var(--void-space-xs);
+  padding-top: var(--void-space-sm);
+}
+/* The panel sets the room under the tabs. */
+.sf-sidebar__tabs > void-tabs-content {
+  padding-top: 0;
 }
 .sf-sidebar__tab-action {
   display: flex;
+  /* With the panel's gap, as much room below the button as above it. */
+  margin-bottom: calc(var(--void-space-sm) - var(--void-space-xs));
 }
 .sf-sidebar__new-btn {
   width: 100%;
   justify-content: flex-start;
+  /* The label starts where the rows' "#" does: both have a 1px border before their padding. */
+  padding-inline-start: var(--sf-channel-row-inset);
   color: var(--void-color-text-muted);
+}
+.sf-sidebar__new-btn--dm {
+  /* DM rows keep the list item's own padding. */
+  padding-inline-start: var(--void-control-padding);
 }
 
 /* Latest feed entry (between search and the Channels / DMs tabs) */
