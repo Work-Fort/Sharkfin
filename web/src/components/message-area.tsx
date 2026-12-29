@@ -14,6 +14,7 @@ import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
 import { PendingMessages } from './pending-messages';
 import { watchLongPress } from '../lib/long-press';
+import { createNarrowPane } from '../lib/pane-layout';
 import { mouseInput, touchInput, watchTouchInput } from '../lib/touch-input';
 import { voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
@@ -238,8 +239,17 @@ export function MessageArea(props: MessageAreaProps) {
     scheduleScrollBottom();
   }
 
+  // Touch gives the text the action bar's room. Only once the press is over: text that wraps anew would move what is
+  // being pressed.
+  const [touchLayout, setTouchLayout] = createSignal(untrack(touchInput));
+  const followTouch = () => {
+    if (!pointerPressed) setTouchLayout(untrack(touchInput));
+  };
+  createEffect(touchInput, followTouch, { defer: true });
+
   function onPointerPress(ev: Event) {
     pointerPressed = ev.type === 'pointerdown';
+    if (!pointerPressed) setTimeout(followTouch);
     // After the click, which may have opened another overlay.
     if (!pointerPressed && hold) setTimeout(releaseHold);
   }
@@ -553,6 +563,10 @@ export function MessageArea(props: MessageAreaProps) {
     };
   });
 
+  const pane = createNarrowPane();
+  // Before the observer below, so that it sees the list as the new layout leaves it.
+  onSettled(() => pane.watch(messagesEl));
+
   onSettled(() => {
     if (!messagesEl || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
@@ -822,6 +836,8 @@ export function MessageArea(props: MessageAreaProps) {
         data-image-size={imageSize()}
         data-touch={touchInput() ? '' : undefined}
         data-mouse={mouseInput() ? '' : undefined}
+        data-narrow-pane={pane.narrow() ? '' : undefined}
+        data-compact-actions={pane.narrow() || touchLayout() ? '' : undefined}
         ref={messagesEl}
         onScroll={() => {
           if (!messagesEl) return;

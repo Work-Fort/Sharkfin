@@ -103,7 +103,8 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 test.describe('with a mouse', () => {
-  test.use({ viewport: { width: 1000, height: 420 }, deviceScaleFactor: 2 });
+  // Wide enough for the column beside the text, which the bar has to fit.
+  test.use({ viewport: { width: 1280, height: 420 }, deviceScaleFactor: 2 });
 
   test('the hover bar is one toolbar', async ({ page }) => {
     const msg = await openWithMessage(page);
