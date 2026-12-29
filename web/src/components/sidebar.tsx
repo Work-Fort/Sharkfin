@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, createMemo, For, Show } from 'solid-js';
+import { createEffect, createSignal, createMemo, For, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
@@ -17,6 +17,7 @@ import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
 import { stopNativeClick } from '../lib/stop-click';
+import { guardTaps } from '../lib/tap-guard';
 import {
   isUnreadDm,
   rankChannelTree,
@@ -65,6 +66,9 @@ interface SidebarProps {
   onOpenStorage?: () => void;
 }
 
+/** What a touch that was scrolling the list must not press. */
+const TAP_CONTROLS = 'void-list-item, .sf-team__head, void-button';
+
 export function ChannelSidebar(props: SidebarProps) {
   // Pre-compute permissions as memos for SolidJS reactivity.
   // Direct calls like props.can('x') in JSX aren't tracked by the compiler.
@@ -101,7 +105,7 @@ export function ChannelSidebar(props: SidebarProps) {
 
   // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
   // was in view already, and reading it can move its row far down: the list stays with the user then.
-  let navEl: HTMLElement | undefined;
+  let navEl!: HTMLElement;
   let pickedHere = '';
   createEffect(
     () => {
@@ -115,11 +119,13 @@ export function ChannelSidebar(props: SidebarProps) {
       if (!name || name === picked) return;
       // Next frame: its tab is showing by then, and its row has moved to where read conversations go.
       const frame = requestAnimationFrame(() => {
-        navEl?.querySelector('.sf-channel-item[selected], .sf-dm-item[selected]')?.scrollIntoView?.({ block: 'nearest' });
+        navEl.querySelector('.sf-channel-item[selected], .sf-dm-item[selected]')?.scrollIntoView?.({ block: 'nearest' });
       });
       return () => cancelAnimationFrame(frame);
     },
   );
+  onSettled(() => guardTaps(navEl, TAP_CONTROLS));
+
   function pick(channel: string) {
     if (channel !== selectedChannel()) pickedHere = channel;
     props.onSelectChannel(channel);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tells a deliberate tap on a question card from a touch that was scrolling (#general#302).
+// Tells a deliberate tap on a control in a scrolling list from a touch that was scrolling (#general#302, #sharkfin#4506).
 
 /** A finger or pen that moved further than this since it went down was dragging, not tapping. */
 export const TAP_SLOP_PX = 10;
@@ -8,69 +8,111 @@ export const SCROLL_SETTLE_MS = 300;
 /** How long after the finger lifts its click may come; a later click is not from that touch. */
 const CLICK_AFTER_UP_MS = 700;
 
-interface Press {
+/** The last touch or pen press, in `root` or around it. */
+interface Touch {
   id: number;
   x: number;
   y: number;
-  /** Moved too far, or the list scrolled just before or during it. */
+  /** What was pressed and everything around it, out through shadow roots. */
+  path: EventTarget[];
+  /** Moved too far, or a box around it scrolled just before or during it: its click is not a tap. */
   scrolling: boolean;
+  /** Moved too far, or the browser took it to scroll: what it touched may coast on after it. */
+  dragged: boolean;
+  /** Its click came, or cannot come any more. */
+  spent: boolean;
+  /** When the finger lifted. */
   upAt?: number;
+}
+
+/** The document and shadow roots around `el`: a scroll event never leaves the one its box is in. */
+function rootsAround(el: HTMLElement): Node[] {
+  const roots: Node[] = [];
+  for (let n: Node | null = el; n; n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host ?? null) {
+    if (!n.parentNode) roots.push(n);
+  }
+  return roots;
 }
 
 /**
  * Drops clicks on the controls `selector` names inside `root` when they come from a touch or pen that was scrolling.
+ * The box that scrolls may be around `root` (also outside its shadow root), `root` itself or inside it.
+ * Only scrolling by touch counts: a list the app scrolls itself (to a row, to a new message) can be tapped at once.
  * Mouse, keyboard and assistive technology clicks always pass. Returns the function that removes it.
  */
 export function guardTaps(root: HTMLElement, selector: string): () => void {
-  let lastScroll = -Infinity;
-  let press: Press | null = null;
+  /** When each box was last scrolled by touch. */
+  const scrolledAt = new WeakMap<EventTarget, number>();
+  let touch: Touch | null = null;
 
+  const justScrolled = (box: EventTarget) => performance.now() - (scrolledAt.get(box) ?? -Infinity) < SCROLL_SETTLE_MS;
   const onScroll = (e: Event) => {
-    // The message list, or anything else that moves the card.
-    if (!(e.target instanceof Node) || !e.target.contains(root)) return;
-    lastScroll = performance.now();
-    if (press) press.scrolling = true;
+    const box = e.target;
+    if (!box) return;
+    // A box beside the pressed control, such as a text field, does not move it.
+    const touched = touch?.path.includes(box) ? touch : null;
+    const held = touched !== null && touched.upAt === undefined;
+    const released = touched?.dragged && touched.upAt !== undefined && performance.now() - touched.upAt < SCROLL_SETTLE_MS;
+    // The last case is a list that coasts on.
+    if (!held && !released && !justScrolled(box)) return;
+    scrolledAt.set(box, performance.now());
+    if (held) touched.scrolling = true;
   };
+  // Runs once per scope, the innermost last: that one sees the whole path.
   const onDown = (e: PointerEvent) => {
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') {
-      press = null;
+      touch = null;
       return;
     }
     if (!e.isPrimary) return;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, scrolling: performance.now() - lastScroll < SCROLL_SETTLE_MS };
+    const path = e.composedPath();
+    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, path, scrolling: path.some(justScrolled), dragged: false, spent: false };
   };
   const onMove = (e: PointerEvent) => {
-    if (!press || press.id !== e.pointerId || press.upAt !== undefined) return;
-    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP_PX) press.scrolling = true;
-    if (e.type === 'pointerup') press.upAt = performance.now();
+    if (!touch || touch.id !== e.pointerId || touch.upAt !== undefined) return;
+    if (Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > TAP_SLOP_PX) touch.scrolling = touch.dragged = true;
+    if (e.type === 'pointerup') touch.upAt = performance.now();
   };
-  const onCancel = () => (press = null);
-  const onClick = (e: MouseEvent) => {
-    const from = press;
-    press = null;
-    // detail 0: a key press or a screen reader, never blocked.
-    if (!from?.scrolling || e.detail === 0) return;
-    if (from.upAt !== undefined && performance.now() - from.upAt > CLICK_AFTER_UP_MS) return;
+  // The browser scrolls with this finger now. It is still down, and only touch events tell when it lifts.
+  const onCancel = (e: PointerEvent) => {
+    if (touch?.id === e.pointerId) touch.dragged = touch.spent = true;
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    if (touch && touch.upAt === undefined && !e.touches?.length) touch.upAt = performance.now();
+  };
+  const drop = (e: Event) => {
+    if (!touch?.scrolling || touch.spent) return;
+    if (touch.upAt !== undefined && performance.now() - touch.upAt > CLICK_AFTER_UP_MS) return;
     if (!e.composedPath().some((n) => n instanceof Element && n.matches(selector))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   };
+  const onClick = (e: MouseEvent) => {
+    // detail 0: a key press or a screen reader, never blocked.
+    if (e.detail !== 0) drop(e);
+    if (touch) touch.spent = true;
+  };
 
-  // Scroll events don't bubble, and don't leave a shadow root.
-  const scope = root.getRootNode();
   const passive = { capture: true, passive: true };
-  scope.addEventListener('scroll', onScroll, passive);
-  root.addEventListener('pointerdown', onDown, passive);
-  root.addEventListener('pointermove', onMove, passive);
-  root.addEventListener('pointerup', onMove, passive);
-  root.addEventListener('pointercancel', onCancel, passive);
+  // Around `root` too: a drag that starts beside it can scroll it.
+  const watched = [
+    ['scroll', onScroll],
+    ['pointerdown', onDown],
+    ['pointermove', onMove],
+    ['pointerup', onMove],
+    ['pointercancel', onCancel],
+    ['touchend', onTouchEnd],
+    ['touchcancel', onTouchEnd],
+  ] as [string, EventListener][];
+  const scopes = rootsAround(root);
+  for (const scope of scopes) for (const [type, listener] of watched) scope.addEventListener(type, listener, passive);
   root.addEventListener('click', onClick, true);
+  // Voidable sends void-click while it handles the click, so a dropped click has none. This holds for a control that
+  // sends it earlier; the touch is not spent by it, for the click still to come.
+  root.addEventListener('void-click', drop, true);
   return () => {
-    scope.removeEventListener('scroll', onScroll, true);
-    root.removeEventListener('pointerdown', onDown, true);
-    root.removeEventListener('pointermove', onMove, true);
-    root.removeEventListener('pointerup', onMove, true);
-    root.removeEventListener('pointercancel', onCancel, true);
+    for (const scope of scopes) for (const [type, listener] of watched) scope.removeEventListener(type, listener, true);
     root.removeEventListener('click', onClick, true);
+    root.removeEventListener('void-click', drop, true);
   };
 }
