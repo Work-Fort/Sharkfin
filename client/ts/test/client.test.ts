@@ -105,6 +105,26 @@ describe("SharkfinClient", () => {
     expect((await client.releaseHandle("sharkfin")).previousHolder).toBe("agent-sharkfin-claude");
   });
 
+  it("deletes a role handle over REST and passes on a refusal", async () => {
+    const calls: [string, string | undefined][] = [];
+    const replies = [
+      new Response(null, { status: 204 }),
+      new Response("handle is held: its holder or an admin must release it first\n", { status: 409 }),
+    ];
+    client = new SharkfinClient("ws://chat.test/ws", {
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push([url, init?.method]);
+        return replies.shift()!;
+      }) as unknown as typeof fetch,
+    });
+    await expect(client.deleteHandle("old desk")).resolves.toBeUndefined();
+    await expect(client.deleteHandle("desk")).rejects.toMatchObject({ status: 409 });
+    expect(calls).toEqual([
+      ["http://chat.test/api/v1/handles/old%20desk", "DELETE"],
+      ["http://chat.test/api/v1/handles/desk", "DELETE"],
+    ]);
+  });
+
   it("server error throws SharkfinError", async () => {
     const url = await startServer((ws) => {
       readReqAndError(ws, "not authorized");

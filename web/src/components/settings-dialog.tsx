@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
-import type { Channel } from '@workfort/sharkfin-client';
+import type { Channel, User } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
@@ -8,7 +8,9 @@ import type { CustomMediaStore } from '../stores/custom-media';
 import { ChannelNotifySettings } from './channel-notify-settings';
 import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
+import { MentionGroupsSettings } from './mention-groups-settings';
 import { PolicyActivation } from './policy-activation';
+import { RoleHandlesSettings } from './role-handles-settings';
 import { voidEvents } from '../lib/void-events';
 import type { NotifyChange } from '../stores/channels';
 
@@ -44,10 +46,10 @@ interface AdminIdentityInfo {
   deactivated_at?: string;
 }
 
-/** The tabs with the caller's own settings; the others are for administrators, and Emojis for who manages those. */
-const PERSONAL_TABS = new Set<string>(['preferences', 'notifications']);
+/** The tabs everyone has; the others are for administrators, and Emojis for who manages those. */
+const EVERYONES_TABS = new Set<string>(['preferences', 'notifications', 'groups', 'handles']);
 /** The tabs where each change is saved at once. */
-const SAVED_AT_ONCE = new Set<string>([...PERSONAL_TABS, 'emojis']);
+const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis']);
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -154,6 +156,12 @@ interface SettingsDialogProps {
   /** The caller may change the server's settings, the limits for uploads among them. */
   canSetLimits?: boolean;
   channels: Channel[];
+  /** Who can be added to a mention group. */
+  users?: User[];
+  /** The signed-in user, who may change the groups they made and release the handles they hold. */
+  currentUsername?: string;
+  /** A mention group was created, changed or deleted. */
+  onGroupsChanged?: () => void;
   onViewArchivedChannel?: (channel: Channel) => void;
   /** Saves a change of one channel's notification settings. Without it there is no list of channels. */
   onChannelNotify?: (channel: Channel, change: NotifyChange) => Promise<void>;
@@ -170,7 +178,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const managedMedia = createMemo(() => (props.customMedia?.canManage() ? props.customMedia : undefined));
   const activeTab = () => {
     const tab = chosenTab();
-    const allowed = tab === 'emojis' ? Boolean(managedMedia()) : canAdminister() || PERSONAL_TABS.has(tab);
+    const allowed = tab === 'emojis' ? Boolean(managedMedia()) : canAdminister() || EVERYONES_TABS.has(tab);
     return allowed ? tab : 'preferences';
   };
   // The list of channels can be long: it is drawn once its tab was opened.
@@ -752,6 +760,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <Show when={managedMedia()}>
               <void-tabs-trigger value="emojis">Emojis</void-tabs-trigger>
             </Show>
+            <void-tabs-trigger value="groups">Groups</void-tabs-trigger>
+            <void-tabs-trigger value="handles">Handles</void-tabs-trigger>
             <Show when={canAdminister()}>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
@@ -845,6 +855,22 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </void-tabs-content>
             )}
           </Show>
+
+          <void-tabs-content value="groups">
+            <Show when={props.open && activeTab() === 'groups'}>
+              <MentionGroupsSettings
+                users={props.users ?? []}
+                currentUsername={props.currentUsername ?? ''}
+                onChanged={props.onGroupsChanged}
+              />
+            </Show>
+          </void-tabs-content>
+
+          <void-tabs-content value="handles">
+            <Show when={props.open && activeTab() === 'handles'}>
+              <RoleHandlesSettings currentUsername={props.currentUsername ?? ''} canManage={canAdminister()} />
+            </Show>
+          </void-tabs-content>
 
           <Show when={canAdminister()}>
             <void-tabs-content value="general">

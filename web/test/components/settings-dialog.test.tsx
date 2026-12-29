@@ -112,15 +112,15 @@ describe('SettingsDialog', () => {
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
   });
 
-  it('shows only the personal tabs without admin rights, and loads nothing', async () => {
+  it('shows only the tabs everyone has without admin rights, and loads nothing', async () => {
     const [canAdminister, setCanAdminister] = createSignal(false);
     const el = renderInto(() => (
       <SettingsDialog open={true} canAdminister={canAdminister()} channels={[]} onClose={() => {}} />
     ));
     await flushPromises();
     const tabs = () => Array.from(el.querySelectorAll('void-tabs-trigger'), (t) => t.textContent);
-    expect(tabs()).toEqual(['Preferences', 'Notifications']);
-    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(2);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles']);
+    expect(el.querySelectorAll('void-tabs-content')).toHaveLength(4);
     expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
     expect((mockClient as any).getSettings).not.toHaveBeenCalled();
     // Only the caller's own notification preferences are loaded.
@@ -130,7 +130,7 @@ describe('SettingsDialog', () => {
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);
     await flushPromises();
-    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
+    expect(tabs()).toEqual(['Preferences', 'Notifications', 'Groups', 'Handles', 'Server', 'Archived', 'Users', 'Policy', 'Roles']);
     expect((mockClient as any).getSettings).toHaveBeenCalledOnce();
   });
 

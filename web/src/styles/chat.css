@@ -2255,6 +2255,76 @@ body,
   gap: var(--void-space-sm);
 }
 
+/* The mention groups and role handles in the settings. */
+.sf-directory__list {
+  display: flex;
+  flex-direction: column;
+}
+.sf-directory__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+  padding-block: var(--void-space-xs);
+  border-block-end: 1px solid var(--void-color-border);
+}
+.sf-directory__row:last-child {
+  border-block-end: 0;
+}
+.sf-directory__text {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  min-inline-size: 0;
+  font-size: var(--void-text-xs);
+  overflow-wrap: anywhere;
+}
+/* One item of the row, so that on a phone the badge and buttons move to the next line together. */
+.sf-directory__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--void-space-sm);
+  margin-inline-start: auto;
+}
+.sf-directory__name {
+  font-size: var(--void-text-sm);
+  font-weight: 500;
+  color: var(--void-color-text);
+  overflow-wrap: anywhere;
+}
+.sf-directory__problem,
+.sf-groups__members {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+}
+.sf-groups__create,
+.sf-groups__members {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+/* Always there, for screen readers to hear what is put in it, but without a gap while empty. */
+.sf-groups__status:empty {
+  margin-block-start: calc(-1 * var(--void-space-sm));
+}
+.sf-groups__members {
+  padding-inline-start: var(--void-space-md);
+  padding-block-end: var(--void-space-xs);
+  border-inline-start: 2px solid var(--void-color-border);
+}
+.sf-groups__person {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+  min-block-size: 2.25rem;
+}
+.sf-groups__person > .sf-directory__name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
 .sf-channel-notify__bulk,
 .sf-channel-notify__bulk-controls,
 .sf-channel-notify__row,
