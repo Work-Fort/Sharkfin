@@ -535,7 +535,7 @@ export function ChannelSidebar(props: SidebarProps) {
                     <void-button
                       size="sm"
                       variant="ghost"
-                      class="sf-sidebar__new-btn"
+                      class="sf-sidebar__new-btn sf-sidebar__new-btn--dm"
                       aria-label="New DM"
                       title="New DM"
                       ref={voidEvents('void-button', { 'void-click': () => props.onNewDM?.() })}
