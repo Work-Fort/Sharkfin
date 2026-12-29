@@ -2,7 +2,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
-import type { Channel } from '@workfort/sharkfin-client';
+import type { Channel, DM } from '@workfort/sharkfin-client';
 import { NO_TEAM_CHANNELS, teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
 import { textX } from './sidebar-metrics';
@@ -17,6 +17,8 @@ type Counts = Record<string, [unread: number, mentions: number]>;
 interface World {
   channels: Channel[];
   counts: Counts;
+  /** In place of the daemon's direct messages. */
+  dms?: DM[];
   /** Leaves out the daemon's lounge, which has no team. */
   noLounge?: boolean;
 }
@@ -37,7 +39,7 @@ async function addTeams(page: Page, world: Partial<World> = {}): Promise<World> 
       const msg = JSON.parse(String(raw)) as Frame;
       if (msg.ref && msg.type) asked.set(msg.ref, msg.type);
       const channel = String(msg.d?.channel ?? '');
-      if (generated.has(channel)) {
+      if (generated.has(channel) || state.dms?.some((d) => d.channel === channel)) {
         if (msg.type === 'mark_read') delete state.counts[channel];
         const d = msg.type === 'history' ? { messages: [] } : {};
         ws.send(JSON.stringify({ ref: msg.ref, ok: true, type: msg.type, d }));
@@ -55,10 +57,11 @@ async function addTeams(page: Page, world: Partial<World> = {}): Promise<World> 
         const lounge = (msg.d.channels ?? []).filter((c: Channel) => c.name === 'lounge' && !state.noLounge);
         msg.d.channels = [...lounge, ...state.channels.map(({ parentName, ...c }) => ({ ...c, parent_name: parentName }))];
       }
+      if (msg.ok && type === 'dm_list' && state.dms) msg.d.dms = state.dms;
       if (msg.ok && type === 'unread_counts') {
         msg.d.counts = Object.entries(state.counts).map(([channel, [unread_count, mention_count]]) => ({
           channel,
-          type: 'channel',
+          type: generated.has(channel) ? 'channel' : 'dm',
           unread_count,
           mention_count,
         }));
@@ -84,6 +87,9 @@ const row = (scope: Locator, name: string) => scope.locator(`[data-channel="${na
 const titles = (scope: Locator) => scope.locator('.sf-team__head h3').allTextContents();
 const isOpen = (scope: Locator, slug: string, open: boolean) =>
   expect(chevron(scope, slug)).toHaveAttribute('aria-expanded', String(open));
+const mentions = (scope: Locator) => scope.locator('[data-section="mentions"]');
+const names = (scope: Locator) =>
+  scope.locator('[data-channel]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.channel));
 const search = (scope: Locator, term: string) => scope.locator('void-input input').first().fill(term);
 
 async function openStandalone(page: Page, channel = 'cobalt-1-dev') {
@@ -116,12 +122,13 @@ test('the current team is open, the others closed with their counts, and choices
   await addTeams(page, { counts: { ...BUSY } });
   const sidebar = await openStandalone(page);
   await expect.poll(() => titles(sidebar)).toEqual([
-    'Onyx 1', 'Cobalt 1', 'Harbor 1', 'Atlas 1', 'Beacon 1', 'Delta 1', 'Ember 1', 'Fjord 1', 'Other channels',
+    'Atlas 1', 'Beacon 1', 'Cobalt 1', 'Delta 1', 'Ember 1', 'Harbor 1', 'Other channels',
   ]);
   await expect(sidebar.locator('.sf-team .sf-channel__chevron[aria-expanded="true"]').first()).toBeVisible();
   await expect(sidebar.locator('.sf-team__head .sf-channel__chevron[aria-expanded="true"]')).toHaveCount(1);
   await isOpen(sidebar, 'cobalt-1', true);
-  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('@2');
+  expect(await names(mentions(sidebar))).toEqual(['onyx-1-dev-triage']);
+  await expect(row(sidebar, 'onyx-1-dev-triage').locator('void-badge')).toHaveText(['3', '@2']);
   await expect(team(sidebar, 'harbor-1').locator('void-badge')).toHaveText('7');
   await expect(team(sidebar, 'none').locator('void-badge')).toHaveText('2');
   await shoot(page, 'desktop');
@@ -190,32 +197,36 @@ test('search finds every channel, grouped by team', async ({ page }) => {
   await isOpen(sidebar, 'atlas-1', false);
 });
 
-test('sections stay put under the pointer and the focus, and move once both are gone', async ({ page }) => {
+test('new messages and opened channels move no team and no channel, mentions are listed on top until read', async ({ page }) => {
   const world = await addTeams(page);
   const sidebar = await openStandalone(page);
   const before = await titles(sidebar);
-  const target = team(sidebar, 'ember-1').locator('.sf-team__head');
-  await target.hover();
-  const at = await target.boundingBox();
-  world.counts = { 'nimbus-1-dev': [3, 1], 'ember-1-dev': [2, 0], 'cobalt-1-general': [1, 0] };
+  const cobalt = await names(team(sidebar, 'cobalt-1'));
+  await expect(mentions(sidebar)).toHaveCount(0);
+
+  world.counts = { 'ember-1-dev': [2, 0], 'cobalt-1-releases': [1, 0], 'cobalt-1-dev-triage': [6, 0] };
   await refresh(page);
-  await expect(target.locator('void-badge'), 'the counts are current').toHaveText('2');
+  await expect(team(sidebar, 'ember-1').locator('void-badge')).toHaveText('2');
+  await expect(row(sidebar, 'cobalt-1-dev-triage').locator('void-badge')).toHaveText('6');
   expect(await titles(sidebar)).toEqual(before);
-  expect(await target.boundingBox()).toEqual(at);
-  await target.click();
-  await isOpen(sidebar, 'ember-1', true);
+  // An unread channel that was behind "Show more" is listed at its place, here the last.
+  expect(await names(team(sidebar, 'cobalt-1'))).toEqual([...cobalt, 'cobalt-1-releases']);
+
+  world.counts = { ...world.counts, 'nimbus-1-dev-triage': [3, 1], 'cobalt-1-general': [1, 1] };
+  await refresh(page);
+  await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(2);
+  expect(await names(mentions(sidebar))).toEqual(['cobalt-1-general', 'nimbus-1-dev-triage']);
+  await expect(row(sidebar, 'cobalt-1-general'), 'listed once').toHaveCount(1);
   expect(await titles(sidebar)).toEqual(before);
 
-  // The pointer leaves, the keyboard focus is still there.
-  await chevron(sidebar, 'ember-1').focus();
-  await page.mouse.move(900, 300);
-  world.counts = { ...world.counts, 'delta-1-dev': [5, 5] };
-  await refresh(page);
-  await expect(team(sidebar, 'delta-1').locator('void-badge')).toHaveText('@5');
-  expect(await titles(sidebar)).toEqual(before);
-
-  await page.locator('void-compose-input').first().click();
-  await expect.poll(async () => (await titles(sidebar)).slice(0, 4)).toEqual(['Delta 1', 'Nimbus 1', 'Cobalt 1', 'Ember 1']);
+  // Reading one puts it back in its team.
+  await row(sidebar, 'cobalt-1-general').click();
+  await expect(row(team(sidebar, 'cobalt-1'), 'cobalt-1-general')).toHaveAttribute('aria-current', 'page');
+  expect(await names(mentions(sidebar))).toEqual(['nimbus-1-dev-triage']);
+  await row(sidebar, 'nimbus-1-dev-triage').click();
+  await expect(mentions(sidebar)).toHaveCount(0);
+  await isOpen(sidebar, 'nimbus-1', true);
+  expect(await titles(sidebar)).toEqual([...before.slice(0, -1), 'Nimbus 1', 'Other channels']);
 });
 
 test('the keyboard opens and closes sections and shows more', async ({ page }) => {
@@ -243,15 +254,96 @@ test('the keyboard opens and closes sections and shows more', async ({ page }) =
 
 test('Alt+Down goes on to the next team', async ({ page }) => {
   await addTeams(page);
-  const sidebar = await openStandalone(page, 'cobalt-1-releases');
-  // Cobalt was opened last, so it is first; then A to Z.
-  for (const slug of ['atlas-1', 'beacon-1']) {
-    const last = slug === 'atlas-1' ? 47 : 7;
+  const sidebar = await openStandalone(page, 'atlas-1-topic-40');
+  for (const slug of ['beacon-1', 'cobalt-1']) {
     await page.keyboard.press('Alt+ArrowDown');
     await expect(row(sidebar, `${slug}-design`)).toHaveAttribute('aria-current', 'page');
-    for (let i = 1; i < last; i++) await page.keyboard.press('Alt+ArrowDown');
+    for (let i = 1; i < 7; i++) await page.keyboard.press('Alt+ArrowDown');
+    await expect(row(sidebar, `${slug}-releases`)).toHaveAttribute('aria-current', 'page');
   }
-  await expect(row(sidebar, 'beacon-1-releases')).toHaveAttribute('aria-current', 'page');
+});
+
+const PEERS = ['zoe', 'milo', 'Bea', 'ana', 'theo', 'kim'];
+const dmOf = (peer: string): DM => ({ channel: `order-dm-${peer}`, participants: ['alice', peer], starred: peer === 'theo' });
+/** Mentions, stars and unread messages in channels, and unread DMs. */
+const orderWorld = (): Partial<World> => ({
+  channels: data.channels.map((c) =>
+    ['delta-1-ops', 'beacon-1-design', 'atlas-1-dev'].includes(c.name) ? { ...c, starred: true } : c,
+  ),
+  dms: PEERS.map(dmOf),
+  counts: {
+    ...BUSY,
+    'beacon-1-design': [2, 1],
+    'delta-1-ops': [5, 0],
+    'order-dm-zoe': [1, 0],
+    'order-dm-Bea': [3, 1],
+  },
+});
+
+async function checkOrder(page: Page, sidebar: Locator, shot: string) {
+  await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(2);
+  expect(await names(mentions(sidebar))).toEqual(['beacon-1-design', 'onyx-1-dev-triage']);
+  expect(await names(sidebar.locator('[data-section="starred"]'))).toEqual(['atlas-1-dev', 'delta-1-ops']);
+  await expect(row(sidebar, 'delta-1-ops').locator('void-badge')).toHaveText('5');
+  expect(await names(team(sidebar, 'cobalt-1'))).toEqual([
+    'cobalt-1-design', 'cobalt-1-dev', 'cobalt-1-dev-nightly', 'cobalt-1-dev-triage', 'cobalt-1-general',
+  ]);
+  const all = await names(sidebar);
+  expect(new Set(all).size, 'every channel once').toBe(all.length);
+  await shoot(page, `${shot}-channels`);
+
+  await sidebar.getByRole('tab', { name: 'DMs' }).click();
+  const section = (key: string) => sidebar.locator(`[data-section="${key}"]`);
+  await expect(section('unread-dms').locator('.sf-dm__name')).toHaveText(['Bea', 'zoe']);
+  await expect(section('dms').locator('.sf-dm__name')).toHaveText(['ana', 'kim', 'milo', 'theo']);
+  for (const key of ['unread-dms', 'dms']) {
+    const heading = await section(key).locator('h3').evaluate((h) => {
+      const range = document.createRange();
+      range.selectNodeContents(h);
+      return range.getBoundingClientRect().x;
+    });
+    const avatar = (await section(key).locator('.sf-dm__avatar').first().boundingBox())!.x;
+    expect(Math.abs(heading - avatar), `the ${key} heading starts where its rows do`).toBeLessThan(1.5);
+  }
+  await shoot(page, `${shot}-dms`);
+}
+
+test('every list is A to Z below the mentions and the unread DMs', async ({ page }) => {
+  await addTeams(page, orderWorld());
+  await checkOrder(page, await openStandalone(page), 'order');
+});
+
+test('Scope\'s sidebar has the same order', async ({ page }) => {
+  await addTeams(page, orderWorld());
+  await openScopeHost(page, { channel: 'cobalt-1-dev' });
+  await checkOrder(page, shown(page, '#sidebar .sf-sidebar'), 'order-scope');
+});
+
+test('Alt+Up and Alt+Down follow the order of the sidebar', async ({ page }) => {
+  await addTeams(page, { ...orderWorld(), counts: { 'onyx-1-dev-triage': [3, 2], 'order-dm-zoe': [1, 0] } });
+  // The last of the starred channels.
+  const sidebar = await openStandalone(page, 'delta-1-ops');
+  const isCurrent = (name: string) => expect(row(sidebar, name)).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Alt+ArrowUp');
+  await isCurrent('beacon-1-design');
+  await page.keyboard.press('Alt+ArrowUp');
+  await isCurrent('atlas-1-dev');
+  // Then the mentions. Reading them puts the channel back in its team.
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(row(team(sidebar, 'onyx-1'), 'onyx-1-dev-triage')).toHaveAttribute('aria-current', 'page');
+  await expect(mentions(sidebar)).toHaveCount(0);
+
+  // Up from the first channel is the last DM, down from it the first channel.
+  await row(sidebar, 'atlas-1-dev').click();
+  await page.keyboard.press('Alt+ArrowUp');
+  const dm = (peer: string) => sidebar.locator('.sf-dm-item').filter({ hasText: peer });
+  await expect(dm('theo')).toHaveAttribute('aria-current', 'page');
+  // zoe is unread, so listed before the others.
+  for (const peer of ['milo', 'kim', 'Bea', 'ana', 'zoe']) {
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(dm(peer)).toHaveAttribute('aria-current', 'page');
+  }
+  await expect(sidebar.locator('[data-section="unread-dms"]')).toHaveCount(0);
 });
 
 const atlas = data.channels.filter((c) => c.team?.slug === 'atlas-1');
@@ -295,9 +387,9 @@ test('at 180 px long names give way to the counts', async ({ page }) => {
     c.team?.slug === 'onyx-1' ? { ...c, team: { ...c.team, name: 'Onyx customer support and field operations' } } : c,
   );
   await page.addInitScript(() => localStorage.setItem('sharkfin:sidebar-width', '180'));
-  await addTeams(page, { channels, counts: { ...BUSY } });
+  await addTeams(page, { channels, counts: { ...BUSY, 'onyx-1-general': [12, 0] } });
   const sidebar = await openStandalone(page);
-  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('@2');
+  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('12');
   const box = (await sidebar.boundingBox())!;
   for (const badge of await shown(sidebar, 'void-badge').all()) {
     const b = (await badge.boundingBox())!;
@@ -327,7 +419,7 @@ test('Scope\'s sidebar has the same sections', async ({ page }) => {
   const sidebar = shown(page, '#sidebar .sf-sidebar');
   await isOpen(sidebar, 'cobalt-1', true);
   await isOpen(sidebar, 'harbor-1', false);
-  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('@2');
+  await expect(row(mentions(sidebar), 'onyx-1-dev-triage')).toBeVisible();
   await shoot(page, 'scope');
 });
 

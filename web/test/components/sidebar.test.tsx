@@ -279,7 +279,7 @@ describe('ChannelSidebar', () => {
       { text: '@2', color: 'error' },
     ]);
 
-    const dmList = el.querySelectorAll('void-list')[1];
+    const dmList = el.querySelector('[data-section="unread-dms"] void-list')!;
     const dmBadge = dmList.querySelector('void-badge') as any;
     expect(dmBadge?.textContent).toBe('1');
     expect(dmBadge?.color ?? dmBadge?.getAttribute('color')).toBe('error');
@@ -292,7 +292,7 @@ describe('ChannelSidebar', () => {
       { name: 'sharkfin-debug', parentName: 'sharkfin', displayName: 'debug', public: true, member: true },
     ];
     const treeUnreads: UnreadCount[] = [
-      { channel: 'sharkfin-debug', type: 'channel', unreadCount: 4, mentionCount: 1 },
+      { channel: 'sharkfin-debug', type: 'channel', unreadCount: 4, mentionCount: 0 },
     ];
     const onSelect = vi.fn();
     const onNewSub = vi.fn();
@@ -312,7 +312,7 @@ describe('ChannelSidebar', () => {
     expect(childRow.getAttribute('aria-label')).toBe('#sharkfin-debug');
     expect(childRow.querySelector('.sf-channel__name')?.textContent).toBe('debug');
 
-    // Click chevron collapses child row and shows rolled-up mention badge on parent without switching channel.
+    // Click chevron collapses child row and shows rolled-up unread badge on parent without switching channel.
     const chevron = el.querySelector('.sf-channel__chevron') as HTMLElement;
     expect(chevron.getAttribute('aria-expanded')).toBe('true');
     chevron.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
@@ -327,7 +327,7 @@ describe('ChannelSidebar', () => {
     expect(parentRow.classList.contains('sf-channel-item--parent')).toBe(true);
     const generalRow = el.querySelector('void-list-item[data-channel="general"]')!;
     expect(generalRow.classList.contains('sf-channel-item--parent')).toBe(false);
-    expect(parentRow.querySelector('void-badge')?.textContent).toBe('@1');
+    expect(parentRow.querySelector('void-badge')?.textContent).toBe('4');
 
     // Click + on parent triggers onNewSubChannel without switching active channel.
     const addSub = parentRow.querySelector('.sf-channel__add-sub') as HTMLElement;

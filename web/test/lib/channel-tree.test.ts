@@ -6,7 +6,7 @@ import {
   channelShortName,
 } from '../../src/lib/channel-tree';
 import { unreadLookup } from '../../src/lib/channel-rank';
-import { sumCounts } from '../../src/lib/team-sections';
+import { sumUnreads } from '../../src/lib/team-sections';
 
 describe('channel-tree helpers', () => {
   const channels: Channel[] = [
@@ -35,15 +35,12 @@ describe('channel-tree helpers', () => {
     expect(tree[0].children.map((c) => c.name)).toEqual(['sharkfin-debug']);
   });
 
-  it('rolls up child unread and mention counts', () => {
+  it('rolls up child unread counts', () => {
     const unreads: UnreadCount[] = [
       { channel: 'sharkfin-ci', type: 'channel', unreadCount: 4, mentionCount: 1 },
       { channel: 'sharkfin-debug', type: 'channel', unreadCount: 2, mentionCount: 0 },
     ];
-    expect(sumCounts([channels[2], channels[3]], unreadLookup(unreads))).toEqual({
-      unreadCount: 6,
-      mentionCount: 1,
-    });
+    expect(sumUnreads([channels[2], channels[3]], unreadLookup(unreads))).toBe(6);
   });
 });
 

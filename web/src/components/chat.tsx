@@ -39,7 +39,6 @@ import { QuickSwitcher } from './quick-switcher';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
 import { channelLabel, channelLabelOf } from '../lib/channel-tree';
 import { teamChannelOrder } from '../lib/team-sections';
-import { recentTeams, steppingTo } from '../stores/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
 
 type FeedStore = ReturnType<typeof createFeedStore>;
@@ -545,12 +544,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Same order as the sidebar.
         const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...teamChannelOrder(
-            channels.channels(),
-            { unreads, recent: recentTeams(), active: channels.activeChannel() },
-            new Set(channels.myTeams?.().map((t) => t.id)),
-          )
-            .map((c) => c.name),
+          ...teamChannelOrder(channels.channels(), unreads, channels.myTeams?.()).map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
         ];
         if (navOrder.length === 0) return;
@@ -558,7 +552,6 @@ function ChatContent(props: { route?: string; username?: string }) {
         const curIdx = navOrder.indexOf(channels.activeChannel());
         const delta = e.key === 'ArrowDown' ? 1 : -1;
         const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + navOrder.length) % navOrder.length;
-        steppingTo(navOrder[nextIdx]);
         channels.setActiveChannel(navOrder[nextIdx]);
         return;
       }

@@ -83,7 +83,8 @@ for (const [where, open] of Object.entries(mounts)) {
       const list = n.closest('void-tabs-content')!;
       const tabs = list.parentElement!.querySelector('void-tabs-list')!.getBoundingClientRect();
       const button = n.getBoundingClientRect();
-      const heading = list.querySelector('[data-section="starred"] h3')!.getBoundingClientRect();
+      // The first section's: Mentions comes before Starred channels while a channel has mentions.
+      const heading = list.querySelector('[data-section] h3')!.getBoundingClientRect();
       return { above: button.top + list.scrollTop - tabs.bottom, below: heading.top - button.bottom };
     });
     expect.soft(Math.abs(above - below), `room above (${above}px) and below (${below}px)`).toBeLessThanOrEqual(1);

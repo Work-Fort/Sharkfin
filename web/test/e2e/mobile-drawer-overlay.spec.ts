@@ -54,6 +54,17 @@ const drawerItem = (page: Page, channel: string) =>
   drawer(page).locator(`void-list-item[data-channel="${channel}"]`).first();
 
 /**
+ * The row's box once it is scrolled into view. The lists are A-Z, so a row may sit below the drawer's
+ * fold, where `elementFromPoint` finds nothing to touch.
+ */
+async function drawerItemBox(page: Page, channel: string) {
+  const item = drawerItem(page, channel);
+  await item.scrollIntoViewIfNeeded();
+  await expect(item).toBeInViewport({ ratio: 0.9 });
+  return (await item.boundingBox())!;
+}
+
+/**
  * Voidable keeps one overlay stack per document, shared by every copy of the library on the page; these
  * mirror its public `openOverlayCount(document)` and `dismissTopOverlay(document)` (tooltips and hover
  * cards aside, Escape-like close request).
@@ -162,7 +173,7 @@ test('the conversations drawer closes on a swipe toward its edge and stays on th
     el.addEventListener('void-close', (e) => (window as any).__mdClose((e as CustomEvent).detail?.reason)),
   );
 
-  const box = (await drawerItem(page, FIRST).boundingBox())!;
+  const box = await drawerItemBox(page, FIRST);
   const y = box.y + box.height / 2;
   // Start well inside the drawer and drag left past its edge.
   await swipe(page, box.x + box.width - 20, 10, y);
@@ -178,7 +189,7 @@ test('the conversations drawer closes on a swipe toward its edge and stays on th
 test('a vertical drag in the drawer scrolls the list instead of closing it', async ({ page }) => {
   await openStandalone(page, SECOND);
   await openDrawer(page);
-  const box = (await drawerItem(page, FIRST).boundingBox())!;
+  const box = await drawerItemBox(page, FIRST);
   await page.evaluate(() => {
     (window as any).__mdClosed = false;
     document.querySelector('void-drawer.sf-standalone__drawer')!.addEventListener('void-close', () => {
