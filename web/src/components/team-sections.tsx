@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
-import { rankChannelTree, unstarredChannelTree, type UnreadLookup } from '../lib/channel-rank';
-import type { ChannelTreeNode } from '../lib/channel-tree';
+import type { Channel } from '@workfort/sharkfin-client';
+import { rankChannelTree, type UnreadLookup } from '../lib/channel-rank';
+import { buildChannelTree, type ChannelTreeNode } from '../lib/channel-tree';
 import { stopNativeClick } from '../lib/stop-click';
 import {
   defaultChannels,
   orderTeams,
   reuseNodes,
-  sumCounts,
+  sameItems,
+  sumUnreads,
   teamSections,
-  type Counts,
-  type TeamOrder,
 } from '../lib/team-sections';
 import { domEvent, voidEvents } from '../lib/void-events';
-import { isSectionOpen, recentTeams, setSectionOpen } from '../stores/team-sections';
+import { isSectionOpen, setSectionOpen } from '../stores/team-sections';
 
 export function Chevron(props: { expanded: boolean; label: string; onToggle: () => void }) {
   return (
@@ -43,39 +42,31 @@ export function Chevron(props: { expanded: boolean; label: string; onToggle: () 
   );
 }
 
-/** What is unread in something collapsed: its mentions, or else its unread messages. */
-export function CountBadges(props: { counts: Counts; where: string }) {
+/** The unread messages in something collapsed. */
+export function UnreadBadge(props: { count: number; where: string }) {
   return (
-    <>
-      <Show when={props.counts.mentionCount > 0}>
-        <void-badge size="sm" color="error" variant="outline" role="status" title={`Mentions ${props.where}`}>
-          @{props.counts.mentionCount}
-        </void-badge>
-      </Show>
-      <Show when={props.counts.mentionCount === 0 && props.counts.unreadCount > 0}>
-        <void-badge size="sm" color="info" variant="outline" role="status" title={`Unread ${props.where}`}>
-          {props.counts.unreadCount}
-        </void-badge>
-      </Show>
-    </>
+    <Show when={props.count > 0}>
+      <void-badge size="sm" color="info" variant="outline" role="status" title={`Unread ${props.where}`}>
+        {props.count}
+      </void-badge>
+    </Show>
   );
 }
 
 interface TeamSectionsProps {
+  /** The channels that are not in a section above the teams. */
   channels: Channel[];
-  myTeams: ChannelTeam[];
+  /** Keys of the person's own teams, listed before the others. */
+  ownTeams: ReadonlySet<string>;
   unreads: UnreadLookup;
   activeChannel: string;
   searchTerm: string;
   renderNode: (node: ChannelTreeNode) => JSX.Element;
 }
 
-const sameItems = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-
 /** The Channels tab as one collapsible section per team, then the channels without a team. */
 export function TeamSections(props: TeamSectionsProps) {
   let listEl: HTMLElement | undefined;
-  const [inUse, setInUse] = createSignal(false);
   const [allTeams, setAllTeams] = createSignal(false);
   /** Sections showing every channel ("Show N more channels" was used). */
   const [full, setFull] = createSignal<ReadonlySet<string>>(new Set());
@@ -86,44 +77,9 @@ export function TeamSections(props: TeamSectionsProps) {
     keys: new Set(),
   });
 
-  let pointerInside = false;
-  const updateInUse = () => setInUse(pointerInside || Boolean(listEl?.matches(':focus-within')));
-  const pointer = (inside: boolean) => () => {
-    pointerInside = inside;
-    updateInUse();
-  };
-
-  // While the pointer or the focus is in the list, its order stays as it was: nothing moves just as it is clicked.
-  // The counts shown are always the current ones.
-  const order = createMemo<TeamOrder>((held?: TeamOrder) =>
-    inUse() && held ? held : { unreads: props.unreads, recent: recentTeams(), active: props.activeChannel },
-  );
-
-  const sections = createMemo(() =>
-    teamSections(
-      props.channels.filter((c) => !c.starred),
-      props.searchTerm,
-    ),
-  );
-  const myTeamIds = createMemo(() => new Set(props.myTeams.map((t) => t.id)));
-  const teams = createMemo(() => {
-    const { listed, more } = orderTeams(sections(), order(), myTeamIds(), searching() || allTeams());
-    // A channel opened from elsewhere while the order is held still has to be listed.
-    const current = more.find((key) => sections().get(key)!.channels.some((c) => c.name === props.activeChannel));
-    if (!current) return { listed, more };
-    const at = listed.findIndex((key) => !sections().get(key)!.team);
-    return {
-      listed: listed.toSpliced(at < 0 ? listed.length : at, 0, current),
-      more: more.filter((key) => key !== current),
-    };
-  });
-  // Rows may go without a focusout, as when the channels are fetched again.
-  createEffect(
-    () => [sections(), teams()],
-    () => {
-      updateInUse();
-    },
-  );
+  const state = () => ({ unreads: props.unreads, active: props.activeChannel });
+  const sections = createMemo(() => teamSections(props.channels, props.searchTerm));
+  const teams = createMemo(() => orderTeams(sections(), state(), props.ownTeams, searching() || allTeams()));
 
   const renderSection = (key: string) => {
     // The section's last state while it is being removed.
@@ -154,25 +110,18 @@ export function TeamSections(props: TeamSectionsProps) {
       () => {
         const { channels } = section();
         if (searching() || full().has(key)) return channels;
-        const names = new Set(defaultChannels(channels, order()).map((c) => c.name));
-        // Also one opened from elsewhere while the order is held.
-        const current = channels.find((c) => c.name === props.activeChannel);
-        if (current) {
-          names.add(current.name);
-          if (current.parentName) names.add(current.parentName);
-        }
-        return channels.filter((c) => names.has(c.name));
+        return defaultChannels(channels, state());
       },
       { equals: sameItems },
     );
     const nodes = createMemo((last?: ChannelTreeNode[]) =>
       reuseNodes(
         last,
-        unstarredChannelTree(shown()).map((n) => ({ ...n, autoExpand: searching() && n.children.length > 0 })),
+        buildChannelTree(shown()).map((n) => ({ ...n, autoExpand: searching() && n.children.length > 0 })),
       ),
     );
-    const ranked = createMemo(() => rankChannelTree(nodes(), order().unreads));
-    const counts = createMemo(() => sumCounts(section().channels, props.unreads));
+    const ranked = createMemo(() => rankChannelTree(nodes()));
+    const unread = createMemo(() => sumUnreads(section().channels, props.unreads));
     const hidden = createMemo(() => {
       const names = new Set(shown().map((c) => c.name));
       return section().channels.filter((c) => !names.has(c.name));
@@ -199,7 +148,7 @@ export function TeamSections(props: TeamSectionsProps) {
           <h3 title={name()}>{name()}</h3>
           <void-spacer />
           <Show when={!isOpen()}>
-            <CountBadges counts={counts()} where={section().team ? 'in this team' : 'in other channels'} />
+            <UnreadBadge count={unread()} where={section().team ? 'in this team' : 'in other channels'} />
           </Show>
         </div>
         <Show when={isOpen()}>
@@ -209,7 +158,7 @@ export function TeamSections(props: TeamSectionsProps) {
           <Show when={hidden().length > 0}>
             <MoreButton
               label={`Show ${hidden().length} more channel${hidden().length === 1 ? '' : 's'}`}
-              counts={sumCounts(hidden(), props.unreads)}
+              unread={sumUnreads(hidden(), props.unreads)}
               onShow={showAll}
             />
           </Show>
@@ -228,24 +177,12 @@ export function TeamSections(props: TeamSectionsProps) {
   };
 
   return (
-    <div
-      class="sf-teams"
-      data-section="teams"
-      ref={[
-        (el: HTMLElement) => (listEl = el),
-        domEvent('pointerenter', pointer(true)),
-        domEvent('pointerleave', pointer(false)),
-        domEvent('pointercancel', pointer(false)),
-        domEvent('focusin', updateInUse),
-        // The focus is nowhere yet when it moves within the list.
-        domEvent('focusout', () => queueMicrotask(updateInUse)),
-      ]}
-    >
+    <div class="sf-teams" data-section="teams" ref={(el) => (listEl = el)}>
       <For each={teams().listed}>{renderSection}</For>
       <Show when={teams().more.length > 0}>
         <MoreButton
           label={`Show ${teams().more.length} more team${teams().more.length === 1 ? '' : 's'}`}
-          counts={sumCounts(
+          unread={sumUnreads(
             teams().more.flatMap((key) => sections().get(key)?.channels ?? []),
             props.unreads,
           )}
@@ -256,7 +193,7 @@ export function TeamSections(props: TeamSectionsProps) {
   );
 }
 
-function MoreButton(props: { label: string; counts: Counts; onShow: () => void }) {
+function MoreButton(props: { label: string; unread: number; onShow: () => void }) {
   return (
     <void-button
       size="sm"
@@ -265,7 +202,7 @@ function MoreButton(props: { label: string; counts: Counts; onShow: () => void }
       ref={voidEvents('void-button', { 'void-click': () => props.onShow() })}
     >
       {props.label}
-      <CountBadges counts={props.counts} where="in these" />
+      <UnreadBadge count={props.unread} where="in these" />
     </void-button>
   );
 }

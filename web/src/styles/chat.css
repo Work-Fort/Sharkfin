@@ -56,6 +56,10 @@
   /* Plus the 1px border a list item draws before its padding. */
   padding-inline-start: calc(var(--sf-channel-row-inset) + 1px);
 }
+/* DM rows have the padding of a plain list item. */
+.sf-sidebar__section > .sf-sidebar__section-head--dms {
+  padding-inline-start: calc(var(--void-control-padding) + 1px);
+}
 /* One section per team, its chevron where a parent channel has it. */
 .sf-teams {
   display: flex;

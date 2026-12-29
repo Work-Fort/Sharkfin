@@ -7,23 +7,19 @@ import {
   needsTeamSections,
   orderTeams,
   OTHER_CHANNELS,
+  ownTeamIds,
   reuseNodes,
-  sumCounts,
+  sumUnreads,
   teamChannelOrder,
   teamSections,
-  type TeamOrder,
+  type ListState,
 } from '../../src/lib/team-sections';
 import { buildChannelTree } from '../../src/lib/channel-tree';
 import { NO_TEAM_CHANNELS, OWN_TEAMS, teamData, unread } from '../team-data';
 
 const data = teamData();
-const mine = new Set(data.myTeams.map((t) => t.id));
-const orderOf = (unreads: UnreadCount[] = [], extra: Partial<TeamOrder> = {}): TeamOrder => ({
-  unreads: unreadLookup(unreads),
-  recent: [],
-  active: '',
-  ...extra,
-});
+const mine = ownTeamIds(data.channels, data.myTeams);
+const state = (unreads: UnreadCount[] = [], active = ''): ListState => ({ unreads: unreadLookup(unreads), active });
 const names = (list: Channel[]) => list.map((c) => c.name);
 const idOf = (slug: string) => data.teams.find((t) => t.slug === slug)!.id;
 const slugs = (keys: string[]) => keys.map((k) => data.teams.find((t) => t.id === k)?.slug ?? k);
@@ -41,28 +37,41 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
     expect(all).toHaveLength(data.channels.length);
     expect(new Set(all)).toEqual(new Set(names(data.channels)));
     expect(names(sections.get(OTHER_CHANNELS)!.channels)).toEqual(NO_TEAM_CHANNELS);
-    const { listed, more } = orderTeams(sections, orderOf(), mine);
+    const { listed, more } = orderTeams(sections, state(), mine);
     expect(new Set([...listed, ...more])).toEqual(new Set(sections.keys()));
     expect(listed.length + more.length).toBe(sections.size);
   });
 
-  it('orders by mentions, unread, recent, then A to Z, with other channels last', () => {
-    const order = orderOf([unread('harbor-1-dev', 4), unread('onyx-1-general', 2, 1), unread('announcements', 9, 9)], {
-      recent: [idOf('juniper-1'), idOf('delta-1')],
-    });
-    const { listed, more } = orderTeams(teamSections(data.channels), order, mine);
+  it('orders own teams, then the others, A to Z whatever is unread, with other channels last', () => {
+    const unreads = [unread('harbor-1-dev', 4), unread('tundra-5-general', 2), unread('announcements', 9)];
+    const { listed, more } = orderTeams(teamSections(data.channels), state(unreads), mine);
     expect(slugs(listed)).toEqual([
-      'onyx-1', 'harbor-1', 'juniper-1', 'delta-1', 'atlas-1', 'beacon-1', 'cobalt-1', OTHER_CHANNELS,
+      'atlas-1', 'beacon-1', 'cobalt-1', 'delta-1', 'ember-1', 'harbor-1', 'tundra-5', OTHER_CHANNELS,
     ]);
     expect(more).toHaveLength(100 - 7);
-    // The person's own quiet teams come before those they are not in.
-    expect(slugs(more).slice(0, OWN_TEAMS - 7).every((s) => mine.has(idOf(s)))).toBe(true);
-    expect(mine.has(more[OWN_TEAMS - 7])).toBe(false);
+    const byName = (own: boolean) =>
+      data.teams.filter((t) => mine.has(t.id) === own).sort((a, b) => a.name.localeCompare(b.name)).map((t) => t.id);
+    const everyTeam = [...byName(true), ...byName(false)];
+    expect(more).toEqual(everyTeam.filter((id) => !listed.includes(id)));
+    const all = orderTeams(teamSections(data.channels), state(unreads), mine, true);
+    expect(all).toEqual({ listed: [...everyTeam, OTHER_CHANNELS], more: [] });
+  });
+
+  it('lists the same quiet teams when one of them becomes unread', () => {
+    const sections = teamSections(data.channels);
+    expect(orderTeams(sections, state([unread('beacon-1-dev', 3)]), mine)).toEqual(orderTeams(sections, state(), mine));
+  });
+
+  it('counts a team with a joined channel as the person\'s own', () => {
+    const channels = data.channels.map((c) => (c.name === 'tundra-5-dev' ? { ...c, member: true } : c));
+    expect(ownTeamIds(channels, data.myTeams).has(idOf('tundra-5'))).toBe(true);
+    expect(mine.has(idOf('tundra-5'))).toBe(false);
+    expect(mine.size - 1, 'and the channels without a team').toBe(OWN_TEAMS);
   });
 
   it('always lists the team of the current channel', () => {
     const sections = teamSections(data.channels);
-    const { listed, more } = orderTeams(sections, orderOf([], { active: 'tundra-5-dev-triage' }), mine);
+    const { listed, more } = orderTeams(sections, state([], 'tundra-5-dev-triage'), mine);
     expect(slugs(listed)).toContain('tundra-5');
     expect(more).not.toContain(idOf('tundra-5'));
   });
@@ -70,11 +79,11 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
   it('lists joined, unread, general and current channels first and counts the rest', () => {
     const { channels } = teamSections(data.channels).get(idOf('atlas-1'))!;
     const base = ['atlas-1-general', 'atlas-1-dev', 'atlas-1-design', 'atlas-1-dev-nightly', 'atlas-1-dev-triage'];
-    expect(names(defaultChannels(channels, orderOf()))).toEqual(base);
-    const order = orderOf([unread('atlas-1-topic-07', 1)], { active: 'atlas-1-topic-09' });
+    expect(names(defaultChannels(channels, state()))).toEqual(base);
+    const order = state([unread('atlas-1-topic-07', 1)], 'atlas-1-topic-09');
     expect(names(defaultChannels(channels, order))).toEqual([...base, 'atlas-1-topic-07', 'atlas-1-topic-09']);
     // A team without a joined channel still shows its general.
-    expect(names(defaultChannels(teamSections(data.channels).get(idOf('tundra-5'))!.channels, orderOf()))).toEqual([
+    expect(names(defaultChannels(teamSections(data.channels).get(idOf('tundra-5'))!.channels, state()))).toEqual([
       'tundra-5-general',
     ]);
   });
@@ -85,7 +94,7 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
       { name: 'p-x', parentName: 'p', public: true, member: true },
       { name: 'p-y', parentName: 'p', public: true, member: false },
     ];
-    expect(names(defaultChannels(list, orderOf()))).toEqual(['p', 'p-x']);
+    expect(names(defaultChannels(list, state()))).toEqual(['p', 'p-x']);
   });
 
   it('searches every channel, grouped by team', () => {
@@ -101,11 +110,10 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
 
   it('gives Alt+Up/Down every channel once, in the order of the sections', () => {
     const starred = data.channels.map((c) => (c.name === 'ember-1-dev' ? { ...c, starred: true } : c));
-    const order = names(teamChannelOrder(starred, orderOf([unread('kestrel-1-dev', 1)]), mine));
+    const order = names(teamChannelOrder(starred, unreadLookup([unread('kestrel-1-dev', 1), unread('iris-1-dev', 2, 1)]), data.myTeams));
     expect(order).toHaveLength(data.channels.length);
     expect(new Set(order).size).toBe(data.channels.length);
-    expect(order[0]).toBe('ember-1-dev');
-    expect(order[1]).toBe('kestrel-1-dev');
+    expect(order.slice(0, 5)).toEqual(['iris-1-dev', 'ember-1-dev', 'atlas-1-design', 'atlas-1-dev', 'atlas-1-dev-nightly']);
     expect(order.slice(-NO_TEAM_CHANNELS.length)).toEqual(NO_TEAM_CHANNELS);
   });
 });
@@ -115,7 +123,7 @@ describe('when the sidebar has sections', () => {
   const unteamed = data.channels.filter((c) => !c.team);
   const plain = (list: Channel[]) => {
     expect(needsTeamSections(list)).toBe(false);
-    expect(teamChannelOrder(list, orderOf(), mine)).toEqual(sidebarChannelOrder(list, orderOf().unreads));
+    expect(teamChannelOrder(list, state().unreads, data.myTeams)).toEqual(sidebarChannelOrder(list, state().unreads));
   };
 
   it('has them for several teams', () => {
@@ -127,7 +135,7 @@ describe('when the sidebar has sections', () => {
     for (const list of [[...atlas, ...unteamed], [...unteamed, ...atlas]]) {
       expect(needsTeamSections(list)).toBe(true);
       // "announcements" sorts before "atlas-1-…" in the plain list; in sections, other channels come last.
-      const order = names(teamChannelOrder(list, orderOf(), mine));
+      const order = names(teamChannelOrder(list, state().unreads, data.myTeams));
       expect(order).toHaveLength(list.length);
       expect(new Set(order.slice(0, atlas.length))).toEqual(new Set(names(atlas)));
       expect(order.slice(atlas.length)).toEqual(NO_TEAM_CHANNELS);
@@ -139,10 +147,10 @@ describe('when the sidebar has sections', () => {
   it('keeps the plain list without channels', () => plain([]));
 });
 
-it('adds up unread and mention counts', () => {
-  const list = names(data.channels).slice(0, 3).map((name) => ({ name, public: true, member: true }));
-  const counts = unreadLookup([unread(list[0].name, 3, 1), unread(list[2].name, 2), unread('elsewhere', 9, 9)]);
-  expect(sumCounts(list, counts)).toEqual({ unreadCount: 5, mentionCount: 1 });
+it('adds up unread counts', () => {
+  const list = data.channels.slice(0, 3);
+  const counts = unreadLookup([unread(list[0].name, 3), unread(list[2].name, 2), unread('elsewhere', 9)]);
+  expect(sumUnreads(list, counts)).toBe(5);
 });
 
 it('reuses the rows of unchanged channels', () => {

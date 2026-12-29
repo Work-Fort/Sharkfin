@@ -4,7 +4,7 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
-import { resetTeamSections, steppingTo } from '../../src/stores/team-sections';
+import { resetTeamSections } from '../../src/stores/team-sections';
 import { NO_TEAM_CHANNELS, teamData, unread } from '../team-data';
 
 const data = teamData();
@@ -73,7 +73,7 @@ const reload = (active: string) => {
 describe('team sections', () => {
   it('opens the current team and collapses the others, five quiet teams and other channels', () => {
     const s = show('cobalt-1-dev');
-    expect(s.titles()).toEqual(['Cobalt 1', 'Atlas 1', 'Beacon 1', 'Delta 1', 'Ember 1', 'Other channels']);
+    expect(s.titles()).toEqual(['Atlas 1', 'Beacon 1', 'Cobalt 1', 'Delta 1', 'Ember 1', 'Other channels']);
     expect(s.isOpen('cobalt-1')).toBe('true');
     expect(s.rows()).toEqual([
       'cobalt-1-design', 'cobalt-1-dev', 'cobalt-1-dev-nightly', 'cobalt-1-dev-triage', 'cobalt-1-general',
@@ -107,45 +107,57 @@ describe('team sections', () => {
   });
 
   it('shows the counts of a collapsed team and the team of an opened channel', () => {
-    const s = show('cobalt-1-dev', { unreads: [unread('iris-1-dev', 4), unread('onyx-1-dev-triage', 3, 2)] });
-    expect(s.titles().slice(0, 2)).toEqual(['Onyx 1', 'Iris 1']);
-    expect(s.section('onyx-1')!.querySelector('void-badge')!.textContent).toBe('@2');
+    const s = show('cobalt-1-dev', { unreads: [unread('iris-1-dev', 4), unread('onyx-1-dev-triage', 3)] });
+    expect(s.titles().slice(-3)).toEqual(['Iris 1', 'Onyx 1', 'Other channels']);
+    expect(s.section('onyx-1')!.querySelector('void-badge')!.textContent).toBe('3');
     expect(s.section('iris-1')!.querySelector('void-badge')!.textContent).toBe('4');
     s.open('tundra-5-releases');
     expect(s.isOpen('tundra-5')).toBe('true');
     expect(s.rows(s.section('tundra-5')!)).toEqual(['tundra-5-general', 'tundra-5-releases']);
   });
 
-  it('holds the order, not the counts, while the pointer is in the list', () => {
+  it('lists a channel with mentions on top, once, and changes no order for it or for unread messages', () => {
     const s = show('cobalt-1-dev');
-    const list = s.el.querySelector('.sf-teams')!;
     const before = s.titles();
-    s.act(() => list.dispatchEvent(new Event('pointerenter')));
-    s.setUnreads([unread('ember-1-dev', 2, 1), unread('cobalt-1-general', 1)]);
+    const mentions = () => s.el.querySelector('[data-section="mentions"]');
+    expect(mentions()).toBeNull();
+    s.setUnreads([unread('ember-1-dev', 2), unread('cobalt-1-general', 1, 1), unread('onyx-1-dev', 2, 1)]);
     expect(s.titles()).toEqual(before);
-    expect(s.section('ember-1')!.querySelector('void-badge')!.textContent).toBe('@1');
-    expect(s.rows(s.section('cobalt-1')!)[0]).toBe('cobalt-1-design');
-    s.open('tundra-5-releases');
-    expect(s.titles()).toEqual([...before.slice(0, -1), 'Tundra 5', 'Other channels']);
-    s.act(() => list.dispatchEvent(new Event('pointerleave')));
-    expect(s.titles()[0]).toBe('Ember 1');
+    expect(s.section('ember-1')!.querySelector('void-badge')!.textContent).toBe('2');
+    expect(s.rows(mentions()!)).toEqual(['cobalt-1-general', 'onyx-1-dev']);
+    expect(s.rows().filter((n) => n === 'cobalt-1-general')).toHaveLength(1);
+    expect(s.rows(s.section('cobalt-1')!)).toEqual([
+      'cobalt-1-design', 'cobalt-1-dev', 'cobalt-1-dev-nightly', 'cobalt-1-dev-triage',
+    ]);
+    s.setUnreads([]);
+    expect(mentions()).toBeNull();
+    expect(s.rows(s.section('cobalt-1')!).at(-1)).toBe('cobalt-1-general');
+  });
+
+  it('keeps a team in place when the only channel joined in it has mentions', () => {
+    const channels = data.channels.map((c) => (c.name === 'atlas-2-dev' ? { ...c, member: true } : c));
+    const s = show('cobalt-1-dev', { channels });
+    const before = s.titles();
+    expect(before[1]).toBe('Atlas 2');
+    s.setUnreads([unread('atlas-2-dev', 1, 1)]);
+    expect(s.titles()).toEqual(before);
   });
 
   it('keeps the rows themselves when only counts change', () => {
     const s = show('cobalt-1-dev');
     const row = s.el.querySelector('[data-channel="cobalt-1-general"]');
     s.setUnreads([unread('cobalt-1-releases', 2)]);
-    expect(s.rows(s.section('cobalt-1')!)[0]).toBe('cobalt-1-releases');
+    expect(s.rows(s.section('cobalt-1')!).at(-1)).toBe('cobalt-1-releases');
     expect(s.el.querySelector('[data-channel="cobalt-1-general"]')).toBe(row);
   });
 
-  it('does not count stepping through channels as opening a team recently', () => {
+  it('keeps the order of the teams when channels are opened', () => {
     const s = show('cobalt-1-dev');
-    steppingTo('delta-1-dev');
-    s.open('delta-1-dev');
-    expect(s.titles().slice(0, 2)).toEqual(['Cobalt 1', 'Atlas 1']);
+    const before = s.titles();
     s.open('ember-1-dev');
-    expect(s.titles().slice(0, 2)).toEqual(['Ember 1', 'Cobalt 1']);
+    expect(s.titles()).toEqual(before);
+    s.open('tundra-5-releases');
+    expect(s.titles()).toEqual([...before.slice(0, -1), 'Tundra 5', 'Other channels']);
   });
 
   it('keeps starred channels on top, once', () => {

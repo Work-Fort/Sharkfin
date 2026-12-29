@@ -5,11 +5,13 @@ import {
   rankChannelTree,
   rankChildren,
   rankDms,
+  rankMentionedChannels,
   rankStarredChannels,
+  remainingChannels,
   sidebarChannelOrder,
   unreadLookup,
-  unstarredChannelTree,
 } from '../../src/lib/channel-rank';
+import { buildChannelTree } from '../../src/lib/channel-tree';
 
 const ch = (name: string, extra: Partial<Channel> = {}): Channel => ({ name, public: true, member: true, ...extra });
 const unread = (channel: string, unreadCount: number, mentionCount = 0): UnreadCount => ({
@@ -19,13 +21,17 @@ const unread = (channel: string, unreadCount: number, mentionCount = 0): UnreadC
   mentionCount,
 });
 
-/** The unstarred Channels list, flattened as the sidebar shows it. */
+/** The Channels list below the other sections, flattened as the sidebar shows it. */
 function order(channels: Channel[], unreads: UnreadCount[], search = ''): string[] {
-  const map = unreadLookup(unreads);
-  return rankChannelTree(unstarredChannelTree(channels, search), map).flatMap((node) => [
+  const rest = remainingChannels(channels, unreadLookup(unreads));
+  return rankChannelTree(buildChannelTree(rest, search)).flatMap((node) => [
     node.channel.name,
-    ...rankChildren(node.children, map).map((c) => c.name),
+    ...rankChildren(node.children).map((c) => c.name),
   ]);
+}
+
+function mentioned(channels: Channel[], unreads: UnreadCount[], search = ''): string[] {
+  return rankMentionedChannels(channels, unreadLookup(unreads), search).map((c) => c.name);
 }
 
 function starred(channels: Channel[], unreads: UnreadCount[], search = ''): string[] {
@@ -33,7 +39,7 @@ function starred(channels: Channel[], unreads: UnreadCount[], search = ''): stri
 }
 
 describe('channel ranking', () => {
-  it('orders unstarred channels by mentions, unread, then A-Z, leaving starred ones out', () => {
+  it('orders the other channels A-Z whatever is unread, leaving starred and mentioned ones out', () => {
     const channels = [
       ch('zeta'),
       ch('Beta'),
@@ -53,11 +59,12 @@ describe('channel ranking', () => {
       unread('star-b', 4),
     ];
     expect(order(channels, unreads)).toEqual([
-      'mention-a', 'mention-b', 'unread-a', 'unread-b', 'alpha', 'Beta', 'zeta',
+      'alpha', 'Beta', 'unread-a', 'unread-b', 'zeta',
     ]);
+    expect(mentioned(channels, unreads)).toEqual(['mention-a', 'mention-b']);
   });
 
-  it('orders starred channels by mentions, unread, then A-Z', () => {
+  it('orders starred channels A-Z whatever is unread, without those that have mentions', () => {
     const channels = [
       ch('s-zed', { starred: true }),
       ch('s-Bee', { starred: true }),
@@ -68,16 +75,19 @@ describe('channel ranking', () => {
       ch('loud'),
     ];
     const unreads = [unread('s-unread', 2), unread('s-mention', 1, 1), unread('loud', 9, 9)];
-    expect(starred(channels, unreads)).toEqual(['s-mention', 's-unread', 's-ant', 's-Bee', 's-zed']);
+    expect(starred(channels, unreads)).toEqual(['s-ant', 's-Bee', 's-unread', 's-zed']);
+    expect(mentioned(channels, unreads)).toEqual(['loud', 's-mention']);
   });
 
-  it('lists each channel once, in starred or in the tree', () => {
+  it('lists each channel once, in mentions, starred or the tree', () => {
     const channels = [ch('alpha'), ch('beta', { starred: true }), ch('gamma')];
     expect(starred(channels, [])).toEqual(['beta']);
     expect(order(channels, [])).toEqual(['alpha', 'gamma']);
-    // An unstarred channel with mentions stays in the tree.
-    expect(starred(channels, [unread('gamma', 1, 1)])).toEqual(['beta']);
-    expect(order(channels, [unread('gamma', 1, 1)])).toEqual(['gamma', 'alpha']);
+    expect(mentioned(channels, [])).toEqual([]);
+    const both = [unread('gamma', 1, 1), unread('beta', 2, 1)];
+    expect(mentioned(channels, both)).toEqual(['beta', 'gamma']);
+    expect(starred(channels, both)).toEqual([]);
+    expect(order(channels, both)).toEqual(['alpha']);
   });
 
   it('splits parents and sub-channels by their own star', () => {
@@ -91,11 +101,9 @@ describe('channel ranking', () => {
     expect(starred(channels, [])).toEqual(['delta-x', 'gamma']);
     // gamma-sub is promoted to the top level; delta keeps only its unstarred child.
     expect(order(channels, [])).toEqual(['delta', 'delta-y', 'gamma-sub']);
-    const tree = unstarredChannelTree(channels);
-    expect(tree.find((n) => n.channel.name === 'gamma-sub')?.children).toEqual([]);
   });
 
-  it('filters both sections by search, matching full and short names', () => {
+  it('filters every section by search, matching full and short names', () => {
     const channels = [
       ch('ops', { starred: true }),
       ch('ops-debug', { parentName: 'ops', displayName: 'debugging' }),
@@ -107,19 +115,26 @@ describe('channel ranking', () => {
     expect(starred(channels, [], 'debug')).toEqual([]);
     expect(order(channels, [], 'debug')).toEqual(['ops-debug']);
     expect(starred(channels, [], 'nothing')).toEqual([]);
+    const both = [unread('ops-debug', 1, 1), unread('team-alerts', 1, 1)];
+    expect(mentioned(channels, both, 'debug')).toEqual(['ops-debug']);
+    expect(mentioned(channels, both, 'TEAM-AL')).toEqual(['team-alerts']);
+    expect(order(channels, both, 'debug')).toEqual([]);
   });
 
-  it('promotes a parent to its best child tier and ranks children', () => {
-    const child = (parent: string, short: string, extra: Partial<Channel> = {}) =>
-      ch(`${parent}-${short}`, { parentName: parent, ...extra });
-    const channels = [ch('aaa'), ch('mmm'), ch('zzz'), child('zzz', 'a'), child('zzz', 'b'), child('zzz', 'c')];
-    expect(order(channels, [])).toEqual(['aaa', 'mmm', 'zzz', 'zzz-a', 'zzz-b', 'zzz-c']);
-    // The parent rises to its busiest child's tier, but sub-channels stay A-Z.
-    expect(order(channels, [unread('zzz-c', 1, 1), unread('mmm', 1)])).toEqual([
-      'zzz', 'zzz-a', 'zzz-b', 'zzz-c', 'mmm', 'aaa',
-    ]);
-    // Search keeps the ranking across matching groups.
-    expect(order(channels, [unread('mmm', 1)], 'm')).toEqual(['mmm']);
+  it('keeps parent groups A-Z when they or their sub-channels are unread', () => {
+    const child = (short: string) => ch(`zzz-${short}`, { parentName: 'zzz' });
+    const channels = [ch('mmm'), ch('zzz'), ch('aaa'), child('c'), child('a'), child('b')];
+    const expected = ['aaa', 'mmm', 'zzz', 'zzz-a', 'zzz-b', 'zzz-c'];
+    expect(order(channels, [])).toEqual(expected);
+    expect(order(channels, [unread('zzz-c', 5), unread('mmm', 1)])).toEqual(expected);
+  });
+
+  it('makes the sub-channels of a parent with mentions top-level rows', () => {
+    const channels = [ch('gamma'), ch('gamma-sub', { parentName: 'gamma' }), ch('alpha'), ch('zulu')];
+    const unreads = unreadLookup([unread('gamma', 1, 1)]);
+    expect(mentioned(channels, [unread('gamma', 1, 1)])).toEqual(['gamma']);
+    const tree = rankChannelTree(buildChannelTree(remainingChannels(channels, unreads)));
+    expect(tree.map((n) => [n.channel.name, n.children.length])).toEqual([['alpha', 0], ['gamma-sub', 0], ['zulu', 0]]);
   });
 
   it('keeps sub-channels A-Z by short name whatever their unread state (#sharkfin#1787)', () => {
@@ -130,13 +145,13 @@ describe('channel ranking', () => {
       ch(`${sr}-writersroom`, { parentName: sr, displayName: 'writersroom' }),
       ch(`${sr}-screening-room`, { parentName: sr, displayName: 'screening-room' }),
     ];
-    const unreads = [unread(`${sr}-writersroom`, 4), unread(`${sr}-screening-room`, 1, 1)];
+    const unreads = [unread(`${sr}-writersroom`, 4), unread(`${sr}-screening-room`, 1)];
     const expected = [sr, `${sr}-editor`, `${sr}-screening-room`, `${sr}-writersroom`];
     expect(order(channels, unreads)).toEqual(expected);
     expect(sidebarChannelOrder(channels, unreadLookup(unreads)).map((c) => c.name)).toEqual(expected);
   });
 
-  it('gives the keyboard order of the sidebar: starred, then the tree', () => {
+  it('gives the keyboard order of the sidebar: mentions, starred, then the tree', () => {
     const channels = [
       ch('alpha'),
       ch('beta', { starred: true }),
@@ -146,16 +161,16 @@ describe('channel ranking', () => {
     ];
     const map = unreadLookup([unread('gamma-sub', 1, 1), unread('zulu', 1)]);
     expect(sidebarChannelOrder(channels, map).map((c) => c.name)).toEqual([
-      'zulu', 'beta', 'gamma', 'gamma-sub', 'alpha',
+      'gamma-sub', 'beta', 'zulu', 'alpha', 'gamma',
     ]);
   });
 
-  it('orders DMs unread, starred, then other by peer name', () => {
+  it('orders DMs unread, then the others, each by peer name and not by star', () => {
     const dm = (peer: string, starred = false): DM => ({ channel: `dm-${peer}`, participants: [peer], starred });
     const dms = [dm('dora'), dm('carl', true), dm('bea'), dm('abe'), dm('eve', true)];
-    const map = unreadLookup([unread('dm-eve', 1), unread('dm-dora', 2)]);
+    const map = unreadLookup([unread('dm-eve', 1), unread('dm-dora', 1, 1)]);
     expect(rankDms(dms, map, 'me').map((d) => d.channel)).toEqual([
-      'dm-dora', 'dm-eve', 'dm-carl', 'dm-abe', 'dm-bea',
+      'dm-dora', 'dm-eve', 'dm-abe', 'dm-bea', 'dm-carl',
     ]);
   });
 });

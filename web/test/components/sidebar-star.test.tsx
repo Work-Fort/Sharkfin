@@ -5,7 +5,9 @@ import { createSignal, flush } from 'solid-js';
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 
-function setup(initial?: Channel[], activeChannel = 'alpha') {
+const AMY: DM[] = [{ channel: 'dm-1', participants: ['amy', 'me'] }];
+
+function setup(initial?: Channel[], activeChannel = 'alpha', initialDms = AMY) {
   const [channels, setChannels] = createSignal<Channel[]>(
     initial ?? [
       { name: 'alpha', public: true, member: true },
@@ -15,7 +17,7 @@ function setup(initial?: Channel[], activeChannel = 'alpha') {
     ],
   );
   const [unreads, setUnreads] = createSignal<UnreadCount[]>([]);
-  const dms: DM[] = [{ channel: 'dm-1', participants: ['amy', 'me'] }];
+  const dms = initialDms;
   const onSelect = vi.fn();
   const onStar = vi.fn();
   const el = document.createElement('div');
@@ -50,6 +52,7 @@ function setup(initial?: Channel[], activeChannel = 'alpha') {
   return {
     el,
     panel,
+    mentions: () => names(panel().querySelector('void-list[aria-label="Mentions"]')),
     starred: () => names(starredList()),
     rows: () => names(channelList()),
     starredList,
@@ -112,32 +115,20 @@ describe('ChannelSidebar starred section', () => {
     s.cleanup();
   });
 
-  it('keeps an unstarred channel with mentions in the Channels section', () => {
-    const t = setup();
-    t.setUnreads([{ channel: 'gamma-sub', type: 'channel', unreadCount: 1, mentionCount: 1 }]);
-    flush();
-    expect(t.starred()).toEqual(['beta']);
-    expect(t.rows()).toEqual(['gamma', 'gamma-sub', 'alpha']);
-    t.cleanup();
-  });
-
-  it('ranks starred channels by mentions, unread, then name', () => {
-    const t = setup([
-      { name: 'zed', public: true, member: true, starred: true },
-      { name: 'bee', public: true, member: true, starred: true },
-      { name: 'ant', public: true, member: true, starred: true },
-      { name: 'plain', public: true, member: true },
-    ]);
+  it('keeps starred channels A-Z whatever is unread', () => {
+    const starred = ['zed', 'bee', 'ant'].map((name) => ({ name, public: true, member: true, starred: true }));
+    const t = setup([...starred, { name: 'plain', public: true, member: true }]);
     expect(t.starred()).toEqual(['ant', 'bee', 'zed']);
-    const beeRow = t.el.querySelector('void-list-item[data-channel="bee"]');
+    const beeRow = t.el.querySelector('void-list-item[data-channel="bee"]')!;
     t.setUnreads([
       { channel: 'zed', type: 'channel', unreadCount: 2, mentionCount: 0 },
-      { channel: 'bee', type: 'channel', unreadCount: 1, mentionCount: 1 },
+      { channel: 'bee', type: 'channel', unreadCount: 1, mentionCount: 0 },
     ]);
     flush();
-    expect(t.starred()).toEqual(['bee', 'zed', 'ant']);
-    // Unread changes move existing rows instead of rebuilding them.
+    expect(t.starred()).toEqual(['ant', 'bee', 'zed']);
+    // The row stays, only its badge is new.
     expect(t.el.querySelector('void-list-item[data-channel="bee"]')).toBe(beeRow);
+    expect(beeRow.querySelector('void-badge')?.textContent).toBe('1');
     t.cleanup();
   });
 
@@ -181,6 +172,99 @@ describe('ChannelSidebar starred section', () => {
     expect(current.length).toBe(1);
     expect(current[0].getAttribute('data-channel')).toBe('beta');
     expect(current[0].closest('void-list')?.getAttribute('aria-label')).toBe('Starred channels');
+    t.cleanup();
+  });
+});
+
+describe('ChannelSidebar mentions section', () => {
+  const mention = (channel: string): UnreadCount => ({ channel, type: 'channel', unreadCount: 1, mentionCount: 1 });
+
+  it('lists channels with mentions flat on top, each once, until they are read', () => {
+    const t = setup();
+    const row = () => t.el.querySelector('void-list-item[data-channel="alpha"]');
+    const alpha = row();
+    expect(t.mentions()).toBeNull();
+    t.setUnreads([mention('gamma-sub'), mention('beta')]);
+    flush();
+    expect(t.mentions()).toEqual(['beta', 'gamma-sub']);
+    expect(t.label('gamma-sub')).toBe('gamma-sub');
+    expect(t.starred()).toBeNull();
+    expect(t.rows()).toEqual(['alpha', 'gamma']);
+    expect(row(), 'the other rows are kept').toBe(alpha);
+    const section = t.panel().querySelector('[data-section="mentions"]')!;
+    expect(section.querySelector('h3')?.textContent).toBe('Mentions');
+    expect(section.nextElementSibling?.localName).toBe('void-divider');
+    expect(before(section, t.channelList()!)).toBe(-1);
+    t.setUnreads([]);
+    flush();
+    expect(t.mentions()).toBeNull();
+    expect(t.starred()).toEqual(['beta']);
+    expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    t.cleanup();
+  });
+
+  it('is above Starred channels and leaves the sub-channels of a parent as top-level rows', () => {
+    const t = setup();
+    t.setUnreads([mention('gamma')]);
+    flush();
+    expect(t.mentions()).toEqual(['gamma']);
+    expect(before(t.panel().querySelector('[data-section="mentions"]')!, t.starredList()!)).toBe(-1);
+    expect(t.rows()).toEqual(['alpha', 'gamma-sub']);
+    expect(t.label('gamma-sub')).toBe('gamma-sub');
+    expect(t.el.querySelector('.sf-channel-item--child')).toBeNull();
+    t.cleanup();
+  });
+
+  it('is filtered by the search', () => {
+    const t = setup();
+    t.setUnreads([mention('gamma'), mention('beta')]);
+    flush();
+    t.search('bet');
+    expect(t.mentions()).toEqual(['beta']);
+    t.search('alp');
+    expect(t.mentions()).toBeNull();
+    expect(t.rows()).toEqual(['alpha']);
+    t.cleanup();
+  });
+});
+
+describe('ChannelSidebar DM sections', () => {
+  const dm = (peer: string, starred = false): DM => ({ channel: `dm-${peer}`, participants: [peer, 'me'], starred });
+  const unread = (peer: string, mentionCount = 0): UnreadCount => ({
+    channel: `dm-${peer}`,
+    type: 'dm',
+    unreadCount: 1,
+    mentionCount,
+  });
+
+  it('lists unread DMs on top, each once, and keeps both lists A-Z whatever is starred', () => {
+    const t = setup(undefined, 'alpha', [dm('dora'), dm('carl', true), dm('Bea'), dm('abe'), dm('eve', true)]);
+    const section = (key: string) => t.el.querySelector(`void-tabs-content[value="dms"] [data-section="${key}"]`);
+    const peers = (key: string) => {
+      const found = section(key);
+      return found && [...found.querySelectorAll('.sf-dm__name')].map((n) => n.textContent);
+    };
+    expect(section('unread-dms')).toBeNull();
+    expect(section('dms')!.querySelector('h3')?.textContent).toBe('Direct messages');
+    expect(peers('dms')).toEqual(['abe', 'Bea', 'carl', 'dora', 'eve']);
+
+    t.setUnreads([unread('eve'), unread('Bea', 1)]);
+    flush();
+    expect(section('unread-dms')!.querySelector('h3')?.textContent).toBe('Unread');
+    expect(section('unread-dms')!.nextElementSibling?.localName).toBe('void-divider');
+    expect(before(section('unread-dms')!, section('dms')!)).toBe(-1);
+    expect(peers('unread-dms')).toEqual(['Bea', 'eve']);
+    expect(peers('dms')).toEqual(['abe', 'carl', 'dora']);
+    expect(t.button('Unstar DM with @eve')).toBeTruthy();
+
+    t.search('e');
+    expect(peers('unread-dms')).toEqual(['Bea', 'eve']);
+    expect(peers('dms')).toEqual(['abe']);
+    t.search('');
+    t.setUnreads([]);
+    flush();
+    expect(section('unread-dms')).toBeNull();
+    expect(peers('dms')).toEqual(['abe', 'Bea', 'carl', 'dora', 'eve']);
     t.cleanup();
   });
 });
