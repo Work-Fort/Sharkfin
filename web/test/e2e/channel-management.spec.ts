@@ -8,6 +8,20 @@ import { getConfig, openScopeHost } from './scope-host';
 
 /** Set to a directory to save pictures of the dialogs in both color schemes. */
 const SHOTS = process.env.CHANNEL_SHOTS;
+/** NARROW_WIDTH of channel-header.tsx: up to this window width the header's actions are in one menu. */
+const NARROW = 1240;
+
+async function savePictures(page: Page, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  for (const theme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+    // Past the color transitions.
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(SHOTS, `${name}-${theme}.png`) });
+  }
+}
 
 async function session(token: string) {
   const ws = new WebSocket(`ws://${getConfig().daemonAddr}/ws`, { headers: { Authorization: `Bearer ${token}` } });
@@ -202,12 +216,39 @@ test('aliases are added and removed in the rename dialog', async ({ page }) => {
 });
 
 test('the header actions fit in every window width', async ({ page }) => {
-  await open(page, loose);
+  const long = `cm-a-long-channel-name-that-never-fits-beside-them-${run}`;
+  const admin = await session(getConfig().adminToken);
+  await admin.request('channel_create', { name: long, public: true });
+  admin.close();
   const header = page.locator('.sf-main__header');
-  for (const width of [1280, 1101, 1100, 800, 641, 390]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(header.getByRole('button', { name: 'Channel actions' })).toBeVisible({ visible: width <= 1100 });
-    expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), `at ${width}px`).toBeLessThanOrEqual(0);
+  const name = header.locator('.sf-main__channel-name');
+  for (const channel of [long, loose]) {
+    await open(page, channel);
+    await expect(name).toHaveAttribute('title', `#${channel}`);
+    /** The width of each button by its text, where nothing is squeezed. */
+    const natural = new Map<string, number>();
+    for (const width of [1440, NARROW + 1, NARROW, 1100, 800, 641, 390]) {
+      const at = `#${channel} at ${width}px`;
+      await page.setViewportSize({ width, height: 800 });
+      await expect(header.getByRole('button', { name: 'Channel actions' })).toBeVisible({ visible: width <= NARROW });
+      // The last of the actions to appear.
+      if (width > NARROW) await expect(action(page, 'Set team')).toBeVisible();
+      expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), at).toBeLessThanOrEqual(0);
+      const buttons = await header.locator('void-button').filter({ visible: true }).evaluateAll((els) =>
+        els.map((el) => [el.getAttribute('aria-label') ?? el.textContent!.trim(), el.getBoundingClientRect().width] as const),
+      );
+      for (const [label, size] of buttons) {
+        if (!natural.has(label)) natural.set(label, size);
+        expect(Math.abs(size - natural.get(label)!), `${label}, ${at}`).toBeLessThan(1);
+      }
+      const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth);
+      // A usual name is whole, except in the little room beside the sidebar just above a phone's width and on phones.
+      if (channel === loose && width >= 800) expect(cut, `cut off: ${at}`).toBe(false);
+      if (channel === long && (width === NARROW + 1 || width === 390)) expect(cut, `cut off: ${at}`).toBe(true);
+      if (width === NARROW + 1 || width === NARROW || width === 390) {
+        await savePictures(page, `header-${channel === long ? 'long' : 'short'}-${width}`);
+      }
+    }
   }
   await header.getByRole('button', { name: 'Channel actions' }).click();
   await page.locator('void-menu-item', { hasText: 'Move' }).click();
@@ -254,15 +295,7 @@ for (const host of ['standalone', 'scope'] as const) {
         const fits = await confirm(box).evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight);
         expect(fits, `${name}: the buttons are on the screen`).toBe(true);
       }
-      if (!SHOTS) return;
-      mkdirSync(SHOTS, { recursive: true });
-      for (const theme of ['dark', 'light'] as const) {
-        await page.emulateMedia({ colorScheme: theme });
-        await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-        // Past the color transitions.
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: join(SHOTS, `${host}-${name}-${theme}.png`) });
-      }
+      await savePictures(page, `${host}-${name}`);
     };
     const cancel = () => page.locator('void-dialog[open]').getByRole('button', { name: 'Cancel' }).click();
 

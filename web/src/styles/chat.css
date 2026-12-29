@@ -320,14 +320,24 @@ void-list-item.sf-channel-item--child {
   font-size: var(--void-text-base);
   font-weight: 600;
   color: var(--void-color-text);
+  /* A long name gives way, not the buttons. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-main__header > :is(void-button, void-badge, void-status-dot) {
+  flex-shrink: 0;
 }
 .sf-main__channel-hash {
   color: var(--void-color-text-muted);
+  flex-shrink: 0;
 }
 .sf-main__topic {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
   flex: 1;
+  min-width: 0;
 }
 .sf-main__notify {
   flex-shrink: 0;
@@ -1935,12 +1945,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
 
   .sf-main__header {
     padding: var(--void-space-xs) var(--void-space-md);
-  }
-  .sf-main__channel-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .sf-messages {
