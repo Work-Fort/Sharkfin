@@ -8,6 +8,7 @@ import { getEntityBridge, isSafeEntityRoute } from '../lib/entities';
 import {
   appInitials,
   armoryAppName,
+  completionColor,
   filterArmoryApps,
   formatPaceDelta,
   formatTimeLeft,
@@ -16,6 +17,7 @@ import {
   isShareable,
   paceColor,
   paceTarget,
+  parseSummary,
   toIsoUtc,
   windowLabel,
   type ArmoryApp,
@@ -23,7 +25,10 @@ import {
   type QuotasPool,
   type QuotasResult,
   type QuotasWindow,
+  type SlashCommandGroup,
+  type SlashCommandMeter,
   type SlashCommandResult,
+  type SlashCommandSummary,
 } from '../lib/commands';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { voidEvents } from '../lib/void-events';
@@ -60,6 +65,78 @@ function localTime(value: number | string | null | undefined): { short: string; 
 function resetLead(resetsAt: number | string, now: number): string {
   const left = formatTimeLeft(new Date(resetsAt).getTime() - now);
   return left ? `resets in ${left} ·` : 'reset';
+}
+
+/** The time now, every 30 seconds: keeps the time left to each reset right while a card stays on screen. */
+function createNow(): () => number {
+  const [now, setNow] = createSignal(Date.now());
+  const clock = setInterval(() => setNow(Date.now()), 30_000);
+  onCleanup(() => clearInterval(clock));
+  return now;
+}
+
+/** One bar of a summary. The service supplies every value and text; only the time left is worked out here. */
+function MeterRow(props: { meter: SlashCommandMeter; now: number }) {
+  const m = () => props.meter;
+  const color = () => completionColor(m().tone);
+  const percent = () => (m().percent === undefined ? '' : `${Math.round(m().percent!)}%`);
+  const resets = () => localTime(m().resetsAt);
+  return (
+    <div class="sf-meters__meter" data-tone={m().tone}>
+      <div class="sf-meters__meter-head">
+        <span class="sf-meters__label">{m().label}</span>
+        <Show when={m().detail || percent()}>
+          {(text) => <span class={`sf-meters__detail sf-meters__detail--${color()}`}>{text()}</span>}
+        </Show>
+        <void-spacer />
+        <Show when={resets()}>
+          {(r) => (
+            <span class="sf-meters__resets" title={r().full}>
+              <span class="sf-meters__resets-part">{resetLead(m().resetsAt!, props.now)}</span>{' '}
+              <span class="sf-meters__resets-part">{r().short}</span>
+            </span>
+          )}
+        </Show>
+      </div>
+      <Show when={m().percent !== undefined}>
+        <void-progress
+          class="sf-meters__bar"
+          size="sm"
+          value={m().percent}
+          max={100}
+          prop:target={m().targetPercent}
+          color={color()}
+          aria-label={[m().label, m().detail || percent()].filter(Boolean).join(' ')}
+        />
+      </Show>
+    </div>
+  );
+}
+
+function GroupBlock(props: { group: SlashCommandGroup; now: number }) {
+  return (
+    <div class="sf-meters__group">
+      <div class="sf-meters__group-head">
+        <span class="sf-meters__title">{props.group.title}</span>
+        <Show when={props.group.subtitle}>
+          <span class="sf-meters__subtitle">{props.group.subtitle}</span>
+        </Show>
+        <Show when={props.group.stale}>
+          <void-badge size="sm" variant="outline" color="warning">stale</void-badge>
+        </Show>
+      </div>
+      <For each={props.group.meters}>{(meter) => <MeterRow meter={meter} now={props.now} />}</For>
+    </div>
+  );
+}
+
+function SummaryBody(props: { summary: SlashCommandSummary }) {
+  const now = createNow();
+  return (
+    <div class="sf-meters">
+      <For each={props.summary.groups}>{(group) => <GroupBlock group={group} now={now()} />}</For>
+    </div>
+  );
 }
 
 function WindowRow(props: { window: QuotasWindow; now: number }) {
@@ -115,10 +192,7 @@ function PoolBlock(props: { pool: QuotasPool; now: number }) {
 
 function QuotasBody(props: { result: QuotasResult }) {
   const pools = () => (Array.isArray(props.result.data?.pools) ? props.result.data.pools! : []);
-  // Keeps the time left to each reset right while the card stays on screen.
-  const [now, setNow] = createSignal(Date.now());
-  const clock = setInterval(() => setNow(Date.now()), 30_000);
-  onCleanup(() => clearInterval(clock));
+  const now = createNow();
   return (
     <div class="sf-quotas">
       <Show when={pools().length > 0} fallback={<div class="sf-muted sf-quotas__empty">No pools to show.</div>}>
@@ -322,10 +396,15 @@ export function CommandCard(props: CommandCardProps) {
     const r = ok();
     return r?.kind === 'armory' ? r : null;
   };
+  /** The meters of a Markdown result; undefined (show the Markdown) without any or when invalid. */
+  const summary = createMemo(() => {
+    const r = ok();
+    return r?.kind === 'markdown' ? parseSummary(r.summary) : undefined;
+  });
   const title = () => ok()?.title || (armory() ? ARMORY_TITLE : undefined);
   const route = () => {
     const r = ok();
-    const value = r && r.kind !== 'armory' ? r.route : undefined;
+    const value = summary()?.route ?? (r && r.kind !== 'armory' ? r.route : undefined);
     return isSafeEntityRoute(value) ? value : undefined;
   };
   const storeRoute = () => {
@@ -343,7 +422,7 @@ export function CommandCard(props: CommandCardProps) {
   const fetched = () => {
     if (props.snapshot) return localTime(props.snapshotAt);
     const r = ok();
-    return r?.kind === 'quotas' ? localTime(r.fetchedAt) : null;
+    return localTime(r?.kind === 'quotas' ? r.fetchedAt : summary()?.observedAt);
   };
   const canShare = () => !props.snapshot && !!props.onShare && !!props.result && isShareable(props.result);
   const commandText = () => `/${props.command}${props.args ? ` ${props.args}` : ''}`;
@@ -390,6 +469,9 @@ export function CommandCard(props: CommandCardProps) {
           </Match>
           <Match when={armory()}>
             {(r) => <ArmoryBody result={r()} query={query()} onQuery={setQuery} />}
+          </Match>
+          <Match when={summary()}>
+            {(s) => <SummaryBody summary={s()} />}
           </Match>
           <Match when={ok()?.kind === 'markdown' && ok()}>
             {(r) => (

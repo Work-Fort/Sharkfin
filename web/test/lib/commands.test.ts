@@ -13,6 +13,9 @@ import {
   formatTimeLeft,
   parseCommandCard,
   parseSlashInput,
+  parseSummary,
+  resultFromCard,
+  shareBody,
   quotasSummary,
   resolveCommand,
   type SlashCommandDescriptor,
@@ -342,5 +345,101 @@ describe('/armory results', () => {
     expect(appInitials('show runner')).toBe('SR');
     expect(appInitials('hive-docs')).toBe('HD');
     expect(appInitials('')).toBe('?');
+  });
+});
+
+const SUMMARY = {
+  groups: [
+    {
+      title: 'Team plan', subtitle: 'Shared', stale: true,
+      meters: [
+        { label: 'Weekly', percent: 42.5, targetPercent: 60, detail: '17 of 40 used', tone: 'success', resetsAt: '2027-01-04T00:00:00.000Z' },
+        { label: 'Daily', percent: 0, targetPercent: 100, tone: 'sparkly' },
+        { label: 'Unknown', detail: '12 tokens used' },
+      ],
+    },
+  ],
+  observedAt: '2026-12-29T02:00:00Z',
+  route: '/forts/home/usage?view=all#top',
+};
+const withMeter = (patch: object) => ({ groups: [{ title: 'G', meters: [{ label: 'M', percent: 1, ...patch }] }] });
+const withGroup = (patch: object) => ({ groups: [{ title: 'G', meters: [], ...patch }] });
+
+describe('parseSummary', () => {
+  it('keeps every value, an explicit 0 included, and maps unknown tones to neutral', () => {
+    expect(parseSummary(SUMMARY)).toEqual({
+      groups: [
+        {
+          title: 'Team plan', subtitle: 'Shared', stale: true,
+          meters: [
+            { label: 'Weekly', percent: 42.5, targetPercent: 60, detail: '17 of 40 used', tone: 'success', resetsAt: '2027-01-04T00:00:00Z' },
+            { label: 'Daily', percent: 0, targetPercent: 100, tone: 'neutral' },
+            { label: 'Unknown', detail: '12 tokens used', tone: 'neutral' },
+          ],
+        },
+      ],
+      observedAt: '2026-12-29T02:00:00Z',
+      route: '/forts/home/usage?view=all#top',
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['a string', 'x'],
+    ['a list', []],
+    ['no groups', {}],
+    ['empty groups', { groups: [] }],
+    ['groups not a list', { groups: {} }],
+    ['a null group', { groups: [null] }],
+    ['a title of the wrong type', withGroup({ title: 5 })],
+    ['a stale flag of the wrong type', withGroup({ stale: 'yes' })],
+    ['meters not a list', withGroup({ meters: 'x' })],
+    ['a meter that is not an object', withGroup({ meters: [1] })],
+    ['a label of the wrong type', withMeter({ label: {} })],
+    ['control characters', withMeter({ detail: 'a\nb' })],
+    ['a percentage over 100', withMeter({ percent: 100.1 })],
+    ['a negative percentage', withMeter({ percent: -1 })],
+    ['NaN', withMeter({ percent: NaN })],
+    ['Infinity', withMeter({ percent: Infinity })],
+    ['a percentage as text', withMeter({ percent: '50' })],
+    ['a target out of range', withMeter({ targetPercent: 101 })],
+    ['a target that is not finite', withMeter({ targetPercent: -Infinity })],
+    ['a tone of the wrong type', withMeter({ tone: 1 })],
+    ['a reset that is not a time', withMeter({ resetsAt: 'soon' })],
+    ['a reset as a number', withMeter({ resetsAt: 1798000000000 })],
+    ['an observation time that is not one', { ...SUMMARY, observedAt: '2026-13-45T00:00:00Z' }],
+    ['one bad meter among good ones', { groups: [...SUMMARY.groups, ...withMeter({ percent: 200 }).groups] }],
+  ])('is undefined for %s', (_name, raw) => {
+    expect(parseSummary(raw)).toBeUndefined();
+  });
+
+  it.each([
+    'javascript:alert(1)', 'https://evil.example/x', '//evil.example', '/a//b', '/a\\b', 'usage', '/a/../b', '/a/./b',
+    '/a/%2e%2e/b', '/a%2Fb', '/a%5cb', '/a/{arg}', '/a b', 5,
+  ])('is undefined with the unsafe route %s', (route) => {
+    expect(parseSummary({ ...SUMMARY, route })).toBeUndefined();
+  });
+});
+
+describe('sharing a summary', () => {
+  const result = { ok: true, kind: 'markdown', title: 'Usage', body: '**Weekly:** 42.5%', summary: SUMMARY } as const;
+
+  it('posts the Markdown as the body and the meters in the snapshot, and reads them back', () => {
+    const body = shareBody(result);
+    expect(body).toBe('**Usage**\n\n**Weekly:** 42.5%');
+    const meta = JSON.parse(JSON.stringify(buildCommandCardMetadata('usage', result, body)));
+    expect(meta.command_card).toEqual({
+      version: 1, command: 'usage', kind: 'markdown', title: 'Usage', body: '**Weekly:** 42.5%',
+      fetched_at: '2026-12-29T02:00:00Z', summary: parseSummary(SUMMARY),
+    });
+    const back = resultFromCard(parseCommandCard(meta)!);
+    expect(back).toMatchObject({ kind: 'markdown', body: '**Weekly:** 42.5%', summary: parseSummary(SUMMARY) });
+  });
+
+  it('leaves an invalid summary out of the snapshot', () => {
+    const card = buildCommandCardMetadata('usage', { ...result, summary: withMeter({ percent: 101 }) }, 'x').command_card;
+    expect(card).not.toHaveProperty('summary');
+    expect(card.body).toBe('**Weekly:** 42.5%');
   });
 });

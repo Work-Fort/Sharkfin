@@ -10,6 +10,7 @@ import {
   quotasSummary,
   type ArmoryApp,
   type ArmoryResult,
+  type MarkdownResult,
   type QuotasResult,
 } from '../../src/lib/commands';
 
@@ -459,5 +460,131 @@ describe('CommandCard /armory', () => {
     flush();
     expect((el.querySelector('.sf-armory__search') as any).value).toBe('allot');
     expect(names(el)).toEqual(['allot']);
+  });
+});
+
+describe('CommandCard with a summary', () => {
+  const NOW = Date.UTC(2026, 11, 29, 2, 0);
+  const USAGE: MarkdownResult = {
+    ok: true,
+    kind: 'markdown',
+    title: 'Usage',
+    body: '**Weekly:** in Markdown',
+    summary: {
+      groups: [
+        {
+          title: 'Team plan', subtitle: 'Shared', stale: true,
+          meters: [
+            { label: 'Weekly', percent: 42.4, targetPercent: 60, detail: '<b>17</b> of **40** used', tone: 'success', resetsAt: '2026-12-29T05:12:00Z' },
+            { label: 'Daily', percent: 0, targetPercent: 0, tone: 'info' },
+            { label: 'Burst', percent: 81, detail: 'high', tone: 'warning' },
+            { label: 'Spend', percent: 100, detail: 'limit reached', tone: 'danger' },
+            { label: 'Other', percent: 5, tone: 'sparkly' },
+            { label: 'Tokens', detail: '12k tokens used', tone: 'neutral' },
+          ],
+        },
+        { title: 'Solo', meters: [] },
+      ],
+      observedAt: '2026-12-29T01:59:00Z',
+      route: '/forts/home/usage',
+    },
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const meters = (el: Element) => [...el.querySelectorAll('.sf-meters__meter')];
+
+  it('draws groups, bars, targets and tones, with the texts as the service sent them', () => {
+    const el = renderInto(() => <CommandCard command="usage" result={USAGE} />);
+    const groups = [...el.querySelectorAll('.sf-meters__group')];
+    expect(groups.map((g) => g.querySelector('.sf-meters__title')?.textContent)).toEqual(['Team plan', 'Solo']);
+    expect(groups[0].querySelector('.sf-meters__subtitle')?.textContent).toBe('Shared');
+    const stale = groups[0].querySelector('void-badge')!;
+    expect([stale.textContent, stale.getAttribute('color'), stale.getAttribute('variant')]).toEqual(['stale', 'warning', 'outline']);
+    expect(groups[1].querySelector('void-badge, .sf-meters__subtitle')).toBeNull();
+
+    const bars = meters(el).map((m) => m.querySelector('void-progress') as any);
+    expect(bars.map((b) => b?.getAttribute('color'))).toEqual(['success', 'info', 'warning', 'error', 'default', undefined]);
+    expect(bars.slice(0, 5).map((b) => Number(b.value ?? b.getAttribute('value')))).toEqual([42.4, 0, 81, 100, 5]);
+    expect(bars.slice(0, 3).map((b) => b.target)).toEqual([60, 0, undefined]);
+    // Plain text, never HTML or Markdown; the percentage only stands in for a missing detail.
+    expect(meters(el).map((m) => m.querySelector('.sf-meters__detail')?.textContent)).toEqual([
+      '<b>17</b> of **40** used', '0%', 'high', 'limit reached', '5%', '12k tokens used',
+    ]);
+    expect(el.querySelector('.sf-meters b, .sf-meters strong, .sf-command-card__md')).toBeNull();
+    expect(bars[2].getAttribute('aria-label')).toBe('Burst high');
+    expect(el.querySelector('.sf-command-card__time')?.textContent).toBe(formatLocalizedTimestamp('2026-12-29T01:59:00Z'));
+  });
+
+  it('counts down to a reset every 30 seconds', () => {
+    const el = renderInto(() => <CommandCard command="usage" result={USAGE} />);
+    const resets = () => el.querySelector('.sf-meters__resets') as HTMLElement;
+    const at = formatLocalizedTimestamp('2026-12-29T05:12:00Z');
+    expect(resets().textContent).toBe(`resets in 3 hours 12 minutes · ${at}`);
+    expect(resets().title).not.toBe('');
+    expect(el.querySelectorAll('.sf-meters__resets')).toHaveLength(1);
+    vi.advanceTimersByTime(30_000);
+    flush();
+    expect(resets().textContent).toBe(`resets in 3 hours 11 minutes · ${at}`);
+    vi.advanceTimersByTime(4 * 3600_000);
+    flush();
+    expect(resets().textContent).toBe(`reset ${at}`);
+  });
+
+  it('opens its route in Scope and keeps Refresh, Share and Dismiss', () => {
+    const navigate = vi.fn();
+    (window as any).__WORKFORT_ENTITIES__ = { resolve: async () => ({}), navigate };
+    const noop = () => {};
+    const el = renderInto(() => <CommandCard command="usage" result={USAGE} onRefresh={noop} onShare={noop} onDismiss={noop} />);
+    const link = el.querySelector('a.sf-command-card__route') as HTMLAnchorElement;
+    expect(link.textContent).toBe('Open');
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    expect(navigate).toHaveBeenCalledWith('/forts/home/usage');
+    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
+      'Refresh', 'Share to channel', 'Dismiss',
+    ]);
+    const unshareable = renderInto(() => <CommandCard command="usage" result={{ ...USAGE, shareable: false }} onShare={noop} />);
+    expect(unshareable.querySelector('.sf-command-card__share')).toBeNull();
+  });
+
+  it.each([
+    ['an out-of-range percentage', { groups: [{ title: 'G', meters: [{ label: 'M', percent: 101 }] }] }],
+    ['a malformed structure', { groups: [{ title: 'G', meters: 'x' }] }],
+    ['an unsafe route', { ...USAGE.summary!, route: 'https://evil.example/' }],
+  ])('shows only the Markdown with %s, live and in a shared message', (_name, summary) => {
+    const result = { ...USAGE, summary: summary as any };
+    const live = renderInto(() => <CommandCard command="usage" result={result} />);
+    const metadata = { command_card: { version: 1, command: 'usage', kind: 'markdown', body: USAGE.body, summary: summary as any } };
+    const shared = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-29T02:00:00Z" metadata={metadata} />);
+    for (const el of [live, shared]) {
+      expect(el.querySelector('.sf-meters, void-progress, .sf-command-card__route')).toBeNull();
+      expect(el.querySelector('.sf-command-card__md strong')?.textContent).toBe('Weekly:');
+    }
+  });
+
+  it('draws a shared snapshot without controls, dated when the service read the values', () => {
+    const metadata = JSON.parse(JSON.stringify(buildCommandCardMetadata('usage', USAGE, 'x')));
+    const el = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-29T02:00:00Z" metadata={metadata} />);
+    const card = el.querySelector('.sf-command-card--snapshot')!;
+    expect(meters(card)).toHaveLength(6);
+    expect(card.querySelector('.sf-command-card__time')?.textContent).toBe(`Snapshot · ${formatLocalizedTimestamp('2026-12-29T01:59:00Z')}`);
+    expect(card.querySelector('.sf-meters__resets')?.textContent).toContain('resets in 3 hours 12 minutes');
+    expect(card.querySelector('void-button')).toBeNull();
+  });
+
+  it('replaces the meters with the Markdown when a refresh brings an invalid summary, and back', () => {
+    const [result, setResult] = createSignal<MarkdownResult>(USAGE);
+    const el = renderInto(() => <CommandCard command="usage" result={result()} />);
+    setResult({ ...USAGE, summary: { groups: [] } });
+    flush();
+    expect(el.querySelector('.sf-meters')).toBeNull();
+    expect(el.querySelector('.sf-command-card__md')).not.toBeNull();
+    setResult(USAGE);
+    flush();
+    expect(meters(el)).toHaveLength(6);
+    expect(el.querySelector('.sf-command-card__md')).toBeNull();
   });
 });
