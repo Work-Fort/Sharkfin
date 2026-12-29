@@ -156,6 +156,57 @@ describe("SharkfinClient", () => {
     ]);
   });
 
+  it("lists policy revisions by page, and reads one, over REST", async () => {
+    const calls: string[] = [];
+    const replies = [
+      { revisions: [{ revision: "7", sha256: "x", created_by: "kim", note: "add ops", created_at: "2026-12-29T00:00:00Z" }, { revision: "6" }], next_before: "6" },
+      {},
+      { snapshot: { hujson: "{} // empty" } },
+    ];
+    client = new SharkfinClient("ws://chat.test/ws", {
+      fetch: (async (url: string) => {
+        calls.push(url);
+        return Response.json(replies.shift());
+      }) as unknown as typeof fetch,
+    });
+    expect(await client.listPolicyRevisions()).toEqual({
+      revisions: [
+        { revision: 7, createdBy: "kim", note: "add ops", createdAt: "2026-12-29T00:00:00Z" },
+        { revision: 6, createdBy: "", note: "", createdAt: "" },
+      ],
+      nextBefore: 6,
+    });
+    expect(await client.listPolicyRevisions({ before: 6, limit: 2 })).toEqual({ revisions: [], nextBefore: undefined });
+    expect(await client.policyRevisionText(7)).toBe("{} // empty");
+    expect(calls).toEqual([
+      "http://chat.test/api/v1/policy/shared/revisions",
+      "http://chat.test/api/v1/policy/shared/revisions?before=6&limit=2",
+      "http://chat.test/api/v1/policy/shared/revisions/7",
+    ]);
+  });
+
+  it("lists, registers, changes and deletes webhooks over REST", async () => {
+    const calls: [string, string | undefined, unknown][] = [];
+    const hook = { id: "h1", url: "https://a.test/1", format: "proto", active: true };
+    const replies = [Response.json([hook]), Response.json(hook, { status: 201 }), Response.json({ ...hook, format: "legacy" }), new Response(null, { status: 204 })];
+    client = new SharkfinClient("ws://chat.test/ws", {
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push([url, init?.method, init?.body ? JSON.parse(String(init.body)) : undefined]);
+        return replies.shift()!;
+      }) as unknown as typeof fetch,
+    });
+    expect(await client.listWebhooks()).toEqual([hook]);
+    expect(await client.registerWebhook("https://a.test/1", "proto")).toEqual(hook);
+    expect(await client.setWebhookFormat("h/1", "legacy")).toEqual({ ...hook, format: "legacy" });
+    await client.deleteWebhook("h/1");
+    expect(calls).toEqual([
+      ["http://chat.test/api/v1/webhooks", undefined, undefined],
+      ["http://chat.test/api/v1/webhooks", "POST", { url: "https://a.test/1", format: "proto" }],
+      ["http://chat.test/api/v1/webhooks/h%2F1", "PATCH", { format: "legacy" }],
+      ["http://chat.test/api/v1/webhooks/h%2F1", "DELETE", undefined],
+    ]);
+  });
+
   it("server error throws SharkfinError", async () => {
     const url = await startServer((ws) => {
       readReqAndError(ws, "not authorized");
