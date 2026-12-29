@@ -48,16 +48,27 @@ function tap(el: Element, pointerType = 'touch', dy = 0) {
   click(el);
 }
 
+/** A finger that the browser scrolls with: it takes the pointer, and only touch events tell when it lifts. */
+function scrollBy(el: Element, box: EventTarget, lift = true) {
+  pointer(el, 'pointerdown');
+  pointer(el, 'pointercancel');
+  scroll(box);
+  if (lift) touchEnd(el);
+}
+const touchEnd = (el: Element) => el.dispatchEvent(new Event('touchend', { bubbles: true, composed: true }));
+
 describe('guardTaps', () => {
   for (const shadow of [false, true]) {
     for (const box of ['outer', 'root', 'inner', 'document'] as const) {
       it(`drops a tap while ${box} scrolls${shadow ? ', in a shadow root' : ''}`, () => {
         const els = build(shadow);
         const scroller = box === 'document' ? document : els[box];
+        scrollBy(els.row, scroller);
+        now += SCROLL_SETTLE_MS - 1;
         scroll(scroller);
         now += SCROLL_SETTLE_MS - 1;
         tap(els.row);
-        expect(picked, 'just after it').toEqual([]);
+        expect(picked, 'while it coasts').toEqual([]);
 
         now += SCROLL_SETTLE_MS;
         pointer(els.row, 'pointerdown');
@@ -69,6 +80,22 @@ describe('guardTaps', () => {
         now += SCROLL_SETTLE_MS;
         tap(els.row);
         expect(picked, 'once it stands still').toEqual(['row']);
+      });
+
+      it(`keeps a tap right after the app scrolled ${box}${shadow ? ', in a shadow root' : ''}`, () => {
+        const els = build(shadow);
+        const scroller = box === 'document' ? document : els[box];
+        scroll(scroller);
+        tap(els.row);
+        expect(picked, 'without a touch before').toEqual(['row']);
+        scroll(scroller);
+        tap(els.row);
+        expect(picked, 'just after a tap').toEqual(['row', 'row']);
+        scrollBy(els.row, scroller);
+        now += SCROLL_SETTLE_MS;
+        scroll(scroller);
+        tap(els.row);
+        expect(picked, 'after a touch scroll has ended').toEqual(['row', 'row', 'row']);
       });
     }
   }
@@ -82,9 +109,26 @@ describe('guardTaps', () => {
     expect(picked).toEqual(['row']);
   });
 
+  it('counts a drag that starts beside the guarded element', () => {
+    const { row, outer } = build(true);
+    scrollBy(outer, outer);
+    tap(row);
+    expect(picked).toEqual([]);
+  });
+
+  it('follows a finger that rests while it scrolls', () => {
+    const { row, inner } = build();
+    scrollBy(row, inner, false);
+    now += 5 * SCROLL_SETTLE_MS;
+    scroll(inner);
+    touchEnd(row);
+    tap(row);
+    expect(picked).toEqual([]);
+  });
+
   it('ignores a box that scrolls beside the pressed control', () => {
     const { row, field } = build();
-    scroll(field);
+    scrollBy(field, field);
     tap(row);
     expect(picked).toEqual(['row']);
   });
@@ -101,7 +145,7 @@ describe('guardTaps', () => {
 
   it('lets mouse, keyboard and assistive technology through', () => {
     const { row, outer } = build();
-    scroll(outer);
+    scrollBy(row, outer);
     tap(row, 'mouse', 40);
     expect(picked).toEqual(['row']);
     // A drag whose click never came, then a key press.

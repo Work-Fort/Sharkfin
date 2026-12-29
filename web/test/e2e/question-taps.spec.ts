@@ -60,16 +60,22 @@ async function drag(target: Locator, dy: number): Promise<void> {
   }, dy);
 }
 
-/** Scrolls the message list, then taps the middle of `target` at once. */
-async function scrollThenTap(page: Page, target: Locator): Promise<void> {
-  const box = await target.evaluate(async (el) => {
+/** Scrolls the message list, as a finger or as the app does, then taps the middle of `target` at once. */
+async function scrollThenTap(page: Page, target: Locator, by: 'finger' | 'app'): Promise<void> {
+  const box = await target.evaluate(async (el, by) => {
     const list = document.querySelector('.sf-messages')!;
+    if (by === 'finger') {
+      const touch = { bubbles: true, composed: true, pointerId: 6, pointerType: 'touch', isPrimary: true };
+      el.dispatchEvent(new PointerEvent('pointerdown', touch));
+      el.dispatchEvent(new PointerEvent('pointercancel', touch));
+      el.dispatchEvent(new Event('touchend', { bubbles: true, composed: true }));
+    }
     const before = list.scrollTop;
     list.scrollTop -= 30;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const r = el.getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, moved: before - list.scrollTop };
-  });
+  }, by);
   expect(box.moved, 'the list scrolled').toBeGreaterThan(0);
   await page.touchscreen.tap(box.x, box.y);
 }
@@ -88,11 +94,18 @@ test('a drag that starts on an option does not answer; a still touch does', asyn
 test('a tap right after a scroll does not answer; one after the list has stopped does', async ({ page }) => {
   const { channel } = await asked();
   const sent = await open(page, channel);
-  await scrollThenTap(page, option(page, 'A: Now'));
+  await scrollThenTap(page, option(page, 'A: Now'), 'finger');
   await page.waitForTimeout(400);
   expect(sent).toHaveLength(0);
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await option(page, 'A: Now').tap();
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
+});
+
+test('a tap right after the app scrolled the list answers', async ({ page }) => {
+  const { channel } = await asked();
+  await open(page, channel);
+  await scrollThenTap(page, option(page, 'A: Now'), 'app');
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
 });
 

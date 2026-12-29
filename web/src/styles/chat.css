@@ -7,10 +7,6 @@
   /* Where a channel row's "#" starts; section headings line up with it. */
   --sf-channel-row-inset: calc(var(--void-space-4) + var(--void-space-0h));
 }
-/* A finger moving along the list scrolls it; sideways is left to the phone drawer's swipe to close. */
-.sf-sidebar :is(void-list-item, .sf-team__head) {
-  touch-action: pan-y pinch-zoom;
-}
 .sf-sidebar__head {
   display: flex;
   align-items: center;

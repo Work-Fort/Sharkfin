@@ -90,11 +90,24 @@ const LISTS = [
 
 const scrollTop = (row: Locator, scroller: string) => row.evaluate((el, s) => el.closest(s)!.scrollTop, scroller);
 
-/** Puts the row in the middle of its list and waits until the guard has forgotten that scroll. */
-async function center(page: Page, row: Locator) {
-  await row.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  await page.waitForTimeout(500);
-}
+/** Puts the row in the middle of its list, as the app does; its scroll event has been sent when this returns. */
+const center = (row: Locator) =>
+  row.evaluate(async (el) => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+
+/** Waits until the list has stood still for longer than the guard remembers a touch that scrolled it. */
+const standsStill = (row: Locator, scroller: string) =>
+  row.evaluate(async (el, s) => {
+    const box = el.closest(s)!;
+    let last = box.scrollTop;
+    for (let since = performance.now(); performance.now() - since < 500; ) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (box.scrollTop !== last) since = performance.now();
+      last = box.scrollTop;
+    }
+  }, scroller);
 
 /** A touch on `target` that moves `dy` px and still ends in a click. */
 const dragWithClick = (target: Locator, dy: number) =>
@@ -116,14 +129,18 @@ for (const place of PLACES) {
       await sidebar.getByRole('tab', { name: list.tab }).click();
       const row = list.row(sidebar, 40);
       await expect(row).toBeVisible();
-      await center(page, row);
+      await center(row);
 
       // A short drag that the browser still ends in a click.
       await dragWithClick(row, 14);
 
-      // A tap that stops the moving list.
+      // A tap that stops a list still moving after a finger scrolled it.
       const before = await scrollTop(row, place.scroller);
       const at = await row.evaluate(async (el, s) => {
+        const touch = { bubbles: true, composed: true, pointerId: 6, pointerType: 'touch', isPrimary: true };
+        el.dispatchEvent(new PointerEvent('pointerdown', touch));
+        el.dispatchEvent(new PointerEvent('pointercancel', touch));
+        el.dispatchEvent(new Event('touchend', { bubbles: true, composed: true }));
         el.closest(s)!.scrollTop += 30;
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const r = el.getBoundingClientRect();
@@ -135,7 +152,7 @@ for (const place of PLACES) {
 
       // Only Chromium can be sent a real touch drag.
       if (browserName === 'chromium') {
-        await center(page, row);
+        await center(row);
         const start = await scrollTop(row, place.scroller);
         const box = (await row.boundingBox())!;
         const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -144,13 +161,17 @@ for (const place of PLACES) {
         for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 15 }] });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await expect.poll(() => scrollTop(row, place.scroller), { message: 'the finger scrolled the list' }).toBeGreaterThan(start + 50);
-        await page.waitForTimeout(500);
+        await standsStill(row, place.scroller);
       }
       expect(sent, 'nothing was opened or marked read').toEqual([]);
       await expect(row).not.toHaveAttribute('aria-current', 'page');
 
-      await center(page, row);
-      await row.tap();
+      // The app moved the list just now, no finger did: the tap counts.
+      await row.evaluate((el, s) => (el.closest(s)!.scrollTop = 0), place.scroller);
+      await center(row);
+      expect(await scrollTop(row, place.scroller), 'the app scrolled the list').toBeGreaterThan(0);
+      const mid = (await row.boundingBox())!;
+      await page.touchscreen.tap(mid.x + mid.width / 2, mid.y + mid.height / 2);
       await expect.poll(() => sent).toContain(`mark_read ${list.channel(40)}`);
       expect(sent.filter((s) => !s.endsWith(` ${list.channel(40)}`)), 'only that row was opened').toEqual([]);
     });
@@ -162,7 +183,7 @@ test('a drag on the star or a header button presses nothing', async ({ page }) =
   const sidebar = await PLACES[0]!.open(page);
   const row = sidebar.locator('[data-channel="taps-list-40"]');
   await expect(row).toBeVisible();
-  await center(page, row);
+  await center(row);
   await dragWithClick(row.locator('.sf-channel__star'), 14);
   await dragWithClick(sidebar.getByRole('button', { name: 'Settings', exact: true }), 14);
   await page.waitForTimeout(400);
