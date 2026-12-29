@@ -20,9 +20,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: cd client/ts && npm ci
-      - run: cd client/ts && npm run typecheck
-      - run: cd client/ts && npm test
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workfort/sharkfin-client typecheck
+      - run: pnpm --filter @workfort/sharkfin-client test
 
   tag:
     name: Create Client Version Tag
