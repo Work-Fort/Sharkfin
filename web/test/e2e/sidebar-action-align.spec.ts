@@ -20,6 +20,15 @@ const mounts: Record<string, (page: Page) => Promise<unknown>> = {
     await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
     await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
   },
+  // As on a daemon with many channels: the list scrolls to the open channel, and the button leaves the view.
+  'standalone, scrolled list': async (page) => {
+    await page.setViewportSize({ width: 1280, height: 320 });
+    await mounts.standalone(page);
+    const list = shown(page, '.sf-sidebar void-tabs-content');
+    await expect(shown(list, '[data-channel="lounge"]')).toBeVisible();
+    await list.evaluate((n) => (n.scrollTop = n.scrollHeight));
+    expect(await list.evaluate((n) => n.scrollTop), 'the list is scrolled').toBeGreaterThan(0);
+  },
   Scope: (page) => openScopeHost(page, { token: getConfig().adminToken }),
   // The list and button styles come from the host's Voidable there.
   'Scope v0.81.1': (page) => openScopeHost(page, { token: getConfig().adminToken, quietGhostVoidable: true }),
@@ -69,11 +78,14 @@ for (const [where, open] of Object.entries(mounts)) {
     }
     await expectFullWidth(newChannel);
 
-    const tabs = await box(shown(sidebar, 'void-tabs-list'));
-    const button = await box(newChannel);
-    const heading = await box(starred.locator('h3'));
-    const above = button.y - (tabs.y + tabs.height);
-    const below = heading.y - (button.y + button.height);
+    // Read at once, with the list's own scrolling taken out: it scrolls under the tabs to show the open channel.
+    const { above, below } = await newChannel.evaluate((n) => {
+      const list = n.closest('void-tabs-content')!;
+      const tabs = list.parentElement!.querySelector('void-tabs-list')!.getBoundingClientRect();
+      const button = n.getBoundingClientRect();
+      const heading = list.querySelector('[data-section="starred"] h3')!.getBoundingClientRect();
+      return { above: button.top + list.scrollTop - tabs.bottom, below: heading.top - button.bottom };
+    });
     expect.soft(Math.abs(above - below), `room above (${above}px) and below (${below}px)`).toBeLessThanOrEqual(1);
     expect.soft(below, 'room above the heading').toBeGreaterThanOrEqual(6);
 
