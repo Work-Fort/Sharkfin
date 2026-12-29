@@ -135,6 +135,9 @@ func registerUIRoutes(mux *http.ServeMux, uiDir string, embeddedFS fs.FS, versio
 			mux.HandleFunc("GET /c/{channel}/{seq}", spa)
 			// The statistics page.
 			mux.HandleFunc("GET /stats", spa)
+			// The storage page. Not served in place: index.html names its assets relative to
+			// its own path. The UI puts /chat/storage back in the address bar.
+			mux.Handle("GET /chat/storage", http.RedirectHandler("/?view=storage", http.StatusFound))
 		}
 	}
 }

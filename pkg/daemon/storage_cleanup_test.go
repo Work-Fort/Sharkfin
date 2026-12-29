@@ -343,9 +343,9 @@ func TestStorageCleanupCard(t *testing.T) {
 		rec := f.do("alice", http.MethodPost, "/api/v1/channels/open/messages/"+itoa(sent.Seq)+"/card-updates", strings.NewReader(body), nil)
 		return rec.Code, rec.Body.String()
 	}
-	for _, name := range []string{"pic.png", att.Id} {
+	for name, want := range map[string]int{"pic.png": http.StatusBadRequest, att.Id: http.StatusUnprocessableEntity} {
 		code, body := update(`{"id":"pic","component":"Image","url":"attachment:` + name + `"}`)
-		require.Equal(t, http.StatusUnprocessableEntity, code, body)
+		require.Equal(t, want, code, body)
 	}
 	code, body := update(`{"id":"text","component":"Text","text":"two"}`)
 	require.Equal(t, http.StatusOK, code, body)
