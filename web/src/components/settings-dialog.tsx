@@ -1301,26 +1301,28 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         <Show when={ident.deactivated}>
                           <void-badge size="sm" color="warning">Deactivated</void-badge>
                         </Show>
-                        <void-button
-                          size="sm"
-                          variant="outline"
-                          disabled={usersBusyName() === ident.username || undefined}
-                          ref={voidEvents('void-button', { 'void-click': () => void handleToggleIdentityDeactivated(ident) })}
-                        >
-                          {usersBusyName() === ident.username
-                            ? 'Updating…'
-                            : ident.deactivated
-                              ? 'Reactivate'
-                              : 'Deactivate'}
-                        </void-button>
-                        <void-button
-                          size="sm"
-                          variant="outline"
-                          aria-label={`Revoke sessions of ${ident.username}`}
-                          ref={voidEvents('void-button', { 'void-click': () => askRevokeSessions(ident) })}
-                        >
-                          Revoke sessions
-                        </void-button>
+                        <span class="sf-directory__actions">
+                          <void-button
+                            size="sm"
+                            variant="outline"
+                            disabled={usersBusyName() === ident.username || undefined}
+                            ref={voidEvents('void-button', { 'void-click': () => void handleToggleIdentityDeactivated(ident) })}
+                          >
+                            {usersBusyName() === ident.username
+                              ? 'Updating…'
+                              : ident.deactivated
+                                ? 'Reactivate'
+                                : 'Deactivate'}
+                          </void-button>
+                          <void-button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Revoke sessions of ${ident.username}`}
+                            ref={voidEvents('void-button', { 'void-click': () => askRevokeSessions(ident) })}
+                          >
+                            Revoke sessions
+                          </void-button>
+                        </span>
                         <span class="sf-users__result" role="status">
                           {signedOut().has(ident.username) ? `Revoked all sessions and API keys of ${ident.username}.` : ''}
                         </span>

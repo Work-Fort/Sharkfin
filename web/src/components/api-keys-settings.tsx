@@ -157,7 +157,7 @@ export function ApiKeysSettings(props: { currentUsername: string }) {
         fallback={
           <>
             <Problem text={createError()} />
-            <div class="sf-settings__grid">
+            <div class="sf-settings__grid sf-settings__grid--wide">
               <void-field label="Name" helper="Optional, to tell your keys apart.">
                 <void-input
                   size="sm"
