@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 
+import { CHANNEL_NAME_RE, isValidDisplayName } from '../lib/channel-name';
+import { errorText } from '../lib/error-text';
 import { voidEvents } from '../lib/void-events';
-
-const CHANNEL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+import { ChannelAliases } from './channel-aliases';
 
 interface RenameChannelDialogProps {
   open: boolean;
@@ -13,6 +14,10 @@ interface RenameChannelDialogProps {
   /** Sets or, with "", clears the display name. Missing for sub-channels, which have none of their own. */
   onDisplayName?: (displayName: string) => Promise<void> | void;
   onRename: (newName: string) => Promise<void> | void;
+  /** Other names that open the channel. */
+  aliases?: string[];
+  onAddAlias?: (alias: string) => Promise<void>;
+  onRemoveAlias?: (alias: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -39,7 +44,7 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
   const nameChanged = () => trimmed() !== props.channel;
   const displayNameChanged = () =>
     Boolean(props.onDisplayName) && displayName().trim() !== (props.displayName ?? '');
-  const validDisplayName = () => [...displayName().trim()].length <= 64;
+  const validDisplayName = () => isValidDisplayName(displayName());
   const canSubmit = createMemo(
     () => validFormat() && validDisplayName() && (nameChanged() || displayNameChanged()) && !saving(),
   );
@@ -60,7 +65,7 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
       if (renamed) await props.onRename(next);
       else props.onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to rename channel.');
+      setError(errorText(err, 'Failed to rename channel.'));
     } finally {
       setSaving(false);
     }
@@ -115,6 +120,15 @@ export function RenameChannelDialog(props: RenameChannelDialogProps) {
                 ? `Shown instead of the name. Links keep #${trimmed() || props.channel}.`
                 : 'Use at most 64 characters.'}
             </div>
+          </Show>
+          <Show when={props.onAddAlias && props.onRemoveAlias}>
+            <ChannelAliases
+              open={props.open}
+              channel={props.channel}
+              aliases={props.aliases ?? []}
+              onAdd={props.onAddAlias!}
+              onRemove={props.onRemoveAlias!}
+            />
           </Show>
           <Show when={props.uuid}>
             <div class="sf-muted">UUID: {props.uuid}</div>

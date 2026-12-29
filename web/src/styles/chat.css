@@ -77,6 +77,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Shown like the "+" of a parent channel; while hidden it takes no room from the team's name. Transparent rather than
+   not displayed: Tab moves to it, and an element that stops being displayed on the way loses the focus. */
+.sf-team__head {
+  position: relative;
+}
+.sf-team__add {
+  flex-shrink: 0;
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+}
+.sf-team__head:not(:hover, :has(:focus-visible)) > .sf-team__add {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
 .sf-team__head > void-badge {
   flex-shrink: 0;
 }
@@ -252,6 +270,27 @@ void-list-item.sf-channel-item--child {
 }
 .sf-star--on {
   color: var(--void-color-warning);
+}
+.sf-parent-list {
+  max-height: min(20rem, 45vh);
+  overflow-y: auto;
+}
+.sf-aliases {
+  max-height: 10rem;
+  overflow-y: auto;
+}
+.sf-aliases__title {
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+}
+.sf-aliases__add {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--void-space-sm);
+}
+.sf-aliases__add > void-field {
+  flex: 1;
+  min-width: 0;
 }
 .sf-dialog__hint {
   font-size: var(--void-text-xs);

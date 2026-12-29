@@ -503,6 +503,43 @@ describe("SharkfinClient", () => {
     expect(events).toEqual([updated]);
   });
 
+  it("createChannel sends the team", async () => {
+    const url = await startServer((ws) => {
+      ws.once("message", (data) => {
+        const req = JSON.parse(data.toString());
+        expect(req.d).toEqual({ name: "ops", public: true, team: "core", display_name: "Operations" });
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d: { id: 4, name: "ops" } }));
+      });
+    });
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    await client.connect();
+    const created = await client.createChannel("ops", true, { team: "core", displayName: "Operations" });
+    expect(created.name).toBe("ops");
+  });
+
+  it("lists, adds and removes channel aliases over REST", async () => {
+    const wire = { alias: "old", channel_id: 4, channel_uuid: "u-4", channel_name: "ops", created_at: "2026-12-29T00:00:00Z" };
+    const alias = { alias: "old", channelId: 4, channelUuid: "u-4", channelName: "ops", createdAt: "2026-12-29T00:00:00Z" };
+    const seen: unknown[] = [];
+    client = new SharkfinClient("ws://host/ws", {
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push([init.method ?? "GET", url, init.body]);
+        if (init.method === "DELETE") return new Response(null, { status: 204 });
+        return init.method === "POST"
+          ? new Response(JSON.stringify(wire), { status: 201 })
+          : new Response(JSON.stringify([wire]));
+      }) as unknown as typeof fetch,
+    });
+    expect(await client.listChannelAliases("u-4")).toEqual([alias]);
+    expect(await client.addChannelAlias("u-4", "old")).toEqual(alias);
+    await client.removeChannelAlias("old");
+    expect(seen).toEqual([
+      ["GET", "http://host/api/v1/channel-aliases?channel=u-4", undefined],
+      ["POST", "http://host/api/v1/channels/u-4/aliases", JSON.stringify({ alias: "old" })],
+      ["DELETE", "http://host/api/v1/channel-aliases/old", undefined],
+    ]);
+  });
+
   it("moveChannel sends channel_move and emits channel.updated push", async () => {
     const reply = { id: 4, uuid: "u-4", name: "show-writers", display_name: "writers", public: true, parent_id: 2, parent_uuid: "u-2", parent_name: "show" };
     const moved = { id: 4, uuid: "u-4", name: "show-writers", displayName: "writers", public: true, parentId: 2, parentUuid: "u-2", parentName: "show" };

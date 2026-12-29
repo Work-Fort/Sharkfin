@@ -136,3 +136,17 @@ export function fakeSoundBridge(mutedApps: string[] = []) {
   });
   return { bridge, change, setCalls, played, subscribers };
 }
+
+/** A desktop window. jsdom's is 1024px wide, where the channel header folds its actions into a menu. Returns the undo. */
+export function wideWindow(): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((media: string) => ({
+    matches: false,
+    media,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = original;
+  };
+}

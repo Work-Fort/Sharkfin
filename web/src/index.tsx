@@ -2,12 +2,13 @@
 import { render } from '@solidjs/web';
 import { SharkfinChat } from './components/chat';
 import { ChannelSidebar } from './components/sidebar';
-import { CreateChannelDialog } from './components/create-channel-dialog';
+import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
 import { connectionState, getStores, loading, setCurrentUsername } from './stores';
-import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
+import { availableTeams } from './lib/team-sections';
 import { Show, createEffect, createSignal, onSettled } from 'solid-js';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
@@ -119,8 +120,8 @@ function SidebarLoaded() {
   const username = useMfUsername();
   useSyncStoreUsername(username);
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
-  const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
-  const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
+  /** Where the channel being created goes; null while the dialog is closed. */
+  const [newChannel, setNewChannel] = createSignal<{ parent?: Channel; team?: ChannelTeam } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   async function handleDMSelect(username: string) {
@@ -130,10 +131,10 @@ function SidebarLoaded() {
     channels.refreshDms().catch(() => {});
   }
 
-  async function handleCreateChannel(name: string, isPublic: boolean, parent?: string) {
-    setCreateChannelOpen(false);
-    setCreateChannelParent(null);
-    const created = await getClient().createChannel(name, isPublic, parent ? { parent } : undefined);
+  // Rejects when the server refuses: the dialog stays open and says why.
+  async function handleCreateChannel(name: string, isPublic: boolean, opts: NewChannelOptions) {
+    const created = await getClient().createChannel(name, isPublic, opts);
+    setNewChannel(null);
     channels.refreshChannels().catch(() => {});
     channels.setActiveChannel(created?.name || name);
   }
@@ -154,14 +155,9 @@ function SidebarLoaded() {
         onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
         currentUsername={username()}
         onNewDM={() => setDmDialogOpen(true)}
-        onNewChannel={() => {
-          setCreateChannelParent(null);
-          setCreateChannelOpen(true);
-        }}
-        onNewSubChannel={(parent) => {
-          setCreateChannelParent(parent);
-          setCreateChannelOpen(true);
-        }}
+        onNewChannel={() => setNewChannel({})}
+        onNewSubChannel={(parent) => setNewChannel({ parent })}
+        onNewTeamChannel={(team) => setNewChannel({ team })}
         onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
         onOpenSettings={() => setSettingsOpen(true)}
         onMarkAllRead={() => void unread.markAllRead()}
@@ -170,13 +166,12 @@ function SidebarLoaded() {
         can={permissions.can}
       />
       <CreateChannelDialog
-        open={createChannelOpen()}
-        parentChannel={createChannelParent()}
+        open={newChannel() !== null}
+        parentChannel={newChannel()?.parent}
+        team={newChannel()?.team}
+        teams={permissions.can('set_channel_team') ? availableTeams(channels.channels(), channels.myTeams?.()) : []}
         onCreate={handleCreateChannel}
-        onClose={() => {
-          setCreateChannelOpen(false);
-          setCreateChannelParent(null);
-        }}
+        onClose={() => setNewChannel(null)}
       />
       <DMDialog
         users={users.users()}

@@ -9,13 +9,14 @@ import { render } from '@solidjs/web';
 import { ChannelSidebar } from './components/sidebar';
 import { SharkfinChat } from './components/chat';
 import { OfflineStart } from './components/pending-messages';
-import { CreateChannelDialog } from './components/create-channel-dialog';
+import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
 import { SoundToggleButton } from './components/sound-toggle';
 import { getClient } from './client';
+import { availableTeams } from './lib/team-sections';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
-import type { BroadcastMessage, Channel } from '@workfort/sharkfin-client';
+import type { BroadcastMessage, Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import { initialsFor } from './lib/date';
 import { attachmentSummary } from './lib/attachments';
 import { dmPeerName } from './lib/dm';
@@ -83,8 +84,8 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   const { channels, users, handles, unread, permissions, attachmentShares, customMedia } = getStores();
   const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
-  const [createChannelOpen, setCreateChannelOpen] = createSignal(false);
-  const [createChannelParent, setCreateChannelParent] = createSignal<Channel | null>(null);
+  /** Where the channel being created goes; null while the dialog is closed. */
+  const [newChannel, setNewChannel] = createSignal<{ parent?: Channel; team?: ChannelTeam } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [mobileNavOpen, setMobileNavOpen] = createSignal(false);
   // Only the width to start from: void-sidebar keeps the one the user resizes to.
@@ -220,10 +221,10 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     channels.refreshDms().catch(() => {});
   }
 
-  async function handleCreateChannel(name: string, isPublic: boolean, parent?: string) {
-    setCreateChannelOpen(false);
-    setCreateChannelParent(null);
-    const created = await getClient().createChannel(name, isPublic, parent ? { parent } : undefined);
+  // Rejects when the server refuses: the dialog stays open and says why.
+  async function handleCreateChannel(name: string, isPublic: boolean, opts: NewChannelOptions) {
+    const created = await getClient().createChannel(name, isPublic, opts);
+    setNewChannel(null);
     channels.refreshChannels().catch(() => {});
     channels.setActiveChannel(created?.name || name);
   }
@@ -337,14 +338,9 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
             currentUsername={props.identity.username}
             onNewDM={() => setDmDialogOpen(true)}
-            onNewChannel={() => {
-              setCreateChannelParent(null);
-              setCreateChannelOpen(true);
-            }}
-            onNewSubChannel={(parent) => {
-              setCreateChannelParent(parent);
-              setCreateChannelOpen(true);
-            }}
+            onNewChannel={() => setNewChannel({})}
+            onNewSubChannel={(parent) => setNewChannel({ parent })}
+            onNewTeamChannel={(team) => setNewChannel({ team })}
             onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
             onOpenSettings={() => setSettingsOpen(true)}
             onMarkAllRead={() => void unread.markAllRead()}
@@ -407,13 +403,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               }}
               onNewChannel={() => {
                 setMobileNavOpen(false);
-                setCreateChannelParent(null);
-                setCreateChannelOpen(true);
+                setNewChannel({});
               }}
               onNewSubChannel={(parent) => {
                 setMobileNavOpen(false);
-                setCreateChannelParent(parent);
-                setCreateChannelOpen(true);
+                setNewChannel({ parent });
+              }}
+              onNewTeamChannel={(team) => {
+                setMobileNavOpen(false);
+                setNewChannel({ team });
               }}
               onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
               onOpenSettings={() => {
@@ -435,13 +433,12 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           onClose={() => setDmDialogOpen(false)}
         />
         <CreateChannelDialog
-          open={createChannelOpen()}
-          parentChannel={createChannelParent()}
+          open={newChannel() !== null}
+          parentChannel={newChannel()?.parent}
+          team={newChannel()?.team}
+          teams={permissions.can('set_channel_team') ? availableTeams(channels.channels(), channels.myTeams?.()) : []}
           onCreate={handleCreateChannel}
-          onClose={() => {
-            setCreateChannelOpen(false);
-            setCreateChannelParent(null);
-          }}
+          onClose={() => setNewChannel(null)}
         />
         <SettingsDialog
           open={settingsOpen()}

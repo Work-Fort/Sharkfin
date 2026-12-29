@@ -2,7 +2,6 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
-import { detectCompactViewport } from './input-bar';
 import { NotifyMenu } from './notify-menu';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
@@ -27,6 +26,10 @@ interface ChannelHeaderProps {
   onCriticalChange?: (critical: boolean) => Promise<boolean>;
   onInvite?: () => void;
   onRename?: () => void;
+  /** Absent when the channel can't have a team of its own, or there is no team to choose. */
+  onSetTeam?: () => void;
+  /** Absent when the channel can't move: it has sub-channels. */
+  onMove?: () => void;
   onChangeVisibility?: () => void;
   onChangeDefault?: () => void;
   onArchive?: () => void;
@@ -34,12 +37,21 @@ interface ChannelHeaderProps {
   can?: (permission: string) => boolean;
 }
 
+/** Below this window width, an administrator's actions don't fit beside the sidebar and the name. */
+const NARROW = '(max-width: 1100px)';
+
 export function ChannelHeader(props: ChannelHeaderProps) {
   const canInvite = createMemo(
     () => !props.archived && !props.isPublic && !!props.onInvite && (!props.can || props.can('invite_channel')),
   );
   const canRename = createMemo(
     () => !props.archived && !props.isDM && !!props.onRename && Boolean(props.can?.('rename_channel')),
+  );
+  const canSetTeam = createMemo(
+    () => !props.archived && !props.isDM && !!props.onSetTeam && Boolean(props.can?.('set_channel_team')),
+  );
+  const canMove = createMemo(
+    () => !props.archived && !props.isDM && !!props.onMove && Boolean(props.can?.('move_channel')),
   );
   const canChangeVisibility = createMemo(
     () =>
@@ -68,17 +80,20 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const canUnarchive = createMemo(
     () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
   );
-  // On a phone the actions don't fit beside the name: they move into one menu.
-  const [compact, setCompact] = createSignal(detectCompactViewport());
+  // Where the actions don't fit they move into one menu.
+  const isNarrow = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.(NARROW)?.matches);
+  const [compact, setCompact] = createSignal(isNarrow());
   const [menuOpen, setMenuOpen] = createSignal(false);
   onSettled(() => {
-    const mql = window.matchMedia?.('(max-width: 640px)');
-    const sync = () => setCompact(detectCompactViewport());
+    const mql = window.matchMedia?.(NARROW);
+    const sync = () => setCompact(isNarrow());
     mql?.addEventListener?.('change', sync);
     return () => mql?.removeEventListener?.('change', sync);
   });
   const menuActions = createMemo(() => [
     ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
+    ...(canSetTeam() ? [{ value: 'team', label: 'Set team' }] : []),
+    ...(canMove() ? [{ value: 'move', label: 'Move' }] : []),
     ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
     ...(canChangeDefault() ? [{ value: 'default', label: props.isDefault ? 'Remove default' : 'Make default' }] : []),
     ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
@@ -93,6 +108,8 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   };
   const runAction = (action: string | undefined) => {
     if (action === 'rename') props.onRename?.();
+    else if (action === 'team') props.onSetTeam?.();
+    else if (action === 'move') props.onMove?.();
     else if (action === 'visibility') props.onChangeVisibility?.();
     else if (action === 'default') props.onChangeDefault?.();
     else if (action === 'archive') props.onArchive?.();
@@ -161,6 +178,16 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <Show when={canRename()}>
               <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
                 Rename
+              </void-button>
+            </Show>
+            <Show when={canSetTeam()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onSetTeam?.() })}>
+                Set team
+              </void-button>
+            </Show>
+            <Show when={canMove()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onMove?.() })}>
+                Move
               </void-button>
             </Show>
             <Show when={canChangeVisibility()}>

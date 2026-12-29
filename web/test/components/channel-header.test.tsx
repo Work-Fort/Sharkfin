@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { ChannelHeader } from '../../src/components/channel-header';
+import { wideWindow } from '../helpers';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -11,6 +12,12 @@ function renderInto(component: () => any) {
 }
 
 describe('ChannelHeader', () => {
+  let restoreWindow = () => {};
+  beforeEach(() => {
+    restoreWindow = wideWindow();
+  });
+  afterEach(() => restoreWindow());
+
   it('renders channel name with hash', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('.sf-main__channel-hash')?.textContent).toBe('#');
@@ -62,6 +69,20 @@ describe('ChannelHeader', () => {
     expect(variants({})).toEqual(outlined('Rename', 'Make private', 'Make default', 'Archive'));
     expect(variants({ isPublic: false, isDefault: true })).toEqual(outlined('Rename', 'Make public', 'Remove default', 'Archive'));
     expect(variants({ archived: true })).toEqual(outlined('Unarchive'));
+  });
+
+  it('offers Set team and Move only where they apply and to people allowed to', () => {
+    const labels = (over: object, allowed = ['set_channel_team', 'move_channel']) => {
+      const el = renderInto(() => (
+        <ChannelHeader name="ops" isPublic={true} onSetTeam={() => {}} onMove={() => {}} can={(p) => allowed.includes(p)} {...over} />
+      ));
+      return Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    };
+    expect(labels({})).toEqual(['Set team', 'Move']);
+    expect(labels({}, ['move_channel'])).toEqual(['Move']);
+    expect(labels({ onMove: undefined })).toEqual(['Set team']);
+    expect(labels({ archived: true })).toEqual([]);
+    expect(labels({ isDM: true })).toEqual([]);
   });
 
   it('offers the other visibility only to people allowed to change it', () => {
@@ -321,11 +342,11 @@ describe('ChannelHeader', () => {
     expect(dm.querySelector('void-button[aria-label="Star DM with @amy"]')).toBeTruthy();
   });
 
-  describe('on a phone', () => {
+  describe('in a narrow window', () => {
     const original = window.matchMedia;
     beforeEach(() => {
       window.matchMedia = ((q: string) => ({
-        matches: q.includes('max-width: 640px'),
+        matches: q.includes('max-width: 1100px'),
         media: q,
         addEventListener: () => {},
         removeEventListener: () => {},

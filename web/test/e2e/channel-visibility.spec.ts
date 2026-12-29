@@ -140,7 +140,7 @@ test.describe('on a phone', () => {
       root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Make public', 'Archive', 'Invite']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Archive', 'Invite']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Invite');
@@ -153,7 +153,7 @@ test.describe('on a phone', () => {
     const visibility = page.locator('.sf-visibility-dialog');
     await button(visibility, 'Make public').click();
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Make private', 'Make default', 'Archive']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make private', 'Make default', 'Archive']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Rename');
@@ -197,7 +197,8 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Enter');
     await expect(items(page).first()).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(items(page).nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items(page).nth(2)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('.sf-visibility-dialog').getByText(WARNING)).toBeVisible();
   });

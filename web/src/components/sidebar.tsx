@@ -45,6 +45,7 @@ interface SidebarProps {
   onNewDM?: () => void;
   onNewChannel?: () => void;
   onNewSubChannel?: (parent: Channel) => void;
+  onNewTeamChannel?: (team: ChannelTeam) => void;
   onToggleStar?: (channel: string, starred: boolean) => void;
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
@@ -65,6 +66,7 @@ export function ChannelSidebar(props: SidebarProps) {
   // Pre-compute permissions as memos for SolidJS reactivity.
   // Direct calls like props.can('x') in JSX aren't tracked by the compiler.
   const canCreateChannel = createMemo(() => !props.can || props.can('create_channel'));
+  const canCreateInTeam = createMemo(() => canCreateChannel() && (!props.can || props.can('set_channel_team')));
   const canChannelList = createMemo(() => !props.can || props.can('channel_list'));
   const canDmList = createMemo(() => !props.can || props.can('dm_list'));
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
@@ -567,6 +569,7 @@ export function ChannelSidebar(props: SidebarProps) {
                     activeChannel={selectedChannel()}
                     searchTerm={searchTerm()}
                     renderNode={renderNode}
+                    onNewChannel={canCreateInTeam() ? props.onNewTeamChannel : undefined}
                   />
                 </Show>
               </Show>

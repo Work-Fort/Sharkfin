@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
-import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
 import { resetTeamSections } from '../../src/stores/team-sections';
 import { NO_TEAM_CHANNELS, teamData, unread } from '../team-data';
@@ -20,7 +20,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCount[] } = {}) {
+function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCount[]; can?: (p: string) => boolean; onNewTeamChannel?: (team: ChannelTeam) => void; live?: () => Channel[] } = {}) {
   dispose();
   const el = document.body.appendChild(document.createElement('div'));
   const [channel, setChannel] = createSignal(active);
@@ -28,7 +28,7 @@ function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCoun
   dispose = render(
     () => (
       <ChannelSidebar
-        channels={opts.channels ?? data.channels}
+        channels={opts.live?.() ?? opts.channels ?? data.channels}
         myTeams={data.myTeams}
         dms={[]}
         users={data.users}
@@ -36,6 +36,8 @@ function show(active: string, opts: { channels?: Channel[]; unreads?: UnreadCoun
         activeChannel={channel()}
         onSelectChannel={setChannel}
         currentUsername="me"
+        can={opts.can}
+        onNewTeamChannel={opts.onNewTeamChannel}
       />
     ),
     el,
@@ -188,4 +190,44 @@ describe('team sections', () => {
       expect(s.rows()).toHaveLength(one.length);
     }
   });
+});
+
+describe('the + of a team', () => {
+  it('starts a channel in that team without folding it, and is missing for other channels', () => {
+    const picked: string[] = [];
+    const { el, section, act } = show('cobalt-1-dev', { onNewTeamChannel: (t) => picked.push(t.slug) });
+    const chevron = section('cobalt-1')!.querySelector('.sf-channel__chevron')!;
+    const add = section('cobalt-1')!.querySelector('.sf-team__add')!;
+    act(() => {
+      add.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      add.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(picked).toEqual(['cobalt-1']);
+    expect(chevron.getAttribute('aria-expanded')).toBe('true');
+    expect(el.querySelector('[data-team="none"] .sf-team__add')).toBeNull();
+  });
+
+  it('needs the rights to create channels and to set teams', () => {
+    for (const missing of ['create_channel', 'set_channel_team']) {
+      const { el } = show('cobalt-1-dev', { can: (p) => p !== missing, onNewTeamChannel: () => {} });
+      expect(el.querySelector('.sf-team')).not.toBeNull();
+      expect(el.querySelector('.sf-team__add')).toBeNull();
+    }
+  });
+});
+
+it('opens the section the current channel moves to', () => {
+  const [channels, setChannels] = createSignal(data.channels);
+  const { section, act, toggle } = show('cobalt-1-dev', { live: channels });
+  const isOpen = (slug: string) => section(slug)!.querySelector('.sf-channel__chevron')!.getAttribute('aria-expanded');
+  toggle('atlas-1');
+  toggle('atlas-1');
+  expect(isOpen('atlas-1')).toBe('false');
+  const atlas = data.teams.find((t) => t.slug === 'atlas-1');
+  act(() => setChannels((prev) => prev.map((c) => (c.name === 'cobalt-1-dev' ? { ...c, team: atlas } : c))));
+  expect(isOpen('atlas-1')).toBe('true');
+  // Other changes leave a section closed by hand alone.
+  toggle('atlas-1');
+  act(() => setChannels((prev) => [...prev]));
+  expect(isOpen('atlas-1')).toBe('false');
 });
