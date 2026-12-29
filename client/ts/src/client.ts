@@ -1150,6 +1150,11 @@ export class SharkfinClient extends Emitter {
     return toCamel<HandleChange>(data);
   }
 
+  /** Delete an exclusive handle that nobody holds (admins only). */
+  async deleteHandle(handle: string): Promise<void> {
+    await this.http(`/api/v1/handles/${encodeURIComponent(handle)}`, { method: "DELETE" });
+  }
+
   // --- Custom emojis and stickers ---
 
   private customMediaHttp(path: string, method = "GET", body?: object): Promise<any> {

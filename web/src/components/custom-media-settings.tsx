@@ -7,6 +7,7 @@ import { formatFullTimestamp } from '../lib/date';
 import { voidEvents } from '../lib/void-events';
 import type { CustomMediaStore } from '../stores/custom-media';
 import { CustomEmoji } from './custom-emoji';
+import { Problem } from './settings-parts';
 
 type View = 'library' | 'limits' | 'history';
 
@@ -28,16 +29,6 @@ const LIMITS: ReadonlyArray<{ key: keyof CustomMediaLimits; label: string; unit:
 ];
 
 const failure = (err: unknown, what: string) => customMediaMessage(err) ?? `${what} Please try again.`;
-
-function Problem(props: { text: string }) {
-  return (
-    <Show when={props.text}>
-      <void-alert color="error">
-        <void-alert-description>{props.text}</void-alert-description>
-      </void-alert>
-    </Show>
-  );
-}
 
 function Upload(props: { limits: CustomMediaLimits | null; onUploaded: (asset: CustomMediaAsset) => void }) {
   const [kind, setKind] = createSignal<CustomMediaKind>('emoji');

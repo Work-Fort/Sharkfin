@@ -114,7 +114,7 @@ export function unmountSidebar(el: HTMLElement) {
 }
 
 function SidebarLoaded() {
-  const { channels, users, unread, permissions, attachmentShares, customMedia } = getStores();
+  const { channels, users, handles, unread, permissions, attachmentShares, customMedia } = getStores();
   const canHistory = () => permissions.can('history');
   const username = useMfUsername();
   useSyncStoreUsername(username);
@@ -191,6 +191,9 @@ function SidebarLoaded() {
         customMedia={customMedia}
         canSetLimits={attachmentShares.canConfigure()}
         channels={channels.channels()}
+        users={users.users()}
+        currentUsername={username()}
+        onGroupsChanged={() => void handles.refresh()}
         onViewArchivedChannel={(ch) => {
           channels.openArchivedChannel?.(ch);
           setSettingsOpen(false);
