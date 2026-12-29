@@ -7,14 +7,12 @@ import {
   type Channel,
   type ChannelAttachmentStorage,
   type DM,
-  type StorageUsagePage,
 } from '@workfort/sharkfin-client';
 import { getClient } from '../client';
 import { channelLabelOf } from '../lib/channel-tree';
-import { formatDateLabel } from '../lib/date';
 import { formatBytes } from '../lib/models';
 import { navUrl } from '../lib/nav-history';
-import { MEDIA_KINDS, fileCount, kindLabel, storageFailure } from '../lib/storage';
+import { MEDIA_KINDS, kindLabel, storageFailure } from '../lib/storage';
 import { voidEvents } from '../lib/void-events';
 import { ChannelPicker, type ChannelChoice } from './channel-picker';
 import { Problem } from './settings-parts';
@@ -31,6 +29,14 @@ interface StoragePageProps {
   onRemoved: () => void;
 }
 
+function Metric(props: { label: string; value: string }) {
+  return (
+    <span class="sf-storage__metric">
+      <span class="sf-muted">{props.label}</span> <strong>{props.value}</strong>
+    </span>
+  );
+}
+
 /** What attachments use in the channels and DMs one can read, and for those who may, cleaning up and retention. */
 export function StoragePage(props: StoragePageProps) {
   const [rows, setRows] = createSignal<ChannelAttachmentStorage[]>([]);
@@ -39,7 +45,7 @@ export function StoragePage(props: StoragePageProps) {
   const [error, setError] = createSignal('');
   const [kind, setKind] = createSignal<AttachmentMediaKind | ''>('');
   const [only, setOnly] = createSignal<ChannelChoice | null>(null);
-  const [usage, setUsage] = createSignal<StorageUsagePage | null>(null);
+  const [incomplete, setIncomplete] = createSignal(false);
   /** By channel UUID; empty for those who may not see estimates. */
   const [estimates, setEstimates] = createSignal<ReadonlyMap<string, number>>(new Map());
   const [retention, setRetention] = createSignal<AttachmentRetention | null>(null);
@@ -100,25 +106,25 @@ export function StoragePage(props: StoragePageProps) {
         return;
       }
       if (!more) setRows([]);
-      setError(storageFailure(err, 'Storage use could not be loaded.'));
+      setError(storageFailure(err, 'Storage usage could not be loaded.'));
     } finally {
       if (request === latest) setLoading(false);
     }
   }
 
   let usageRequests = 0;
-  /** The totals, and the estimates of the largest channels. An addition: the page works without. */
+  /** The estimates of the largest channels. An addition: the page works without. */
   async function loadUsage() {
     const request = ++usageRequests;
     try {
       const answer = await getClient().storageUsage({ pageSize: 200 });
       if (latest < 0 || request !== usageRequests) return;
-      setUsage(answer);
+      setIncomplete(answer.incomplete);
       setEstimates(
         new Map(answer.buckets.flatMap((b) => (b.estimatedReclaimableBytes == null ? [] : [[b.id, b.estimatedReclaimableBytes] as const]))),
       );
     } catch {
-      if (request === usageRequests) setUsage(null);
+      // The rows are complete without estimates.
     }
   }
 
@@ -139,57 +145,25 @@ export function StoragePage(props: StoragePageProps) {
     queueMicrotask(() => page.querySelector(`[data-part="${part}"]`)?.scrollIntoView?.({ block: 'start' }));
   }
 
-  const totals = () => usage()?.fortTotals;
-  const size = (n: number | undefined) => (n == null ? 'Unknown' : formatBytes(n));
-
   return (
     <>
       <div class="sf-main__header">
-        <span class="sf-main__channel-name">Storage</span>
+        <span class="sf-main__channel-name">Chat storage</span>
       </div>
       <void-divider />
       <div ref={page} class="sf-stats sf-storage" role="region" aria-label="Attachment storage" tabindex="0">
         <div class="sf-stats__content">
-          <Show when={usage()}>
-            {(u) => (
-              <>
-                <div class="sf-stats__totals">
-                  <void-stat label="Files you can read" value={size(u().visibleLiveBytes)} description="in channels and direct messages" />
-                  <Show when={totals()}>
-                    {(t) => (
-                      <>
-                        <void-stat label="Whole server" value={size(t().liveBytes)} description="stored now, with emojis and unsent uploads" />
-                        <Show when={t().estimatedReclaimableBytes != null}>
-                          <void-stat label="Could be freed" value={size(t().estimatedReclaimableBytes)} description="an estimate, if everything were cleaned up" />
-                        </Show>
-                        <Show when={t().pendingGcBytes != null}>
-                          <void-stat label="Waiting to be deleted" value={size(t().pendingGcBytes)} description="removed from messages already" />
-                        </Show>
-                        <Show when={t().lockedBackupBytes != null}>
-                          <void-stat label="Locked backups" value={size(t().lockedBackupBytes)} description="kept until they expire" />
-                        </Show>
-                      </>
-                    )}
-                  </Show>
-                </div>
-                <Show when={u().incomplete}>
-                  <void-alert color="warning">
-                    <void-alert-description>Some files haven't been measured yet, so these numbers are too low.</void-alert-description>
-                  </void-alert>
-                </Show>
-              </>
-            )}
-          </Show>
+          <p class="sf-storage__text sf-muted">Review attachment storage and clean up old files.</p>
 
           <void-card variant="bordered" class="sf-storage__card" data-part="breakdown">
             <void-card-header>
-              <void-card-title>By channel</void-card-title>
+              <void-card-title>Storage by channel</void-card-title>
             </void-card-header>
             <void-card-body>
               <void-stack gap="inside">
                 <div class="sf-storage__fields">
                   <ChannelPicker
-                    label="Show one channel"
+                    label="Channel"
                     choices={choices()}
                     value={only()}
                     onChange={(c) => {
@@ -197,10 +171,10 @@ export function StoragePage(props: StoragePageProps) {
                       queueMicrotask(() => void load());
                     }}
                   />
-                  <void-field label="Kind of file">
+                  <void-field label="File types">
                     <void-select
                       size="sm"
-                      aria-label="Kind of file"
+                      aria-label="File types"
                       value={kind()}
                       ref={voidEvents('void-select', {
                         'void-change': (e) => {
@@ -210,7 +184,7 @@ export function StoragePage(props: StoragePageProps) {
                       })}
                     >
                       <select value={kind()}>
-                        <option value="">Every kind</option>
+                        <option value="">All types</option>
                         <For each={MEDIA_KINDS}>{(k) => <option value={k.kind}>{k.label}</option>}</For>
                       </select>
                     </void-select>
@@ -228,9 +202,7 @@ export function StoragePage(props: StoragePageProps) {
                   </void-button>
                 </Show>
                 <Show when={!loading() && !error() && rows().length === 0}>
-                  <div class="sf-muted">
-                    {kind() || only() ? 'No attachments match.' : 'No attachments in channels you can read.'}
-                  </div>
+                  <div class="sf-muted">No stored attachments found.</div>
                 </Show>
                 <div class="sf-directory__list" role="list" aria-label="Storage by channel">
                   <For each={rows()} keyed={(r) => r.channelUuid}>
@@ -249,10 +221,6 @@ export function StoragePage(props: StoragePageProps) {
                           >
                             {label(row())}
                           </a>
-                          <span class="sf-muted">
-                            {fileCount(row().attachmentCount)}
-                            <Show when={row().oldestAttachedAt}>{(at) => `, oldest ${formatDateLabel(at())}`}</Show>
-                          </span>
                           <span class="sf-storage__kinds">
                             <For each={row().mediaKinds} keyed={(k) => k.mediaKind}>
                               {(k) => (
@@ -262,12 +230,11 @@ export function StoragePage(props: StoragePageProps) {
                           </span>
                         </span>
                         <span class="sf-directory__actions">
-                          <span class="sf-storage__size">
-                            <strong>{formatBytes(row().liveBytes)}</strong>
-                            <Show when={!kind() && estimates().has(row().channelUuid)}>
-                              <span class="sf-muted">{`about ${formatBytes(estimates().get(row().channelUuid)!)} could be freed`}</span>
-                            </Show>
-                          </span>
+                          <Metric label="Files" value={row().attachmentCount.toLocaleString()} />
+                          <Metric label="Live size" value={formatBytes(row().liveBytes)} />
+                          <Show when={!kind() && estimates().has(row().channelUuid)}>
+                            <Metric label="Reclaimable (est.)" value={formatBytes(estimates().get(row().channelUuid)!)} />
+                          </Show>
                           <Show when={row().canPrune}>
                             <void-button
                               size="sm"
@@ -304,7 +271,7 @@ export function StoragePage(props: StoragePageProps) {
                   </For>
                 </div>
                 <Show when={loading()}>
-                  <void-spinner aria-label="Loading storage use" />
+                  <div class="sf-muted" role="status">Loading storage usage…</div>
                 </Show>
                 <Show when={next() && !loading()}>
                   <void-button
@@ -313,12 +280,12 @@ export function StoragePage(props: StoragePageProps) {
                     variant="ghost"
                     ref={voidEvents('void-button', { 'void-click': () => void load(true) })}
                   >
-                    Show more channels
+                    Show more
                   </void-button>
                 </Show>
-                <p class="sf-stats__note sf-muted">
-                  Only channels and direct messages you can read. Channels can share a file, so the sizes don't add up to a total.
-                </p>
+                <Show when={incomplete()}>
+                  <div class="sf-muted">Some sizes are still being measured.</div>
+                </Show>
               </void-stack>
             </void-card-body>
           </void-card>

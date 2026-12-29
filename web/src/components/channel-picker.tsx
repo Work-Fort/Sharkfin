@@ -58,7 +58,7 @@ export function ChannelPicker(props: {
                   </For>
                 </void-list>
                 <Show when={found().length > SHOWN}>
-                  <div class="sf-muted">{`${(found().length - SHOWN).toLocaleString()} more match. Type more of the name.`}</div>
+                  <div class="sf-muted">{`${(found().length - SHOWN).toLocaleString()} more channels match.`}</div>
                 </Show>
               </Show>
             </Show>

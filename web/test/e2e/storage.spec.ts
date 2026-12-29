@@ -65,33 +65,29 @@ for (const host of ['standalone', 'scope'] as const) {
     await storageItem(page).click();
     await expect(page).toHaveURL(host === 'scope' ? /\/forts\/home\/chat\/storage$/ : /\/chat\/storage$/);
     const row = page.locator('.sf-storage__row', { hasText: channel });
-    await expect(row).toContainText('3 attachments');
-    await expect(row).toContainText('Archives and apps: 1');
+    await expect(row).toContainText('Files 3');
+    await expect(row).toContainText('Archives: 1');
     await shots(page, `${host}-1-breakdown`);
 
     await page.getByRole('button', { name: `Clean up #${channel}` }).click();
     const prune = card(page, 'prune');
-    await prune.locator('select').first().selectOption('');
-    await prune.getByRole('button', { name: 'Preview', exact: true }).click();
-    await expect(prune).toContainText('3 attachments would be removed');
-    await shots(page, `${host}-2-preview`, '[data-part="prune"] [aria-label="Preview"]');
+    await prune.getByRole('textbox', { name: 'Older than (days)' }).fill('');
+    await prune.getByRole('button', { name: 'Preview cleanup' }).click();
+    await expect(prune).toContainText(/Attachments to remove\s*3/);
+    await shots(page, `${host}-2-preview`, '[data-part="prune"] [aria-label="Cleanup preview"]');
 
-    await prune.getByRole('button', { name: 'Remove 3 attachments…' }).click();
-    const dialog = prune.locator('void-dialog');
-    await expect(dialog.getByText('Remove 3 attachments?')).toBeVisible();
-    await expect(dialog).toContainText("can't be undone");
-    await shots(page, `${host}-3-confirmation`);
-    await dialog.getByRole('button', { name: 'Remove 3 attachments' }).click();
+    const remove = prune.getByRole('button', { name: 'Remove attachments' });
+    await expect(remove).toBeDisabled();
+    await prune.getByText('I understand these attachments cannot be restored.').click();
+    await expect(remove).toBeEnabled();
+    await shots(page, `${host}-3-confirmation`, '[data-part="prune"] [aria-label="Cleanup preview"]');
+    await remove.click();
     await expect(prune).toContainText('Removed 3 attachments.');
     await expect(row).toHaveCount(0);
 
     await page.goBack();
     await expect(page.getByText('Trailer, notes and the build')).toBeVisible();
-    await expect(page.locator('.sf-removed-file')).toHaveText([
-      '[attachment removed] cover.png',
-      '[attachment removed] notes.txt',
-      '[attachment removed] build.zip',
-    ]);
+    await expect(page.locator('.sf-removed-file')).toHaveText(Array(3).fill('[attachment removed]'));
     await expect(page.locator('.sf-msg__files').locator('img, a, void-button, void-file-chip')).toHaveCount(0);
     await shots(page, `${host}-5-removed`);
     await page.reload();
@@ -110,16 +106,15 @@ test('sets how long a channel keeps its files', async ({ page }) => {
       await expect(page).toHaveURL(/\/chat\/storage$/);
     }
     const retention = card(page, 'retention');
-    await expect(retention).toContainText('Nothing is removed automatically.');
+    await expect(retention).toContainText('Applies to every channel and DM that inherits the Fort default.');
     await page.getByRole('button', { name: `Retention of #${channel}` }).click();
-    await expect(retention).toContainText("Server's policy:");
+    await expect(retention).toContainText('Fort default: Off');
     if (host === 'standalone') {
-      await retention.locator('select').first().selectOption('ttl');
+      await retention.locator('void-select[aria-label="Mode"] select').selectOption('ttl');
       await retention.getByRole('button', { name: 'Save policy' }).click();
-      await retention.locator('void-dialog').getByRole('button', { name: 'Turn on' }).click();
-      await expect(retention).toContainText('Saved.');
+      await expect(retention).toContainText('Retention policy saved.');
     }
-    await expect(retention).toContainText("Attachments are removed after 90 days. The channel's own policy.");
+    await expect(retention.getByRole('textbox', { name: 'Keep attachments for (days)' })).toHaveValue('90');
     await shots(page, `${host}-4-retention`, '[data-part="retention"]');
   }
 });

@@ -194,17 +194,12 @@ function saveFile(url: string, filename: string, into: Element): void {
   a.remove();
 }
 
-/** Stands in for a file that a cleanup removed: what it was, and nothing to open, download or share. */
+/** Stands in for a file that a cleanup removed: with nothing to open, download or share. */
 export function RemovedAttachment(props: { attachment: Attachment }) {
-  const why = () => {
-    const { reason, removedAt } = props.attachment.removal ?? {};
-    const by = reason === 'retention' ? 'Removed by the retention policy' : reason === 'prune' ? 'Removed by a storage cleanup' : 'Removed';
-    return removedAt ? `${by}, ${formatFullTimestamp(removedAt)}` : by;
-  };
+  const when = () => props.attachment.removal?.removedAt;
   return (
-    <div class="sf-removed-file" title={why()}>
-      <span class="sf-removed-file__text">{REMOVED_TEXT}</span>{' '}
-      <span class="sf-removed-file__name">{props.attachment.filename}</span>
+    <div class="sf-removed-file" title={when() ? `Removed on ${formatFullTimestamp(when()!)}` : undefined}>
+      {REMOVED_TEXT}
     </div>
   );
 }

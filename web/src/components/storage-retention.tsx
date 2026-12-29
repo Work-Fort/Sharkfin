@@ -8,13 +8,10 @@ import {
   type AttachmentStorageScope,
 } from '@workfort/sharkfin-client';
 import { getClient } from '../client';
-import { TTL_UNITS, describeRetention, describeTtl, joinTtl, removes, splitTtl, storageFailure, type TtlUnit } from '../lib/storage';
+import { daysToSeconds, retentionLabel, secondsToDays, storageFailure } from '../lib/storage';
 import { voidEvents } from '../lib/void-events';
 import { ChannelPicker, type ChannelChoice } from './channel-picker';
-import { ConfirmDialog, Problem, type Confirmation } from './settings-parts';
-
-const FORT_WARNING =
-  "This reaches every channel that follows the server's policy, including direct messages and private channels that you can't read.";
+import { Problem } from './settings-parts';
 
 interface StorageRetentionProps {
   choices: ChannelChoice[];
@@ -30,12 +27,10 @@ export function StorageRetention(props: StorageRetentionProps) {
   const [channel, setChannel] = createSignal<ChannelChoice | null>(null);
   const [current, setCurrent] = createSignal<AttachmentRetention | null>(null);
   const [mode, setMode] = createSignal<AttachmentRetentionMode>('disabled');
-  const [amount, setAmount] = createSignal('90');
-  const [unit, setUnit] = createSignal<TtlUnit>('days');
+  const [days, setDays] = createSignal('90');
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
   const [status, setStatus] = createSignal('');
-  const [asked, setAsked] = createSignal<Confirmation | null>(null);
 
   // Counts the scopes shown: an answer about an earlier one is dropped.
   let session = 0;
@@ -46,9 +41,7 @@ export function StorageRetention(props: StorageRetentionProps) {
   function show(next: AttachmentRetention) {
     setCurrent(next);
     setMode(next.policy.mode);
-    const ttl = splitTtl(next.policy.ttlSeconds ?? 90 * 86_400);
-    setAmount(String(ttl.amount));
-    setUnit(ttl.unit);
+    setDays(secondsToDays(next.policy.ttlSeconds ?? 90 * 86_400));
   }
   createEffect(
     () => props.initial,
@@ -60,7 +53,6 @@ export function StorageRetention(props: StorageRetentionProps) {
   async function load(scope: AttachmentStorageScope | null, note = '') {
     const mine = ++session;
     setCurrent(null);
-    setAsked(null);
     setStatus('');
     setError(note);
     setBusy(false);
@@ -86,8 +78,8 @@ export function StorageRetention(props: StorageRetentionProps) {
   );
 
   const scope = (): AttachmentStorageScope | null => (scopeKind() === 'fort' ? { kind: 'fort' } : channelScope(channel()));
-  const ttl = () => joinTtl(amount(), unit());
-  const ttlProblem = () => (mode() === 'ttl' && ttl() === null ? 'Enter a whole number, for at most 100 years.' : '');
+  const ttl = () => daysToSeconds(days());
+  const ttlProblem = () => (mode() === 'ttl' && ttl() === null ? 'Enter a number of days.' : '');
 
   function change(cur: AttachmentRetention): AttachmentRetentionChange | null {
     const expectedRevision = cur.policy.revision;
@@ -106,7 +98,6 @@ export function StorageRetention(props: StorageRetentionProps) {
     return !!cur && !busy() && !!scope() && differs(cur) && !!change(cur);
   };
 
-  /** Saves, and throws what to show in the dialog that asked, if any. */
   async function save(where: AttachmentStorageScope, next: AttachmentRetentionChange) {
     const mine = session;
     setBusy(true);
@@ -116,7 +107,7 @@ export function StorageRetention(props: StorageRetentionProps) {
       const saved = await getClient().setAttachmentRetention(where, next);
       if (mine !== session) return;
       show(saved);
-      setStatus('Saved.');
+      setStatus('Retention policy saved.');
     } catch (err) {
       if (mine !== session) return;
       const text = storageFailure(err, 'The policy could not be saved.');
@@ -135,59 +126,48 @@ export function StorageRetention(props: StorageRetentionProps) {
     const where = scope();
     const next = cur && change(cur);
     if (!ready() || !cur || !where || !next) return;
-    const starts = next.mode === 'ttl' || (next.mode === 'inherit' && removes(cur.fortPolicy));
-    if (!starts) {
-      void save(where, next);
-      return;
-    }
-    const after = next.mode === 'ttl' ? describeTtl(next.ttlSeconds) : cur.fortPolicy?.ttlSeconds ? describeTtl(cur.fortPolicy.ttlSeconds) : 'a time';
-    const place = where.kind === 'fort' ? 'on the server' : `in ${channel()?.label}`;
-    setAsked({
-      title: 'Remove attachments automatically?',
-      text:
-        `Attachments ${place} are removed ${after} after they were sent, also those that are that old now. Messages and ` +
-        `their text stay. Removed files can't be brought back.${where.kind === 'fort' ? ` ${FORT_WARNING}` : ''}`,
-      action: 'Turn on',
-      run: () => save(where, next),
-    });
+    void save(where, next);
   }
 
   const modes = (): { value: AttachmentRetentionMode; label: string }[] => [
-    ...(scopeKind() === 'channel' ? [{ value: 'inherit' as const, label: "Follow the server's policy" }] : []),
-    { value: 'disabled', label: 'Keep attachments' },
-    { value: 'ttl', label: 'Remove after a time' },
+    { value: 'disabled', label: 'Off' },
+    ...(scopeKind() === 'channel' ? [{ value: 'inherit' as const, label: 'Inherit Fort default' }] : []),
+    { value: 'ttl', label: 'Delete after days' },
     ...(current()?.policy.mode === 'unspecified' ? [{ value: 'unspecified' as const, label: 'Unknown' }] : []),
   ];
 
   return (
     <void-card variant="bordered" class="sf-storage__card" data-part="retention">
       <void-card-header>
-        <void-card-title>Retention</void-card-title>
+        <void-card-title>Automatic retention</void-card-title>
       </void-card-header>
       <void-card-body>
         <void-stack gap="inside">
-          <p class="sf-storage__text">
-            Removes old attachments automatically, as a cleanup does. Off unless you turn it on. A channel's own policy wins over
-            the server's.
-          </p>
-          <void-segmented-control
-            size="sm"
-            aria-label="Whose policy"
-            value={scopeKind()}
-            ref={voidEvents('void-segmented-control', {
-              'void-change': (e) => {
-                const kind = e.detail.value === 'channel' ? 'channel' : 'fort';
-                setScopeKind(kind);
-                void load(kind === 'fort' ? { kind } : channelScope(channel()));
-              },
-            })}
-          >
-            <void-segmented-control-item value="fort">Whole server</void-segmented-control-item>
-            <void-segmented-control-item value="channel">One channel</void-segmented-control-item>
-          </void-segmented-control>
+          <void-field label="Policy scope">
+            <void-select
+              size="sm"
+              aria-label="Policy scope"
+              value={scopeKind()}
+              ref={voidEvents('void-select', {
+                'void-change': (e) => {
+                  const kind = e.detail.value === 'channel' ? 'channel' : 'fort';
+                  setScopeKind(kind);
+                  void load(kind === 'fort' ? { kind } : channelScope(channel()));
+                },
+              })}
+            >
+              <select value={scopeKind()}>
+                <option value="fort">Fort default</option>
+                <option value="channel">Channel override</option>
+              </select>
+            </void-select>
+          </void-field>
+          <Show when={scopeKind() === 'fort'}>
+            <div class="sf-storage__text">Applies to every channel and DM that inherits the Fort default.</div>
+          </Show>
           <Show when={scopeKind() === 'channel'}>
             <ChannelPicker
-              label="Channel with its own policy"
+              label="Channel"
               choices={props.choices}
               value={channel()}
               onChange={(c) => {
@@ -203,21 +183,14 @@ export function StorageRetention(props: StorageRetentionProps) {
           <Show when={current()}>
             {(cur) => (
               <>
-                <div class="sf-storage__now">
-                  <strong>Now:</strong> {describeRetention(cur().effective)}
-                  <Show when={scopeKind() === 'channel'}>
-                    {' '}
-                    <span class="sf-muted">{cur().effective.source === 'channel' ? "The channel's own policy." : "From the server's policy."}</span>
-                  </Show>
-                </div>
                 <Show when={cur().fortPolicy}>
-                  {(fort) => <div class="sf-muted">{`Server's policy: ${describeRetention(fort())}`}</div>}
+                  {(fort) => <div class="sf-muted">{`Fort default: ${retentionLabel(fort())}`}</div>}
                 </Show>
                 <div class="sf-storage__fields">
-                  <void-field label="Policy">
+                  <void-field label="Mode">
                     <void-select
                       size="sm"
-                      aria-label="Policy"
+                      aria-label="Mode"
                       value={mode()}
                       ref={voidEvents('void-select', {
                         'void-change': (e) => {
@@ -234,39 +207,22 @@ export function StorageRetention(props: StorageRetentionProps) {
                     </void-select>
                   </void-field>
                   <Show when={mode() === 'ttl'}>
-                    <void-field label="Remove after" error={ttlProblem()}>
+                    <void-field label="Keep attachments for (days)" error={ttlProblem()}>
                       <void-input
                         size="sm"
                         inputmode="numeric"
-                        aria-label="Remove after"
-                        value={amount()}
+                        aria-label="Keep attachments for (days)"
+                        value={days()}
                         ref={voidEvents('void-input', {
                           'void-input': (e) => {
-                            setAmount(e.detail.value);
+                            setDays(e.detail.value);
                             setStatus('');
                           },
                         })}
                       />
                     </void-field>
-                    <void-field label="Unit">
-                      <void-select
-                        size="sm"
-                        aria-label="Unit"
-                        value={unit()}
-                        ref={voidEvents('void-select', { 'void-change': (e) => setUnit(e.detail.value as TtlUnit) })}
-                      >
-                        <select value={unit()}>
-                          <For each={TTL_UNITS}>{(u) => <option value={u}>{u[0]!.toUpperCase() + u.slice(1)}</option>}</For>
-                        </select>
-                      </void-select>
-                    </void-field>
                   </Show>
                 </div>
-                <Show when={scopeKind() === 'fort' && mode() === 'ttl'}>
-                  <void-alert color="warning">
-                    <void-alert-description>{FORT_WARNING}</void-alert-description>
-                  </void-alert>
-                </Show>
                 <void-button
                   class="sf-settings__choice"
                   size="sm"
@@ -274,7 +230,7 @@ export function StorageRetention(props: StorageRetentionProps) {
                   disabled={!ready() || undefined}
                   ref={voidEvents('void-button', { 'void-click': submit })}
                 >
-                  {busy() ? 'Saving…' : 'Save policy'}
+                  Save policy
                 </void-button>
               </>
             )}
@@ -287,7 +243,6 @@ export function StorageRetention(props: StorageRetentionProps) {
             </Show>
           </div>
         </void-stack>
-        <ConfirmDialog asked={asked()} onClose={() => setAsked(null)} />
       </void-card-body>
     </void-card>
   );

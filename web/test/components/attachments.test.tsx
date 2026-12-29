@@ -79,8 +79,8 @@ describe('removed files', () => {
     await flushPromises();
     const files = [...el.querySelector('.sf-msg__files')!.children];
     expect(files).toHaveLength(3);
-    expect(files[1]!.textContent).toBe('[attachment removed] notes.pdf');
-    expect(files[1]!.getAttribute('title')).toContain('Removed by a storage cleanup');
+    expect(files[1]!.textContent).toBe('[attachment removed]');
+    expect(files[1]!.getAttribute('title')).toMatch(/^Removed on .*2026/);
     expect(files[1]!.querySelector('a, img, video, void-button, void-file-chip, void-dropdown-menu')).toBeNull();
     el.querySelector('.sf-msg__files')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
     expect(look).toHaveBeenCalledWith(['a1', 'a3']);
@@ -95,7 +95,7 @@ describe('removed files', () => {
     setAttachments([removed]);
     flush();
     expect(el.querySelector('void-image')).toBeNull();
-    expect(el.textContent).toBe('[attachment removed] cat.png');
+    expect(el.textContent).toBe('[attachment removed]');
     // A refetched message replaces the one with the file; a link never brings it back.
     expect(sameAttachments([image()], [removed])).toBe(false);
     const list = [{ attachments: [removed] } as Message];
@@ -112,8 +112,8 @@ describe('removed files', () => {
       </>
     ));
     expect([...el.querySelectorAll('.sf-removed-file')].map((n) => n.textContent)).toEqual([
-      '[attachment removed] notes.pdf',
-      '[attachment removed] cut.mp4',
+      '[attachment removed]',
+      '[attachment removed]',
     ]);
     expect(el.querySelector('void-image, void-player')).toBeNull();
   });

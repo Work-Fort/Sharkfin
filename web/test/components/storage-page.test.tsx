@@ -90,15 +90,21 @@ async function fire(target: Element, type: string, value: string) {
 }
 const input = (label: string, inside: ParentNode = el) => inside.querySelector(`void-input[aria-label="${label}"]`)!;
 const select = (label: string, inside: ParentNode = el) => inside.querySelector(`void-select[aria-label="${label}"]`)!;
-const dialog = (name: string) => part(name)!.querySelector<HTMLElement>('void-dialog')!;
-/** Confirms in the dialog of a card. */
-const confirm = (name: string) => click(dialog(name).querySelector<HTMLElement>('void-button[color="error"]')!);
+/** Ticks the box of the preview and removes. */
+async function confirm() {
+  const card = part('prune')!;
+  const box = [...card.querySelectorAll('void-checkbox')].find((b) => b.textContent!.includes('I understand these attachments cannot be restored.'))!;
+  box.dispatchEvent(new CustomEvent('void-change', { detail: { checked: true } }));
+  await settle();
+  await click(button('Remove attachments', card));
+}
+const PREVIEW = '[aria-label="Cleanup preview"]';
 
 async function previewed(over = {}) {
   api.previewAttachmentPrune.mockResolvedValue(preview(over));
   await mount();
   await click(button('Clean up #dev'));
-  await click(button('Preview', part('prune')!));
+  await click(button('Preview cleanup', part('prune')!));
 }
 
 describe('StoragePage breakdown', () => {
@@ -110,29 +116,32 @@ describe('StoragePage breakdown', () => {
     const rows = () => [...el.querySelectorAll('.sf-storage__row')].map((r) => r.querySelector('a')!.textContent);
     expect(rows()).toEqual(['#Development', '@bob']);
     expect(el.querySelector('.sf-storage__row')!.textContent).toContain('Videos: 2, 3 MB');
-    await click(button('Show more channels'));
+    await click(button('Show more'));
     expect(api.attachmentStorage).toHaveBeenLastCalledWith({ pageSize: 50, pageToken: 'n' });
     expect(rows()).toEqual(['#Development', '@bob', '#ops']);
     // Only where the server says so.
     expect(el.querySelector('[aria-label="Clean up #ops"]')).toBeNull();
   });
 
-  it('shows estimates and totals only when the server sent them', async () => {
+  it('shows estimates only when the server sent them', async () => {
     await mount();
-    expect(el.querySelector('void-stat[label="Whole server"]')).toBeNull();
-    expect(el.textContent).not.toContain('could be freed');
+    expect(el.textContent).toContain('Live size 3 MB');
+    expect(el.textContent).not.toContain('Reclaimable (est.)');
     dispose!();
     api.storageUsage.mockResolvedValue({
       incomplete: true,
       visibleLiveBytes: 1,
-      fortTotals: { liveBytes: 9_000_000, estimatedReclaimableBytes: 0 },
       buckets: [{ kind: 'channel', id: 'u-dev', name: 'dev', estimatedReclaimableBytes: 0 }],
     });
     await mount();
-    expect(el.querySelector('void-stat[label="Whole server"]')!.getAttribute('value')).toBe('9 MB');
-    expect(el.querySelector('void-stat[label="Waiting to be deleted"]')).toBeNull();
-    expect(el.textContent).toContain('about 0 B could be freed');
-    expect(el.textContent).toContain("haven't been measured");
+    expect(el.textContent).toContain('Reclaimable (est.) 0 B');
+    expect(el.textContent).toContain('Some sizes are still being measured.');
+  });
+
+  it('says when there is nothing', async () => {
+    api.attachmentStorage.mockResolvedValue({ channels: [] });
+    await mount();
+    expect(part('breakdown')!.textContent).toContain('No stored attachments found.');
   });
 
   it('offers neither cleanup nor retention to those who may not', async () => {
@@ -144,10 +153,10 @@ describe('StoragePage breakdown', () => {
 
   it('finds one of thousands of channels without drawing them all', async () => {
     await mount(Array.from({ length: 3000 }, (_, i) => ({ name: `room-${i}`, uuid: `u-${i}` })));
-    await fire(input('Show one channel'), 'void-input', '#room-29');
+    await fire(input('Channel', part('breakdown')!), 'void-input', '#room-29');
     const items = [...part('breakdown')!.querySelectorAll<HTMLElement>('void-list-item')];
     expect(items).toHaveLength(8);
-    expect(part('breakdown')!.textContent).toContain('103 more match');
+    expect(part('breakdown')!.textContent).toContain('103 more channels match.');
     await click(items[0]!);
     expect(api.attachmentStorage).toHaveBeenLastCalledWith({ pageSize: 50, channelUuid: 'u-29' });
   });
@@ -161,76 +170,82 @@ describe('StoragePage cleanup', () => {
       { olderThan: expect.stringMatching(/^\d{4}-.*Z$/) },
     );
     const text = part('prune')!.textContent!;
-    expect(text).toContain('3 attachments would be removed');
-    // The filter as the server answered it, not as the form has it.
-    expect(text).toContain('5 MB or larger');
-    expect(text).toContain('1 attachment that match but stay');
-    expect(text).toContain('[attachment removed]');
-    expect(text).not.toContain('Could free');
+    expect(text).toContain('Attachments to remove3');
+    expect(text).toContain('Kept (pinned, held or shared): 1');
+    expect(text).toContain('Messages stay in chat with an "[attachment removed]" marker. Free space updates after background cleanup.');
+    expect(text).not.toContain('Estimated reclaimable');
 
-    await click(button('Remove 3 attachments…', part('prune')!));
+    const remove = button('Remove attachments', part('prune')!);
+    expect(remove.hasAttribute('disabled')).toBe(true);
+    await click(remove);
     expect(api.pruneAttachments).not.toHaveBeenCalled();
     api.pruneAttachments.mockResolvedValue({ removedCount: 3 });
-    await confirm('prune');
+    await confirm();
     expect(api.pruneAttachments).toHaveBeenCalledWith('tok', expect.stringMatching(/^[0-9a-f]{32}$/));
     expect(onRemoved).toHaveBeenCalledOnce();
-    expect(part('prune')!.textContent).toContain('Removed 3 attachments.');
+    expect(part('prune')!.textContent).toContain('Removed 3 attachments. Background cleanup will reclaim space.');
     expect(api.attachmentStorage).toHaveBeenCalledTimes(2);
   });
 
   it('retries with the same key when no answer came', async () => {
     await previewed();
-    await click(button('Remove 3 attachments…', part('prune')!));
     api.pruneAttachments.mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce({ removedCount: 3 });
-    await confirm('prune');
-    expect(dialog('prune').textContent).toContain('nothing is removed twice');
-    await confirm('prune');
+    await confirm();
+    expect(part('prune')!.querySelector(PREVIEW)).toBeTruthy();
+    await click(button('Remove attachments', part('prune')!));
     const [first, second] = api.pruneAttachments.mock.calls;
     expect(second).toEqual(first);
   });
 
-  it('drops a stale preview and says nothing was removed', async () => {
+  it('drops a stale preview and says so', async () => {
     await previewed();
-    await click(button('Remove 3 attachments…', part('prune')!));
     api.pruneAttachments.mockRejectedValue(refusal('PREVIEW_STALE'));
-    await confirm('prune');
-    expect(part('prune')!.querySelector('[aria-label="Preview"]')).toBeNull();
-    expect(part('prune')!.textContent).toContain('Nothing was removed');
+    await confirm();
+    expect(part('prune')!.querySelector(PREVIEW)).toBeNull();
+    expect(part('prune')!.textContent).toContain('This preview expired or changed. Run a new preview to continue.');
     expect(onRemoved).not.toHaveBeenCalled();
   });
 
   it('forgets the preview when the form changes, also one still on its way', async () => {
     await previewed();
-    expect(part('prune')!.querySelector('[aria-label="Preview"]')).toBeTruthy();
-    await fire(select('Age'), 'void-change', '');
-    expect(part('prune')!.querySelector('[aria-label="Preview"]')).toBeNull();
+    expect(part('prune')!.querySelector(PREVIEW)).toBeTruthy();
+    await fire(input('Older than (days)'), 'void-input', '');
+    expect(part('prune')!.querySelector(PREVIEW)).toBeNull();
 
     let answer!: (p: unknown) => void;
     api.previewAttachmentPrune.mockReturnValue(new Promise((r) => (answer = r)));
-    await click(button('Preview', part('prune')!));
-    await fire(input('Smallest size (MB)'), 'void-input', '7');
+    await click(button('Preview cleanup', part('prune')!));
+    await fire(input('Minimum size (MB)'), 'void-input', '7');
     answer(preview());
     await settle();
-    expect(part('prune')!.querySelector('[aria-label="Preview"]')).toBeNull();
+    expect(part('prune')!.querySelector(PREVIEW)).toBeNull();
   });
 
   it('never previews without a channel, and says when nothing matches', async () => {
     await mount();
-    expect(button('Preview', part('prune')!).hasAttribute('disabled')).toBe(true);
+    expect(button('Preview cleanup', part('prune')!).hasAttribute('disabled')).toBe(true);
     dispose!();
     await previewed({ matchingCount: 0, excludedCount: 0, previewToken: undefined });
-    expect(part('prune')!.textContent).toContain('Nothing would be removed');
-    expect([...part('prune')!.querySelectorAll('void-button')].some((b) => /^Remove/.test(b.textContent!.trim()) && !b.closest('void-dialog'))).toBe(false);
+    expect(part('prune')!.textContent).toContain('No attachments match these filters.');
+    expect([...part('prune')!.querySelectorAll('void-button')].some((b) => b.textContent!.trim() === 'Remove attachments')).toBe(false);
   });
 
-  it('takes the whole server away from those who may only clean up channels', async () => {
+  it('cancels the preview, and refuses an age that is no number', async () => {
+    await previewed();
+    await click(button('Cancel', part('prune')!));
+    expect(part('prune')!.querySelector(PREVIEW)).toBeNull();
+    await fire(input('Older than (days)'), 'void-input', 'soon');
+    expect(button('Preview cleanup', part('prune')!).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('takes the wider scope away from those who may only clean up channels', async () => {
     await mount();
-    await fire(part('prune')!.querySelector('void-segmented-control')!, 'void-change', 'fort');
+    await fire(select('Scope'), 'void-change', 'fort');
     api.previewAttachmentPrune.mockRejectedValue(refusal('PERMISSION_DENIED', 403));
-    await click(button('Preview', part('prune')!));
+    await click(button('Preview cleanup', part('prune')!));
     expect(api.previewAttachmentPrune.mock.calls[0]![0]).toEqual({ kind: 'fort' });
-    expect(part('prune')!.querySelector('void-segmented-control')).toBeNull();
-    expect(part('prune')!.textContent).toContain('not the whole server');
+    expect(select('Scope').querySelector('option[value="fort"]')).toBeNull();
+    expect(part('prune')!.textContent).toContain('You can only clean up single channels.');
   });
 });
 
@@ -242,22 +257,20 @@ describe('StoragePage retention', () => {
   };
   const retention = () => part('retention')!;
 
-  it('warns about unreadable channels before the server gets a TTL', async () => {
+  it('says whom the Fort default reaches, and saves it in days', async () => {
     api.attachmentRetention.mockResolvedValue(FORT_OFF);
     await mount();
-    expect(retention().textContent).toContain('Nothing is removed automatically.');
+    expect(retention().textContent).toContain('Applies to every channel and DM that inherits the Fort default.');
     expect(button('Save policy', retention()).hasAttribute('disabled')).toBe(true);
-    await fire(select('Policy'), 'void-change', 'ttl');
-    expect(retention().textContent).toContain('direct messages and private channels');
-    await click(button('Save policy', retention()));
-    expect(api.setAttachmentRetention).not.toHaveBeenCalled();
+    await fire(select('Mode'), 'void-change', 'ttl');
+    expect(input('Keep attachments for (days)').getAttribute('value') ?? (input('Keep attachments for (days)') as HTMLInputElement).value).toBe('90');
     api.setAttachmentRetention.mockResolvedValue({
       policy: { mode: 'ttl', ttlSeconds: 7_776_000, revision: 1 },
       effective: { mode: 'ttl', ttlSeconds: 7_776_000, source: 'fort' },
     });
-    await confirm('retention');
+    await click(button('Save policy', retention()));
     expect(api.setAttachmentRetention).toHaveBeenCalledWith({ kind: 'fort' }, { mode: 'ttl', ttlSeconds: 7_776_000, expectedRevision: 0 });
-    expect(retention().textContent).toContain('Attachments are removed after 90 days.');
+    expect(retention().textContent).toContain('Retention policy saved.');
   });
 
   it('sends both revisions to inherit, and shows the current policy after a conflict', async () => {
@@ -265,18 +278,17 @@ describe('StoragePage retention', () => {
     await mount();
     await click(button('Retention of #dev'));
     expect(api.attachmentRetention).toHaveBeenLastCalledWith({ kind: 'channel', channelUuid: 'u-dev' });
-    expect(retention().textContent).toContain("Server's policy: Attachments are removed after 1 day.");
-    await fire(select('Policy'), 'void-change', 'inherit');
-    await click(button('Save policy', retention()));
+    expect(retention().textContent).toContain('Fort default: Delete after 1 days');
+    await fire(select('Mode'), 'void-change', 'inherit');
     api.setAttachmentRetention.mockRejectedValue(refusal('REVISION_CONFLICT'));
     api.attachmentRetention.mockResolvedValueOnce({ ...channelPolicy, fortPolicy: { mode: 'disabled', revision: 8 } });
-    await confirm('retention');
+    await click(button('Save policy', retention()));
     expect(api.setAttachmentRetention).toHaveBeenCalledWith(
       { kind: 'channel', channelUuid: 'u-dev' },
       { mode: 'inherit', expectedRevision: 4, expectedFortRevision: 7 },
     );
-    expect(retention().textContent).toContain('Nothing was saved');
-    expect(retention().textContent).toContain("Server's policy: Nothing is removed automatically.");
+    expect(retention().textContent).toContain('The policy changed elsewhere. Reload and try again.');
+    expect(retention().textContent).toContain('Fort default: Off');
   });
 
   it('shows an unknown mode as unknown', async () => {
@@ -285,7 +297,7 @@ describe('StoragePage retention', () => {
       effective: { mode: 'unspecified', source: 'fort' },
     });
     await mount();
-    expect(retention().textContent).toContain('Unknown policy');
-    expect(retention().textContent).not.toContain('Nothing is removed automatically.');
+    expect(retention().textContent).toContain('Unknown');
+    expect(button('Save policy', retention()).hasAttribute('disabled')).toBe(true);
   });
 });

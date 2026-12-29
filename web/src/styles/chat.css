@@ -459,27 +459,16 @@ void-list-item.sf-channel-item--child {
   flex-basis: 16rem;
   gap: var(--void-space-xs);
 }
-.sf-storage__size {
+.sf-storage__metric {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   font-size: var(--void-text-sm);
-}
-.sf-storage__card void-segmented-control {
-  align-self: flex-start;
 }
 @media (max-width: 640px) {
   .sf-storage__row .sf-directory__actions {
     flex: 1 0 100%;
     justify-content: flex-start;
   }
-  .sf-storage__size {
-    flex: 1 0 100%;
-    align-items: flex-start;
-  }
-}
-.sf-storage__now {
-  font-size: var(--void-text-sm);
 }
 .sf-storage__preview {
   display: flex;
@@ -490,10 +479,15 @@ void-list-item.sf-channel-item--child {
   border-radius: var(--void-radius-md);
 }
 .sf-storage__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--void-space-xs) var(--void-space-md);
   margin: 0;
-  padding-inline-start: var(--void-space-lg);
   font-size: var(--void-text-sm);
-  overflow-wrap: anywhere;
+}
+.sf-storage__facts dd {
+  margin: 0;
+  font-weight: 600;
 }
 .sf-channel-picker {
   display: flex;
@@ -513,11 +507,8 @@ void-list-item.sf-channel-item--child {
   border: 1px dashed var(--void-color-border);
   border-radius: var(--void-radius-md);
   font-size: var(--void-text-sm);
-  color: var(--void-color-text-muted);
-  overflow-wrap: anywhere;
-}
-.sf-removed-file__text {
   font-style: italic;
+  color: var(--void-color-text-muted);
 }
 
 /* Message Info drawer — mirrors the channel sidebar on the right (#sharkfin#3027) */

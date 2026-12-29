@@ -7,32 +7,20 @@ import {
   type AttachmentStorageScope,
 } from '@workfort/sharkfin-client';
 import { getClient } from '../client';
-import { formatFullTimestamp } from '../lib/date';
 import { formatBytes } from '../lib/models';
-import { MEDIA_KINDS, describeFilter, fileCount, storageFailure } from '../lib/storage';
+import { MEDIA_KINDS, storageFailure } from '../lib/storage';
 import { voidEvents } from '../lib/void-events';
 import { newId } from '../stores/outbox';
 import { ChannelPicker, type ChannelChoice } from './channel-picker';
-import { ConfirmDialog, Problem, type Confirmation } from './settings-parts';
+import { Problem } from './settings-parts';
 
 const DAY_MS = 86_400_000;
-const AGES = [
-  { value: '', label: 'Any age' },
-  { value: '7', label: 'Older than 7 days' },
-  { value: '30', label: 'Older than 30 days' },
-  { value: '90', label: 'Older than 90 days' },
-  { value: '180', label: 'Older than 180 days' },
-  { value: '365', label: 'Older than 1 year' },
-  { value: 'date', label: 'Before a date' },
-];
 const MB = 1_000_000;
 
 /** The preview on show, with the key every try of running it uses. */
 interface Previewed {
   preview: AttachmentPrunePreview;
   key: string;
-  /** Where, for people. */
-  place: string;
 }
 
 interface StoragePruneProps {
@@ -47,15 +35,14 @@ export function StoragePrune(props: StoragePruneProps) {
   const [scopeKind, setScopeKind] = createSignal<'channel' | 'fort'>('channel');
   const [channel, setChannel] = createSignal<ChannelChoice | null>(null);
   const [fortDenied, setFortDenied] = createSignal(false);
-  const [age, setAge] = createSignal('90');
-  const [date, setDate] = createSignal('');
+  const [days, setDays] = createSignal('90');
   const [minMb, setMinMb] = createSignal('');
   const [kinds, setKinds] = createSignal<AttachmentMediaKind[]>([]);
   const [previewed, setPreviewed] = createSignal<Previewed | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
   const [done, setDone] = createSignal('');
-  const [asked, setAsked] = createSignal<Confirmation | null>(null);
+  const [understood, setUnderstood] = createSignal(false);
 
   // Counts changes of the form: the answer to an earlier one is dropped.
   let session = 0;
@@ -66,7 +53,7 @@ export function StoragePrune(props: StoragePruneProps) {
   function changed() {
     session++;
     setPreviewed(null);
-    setAsked(null);
+    setUnderstood(false);
     setBusy(false);
     setError('');
     setDone('');
@@ -84,13 +71,12 @@ export function StoragePrune(props: StoragePruneProps) {
 
   const minBytes = () => (minMb().trim() === '' ? 0 : Math.round(Number(minMb()) * MB));
   const sizeProblem = () =>
-    Number.isSafeInteger(minBytes()) && minBytes() >= 0 ? '' : 'Enter a size in MB, such as 25 or 0.5.';
+    Number.isSafeInteger(minBytes()) && minBytes() >= 0 ? '' : 'Enter a size in MB.';
+  /** Undefined for any age, null when what was typed isn't one. */
   const cutoff = (): string | undefined | null => {
-    if (!age()) return undefined;
-    if (age() !== 'date') return new Date(Date.now() - Number(age()) * DAY_MS).toISOString();
-    // Midnight where the reader is.
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(date()) ? new Date(`${date()}T00:00:00`) : null;
-    return day && !Number.isNaN(day.getTime()) ? day.toISOString() : null;
+    if (days().trim() === '') return undefined;
+    const n = Number(days());
+    return n >= 0 && n <= 36_500 ? new Date(Date.now() - n * DAY_MS).toISOString() : null;
   };
   const scope = (): AttachmentStorageScope | null => {
     if (scopeKind() === 'fort') return { kind: 'fort' };
@@ -103,7 +89,6 @@ export function StoragePrune(props: StoragePruneProps) {
     const where = scope();
     const olderThan = cutoff();
     if (!ready() || !where || olderThan === null) return;
-    const place = where.kind === 'fort' ? 'every channel and direct message you can read and clean up' : channel()!.label;
     changed();
     const mine = session;
     setBusy(true);
@@ -113,55 +98,41 @@ export function StoragePrune(props: StoragePruneProps) {
         ...(minBytes() ? { minSizeBytes: minBytes() } : {}),
         ...(kinds().length > 0 ? { mediaKinds: kinds() } : {}),
       });
-      if (mine === session) setPreviewed({ preview: next, key: newId(), place });
+      if (mine === session) setPreviewed({ preview: next, key: newId() });
     } catch (err) {
       if (mine !== session) return;
       if (where.kind === 'fort' && attachmentStorageErrorCode(err) === 'PERMISSION_DENIED') {
         setFortDenied(true);
         setScopeKind('channel');
-        setError('You may clean up single channels, but not the whole server.');
+        setError('You can only clean up single channels.');
         return;
       }
-      setError(storageFailure(err, 'The preview could not be made.'));
+      setError(storageFailure(err, 'The preview could not be loaded.'));
     } finally {
       if (mine === session) setBusy(false);
     }
   }
 
-  function ask({ preview: p, key, place }: Previewed) {
+  async function remove({ preview: p, key }: Previewed) {
     const token = p.previewToken;
-    if (!token) return;
+    if (!token || !understood() || busy()) return;
     const mine = session;
-    setAsked({
-      title: `Remove ${fileCount(p.matchingCount)}?`,
-      text:
-        `The files in ${place} are removed from their messages for good. The messages and their text stay, with ` +
-        `“[attachment removed]” where each file was. This can't be undone.`,
-      action: `Remove ${fileCount(p.matchingCount)}`,
-      run: async () => {
-        try {
-          const result = await getClient().pruneAttachments(token, key);
-          props.onRemoved();
-          if (mine !== session) return;
-          setPreviewed(null);
-          setError('');
-          setDone(
-            `Removed ${fileCount(result.removedCount)}. Storage use goes down later, once files that nothing else uses are deleted.` +
-              (p.limited ? ' More attachments match: preview again to remove the next ones.' : ''),
-          );
-        } catch (err) {
-          const code = attachmentStorageErrorCode(err);
-          if (!code) {
-            // It may have run all the same. The key makes a retry safe, so the preview stays.
-            throw new Error(`${storageFailure(err, 'No confirmation from the server.')} Trying again is safe: nothing is removed twice.`);
-          }
-          // Refused: this preview is used up, so the page says so and the dialog closes.
-          if (mine !== session) return;
-          setPreviewed(null);
-          setError(storageFailure(err, 'Nothing was removed.'));
-        }
-      },
-    });
+    setBusy(true);
+    setError('');
+    try {
+      const result = await getClient().pruneAttachments(token, key);
+      props.onRemoved();
+      if (mine !== session) return;
+      setPreviewed(null);
+      setDone(`Removed ${result.removedCount.toLocaleString()} attachments. Background cleanup will reclaim space.`);
+    } catch (err) {
+      if (mine !== session) return;
+      // Refused: this preview is used up. Without an answer it may have run, and the key makes a retry safe: it stays.
+      if (attachmentStorageErrorCode(err)) setPreviewed(null);
+      setError(storageFailure(err, 'No answer from the server. Try again.'));
+    } finally {
+      if (mine === session) setBusy(false);
+    }
   }
 
   return (
@@ -171,31 +142,29 @@ export function StoragePrune(props: StoragePruneProps) {
       </void-card-header>
       <void-card-body>
         <void-stack gap="inside">
-          <p class="sf-storage__text">
-            Removes files from messages and keeps the messages. Files that are pinned, on hold or have a public link stay.
-          </p>
-          <Show when={!fortDenied()}>
-            <void-segmented-control
+          <void-field label="Scope">
+            <void-select
               size="sm"
-              aria-label="Where to clean up"
+              aria-label="Scope"
               value={scopeKind()}
-              ref={voidEvents('void-segmented-control', {
+              ref={voidEvents('void-select', {
                 'void-change': (e) => {
                   changed();
                   setScopeKind(e.detail.value === 'fort' ? 'fort' : 'channel');
                 },
               })}
             >
-              <void-segmented-control-item value="channel">One channel</void-segmented-control-item>
-              <void-segmented-control-item value="fort">Whole server</void-segmented-control-item>
-            </void-segmented-control>
-          </Show>
-          <Show
-            when={scopeKind() === 'channel'}
-            fallback={<div class="sf-muted">Every channel and direct message that you can read and clean up.</div>}
-          >
+              <select value={scopeKind()}>
+                <option value="channel">Single channel</option>
+                <Show when={!fortDenied()}>
+                  <option value="fort">All readable channels</option>
+                </Show>
+              </select>
+            </void-select>
+          </void-field>
+          <Show when={scopeKind() === 'channel'}>
             <ChannelPicker
-              label="Channel to clean up"
+              label="Channel"
               choices={props.choices}
               value={channel()}
               onChange={(c) => {
@@ -205,45 +174,25 @@ export function StoragePrune(props: StoragePruneProps) {
             />
           </Show>
           <div class="sf-storage__fields">
-            <void-field label="Age">
-              <void-select
+            <void-field label="Older than (days)" error={cutoff() === null ? 'Enter a number of days.' : ''}>
+              <void-input
                 size="sm"
-                aria-label="Age"
-                value={age()}
-                ref={voidEvents('void-select', {
-                  'void-change': (e) => {
+                inputmode="numeric"
+                aria-label="Older than (days)"
+                value={days()}
+                ref={voidEvents('void-input', {
+                  'void-input': (e) => {
                     changed();
-                    setAge(e.detail.value);
+                    setDays(e.detail.value);
                   },
                 })}
-              >
-                <select value={age()}>
-                  <For each={AGES}>{(a) => <option value={a.value}>{a.label}</option>}</For>
-                </select>
-              </void-select>
+              />
             </void-field>
-            <Show when={age() === 'date'}>
-              <void-field label="Attached before">
-                <void-input
-                  type="date"
-                  size="sm"
-                  aria-label="Attached before"
-                  value={date()}
-                  ref={voidEvents('void-input', {
-                    'void-input': (e) => {
-                      changed();
-                      setDate(e.detail.value);
-                    },
-                  })}
-                />
-              </void-field>
-            </Show>
-            <void-field label="Smallest size (MB)" error={sizeProblem()}>
+            <void-field label="Minimum size (MB)" error={sizeProblem()}>
               <void-input
                 size="sm"
                 inputmode="decimal"
-                aria-label="Smallest size (MB)"
-                placeholder="Any size"
+                aria-label="Minimum size (MB)"
                 value={minMb()}
                 ref={voidEvents('void-input', {
                   'void-input': (e) => {
@@ -254,7 +203,21 @@ export function StoragePrune(props: StoragePruneProps) {
               />
             </void-field>
           </div>
-          <div role="group" aria-label="Kinds of files" class="sf-storage__kinds">
+          <div role="group" aria-label="File types" class="sf-storage__kinds">
+            <span class="sf-storage__text">File types</span>
+            <void-checkbox
+              size="sm"
+              checked={kinds().length === 0 || undefined}
+              disabled={kinds().length === 0 || undefined}
+              ref={voidEvents('void-checkbox', {
+                'void-change': () => {
+                  changed();
+                  setKinds([]);
+                },
+              })}
+            >
+              All types
+            </void-checkbox>
             <For each={MEDIA_KINDS}>
               {(k) => (
                 <void-checkbox
@@ -273,7 +236,6 @@ export function StoragePrune(props: StoragePruneProps) {
               )}
             </For>
           </div>
-          <div class="sf-muted">{kinds().length === 0 ? 'No kind chosen: every kind of file.' : 'Only the chosen kinds.'}</div>
           <void-button
             class="sf-settings__choice"
             size="sm"
@@ -281,7 +243,7 @@ export function StoragePrune(props: StoragePruneProps) {
             disabled={!ready() || undefined}
             ref={voidEvents('void-button', { 'void-click': () => void preview() })}
           >
-            {busy() ? 'Looking…' : 'Preview'}
+            Preview cleanup
           </void-button>
           <Problem text={error()} />
           <div role="status">
@@ -293,51 +255,57 @@ export function StoragePrune(props: StoragePruneProps) {
           </div>
           <Show when={previewed()}>
             {(p) => (
-              <div class="sf-storage__preview" role="region" aria-label="Preview">
-                <h4 class="sf-settings__section-title">
-                  {p().preview.matchingCount > 0
-                    ? `${fileCount(p().preview.matchingCount)} would be removed`
-                    : 'Nothing would be removed'}
-                </h4>
-                <ul class="sf-storage__facts">
-                  <li>{`In ${p().place}`}</li>
-                  <For each={describeFilter(p().preview.filter)}>{(line) => <li>{line}</li>}</For>
-                  <Show when={p().preview.excludedCount > 0}>
-                    <li>{`Not counted: ${fileCount(p().preview.excludedCount)} that match but stay (pinned, on hold or with a public link)`}</li>
-                  </Show>
-                  <Show when={p().preview.estimatedReclaimableBytes != null && p().preview.matchingCount > 0}>
-                    <li>{`Could free about ${formatBytes(p().preview.estimatedReclaimableBytes!)}. An estimate, not a promise`}</li>
-                  </Show>
-                  <Show when={p().preview.limited}>
-                    <li>More match than one cleanup removes: these are the oldest. Preview again afterwards.</li>
-                  </Show>
-                </ul>
+              <div class="sf-storage__preview" role="region" aria-label="Cleanup preview">
+                <h4 class="sf-settings__section-title">Cleanup preview</h4>
+                <Show
+                  when={p().preview.matchingCount > 0}
+                  fallback={<div class="sf-storage__text">No attachments match these filters.</div>}
+                >
+                  <dl class="sf-storage__facts">
+                    <dt>Attachments to remove</dt>
+                    <dd>{p().preview.matchingCount.toLocaleString()}</dd>
+                    <Show when={p().preview.estimatedReclaimableBytes != null}>
+                      <dt>Estimated reclaimable</dt>
+                      <dd>{formatBytes(p().preview.estimatedReclaimableBytes!)}</dd>
+                    </Show>
+                  </dl>
+                </Show>
+                <Show when={p().preview.excludedCount > 0}>
+                  <div class="sf-muted">{`Kept (pinned, held or shared): ${p().preview.excludedCount.toLocaleString()}`}</div>
+                </Show>
+                <Show when={p().preview.limited}>
+                  <div class="sf-muted">Only the oldest matches are included.</div>
+                </Show>
                 <Show when={p().preview.previewToken}>
-                  <void-alert color="warning">
-                    <void-alert-description>
-                      Chat history stays, with “[attachment removed]” where each file was. Storage use goes down later, not
-                      at once. Download links that were already given out can work until they expire.
-                    </void-alert-description>
-                  </void-alert>
+                  <div class="sf-storage__text">
+                    {'Messages stay in chat with an "[attachment removed]" marker. Free space updates after background cleanup.'}
+                  </div>
+                  <void-checkbox
+                    size="sm"
+                    checked={understood() || undefined}
+                    ref={voidEvents('void-checkbox', { 'void-change': (e) => setUnderstood(e.detail.checked) })}
+                  >
+                    I understand these attachments cannot be restored.
+                  </void-checkbox>
                   <div class="sf-storage__actions">
                     <void-button
                       size="sm"
                       variant="filled"
                       color="error"
-                      ref={voidEvents('void-button', { 'void-click': () => ask(p()) })}
+                      disabled={!understood() || busy() || undefined}
+                      ref={voidEvents('void-button', { 'void-click': () => void remove(p()) })}
                     >
-                      {`Remove ${fileCount(p().preview.matchingCount)}…`}
+                      Remove attachments
                     </void-button>
-                    <Show when={p().preview.expiresAt}>
-                      {(at) => <span class="sf-muted">{`This preview works until ${formatFullTimestamp(at())}.`}</span>}
-                    </Show>
+                    <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': changed })}>
+                      Cancel
+                    </void-button>
                   </div>
                 </Show>
               </div>
             )}
           </Show>
         </void-stack>
-        <ConfirmDialog asked={asked()} onClose={() => setAsked(null)} />
       </void-card-body>
     </void-card>
   );
