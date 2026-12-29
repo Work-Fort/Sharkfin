@@ -3065,53 +3065,66 @@ void-compose-input-suggestions > void-option[active] {
   font-size: var(--void-text-xs);
   color: var(--void-color-error, #ef4444);
 }
-.sf-quotas {
+/* .sf-quotas is a /quotas snapshot, .sf-meters any command's meters: the same look. */
+.sf-quotas,
+.sf-meters {
   display: flex;
   flex-direction: column;
   gap: var(--void-space-sm);
 }
-.sf-quotas__pool {
+.sf-quotas__pool,
+.sf-meters__group {
   display: flex;
   flex-direction: column;
   gap: var(--void-space-xs);
 }
-.sf-quotas__pool + .sf-quotas__pool {
+.sf-quotas__pool + .sf-quotas__pool,
+.sf-meters__group + .sf-meters__group {
   border-top: 1px solid var(--void-color-border);
   padding-top: var(--void-space-sm);
 }
 .sf-quotas__pool-head,
-.sf-quotas__window-head {
+.sf-meters__group-head,
+.sf-quotas__window-head,
+.sf-meters__meter-head {
   display: flex;
   align-items: baseline;
   gap: var(--void-space-sm);
   min-width: 0;
 }
-.sf-quotas__window-head {
+.sf-quotas__window-head,
+.sf-meters__meter-head {
   flex-wrap: wrap;
   row-gap: 0;
 }
-.sf-quotas__provider {
+.sf-quotas__provider,
+.sf-meters__title {
   font-size: var(--void-text-sm);
   font-weight: 600;
   color: var(--void-color-text);
 }
-.sf-quotas__account {
+.sf-quotas__account,
+.sf-meters__subtitle {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-secondary);
 }
-.sf-quotas__window {
+.sf-quotas__window,
+.sf-meters__meter {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.sf-quotas__label {
+.sf-quotas__label,
+.sf-meters__label {
   font-size: var(--void-text-xs);
   color: var(--void-color-text);
   min-width: 4ch;
 }
 .sf-quotas__percent,
 .sf-quotas__delta,
-.sf-quotas__resets {
+.sf-meters__detail,
+.sf-quotas__resets,
+.sf-meters__resets {
   font-size: var(--void-text-xs);
   font-family: var(--void-font-mono);
   font-variant-numeric: tabular-nums;
@@ -3119,27 +3132,45 @@ void-compose-input-suggestions > void-option[active] {
 /* On a phone the reset breaks between the time left and the local time, never inside either. */
 .sf-quotas__percent,
 .sf-quotas__delta,
-.sf-quotas__resets-part {
+.sf-quotas__resets-part,
+.sf-meters__resets-part {
   white-space: nowrap;
 }
 .sf-quotas__percent {
   color: var(--void-color-text);
 }
 .sf-quotas__delta,
-.sf-quotas__resets {
+.sf-meters__detail,
+.sf-quotas__resets,
+.sf-meters__resets {
   color: var(--void-color-text-muted);
 }
-.sf-quotas__delta--warning {
+.sf-quotas__delta--warning,
+.sf-meters__detail--warning {
   color: var(--void-color-warning);
 }
-.sf-quotas__delta--error {
+.sf-quotas__delta--error,
+.sf-meters__detail--error {
   color: var(--void-color-error);
 }
-.sf-quotas__delta--success {
+.sf-quotas__delta--success,
+.sf-meters__detail--success {
   color: var(--void-color-success);
 }
 .sf-quotas__empty {
   padding-block: var(--void-space-xs);
+}
+/* Texts a service supplies can be long: they wrap inside the card. */
+.sf-meters__group-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.sf-meters__title,
+.sf-meters__subtitle,
+.sf-meters__label,
+.sf-meters__detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sf-armory {
   display: flex;

@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Slash commands typed in the composer, and Scope's window.__WORKFORT_COMMANDS__ bridge that lists,
 // completes and runs them (#workfort#1416). Absent in standalone mode: `/` is then plain text.
-import type { CommandCardMetadata, MessageMetadata } from '@workfort/sharkfin-client';
-import { currentFort } from './entities';
+import type {
+  CommandCardMetadata,
+  MessageMetadata,
+  SlashCommandGroup,
+  SlashCommandMeter,
+  SlashCommandSummary,
+} from '@workfort/sharkfin-client';
+import { currentFort, entityTone, isSafeEntityRoute } from './entities';
+
+export type { SlashCommandGroup, SlashCommandMeter, SlashCommandSummary };
 
 /** The fort commands run in: the active one. */
 export const currentFortForCommands = currentFort;
@@ -89,6 +97,8 @@ export interface MarkdownResult {
   kind: 'markdown';
   title?: string;
   body: string;
+  /** The body as meters. Untrusted: read it with parseSummary. */
+  summary?: SlashCommandSummary;
   route?: string;
   markdown?: string;
   shareable?: boolean;
@@ -287,7 +297,7 @@ const TONE_COLORS: Record<string, VoidColor> = {
   warning: 'warning',
 };
 
-/** The badge colour for a completion's tone. */
+/** The colour for the tone of a completion or a meter. */
 export function completionColor(tone: string | undefined): VoidColor {
   return (tone && TONE_COLORS[tone]) || 'default';
 }
@@ -343,6 +353,95 @@ export function formatTimeLeft(ms: number): string {
     .filter(([n]) => n > 0)
     .map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`)
     .join(' ');
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+class InvalidSummary extends Error {}
+
+/** One line of plain text; '' when left out. */
+function summaryText(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new InvalidSummary('text is not a string');
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) throw new InvalidSummary('text has control characters');
+  }
+  return value.trim();
+}
+
+function summaryPercent(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !(value >= 0 && value <= 100)) throw new InvalidSummary('percentage is not from 0 to 100');
+  return value;
+}
+
+const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+
+function summaryTime(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const iso = typeof value === 'string' && RFC3339.test(value) ? toIsoUtc(value) : '';
+  if (!iso) throw new InvalidSummary('not a time');
+  return iso;
+}
+
+/** A path on this origin, without anything that could lead out of the service's UI it points into. */
+function summaryRoute(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isSafeEntityRoute(value) || !value.startsWith('/') || value.includes('//') || /[{}]|%(2e|2f|5c)/i.test(value)) {
+    throw new InvalidSummary('unsafe route');
+  }
+  if (value.split(/[?#]/, 1)[0].split('/').some((s) => s === '.' || s === '..')) throw new InvalidSummary('unsafe route');
+  return value;
+}
+
+function summaryList(value: unknown): Record<string, unknown>[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every(isObject)) throw new InvalidSummary('not a list of objects');
+  return value;
+}
+
+function summaryMeter(raw: Record<string, unknown>): SlashCommandMeter {
+  const meter: SlashCommandMeter = { label: summaryText(raw.label), tone: entityTone(summaryText(raw.tone)) };
+  const percent = summaryPercent(raw.percent);
+  if (percent !== undefined) meter.percent = percent;
+  const target = summaryPercent(raw.targetPercent);
+  if (target !== undefined) meter.targetPercent = target;
+  const detail = summaryText(raw.detail);
+  if (detail) meter.detail = detail;
+  const resetsAt = summaryTime(raw.resetsAt);
+  if (resetsAt) meter.resetsAt = resetsAt;
+  return meter;
+}
+
+function summaryGroup(raw: Record<string, unknown>): SlashCommandGroup {
+  const stale = raw.stale ?? false;
+  if (typeof stale !== 'boolean') throw new InvalidSummary('stale is not a boolean');
+  const group: SlashCommandGroup = { title: summaryText(raw.title), stale, meters: summaryList(raw.meters).map(summaryMeter) };
+  const subtitle = summaryText(raw.subtitle);
+  if (subtitle) group.subtitle = subtitle;
+  return group;
+}
+
+/**
+ * Reads the meters of a Markdown result, from the bridge or a shared snapshot. Undefined when there
+ * are none or any part is invalid: the Markdown body then stands alone.
+ */
+export function parseSummary(raw: unknown): SlashCommandSummary | undefined {
+  if (!isObject(raw)) return undefined;
+  try {
+    const groups = summaryList(raw.groups).map(summaryGroup);
+    if (!groups.length) return undefined;
+    const summary: SlashCommandSummary = { groups };
+    const observedAt = summaryTime(raw.observedAt);
+    if (observedAt) summary.observedAt = observedAt;
+    const route = summaryRoute(raw.route);
+    if (route) summary.route = route;
+    return summary;
+  } catch (err) {
+    if (err instanceof InvalidSummary) return undefined;
+    throw err;
+  }
 }
 
 /** Whether a result may be posted to the channel. */
@@ -438,17 +537,19 @@ export interface CommandCardEnvelope extends MessageMetadata {
 
 /** Message metadata carrying a shared command result. */
 export function buildCommandCardMetadata(command: string, result: CardResult, body: string): CommandCardEnvelope {
+  const summary = result.kind === 'markdown' ? parseSummary(result.summary) : undefined;
   const card: CommandCardMetadata = {
     version: 1,
     command,
     kind: result.kind,
-    fetched_at: result.kind === 'quotas' ? result.fetchedAt : new Date().toISOString(),
+    fetched_at: result.kind === 'quotas' ? result.fetchedAt : summary?.observedAt ?? new Date().toISOString(),
     data: result.kind === 'quotas' ? result.data : undefined,
     // A markdown card renders the result itself; the message body (title included) is for CLI/MCP readers.
     body: result.kind === 'markdown' ? result.body : body,
   };
   if (result.title) card.title = result.title;
   if (result.route) card.route = result.route;
+  if (summary) card.summary = summary;
   if (card.data === undefined) delete card.data;
   return { command_card: card };
 }
@@ -482,5 +583,7 @@ export function resultFromCard(card: CommandCardMetadata): CardResult {
       data: card.data as QuotasPoolsResponse,
     };
   }
-  return { ok: true, kind: 'markdown', title: card.title, body: card.body ?? '', route: card.route };
+  const result: MarkdownResult = { ok: true, kind: 'markdown', title: card.title, body: card.body ?? '', route: card.route };
+  if (card.summary) result.summary = card.summary;
+  return result;
 }
