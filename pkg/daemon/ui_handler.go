@@ -62,6 +62,7 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 		Name:             "sharkfin",
 		Label:            "Chat",
 		Route:            "/chat",
+		Icon:             "message-circle",
 		WsPaths:          []string{"/ws", "/presence"},
 		NotificationPath: proto.String("/notifications/subscribe"),
 		NotificationSounds: map[string]string{
