@@ -55,6 +55,14 @@ export function expectSameBoxes(actual: RowBox[], rest: RowBox[], context: strin
   });
 }
 
+/** Where the element's text starts, whatever its padding. */
+export const textX = (el: Locator) =>
+  el.evaluate((n) => {
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    return range.getBoundingClientRect().x;
+  });
+
 /** Moves the pointer off the sidebar and waits a frame so :hover styles clear. */
 export async function rest(page: Page) {
   await page.mouse.move(0, 0);
@@ -125,18 +133,10 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
   for (const y of unstarred) expect(y).toBeGreaterThanOrEqual(listBox.y - 0.5);
 
   // The heading text starts where the rows' "#" does.
-  const headX = await heading.evaluate((h) => {
-    const range = document.createRange();
-    range.selectNodeContents(h);
-    return range.getBoundingClientRect().x;
-  });
+  const headX = await textX(heading);
   const hashX = (await starredRow.locator('.sf-channel__hash').boundingBox())!.x;
   expect(Math.abs(headX - hashX), 'heading inset matches the rows').toBeLessThan(1.5);
-  const channelHeadX = await channelHeading.evaluate((h) => {
-    const range = document.createRange();
-    range.selectNodeContents(h);
-    return range.getBoundingClientRect().x;
-  });
+  const channelHeadX = await textX(channelHeading);
   expect(Math.abs(channelHeadX - headX), 'Channels heading inset matches Starred channels').toBeLessThan(0.5);
 
   // The sidebar container (Scope's aside or the standalone nav) and the panel.
@@ -152,13 +152,17 @@ export async function checkStarredSection(sidebar: Locator, starChannel: string)
  * before and after the test: a timed-out attempt loses its page before it can unstar by clicking,
  * and the star would fail every retry.
  */
-export async function unstarChannel(daemonAddr: string, token: string, channel: string) {
+export const unstarChannel = (daemonAddr: string, token: string, channel: string) =>
+  setStarred(daemonAddr, token, channel, false);
+
+/** Stars or unstars `channel` for the token's user over REST. */
+export async function setStarred(daemonAddr: string, token: string, channel: string, starred: boolean) {
   const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/star`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ starred: false }),
+    body: JSON.stringify({ starred }),
   });
-  expect(res.ok, `unstar ${channel}: HTTP ${res.status}`).toBe(true);
+  expect(res.ok, `${starred ? 'star' : 'unstar'} ${channel}: HTTP ${res.status}`).toBe(true);
 }
 
 /**

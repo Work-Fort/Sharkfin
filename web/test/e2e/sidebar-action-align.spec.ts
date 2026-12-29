@@ -1,0 +1,95 @@
+// "+ New channel" and "+ New DM" start where the list below them does, with even room above and below (#scope#3951).
+//
+// `ALIGN_SHOTS=<dir>` saves review screenshots, dark and light.
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'fs';
+import { join } from 'path';
+import { getConfig, openScopeHost } from './scope-host';
+import { rest, setStarred, textX } from './sidebar-metrics';
+
+const SHOTS = process.env.ALIGN_SHOTS;
+
+test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+
+const star = (starred: boolean) => setStarred(getConfig().daemonAddr, getConfig().adminToken, 'random', starred);
+test.beforeEach(() => star(true));
+test.afterEach(() => star(false));
+
+const mounts: Record<string, (page: Page) => Promise<unknown>> = {
+  standalone: async (page) => {
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+  },
+  Scope: (page) => openScopeHost(page, { token: getConfig().adminToken }),
+  // The list and button styles come from the host's Voidable there.
+  'Scope v0.81.1': (page) => openScopeHost(page, { token: getConfig().adminToken, quietGhostVoidable: true }),
+};
+
+const shown = (scope: Page | Locator, selector: string) => scope.locator(selector).filter({ visible: true });
+const box = async (el: Locator) => (await el.boundingBox())!;
+
+async function shoot(page: Page, sidebar: Locator, file: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  for (const theme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+    // Past the color transitions.
+    await page.waitForTimeout(400);
+    await sidebar.screenshot({ path: join(SHOTS, `${test.info().project.name}-${file}-${theme}.png`.replaceAll(' ', '-')) });
+  }
+}
+
+/** The button fills the panel's width, so its highlight and click target do too. */
+async function expectFullWidth(button: Locator) {
+  const panel = await box(button.locator('xpath=ancestor::*[contains(@class, "sf-sidebar__panel")]'));
+  const own = await box(button);
+  expect(Math.abs(own.x - panel.x), 'button starts at the panel edge').toBeLessThanOrEqual(0.5);
+  expect(Math.abs(own.width - panel.width), 'button is as wide as the panel').toBeLessThanOrEqual(0.5);
+}
+
+for (const [where, open] of Object.entries(mounts)) {
+  test(`the sidebar's "+ New" buttons line up with their lists, ${where}`, async ({ page }) => {
+    await open(page);
+    const sidebar = shown(page, '.sf-sidebar');
+
+    const newChannel = shown(sidebar, '.sf-sidebar__new-btn[aria-label="New channel"]');
+    const starred = shown(sidebar, '[data-section="starred"]');
+    await expect(newChannel).toBeVisible();
+    await expect(starred).toBeVisible();
+    const labelX = await textX(newChannel);
+    const columns = {
+      'Starred channels heading': await textX(starred.locator('h3')),
+      'starred row #': (await box(starred.locator('.sf-channel__hash').first())).x,
+      'Channels heading': await textX(shown(sidebar, '[data-section="channels"] h3')),
+      'channel row #': (await box(shown(sidebar, '[data-channel="lounge"] .sf-channel__hash'))).x,
+    };
+    for (const [name, x] of Object.entries(columns)) {
+      expect.soft(Math.abs(labelX - x), `+ New channel at ${labelX}, ${name} at ${x}`).toBeLessThanOrEqual(1);
+    }
+    await expectFullWidth(newChannel);
+
+    const tabs = await box(shown(sidebar, 'void-tabs-list'));
+    const button = await box(newChannel);
+    const heading = await box(starred.locator('h3'));
+    const above = button.y - (tabs.y + tabs.height);
+    const below = heading.y - (button.y + button.height);
+    expect.soft(Math.abs(above - below), `room above (${above}px) and below (${below}px)`).toBeLessThanOrEqual(1);
+    expect.soft(below, 'room above the heading').toBeGreaterThanOrEqual(6);
+
+    await rest(page);
+    await shoot(page, sidebar, `${where}-channels`);
+    await newChannel.hover();
+    await shoot(page, sidebar, `${where}-channels-hover`);
+
+    await sidebar.getByRole('tab', { name: 'DMs' }).click();
+    const newDm = shown(sidebar, '.sf-sidebar__new-btn[aria-label="New DM"]');
+    await expect(newDm).toBeVisible();
+    const dmX = await textX(newDm);
+    const avatarX = (await box(shown(sidebar, '.sf-dm__avatar').first())).x;
+    expect.soft(Math.abs(dmX - avatarX), `+ New DM at ${dmX}, avatars at ${avatarX}`).toBeLessThanOrEqual(1);
+    await expectFullWidth(newDm);
+    await rest(page);
+    await shoot(page, sidebar, `${where}-dms`);
+  });
+}
