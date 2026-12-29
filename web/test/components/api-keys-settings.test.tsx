@@ -9,7 +9,9 @@ vi.mock('../../src/client', () => ({ getClient: () => client, getApiBaseUrl: () 
 import { ApiKeysSettings } from '../../src/components/api-keys-settings';
 
 const DAY = 24 * 3600 * 1000;
-const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+// Set once per test, so a clock tick between two keys can't change their order.
+let baseNow: number;
+const at = (days: number) => new Date(baseNow + days * DAY).toISOString();
 const key = (id: string, more: Partial<ApiKey> = {}): ApiKey => ({
   id,
   name: `${id} key`,
@@ -44,9 +46,10 @@ const secret = (el: Element) => el.querySelector('void-input[name="api_key_secre
 const secretText = (el: Element) => secret(el)?.getAttribute('value') ?? secret(el)?.value;
 
 beforeEach(() => {
+  baseNow = Date.now();
   keys = [
-    key('old', { revokedAt: at(-1), expiresAt: at(-2) }),
-    key('late', { expiresAt: at(-3) }),
+    key('old', { createdAt: at(-10), revokedAt: at(-1), expiresAt: at(-2) }),
+    key('late', { createdAt: at(-11), expiresAt: at(-3) }),
     key('ci', { lastUsedAt: at(-1) }),
     key('new', { createdAt: at(-5), expiresAt: at(30) }),
   ];
