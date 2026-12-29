@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { render } from '@solidjs/web';
-import { ChannelHeader } from '../../src/components/channel-header';
+import { ChannelHeader, NARROW_WIDTH } from '../../src/components/channel-header';
 import { wideWindow } from '../helpers';
 
 function renderInto(component: () => any) {
@@ -22,6 +22,14 @@ describe('ChannelHeader', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('.sf-main__channel-hash')?.textContent).toBe('#');
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('general');
+  });
+
+  it('has the whole name in a tooltip, for when it is cut off', () => {
+    const title = (over: object) =>
+      renderInto(() => <ChannelHeader name="ops" {...over} />).querySelector('.sf-main__channel-name')?.getAttribute('title');
+    expect(title({})).toBe('#ops');
+    expect(title({ displayName: 'Operations' })).toBe('Operations (#ops)');
+    expect(title({ name: 'dm_alice_bob', displayName: 'bob', isDM: true })).toBe('bob');
   });
 
   it('renders topic when provided', () => {
@@ -344,9 +352,11 @@ describe('ChannelHeader', () => {
 
   describe('in a narrow window', () => {
     const original = window.matchMedia;
+    let width = NARROW_WIDTH;
     beforeEach(() => {
+      width = NARROW_WIDTH;
       window.matchMedia = ((q: string) => ({
-        matches: q.includes('max-width: 1100px'),
+        matches: width <= Number(/max-width: (\d+)px/.exec(q)?.[1]),
         media: q,
         addEventListener: () => {},
         removeEventListener: () => {},
@@ -369,6 +379,16 @@ describe('ChannelHeader', () => {
       return el.querySelector('void-menu')!;
     };
     const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-menu-item')).map((i) => i.textContent?.trim());
+
+    it('folds the actions up to the breakpoint, and not above it', () => {
+      const buttons = () =>
+        Array.from(
+          renderInto(() => <ChannelHeader name="ops" can={() => true} onRename={() => {}} />).querySelectorAll('void-button'),
+        ).map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
+      expect(buttons()).toEqual(['Channel actions']);
+      width = NARROW_WIDTH + 1;
+      expect(buttons()).toEqual(['Rename']);
+    });
 
     it('moves the allowed actions into one menu', () => {
       const on = handlers();

@@ -37,8 +37,9 @@ interface ChannelHeaderProps {
   can?: (permission: string) => boolean;
 }
 
-/** Below this window width, an administrator's actions don't fit beside the sidebar and the name. */
-const NARROW = '(max-width: 1100px)';
+/** Up to this window width, an administrator's actions leave too little room for the name beside the sidebar. */
+export const NARROW_WIDTH = 1240;
+const NARROW = `(max-width: ${NARROW_WIDTH}px)`;
 
 export function ChannelHeader(props: ChannelHeaderProps) {
   const canInvite = createMemo(
@@ -129,7 +130,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
               <span class="sf-main__channel-hash">#</span>
               <span
                 class="sf-main__channel-name"
-                title={titleLabel() === props.name ? undefined : `#${props.name}`}
+                title={titleLabel() === props.name ? `#${props.name}` : `${titleLabel()} (#${props.name})`}
               >
                 {titleLabel()}
               </span>
@@ -145,7 +146,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             initials={initialsFor(titleLabel())}
             alt={titleLabel()}
           />
-          <span class="sf-main__channel-name">{titleLabel()}</span>
+          <span class="sf-main__channel-name" title={titleLabel()}>{titleLabel()}</span>
           <Show when={props.presenceStatus}>
             {(status) => <void-status-dot status={status()} />}
           </Show>

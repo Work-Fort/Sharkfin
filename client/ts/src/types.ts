@@ -920,6 +920,36 @@ export interface Handle {
   createdBy?: string;
 }
 
+/** An API key. The key itself is only in CreatedApiKey. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  /** The user the key signs in as. */
+  principal: string;
+  /** The start of the key, to recognize it by. */
+  keyPrefix: string;
+  /** Policy groups the key has on top of its user's own rights. */
+  scopes: string[] | null;
+  createdAt: string;
+  /** Absent when the key does not expire. */
+  expiresAt?: string;
+  revokedAt?: string;
+  /** Absent when the key was never used. */
+  lastUsedAt?: string;
+}
+
+/** A new API key, with the secret that the server gives only this once. */
+export interface CreatedApiKey extends ApiKey {
+  key: string;
+}
+
+export interface CreateApiKeyOptions {
+  name: string;
+  principal: string;
+  scopes: string[];
+  expiresAt?: Date;
+}
+
 /** Result of claiming or releasing a handle. */
 export interface HandleChange {
   slug: string;
