@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import '@voidable/ui';
@@ -9,6 +9,9 @@ import { attachmentSummary, sameAttachments, withAttachmentUrls } from '../../sr
 import { UploadTray } from '../../src/components/upload-tray';
 import type { UploadItem } from '../../src/stores/uploads';
 import { flushPromises } from '../helpers';
+
+const modelPoster = vi.hoisted(() => vi.fn<(file: Blob, filename: string, signal: AbortSignal) => Promise<Blob | null>>());
+vi.mock('../../src/lib/model-poster', () => ({ modelPoster }));
 
 const disposers: Array<() => void> = [];
 afterEach(() => {
@@ -123,6 +126,33 @@ describe('3D models', () => {
   const model = (over: Partial<Attachment> = {}) =>
     image({ id: 'm1', filename: 'part.stl', contentType: 'model/stl', inline: false, width: undefined, height: undefined, ...over });
 
+  const observers: Array<{ options?: IntersectionObserverInit; see: (near: boolean) => void }> = [];
+  const fetchFile = vi.fn<typeof fetch>();
+  let made = 0;
+  let revoked: string[] = [];
+  beforeEach(() => {
+    observers.length = 0;
+    made = 0;
+    revoked = [];
+    modelPoster.mockReset().mockImplementation(async () => new Blob(['still']));
+    fetchFile.mockReset().mockImplementation(async () => new Response(new ArrayBuffer(8)));
+    vi.stubGlobal('fetch', fetchFile);
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: (entries: object[]) => void, options?: IntersectionObserverInit) {
+          observers.push({ options, see: (isIntersecting) => cb([{ isIntersecting }]) });
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    URL.createObjectURL = () => `blob:${++made}`;
+    URL.revokeObjectURL = (url) => void revoked.push(url);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
   it('shows the picture stored beside the file, and no 3D view', async () => {
     const { el, refreshLink } = setup([model()]);
     await flushPromises();
@@ -134,11 +164,81 @@ describe('3D models', () => {
     expect(el.querySelector('.sf-model__format')!.textContent).toBe('STL');
     expect(document.querySelector('void-model-viewer')).toBeNull();
 
-    // Without a picture, the card with the format.
-    img.dispatchEvent(new Event('error'));
-    flush();
-    expect(el.querySelector('.sf-model__poster')).toBeNull();
-    expect(el.querySelector('.sf-model__icon')).not.toBeNull();
+    // The file itself is left alone.
+    expect(fetchFile).not.toHaveBeenCalled();
+    expect(modelPoster).not.toHaveBeenCalled();
+  });
+
+  describe('without a picture on the server', () => {
+    const icon = (el: Element) => el.querySelector('.sf-model__icon');
+    const src = (el: Element) => el.querySelector('.sf-model__poster')?.getAttribute('src');
+    async function noStored(el: Element) {
+      await vi.waitFor(() => expect(src(el)).toMatch(/\/poster/));
+      el.querySelector('.sf-model__poster')!.dispatchEvent(new Event('error'));
+      flush();
+    }
+
+    it('draws one once the card comes near, keeps it for the next time, and lets go of its URL', async () => {
+      let done!: (b: Blob) => void;
+      modelPoster.mockImplementationOnce(() => new Promise((r) => (done = r)));
+      const first = setup([model({ id: 'near' })]);
+      await noStored(first.el);
+      expect(observers).toHaveLength(1);
+      expect(observers[0]!.options).toMatchObject({ rootMargin: '200px' });
+      observers[0]!.see(false);
+      await flushPromises();
+      expect(fetchFile).not.toHaveBeenCalled();
+      expect(icon(first.el)).toBeNull();
+
+      observers[0]!.see(true);
+      flush();
+      expect(first.el.querySelector('.sf-model__preview void-spinner')!.getAttribute('label')).toBe('Loading part.stl');
+      expect(icon(first.el)).toBeNull();
+      await vi.waitFor(() => expect(modelPoster).toHaveBeenCalledTimes(1));
+      expect(modelPoster.mock.calls[0]![1]).toBe('part.stl');
+      done(new Blob(['still']));
+      await vi.waitFor(() => expect(src(first.el)).toBe('blob:1'));
+      expect(first.el.querySelector('void-spinner')).toBeNull();
+
+      disposers.pop()!();
+      expect(revoked).toEqual(['blob:1']);
+      const second = setup([model({ id: 'near' })]);
+      await noStored(second.el);
+      observers[1]!.see(true);
+      await vi.waitFor(() => expect(src(second.el)).toBe('blob:2'));
+      expect(fetchFile).toHaveBeenCalledTimes(1);
+      expect(modelPoster).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws one when there is no link to the stored one, or no IntersectionObserver', async () => {
+      vi.stubGlobal('IntersectionObserver', undefined);
+      const { el } = setup([model({ id: 'nolink' })], vi.fn<RefreshLink>(async () => null));
+      await vi.waitFor(() => expect(src(el)).toBe('blob:1'));
+      expect(fetchFile).toHaveBeenCalledWith('http://h/media/a1?n=0', expect.anything());
+    });
+
+    it.each([
+      ['it cannot be drawn', () => modelPoster.mockResolvedValue(null)],
+      ['the file cannot be fetched', () => fetchFile.mockRejectedValue(new Error('offline'))],
+    ])('shows the icon when %s', async (_, given) => {
+      given();
+      const { el } = setup([model({ id: 'bad' })]);
+      await noStored(el);
+      observers[0]!.see(true);
+      await vi.waitFor(() => expect(icon(el)).not.toBeNull());
+      expect(el.querySelector('.sf-model__preview void-spinner, .sf-model__poster')).toBeNull();
+    });
+
+    it('stops when the card goes away', async () => {
+      modelPoster.mockImplementation(() => new Promise(() => {}));
+      const { el } = setup([model({ id: 'left' })]);
+      await noStored(el);
+      observers[0]!.see(true);
+      await vi.waitFor(() => expect(modelPoster).toHaveBeenCalledTimes(1));
+      disposers.pop()!();
+      expect(modelPoster.mock.calls[0]![2].aborted).toBe(true);
+      expect(made).toBe(0);
+    });
   });
 
   it('gets a new link for a picture that comes into view after its link has expired', async () => {
@@ -153,6 +253,12 @@ describe('3D models', () => {
     await flushPromises();
     flush();
     expect(src()).toBe('http://h/media/m1/poster?n=2');
+    expect(observers).toHaveLength(0);
+    // Once: after that it is drawn from the file.
+    el.querySelector('.sf-model__poster')!.dispatchEvent(new Event('error'));
+    flush();
+    expect(src()).toBeUndefined();
+    expect(observers).toHaveLength(1);
   });
 
   it('has Download in its options menu, and no buttons beside it', () => {
