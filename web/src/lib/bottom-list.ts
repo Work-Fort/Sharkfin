@@ -23,6 +23,8 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   // The rows in view and how far below the top of the list they are. More than one, as any of them may go.
   let places: { row: HTMLElement; top: number }[] = [];
   let size = '';
+  // Where settle left the list, until the reader scrolls.
+  let settledAt: number | undefined;
 
   const currentSize = () => `${scroller.scrollHeight}/${scroller.clientHeight}/${scroller.clientWidth}`;
   const topOf = (row: HTMLElement) => row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -56,12 +58,17 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
       if (!place || Math.abs(topOf(place.row) - place.top) > 1) remember();
     }
     size = currentSize();
+    settledAt = scroller.scrollTop;
     loadNearTop();
   }
 
   function onScroll(): void {
     // The browser moved the list as it changed size; the observer puts it back.
     if (size !== currentSize()) return;
+    // Its own correction is not a new place: WebKit scrolls to whole pixels only, so that taking the rounded place in
+    // each frame of a card's way out would add up.
+    if (scroller.scrollTop === settledAt) return;
+    settledAt = undefined;
     remember();
     loadNearTop();
   }
