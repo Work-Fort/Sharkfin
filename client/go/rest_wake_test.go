@@ -2,11 +2,14 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +60,56 @@ func TestStreamWakeEvents(t *testing.T) {
 	}
 	if got[1].Target != "anvil-lead" || got[1].ResolvedHandle != "anvil" || got[1].Body != big {
 		t.Errorf("event 1 = target %q handle %q body len %d", got[1].Target, got[1].ResolvedHandle, len(got[1].Body))
+	}
+}
+
+// Proto's contract vectors, in the copy that the TypeScript client's tests use.
+func TestStreamWakeEventsContractFrames(t *testing.T) {
+	raw, err := os.ReadFile("../ts/test/fixtures/sharkfin_channel_wake_v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors struct {
+		Frames []struct {
+			ID       string          `json:"id"`
+			Event    string          `json:"event"`
+			Data     json.RawMessage `json:"data"`
+			Accepted bool            `json:"accepted"`
+		} `json:"frames"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	if len(vectors.Frames) < 30 {
+		t.Fatalf("only %d frames", len(vectors.Frames))
+	}
+	for _, f := range vectors.Frames {
+		t.Run(f.ID, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				var data bytes.Buffer
+				_ = json.Compact(&data, f.Data)
+				fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, data.Bytes())
+				// A bad frame must not end the stream either.
+				fmt.Fprint(w, "event: offline_mention\ndata: {\"event\":\"offline_mention\",\"target\":\"after\"}\n\n")
+			}))
+			defer srv.Close()
+			var got []WakeEvent
+			err := NewRESTClient(srv.URL).StreamWakeEvents(context.Background(), func(ev WakeEvent) error {
+				got = append(got, ev)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if f.Accepted {
+				want = 2
+			}
+			if len(got) != want || got[len(got)-1].Target != "after" {
+				t.Errorf("got %+v, want accepted = %v", got, f.Accepted)
+			}
+		})
 	}
 }
 

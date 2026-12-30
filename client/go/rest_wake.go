@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +23,29 @@ const (
 	// wake the offline target, without mentioning it. The event has no Body.
 	WakeEventOfflineChannelMessage = "offline_channel_message"
 )
+
+// UnmarshalJSON reads seq and message_id as numbers or, as protobuf's JSON has
+// them, as strings. One that is neither becomes 0.
+func (ev *WakeEvent) UnmarshalJSON(raw []byte) error {
+	type plain WakeEvent
+	in := struct {
+		*plain
+		Seq       json.RawMessage `json:"seq"`
+		MessageID json.RawMessage `json:"message_id"`
+	}{plain: (*plain)(ev)}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	integer := func(v json.RawMessage) int64 {
+		n, err := strconv.ParseInt(strings.Trim(string(v), `"`), 10, 64)
+		if err != nil {
+			return 0
+		}
+		return n
+	}
+	ev.Seq, ev.MessageID = integer(in.Seq), integer(in.MessageID)
+	return nil
+}
 
 // valid reports whether ev may be acted on: its name is the one of the SSE frame
 // and, for offline_channel_message, it has exactly what such an event must have.

@@ -120,6 +120,9 @@ func loadChannelWakeVectors(t *testing.T) *cwVectors {
 	require.NoError(t, err)
 	raw, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(dir)), "contract-tests", "sharkfin_channel_wake_v1.json"))
 	require.NoError(t, err)
+	copied, err := os.ReadFile("../../client/ts/test/fixtures/sharkfin_channel_wake_v1.json")
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(raw, copied), "copy the vectors of the Proto version in go.mod to client/ts/test/fixtures")
 	v := &cwVectors{}
 	require.NoError(t, json.Unmarshal(raw, v))
 	require.NotEmpty(t, v.Posts)
