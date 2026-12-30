@@ -202,4 +202,100 @@ describe('createUserStore', () => {
     dispose();
     expect(client.off).toHaveBeenCalledWith('user.updated', expect.any(Function));
   });
+
+  describe('UserStoreRefreshesOnUnknownUserPresence', () => {
+    const alice: User = { username: 'alice', online: true, type: 'user' };
+    const agent = (username: string): User => ({ username, online: true, type: 'agent' });
+
+    async function setup() {
+      const client = createMockClient();
+      client.users.mockResolvedValue([alice]);
+      let store!: ReturnType<typeof createUserStore>;
+      let dispose!: () => void;
+      createRoot((d) => {
+        dispose = d;
+        store = createUserStore(client);
+      });
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(1);
+      return { client, dispose, names: () => store.users().map((u) => u.username), refresh: () => store.refresh() };
+    }
+
+    /** Makes client.users() wait; each call to the result answers the oldest waiting request. */
+    function holdRequests(client: ReturnType<typeof createMockClient>) {
+      const waiting: ((list: User[]) => void)[] = [];
+      client.users.mockImplementation(() => new Promise<User[]>((resolve) => waiting.push(resolve)));
+      return async (list: User[]) => {
+        waiting.shift()!(list);
+        await flushPromises();
+      };
+    }
+
+    it('does not ask again for known users or events without a name', async () => {
+      const { client } = await setup();
+      client._emit('presence', { username: 'alice', status: 'offline' });
+      client._emit('presence', { username: 'alice', status: 'online', state: 'idle' });
+      client._emit('user.updated', { username: 'alice', metadata: { model: 'm' } });
+      client._emit('presence', { username: '', status: 'online' });
+      client._emit('user.updated', { username: '', metadata: null });
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['presence', { username: 'newbie', status: 'online' }],
+      ['user.updated', { username: 'newbie', metadata: { model: 'm' } }],
+    ])('adds an unknown user on %s', async (event, payload) => {
+      const { client, names } = await setup();
+      client.users.mockResolvedValue([alice, agent('newbie')]);
+      client._emit(event, payload);
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(2);
+      expect(names()).toEqual(['alice', 'newbie']);
+
+      client._emit(event, payload);
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends one request at a time and one more for everything that came during it', async () => {
+      const { client, names } = await setup();
+      const answer = holdRequests(client);
+      for (let i = 0; i < 10; i++) {
+        client._emit('presence', { username: `agent-${i}`, status: 'online' });
+        client._emit('user.updated', { username: `agent-${i}`, metadata: { model: 'm' } });
+      }
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(2);
+
+      await answer([alice, agent('agent-0')]);
+      expect(client.users).toHaveBeenCalledTimes(3);
+
+      const all = Array.from({ length: 10 }, (_, i) => `agent-${i}`);
+      await answer([alice, ...all.map(agent)]);
+      expect(client.users).toHaveBeenCalledTimes(3);
+      expect(names()).toEqual(['alice', ...all]);
+    });
+
+    it('still asks again when the request in flight fails', async () => {
+      const { client, names, refresh } = await setup();
+      client.users.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([alice, agent('newbie')]);
+      refresh();
+      client._emit('presence', { username: 'newbie', status: 'online' });
+      await flushPromises();
+      await flushPromises();
+      expect(client.users).toHaveBeenCalledTimes(3);
+      expect(names()).toEqual(['alice', 'newbie']);
+    });
+
+    it('stops asking once disposed', async () => {
+      const { client, dispose } = await setup();
+      const answer = holdRequests(client);
+      client._emit('presence', { username: 'a', status: 'online' });
+      client._emit('presence', { username: 'b', status: 'online' });
+      dispose();
+      await answer([alice]);
+      expect(client.users).toHaveBeenCalledTimes(2);
+    });
+  });
 });
