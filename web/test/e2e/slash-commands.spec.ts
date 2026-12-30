@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { routeUntilClosed } from './route';
 
 interface Config {
   daemonAddr: string;
@@ -339,7 +340,7 @@ for (const theme of ['dark', 'light']) {
   test(`/armory shows an Equip your Fort card only you see (${theme})`, async ({ page }) => {
     await installBridge(page);
     // A same-origin icon that loads, so the first row shows a real image.
-    await page.route('**/ui/armory-icons/flow.svg', (route) =>
+    await routeUntilClosed(page, '**/ui/armory-icons/flow.svg', (route) =>
       route.fulfill({
         contentType: 'image/svg+xml',
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0ea5e9"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>',

@@ -1,6 +1,7 @@
 // How large files are in messages: never wider than the message pane, and images by the reader's own setting.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, imageLoaded, png, post, request, type TestFile } from './files';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const SIZES = {
@@ -209,7 +210,7 @@ test('follows the sidebar as it is dragged wider', async ({ page }) => {
 test('reserves the space before an image has loaded, at every size', async ({ page }) => {
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
-  await page.route(/\/media\/(?!config)/, async (route) => {
+  await routeUntilClosed(page, /\/media\/(?!config)/, async (route) => {
     await held;
     await route.continue();
   });

@@ -5,6 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.STATS_SHOTS;
@@ -35,7 +36,7 @@ function busyStats(days: number) {
 }
 
 async function serveStats(page: Page) {
-  await page.route('**/api/v1/stats/messages**', (route) =>
+  await routeUntilClosed(page, '**/api/v1/stats/messages**', (route) =>
     route.fulfill({ json: busyStats(Number(new URL(route.request().url()).searchParams.get('days') ?? 30)) }),
   );
 }

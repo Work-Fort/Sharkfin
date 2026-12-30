@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
+import { routeUntilClosed } from './route';
 import { getConfig, WEB_ROOT } from './scope-host';
 import { findFreePort } from './setup';
 
@@ -176,7 +177,7 @@ test.describe('policy activation', () => {
   test('stays usable on a phone with 1,000 affected identities, and asks again for a new report', async ({ page }) => {
     let sha = 'a'.repeat(64);
     const people = Array.from({ length: 1000 }, (_, i) => ({ username: `agent-${i}`, type: 'agent', role: 'admin' }));
-    await page.route('**/api/v1/admin/policy/activation', (route) => {
+    await routeUntilClosed(page, '**/api/v1/admin/policy/activation', (route) => {
       if (route.request().method() === 'POST') {
         sha = 'b'.repeat(64);
         return route.fulfill({ status: 409, body: 'the report has changed since: review it again\n' });

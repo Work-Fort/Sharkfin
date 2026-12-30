@@ -4,6 +4,7 @@
 // Completing names in the message box has its own spec (mention-completion.spec.ts).
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 import { chimes, installChimeCounter } from './chime-counter';
 
@@ -333,7 +334,7 @@ for (const [where, mount] of Object.entries(mounts)) {
     test('web links open in a new tab, and a copied message link pastes short', async ({ page, context }) => {
       const text = `notes at https://example.com/everyday-${stamp} today`;
       const seq = await post(A, text);
-      await context.route('https://example.com/**', (route) =>
+      await routeUntilClosed(context, 'https://example.com/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }),
       );
       await open(page);

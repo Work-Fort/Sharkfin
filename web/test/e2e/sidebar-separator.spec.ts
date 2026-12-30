@@ -5,6 +5,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { archiveChannel, channelWith } from './image-viewer';
+import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
 
 /** Set to a directory to save a picture of the sidebar with a hovered row, in both color schemes. */
@@ -33,7 +34,7 @@ const COARSE = /\(\s*any-pointer\s*:\s*coarse\s*\)/g;
 async function open(page: Page, coarse: boolean): Promise<void> {
   let rewritten = 0;
   if (coarse) {
-    await page.route('**/*.css*', async (route) => {
+    await routeUntilClosed(page, '**/*.css*', async (route) => {
       const response = await route.fetch();
       const css = await response.text();
       rewritten += css.match(COARSE)?.length ?? 0;

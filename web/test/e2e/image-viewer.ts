@@ -2,6 +2,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import WebSocket from 'ws';
+import { routeUntilClosed } from './route';
 
 export interface ViewerFile {
   name: string;
@@ -117,7 +118,7 @@ export async function expireFirstDownloadLinks(page: Page): Promise<void> {
       ws.send(JSON.stringify(msg));
     });
   });
-  await page.route(/[?&]expired=1/, (route) => route.fulfill({ status: 403, body: 'expired' }));
+  await routeUntilClosed(page, /[?&]expired=1/, (route) => route.fulfill({ status: 403, body: 'expired' }));
 }
 
 /** The download link of the viewer: one that saves the file, and not the first, expired one. */
