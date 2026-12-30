@@ -32,6 +32,7 @@ interface ChannelHeaderProps {
   onMove?: () => void;
   onChangeVisibility?: () => void;
   onChangeDefault?: () => void;
+  onWakeAgents?: () => void;
   onArchive?: () => void;
   onUnarchive?: () => void;
   can?: (permission: string) => boolean;
@@ -70,6 +71,9 @@ export function ChannelHeader(props: ChannelHeaderProps) {
       !!props.onChangeDefault &&
       Boolean(props.can?.('set_default_channel')),
   );
+  const canWakeAgents = createMemo(
+    () => !props.archived && !props.isDM && !!props.onWakeAgents && Boolean(props.can?.('manage_roles')),
+  );
   const canArchive = createMemo(
     () =>
       !props.archived &&
@@ -97,6 +101,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
     ...(canMove() ? [{ value: 'move', label: 'Move' }] : []),
     ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
     ...(canChangeDefault() ? [{ value: 'default', label: props.isDefault ? 'Remove default' : 'Make default' }] : []),
+    ...(canWakeAgents() ? [{ value: 'wake', label: 'Wake agents' }] : []),
     ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
     ...(canUnarchive() ? [{ value: 'unarchive', label: 'Unarchive' }] : []),
     ...(canInvite() ? [{ value: 'invite', label: 'Invite' }] : []),
@@ -113,6 +118,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
     else if (action === 'move') props.onMove?.();
     else if (action === 'visibility') props.onChangeVisibility?.();
     else if (action === 'default') props.onChangeDefault?.();
+    else if (action === 'wake') props.onWakeAgents?.();
     else if (action === 'archive') props.onArchive?.();
     else if (action === 'unarchive') props.onUnarchive?.();
     else if (action === 'invite') props.onInvite?.();
@@ -199,6 +205,11 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <Show when={canChangeDefault()}>
               <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
                 {props.isDefault ? 'Remove default' : 'Make default'}
+              </void-button>
+            </Show>
+            <Show when={canWakeAgents()}>
+              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onWakeAgents?.() })}>
+                Wake agents
               </void-button>
             </Show>
             <Show when={canArchive()}>

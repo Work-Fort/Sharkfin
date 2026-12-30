@@ -552,9 +552,10 @@ type GetAttachmentOpts struct {
 	Proxy       bool
 }
 
-// WakeEvent is an offline_mention event from GET /api/v1/wake/events: a wake
+// WakeEvent is an event from GET /api/v1/wake/events. offline_mention: a wake
 // caller mentioned Target directly (or wrote to it in a DM) while it was
-// offline. ResolvedHandle is set when the mention was of an exclusive role
+// offline. offline_channel_message: a person posted in a channel whose posts wake
+// Target, which was offline; it has no Body. ResolvedHandle is set when the mention was of an exclusive role
 // handle that Target holds.
 type WakeEvent struct {
 	Event          string `json:"event"`

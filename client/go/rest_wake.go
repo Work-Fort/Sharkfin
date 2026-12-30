@@ -14,12 +14,31 @@ import (
 // maxWakeEventBytes bounds one SSE line (message bodies can be long).
 const maxWakeEventBytes = 4 << 20
 
-// WakeEventOfflineMention is the SSE event name of offline_mention events.
-const WakeEventOfflineMention = "offline_mention"
+// The SSE event names of the wake stream.
+const (
+	// WakeEventOfflineMention: someone mentioned the offline target directly.
+	WakeEventOfflineMention = "offline_mention"
+	// WakeEventOfflineChannelMessage: a person posted in a channel whose posts
+	// wake the offline target, without mentioning it. The event has no Body.
+	WakeEventOfflineChannelMessage = "offline_channel_message"
+)
+
+// valid reports whether ev may be acted on: its name is the one of the SSE frame
+// and, for offline_channel_message, it has exactly what such an event must have.
+func (ev *WakeEvent) valid(name string) bool {
+	if name != WakeEventOfflineChannelMessage && ev.Event != WakeEventOfflineChannelMessage {
+		return name == WakeEventOfflineMention || (name == "" && ev.Event == WakeEventOfflineMention)
+	}
+	return ev.Event == name && ev.MessageID > 0 && ev.Seq > 0 && ev.Target != "" && ev.TargetID != "" && ev.ChannelUUID != "" &&
+		ev.TargetType == "agent" && ev.FromType == "user" && ev.ChannelType == "channel" && ev.ResolvedHandle == "" && ev.Body == "" &&
+		!strings.HasPrefix(ev.Target, "worker-wi-") && !strings.HasPrefix(ev.Target, "local-worker-")
+}
 
 // StreamWakeEvents follows GET /api/v1/wake/events and calls onEvent for each
-// offline_mention event until ctx is done, the server closes the stream, or
-// onEvent returns an error (which is returned). The caller must be a wake
+// offline_mention and offline_channel_message event until ctx is done, the
+// server closes the stream, or onEvent returns an error (which is returned).
+// Start a target at most once per MessageID and TargetID. Events sent while
+// disconnected are missed: the server doesn't send them again. The caller must be a wake
 // subscriber under the server policy; otherwise a *ServerError (403) is
 // returned. A cancelled ctx returns nil. The client's request timeout does
 // not apply to the stream.
@@ -55,14 +74,14 @@ func (c *RESTClient) StreamWakeEvents(ctx context.Context, onEvent func(WakeEven
 	var data []string
 	dispatch := func() error {
 		defer func() { event, data = "", nil }()
-		if len(data) == 0 || (event != "" && event != WakeEventOfflineMention) {
+		if len(data) == 0 || (event != "" && event != WakeEventOfflineMention && event != WakeEventOfflineChannelMessage) {
 			return nil
 		}
 		var ev WakeEvent
 		if err := json.Unmarshal([]byte(strings.Join(data, "\n")), &ev); err != nil {
 			return fmt.Errorf("client: decode wake event: %w", err)
 		}
-		if event == "" && ev.Event != WakeEventOfflineMention {
+		if !ev.valid(event) {
 			return nil
 		}
 		return onEvent(ev)
