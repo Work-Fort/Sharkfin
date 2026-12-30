@@ -224,13 +224,22 @@ func TestTester_DirectMessages(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, ask("nobody"))
 		require.Equal(t, http.StatusCreated, ask("t1-agent"))
 
-		// People and agents with their own grants are not limited.
-		for _, c := range []credential{s.person("kaz"), s.byCert("ops-agent")} {
-			open := c.ws(t)
-			for _, name := range []string{"tess", "t2-agent", "visitor"} {
-				ok, body := open.call("dm_open", map[string]string{"username": name})
-				require.True(t, ok, body)
-			}
+		// People with their own grants are not limited.
+		kaz := s.person("kaz").ws(t)
+		for _, name := range []string{"tess", "t2-agent", "visitor"} {
+			ok, body := kaz.call("dm_open", map[string]string{"username": name})
+			require.True(t, ok, body)
+		}
+		// Agents with their own grants reach the people who may message them.
+		ops := s.byCert("ops-agent").ws(t)
+		ok, body := ops.call("dm_open", map[string]string{"username": "kaz"})
+		require.True(t, ok, body)
+		for _, name := range []string{"tess", "t2-agent"} {
+			ok, body := ops.call("dm_open", map[string]string{"username": name})
+			require.False(t, ok, name)
+			require.Contains(t, body, "permission denied by policy")
+		}
+		for _, open := range []wsConn{kaz, ops} {
 			ok, body := open.call("dm_open", map[string]string{"username": "nobody"})
 			require.False(t, ok)
 			require.Contains(t, body, "user not found")

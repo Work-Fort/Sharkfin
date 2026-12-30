@@ -265,8 +265,8 @@ func (v *directoryView) groups(list []domain.MentionGroup) []domain.MentionGroup
 
 // resolveDMTarget returns the identity the caller, stored as identityID, wants
 // to message. Callers whose DMs are limited get the same refusal for people
-// they may not message and people who do not exist. That includes agents, which
-// may not message everyone, unless they see the whole directory anyway.
+// they may not message and people who do not exist. Every agent's are limited,
+// but one that sees the whole directory knows the names anyway.
 func resolveDMTarget(store domain.Store, polRel *policy.Reloader, caller auth.Identity, identityID, username string) (*domain.Identity, error) {
 	self, err := store.GetIdentityByID(identityID)
 	if err != nil {
@@ -275,9 +275,11 @@ func resolveDMTarget(store domain.Store, polRel *policy.Reloader, caller auth.Id
 	pol := polRel.Current()
 	other, err := store.GetIdentityByUsername(username)
 	if err != nil {
-		known := mayMessage(pol, caller, *self, domain.Identity{Username: username}) &&
-			(self.Type != domain.IdentityTypeAgent || pol.CanReadDirectory(callerPerson(caller)))
-		if username != caller.Username && !known {
+		tell := mayMessage(pol, caller, *self, domain.Identity{Username: username})
+		if self.Type == domain.IdentityTypeAgent {
+			tell = pol.CanReadDirectory(callerPerson(caller))
+		}
+		if username != caller.Username && !tell {
 			return nil, errDMDenied{username}
 		}
 		return nil, fmt.Errorf("user not found: %s", username)
