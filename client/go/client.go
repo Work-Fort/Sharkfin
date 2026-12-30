@@ -19,6 +19,8 @@ import (
 
 const (
 	eventBufSize = 64
+	// cardFunctionAnswerTimeout is longer than Sharkfin waits for an answer.
+	cardFunctionAnswerTimeout = 30 * time.Second
 )
 
 // Client is a WebSocket client for the Sharkfin messaging server.
@@ -38,6 +40,9 @@ type Client struct {
 	refSeq  atomic.Int64
 
 	opts clientOpts
+
+	writeMu       sync.Mutex // one writer at a time on conn
+	cardFunctions atomic.Pointer[CardFunctionHandler]
 }
 
 type clientOpts struct {
@@ -236,6 +241,12 @@ func (c *Client) readPump() {
 			// Server push (broadcast). Attachment URLs on new messages
 			// are made absolute so consumers can fetch them directly.
 			data := env.D
+			if env.Type == CardFunctionCallEvent {
+				if handle := c.cardFunctions.Load(); handle != nil {
+					go c.answerCardFunction(*handle, data)
+					continue
+				}
+			}
 			if env.Type == "message.new" {
 				data = resolveBroadcastAttachments(c.baseURL, data)
 			}
@@ -293,7 +304,9 @@ func (c *Client) reconnectLoop() {
 		}
 
 		// Swap connection.
+		c.writeMu.Lock()
 		c.conn = conn
+		c.writeMu.Unlock()
 		c.done = make(chan struct{})
 
 		// Emit reconnect event.
@@ -301,6 +314,15 @@ func (c *Client) reconnectLoop() {
 
 		// Restart read pump.
 		go c.readPump()
+		if c.cardFunctions.Load() != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), cardFunctionAnswerTimeout)
+				defer cancel()
+				if err := c.SetCardFunctionHandler(ctx, true); err != nil && c.opts.logger != nil {
+					c.opts.logger.Warn("card function handler not registered", "err", err)
+				}
+			}()
+		}
 		return
 	}
 }
@@ -357,7 +379,10 @@ func (c *Client) request(ctx context.Context, typ string, d any) (json.RawMessag
 	}
 
 	req := envelope{Type: typ, D: rawD, Ref: ref}
-	if err := c.conn.WriteJSON(req); err != nil {
+	c.writeMu.Lock()
+	err := c.conn.WriteJSON(req)
+	c.writeMu.Unlock()
+	if err != nil {
 		c.mu.Lock()
 		delete(c.pending, ref)
 		c.mu.Unlock()

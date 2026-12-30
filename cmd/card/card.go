@@ -26,7 +26,7 @@ func NewCardCmd() *cobra.Command {
 		Use:   "card",
 		Short: "Update an agent's A2UI card, or read what people did on it",
 	}
-	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd(), newErrorsCmd(), newCapabilitiesCmd())
+	cmd.AddCommand(newActionCmd(), newRevisionCmd(), newUpdateCmd(), newErrorsCmd(), newRespondCmd(), newCapabilitiesCmd())
 	return cmd
 }
 
@@ -164,8 +164,8 @@ who pressed a button on an older revision are told the card changed.
 A callRendererFunction message, alone, is answered by the server with a
 rendererFunctionResponse holding the error INVALID_FUNCTION_CALL (no function
 of the basic catalog may be called by an agent): it stores no revision, asks no
-viewer and counts towards the 60 updates a minute. callAgentFunction is not
-supported: use a button with an event, then card update.
+viewer and counts towards the 60 updates a minute. A call of a function of yours
+(callAgentFunction) is answered with "sharkfin card respond", not here.
 
 --expected-revision refuses the update (409, with the latest card) unless that
 is the latest revision, so two updates cannot overwrite each other.`,
@@ -225,7 +225,7 @@ func newCapabilitiesCmd() *cobra.Command {
 		Long: `Shows the renderer capabilities of this server, in the shape of the A2UI v1.0
 spec (renderer_capabilities.json): version 1.0, the basic catalog, no inline
 catalogs. You do not announce yours: the server checks every card when it is
-sent. A2UI 1.0 with the basic catalog; agent functions and custom catalogs are
+sent. A2UI 1.0 with the basic catalog and agent functions; custom catalogs are
 not supported (docs/a2ui-support.md).`,
 		Example: `  sharkfin card capabilities`,
 		Args:    cobra.NoArgs,
@@ -239,6 +239,61 @@ not supported (docs/a2ui-support.md).`,
 		},
 	}
 	opts.AddFlags(cmd)
+	return cmd
+}
+
+func newRespondCmd() *cobra.Command {
+	var opts restcall.Options
+	var response string
+	cmd := &cobra.Command{
+		Use:   "respond <call_id> --response <file>",
+		Short: "Answer a function call of a card you sent",
+		Long: `Answers a call that an open card made of one of your functions. You get calls as
+card.function_call events, on a WebSocket connection of yours that registered
+with card_function_handler. The file (or '-' for stdin) holds one A2UI v1.0
+agentFunctionResponse message, with the functionCallId of the call and exactly
+one of value (any JSON; null for a function that returns nothing) and error.
+
+Only the viewer who asked gets the answer: nothing is posted or stored.
+"accepted": false means that no call with this ID waits for you: it ended (a call
+waits at most 25 seconds), was answered before, or isn't yours.`,
+		Example: `  echo '{"version":"1.0","agentFunctionResponse":{"functionCallId":"fc-1","value":"Ada"}}' | sharkfin card respond <call_id> --response -
+  sharkfin card respond <call_id> --response answer.json`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if response == "" {
+				return errors.New("--response is required")
+			}
+			in := cmd.InOrStdin()
+			if response != "-" {
+				f, err := os.Open(response)
+				if err != nil {
+					return fmt.Errorf("--response: %w", err)
+				}
+				defer f.Close()
+				in = f
+			}
+			b, err := io.ReadAll(io.LimitReader(in, a2uicard.MaxCardBytes+1))
+			if err != nil {
+				return fmt.Errorf("--response: %w", err)
+			}
+			if len(b) > a2uicard.MaxCardBytes {
+				return fmt.Errorf("--response: larger than %d bytes", a2uicard.MaxCardBytes)
+			}
+			_, msg, err := a2uicard.ParseAgentResponse(b)
+			if err != nil {
+				return fmt.Errorf("--response: %w", err)
+			}
+			opts.Resolve(cmd)
+			raw, err := restcall.Do(cmd.Context(), &opts, "POST", "/api/v1/card-function-calls/"+url.PathEscape(args[0])+"/respond", map[string]any{"response": msg})
+			if err != nil {
+				return err
+			}
+			return pretty(cmd.OutOrStdout(), raw)
+		},
+	}
+	opts.AddFlags(cmd)
+	cmd.Flags().StringVar(&response, "response", "", "File (or '-' for stdin) with the agentFunctionResponse message")
 	return cmd
 }
 

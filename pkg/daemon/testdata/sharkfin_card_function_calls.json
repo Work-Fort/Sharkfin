@@ -1,0 +1,1509 @@
+{
+  "version": 1,
+  "description": "Contract vectors for functions that a card calls on its agent (A2UI 1.0 callAgentFunction and agentFunctionResponse); the rules are in proto/workfort/sharkfin/v1/card_api.proto and socket.proto. All names are synthetic. `calls`: valid CallCardFunctionRequest bodies, which come back exactly as written. `responses`: valid agentFunctionResponse messages for the call `fc-1`, or for the functionCallId in `call_function_call_id`; `kind` is the case that must be set. Each travels unchanged in RespondCardFunctionRequest and CallCardFunctionResponse. `binary_hex` is the message in the binary format. `invalid_calls` and `invalid_responses` (for the same calls) are refused, by the message types or by the rules in the file. `refusals`: JSON bodies of a refused call over REST, with the same `d` on the WebSocket; a body with `code` is CardFunctionCallConflict, one without is StaleCardError. `frames`: whole WebSocket frames; `d` is the named message.",
+  "calls": [
+    {
+      "id": "rest",
+      "title": "Over REST the path names the card",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "socket-message-id",
+      "title": "On the WebSocket by message ID",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        },
+        "message_id": "4821"
+      }
+    },
+    {
+      "id": "socket-channel-seq",
+      "title": "On the WebSocket by channel and seq",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        },
+        "channel": "design",
+        "seq": "12"
+      }
+    },
+    {
+      "id": "no-args",
+      "title": "args is optional",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "refreshStock",
+              "catalogId": "https://agents.example.com/catalogs/orders.json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "nested-args",
+      "title": "Arguments keep every JSON type, also null and empty ones",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "filter": {
+                  "tags": [
+                    "a",
+                    ""
+                  ],
+                  "open": true,
+                  "owner": null
+                },
+                "limit": 2.5,
+                "page": 0,
+                "text": "",
+                "none": {},
+                "list": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "at-sign-later",
+      "title": "Only a leading @ marks a system function",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookup@v2",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-surface-id",
+      "title": "A2UI requires surfaceId to be present, not to have text",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-function-call-id",
+      "title": "The same for functionCallId",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "responses": [
+    {
+      "id": "value-string",
+      "title": "A value: string",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": "Ada Lovelace"
+        }
+      }
+    },
+    {
+      "id": "value-empty-string",
+      "title": "A value: empty string",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": ""
+        }
+      },
+      "binary_hex": "0a03312e30120a0a0466632d3112021a00"
+    },
+    {
+      "id": "value-number",
+      "title": "A value: number",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 42.5
+        }
+      }
+    },
+    {
+      "id": "value-zero",
+      "title": "A value: zero",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 0
+        }
+      }
+    },
+    {
+      "id": "value-true",
+      "title": "A value: true",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": true
+        }
+      }
+    },
+    {
+      "id": "value-false",
+      "title": "A value: false",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": false
+        }
+      }
+    },
+    {
+      "id": "value-object",
+      "title": "A value: object",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": {
+            "id": "c-7",
+            "address": {
+              "city": "London",
+              "zip": null
+            },
+            "tags": []
+          }
+        }
+      }
+    },
+    {
+      "id": "value-empty-object",
+      "title": "A value: empty object",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": {}
+        }
+      }
+    },
+    {
+      "id": "value-array",
+      "title": "A value: array",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": [
+            "one",
+            2,
+            true,
+            null,
+            {
+              "a": [
+                1
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "value-empty-array",
+      "title": "A value: empty array",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": []
+        }
+      }
+    },
+    {
+      "id": "value-null",
+      "title": "A function that returns void: null is a value, not a missing one",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": null
+        }
+      },
+      "binary_hex": "0a03312e30120a0a0466632d3112020800"
+    },
+    {
+      "id": "error-agent-offline",
+      "title": "An error that Sharkfin sends",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "AGENT_OFFLINE",
+            "message": "The agent is not connected."
+          }
+        }
+      }
+    },
+    {
+      "id": "error-timeout",
+      "title": "An error that Sharkfin sends",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "TIMEOUT",
+            "message": "The agent did not respond in time."
+          }
+        }
+      },
+      "binary_hex": "0a03312e3012350a0466632d311a2d0a0754494d454f55541222546865206167656e7420646964206e6f7420726573706f6e6420696e2074696d652e"
+    },
+    {
+      "id": "error-invalid-function-call",
+      "title": "An error that Sharkfin sends",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "INVALID_FUNCTION_CALL",
+            "message": "The card does not declare this function."
+          }
+        }
+      }
+    },
+    {
+      "id": "error-agent-code",
+      "title": "An error of the agent's own",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "CUSTOMER_LOCKED",
+            "message": "This customer can't be read now."
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-function-call-id",
+      "title": "An empty functionCallId is repeated as it is",
+      "call_function_call_id": "",
+      "kind": "value",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "",
+          "value": 1.5
+        }
+      },
+      "binary_hex": "0a03312e30120d0a00120911000000000000f83f"
+    },
+    {
+      "id": "error-empty-code",
+      "title": "code must be present, not have text",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "",
+            "message": "m"
+          }
+        }
+      }
+    },
+    {
+      "id": "error-empty-message",
+      "title": "The same for message",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "E",
+            "message": ""
+          }
+        }
+      }
+    },
+    {
+      "id": "error-empty-code-and-message",
+      "title": "Both are empty",
+      "kind": "error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "",
+            "message": ""
+          }
+        }
+      },
+      "binary_hex": "0a03312e30120c0a0466632d311a040a001200"
+    }
+  ],
+  "invalid_calls": [
+    {
+      "id": "no-revision",
+      "title": "revision is required",
+      "body": {
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "no-request-id",
+      "title": "request_id is required",
+      "body": {
+        "revision": 2,
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-request-id",
+      "title": "request_id is empty",
+      "body": {
+        "request_id": "",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        },
+        "revision": 2
+      }
+    },
+    {
+      "id": "no-call",
+      "title": "call is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11"
+      }
+    },
+    {
+      "id": "message-id-and-seq",
+      "title": "The card is named twice",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        },
+        "message_id": "4821",
+        "channel": "design",
+        "seq": "12"
+      }
+    },
+    {
+      "id": "no-version",
+      "title": "version is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "other-version",
+      "title": "Another A2UI version",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "0.9",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "no-call-agent-function",
+      "title": "The envelope holds no call",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0"
+        }
+      }
+    },
+    {
+      "id": "no-surface-id",
+      "title": "surfaceId is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "no-function-call-id",
+      "title": "functionCallId is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "null-surface-id",
+      "title": "null is not a surfaceId",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": null,
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "null-function-call-id",
+      "title": "null is not a functionCallId",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": null,
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "no-call-function",
+      "title": "callFunction is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-function-name",
+      "title": "@call is required",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-function-name",
+      "title": "@call is empty",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "function-name-not-text",
+      "title": "@call is not a string",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": 7,
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "system-function",
+      "title": "@index is a system function",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "@index",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "system-prefix",
+      "title": "Any name that starts with @ is reserved",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "@custom",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "no-catalog-id",
+      "title": "The renderer must send the resolved catalogId",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "empty-catalog-id",
+      "title": "catalogId is empty",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "args-not-an-object",
+      "title": "args is a list",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": [
+                "Ada"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "args-null",
+      "title": "args is null",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "unknown-key-in-call-function",
+      "title": "callFunction has no other keys",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              },
+              "returnType": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "call-without-at-sign",
+      "title": "The key is @call, not call",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              },
+              "call": "lookupCustomer"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "whole-form",
+      "title": "The data model of the card is never sent along",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            }
+          }
+        },
+        "dataModel": {
+          "note": "typed text"
+        }
+      }
+    },
+    {
+      "id": "whole-form-in-call",
+      "title": "Nor inside the call",
+      "body": {
+        "revision": 2,
+        "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+        "call": {
+          "version": "1.0",
+          "callAgentFunction": {
+            "surfaceId": "main",
+            "functionCallId": "fc-1",
+            "callFunction": {
+              "@call": "lookupCustomer",
+              "catalogId": "https://agents.example.com/catalogs/orders.json",
+              "args": {
+                "query": "Ada"
+              }
+            },
+            "dataModel": {
+              "note": "typed text"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "invalid_responses": [
+    {
+      "id": "both",
+      "title": "value and error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1,
+          "error": {
+            "code": "E",
+            "message": "m"
+          }
+        }
+      }
+    },
+    {
+      "id": "null-value-and-error",
+      "title": "null is a value, so this is both",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "E",
+            "message": "m"
+          },
+          "value": null
+        }
+      }
+    },
+    {
+      "id": "neither",
+      "title": "Neither value nor error",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1"
+        }
+      }
+    },
+    {
+      "id": "no-function-call-id",
+      "title": "functionCallId is required",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "other-function-call-id",
+      "title": "Not the functionCallId of the call",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-2",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "function-call-id-in-other-case",
+      "title": "functionCallId is compared exactly",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "FC-1",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "no-version",
+      "title": "version is required",
+      "response": {
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "other-version",
+      "title": "Another A2UI version",
+      "response": {
+        "version": "0.9",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "no-response",
+      "title": "The envelope holds no response",
+      "response": {
+        "version": "1.0"
+      }
+    },
+    {
+      "id": "error-without-code",
+      "title": "code is required",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "message": "m"
+          }
+        }
+      }
+    },
+    {
+      "id": "error-without-message",
+      "title": "message is required",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {
+            "code": "E"
+          }
+        }
+      }
+    },
+    {
+      "id": "error-is-text",
+      "title": "error is an object",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": "failed"
+        }
+      }
+    },
+    {
+      "id": "unknown-key",
+      "title": "No other keys",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1,
+          "catalogId": "https://agents.example.com/catalogs/orders.json"
+        }
+      }
+    },
+    {
+      "id": "renderer-function-response",
+      "title": "The response to a renderer function",
+      "response": {
+        "version": "1.0",
+        "rendererFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "no-function-call-id-for-an-empty-one",
+      "title": "Missing is not the same as empty",
+      "call_function_call_id": "",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "function-call-id-for-an-empty-one",
+      "title": "Not the empty functionCallId of the call",
+      "call_function_call_id": "",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "empty-function-call-id-for-another",
+      "title": "Empty is not the functionCallId of the call",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "",
+          "value": 1
+        }
+      }
+    },
+    {
+      "id": "error-empty-object",
+      "title": "An error without code and message",
+      "response": {
+        "version": "1.0",
+        "agentFunctionResponse": {
+          "functionCallId": "fc-1",
+          "error": {}
+        }
+      }
+    }
+  ],
+  "frames": [
+    {
+      "id": "register",
+      "message": "SetCardFunctionHandlerRequest",
+      "frame": {
+        "type": "card_function_handler",
+        "d": {
+          "registered": true
+        },
+        "ref": "1"
+      }
+    },
+    {
+      "id": "registered",
+      "message": "SetCardFunctionHandlerResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "registered": true
+        },
+        "ref": "1",
+        "ok": true
+      }
+    },
+    {
+      "id": "unregister",
+      "message": "SetCardFunctionHandlerRequest",
+      "frame": {
+        "type": "card_function_handler",
+        "d": {
+          "registered": false
+        },
+        "ref": "2"
+      }
+    },
+    {
+      "id": "unregistered",
+      "message": "SetCardFunctionHandlerResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "registered": false
+        },
+        "ref": "2",
+        "ok": true
+      }
+    },
+    {
+      "id": "call",
+      "message": "CallCardFunctionRequest",
+      "frame": {
+        "type": "card_function_call",
+        "d": {
+          "revision": 2,
+          "request_id": "5b0c7a52-6f0e-4a52-9d53-0f6f8f1f2a11",
+          "call": {
+            "version": "1.0",
+            "callAgentFunction": {
+              "surfaceId": "main",
+              "functionCallId": "fc-1",
+              "callFunction": {
+                "@call": "lookupCustomer",
+                "catalogId": "https://agents.example.com/catalogs/orders.json",
+                "args": {
+                  "query": "Ada"
+                }
+              }
+            }
+          },
+          "message_id": "4821"
+        },
+        "ref": "7"
+      }
+    },
+    {
+      "id": "event",
+      "message": "CardFunctionCalled",
+      "frame": {
+        "type": "card.function_call",
+        "d": {
+          "call_id": "cfc_01JGEXAMPLE",
+          "message_id": "4821",
+          "channel_uuid": "0b7e4c1e-54a5-4a4e-9d3b-2f1f8a7f6c10",
+          "channel": "design",
+          "seq": "12",
+          "revision": 2,
+          "actor_username": "alice",
+          "deadline_at": "2026-12-30T21:00:25Z",
+          "call": {
+            "version": "1.0",
+            "callAgentFunction": {
+              "surfaceId": "main",
+              "functionCallId": "fc-1",
+              "callFunction": {
+                "@call": "lookupCustomer",
+                "catalogId": "https://agents.example.com/catalogs/orders.json",
+                "args": {
+                  "query": "Ada"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "respond",
+      "message": "RespondCardFunctionRequest",
+      "frame": {
+        "type": "card_function_respond",
+        "d": {
+          "call_id": "cfc_01JGEXAMPLE",
+          "response": {
+            "version": "1.0",
+            "agentFunctionResponse": {
+              "functionCallId": "fc-1",
+              "value": null
+            }
+          }
+        },
+        "ref": "3"
+      }
+    },
+    {
+      "id": "accepted",
+      "message": "RespondCardFunctionResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "accepted": true
+        },
+        "ref": "3",
+        "ok": true
+      }
+    },
+    {
+      "id": "not-accepted",
+      "message": "RespondCardFunctionResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "accepted": false
+        },
+        "ref": "4",
+        "ok": true
+      }
+    },
+    {
+      "id": "answer",
+      "message": "CallCardFunctionResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "call_id": "cfc_01JGEXAMPLE",
+          "response": {
+            "version": "1.0",
+            "agentFunctionResponse": {
+              "functionCallId": "fc-1",
+              "value": null
+            }
+          }
+        },
+        "ref": "7",
+        "ok": true
+      }
+    },
+    {
+      "id": "answer-offline",
+      "message": "CallCardFunctionResponse",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "call_id": "cfc_01JGEXAMPLE",
+          "response": {
+            "version": "1.0",
+            "agentFunctionResponse": {
+              "functionCallId": "fc-1",
+              "error": {
+                "code": "AGENT_OFFLINE",
+                "message": "The agent is not connected."
+              }
+            }
+          }
+        },
+        "ref": "8",
+        "ok": true
+      }
+    },
+    {
+      "id": "refused-pending",
+      "message": "CardFunctionCallConflict",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "error": "This call is still waiting for its answer.",
+          "code": "call_pending"
+        },
+        "ref": "9",
+        "ok": false
+      }
+    },
+    {
+      "id": "refused-stale",
+      "message": "StaleCardError",
+      "frame": {
+        "type": "reply",
+        "d": {
+          "error": "the card has changed",
+          "latest_revision": 2,
+          "card": {
+            "messages": [
+              {
+                "createSurface": {
+                  "components": [
+                    {
+                      "component": "Text",
+                      "id": "root",
+                      "text": "Ready"
+                    }
+                  ],
+                  "surfaceId": "main"
+                },
+                "version": "1.0"
+              }
+            ],
+            "revision": 2,
+            "surfaceId": "main"
+          }
+        },
+        "ref": "10",
+        "ok": false
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "id": "call-pending",
+      "message": "CardFunctionCallConflict",
+      "status": 409,
+      "body": {
+        "error": "This call is still waiting for its answer.",
+        "code": "call_pending"
+      }
+    },
+    {
+      "id": "call-finished",
+      "message": "CardFunctionCallConflict",
+      "status": 409,
+      "body": {
+        "error": "This call has ended. Send a new request_id to ask again.",
+        "code": "call_finished"
+      }
+    },
+    {
+      "id": "request-id-reused",
+      "message": "CardFunctionCallConflict",
+      "status": 409,
+      "body": {
+        "error": "This request_id was used for another call.",
+        "code": "request_id_reused"
+      }
+    },
+    {
+      "id": "stale-card",
+      "message": "StaleCardError",
+      "status": 409,
+      "body": {
+        "error": "the card has changed",
+        "latest_revision": 2,
+        "card": {
+          "messages": [
+            {
+              "createSurface": {
+                "components": [
+                  {
+                    "component": "Text",
+                    "id": "root",
+                    "text": "Ready"
+                  }
+                ],
+                "surfaceId": "main"
+              },
+              "version": "1.0"
+            }
+          ],
+          "revision": 2,
+          "surfaceId": "main"
+        }
+      }
+    }
+  ]
+}

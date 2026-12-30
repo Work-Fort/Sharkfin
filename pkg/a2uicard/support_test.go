@@ -93,7 +93,18 @@ func TestSupportTableMatchesTheCode(t *testing.T) {
 	check("agent to renderer:updateComponents", accepted(create, upd))
 	check("agent to renderer:updateDataModel", accepted(create, data))
 	check("agent to renderer:callAgentFunction", accepted(agentCall))
-	check("agent to renderer:agentFunctionResponse", accepted(agentResp))
+	if accepted(create, agentResp) {
+		t.Error("agentFunctionResponse must be refused in a card")
+	}
+	_, _, respErr := ParseAgentResponse([]byte(agentResp))
+	check("agent to renderer:agentFunctionResponse", respErr == nil)
+	inCard := `{"@call":"f","catalogId":"https://agents.example.com/c.json"}`
+	card, errs := Validate(raw(strings.Replace(create, `"text":"hi"`, `"text":`+inCard, 1)), Options{})
+	if len(errs) > 0 {
+		t.Fatalf("a call of an agent function must be accepted in a card: %v", errs)
+	}
+	parsed, err := ParseAgentCall([]byte(strings.Replace(agentCall, `{"@call":"f"}`, inCard, 1)))
+	check("renderer to agent:callAgentFunction", err == nil && parsed.In(string(mustMarshal(card))))
 	ans, _ := AnswerRendererCall(raw(call), "s")
 	check("agent to renderer:callRendererFunction", ans != nil)
 	if status("agent to renderer:callRendererFunction") != "limited" || !strings.Contains(rows["agent to renderer:callRendererFunction"].notes, CodeInvalidFunctionCall) {
@@ -102,8 +113,8 @@ func TestSupportTableMatchesTheCode(t *testing.T) {
 	if status("agent to renderer:deleteSurface") != "limited" || !strings.Contains(rows["agent to renderer:deleteSurface"].notes, "card update") {
 		t.Error("deleteSurface must be limited to card update")
 	}
-	if status("renderer to agent:callAgentFunction") != "refused" || status("agent to renderer:callAgentFunction") != "refused" {
-		t.Error("agent functions must be refused")
+	if status("renderer to agent:callAgentFunction") != "limited" || status("agent to renderer:agentFunctionResponse") != "limited" {
+		t.Error("agent functions are limited")
 	}
 	if status("renderer to agent:action") != "supported" || status("renderer to agent:error") != "limited" {
 		t.Error("action is supported; error is limited (a report holds no text)")
@@ -143,7 +154,7 @@ func TestSupportTableLinksTheConformancePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://voidable.dev/guides/a2ui-conformance/", "A2UI 1.0 with the basic catalog; agent functions and custom catalogs are not supported"} {
+	for _, want := range []string{"https://voidable.dev/guides/a2ui-conformance/", "A2UI 1.0 with the basic catalog and agent functions; custom catalogs are not supported"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("docs/a2ui-support.md must contain %q", want)
 		}
