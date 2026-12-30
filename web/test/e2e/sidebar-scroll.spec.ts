@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import type { Channel, DM } from '@workfort/sharkfin-client';
+import { installColorHelpers } from './color';
 import { getConfig, openScopeHost } from './scope-host';
 
 const COUNT = 200;
@@ -347,4 +348,66 @@ test('standalone the Settings button is clear of an overlay scrollbar', async ({
   await openStandalone(page);
   await shoot(page, 'standalone-head');
   expect(await settingsInset(sidebarOf(page))).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
+});
+
+/** The Stats and Storage items cover the rows scrolled below them, in the color of what the sidebar lies on. */
+async function expectFooterOnItsSurface(page: Page, sidebar: Locator) {
+  const footer = shown(sidebar, '.sf-sidebar__stats');
+  await installColorHelpers(page);
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+    // Polled: the colors may still be changing over.
+    await expect(async () => {
+      const { own, under } = await footer.evaluate((el) => ({
+        own: window.__color.rgba(getComputedStyle(el).backgroundColor),
+        under: window.__color.bgOf(window.__color.parentOf(el)),
+      }));
+      expect(own[3], `${theme}: opaque`).toBe(1);
+      expect(own, `${theme}: the color around it`).toEqual(under);
+    }).toPass({ timeout: 5_000 });
+  }
+}
+
+test('the Stats and Storage items match the standalone sidebar', async ({ page }) => {
+  await addLongLists(page);
+  await openStandalone(page);
+  await shoot(page, 'footer-standalone');
+  await expectFooterOnItsSurface(page, sidebarOf(page));
+});
+
+test('the Stats and Storage items match the phone drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await addLongLists(page);
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().aliceToken}` });
+  await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+  await page.locator('.sf-standalone__menu-btn').click();
+  const sidebar = shown(page, 'void-drawer .sf-sidebar');
+  await expect(row(sidebar, LAST)).toBeAttached();
+  await shoot(page, 'footer-phone');
+  await expectFooterOnItsSurface(page, sidebar);
+  // Nothing of the list below them either, to see or to tap.
+  const footer = shown(sidebar, '.sf-sidebar__stats');
+  const below = await footer.evaluate((el) => {
+    const { left, bottom, width } = el.getBoundingClientRect();
+    const hits: boolean[] = [];
+    for (let y = bottom + 1; y < innerHeight - 1; y += 2) hits.push(el.contains(document.elementFromPoint(left + width / 2, y)));
+    return hits;
+  });
+  expect(below.length).toBeGreaterThan(5);
+  expect(below).not.toContain(false);
+  // Scrolled to its end, the list has its last row above them.
+  await wheelTo(page, sidebar, row(sidebar, LAST));
+  await page.locator('void-drawer-body:visible').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await shoot(page, 'footer-phone-end');
+  const [last, items] = [(await row(sidebar, LAST).boundingBox())!, (await footer.boundingBox())!];
+  expect(last.y + last.height).toBeLessThanOrEqual(items.y);
+});
+
+test('the Stats and Storage items match the Scope sidebar', async ({ page }) => {
+  await addLongLists(page);
+  await openScopeHost(page);
+  const sidebar = shown(page, '#sidebar .sf-sidebar');
+  await expect(row(sidebar, LAST)).toBeAttached();
+  await shoot(page, 'footer-scope');
+  await expectFooterOnItsSurface(page, sidebar);
 });
