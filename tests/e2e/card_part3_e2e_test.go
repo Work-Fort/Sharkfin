@@ -92,7 +92,7 @@ func TestCardPart3(t *testing.T) {
 	if err != nil || !strings.Contains(rev, `"latest_revision": 1`) {
 		t.Fatalf("revision: %v\n%s", err, rev)
 	}
-	// An agent function is refused, with the advice.
+	// The message of a function call is not part of a card.
 	if err := os.WriteFile(file, []byte(`[{"version":"1.0","callAgentFunction":{"surfaceId":"main","functionCallId":"a","callFunction":{"@call":"f"}}}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}

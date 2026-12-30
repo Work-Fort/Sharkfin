@@ -20,6 +20,17 @@ export class SharkfinError extends Error {
   }
 }
 
+/** Thrown by a CardFunctionHandler to choose the error that the card gets. */
+export class CardFunctionError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CardFunctionError";
+  }
+}
+
 /** Why the server refused custom media, from a REST or a WebSocket error; undefined for other errors. */
 export function customMediaErrorCode(err: unknown): CustomMediaErrorCode | undefined {
   if (!(err instanceof SharkfinError)) return undefined;

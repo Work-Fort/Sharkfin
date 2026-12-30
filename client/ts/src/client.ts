@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Emitter } from "./emitter.js";
-import { SharkfinError } from "./errors.js";
+import { CardFunctionError, SharkfinError } from "./errors.js";
 import type { ClientCapabilities, RegisterWebhookRequest, SetChannelTeamRequest, UpdateWebhookRequest } from "@workfort/proto";
 import type {
   Fields,
@@ -49,7 +49,11 @@ import type {
   AskOptions,
   AskResult,
   AnswerResult,
+  AgentFunctionResponseMessage,
+  CallAgentFunctionMessage,
   CardActionResult,
+  CardFunctionCall,
+  CardFunctionHandler,
   CardRevisionView,
   CardUpdated,
   ChecklistItemState,
@@ -239,6 +243,9 @@ function deriveBaseUrl(wsUrl: string): string {
 /** How long an action on a card waits for its answer before the caller may retry the same click. */
 const CARD_ACTION_TIMEOUT_MS = 15000;
 
+/** How long a card function call waits for its answer. The server ends it earlier. */
+const CARD_FUNCTION_TIMEOUT_MS = 30000;
+
 /** How long a send with an idempotency key waits for its answer. Others wait on: a retry could send them twice. */
 const KEYED_SEND_TIMEOUT_MS = 15000;
 
@@ -277,6 +284,7 @@ export class SharkfinClient extends Emitter {
   private url: string;
   private opts: ClientOptions;
   private _closed = false;
+  private cardFunctionHandler?: CardFunctionHandler;
 
   constructor(url: string, opts: ClientOptions = {}) {
     super();
@@ -413,6 +421,12 @@ export class SharkfinClient extends Emitter {
           case "card.updated":
             this.emit("card.updated", toCardUpdated(env.d));
             break;
+          case "card.function_call": {
+            const call = toCardFunctionCall(env.d);
+            if (this.cardFunctionHandler) void this.answerCardFunction(this.cardFunctionHandler, call);
+            else this.emit("card.function_call", call);
+            break;
+          }
           case "hold.changed":
             this.emit("hold.changed", toHold(env.d));
             break;
@@ -454,6 +468,9 @@ export class SharkfinClient extends Emitter {
       if (this._closed) return;
       try {
         await this.connect();
+        if (this.cardFunctionHandler) {
+          this.setCardFunctionHandler(true).catch(() => {}); // the connection closed again: the next one registers
+        }
         this.emit("reconnect");
         return;
       } catch {
@@ -1806,6 +1823,82 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
+   * Call a function of the agent that sent a card, and wait for its answer (at most about 25 seconds). `call` is the
+   * renderer's `callAgentFunction` message and the result the `agentFunctionResponse` to hand back to it, also when the
+   * call got no value (`error`, for example AGENT_OFFLINE or TIMEOUT). `requestId` is new for each call; a repeated one
+   * is refused with a `body.code` (call_pending, call_finished or request_id_reused), and a changed or closed card with
+   * the latest card and no `code`.
+   */
+  async cardFunctionCall(
+    target: MessageTarget,
+    req: { revision: number; requestId: string; call: CallAgentFunctionMessage },
+  ): Promise<{ callId: string; response: AgentFunctionResponseMessage }> {
+    const d = { ...reactionTarget(target), revision: req.revision, request_id: req.requestId, call: req.call };
+    const res = (await this.request("card_function_call", d, CARD_FUNCTION_TIMEOUT_MS)) as {
+      call_id: string;
+      response: AgentFunctionResponseMessage;
+    };
+    return { callId: res.call_id, response: res.response };
+  }
+
+  /**
+   * Answer a call of a card this identity sent. False: no call with this ID waits for this identity (it ended, was
+   * answered before, or belongs to another agent).
+   */
+  async cardFunctionRespond(callId: string, response: AgentFunctionResponseMessage): Promise<boolean> {
+    const res = (await this.request("card_function_respond", { call_id: callId, response }, CARD_ACTION_TIMEOUT_MS)) as {
+      accepted: boolean;
+    };
+    return res.accepted;
+  }
+
+  /**
+   * Make this connection take the function calls of the cards its identity sent, as `card.function_call` events, or
+   * stop it. It holds for this connection only: use handleCardFunctions to register again after a reconnect.
+   */
+  async setCardFunctionHandler(registered: boolean): Promise<void> {
+    await this.request("card_function_handler", { registered }, CARD_ACTION_TIMEOUT_MS);
+  }
+
+  /**
+   * Take the function calls of the cards this identity sent, also after a reconnect, and answer each with what `handle`
+   * returns (undefined as null). To choose the error the card gets, throw a CardFunctionError; anything else is sent as
+   * FUNCTION_FAILED without its text. Calls no longer reach the `card.function_call` event. Resolves to a function that
+   * stops it.
+   */
+  async handleCardFunctions(handle: CardFunctionHandler): Promise<() => Promise<void>> {
+    this.cardFunctionHandler = handle;
+    try {
+      await this.setCardFunctionHandler(true);
+    } catch (err) {
+      this.cardFunctionHandler = undefined;
+      throw err;
+    }
+    return async () => {
+      if (this.cardFunctionHandler !== handle) return;
+      this.cardFunctionHandler = undefined;
+      await this.setCardFunctionHandler(false);
+    };
+  }
+
+  private async answerCardFunction(handle: CardFunctionHandler, call: CardFunctionCall): Promise<void> {
+    const { functionCallId } = call.call.callAgentFunction;
+    let result: { value: unknown } | { error: { code: string; message: string } };
+    try {
+      result = { value: (await handle(call)) ?? null };
+    } catch (err) {
+      result = {
+        error:
+          err instanceof CardFunctionError
+            ? { code: err.code, message: err.message }
+            : { code: "FUNCTION_FAILED", message: "The function failed." },
+      };
+    }
+    // Not delivered when the connection closed: the call ends by itself.
+    await this.cardFunctionRespond(call.callId, { version: "1.0", agentFunctionResponse: { functionCallId, ...result } }).catch(() => {});
+  }
+
+  /**
    * One revision of a card (0: the latest), for anyone who can read the channel: the exact card a reply's
    * `a2ui_card_action.revision` refers to. Its `card` keeps its wire names.
    */
@@ -1943,6 +2036,12 @@ function toRetention(raw: any, scope: AttachmentStorageScope): AttachmentRetenti
     },
     ...(scope.kind === "channel" && fort_policy ? { fortPolicy: policy(fort_policy) } : {}),
   };
+}
+
+/** Decode a card.function_call payload; the A2UI message keeps its names. */
+function toCardFunctionCall(raw: unknown): CardFunctionCall {
+  const { call, ...rest } = (raw ?? {}) as Record<string, unknown>;
+  return { ...toCamel<CardFunctionCall>(rest), call: call as CallAgentFunctionMessage };
 }
 
 /** Decode a card.updated payload; the card keeps its wire names (its keys are the agent's). */
