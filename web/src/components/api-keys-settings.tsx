@@ -158,7 +158,7 @@ export function ApiKeysSettings(props: { currentUsername: string }) {
           <>
             <Problem text={createError()} />
             <div class="sf-settings__grid sf-settings__grid--wide">
-              <void-field label="Name" helper="Optional, to tell your keys apart.">
+              <void-field label="Name">
                 <void-input
                   size="sm"
                   name="api_key_name"
@@ -167,22 +167,25 @@ export function ApiKeysSettings(props: { currentUsername: string }) {
                   value={name()}
                   ref={voidEvents('void-input', { 'void-input': (e) => setName(e.detail.value) })}
                 />
+                <void-field-helper>Optional, to tell your keys apart.</void-field-helper>
               </void-field>
-              <void-field label="User" helper="Who the key signs in as. A new name makes a new agent.">
+              <void-field label="User">
                 <void-input
                   size="sm"
                   name="api_key_principal"
                   value={principal() ?? props.currentUsername}
                   ref={voidEvents('void-input', { 'void-input': (e) => setPrincipal(e.detail.value) })}
                 />
+                <void-field-helper>Who the key signs in as. A new name makes a new agent.</void-field-helper>
               </void-field>
-              <void-field label="Scopes" helper="Separated by commas. Only a super admin may give others than agent-build.">
+              <void-field label="Scopes">
                 <void-input
                   size="sm"
                   name="api_key_scopes"
                   value={scopes()}
                   ref={voidEvents('void-input', { 'void-input': (e) => setScopes(e.detail.value) })}
                 />
+                <void-field-helper>Separated by commas. Only a super admin may give others than agent-build.</void-field-helper>
               </void-field>
               <void-field label="Expires after">
                 <void-select
