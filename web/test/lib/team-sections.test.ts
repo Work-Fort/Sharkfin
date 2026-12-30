@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import type { Channel, UnreadCount } from '@workfort/sharkfin-client';
+import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
 import { sidebarChannelOrder, unreadLookup } from '../../src/lib/channel-rank';
 import {
   defaultChannels,
@@ -160,4 +160,17 @@ it('reuses the rows of unchanged channels', () => {
   expect(after.slice(0, before.length).every((n, i) => n === before[i])).toBe(true);
   const fewer = reuseNodes(before, buildChannelTree(list.filter((c) => !c.name.endsWith('triage'))));
   expect(fewer.find((n) => n.channel.name.endsWith('-dev'))).not.toBe(before.find((n) => n.channel.name.endsWith('-dev')));
+});
+
+describe('teamChannelOrder with sorted sub-channels', () => {
+  it("follows the reader's order in every team", () => {
+    const team = (id: string) => ({ id, slug: id, name: id }) as ChannelTeam;
+    const channel = (name: string, extra: Partial<Channel>) => ({ name, uuid: name, public: true, member: true, ...extra }) as Channel;
+    const list = ['one', 'two'].flatMap((t) => [
+      channel(t, { team: team(t) }),
+      ...['a', 'b'].map((c) => channel(`${t}-${c}`, { team: team(t), parentName: t, parentUuid: t, displayName: c })),
+    ]);
+    const order = (parent: string) => (parent === 'two' ? ['two-b', 'two-a'] : []);
+    expect(teamChannelOrder(list, [], order).map((c) => c.name)).toEqual(['one', 'one-a', 'one-b', 'two', 'two-b', 'two-a']);
+  });
 });

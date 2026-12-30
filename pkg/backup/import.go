@@ -280,6 +280,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		return err
 	}
 
+	// 6b. Sidebar orders.
+	if err := importSidebarOrders(s, b.SidebarOrders, identityIDByName, channelIDByName); err != nil {
+		return err
+	}
+
 	// 7. Settings
 	for key, value := range b.Settings {
 		if domain.IsSecretSetting(key) || key == domain.SettingAutoJoinChannels {
@@ -390,4 +395,29 @@ func importAuthID(authID, username, identityType string) string {
 		return domain.AuthIDPrefixKey + username
 	}
 	return uuid.New().String()
+}
+
+// importSidebarOrders restores the users' orders of sub-channels.
+func importSidebarOrders(s BackupStore, orders []BackupSidebarOrder, identityIDs map[string]string, channelIDs map[string]int64) error {
+	for _, o := range orders {
+		identityID, ok := identityIDs[o.Username]
+		if !ok {
+			return fmt.Errorf("sidebar order: identity %q is not in the backup", o.Username)
+		}
+		order := domain.SidebarOrder{IdentityID: identityID, Revision: o.Revision}
+		if order.ParentID, ok = channelIDs[o.Parent]; !ok {
+			return fmt.Errorf("sidebar order of %q: channel %q is not in the backup", o.Username, o.Parent)
+		}
+		for _, name := range o.Children {
+			childID, ok := channelIDs[name]
+			if !ok {
+				return fmt.Errorf("sidebar order of %q: channel %q is not in the backup", o.Username, name)
+			}
+			order.ChildIDs = append(order.ChildIDs, childID)
+		}
+		if err := s.ImportSidebarOrder(order); err != nil {
+			return fmt.Errorf("restore sidebar order of %q in %q: %w", o.Username, o.Parent, err)
+		}
+	}
+	return nil
 }

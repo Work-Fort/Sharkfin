@@ -28,6 +28,8 @@ type BackupStore interface {
 	ImportAttachment(a Attachment) error
 	// ImportMediaShareLink inserts a share link as it was, active or not.
 	ImportMediaShareLink(l MediaShareLink) error
+	// ImportSidebarOrder inserts an order as it was, keeping its revision.
+	ImportSidebarOrder(o SidebarOrder) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -527,6 +529,7 @@ type Store interface {
 	PushStore
 	ReactionWakeStore
 	ChannelWakeStore
+	SidebarOrderStore
 	CustomMediaStore
 	// Ping checks that the database answers a trivial query; used by the
 	// readiness check and metrics. Callers bound it with a context deadline.

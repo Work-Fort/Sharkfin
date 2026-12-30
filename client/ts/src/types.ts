@@ -165,6 +165,17 @@ export interface WakeAgentsPage {
   nextCursor?: string;
 }
 
+/** The signed-in user's order of one channel's sub-channels. */
+export interface SidebarOrder {
+  parentUuid: string;
+  /** Every sub-channel the user can see, in the order to show. */
+  childUuids: string[];
+  /** How many of them, from the start, the user has sorted. The rest is alphabetical. */
+  sortedCount: number;
+  /** For setSidebarOrder; 0 until an order is saved. */
+  revision: number;
+}
+
 /** A channel where people's posts wake the caller, an agent, while it is offline. */
 export interface WakeChannel {
   channelUuid: string;
