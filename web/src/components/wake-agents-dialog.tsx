@@ -150,7 +150,7 @@ export function WakeAgentsDialog(props: WakeAgentsDialogProps) {
                         <span class="sf-wake-agents__row">
                           <span class="sf-directory__name">{a().username}</span>
                           <Show when={!a().eligible}>
-                            <void-badge size="sm" variant="outline">No longer eligible</void-badge>
+                            <void-badge size="sm" variant="outline" color="warning">No longer eligible</void-badge>
                           </Show>
                           <void-button
                             size="sm"

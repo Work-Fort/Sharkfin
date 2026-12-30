@@ -39,7 +39,7 @@ interface ChannelHeaderProps {
 }
 
 /** Up to this window width, an administrator's actions leave too little room for the name beside the sidebar. */
-export const NARROW_WIDTH = 1240;
+export const NARROW_WIDTH = 1360;
 const NARROW = `(max-width: ${NARROW_WIDTH}px)`;
 
 export function ChannelHeader(props: ChannelHeaderProps) {

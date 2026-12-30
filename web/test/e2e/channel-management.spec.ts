@@ -9,7 +9,7 @@ import { getConfig, openScopeHost } from './scope-host';
 /** Set to a directory to save pictures of the dialogs in both color schemes. */
 const SHOTS = process.env.CHANNEL_SHOTS;
 /** NARROW_WIDTH of channel-header.tsx: up to this window width the header's actions are in one menu. */
-const NARROW = 1240;
+const NARROW = 1360;
 
 async function savePictures(page: Page, name: string) {
   if (!SHOTS) return;
