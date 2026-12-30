@@ -64,6 +64,9 @@ export function createChannelStore(client: SharkfinClient) {
     setActiveView('decisions');
   }
 
+  /** Whether the message search is open. The sidebar opens it, and the chat shows it. */
+  const [searchOpen, setSearchOpen] = createSignal(false);
+
   /**
    * The conversation whose read cursor may advance: none while the Latest feed
    * or the Stats or Storage page is shown, so browsing those never marks anything read.
@@ -343,6 +346,8 @@ export function createChannelStore(client: SharkfinClient) {
     openStats,
     openStorage,
     openDecisions,
+    searchOpen,
+    setSearchOpen,
     readableChannel,
     dms,
     myTeams,

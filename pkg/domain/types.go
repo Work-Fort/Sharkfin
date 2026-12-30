@@ -373,9 +373,17 @@ const (
 	SettingWakeProofKey       = WakeProofKeySettingPrefix
 )
 
+// SettingSearchCursorKey is the key that authenticates the cursors of message
+// search. Like the media signing keys, only the daemon reads and writes it.
+const (
+	SearchCursorKeySettingPrefix = "message_search_cursor_key"
+	SettingSearchCursorKey       = SearchCursorKeySettingPrefix
+)
+
 // IsSecretSetting reports whether a setting must never leave the server.
 func IsSecretSetting(key string) bool {
-	return strings.HasPrefix(key, MediaSigningKeySettingPrefix) || strings.HasPrefix(key, WakeProofKeySettingPrefix)
+	return strings.HasPrefix(key, MediaSigningKeySettingPrefix) || strings.HasPrefix(key, WakeProofKeySettingPrefix) ||
+		strings.HasPrefix(key, SearchCursorKeySettingPrefix)
 }
 
 // ValidNotifyLevel reports whether level is one of all, mentions, or none.

@@ -192,6 +192,19 @@ func newHistoryTool() mcp.Tool {
 	)
 }
 
+func newSearchMessagesTool() mcp.Tool {
+	return mcp.NewTool("search_messages",
+		mcp.WithDescription("Find messages by their words in every channel and direct message you can read, newest first. A message matches when it has all words of q, whole and in any order; there are no operators. Marks nothing as read."),
+		mcp.WithString("q", mcp.Required(), mcp.Description("Words to find, at most 256 characters")),
+		mcp.WithString("channel", mcp.Description("Only this channel or DM: its current name or UUID")),
+		mcp.WithString("from", mcp.Description("Only messages of this username")),
+		mcp.WithString("after", mcp.Description("Only messages later than this time, in UTC, such as 2026-12-01T09:00:00Z")),
+		mcp.WithString("before", mcp.Description("Only messages earlier than this time, in UTC, such as 2026-12-01T09:00:00Z")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of results (default 25, max 100)")),
+		mcp.WithString("cursor", mcp.Description("next_cursor of the page before, with the same q, channel, from, after and before")),
+	)
+}
+
 func newDMListTool() mcp.Tool {
 	return mcp.NewTool("dm_list",
 		mcp.WithDescription("List your direct message conversations with other users"),

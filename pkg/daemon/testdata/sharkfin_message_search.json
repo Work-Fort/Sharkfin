@@ -1,0 +1,2966 @@
+{
+  "version": 1,
+  "description": "Contract vectors for GET /api/v1/messages/search; the rules are in proto/workfort/sharkfin/v1/message_search_api.proto. All names are synthetic. `nfc`: every decomposed sequence in this file with its NFC form, for tests without a normalizer. `requests`: a query string, the request it stands for and the `limit` that applies. `invalid_requests`: query strings refused with 400. `statuses`: the answer by who asks: null `caller` isn't signed in; identities have the `history` permission unless `no_history` is set. `tokens`: the tokens of a text in order, repeated ones too. `matches`: whether a query matches a body. `snippets`: whether a text is allowed as the snippet of that body for that query; other snippets may be allowed too. `responses`: bodies as the wire helpers write them. `equal_responses`: bodies that read as the same answer. `state` is the state before every case in `statuses` and `searches`: identities, channels and messages by ID. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy). `created_at` is the time as stored. `body_for` is the body that a viewer gets instead of `body`, because something in it is redacted for them. `metadata` and `indexed`, text that an index still holds, must not matter. A change is a patch: each entry sets the given keys of the identity, channel or message with that ID, or adds it. `searches`: the IDs on each page, following next_cursor, which is absent after the last; `change_before` is applied before that page is read, and `limit` on a page replaces that of the request. `cursors`: the status when the next_cursor of the first page of `issued_to` is sent with `request` by `caller`, after `change_before`; `tamper` says what was done to it first, and null `issued_to` is text that Sharkfin never issued. `change_first` is applied before the first page. `tamper` is `position` or `caller` (that part of the content was changed, the signature kept), `signature` (changed), `no-signature` (left out), `truncated`, `other-key` (signed with a key that Sharkfin doesn't have) or `other-route` (a cursor of another list, signed with the right key).",
+  "nfc": [
+    [
+      "e\u0301",
+      "\u00e9"
+    ],
+    [
+      "A\u030a",
+      "\u00c5"
+    ],
+    [
+      "\u1112\u1161\u11ab",
+      "\ud55c"
+    ]
+  ],
+  "requests": [
+    {
+      "id": "only-q",
+      "query": "q=deploy",
+      "body": {
+        "q": "deploy"
+      },
+      "limit": 25
+    },
+    {
+      "id": "all",
+      "query": "q=deploy%20release&channel=general&from=bob&after=2026-12-01T08%3A00%3A00Z&before=2026-12-01T10%3A00%3A00.123456789Z&limit=10&cursor=b3BhcXVl",
+      "body": {
+        "q": "deploy release",
+        "channel": "general",
+        "from": "bob",
+        "after": "2026-12-01T08:00:00Z",
+        "before": "2026-12-01T10:00:00.123456789Z",
+        "limit": 10,
+        "cursor": "b3BhcXVl"
+      },
+      "limit": 10
+    },
+    {
+      "id": "plus-is-a-space",
+      "query": "q=deploy+release",
+      "body": {
+        "q": "deploy release"
+      },
+      "limit": 25
+    },
+    {
+      "id": "zero-limit",
+      "query": "q=a&limit=0",
+      "body": {
+        "q": "a"
+      },
+      "limit": 25
+    },
+    {
+      "id": "smallest-limit",
+      "query": "q=a&limit=1",
+      "body": {
+        "q": "a",
+        "limit": 1
+      },
+      "limit": 1
+    },
+    {
+      "id": "largest-limit",
+      "query": "q=a&limit=100",
+      "body": {
+        "q": "a",
+        "limit": 100
+      },
+      "limit": 100
+    },
+    {
+      "id": "empty-filters",
+      "query": "q=a&channel=&from=&after=&before=&cursor=",
+      "body": {
+        "q": "a"
+      },
+      "limit": 25
+    },
+    {
+      "id": "channel-uuid",
+      "query": "q=a&channel=11111111-1111-4111-8111-111111111111",
+      "body": {
+        "q": "a",
+        "channel": "11111111-1111-4111-8111-111111111111"
+      },
+      "limit": 25
+    },
+    {
+      "id": "punctuation-only",
+      "query": "q=%3F%21",
+      "body": {
+        "q": "?!"
+      },
+      "limit": 25
+    },
+    {
+      "id": "operators-are-text",
+      "query": "q=%22a%22%20OR%20%28b%2A%20NOT%20c%3Ad",
+      "body": {
+        "q": "\"a\" OR (b* NOT c:d"
+      },
+      "limit": 25
+    },
+    {
+      "id": "longest-query",
+      "query": "q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "body": {
+        "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "limit": 25
+    },
+    {
+      "id": "length-is-after-nfc",
+      "query": "q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae%CC%81",
+      "body": {
+        "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae\u0301"
+      },
+      "limit": 25
+    },
+    {
+      "id": "length-is-in-code-points",
+      "query": "q=%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80",
+      "body": {
+        "q": "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80"
+      },
+      "limit": 25
+    },
+    {
+      "id": "one-nanosecond-apart",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00Z&before=2026-12-01T09%3A00%3A00.000000001Z",
+      "body": {
+        "q": "a",
+        "after": "2026-12-01T09:00:00Z",
+        "before": "2026-12-01T09:00:00.000000001Z"
+      },
+      "limit": 25
+    }
+  ],
+  "invalid_requests": [
+    {
+      "id": "no-query",
+      "query": ""
+    },
+    {
+      "id": "empty-q",
+      "query": "q="
+    },
+    {
+      "id": "blank-q",
+      "query": "q=%20%09%0A"
+    },
+    {
+      "id": "blank-q-unicode",
+      "query": "q=%C2%A0%E3%80%80%C2%85"
+    },
+    {
+      "id": "filters-without-q",
+      "query": "channel=general&limit=10"
+    },
+    {
+      "id": "q-too-long",
+      "query": "q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "q-too-long-in-code-points",
+      "query": "q=%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80%F0%9F%9A%80"
+    },
+    {
+      "id": "q-not-utf-8",
+      "query": "q=%FF"
+    },
+    {
+      "id": "negative-limit",
+      "query": "q=a&limit=-1"
+    },
+    {
+      "id": "limit-too-large",
+      "query": "q=a&limit=101"
+    },
+    {
+      "id": "limit-not-a-number",
+      "query": "q=a&limit=ten"
+    },
+    {
+      "id": "limit-fraction",
+      "query": "q=a&limit=2.5"
+    },
+    {
+      "id": "limit-exponent",
+      "query": "q=a&limit=1e1"
+    },
+    {
+      "id": "limit-overflow",
+      "query": "q=a&limit=4294967297"
+    },
+    {
+      "id": "after-date-only",
+      "query": "q=a&after=2026-12-01"
+    },
+    {
+      "id": "after-no-offset",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00"
+    },
+    {
+      "id": "after-other-offset",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00%2B01%3A00"
+    },
+    {
+      "id": "after-zero-offset",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00%2B00%3A00"
+    },
+    {
+      "id": "after-space-for-t",
+      "query": "q=a&after=2026-12-01%2009%3A00%3A00Z"
+    },
+    {
+      "id": "after-lowercase",
+      "query": "q=a&after=2026-12-01t09%3A00%3A00z"
+    },
+    {
+      "id": "after-no-seconds",
+      "query": "q=a&after=2026-12-01T09%3A00Z"
+    },
+    {
+      "id": "after-no-such-day",
+      "query": "q=a&after=2026-02-30T09%3A00%3A00Z"
+    },
+    {
+      "id": "after-no-such-hour",
+      "query": "q=a&after=2026-12-01T24%3A00%3A00Z"
+    },
+    {
+      "id": "after-leap-second",
+      "query": "q=a&after=2026-12-31T23%3A59%3A60Z"
+    },
+    {
+      "id": "after-comma",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00%2C5Z"
+    },
+    {
+      "id": "after-empty-fraction",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00.Z"
+    },
+    {
+      "id": "after-ten-digits",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00.1234567891Z"
+    },
+    {
+      "id": "after-unix",
+      "query": "q=a&after=1796115600"
+    },
+    {
+      "id": "before-no-offset",
+      "query": "q=a&before=2026-12-01T09%3A00%3A00"
+    },
+    {
+      "id": "before-other-offset",
+      "query": "q=a&before=2026-12-01T09%3A00%3A00%2B01%3A00"
+    },
+    {
+      "id": "inverted-bounds",
+      "query": "q=a&after=2026-12-01T10%3A00%3A00Z&before=2026-12-01T09%3A00%3A00Z"
+    },
+    {
+      "id": "equal-bounds",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00Z&before=2026-12-01T09%3A00%3A00Z"
+    },
+    {
+      "id": "equal-bounds-written-differently",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00.5Z&before=2026-12-01T09%3A00%3A00.500Z"
+    },
+    {
+      "id": "inverted-within-a-second",
+      "query": "q=a&after=2026-12-01T09%3A00%3A00.10Z&before=2026-12-01T09%3A00%3A00.09Z"
+    },
+    {
+      "id": "punctuation-only-with-a-bad-limit",
+      "query": "q=%3F%21&limit=101"
+    },
+    {
+      "id": "unknown-parameter",
+      "query": "q=a&user=bob"
+    },
+    {
+      "id": "order-is-fixed",
+      "query": "q=a&order=asc"
+    },
+    {
+      "id": "camel-case",
+      "query": "q=a&nextCursor=x"
+    },
+    {
+      "id": "repeated-q",
+      "query": "q=a&q=b"
+    },
+    {
+      "id": "repeated-channel",
+      "query": "q=a&channel=general&channel=design"
+    }
+  ],
+  "tokens": [
+    {
+      "id": "words",
+      "text": "Deploy the  release",
+      "tokens": [
+        "deploy",
+        "the",
+        "release"
+      ]
+    },
+    {
+      "id": "order-and-repeats",
+      "text": "b a b",
+      "tokens": [
+        "b",
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "punctuation",
+      "text": "wi_12ab, #general#17: re-run (v1.2)!",
+      "tokens": [
+        "wi",
+        "12ab",
+        "general",
+        "17",
+        "re",
+        "run",
+        "v1",
+        "2"
+      ]
+    },
+    {
+      "id": "apostrophe",
+      "text": "don't",
+      "tokens": [
+        "don",
+        "t"
+      ]
+    },
+    {
+      "id": "url",
+      "text": "https://example.com/a?b=c",
+      "tokens": [
+        "https",
+        "example",
+        "com",
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "id": "markdown",
+      "text": "**bold** `code` <b>x</b>",
+      "tokens": [
+        "bold",
+        "code",
+        "b",
+        "x",
+        "b"
+      ]
+    },
+    {
+      "id": "operators",
+      "text": "a AND b OR NOT c NEAR/2 d*",
+      "tokens": [
+        "a",
+        "and",
+        "b",
+        "or",
+        "not",
+        "c",
+        "near",
+        "2",
+        "d"
+      ]
+    },
+    {
+      "id": "nfc",
+      "text": "cafe\u0301",
+      "tokens": [
+        "caf\u00e9"
+      ]
+    },
+    {
+      "id": "nfc-uppercase",
+      "text": "A\u030aSA",
+      "tokens": [
+        "\u00e5sa"
+      ]
+    },
+    {
+      "id": "hangul-jamo",
+      "text": "\u1112\u1161\u11ab",
+      "tokens": [
+        "\ud55c"
+      ]
+    },
+    {
+      "id": "mark-without-composed-form",
+      "text": "x\u0301y",
+      "tokens": [
+        "x\u0301y"
+      ]
+    },
+    {
+      "id": "cyrillic",
+      "text": "\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440",
+      "tokens": [
+        "\u043f\u0440\u0438\u0432\u0435\u0442",
+        "\u043c\u0438\u0440"
+      ]
+    },
+    {
+      "id": "sigma-has-one-lowercase",
+      "text": "\u039f\u0394\u039f\u03a3",
+      "tokens": [
+        "\u03bf\u03b4\u03bf\u03c3"
+      ]
+    },
+    {
+      "id": "final-sigma-stays",
+      "text": "\u03bf\u03b4\u03cc\u03c2",
+      "tokens": [
+        "\u03bf\u03b4\u03cc\u03c2"
+      ]
+    },
+    {
+      "id": "dotted-capital-i",
+      "text": "\u0130X",
+      "tokens": [
+        "ix"
+      ]
+    },
+    {
+      "id": "sharp-s-stays",
+      "text": "Stra\u00dfe",
+      "tokens": [
+        "stra\u00dfe"
+      ]
+    },
+    {
+      "id": "no-word-breaks-in-han",
+      "text": "\u4f60\u597d\u4e16\u754c\u3002\u518d\u89c1",
+      "tokens": [
+        "\u4f60\u597d\u4e16\u754c",
+        "\u518d\u89c1"
+      ]
+    },
+    {
+      "id": "other-digits",
+      "text": "\u0663\u0664 x\u00b2",
+      "tokens": [
+        "\u0663\u0664",
+        "x\u00b2"
+      ]
+    },
+    {
+      "id": "emoji",
+      "text": "ship\ud83d\ude80it",
+      "tokens": [
+        "ship",
+        "it"
+      ]
+    },
+    {
+      "id": "variation-selector-is-no-token",
+      "text": "\u2764\ufe0f ok",
+      "tokens": [
+        "ok"
+      ]
+    },
+    {
+      "id": "zero-width-joiner-separates",
+      "text": "a\u200db",
+      "tokens": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "control-character",
+      "text": "a\u0000b",
+      "tokens": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "nothing",
+      "text": "\u2026 ?! \ud83d\ude80",
+      "tokens": []
+    }
+  ],
+  "matches": [
+    {
+      "id": "one-term",
+      "q": "deploy",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "case",
+      "q": "DEPLOY",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "all-terms-in-any-order",
+      "q": "today deploy",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "one-term-missing",
+      "q": "deploy tomorrow",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "no-prefix",
+      "q": "deploy",
+      "body": "We deployed today",
+      "match": false
+    },
+    {
+      "id": "no-stem",
+      "q": "deployed",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "no-substring",
+      "q": "ploy",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "no-stop-words",
+      "q": "the deploy",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "stop-word-found",
+      "q": "the",
+      "body": "Who is on the call?",
+      "match": true
+    },
+    {
+      "id": "repeated-term",
+      "q": "deploy deploy",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "quotes-are-no-phrase",
+      "q": "\"today deploy\"",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "or-is-a-word",
+      "q": "deploy OR release",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "or-as-a-word",
+      "q": "deploy OR release",
+      "body": "release or deploy",
+      "match": true
+    },
+    {
+      "id": "not-is-a-word",
+      "q": "deploy NOT today",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "minus-doesnt-exclude",
+      "q": "deploy -today",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "star-is-no-wildcard",
+      "q": "dep*",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "column-filter-is-text",
+      "q": "body:deploy",
+      "body": "We deploy today",
+      "match": false
+    },
+    {
+      "id": "unbalanced-quote-is-no-error",
+      "q": "deploy \"(",
+      "body": "We deploy today",
+      "match": true
+    },
+    {
+      "id": "sql-is-text",
+      "q": "'; DROP TABLE messages; --",
+      "body": "drop the table of messages",
+      "match": true
+    },
+    {
+      "id": "id-with-underscore",
+      "q": "wi_12ab",
+      "body": "Done: wi_12ab",
+      "match": true
+    },
+    {
+      "id": "id-parts-in-any-place",
+      "q": "wi_12ab",
+      "body": "12ab and wi",
+      "match": true
+    },
+    {
+      "id": "query-decomposed",
+      "q": "cafe\u0301",
+      "body": "Caf\u00e9 at nine",
+      "match": true
+    },
+    {
+      "id": "body-decomposed",
+      "q": "caf\u00e9",
+      "body": "Cafe\u0301 at nine",
+      "match": true
+    },
+    {
+      "id": "accents-count",
+      "q": "cafe",
+      "body": "Caf\u00e9 at nine",
+      "match": false
+    },
+    {
+      "id": "sharp-s",
+      "q": "strasse",
+      "body": "Stra\u00dfe",
+      "match": false
+    },
+    {
+      "id": "part-of-a-han-run",
+      "q": "\u4f60\u597d",
+      "body": "\u4f60\u597d\u4e16\u754c",
+      "match": false
+    },
+    {
+      "id": "punctuation-only",
+      "q": "?!",
+      "body": "Really?!",
+      "match": false
+    },
+    {
+      "id": "emoji-only",
+      "q": "\ud83d\ude80",
+      "body": "\ud83d\ude80 launch",
+      "match": false
+    },
+    {
+      "id": "variation-selector-only",
+      "q": "\u2764\ufe0f",
+      "body": "\u2b50\ufe0f done",
+      "match": false
+    },
+    {
+      "id": "empty-body",
+      "q": "deploy",
+      "body": "",
+      "match": false
+    }
+  ],
+  "snippets": [
+    {
+      "id": "whole-body",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "We deploy today",
+      "valid": true
+    },
+    {
+      "id": "white-space",
+      "q": "deploy",
+      "body": " We\n\n deploy\ttoday ",
+      "snippet": "We deploy today",
+      "valid": true
+    },
+    {
+      "id": "white-space-kept",
+      "q": "deploy",
+      "body": "We\ndeploy",
+      "snippet": "We\ndeploy",
+      "valid": false
+    },
+    {
+      "id": "piece",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "\u2026deploy\u2026",
+      "valid": true
+    },
+    {
+      "id": "cut-without-ellipsis",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "deploy",
+      "valid": false
+    },
+    {
+      "id": "ellipsis-without-cut",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "We deploy today\u2026",
+      "valid": false
+    },
+    {
+      "id": "nothing-that-matches",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "We\u2026",
+      "valid": false
+    },
+    {
+      "id": "half-a-token",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "We dep\u2026",
+      "valid": false
+    },
+    {
+      "id": "only-part-of-a-longer-word",
+      "q": "deploy",
+      "body": "deployed, then deploy",
+      "snippet": "deploy\u2026",
+      "valid": false
+    },
+    {
+      "id": "one-of-two-terms",
+      "q": "start deploy",
+      "body": "start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy end",
+      "snippet": "start xxxxxxxxxxxxxxxxxxxx\u2026",
+      "valid": true
+    },
+    {
+      "id": "longest",
+      "q": "deploy",
+      "body": "start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy end",
+      "snippet": "\u2026xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+      "valid": true
+    },
+    {
+      "id": "too-long",
+      "q": "deploy",
+      "body": "start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy end",
+      "snippet": "\u2026xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+      "valid": false
+    },
+    {
+      "id": "longest-token-cut",
+      "q": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "body": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "snippet": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u2026",
+      "valid": true
+    },
+    {
+      "id": "nfc",
+      "q": "caf\u00e9",
+      "body": "Cafe\u0301 at nine",
+      "snippet": "Caf\u00e9 at nine",
+      "valid": true
+    },
+    {
+      "id": "not-nfc",
+      "q": "caf\u00e9",
+      "body": "Cafe\u0301 at nine",
+      "snippet": "Cafe\u0301 at nine",
+      "valid": false
+    },
+    {
+      "id": "tags-are-text",
+      "q": "deploy",
+      "body": "<b>deploy</b> & **go**",
+      "snippet": "<b>deploy</b> & **go**",
+      "valid": true
+    },
+    {
+      "id": "no-escaping",
+      "q": "deploy",
+      "body": "<b>deploy</b> & **go**",
+      "snippet": "&lt;b&gt;deploy&lt;/b&gt; &amp; **go**",
+      "valid": false
+    },
+    {
+      "id": "no-highlight",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "We <mark>deploy</mark> today",
+      "valid": false
+    },
+    {
+      "id": "two-pieces",
+      "q": "we today",
+      "body": "We deploy today",
+      "snippet": "We\u2026today",
+      "valid": false
+    },
+    {
+      "id": "empty",
+      "q": "deploy",
+      "body": "We deploy today",
+      "snippet": "",
+      "valid": false
+    }
+  ],
+  "responses": [
+    {
+      "id": "empty",
+      "body": {}
+    },
+    {
+      "id": "last-page",
+      "body": {
+        "results": [
+          {
+            "message": {
+              "id": "4830",
+              "seq": "3",
+              "channel": "dm-1",
+              "channel_type": "dm",
+              "from": "build-agent",
+              "from_type": "agent",
+              "body": "deploy done",
+              "thread_id": "4829",
+              "sent_at": "2026-12-01T08:59:59Z"
+            },
+            "channel_uuid": "77777777-7777-4777-8777-777777777777",
+            "snippet": "deploy done"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-results-and-more",
+      "body": {
+        "results": [
+          {
+            "message": {
+              "id": "4821",
+              "seq": "17",
+              "channel": "general",
+              "channel_type": "channel",
+              "from": "bob",
+              "from_type": "user",
+              "body": "Deploy <b>today</b>\n\n:wave:",
+              "custom_emoji_spans": [
+                {
+                  "start": 21,
+                  "end": 27,
+                  "asset_id": "ce_1",
+                  "fallback_name": "wave"
+                }
+              ],
+              "custom_emojis": [
+                {
+                  "id": "ce_1"
+                }
+              ],
+              "attachments": [
+                {
+                  "id": "att_1",
+                  "filename": "plan.png",
+                  "content_type": "image/png",
+                  "size_bytes": "2048",
+                  "width": 640,
+                  "height": 480,
+                  "inline": true,
+                  "url": "https://files.example.com/att_1?sig=synthetic",
+                  "url_expires_at": "2026-12-01T10:00:00Z"
+                }
+              ],
+              "sent_at": "2026-12-01T09:00:00Z"
+            },
+            "channel_uuid": "11111111-1111-4111-8111-111111111111",
+            "channel_display_name": "General",
+            "snippet": "Deploy <b>today</b> :wave:"
+          },
+          {
+            "message": {
+              "id": "4830",
+              "seq": "3",
+              "channel": "dm-1",
+              "channel_type": "dm",
+              "from": "build-agent",
+              "from_type": "agent",
+              "body": "deploy done",
+              "thread_id": "4829",
+              "sent_at": "2026-12-01T08:59:59Z"
+            },
+            "channel_uuid": "77777777-7777-4777-8777-777777777777",
+            "snippet": "deploy done"
+          }
+        ],
+        "next_cursor": "b3BhcXVl"
+      }
+    }
+  ],
+  "equal_responses": [
+    {
+      "id": "empty-list",
+      "body": {
+        "results": []
+      },
+      "same_as": {}
+    }
+  ],
+  "state": {
+    "identities": {
+      "id-1": {
+        "username": "alice"
+      },
+      "id-2": {
+        "username": "bob"
+      },
+      "id-3": {
+        "username": "carol"
+      },
+      "id-4": {
+        "username": "dave",
+        "no_history": true
+      },
+      "id-5": {
+        "username": "build-agent"
+      }
+    },
+    "channels": {
+      "c-general": {
+        "uuid": "11111111-1111-4111-8111-111111111111",
+        "name": "general",
+        "display_name": "General",
+        "type": "channel",
+        "public": true,
+        "members": [
+          "id-1",
+          "id-2",
+          "id-4",
+          "id-5"
+        ],
+        "denied": [],
+        "archived": false
+      },
+      "c-design": {
+        "uuid": "22222222-2222-4222-8222-222222222222",
+        "name": "design",
+        "display_name": "",
+        "type": "channel",
+        "public": true,
+        "members": [
+          "id-2"
+        ],
+        "denied": [],
+        "archived": false
+      },
+      "c-private": {
+        "uuid": "33333333-3333-4333-8333-333333333333",
+        "name": "private",
+        "display_name": "",
+        "type": "channel",
+        "public": false,
+        "members": [
+          "id-1",
+          "id-2"
+        ],
+        "denied": [],
+        "archived": false
+      },
+      "c-hidden": {
+        "uuid": "44444444-4444-4444-8444-444444444444",
+        "name": "hidden",
+        "display_name": "",
+        "type": "channel",
+        "public": false,
+        "members": [
+          "id-2"
+        ],
+        "denied": [],
+        "archived": false
+      },
+      "c-denied": {
+        "uuid": "55555555-5555-4555-8555-555555555555",
+        "name": "denied",
+        "display_name": "",
+        "type": "channel",
+        "public": true,
+        "members": [
+          "id-1",
+          "id-2"
+        ],
+        "denied": [
+          "id-1"
+        ],
+        "archived": false
+      },
+      "c-old": {
+        "uuid": "66666666-6666-4666-8666-666666666666",
+        "name": "old",
+        "display_name": "",
+        "type": "channel",
+        "public": true,
+        "members": [
+          "id-1",
+          "id-2"
+        ],
+        "denied": [],
+        "archived": true
+      },
+      "c-dm-ab": {
+        "uuid": "77777777-7777-4777-8777-777777777777",
+        "name": "dm-1",
+        "display_name": "",
+        "type": "dm",
+        "public": false,
+        "members": [
+          "id-1",
+          "id-2"
+        ],
+        "denied": [],
+        "archived": false
+      },
+      "c-dm-bc": {
+        "uuid": "88888888-8888-4888-8888-888888888888",
+        "name": "dm-2",
+        "display_name": "",
+        "type": "dm",
+        "public": false,
+        "members": [
+          "id-2",
+          "id-3"
+        ],
+        "denied": [],
+        "archived": false
+      }
+    },
+    "messages": {
+      "5": {
+        "channel": "c-hidden",
+        "created_at": "2026-12-01T07:00:00.000000Z",
+        "from": "id-2",
+        "body": "deploy solo"
+      },
+      "100": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T08:00:00.000000Z",
+        "from": "id-1",
+        "body": "deploy the release",
+        "note": "A higher ID than those of later messages: time comes first"
+      },
+      "9": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:00:00.000000Z",
+        "from": "id-2",
+        "body": "release, then deploy",
+        "note": "The same time as 10; IDs compare as numbers, not as text"
+      },
+      "10": {
+        "channel": "c-design",
+        "created_at": "2026-12-01T09:00:00.000000Z",
+        "from": "id-5",
+        "body": "Deploy: release notes",
+        "note": "A public channel that id-1 didn't join"
+      },
+      "11": {
+        "channel": "c-hidden",
+        "created_at": "2026-12-01T09:10:00.000000Z",
+        "from": "id-2",
+        "body": "deploy the release quietly",
+        "note": "Private channel, id-1 isn't a member"
+      },
+      "12": {
+        "channel": "c-denied",
+        "created_at": "2026-12-01T09:11:00.000000Z",
+        "from": "id-2",
+        "body": "deploy the release here",
+        "note": "The policy denies id-1, though a member"
+      },
+      "13": {
+        "channel": "c-old",
+        "created_at": "2026-12-01T09:12:00.000000Z",
+        "from": "id-2",
+        "body": "deploy the old release",
+        "note": "Archived, but still readable"
+      },
+      "14": {
+        "channel": "c-dm-ab",
+        "created_at": "2026-12-01T09:20:00.000000Z",
+        "from": "id-2",
+        "body": "please deploy"
+      },
+      "15": {
+        "channel": "c-dm-bc",
+        "created_at": "2026-12-01T09:21:00.000000Z",
+        "from": "id-3",
+        "body": "please deploy",
+        "note": "Someone else's DM"
+      },
+      "16": {
+        "channel": "c-private",
+        "created_at": "2026-12-01T09:30:00.250000Z",
+        "from": "id-1",
+        "body": "deploy now",
+        "note": "The same second as 17"
+      },
+      "17": {
+        "channel": "c-private",
+        "created_at": "2026-12-01T09:30:00.750000Z",
+        "from": "id-2",
+        "body": "now deploy"
+      },
+      "18": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:40:00.000000Z",
+        "from": "id-2",
+        "body": "deploy the release",
+        "deleted": true,
+        "indexed": "deploy the release"
+      },
+      "19": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:41:00.000000Z",
+        "from": "id-2",
+        "body": "deploy the release",
+        "redacted": true,
+        "indexed": "deploy the release"
+      },
+      "20": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:42:00.000000Z",
+        "from": "id-2",
+        "body": "rolled back",
+        "indexed": "deploy the release",
+        "note": "Edited; the index is stale"
+      },
+      "21": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:43:00.000000Z",
+        "from": "id-5",
+        "body": "see the card",
+        "metadata": "{\"note\":\"deploy the release\"}"
+      },
+      "22": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T09:50:00.000000Z",
+        "from": "id-2",
+        "body": "party :shipit: time",
+        "body_for": {
+          "id-1": "party \u25a1 time"
+        },
+        "indexed": "party :shipit: time",
+        "note": "A custom emoji that id-1 may not see"
+      },
+      "30": {
+        "channel": "c-general",
+        "created_at": "2026-12-01T10:05:00.000000Z",
+        "from": "id-2",
+        "body": "solo flight"
+      }
+    }
+  },
+  "statuses": [
+    {
+      "id": "ok",
+      "caller": "id-1",
+      "query": "q=deploy",
+      "status": 200
+    },
+    {
+      "id": "not-signed-in",
+      "caller": null,
+      "query": "q=deploy",
+      "status": 401
+    },
+    {
+      "id": "no-history-permission",
+      "caller": "id-4",
+      "query": "q=deploy",
+      "status": 403
+    },
+    {
+      "id": "invalid-and-not-signed-in",
+      "caller": null,
+      "query": "",
+      "status": 401
+    },
+    {
+      "id": "invalid-without-permission",
+      "caller": "id-4",
+      "query": "",
+      "status": 403
+    },
+    {
+      "id": "invalid",
+      "caller": "id-1",
+      "query": "",
+      "status": 400
+    },
+    {
+      "id": "no-history-hidden-channel",
+      "caller": "id-4",
+      "query": "q=deploy&channel=hidden",
+      "status": 403
+    },
+    {
+      "id": "no-history-unknown-channel",
+      "caller": "id-4",
+      "query": "q=deploy&channel=nowhere",
+      "status": 403
+    },
+    {
+      "id": "hidden-channel",
+      "caller": "id-1",
+      "query": "q=deploy&channel=hidden",
+      "status": 200
+    },
+    {
+      "id": "unknown-channel",
+      "caller": "id-1",
+      "query": "q=deploy&channel=nowhere",
+      "status": 200
+    },
+    {
+      "id": "invalid-hidden-channel",
+      "caller": "id-1",
+      "query": "q=deploy&limit=101&channel=hidden",
+      "status": 400
+    },
+    {
+      "id": "invalid-unknown-channel",
+      "caller": "id-1",
+      "query": "q=deploy&limit=101&channel=nowhere",
+      "status": 400
+    },
+    {
+      "id": "no-token",
+      "caller": "id-1",
+      "query": "q=%3F%21",
+      "status": 200
+    }
+  ],
+  "searches": [
+    {
+      "id": "newest-first",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14",
+            "13",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-caller-sees-other-messages",
+      "caller": "id-2",
+      "request": {
+        "q": "deploy"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "15",
+            "14",
+            "13",
+            "12",
+            "11",
+            "10",
+            "9",
+            "100",
+            "5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "outsider-sees-public-channels",
+      "caller": "id-3",
+      "request": {
+        "q": "deploy"
+      },
+      "pages": [
+        {
+          "ids": [
+            "15",
+            "13",
+            "12",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 2
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "14",
+            "13"
+          ]
+        },
+        {
+          "ids": [
+            "10",
+            "9"
+          ]
+        },
+        {
+          "ids": [
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "same-time-on-two-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 5
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14",
+            "13",
+            "10"
+          ]
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "same-second-on-two-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [
+            "16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "full-last-page-has-no-cursor",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 7
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14",
+            "13",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "limit-changes",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [
+            "16",
+            "14",
+            "13"
+          ],
+          "limit": 3
+        },
+        {
+          "ids": [
+            "10"
+          ],
+          "limit": 1
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ],
+          "limit": 100
+        }
+      ]
+    },
+    {
+      "id": "all-terms",
+      "caller": "id-1",
+      "request": {
+        "q": "release deploy"
+      },
+      "pages": [
+        {
+          "ids": [
+            "13",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-operators",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy OR solo"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "quotes",
+      "caller": "id-1",
+      "request": {
+        "q": "\"deploy release\""
+      },
+      "pages": [
+        {
+          "ids": [
+            "13",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "punctuation-only",
+      "caller": "id-1",
+      "request": {
+        "q": "?!"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "hidden-only-extra-rows",
+      "caller": "id-1",
+      "request": {
+        "q": "solo",
+        "limit": 1
+      },
+      "pages": [
+        {
+          "ids": [
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hidden-row-visible-to-a-member",
+      "caller": "id-2",
+      "request": {
+        "q": "solo",
+        "limit": 1
+      },
+      "pages": [
+        {
+          "ids": [
+            "30"
+          ]
+        },
+        {
+          "ids": [
+            "5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "redacted-for-this-viewer",
+      "caller": "id-1",
+      "request": {
+        "q": "shipit"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "not-redacted-for-another-viewer",
+      "caller": "id-2",
+      "request": {
+        "q": "shipit"
+      },
+      "pages": [
+        {
+          "ids": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rest-of-a-redacted-body",
+      "caller": "id-1",
+      "request": {
+        "q": "party"
+      },
+      "pages": [
+        {
+          "ids": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stale-index",
+      "caller": "id-1",
+      "request": {
+        "q": "rolled"
+      },
+      "pages": [
+        {
+          "ids": [
+            "20"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "metadata-doesnt-match",
+      "caller": "id-1",
+      "request": {
+        "q": "card release"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "channel-name",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "general"
+      },
+      "pages": [
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "channel-uuid",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "11111111-1111-4111-8111-111111111111"
+      },
+      "pages": [
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dm",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "dm-1"
+      },
+      "pages": [
+        {
+          "ids": [
+            "14"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "archived-channel",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "old"
+      },
+      "pages": [
+        {
+          "ids": [
+            "13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hidden-channel",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "hidden"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "hidden-channel-uuid",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "44444444-4444-4444-8444-444444444444"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "denied-channel",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "denied"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "dm-of-others",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "dm-2"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "unknown-channel",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "nowhere"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "unknown-channel-uuid",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "99999999-9999-4999-8999-999999999999"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "not-a-channel-name",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "no such/channel"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "from",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "bob"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "14",
+            "13",
+            "9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "from-is-exact",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "Bob"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "from-nobody",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "nobody"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "from-only-in-hidden-channels",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "carol"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "from-after-a-rename",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "robert"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "14",
+            "13",
+            "9"
+          ],
+          "change_before": {
+            "identities": {
+              "id-2": {
+                "username": "robert"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "after-is-exclusive",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T09:00:00Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14",
+            "13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "before-is-exclusive",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "before": "2026-12-01T09:00:00Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "after-and-before",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T08:59:59.999999Z",
+        "before": "2026-12-01T09:12:00.000001Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "13",
+            "10",
+            "9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nothing-between",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T09:00:00Z",
+        "before": "2026-12-01T09:12:00Z"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "after-within-a-second",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T09:30:00.5Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "before-within-a-second",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "before": "2026-12-01T09:30:00.5Z",
+        "after": "2026-12-01T09:30:00Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "after-isnt-rounded",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T09:30:00.749999999Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "after-exact-in-nine-digits",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T09:30:00.750000000Z"
+      },
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "before-isnt-rounded",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "before": "2026-12-01T09:30:00.250000001Z",
+        "after": "2026-12-01T09:30:00Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "all-filters",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "private",
+        "from": "bob",
+        "after": "2026-12-01T09:00:00Z",
+        "before": "2026-12-01T10:00:00Z"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "access-lost-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [
+            "14"
+          ],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "members": [
+                  "id-2"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "13"
+          ]
+        },
+        {
+          "ids": [
+            "10"
+          ]
+        },
+        {
+          "ids": [
+            "9"
+          ]
+        },
+        {
+          "ids": [
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "access-lost-to-the-only-channel",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "members": [
+                  "id-2"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "access-denied-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "denied": [
+                  "id-1"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "only-lost-rows-left",
+      "caller": "id-1",
+      "request": {
+        "q": "now",
+        "limit": 1
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "members": [
+                  "id-2"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "access-gained-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 3
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14"
+          ]
+        },
+        {
+          "ids": [
+            "13",
+            "12",
+            "11"
+          ],
+          "change_before": {
+            "channels": {
+              "c-hidden": {
+                "members": [
+                  "id-1",
+                  "id-2"
+                ]
+              },
+              "c-denied": {
+                "denied": []
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "10",
+            "9",
+            "100"
+          ]
+        },
+        {
+          "ids": [
+            "5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "last-result-deleted-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 2
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "14",
+            "13"
+          ],
+          "change_before": {
+            "messages": {
+              "16": {
+                "deleted": true
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "10",
+            "9"
+          ]
+        },
+        {
+          "ids": [
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "later-result-redacted-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 2
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "13",
+            "10"
+          ],
+          "change_before": {
+            "messages": {
+              "14": {
+                "redacted": true
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edited-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 2
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "13",
+            "10"
+          ],
+          "change_before": {
+            "messages": {
+              "14": {
+                "body": "please wait",
+                "indexed": "please deploy"
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "posted-between-pages",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 4
+      },
+      "pages": [
+        {
+          "ids": [
+            "17",
+            "16",
+            "14",
+            "13"
+          ]
+        },
+        {
+          "ids": [
+            "10",
+            "9",
+            "100"
+          ],
+          "change_before": {
+            "messages": {
+              "31": {
+                "channel": "c-general",
+                "created_at": "2026-12-01T11:00:00.000000Z",
+                "from": "id-2",
+                "body": "deploy again"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "renamed-between-pages-by-uuid",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "33333333-3333-4333-8333-333333333333"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [
+            "16"
+          ],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "name": "renamed"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "renamed-between-pages-by-name",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "pages": [
+        {
+          "ids": [
+            "17"
+          ]
+        },
+        {
+          "ids": [],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "name": "renamed"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "cursors": [
+    {
+      "id": "same",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 200
+    },
+    {
+      "id": "other-limit",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 100
+      },
+      "status": 200
+    },
+    {
+      "id": "default-limit",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "status": 200
+    },
+    {
+      "id": "other-caller",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-2",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400
+    },
+    {
+      "id": "other-q",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "now"
+      },
+      "status": 400
+    },
+    {
+      "id": "q-in-other-case",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "Deploy"
+      },
+      "status": 400
+    },
+    {
+      "id": "q-with-more-space",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy "
+      },
+      "status": 400
+    },
+    {
+      "id": "q-same-after-nfc",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "caf\u00e9",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "cafe\u0301",
+        "limit": 1
+      },
+      "status": 200,
+      "change_first": {
+        "messages": {
+          "40": {
+            "channel": "c-general",
+            "created_at": "2026-12-01T11:00:00.000000Z",
+            "from": "id-1",
+            "body": "caf\u00e9 one"
+          },
+          "41": {
+            "channel": "c-general",
+            "created_at": "2026-12-01T11:01:00.000000Z",
+            "from": "id-1",
+            "body": "cafe\u0301 two"
+          }
+        }
+      }
+    },
+    {
+      "id": "channel-added",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "private"
+      },
+      "status": 400
+    },
+    {
+      "id": "channel-removed",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "status": 400
+    },
+    {
+      "id": "channel-uuid-for-name",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "33333333-3333-4333-8333-333333333333"
+      },
+      "status": 400
+    },
+    {
+      "id": "changed-to-a-hidden-channel",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "hidden"
+      },
+      "status": 400
+    },
+    {
+      "id": "changed-to-an-unknown-channel",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "channel": "nowhere"
+      },
+      "status": 400
+    },
+    {
+      "id": "from-added",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "from": "bob"
+      },
+      "status": 400
+    },
+    {
+      "id": "after-added",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T08:00:00Z"
+      },
+      "status": 400
+    },
+    {
+      "id": "before-added",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "before": "2026-12-01T10:00:00Z"
+      },
+      "status": 400
+    },
+    {
+      "id": "after-and-before-swapped",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "after": "2026-12-01T08:00:00Z"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "before": "2026-12-01T08:00:00Z"
+      },
+      "status": 400
+    },
+    {
+      "id": "same-instant-written-differently",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "after": "2026-12-01T08:00:00Z"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T08:00:00.000Z"
+      },
+      "status": 200
+    },
+    {
+      "id": "other-instant",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "after": "2026-12-01T08:00:00Z"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "after": "2026-12-01T08:00:00.000000001Z"
+      },
+      "status": 400
+    },
+    {
+      "id": "access-lost",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "status": 200,
+      "change_before": {
+        "channels": {
+          "c-private": {
+            "members": [
+              "id-2"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "channel-renamed",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1,
+          "channel": "private"
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1,
+        "channel": "private"
+      },
+      "status": 200,
+      "change_before": {
+        "channels": {
+          "c-private": {
+            "name": "renamed"
+          }
+        }
+      }
+    },
+    {
+      "id": "caller-renamed",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 200,
+      "change_before": {
+        "identities": {
+          "id-1": {
+            "username": "alicia"
+          }
+        }
+      }
+    },
+    {
+      "id": "name-taken-over",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-3",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "change_before": {
+        "identities": {
+          "id-1": {
+            "username": "alicia"
+          },
+          "id-3": {
+            "username": "alice"
+          }
+        }
+      }
+    },
+    {
+      "id": "tampered-position",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "position"
+    },
+    {
+      "id": "tampered-caller",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "caller"
+    },
+    {
+      "id": "tampered-signature",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "signature"
+    },
+    {
+      "id": "tampered-no-signature",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "no-signature"
+    },
+    {
+      "id": "tampered-truncated",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "truncated"
+    },
+    {
+      "id": "tampered-other-key",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "other-key"
+    },
+    {
+      "id": "tampered-other-route",
+      "issued_to": {
+        "caller": "id-1",
+        "request": {
+          "q": "deploy",
+          "limit": 1
+        }
+      },
+      "caller": "id-1",
+      "request": {
+        "q": "deploy",
+        "limit": 1
+      },
+      "status": 400,
+      "tamper": "other-route"
+    },
+    {
+      "id": "not-a-cursor",
+      "issued_to": null,
+      "cursor": "x",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "status": 400
+    },
+    {
+      "id": "base64url-of-json",
+      "issued_to": null,
+      "cursor": "eyJpZCI6IjkifQ",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "status": 400
+    },
+    {
+      "id": "a-message-id",
+      "issued_to": null,
+      "cursor": "17",
+      "caller": "id-1",
+      "request": {
+        "q": "deploy"
+      },
+      "status": 400
+    }
+  ]
+}

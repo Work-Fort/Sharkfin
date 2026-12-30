@@ -156,6 +156,7 @@ function SidebarLoaded() {
         decisionsActive={channels.activeView?.() === 'decisions'}
         decisionsCount={decisions?.openCount()}
         onOpenDecisions={canHistory() ? () => channels.openDecisions?.() : undefined}
+        onOpenSearch={canHistory() ? () => channels.setSearchOpen?.(true) : undefined}
         storageActive={channels.activeView?.() === 'storage'}
         onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
         currentUsername={username()}

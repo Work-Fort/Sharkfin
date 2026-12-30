@@ -339,6 +339,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             decisionsActive={channels.activeView?.() === 'decisions'}
             decisionsCount={decisions?.openCount()}
             onOpenDecisions={canHistory() ? () => channels.openDecisions?.() : undefined}
+            onOpenSearch={canHistory() ? () => channels.setSearchOpen?.(true) : undefined}
             storageActive={channels.activeView?.() === 'storage'}
             onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
             currentUsername={props.identity.username}
@@ -403,6 +404,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               }
               decisionsActive={channels.activeView?.() === 'decisions'}
               decisionsCount={decisions?.openCount()}
+              onOpenSearch={
+                canHistory()
+                  ? () => {
+                      channels.setSearchOpen?.(true);
+                      setMobileNavOpen(false);
+                    }
+                  : undefined
+              }
               onOpenDecisions={
                 canHistory()
                   ? () => {

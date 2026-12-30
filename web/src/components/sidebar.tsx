@@ -69,6 +69,8 @@ interface SidebarProps {
   /** Open cards that name the reader. */
   decisionsCount?: number;
   onOpenDecisions?: () => void;
+  /** Opens the message search. */
+  onOpenSearch?: () => void;
 }
 
 /** What a touch that was scrolling the list must not press. */
@@ -488,7 +490,7 @@ export function ChannelSidebar(props: SidebarProps) {
           {renderSearchInput(false)}
         </Show>
 
-        <Show when={props.onOpenLatestFeed || props.onOpenDecisions}>
+        <Show when={props.onOpenLatestFeed || props.onOpenDecisions || props.onOpenSearch}>
           <void-list class="sf-sidebar__feed">
             <Show when={props.onOpenDecisions}>
               <void-list-item
@@ -509,6 +511,21 @@ export function ChannelSidebar(props: SidebarProps) {
                     {props.decisionsCount}
                   </void-badge>
                 </Show>
+              </void-list-item>
+            </Show>
+            <Show when={props.onOpenSearch}>
+              <void-list-item
+                class="sf-sidebar__feed-item sf-sidebar__search-item"
+                interactive
+                title="Search messages"
+                aria-haspopup="dialog"
+                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenSearch?.() })}
+              >
+                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.35-4.35" />
+                </svg>
+                <span class="sf-sidebar__feed-label">Search messages</span>
               </void-list-item>
             </Show>
             <Show when={props.onOpenLatestFeed}>
