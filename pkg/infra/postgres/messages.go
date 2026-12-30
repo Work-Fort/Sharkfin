@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/msgref"
 )
 
 // SendMessage inserts a message into a channel with optional thread, mentions, and metadata.
@@ -150,6 +151,9 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 		return 0, 0, err
 	}
 	if err := insertPromptTargetsTx(tx, msgID, m.Metadata); err != nil {
+		return 0, 0, err
+	}
+	if err := insertReferencesTx(tx, msgID, msgref.Parse(m.Body)); err != nil {
 		return 0, 0, err
 	}
 	if m.Card != nil {

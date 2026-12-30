@@ -50,7 +50,7 @@ test('Put in message mentions reply_to targets; Reply to @sender only mentions t
 
   await openReplyMenu(page, text);
   const items = page.getByRole('menuitem');
-  await expect(items).toHaveText(['Put in message', `Reply to @${user('asker')} only`, 'Copy link to clipboard', 'Message info']);
+  await expect(items).toHaveText(['Put in message', `Reply to @${user('asker')} only`, 'Copy link to clipboard', 'References', 'Message info']);
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true });
     for (const theme of ['dark', 'light']) {
@@ -114,6 +114,7 @@ test('Reply on a handle holder\'s message inserts the handle; Reply to @sender o
       'Put in message',
       `Reply to @${holder} only`,
       'Copy link to clipboard',
+      'References',
       'Message info',
     ]);
     await page.getByRole('menuitem', { name: 'Put in message' }).click();

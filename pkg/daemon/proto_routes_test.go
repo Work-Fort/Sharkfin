@@ -47,6 +47,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/ask":                                                 {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
 	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"GET /api/v1/channels/{channel}/messages/{seq}/references":                            {nil, &sharkfinv1.ListMessageReferencesResponse{}}, // path and query are a ListMessageReferencesRequest
 	"GET /api/v1/messages/search":                                                         {nil, &sharkfinv1.SearchMessagesResponse{}},        // the query is a SearchMessagesRequest
 	"GET /api/v1/me/decisions":                                                            {nil, &sharkfinv1.ListMyDecisionsResponse{}},       // the query is a ListMyDecisionsRequest
 	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}},                    // the query is a GetStorageUsageRequest

@@ -110,7 +110,9 @@ import type {
   WakeAgentsPage,
   WakeChannel,
   WakeChannelsPage,
+  ListMessageReferencesOptions,
   ListMyDecisionsOptions,
+  MessageReferencesPage,
   SearchMessagesOptions,
   SearchPage,
   FeedMessage,
@@ -970,6 +972,32 @@ export class SharkfinClient extends Emitter {
         ...(d.channel_display_name ? { channelDisplayName: d.channel_display_name } : {}),
       })),
       openCount: data?.open_count ?? 0,
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /**
+   * The later messages that link to a message with #channel#seq, oldest first by default (HTTP GET
+   * /api/v1/channels/{channel}/messages/{seq}/references). `channel` is a name, an alias or a UUID. Marks nothing as
+   * read. Rejects with status 404 when the message is missing or can't be read, also between two pages.
+   */
+  async listMessageReferences(channel: string, seq: number, opts: ListMessageReferencesOptions = {}): Promise<MessageReferencesPage> {
+    const q = new URLSearchParams();
+    if (opts.limit != null) q.set("limit", String(opts.limit));
+    if (opts.order) q.set("order", opts.order);
+    if (opts.cursor) q.set("cursor", opts.cursor);
+    const query = q.toString();
+    const path = `/api/v1/channels/${encodeURIComponent(channel)}/messages/${seq}/references`;
+    const data = (await this.http(`${path}${query ? `?${query}` : ""}`)) as any;
+    return {
+      targetChannelUuid: data?.target_channel_uuid ?? "",
+      targetChannel: data?.target_channel ?? "",
+      targetSeq: Number(data?.target_seq ?? seq),
+      references: (data?.references ?? []).map((r: any) => ({
+        message: this.toMessage<FeedMessage>(withNumberIds(r.message)),
+        channelUuid: r.channel_uuid ?? "",
+        ...(r.channel_display_name ? { channelDisplayName: r.channel_display_name } : {}),
+      })),
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
   }
