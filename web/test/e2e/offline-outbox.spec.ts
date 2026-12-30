@@ -1,5 +1,6 @@
 // Messages written without a connection wait in the conversation, survive a reload and are sent once, in order.
 import { test, expect, type Page } from '@playwright/test';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 import { request } from './files';
 
@@ -101,7 +102,7 @@ for (const [where, open] of Object.entries(mounts)) {
     await expect(page.getByText('3 messages will be sent then.')).toBeVisible();
 
     // No request reaches the server now, so the page can't ask who is signed in either.
-    await page.route('**/api/v1/auth/session', (route) => route.abort());
+    await routeUntilClosed(page, '**/api/v1/auth/session', (route) => route.abort());
     await page.reload();
     await expect(pending(page)).toHaveCount(3);
     await pending(page, 'second offline').getByRole('button', { name: 'Cancel' }).click();

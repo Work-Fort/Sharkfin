@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
+import { routeUntilClosed } from './route';
 import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable, unstarChannel } from './sidebar-metrics';
 import { installChimeCounter } from './chime-counter';
@@ -740,7 +741,7 @@ test.describe('a linked message stays on screen', () => {
     // Loading leaves an image's frame as it is; failing to load swaps it for a shorter note.
     let fail!: () => void;
     const held = new Promise<void>((resolve) => (fail = resolve));
-    await page.route(/\/media\/(?!config)/, async (route) => {
+    await routeUntilClosed(page, /\/media\/(?!config)/, async (route) => {
       await held;
       await route.fulfill({ status: 404 });
     });

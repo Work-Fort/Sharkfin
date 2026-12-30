@@ -2,6 +2,7 @@
 // actions and info (#sharkfin#2513). A mouse keeps the bar, whatever the screen's size.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, postFiles } from './image-viewer';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const tokens = () => getConfig().docTokens[test.info().project.name]!;
@@ -211,7 +212,7 @@ test.describe('the message drawer', () => {
   });
 
   test('a long press on a link opens the drawer and not the link; a tap still opens the link', async ({ page, context }) => {
-    await context.route('https://example.com/**', (r) => r.fulfill({ body: 'notes' }));
+    await routeUntilClosed(context, 'https://example.com/**', (r) => r.fulfill({ body: 'notes' }));
     const { msg } = await openChannel(page);
     const link = msg.locator('.sf-msg__text a');
     await longPress(page, link, { x: 20, y: 6 });

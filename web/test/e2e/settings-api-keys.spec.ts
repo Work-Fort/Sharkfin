@@ -1,6 +1,7 @@
 // API keys and revoking sessions in the settings, against the real server.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.SETTINGS_SHOTS_DIR;
@@ -169,7 +170,7 @@ for (const where of ['standalone', 'scope'] as const) {
       if (where === 'scope') await openScopeHost(page, { token: as, quietGhostVoidable: true });
       else await openStandalone(page, as);
       // Enough people to scroll.
-      await page.route('**/api/v1/admin/identities', async (route) => {
+      await routeUntilClosed(page, '**/api/v1/admin/identities', async (route) => {
         const { identities } = await (await api(as, '/admin/identities')).json();
         for (let i = 0; i < 30; i++) {
           identities.push({ id: `b${i}`, username: `builder-${i}`, type: 'agent', role: 'agent', deactivated: i % 5 === 0 });

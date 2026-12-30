@@ -1,6 +1,7 @@
 // Attaching files in the composer and showing them in messages, against a real daemon.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
+import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
@@ -163,7 +164,7 @@ test('keeps a preview small, in its own shape and easy to click', async ({ page 
   ] as const;
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
-  await page.route(/\/media\/(?!config)/, async (route) => {
+  await routeUntilClosed(page, /\/media\/(?!config)/, async (route) => {
     await held;
     await route.continue();
   });
@@ -240,7 +241,7 @@ test('makes a portrait video wide enough for its controls', async ({ page }) => 
   const channel = await newChannel();
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
-  await page.route(/\/media\/(?!config)/, async (route) => {
+  await routeUntilClosed(page, /\/media\/(?!config)/, async (route) => {
     await held;
     await route.continue();
   });
@@ -510,7 +511,7 @@ test('keeps Send off until the server has stored the file, and retries a failed 
   let release!: () => void;
   const stored = new Promise<void>((r) => (release = r));
   let attempts = 0;
-  await page.route('**/attachments?*', async (route) => {
+  await routeUntilClosed(page, '**/attachments?*', async (route) => {
     if (++attempts === 1) return route.fulfill({ status: 504, contentType: 'text/html', body: '<h1>Gateway Timeout</h1>' });
     await stored;
     await route.continue();
@@ -597,7 +598,7 @@ for (const file of [CLIP, H264, TONE, VOICE]) {
         ws.send(JSON.stringify(msg));
       });
     });
-    await page.route('**/media/*old=1*', (route) => (dead ? route.fulfill({ status: 403 }) : route.continue()));
+    await routeUntilClosed(page, '**/media/*old=1*', (route) => (dead ? route.fulfill({ status: 403 }) : route.continue()));
 
     await open(page, channel);
     const media = page.locator('void-player > :is(audio, video)');
@@ -682,7 +683,7 @@ for (const kind of ['image', 'video', 'audio'] as const) {
     }
     let requests = 0;
     let broken = true;
-    await page.route('**/media/**', (route) => {
+    await routeUntilClosed(page, '**/media/**', (route) => {
       requests++;
       return broken ? route.fulfill({ status: 403 }) : route.continue();
     });

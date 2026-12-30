@@ -2,6 +2,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture } from './files';
 import { archiveChannel, channelWith, drawnPng, postFiles } from './image-viewer';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 const SHOTS = process.env.SHARE_LINK_SHOTS_DIR;
@@ -99,7 +100,7 @@ for (const theme of ['dark', 'light'] as const) {
       try {
         const alice = await reader.newPage();
         // This daemon's policy lets everyone share from every channel. The daemon's own tests cover who may.
-        await alice.route('**/api/v1/attachments/*/share', async (route) => {
+        await routeUntilClosed(alice, '**/api/v1/attachments/*/share', async (route) => {
           const res = await route.fetch();
           await route.fulfill({ response: res, json: { ...(await res.json()), can_share: false } });
         });
@@ -271,7 +272,7 @@ for (const theme of ['dark', 'light'] as const) {
     ]);
     // This daemon has an address. Its own tests cover what it answers without one, and to whom.
     let canConfigure = false;
-    await page.route('**/api/v1/media/share-config', async (route) => {
+    await routeUntilClosed(page, '**/api/v1/media/share-config', async (route) => {
       const res = await route.fetch();
       const json = { ...(await res.json()), configured: false, can_configure: canConfigure };
       await route.fulfill({ response: res, json });

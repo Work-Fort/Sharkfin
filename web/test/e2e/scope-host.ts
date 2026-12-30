@@ -6,6 +6,7 @@ import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { routeUntilClosed } from './route';
 
 interface Config {
   daemonAddr: string;
@@ -178,7 +179,7 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
   page.on('pageerror', (err) => errors.push(err.message));
 
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
-  await page.route(`${origin}/host-assets/*.css`, (route) => {
+  await routeUntilClosed(page, `${origin}/host-assets/*.css`, (route) => {
     const name = new URL(route.request().url()).pathname.endsWith('aurora.css') ? 'themes/aurora.css' : 'void.css';
     const dir = hostVersion ? themeDir(hostVersion) : THEME_DIR;
     const css = readFileSync(join(dir, name), 'utf-8');
@@ -187,18 +188,18 @@ export async function openScopeHost(page: Page, options: HostOptions = {}): Prom
   });
   if (hostVersion) {
     const bundle = await oldVoidableBundle(hostVersion);
-    await page.route(`${origin}/host-assets/voidable.js`, (route) =>
+    await routeUntilClosed(page, `${origin}/host-assets/voidable.js`, (route) =>
       route.fulfill({ contentType: 'text/javascript', body: bundle }),
     );
   }
   // Scope's BFF: strip the fort prefix and forward to the daemon.
-  await page.route(`${origin}${BFF}/**`, async (route) => {
+  await routeUntilClosed(page, `${origin}${BFF}/**`, async (route) => {
     const url = new URL(route.request().url());
     url.pathname = url.pathname.slice(BFF.length);
     const response = await route.fetch({ url: url.toString() });
     await route.fulfill({ response });
   });
-  await page.route(`${origin}/forts/${FORT}/chat**`, (route) =>
+  await routeUntilClosed(page, `${origin}/forts/${FORT}/chat**`, (route) =>
     route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': HOST_CSP }, body: hostHtml(hostVersion !== null, notificationsMuted) }),
   );
 

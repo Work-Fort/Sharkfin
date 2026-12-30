@@ -1,6 +1,7 @@
 // The policy's revision history and the webhooks in the settings, against the real server.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.SETTINGS_SHOTS_DIR;
@@ -130,7 +131,7 @@ test('someone adds a webhook, changes its format and deletes it', async ({ page 
   expect(await listHooks(as)).toMatchObject([{ url, format: 'legacy' }]);
 
   // Refused: the saved format is shown again.
-  await page.route('**/api/v1/webhooks/*', (route) =>
+  await routeUntilClosed(page, '**/api/v1/webhooks/*', (route) =>
     route.request().method() === 'PATCH' ? route.fulfill({ status: 403, body: 'forbidden: not you\n' }) : route.fallback(),
   );
   await format.selectOption({ label: 'Standard' });
@@ -153,7 +154,7 @@ test('someone adds a webhook, changes its format and deletes it', async ({ page 
 
 test('someone who may not add a webhook learns why', async ({ page }) => {
   // The policy of this server lets everyone in, so nobody is refused for real.
-  await page.route('**/api/v1/webhooks', (route) =>
+  await routeUntilClosed(page, '**/api/v1/webhooks', (route) =>
     route.request().method() === 'POST'
       ? route.fulfill({ status: 403, body: "forbidden: outside users and accounts without a policy grant of their own can't register or change webhooks\n" })
       : route.fallback(),
