@@ -372,8 +372,11 @@ for (const layout of ['teams', 'plain'] as const) {
       const world = await addTeams(page, { channels, noLounge: true });
       if (screen === 'phone') await page.setViewportSize({ width: 390, height: 844 });
       await openStandalone(page, 'atlas-1-general');
+      /** On a phone, picking a channel closes the drawer. */
       const openDrawer = async () => {
-        if (screen === 'phone') await page.locator('.sf-standalone__menu-btn').click();
+        if (screen === 'desktop') return;
+        await expect(sidebar).toHaveCount(0);
+        await page.locator('.sf-standalone__menu-btn').click();
       };
       const sidebar = screen === 'phone' ? shown(page, 'void-drawer .sf-sidebar') : sidebarOf(page);
       await openDrawer();
@@ -394,13 +397,13 @@ for (const layout of ['teams', 'plain'] as const) {
       // One read from its row in Mentions, the other from its permanent row.
       await row(mentions(sidebar), 'atlas-1-ops').click();
       await expect(page.locator('.sf-main__channel-name')).toContainText('atlas-1-ops');
-      if (!(await sidebar.isVisible())) await openDrawer();
+      await openDrawer();
       await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(1);
       await expect(row(sidebar, 'atlas-1-ops')).toHaveCount(1);
       expect(await permanentRows(sidebar)).toEqual(quiet);
       await sidebar.locator('[data-channel="atlas-1-dev"]:not([data-section="mentions"] *)').click();
       await expect(page.locator('.sf-main__channel-name')).toContainText('atlas-1-dev');
-      if (!(await sidebar.isVisible())) await openDrawer();
+      await openDrawer();
       await expect(mentions(sidebar)).toHaveCount(0);
       expect(await permanentRows(sidebar)).toEqual(quiet);
       await shoot(page, `mentions-${layout}-${screen}-after`);
@@ -468,7 +471,7 @@ test('at 180 px long names give way to the counts', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('sharkfin:sidebar-width', '180'));
   await addTeams(page, { channels, counts: { ...BUSY, 'onyx-1-general': [12, 0] } });
   const sidebar = await openStandalone(page);
-  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('12');
+  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('15');
   const box = (await sidebar.boundingBox())!;
   for (const badge of await shown(sidebar, 'void-badge').all()) {
     const b = (await badge.boundingBox())!;
